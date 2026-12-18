@@ -182,17 +182,23 @@ GlassWindow {
         property string value: ""
         property bool strong: false
         height: strong ? 34 : 28
-        Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
-               width: parent.width * 0.52; elide: Text.ElideRight
+        Text { id: statLabel
+               anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+               // Label takes what it needs (capped); the value gets
+               // the rest, so "Load Average" figures never clip.
+               width: Math.min(parent.width * 0.52,
+                               statLabel.implicitWidth + 4)
+               elide: Text.ElideRight
                text: parent.label; color: Theme.muted
                font.family: Theme.font
                font.pixelSize: parent.strong ? Theme.fontSize : Theme.callout }
         Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-               width: parent.width * 0.48; elide: Text.ElideRight
+               width: parent.width - statLabel.width - 8
+               elide: Text.ElideRight
                horizontalAlignment: Text.AlignRight
                text: parent.value; color: Theme.text
                font.family: Theme.monoFont
-               font.pixelSize: parent.strong ? Theme.title3 : Theme.fontSize
+               font.pixelSize: parent.strong ? Theme.title3 : Theme.subhead
                font.weight: parent.strong ? Font.DemiBold : Font.Normal }
     }
 
@@ -220,12 +226,14 @@ GlassWindow {
         Column { anchors.left: parent.left; anchors.leftMargin: 102
                  anchors.verticalCenter: parent.verticalCenter; spacing: 1
             Text { text: qsTr("Activity Monitor"); color: Theme.text
+                   width: 148; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: 16
                    font.weight: Font.Bold }
             Text { text: win.tab === "network" ? qsTr("Interfaces")
                          : win.viewFilter === "mine" ? qsTr("My Processes")
                          : qsTr("All Processes")
                    color: Theme.muted; font.family: Theme.font
+                   width: 148; elide: Text.ElideRight
                    font.pixelSize: Theme.callout } }
         GlassSegmented { anchors.horizontalCenter: parent.horizontalCenter
                          anchors.verticalCenter: parent.verticalCenter
@@ -238,7 +246,7 @@ GlassWindow {
                          onChanged: function(v) { win.setTab(v) } }
         Row { anchors.right: parent.right; anchors.rightMargin: 18
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            GlassGroup {
+            GlassGroup { visible: !win.searchOpen
                 GlassIconButton { icon: "info"; label: qsTr("Inspect Process")
                                   enabled: win.selectedPid > 0 && win.tab !== "network"
                                   onClicked: { win.inspector = Mon.processInfo(win.selectedPid)
@@ -398,19 +406,21 @@ GlassWindow {
                                 anchors.right: parent.right; height: 1
                                 color: Theme.separator } } } } }
             Row { width: parent.width; spacing: 8
-                GlassButton { label: qsTr("Suspend")
+                GlassButton { id: inspSuspend; label: qsTr("Suspend")
                     enabled: win.selectedPid > 0
                     onClicked: Mon.signalProcess(win.selectedPid, "stop") }
-                GlassButton { label: qsTr("Resume")
+                GlassButton { id: inspResume; label: qsTr("Resume")
                     enabled: win.selectedPid > 0
                     onClicked: Mon.signalProcess(win.selectedPid,
                                                  "continue") }
-                Item { width: parent.width - 340; height: 1 }
-                GlassButton { label: qsTr("Refresh")
+                Item { width: Math.max(0, parent.width - inspSuspend.width
+                        - inspResume.width - inspRefresh.width
+                        - inspDone.width - 32); height: 1 }
+                GlassButton { id: inspRefresh; label: qsTr("Refresh")
                     enabled: win.selectedPid > 0
                     onClicked: win.inspector =
                         Mon.processInfo(win.selectedPid) }
-                GlassButton { label: qsTr("Done"); primary: true
+                GlassButton { id: inspDone; label: qsTr("Done"); primary: true
                     onClicked: inspectorSheet.close() } } } }
     // ---- Column header: quiet labels, numeric right-aligned ---------
     Item { id: header
@@ -433,6 +443,8 @@ GlassWindow {
                           anchors.leftMargin: hcell.modelData.num ? 0 : 12
                           spacing: 3
                         Text { text: hcell.modelData.label
+                               width: Math.min(implicitWidth, hcell.width - 30)
+                               elide: Text.ElideRight
                                color: win.sortKey === hcell.modelData.key
                                       ? Theme.text : Theme.muted
                                font.family: Theme.font
@@ -488,7 +500,7 @@ GlassWindow {
                                anchors.rightMargin: cell.modelData.num ? 12 : 0
                                anchors.left: cell.modelData.num ? undefined : parent.left
                                anchors.leftMargin: cell.modelData.num ? 0 : 12
-                               width: cell.modelData.num ? undefined : parent.width - 16
+                               width: parent.width - 16
                                elide: Text.ElideRight
                                horizontalAlignment: cell.modelData.num
                                                     ? Text.AlignRight : Text.AlignLeft
@@ -508,14 +520,14 @@ GlassWindow {
                 if (row.modelData.pid !== undefined) {
                     win.selectedPid = row.modelData.pid
                     win.selectedName = row.modelData.name } } } }
-        EmptyState { visible: table.count === 0; anchors.centerIn: parent
-                     icon: win.filter ? "search" : "info"
-                     title: win.filter ? qsTr("No matches")
-                                       : qsTr("Sampling…")
-                     detail: win.filter
-                             ? qsTr("Nothing matches “%1”.").arg(win.filter)
-                             : qsTr("Figures appear after the second sample.") }
     }
+    EmptyState { visible: table.count === 0; anchors.centerIn: table; z: 1
+                 icon: win.filter ? "search" : "info"
+                 title: win.filter ? qsTr("No matches")
+                                   : qsTr("Sampling…")
+                 detail: win.filter
+                         ? qsTr("Nothing matches “%1”.").arg(win.filter)
+                         : qsTr("Figures appear after the second sample.") }
 
     // ---- Bottom centred stats card ----------------------------------
     // Left: first three figures (CPU: System / User / Idle).
@@ -526,7 +538,7 @@ GlassWindow {
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: statusBar.top; anchors.bottomMargin: 8
         width: Math.min(920, parent.width - 40)
-        height: win.detailVisible ? 230 : 168
+        height: win.detailVisible ? 183 + detailStrip.height : 168
         radius: 18; color: Theme.grouped
         border.color: Theme.hairline; border.width: 1
         Behavior on height { NumberAnimation { duration: Theme.springMs
@@ -538,15 +550,15 @@ GlassWindow {
         Column { anchors.fill: parent; anchors.margins: 18; spacing: 12
             Row { id: cardRow; width: parent.width
                   height: win.detailVisible ? 122 : 132; spacing: 18
-                Column { width: 196; anchors.verticalCenter: parent.verticalCenter
+                Column { width: 220; anchors.verticalCenter: parent.verticalCenter
                     Repeater { model: win.stats().slice(0, 3)
                         delegate: StatRow { required property var modelData
-                            width: 196
+                            width: 220
                             label: modelData.l; value: modelData.v } } }
                 Rectangle { width: 1; height: parent.height - 16
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.separator }
-                Column { width: cardRow.width - 196 - 196 - 18 * 4 - 2
+                Column { width: cardRow.width - 220 - 220 - 18 * 4 - 2
                          anchors.verticalCenter: parent.verticalCenter
                          spacing: 5
                     Item { width: parent.width; height: 18
@@ -559,6 +571,8 @@ GlassWindow {
                                font.letterSpacing: 0.8 }
                         Text { anchors.right: parent.right
                                anchors.verticalCenter: parent.verticalCenter
+                               width: Math.max(80, parent.width - 118)
+                               horizontalAlignment: Text.AlignRight
                                text: win.graphValue(); color: Theme.text
                                font.family: Theme.monoFont
                                font.pixelSize: Theme.callout
@@ -623,25 +637,31 @@ GlassWindow {
                 Rectangle { width: 1; height: parent.height - 16
                             anchors.verticalCenter: parent.verticalCenter
                             color: Theme.separator }
-                Column { width: 196; anchors.verticalCenter: parent.verticalCenter
+                Column { width: 220; anchors.verticalCenter: parent.verticalCenter
                     // CPU: Threads / Processes lead, load + uptime follow.
-                    StatRow { visible: win.tab === "cpu"; width: 196; strong: true
+                    StatRow { visible: win.tab === "cpu"; width: 220; strong: true
                               label: qsTr("Threads"); value: String(Mon.threadCount) }
-                    StatRow { visible: win.tab === "cpu"; width: 196; strong: true
+                    StatRow { visible: win.tab === "cpu"; width: 220; strong: true
                               label: qsTr("Processes"); value: String(Mon.processCount) }
-                    StatRow { visible: win.tab === "cpu"; width: 196
+                    StatRow { visible: win.tab === "cpu"; width: 220
                               label: qsTr("Load Average"); value: Mon.loadAverage }
-                    StatRow { visible: win.tab === "cpu"; width: 196
+                    StatRow { visible: win.tab === "cpu"; width: 220
                               label: qsTr("Uptime"); value: Mon.uptime }
                     Repeater { model: win.tab === "cpu" ? [] : win.stats().slice(3)
                         delegate: StatRow { required property var modelData
-                            width: 196
+                            width: 220
                             label: modelData.l; value: modelData.v } } } }
             // ---- Detail strip: memory breakdown / energy / volumes --
             Rectangle { visible: win.detailVisible; width: parent.width
                         height: 1; color: Theme.separator }
-            Item { visible: win.detailVisible; width: parent.width; height: 46
-                Flow { visible: win.tab === "memory"; anchors.fill: parent
+            Item { id: detailStrip; visible: win.detailVisible
+                   width: parent.width; clip: true
+                   height: Math.min(92, win.tab === "memory" ? memFlow.implicitHeight
+                        : win.tab === "energy" ? 46
+                        : diskFlow.implicitHeight)
+                Flow { id: memFlow; visible: win.tab === "memory"
+                       anchors.left: parent.left; anchors.right: parent.right
+                       anchors.top: parent.top
                        spacing: 18
                     Repeater { model: Mon.memBreakdown
                         delegate: Row { id: memRow; required property var modelData
@@ -689,7 +709,9 @@ GlassWindow {
                                 Text { text: thRow.modelData.temp; color: Theme.text
                                        font.family: Theme.monoFont
                                        font.pixelSize: Theme.callout } } } } }
-                Flow { visible: win.tab === "disk"; anchors.fill: parent; spacing: 20
+                Flow { id: diskFlow; visible: win.tab === "disk"
+                       anchors.left: parent.left; anchors.right: parent.right
+                       anchors.top: parent.top; spacing: 20
                     Repeater { model: Mon.volumes
                         delegate: Column { id: volRow; required property var modelData
                             width: 262; spacing: 4
