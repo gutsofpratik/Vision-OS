@@ -4,6 +4,7 @@
 #include <QDBusConnection>
 #include <QRegularExpression>
 #include <QSettings>
+#include <QStandardPaths>
 
 // org.freedesktop.Notifications adaptor (spec 1.2 surface we implement).
 class NotificationAdaptor : public QDBusAbstractAdaptor {
@@ -51,8 +52,31 @@ static QString stripMarkup(QString s) {
 }
 
 NotificationServer::NotificationServer(QObject* parent) : QObject(parent) {
-    QSettings settings;
-    m_focus = settings.value(QStringLiteral("notifications/focusMode"), false).toBool();
+    // Legacy migration: pre-shared-store Focus toggle lived in the
+    // shell's own QSettings; honour it as manual Do Not Disturb.
+    {
+        QSettings legacy;
+        QSettings shared(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
+        if (legacy.value(QStringLiteral("notifications/focusMode"), false).toBool()
+            && shared.value(QStringLiteral("focus/activeMode")).toString().isEmpty()) {
+            shared.setValue(QStringLiteral("focus/activeMode"),
+                            QStringLiteral("dnd"));
+            shared.sync();
+        }
+        legacy.remove(QStringLiteral("notifications/focusMode"));
+    }
+    const QString conf = QStandardPaths::writableLocation(
+                             QStandardPaths::ConfigLocation)
+                         + QStringLiteral("/GlassOS/glass-ui.conf");
+    m_focusWatcher.addPath(conf);
+    connect(&m_focusWatcher, &QFileSystemWatcher::fileChanged, this,
+            [this, conf](const QString&) {
+                // QSettings rewrites replace the file; re-arm the watch.
+                if (!m_focusWatcher.files().contains(conf))
+                    m_focusWatcher.addPath(conf);
+                reloadFocus();
+            });
+    reloadFocus();
 
     m_adaptor = new NotificationAdaptor(this);
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -142,6 +166,10 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
                                         {QStringLiteral("label"), actions[i + 1]}});
     item.urgency = qBound(0, hints.value(QStringLiteral("urgency"), 1).toInt(), 2);
     item.resident = hints.value(QStringLiteral("resident"), false).toBool();
+    item.category = hints.value(QStringLiteral("category")).toString();
+    item.desktopEntry = hints.value(QStringLiteral("desktop-entry")).toString();
+    item.timeSensitive =
+        hints.value(QStringLiteral("x-vision-time-sensitive"), false).toBool();
     item.createdMs = QDateTime::currentMSecsSinceEpoch();
     const int timeout = expireTimeoutMs < 0 ? 6000 : expireTimeoutMs;
     item.bannerDeadlineMs = timeout == 0 ? 0 : item.createdMs + timeout;
@@ -159,8 +187,7 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
         }
     }
     emit itemsChanged();
-    // Focus/quiet: only critical breaks through with a banner.
-    if (!m_focus || item.urgency >= 2) addBanner(item.id);
+    if (breakthrough(item)) addBanner(item.id);
     return item.id;
 }
 
@@ -214,16 +241,123 @@ bool NotificationServer::invokeDefaultAction(uint id) {
     return false;
 }
 void NotificationServer::setFocusMode(bool on) {
-    if (m_focus == on) return;
-    m_focus = on;
-    QSettings settings;
-    settings.setValue(QStringLiteral("notifications/focusMode"), on);
+    QSettings shared(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
+    if (on) {
+        if (shared.value(QStringLiteral("focus/activeMode")).toString().isEmpty())
+            shared.setValue(QStringLiteral("focus/activeMode"),
+                            QStringLiteral("dnd"));
+        shared.remove(QStringLiteral("focus/manualOverrideUntil"));
+    } else {
+        shared.setValue(QStringLiteral("focus/activeMode"), QString());
+        // Turning Focus off during a scheduled window must stick
+        // until that window ends, not re-enable on the next tick.
+        shared.setValue(QStringLiteral("focus/manualOverrideUntil"),
+                        QDateTime::currentDateTime().addSecs(3600)
+                            .toString(Qt::ISODate));
+    }
+    shared.sync();
+    reloadFocus();
+}
+bool NotificationServer::breakthrough(const Item& it) const {
+    if (m_effectiveMode.isEmpty() || it.urgency >= 2) return true;
+    for (const QString& allowed : m_allowedApps) {
+        if (allowed.isEmpty()) continue;
+        if (it.app.contains(allowed, Qt::CaseInsensitive)
+            || it.desktopEntry.contains(allowed, Qt::CaseInsensitive))
+            return true;
+    }
+    if (m_timeSensitive && (it.timeSensitive
+        || it.category == QLatin1String("call")
+        || it.category == QLatin1String("im.received")))
+        return true;
+    return false;
+}
+void NotificationServer::reloadFocus() {
+    QSettings shared(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
+    QString mode = shared.value(QStringLiteral("focus/activeMode")).toString();
+    const QDateTime now = QDateTime::currentDateTime();
+    if (mode.isEmpty()) {
+        const QDateTime overrideUntil = QDateTime::fromString(
+            shared.value(QStringLiteral("focus/manualOverrideUntil")).toString(),
+            Qt::ISODate);
+        if (!overrideUntil.isValid() || now >= overrideUntil) {
+            // Scheduled modes: built-ins + custom, first match wins.
+            QStringList ids = {QStringLiteral("dnd"), QStringLiteral("work"),
+                               QStringLiteral("personal"), QStringLiteral("sleep")};
+            for (const QString& e : shared.value(
+                     QStringLiteral("focus/customModes")).toStringList())
+                ids.append(e.section(QLatin1Char('|'), 0, 0));
+            for (const QString& id : ids) {
+                const QString base = QStringLiteral("focus/") + id
+                                     + QLatin1Char('/');
+                if (!shared.value(base + QStringLiteral("scheduleEnabled"),
+                                  false).toBool()) continue;
+                const QString days = shared.value(
+                    base + QStringLiteral("scheduleDays"),
+                    QStringLiteral("everyday")).toString();
+                const int dow = now.date().dayOfWeek(); // Mon=1..Sun=7
+                const bool dayOk = days == QLatin1String("everyday")
+                    || (days == QLatin1String("weekdays") && dow <= 5)
+                    || (days == QLatin1String("weekends") && dow >= 6)
+                    || days.contains(QString::number(dow));
+                if (!dayOk) continue;
+                const QTime start = QTime::fromString(
+                    shared.value(base + QStringLiteral("scheduleStart"),
+                                 QStringLiteral("22:00")).toString(),
+                    QStringLiteral("HH:mm"));
+                const QTime end = QTime::fromString(
+                    shared.value(base + QStringLiteral("scheduleEnd"),
+                                 QStringLiteral("07:00")).toString(),
+                    QStringLiteral("HH:mm"));
+                if (!start.isValid() || !end.isValid()) continue;
+                const QTime t = now.time();
+                const bool inWindow = start <= end
+                    ? (t >= start && t < end)
+                    : (t >= start || t < end); // overnight window
+                if (inWindow) { mode = id; break; }
+            }
+        }
+    }
+    QString name;
+    if (mode == QLatin1String("dnd")) name = QStringLiteral("Do Not Disturb");
+    else if (!mode.isEmpty()) {
+        name = mode; name[0] = name[0].toUpper();
+        for (const QString& e : shared.value(
+                 QStringLiteral("focus/customModes")).toStringList())
+            if (e.startsWith(mode + QLatin1Char('|')))
+                name = e.mid(mode.size() + 1);
+    }
+    const QString base = QStringLiteral("focus/") + mode + QLatin1Char('/');
+    const QStringList allowed = mode.isEmpty() ? QStringList()
+        : shared.value(base + QStringLiteral("allowedApps")).toStringList();
+    const bool ts = mode.isEmpty() || shared.value(
+        base + QStringLiteral("timeSensitive"), true).toBool();
+    const bool badges = !mode.isEmpty() && shared.value(
+        base + QStringLiteral("hideBadges"), false).toBool();
+    const bool dim = !mode.isEmpty() && shared.value(
+        base + QStringLiteral("dimLockScreen"), false).toBool();
+    const bool changed = mode != m_effectiveMode || name != m_effectiveName
+        || allowed != m_allowedApps || ts != m_timeSensitive
+        || badges != m_hideBadges || dim != m_dimLock;
+    m_effectiveMode = mode; m_effectiveName = name;
+    m_allowedApps = allowed; m_timeSensitive = ts;
+    m_hideBadges = badges; m_dimLock = dim;
+    // Focus status for apps that read the shared store.
+    const bool share = !mode.isEmpty() && shared.value(
+        base + QStringLiteral("shareStatus"), true).toBool();
+    if (shared.value(QStringLiteral("focus/statusMode")).toString()
+            != (share ? mode : QString())) {
+        shared.setValue(QStringLiteral("focus/statusMode"),
+                        share ? mode : QString());
+        shared.sync();
+    }
+    if (!changed) return;
     emit focusModeChanged();
-    if (on) { // quiet starts now: pull non-critical banners down
+    if (!mode.isEmpty()) { // quiet starts now: pull held banners down
         QVector<uint> keep;
         for (uint id : m_bannerIds) {
             Item* it = find(id);
-            if (it && it->urgency >= 2) keep.append(id);
+            if (it && breakthrough(*it)) keep.append(id);
         }
         if (keep != m_bannerIds) { m_bannerIds = keep; emit bannersChanged(); }
     }
@@ -235,6 +369,7 @@ void NotificationServer::sendTestNotification() {
            {QStringLiteral("default"), QStringLiteral("Open")}, {}, -1);
 }
 void NotificationServer::tick() {
+    reloadFocus(); // schedule windows start/end without a file change
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     bool bannersDirty = false, itemsDirty = false;
     for (int i = m_bannerIds.size() - 1; i >= 0; --i) {
@@ -250,7 +385,7 @@ void NotificationServer::tick() {
             it.createdMs = now;
             it.bannerDeadlineMs = now + 6000;
             itemsDirty = true;
-            if (!m_focus || it.urgency >= 2) {
+            if (breakthrough(it)) {
                 m_bannerIds.prepend(it.id);
                 bannersDirty = true;
             }
