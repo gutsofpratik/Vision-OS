@@ -1377,3 +1377,111 @@ GlassWindow {
                                     Text { text: win.fmt12(evStart.text); color: win.calRed
                                         font.family: Theme.font; font.pixelSize: 12 } }
                                 GlassToggle { on: win.remTimeOn
+                                    onToggled: value => { win.remTimeOn = value; win.editorAllDay = !value } } }
+                            Rectangle { width: parent.width; height: 1; color: Theme.separator }
+                            Row { width: parent.width
+                                Text { width: parent.width - 110; height: 26
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Repeat"); color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                Rectangle { width: 110; height: 26; radius: 8; color: Theme.hover
+                                    Text { anchors.centerIn: parent; text: win.remRepeat
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                    MouseArea { id: remRepeatArea; anchors.fill: parent
+                                        onClicked: win.openPicker(remRepeatArea.parent,
+                                            "remRepeat",
+                                            win.pickerOpts(["Never","Daily","Weekly","Monthly","Yearly"])) } } } } }
+                    SectionLabel { text: qsTr("Organization") }
+                    GlassPanel { width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
+                        height: orgCol.implicitHeight + 24
+                        Column { id: orgCol; anchors.fill: parent; anchors.margins: 12; spacing: 10
+                            Row { width: parent.width
+                                Text { width: parent.width - 130; height: 26
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("List"); color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                Row { spacing: 5
+                                    Rectangle { width: 9; height: 9; radius: 4.5
+                                        anchors.verticalCenter: parent.verticalCenter; color: Theme.accent }
+                                    Text { text: qsTr("Reminders"); color: Theme.text
+                                        font.family: Theme.font; font.pixelSize: 12 }
+                                    GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        anchors.verticalCenter: parent.verticalCenter; color: Theme.muted } } }
+                            Rectangle { width: parent.width; height: 1; color: Theme.separator }
+                            Row { width: parent.width
+                                Text { width: parent.width - 110; height: 26
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Priority"); color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                Rectangle { width: 110; height: 26; radius: 8; color: Theme.hover
+                                    Text { anchors.centerIn: parent; text: win.remPriority
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                    MouseArea { id: remPrioArea; anchors.fill: parent
+                                        onClicked: win.openPicker(remPrioArea.parent,
+                                            "remPriority",
+                                            win.pickerOpts(["None","Low","Medium","High"])) } } }
+                            Rectangle { width: parent.width; height: 1; color: Theme.separator }
+                            Row { width: parent.width
+                                Text { width: parent.width - 54; height: 26
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Location"); color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                GlassToggle { on: win.remLocationOn
+                                    onToggled: value => win.remLocationOn = value } } } } }
+                Row { width: parent.width; spacing: 8
+                    visible: win.editingId.length > 0
+                    GlassButton { label: qsTr("Delete"); danger: true
+                        onClicked: { win.pendingDeleteId = win.editingId
+                                     win.inspectorOpen = false
+                                     deleteDialog.open() } }
+                    GlassButton { label: qsTr("Duplicate")
+                        onClicked: {
+                            var id = Calendar.addEvent(
+                                insTitle.text, evDate.text,
+                                win.editorAllDay ? "" : evStart.text,
+                                win.editorAllDay ? "" : evEnd.text,
+                                insLocation.text, insNotes.text,
+                                win.editorColor)
+                            if (id.length > 0) win.inspectorOpen = false } } }
+                Row { width: parent.width; spacing: 8
+                    GlassButton { label: qsTr("Cancel")
+                        onClicked: win.inspectorOpen = false }
+                    Item { width: parent.width - 210; height: 1 }
+                    GlassButton { label: win.editorType === "reminder" ? qsTr("Add Reminder")
+                                      : (win.editingId.length > 0 ? qsTr("Save") : qsTr("Add Event"))
+                        primary: true; onClicked: win.saveInspector() } }
+                Text { visible: Calendar.error.length > 0; text: Calendar.error
+                    color: Theme.danger; font.family: Theme.font; font.pixelSize: 12
+                    width: parent.width; wrapMode: Text.Wrap }
+            } }
+
+
+    // ---- picker popover (macOS grammar for Alert/Repeat/etc.) --------
+    property string pickerProp: ""
+    property var pickerOptions: []
+    function pickerOpts(list) {
+        var out = []
+        for (var i = 0; i < list.length; i++)
+            out.push({ label: list[i], value: list[i] })
+        return out
+    }
+    function openPicker(anchor, prop, options) {
+        win.pickerProp = prop; win.pickerOptions = options
+        pickerPop.panelHeight = options.length * 32 + 24
+        pickerPop.openAt(anchor)
+    }
+    GlassPopover { id: pickerPop; panelWidth: 230
+        Column { anchors.fill: parent; spacing: 2
+            Repeater { model: win.pickerOptions
+                Rectangle { id: pickOpt; required property var modelData
+                    width: parent.width; height: 30; radius: 8
+                    readonly property bool current:
+                        win.pickerProp === "editorColor"
+                            ? win.editorColor === pickOpt.modelData.value
+                            : win[win.pickerProp] === pickOpt.modelData.value
+                    color: pickOptArea.containsMouse ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Rectangle { visible: pickOpt.modelData.hex !== undefined
+                        width: 10; height: 10; radius: 5
+                        anchors.left: parent.left; anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
