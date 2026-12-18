@@ -16,7 +16,10 @@
 // Cancel via resolveExtractConflict()/cancelExtractConflict().
 // Jobs are async with line/percent progress and a real cancel; a failed
 // or cancelled create removes its partial archive, a failed extract
-// says partial files may remain. Missing tool or non-zero exit is
+// says partial files may remain. Create stores entry paths relative to
+// the sources' common parent folder (never absolute home paths) for
+// every format, and refuses a destination inside a source folder.
+// Missing tool or non-zero exit is
 // reported with the tool's own stderr — never a silent success.
 // Password-protected archives are not supported and are not faked.
 class ArchiveBackend : public QObject {
@@ -113,7 +116,8 @@ private:
     QString unsafeReason(const QVariantList& rows) const; // "" when safe
     void setStatus(const QString& text, bool error);
     void runJob(Job job, const QString& exe, const QStringList& args,
-                const QString& what, const QString& successStatus);
+                const QString& what, const QString& successStatus,
+                const QString& workingDirectory = QString());
     void rebuildSourceRows();
     QString m_status, m_job, m_success, m_archiveName, m_archiveInfo;
     QString m_totalText, m_sourcesTotalText, m_pendingArchive;
