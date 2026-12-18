@@ -108,3 +108,36 @@ the scan for QA fixtures. Still missing: ratings/reviews (no local
 source), per-app permissions editor, offline queue, AUR review.
 Builder note: `zlib` should join the PKGBUILD depends so gzip
 catalogs parse in the ISO; the app still builds/runs without it.
+
+Permissions + offline pass (Dec 18, 2026): Permissions sheet
+(read-only) from Discover detail, the install sheet and Installed —
+installed Flatpak shows `flatpak info --user --show-permissions`
+humanised (network/sockets/devices/filesystems/bus policy, broad
+access flagged: host/home filesystem, all devices, full bus) plus
+the user's own overrides (`flatpak override --user --show`, per-app
+and global, removals shown as removed); not-yet-installed Flatpak
+shows the sandbox declared in `remote-info --show-metadata`, and
+says so; Arch/AUR are labelled not sandboxed, never given a fake
+permission list. Raw flatpak output stays visible in the sheet; no
+editor yet (change via `flatpak override`/Flatseal, as the sheet
+says). Offline: connectivity from QNetworkInformation (unknown when
+no backend answers — never guessed; `GLASS_STORE_OFFLINE=1/0` QA
+override, labelled in Sources); last search/category results and
+update/system lists cached in QSettings and restored labelled with
+their age (banner + Sources > Connection and cache, clearable);
+search/update failures restore the matching cache or say the state
+is unknown — never "up to date" on a failed check; a Flatpak stage
+failing offline keeps labelled partial Arch results; checkupdates
+failure falls back to the local sync DB, labelled possibly stale.
+Installs/updates requested offline — or failed with a
+network-looking error (heuristic, labelled as one; verbatim output
+kept) — queue on disk (Updates > Waiting to retry, deduped,
+attempts + last error shown, Retry/Remove): Flatpak items retry
+automatically when connectivity returns (max 3 attempts, then they
+wait for a manual retry), Arch/system items only on a manual tap
+(admin authorisation/snapshot confirm must never pop up unprompted).
+Queued is never reported as installed; cancelling never queues or
+drops a queued item. Builder note: Qt Network joins the link line
+(QNetworkInformation; the NetworkManager backend ships with Qt) —
+verify qt6-base Network in PKGBUILD depends. Still missing:
+ratings/reviews, permissions editor, AUR review.
