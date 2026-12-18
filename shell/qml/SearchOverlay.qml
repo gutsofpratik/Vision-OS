@@ -139,3 +139,166 @@ Window {
         if (win.hasApp("glass-files"))
             list[list.length] = { action: "files", label: "Open Files", keys: "files finder folder" }
         if (win.hasApp("glass-terminal"))
+            list[list.length] = { action: "terminal", label: "Open Terminal", keys: "terminal shell console" }
+        return list
+    }
+    function actionResults(t, limit, controlsOnly) {
+        var out = [], list = win.actionList()
+        for (var i = 0; i < list.length && out.length < limit; ++i) {
+            var a = list[i]
+            if (controlsOnly && ["wifi", "bluetooth", "mute", "vol-up", "vol-down",
+                                 "bright-up", "bright-down"].indexOf(a.action) < 0) continue
+            if (t === "" || a.label.toLowerCase().indexOf(t) >= 0 || a.keys.indexOf(t) >= 0)
+                out.push({ kind: "action", label: a.label, detail: "Action", icon: "", action: a.action })
+        }
+        return out
+    }
+    function fileResults(t, limit) {
+        if (t === "") return []
+        var files = Apps.searchFiles(t, limit), out = []
+        for (var i = 0; i < files.length; ++i)
+            out.push({ kind: "file", label: files[i].name, detail: files[i].detail,
+                       icon: "", path: files[i].path })
+        return out
+    }
+    // --- calculator: + - * / % ^ ( ) unary, pi/e, sqrt/abs/round/floor/
+    // ceil/sin/cos/tan/log/ln/exp, implicit multiplication, postfix %.
+    function calculate(expr) {
+        var tokens = [], i = 0, m
+        var s = expr.replace(/,/g, "")
+        while (i < s.length) {
+            var ch = s.charAt(i)
+            if (ch === " " || ch === "\t") { ++i; continue }
+            if (/[0-9.]/.test(ch)) {
+                m = /^[0-9]*\.?[0-9]+/.exec(s.substring(i))
+                if (!m) return { ok: false }
+                tokens.push({ t: "num", v: parseFloat(m[0]) }); i += m[0].length; continue
+            }
+            if (/[a-zA-Z]/.test(ch)) {
+                m = /^[a-zA-Z]+/.exec(s.substring(i))
+                tokens.push({ t: "name", v: m[0].toLowerCase() }); i += m[0].length; continue
+            }
+            if ("+-*/%^".indexOf(ch) >= 0) { tokens.push({ t: "op", v: ch }); ++i; continue }
+            if (ch === "(") { tokens.push({ t: "lp" }); ++i; continue }
+            if (ch === ")") { tokens.push({ t: "rp" }); ++i; continue }
+            return { ok: false }
+        }
+        if (tokens.length === 0) return { ok: false }
+        var pos = 0
+        function peek() { return pos < tokens.length ? tokens[pos] : null }
+        function parseExpr() {
+            var v = parseTerm()
+            while (peek() && peek().t === "op" && (peek().v === "+" || peek().v === "-")) {
+                var op = tokens[pos++].v, rhs = parseTerm()
+                v = op === "+" ? v + rhs : v - rhs
+            }
+            return v
+        }
+        function parseTerm() {
+            var v = parseFactor()
+            while (peek()) {
+                var tk = peek()
+                if (tk.t === "op" && (tk.v === "*" || tk.v === "/" || tk.v === "%")) {
+                    ++pos
+                    var rhs = parseFactor()
+                    v = tk.v === "*" ? v * rhs : tk.v === "/" ? v / rhs : v % rhs
+                } else if (tk.t === "lp" || tk.t === "name" || tk.t === "num") {
+                    v = v * parseFactor() // implicit multiplication: 2pi, 2(3+4)
+                } else break
+            }
+            return v
+        }
+        function parseFactor() {
+            var tk = peek()
+            if (tk && tk.t === "op" && tk.v === "-") { ++pos; return -parseFactor() }
+            if (tk && tk.t === "op" && tk.v === "+") { ++pos; return parseFactor() }
+            return parsePower()
+        }
+        function parsePower() {
+            var v = parseAtom()
+            var tk = peek()
+            if (tk && tk.t === "op" && tk.v === "^") { ++pos; v = Math.pow(v, parseFactor()) }
+            // Postfix percent only when % is not a binary modulo.
+            while (peek() && peek().t === "op" && peek().v === "%") {
+                var next = pos + 1 < tokens.length ? tokens[pos + 1] : null
+                if (next && (next.t === "num" || next.t === "lp" || next.t === "name")) break
+                ++pos; v = v / 100
+            }
+            return v
+        }
+        function parseAtom() {
+            var tk = peek()
+            if (!tk) throw "end"
+            if (tk.t === "num") { ++pos; return tk.v }
+            if (tk.t === "lp") {
+                ++pos
+                var v = parseExpr()
+                if (!peek() || peek().t !== "rp") throw "paren"
+                ++pos; return v
+            }
+            if (tk.t === "name") {
+                ++pos
+                if (tk.v === "pi") return Math.PI
+                if (tk.v === "e") return Math.E
+                var fns = { sqrt: Math.sqrt, abs: Math.abs, round: Math.round,
+                            floor: Math.floor, ceil: Math.ceil, sin: Math.sin,
+                            cos: Math.cos, tan: Math.tan, log: Math.log10,
+                            ln: Math.log, exp: Math.exp }
+                if (!fns[tk.v]) throw "name"
+                if (!peek() || peek().t !== "lp") throw "call"
+                ++pos
+                var arg = parseExpr()
+                if (!peek() || peek().t !== "rp") throw "paren"
+                ++pos
+                return fns[tk.v](arg)
+            }
+            throw "atom"
+        }
+        try {
+            var value = parseExpr()
+            if (pos !== tokens.length || !isFinite(value)) return { ok: false }
+            return { ok: true, value: value }
+        } catch (e) {
+            return { ok: false }
+        }
+    }
+    function formatNumber(v) {
+        if (Math.abs(v - Math.round(v)) < 1e-10) return String(Math.round(v))
+        return String(parseFloat(v.toPrecision(12)))
+    }
+    function calcRow(expr) {
+        var r = win.calculate(expr)
+        if (!r.ok) return null
+        return { kind: "calc", label: "= " + win.formatNumber(r.value),
+                 detail: expr + "  ·  Enter copies the result", icon: "",
+                 value: win.formatNumber(r.value) }
+    }
+    function rebuild() {
+        var q = field.text.trim(), t = q.toLowerCase()
+        win.mode = ""; win.term = t
+        var out = []
+        if (q.indexOf(">") === 0) {
+            win.mode = "actions"; win.term = q.substring(1).trim().toLowerCase()
+            out = win.actionResults(win.term, 12, false)
+        } else if (q.indexOf("=") === 0) {
+            win.mode = "calc"; win.term = q.substring(1).trim()
+            var row = win.term === "" ? null : win.calcRow(win.term)
+            out = row ? [row] : [{ kind: "none", icon: "",
+                label: win.term === "" ? "Type an expression, e.g. = 12 * (3 + 4)" : "Not a valid expression",
+                detail: "Calculator: + - * / % ^ ( ) sqrt() pi" }]
+        } else if (/^[afc]:/i.test(q)) {
+            var prefix = q.charAt(0).toLowerCase()
+            win.term = q.substring(2).trim().toLowerCase()
+            if (prefix === "a") { win.mode = "apps"; out = win.appResults(win.term, 12) }
+            else if (prefix === "f") { win.mode = "files"; out = win.fileResults(win.term, 12) }
+            else {
+                win.mode = "controls"
+                out = win.settingsResults(win.term, 9)
+                      .concat(win.actionResults(win.term, 7, true))
+            }
+        } else if (t === "") {
+            out = win.appResults("", 9)
+        } else {
+            if ((/^[0-9]/.test(t) || t.charAt(0) === "(" || t.charAt(0) === ".")
+                    && /[+\-*/%^]/.test(t)) {
+                var crow = win.calcRow(q)
