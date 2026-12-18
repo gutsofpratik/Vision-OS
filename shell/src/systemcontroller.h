@@ -81,6 +81,12 @@ public:
     // off stops capture; Search clears the store on seeing it off.
     Q_INVOKABLE QStringList clipboardHistory() const;
     Q_INVOKABLE void clearClipboardHistory();
+    // Calendar events for Search (Settings > Search > Calendar
+    // events): read-only view of glass-calendar's local events.json
+    // (title/date/time/location), matched case-insensitively.
+    // Missing/corrupt file = no rows, never invented events.
+    Q_INVOKABLE QVariantList calendarEvents(const QString& term,
+                                            int limit) const;
     // Async PAM verify for the current user; result via authFinished().
     // The password copy is wiped after use; a second call while one is in
     // flight is refused through authFinished(false, ...), not queued.

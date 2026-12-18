@@ -11,6 +11,7 @@
 #include <QSettings>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QDateTime>
 #include <QDBusInterface>
 #include <QDBusMessage>
@@ -514,6 +515,51 @@ void SystemController::clearClipboardHistory(){
     QSettings settings;
     settings.remove(QStringLiteral("search/clipboardHistory"));
     settings.sync();
+}
+QVariantList SystemController::calendarEvents(const QString& term,
+                                              int limit) const {
+    QVariantList out;
+    const QString needle = term.trimmed().toLower();
+    if (needle.size() < 2 || limit <= 0) return out;
+    // glass-calendar: org GlassOS, app glass-calendar, AppDataLocation
+    // = <GenericData>/GlassOS/glass-calendar/events.json.
+    const QString path = QStandardPaths::writableLocation(
+                             QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/GlassOS/glass-calendar/events.json");
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isArray()) return out;
+    struct Row { QString date, time; QVariantMap map; };
+    QList<Row> rows;
+    for (const QJsonValue& v : doc.array()) {
+        if (!v.isObject()) continue;
+        const QVariantMap m = v.toObject().toVariantMap();
+        const QString title = m.value(QStringLiteral("title")).toString();
+        if (title.isEmpty()) continue;
+        const QString hay = (title + QLatin1Char(' ')
+            + m.value(QStringLiteral("location")).toString()
+            + QLatin1Char(' ')
+            + m.value(QStringLiteral("notes")).toString()).toLower();
+        if (!hay.contains(needle)) continue;
+        rows.append({m.value(QStringLiteral("date")).toString(),
+                     m.value(QStringLiteral("time")).toString(),
+                     {{QStringLiteral("title"), title},
+                      {QStringLiteral("date"),
+                       m.value(QStringLiteral("date")).toString()},
+                      {QStringLiteral("time"),
+                       m.value(QStringLiteral("time")).toString()},
+                      {QStringLiteral("location"),
+                       m.value(QStringLiteral("location")).toString()}}});
+    }
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+        return a.date != b.date ? a.date < b.date : a.time < b.time;
+    });
+    for (const Row& r : rows) {
+        if (out.size() >= limit) break;
+        out.append(r.map);
+    }
+    return out;
 }
 bool SystemController::lockSession(){ return run(QStringLiteral("loginctl"),{QStringLiteral("lock-session")}); }
 QString SystemController::userName() const {
