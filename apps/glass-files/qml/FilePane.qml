@@ -130,7 +130,7 @@ Item {
             onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
             onBackgroundContext: (x, y) => root.backgroundContext(x, y)
             onNewFolderRequested: root.newFolderRequested() }
-        ColumnView { anchors.fill: parent
+        ColumnView { id: columnView; anchors.fill: parent
             visible: root.model.viewMode === "columns"
             model: root.model; paneId: root.paneId
             paneActive: root.active; dropHandler: root.dropHandler
@@ -153,8 +153,15 @@ Item {
         DropArea { id: paneDrop; anchors.fill: parent
             keys: ["text/uri-list"]
             property string dropAction: ""
+            // Stand down while a folder row inside a view is the
+            // hovered drop target: overlapping DropAreas would
+            // otherwise both accept and transfer twice.
             enabled: root.model.specialMode.length === 0
                      && root.model.tagFilter.length === 0
+                     && fileList.folderDropHover === 0
+                     && iconView.folderDropHover === 0
+                     && gallery.folderDropHover === 0
+                     && columnView.folderDropHover === 0
             onEntered: drag => {
                 dropAction = root.dropHandler
                     ? root.dropHandler("probe", drag, root.model.path,
