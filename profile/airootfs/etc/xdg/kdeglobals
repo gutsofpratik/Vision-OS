@@ -1,0 +1,4 @@
+[Icons]
+# MacTahoe icon theme (glass-icon-theme package, GPL-3.0 upstream).
+# Dark is the default appearance; light appearance uses MacTahoe-light.
+Theme=MacTahoe-dark
