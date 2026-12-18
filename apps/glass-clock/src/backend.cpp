@@ -118,7 +118,7 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
         m_settingsExtra = s0;
         m_lastTimerSeconds = s0.value(QStringLiteral("lastTimerSeconds")).toInt();
         const QString snd = s0.value(QStringLiteral("timerSound")).toString();
-        if (!snd.isEmpty()) m_timerSound = snd;
+        if (!snd.isEmpty()) m_timerSound = GlassAlarm::timerSoundTone(snd);
         const GlassAlarm::AlarmSettings alarm = GlassAlarm::loadAlarmSettings();
         m_alarmSound = alarm.soundName;
         m_alarmVolume = alarm.volume;
@@ -378,9 +378,77 @@ void ClockBackend::saveTimerSeconds(int seconds) {
     persist();
 }
 void ClockBackend::saveTimerSound(const QString& sound) {
-    if (sound.isEmpty() || sound == m_timerSound) return;
-    m_timerSound = sound;
+    if (!GlassAlarm::isKnownTimerSound(sound)) return;
+    const QString tone = GlassAlarm::timerSoundTone(sound);
+    if (tone == m_timerSound) return;
+    m_timerSound = tone;
     persist();
+}
+
+void ClockBackend::killTimerProc() {
+    if (!m_timerProc) return;
+    QProcess* proc = m_timerProc;
+    m_timerProc = nullptr;
+    proc->disconnect(this);
+    proc->kill();
+    proc->deleteLater();
+}
+
+void ClockBackend::startTimerTone(bool repeat) {
+    // A repeat restart keeps the original 60 s deadline; only the
+    // first ring (or a preview, which never rings) resets it.
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    const qint64 ringUntil = !repeat ? 0
+        : m_timerRingUntilMs > now ? m_timerRingUntilMs
+                                   : now + 60 * 1000;
+    killTimerProc();
+    m_timerRingUntilMs = 0;
+    if (m_timerSound == QStringLiteral("none") || m_alarmVolume <= 0)
+        return; // the user's own silent choice, not a failure
+    GlassAlarm::AlarmSettings settings;
+    settings.soundName = m_timerSound;
+    settings.volume = m_alarmVolume;
+    bool silent = false;
+    const QString file = GlassAlarm::resolveAlarmSoundFile(settings, &silent);
+    if (silent) return;
+    if (file.isEmpty()) {
+        m_error = QStringLiteral("Timer sound file not found — bundled tones are not installed yet.");
+        emit changed();
+        return;
+    }
+    const GlassAlarm::SoundPlayerCommand cmd =
+        GlassAlarm::soundPlayerCommand(file, m_alarmVolume);
+    if (cmd.program.isEmpty()) {
+        m_error = QStringLiteral("No sound player found (paplay/pw-play/ffplay/aplay) — timer finished silently.");
+        emit changed();
+        return;
+    }
+    if (!m_error.isEmpty()) {
+        m_error.clear();
+        emit changed();
+    }
+    m_timerRingUntilMs = ringUntil;
+    m_timerProc = new QProcess(this);
+    QProcess* proc = m_timerProc;
+    connect(proc, &QProcess::finished, this,
+            [this, proc](int, QProcess::ExitStatus) {
+                if (m_timerProc != proc) return;
+                m_timerProc = nullptr;
+                proc->deleteLater();
+                // Ring again until dismissed or the 60 s cap passes.
+                if (m_timerRingUntilMs > QDateTime::currentMSecsSinceEpoch())
+                    startTimerTone(true);
+                else
+                    m_timerRingUntilMs = 0;
+            });
+    m_timerProc->start(cmd.program, cmd.args);
+}
+
+void ClockBackend::playTimerSound() { startTimerTone(true); }
+void ClockBackend::previewTimerSound() { startTimerTone(false); }
+void ClockBackend::stopTimerSound() {
+    m_timerRingUntilMs = 0;
+    killTimerProc();
 }
 
 void ClockBackend::saveAlarmSound(const QString& name) {
