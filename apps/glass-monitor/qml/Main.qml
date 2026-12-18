@@ -614,3 +614,107 @@ GlassWindow {
                                     width: 5; height: 18
                                     Rectangle { anchors.bottom: parent.bottom
                                                 width: parent.width; height: parent.height
+                                                radius: 2; color: Theme.off; opacity: 0.5 }
+                                    Rectangle { anchors.bottom: parent.bottom
+                                                width: parent.width; radius: 2
+                                                color: Theme.accent
+                                                height: Math.max(2, parent.height
+                                                    * Math.min(1, coreBar.modelData.percent / 100)) } } } } } }
+                Rectangle { width: 1; height: parent.height - 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.separator }
+                Column { width: 196; anchors.verticalCenter: parent.verticalCenter
+                    // CPU: Threads / Processes lead, load + uptime follow.
+                    StatRow { visible: win.tab === "cpu"; width: 196; strong: true
+                              label: qsTr("Threads"); value: String(Mon.threadCount) }
+                    StatRow { visible: win.tab === "cpu"; width: 196; strong: true
+                              label: qsTr("Processes"); value: String(Mon.processCount) }
+                    StatRow { visible: win.tab === "cpu"; width: 196
+                              label: qsTr("Load Average"); value: Mon.loadAverage }
+                    StatRow { visible: win.tab === "cpu"; width: 196
+                              label: qsTr("Uptime"); value: Mon.uptime }
+                    Repeater { model: win.tab === "cpu" ? [] : win.stats().slice(3)
+                        delegate: StatRow { required property var modelData
+                            width: 196
+                            label: modelData.l; value: modelData.v } } } }
+            // ---- Detail strip: memory breakdown / energy / volumes --
+            Rectangle { visible: win.detailVisible; width: parent.width
+                        height: 1; color: Theme.separator }
+            Item { visible: win.detailVisible; width: parent.width; height: 46
+                Flow { visible: win.tab === "memory"; anchors.fill: parent
+                       spacing: 18
+                    Repeater { model: Mon.memBreakdown
+                        delegate: Row { id: memRow; required property var modelData
+                            spacing: 8
+                            Text { text: memRow.modelData.label; width: 92
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   elide: Text.ElideRight
+                                   anchors.verticalCenter: parent.verticalCenter }
+                            Rectangle { width: 72; height: 6; radius: 3; color: Theme.off
+                                        anchors.verticalCenter: parent.verticalCenter
+                                Rectangle { height: parent.height; radius: 3
+                                            color: Theme.accent
+                                    width: parent.width * Math.min(1, memRow.modelData.kb
+                                        / Math.max(1, Mon.memBreakdown[0].kb)) } }
+                            Text { text: memRow.modelData.value; color: Theme.text
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.callout
+                                   anchors.verticalCenter: parent.verticalCenter } } } }
+                Row { visible: win.tab === "energy"; anchors.fill: parent; spacing: 16
+                    Rectangle { visible: Mon.batteryPresent; width: 170
+                                height: 8; radius: 4; color: Theme.off
+                                anchors.verticalCenter: parent.verticalCenter
+                        Rectangle { height: parent.height; radius: 4
+                                    color: Theme.accent
+                                    width: parent.width
+                                           * Math.max(0, Mon.batteryPercent) / 100 } }
+                    Text { width: Mon.batteryPresent ? 330 : 460
+                           anchors.verticalCenter: parent.verticalCenter
+                           wrapMode: Text.Wrap; maximumLineCount: 2
+                           elide: Text.ElideRight
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout; lineHeight: 1.25
+                           text: Mon.batteryPresent ? Mon.batteryDetail
+                               : qsTr("No battery or thermal sensors are reported on this machine. Energy per process is shown as CPU time.") }
+                    Flow { width: parent.width - (Mon.batteryPresent ? 532 : 476)
+                           anchors.verticalCenter: parent.verticalCenter
+                           spacing: 14
+                        Repeater { model: Mon.thermals
+                            delegate: Row { id: thRow; required property var modelData
+                                spacing: 6
+                                Text { text: thRow.modelData.name; color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout }
+                                Text { text: thRow.modelData.temp; color: Theme.text
+                                       font.family: Theme.monoFont
+                                       font.pixelSize: Theme.callout } } } } }
+                Flow { visible: win.tab === "disk"; anchors.fill: parent; spacing: 20
+                    Repeater { model: Mon.volumes
+                        delegate: Column { id: volRow; required property var modelData
+                            width: 262; spacing: 4
+                            Row { width: parent.width; spacing: 8
+                                Text { text: volRow.modelData.mount; color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout
+                                       font.weight: Font.DemiBold }
+                                Text { text: qsTr("%1 of %2 · %3 free")
+                                            .arg(volRow.modelData.used)
+                                            .arg(volRow.modelData.total)
+                                            .arg(volRow.modelData.avail)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout } }
+                            Rectangle { width: parent.width; height: 6; radius: 3
+                                        color: Theme.off
+                                Rectangle { height: parent.height; radius: 3
+                                            color: volRow.modelData.percent > 90
+                                                   ? Theme.danger : Theme.accent
+                                            width: parent.width * Math.min(1,
+                                                   volRow.modelData.percent / 100) } } } } }
+                Text { visible: win.tab === "disk" && Mon.volumes.length === 0
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("No mounted volumes reported.")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.callout } }
+        }
+    }
