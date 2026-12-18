@@ -1,0 +1,34 @@
+# Vision OS KWin glass effect package. Monorepo PKGBUILD: builds
+# ../../effects/kwin-glass in place, same pattern as glass-shell.
+# Build on Arch:  cd packaging/kwin-effect-glass && makepkg -f
+# STATUS: builds against KWin 6.8.4. 0.1.0-3 shipped in ISO but KWin
+# refused to load it in VM (Dec 18 2026): metadata.json installed under
+# share/kwin/effects/glass/ shadowed the C++ plugin as a scripted
+# package ("invalid X-Plasma-API field"). 0.1.0-4 removes that install.
+# 0.1.0-9: loaded/active/tracked in VM but paintWindow never called for
+# the Dock (pixels identical on/off). 0.1.0-10 root-cause fix: window-
+# LOCAL BackgroundEffectItem bounds (global bounds intersected to empty
+# for the Dock), ItemEffect on the WindowItem, blocksDirectScanout,
+# rendering moved to drawWindow, forced repaint on track, per-stage
+# diag counters. UNPROVEN until next VM boot. Enabled via /etc/xdg/kwinrc.
+pkgname=kwin-effect-glass
+pkgver=0.1.0
+pkgrel=13
+pkgdesc="Vision OS KWin effect: SDF bezel refraction over dual-Kawase backdrop blur"
+arch=('x86_64')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('kwin' 'qt6-base' 'kcoreaddons' 'kconfig')
+makedepends=('cmake' 'ninja' 'extra-cmake-modules' 'vulkan-headers')
+optdepends=('glass-shell: shell surfaces that request glass roles')
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../../effects/kwin-glass" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
