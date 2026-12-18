@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Spreadsheet
+Comment=Grid with formulas, saved as CSV or JSON
+Exec=glass-spreadsheet
+Icon=org.glassos.Spreadsheet
+Terminal=false
+Categories=Office;Spreadsheet;
