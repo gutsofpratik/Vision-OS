@@ -74,6 +74,13 @@
 //     last/oldest, pkexec create for Back up now, and a system
 //     timer (glass-backup.timer, one pkexec) for automatic
 //     hourly/daily snapshots. Root volume from /proc/mounts.
+//     Back up on battery is an ExecCondition in glass-backup
+//     .service (power_supply Mains/Battery check; the marker
+//     comment is the read-back, Manually keeps the service so
+//     the policy survives). Notify after old backups are
+//     deleted is an hourly user timer (glass-backup-watch)
+//     whose script diffs the snapshot list against its state
+//     file and notify-sends when numbers disappear.
 //   Startup disk                 -> efibootmgr BootNext (one-time
 //     next boot, one pkexec, re-read confirmed); not-EFI or a
 //     missing efibootmgr shows as Not available with its error.
@@ -188,6 +195,10 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(QString privateFolders READ privateFolders
                NOTIFY changed)
     Q_PROPERTY(QString backupAuto READ backupAuto NOTIFY changed)
+    Q_PROPERTY(bool backupOnBattery READ backupOnBattery
+               NOTIFY changed)
+    Q_PROPERTY(bool backupNotifyOldDeleted
+               READ backupNotifyOldDeleted NOTIFY changed)
     Q_PROPERTY(QString lastBackup READ lastBackup NOTIFY changed)
     Q_PROPERTY(QString oldestBackup READ oldestBackup
                NOTIFY changed)
@@ -258,6 +269,10 @@ public:
     bool tiledMargins() const { return m_tiledMargins; }
     QString privateFolders() const { return m_privateFolders; }
     QString backupAuto() const { return m_backupAuto; }
+    bool backupOnBattery() const { return m_backupOnBattery; }
+    bool backupNotifyOldDeleted() const {
+        return m_backupNotifyOldDeleted;
+    }
     QString lastBackup() const { return m_lastBackup; }
     QString oldestBackup() const { return m_oldestBackup; }
     QString rootVolume() const { return m_rootVolume; }
@@ -326,6 +341,12 @@ public:
     // label: Hourly | Daily | Manually (system timer, see header).
     Q_INVOKABLE void setBackupAuto(const QString& label);
     Q_INVOKABLE void backupNow();
+    // Automatic snapshots on battery power (ExecCondition in
+    // glass-backup.service; manual Back up now is unaffected).
+    Q_INVOKABLE void setBackupOnBattery(bool on);
+    // Hourly user timer diffing the snapshot list; notify-send
+    // when a previously seen snapshot number disappears.
+    Q_INVOKABLE void setBackupNotifyOldDeleted(bool on);
     // label from efiBootOptions ("Default (BootOrder)" clears
     // BootNext; "Boot0001 · Name" sets it for the next boot only).
     Q_INVOKABLE void setEfiBootNext(const QString& label);
@@ -365,6 +386,8 @@ private:
     QString m_calendarSystem, m_searchShortcut, m_addedExtensions;
     QString m_privateFolders;
     QString m_backupAuto, m_lastBackup, m_oldestBackup, m_rootVolume;
+    bool m_backupOnBattery = false;
+    bool m_backupNotifyOldDeleted = false;
     QStringList m_efiBootOptions;
     QString m_efiBootNext, m_efiError;
     QString m_secretCollections;
