@@ -8788,6 +8788,7 @@ void SettingsBackend::readSharingExtras(std::function<void()> done) {
         if (done) done();
     };
     readEnergyByApp();
+    readTrackerBlock();
     readFirmwarePower();
     auto readRemote = [this, finish] {
         readUnitState(QStringLiteral("cockpit.socket"), false,
@@ -11102,6 +11103,9 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
     }
     readRestrictions();
     readDowntimeSpec();
+    readTrackerBlock();
+    readScreenTimeLock();
+    readEnergyByApp();
     readUnitEnabled(QStringLiteral("glass-downtime.timer"), true,
                     [this, done](bool known, bool on) {
         m_downtime[QStringLiteral("known")] = known;
@@ -11112,9 +11116,20 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
                 false, [this, done](bool known2, bool on2) {
                 m_bgUpdatesKnown = known2;
                 m_bgUpdates = on2;
-                emit wiredChanged();
-                emit usersChanged();
-                if (done) done();
+                readUnitEnabled(
+                    QStringLiteral(
+                        "glass-signed-auto-allow.timer"),
+                    false, [this, done](bool known3, bool on3) {
+                    m_signedAutoAllowKnown = known3;
+                    m_signedAutoAllow = on3;
+                    readLuksRecovery([this, done] {
+                        emit wiredChanged();
+                        emit usersChanged();
+                        emit networkChanged();
+                        emit connectChanged();
+                        if (done) done();
+                    });
+                });
             });
         });
     });
@@ -12054,6 +12069,7 @@ void SettingsBackend::readDowntimeSpec() {
         m.captured(4) == QStringLiteral("1");
 }
 void SettingsBackend::applyDowntime(bool on) {
+    if (screenTimeWriteRefused(tr("Downtime"))) return;
     if (m_wiredBusy) {
         // Queue the latest spec; the in-flight write re-applies
         // it on settle rather than dropping the edit.
@@ -12148,8 +12164,12 @@ void SettingsBackend::applyDowntime(bool on) {
         });
     });
 }
-void SettingsBackend::setDowntime(bool on) { applyDowntime(on); }
+void SettingsBackend::setDowntime(bool on) {
+    if (screenTimeWriteRefused(tr("Downtime"))) return;
+    applyDowntime(on);
+}
 void SettingsBackend::setDowntimeDays(const QString& label) {
+    if (screenTimeWriteRefused(tr("Downtime"))) return;
     if (label != tr("Every day") && label != tr("Weekdays")
         && label != tr("Weekends")) {
         wiredFail(tr("Unknown downtime days: %1").arg(label));
@@ -12160,6 +12180,7 @@ void SettingsBackend::setDowntimeDays(const QString& label) {
                       .toBool());
 }
 void SettingsBackend::setDowntimeFrom(const QString& label) {
+    if (screenTimeWriteRefused(tr("Downtime"))) return;
     static const QRegularExpression timeRe(
         QStringLiteral("^([01][0-9]|2[0-3]):[0-5][0-9]$"));
     if (!timeRe.match(label).hasMatch()) {
@@ -12171,6 +12192,7 @@ void SettingsBackend::setDowntimeFrom(const QString& label) {
                       .toBool());
 }
 void SettingsBackend::setDowntimeTo(const QString& label) {
+    if (screenTimeWriteRefused(tr("Downtime"))) return;
     static const QRegularExpression timeRe(
         QStringLiteral("^([01][0-9]|2[0-3]):[0-5][0-9]$"));
     if (!timeRe.match(label).hasMatch()) {
@@ -12182,6 +12204,7 @@ void SettingsBackend::setDowntimeTo(const QString& label) {
                       .toBool());
 }
 void SettingsBackend::setDowntimeBlock(bool on) {
+    if (screenTimeWriteRefused(tr("Downtime"))) return;
     m_downtime[QStringLiteral("block")] = on;
     applyDowntime(m_downtime.value(QStringLiteral("on"))
                       .toBool());
@@ -12223,6 +12246,9 @@ void SettingsBackend::readRestrictions() {
 }
 void SettingsBackend::applyRestrictions(const QVariantMap& want,
                                         const QString& what) {
+    if (screenTimeWriteRefused(tr("Content & Privacy "
+                                  "Restrictions")))
+        return;
     if (m_wiredBusy) {
         m_restrictionsPending = want;
         m_restrictionsPendingWhat = what;
@@ -12331,4 +12357,643 @@ void SettingsBackend::setRestrictionAllow(const QString& key,
                       key == QStringLiteral("account")
                           ? tr("Allow account changes")
                           : tr("Allow passcode changes"));
+}
+
+// --- Signed-software auto-allow / tracker block / web filter /
+// Screen Time passcode / LUKS recovery status -------------------
+// Same honesty rules as the rest: writes settle on a re-read,
+// failures surface verbatim, unknowns are never shown as off.
+void SettingsBackend::setSignedAutoAllow(bool on) {
+    if (m_wiredBusy) return;
+    if (on) {
+        // No prompt for a mechanism that cannot run.
+        for (const QString& tool : {QStringLiteral("firewall-cmd"),
+                                    QStringLiteral("pacman"),
+                                    QStringLiteral("ss")}) {
+            if (QStandardPaths::findExecutable(tool).isEmpty()) {
+                const QString e = tr(
+                    "%1 is not installed, so signed software "
+                    "cannot be allowed automatically. Install "
+                    "firewalld, pacman and iproute2, then retry.")
+                    .arg(tool);
+                m_firewallError = e;
+                wiredFail(e);
+                emit connectChanged();
+                return;
+            }
+        }
+    }
+    // The watcher: a listening socket counts as "signed" when
+    // its executable is owned by a pacman package (distro
+    // packaging is the signature Linux has here; the pane says
+    // exactly that). Only ports this script opened are tracked
+    // in the state file and closed again — a port the user
+    // opened by hand is never adopted or removed.
+    static const QString script = QString::fromUtf8(R"SH(#!/bin/sh
+# Managed by Vision Settings - automatically allow signed
+# (pacman-packaged) software through firewalld. Removing this
+# file and the glass-signed-auto-allow units turns it off.
+state_dir=/var/lib/vision-signed-auto-allow
+state="$state_dir/ports"
+mkdir -p "$state_dir" || exit 1
+touch "$state"
+command -v firewall-cmd >/dev/null 2>&1 || exit 0
+firewall-cmd --state >/dev/null 2>&1 || exit 0
+if [ "$1" = cleanup ]; then
+    while read -r pp; do
+        [ -n "$pp" ] || continue
+        firewall-cmd --permanent --remove-port="$pp" >/dev/null 2>&1
+        firewall-cmd --remove-port="$pp" >/dev/null 2>&1
+    done < "$state"
+    : > "$state"
+    exit 0
+fi
+desired=$(mktemp) || exit 1
+trap 'rm -f "$desired"' EXIT
+ss -tulnpH 2>/dev/null | awk '{
+    proto = $1; n = split($5, a, ":"); port = a[n]; pid = ""
+    if (match($0, /pid=[0-9]+/))
+        pid = substr($0, RSTART + 4, RLENGTH - 4)
+    if (port ~ /^[0-9]+$/ && pid != "") print proto, port, pid
+}' | while read -r proto port pid; do
+    exe=$(readlink "/proc/$pid/exe" 2>/dev/null) || continue
+    exe=${exe% (deleted)}
+    if pacman -Qo "$exe" >/dev/null 2>&1; then
+        echo "$port/$proto"
+    fi
+done | sort -u > "$desired"
+while read -r pp; do
+    [ -n "$pp" ] || continue
+    if ! firewall-cmd --permanent --query-port="$pp" >/dev/null 2>&1; then
+        if firewall-cmd --permanent --add-port="$pp" >/dev/null 2>&1 \
+           && firewall-cmd --add-port="$pp" >/dev/null 2>&1; then
+            echo "$pp" >> "$state"
+        fi
+    elif grep -qx "$pp" "$state"; then
+        firewall-cmd --add-port="$pp" >/dev/null 2>&1
+    fi
+done < "$desired"
+kept=$(mktemp) || exit 1
+while read -r pp; do
+    [ -n "$pp" ] || continue
+    if grep -qx "$pp" "$desired"; then
+        echo "$pp" >> "$kept"
+    else
+        firewall-cmd --permanent --remove-port="$pp" >/dev/null 2>&1
+        firewall-cmd --remove-port="$pp" >/dev/null 2>&1
+    fi
+done < "$state"
+sort -u "$kept" > "$state"
+rm -f "$kept"
+)SH");
+    const QString etc = etcRootDir();
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision: allow signed software "
+        "through the firewall\nAfter=firewalld.service\n\n"
+        "[Service]\nType=oneshot\nExecStart=/bin/sh "
+        "%1/vision/signed-auto-allow.sh\n").arg(etc);
+    const QString timer = QStringLiteral(
+        "[Unit]\nDescription=Vision signed-software watcher\n\n"
+        "[Timer]\nOnBootSec=2min\nOnUnitActiveSec=2min\n\n"
+        "[Install]\nWantedBy=timers.target\n");
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmpScript =
+        dir + QStringLiteral("/signed-auto-allow.sh");
+    const QString tmpService =
+        dir + QStringLiteral("/glass-signed-auto-allow.service");
+    const QString tmpTimer =
+        dir + QStringLiteral("/glass-signed-auto-allow.timer");
+    QString error;
+    if (!writeTextFile(tmpScript, script, error)
+        || !writeTextFile(tmpService, service, error)
+        || !writeTextFile(tmpTimer, timer, error)) {
+        m_firewallError = error;
+        wiredFail(error);
+        emit connectChanged();
+        return;
+    }
+    const QString destDir = etc + QStringLiteral("/systemd/system");
+    QStringList args;
+    if (on) {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "install -D -m 0755 \"$1\" "
+                "\"$4/vision/signed-auto-allow.sh\" && "
+                "install -D -m 0644 \"$2\" "
+                "\"$3/glass-signed-auto-allow.service\" && "
+                "install -D -m 0644 \"$5\" "
+                "\"$3/glass-signed-auto-allow.timer\" && "
+                "systemctl daemon-reload && "
+                "systemctl enable --now "
+                "glass-signed-auto-allow.timer"),
+            QStringLiteral("sh"), tmpScript, tmpService, destDir,
+            etc, tmpTimer};
+    } else {
+        // Cleanup first (closes only watcher-opened ports),
+        // then remove units + script.
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "systemctl disable --now "
+                "glass-signed-auto-allow.timer 2>/dev/null; "
+                "if [ -f \"$2/vision/signed-auto-allow.sh\" ]; "
+                "then sh \"$2/vision/signed-auto-allow.sh\" "
+                "cleanup; fi; "
+                "rm -f \"$1/glass-signed-auto-allow.service\" "
+                "\"$1/glass-signed-auto-allow.timer\" "
+                "\"$2/vision/signed-auto-allow.sh\"; "
+                "systemctl daemon-reload"),
+            QStringLiteral("sh"), destDir, etc};
+    }
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    m_firewallError.clear();
+    emit wiredChanged();
+    emit connectChanged();
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, on, setError] {
+            m_wiredBusy = false;
+            QString e = setError;
+            if (e.isEmpty()
+                && (!m_signedAutoAllowKnown
+                    || m_signedAutoAllow != on))
+                e = tr("Automatically allow signed software "
+                       "was turned %1, but its watcher timer "
+                       "still reports %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             m_signedAutoAllowKnown
+                                 ? (m_signedAutoAllow
+                                        ? tr("enabled")
+                                        : tr("disabled"))
+                                 : tr("unknown"));
+            m_wiredError = e;
+            m_firewallError = e;
+            emit wiredChanged();
+            emit connectChanged();
+        });
+    });
+}
+
+void SettingsBackend::readTrackerBlock() {
+    QFile f(etcRootDir() + QStringLiteral("/hosts"));
+    if (!f.exists() || !f.open(QIODevice::ReadOnly)) {
+        m_trackerBlockKnown = false;
+        m_trackerBlock = false;
+        return;
+    }
+    m_trackerBlockKnown = true;
+    m_trackerBlock = QString::fromUtf8(f.readAll()).contains(
+        QStringLiteral("# vision-tracker-block begin"));
+}
+void SettingsBackend::setTrackerBlock(bool on) {
+    if (m_wiredBusy) return;
+    // Curated tracker/ad domains (the well-known analytics and
+    // ad-network endpoints blocklists converge on). This is a
+    // domain block, not an IP-hiding relay — the pane says so.
+    static const QStringList domains = {
+        QStringLiteral("doubleclick.net"),
+        QStringLiteral("ad.doubleclick.net"),
+        QStringLiteral("stats.g.doubleclick.net"),
+        QStringLiteral("googlesyndication.com"),
+        QStringLiteral("pagead2.googlesyndication.com"),
+        QStringLiteral("googleadservices.com"),
+        QStringLiteral("adservice.google.com"),
+        QStringLiteral("google-analytics.com"),
+        QStringLiteral("www.google-analytics.com"),
+        QStringLiteral("ssl.google-analytics.com"),
+        QStringLiteral("googletagmanager.com"),
+        QStringLiteral("connect.facebook.net"),
+        QStringLiteral("pixel.facebook.com"),
+        QStringLiteral("an.facebook.com"),
+        QStringLiteral("analytics.twitter.com"),
+        QStringLiteral("ads.twitter.com"),
+        QStringLiteral("static.ads-twitter.com"),
+        QStringLiteral("bat.bing.com"),
+        QStringLiteral("c.bing.com"),
+        QStringLiteral("clarity.ms"),
+        QStringLiteral("www.clarity.ms"),
+        QStringLiteral("ads.linkedin.com"),
+        QStringLiteral("px.ads.linkedin.com"),
+        QStringLiteral("snap.licdn.com"),
+        QStringLiteral("analytics.tiktok.com"),
+        QStringLiteral("ads.tiktok.com"),
+        QStringLiteral("hotjar.com"),
+        QStringLiteral("static.hotjar.com"),
+        QStringLiteral("script.hotjar.com"),
+        QStringLiteral("fullstory.com"),
+        QStringLiteral("rs.fullstory.com"),
+        QStringLiteral("mixpanel.com"),
+        QStringLiteral("api.mixpanel.com"),
+        QStringLiteral("segment.io"),
+        QStringLiteral("api.segment.io"),
+        QStringLiteral("amplitude.com"),
+        QStringLiteral("api.amplitude.com"),
+        QStringLiteral("cdn.heapanalytics.com"),
+        QStringLiteral("scorecardresearch.com"),
+        QStringLiteral("quantserve.com"),
+        QStringLiteral("quantcount.com"),
+        QStringLiteral("chartbeat.com"),
+        QStringLiteral("static.chartbeat.com"),
+        QStringLiteral("cdn.parsely.com"),
+        QStringLiteral("widgets.outbrain.com"),
+        QStringLiteral("cdn.taboola.com"),
+        QStringLiteral("static.criteo.net"),
+        QStringLiteral("amazon-adsystem.com"),
+        QStringLiteral("ads.yahoo.com"),
+        QStringLiteral("analytics.yahoo.com"),
+        QStringLiteral("z.moatads.com"),
+        QStringLiteral("adnxs.com"),
+        QStringLiteral("ib.adnxs.com"),
+        QStringLiteral("rubiconproject.com"),
+        QStringLiteral("pubmatic.com"),
+        QStringLiteral("openx.net"),
+        QStringLiteral("casalemedia.com"),
+        QStringLiteral("smartadserver.com"),
+        QStringLiteral("2mdn.net"),
+        QStringLiteral("track.hubspot.com"),
+        QStringLiteral("widget.intercom.io"),
+    };
+    QString block = QStringLiteral(
+        "# vision-tracker-block begin\n"
+        "# Managed by Vision Settings - tracker/ad domains\n"
+        "# mapped to 0.0.0.0. Removing this block turns\n"
+        "# Limit IP address tracking off.\n");
+    for (const QString& d : domains)
+        block += QStringLiteral("0.0.0.0 ") + d
+            + QLatin1Char('\n');
+    block += QStringLiteral("# vision-tracker-block end\n");
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmp = dir + QStringLiteral("/vision-hosts-block");
+    QString error;
+    if (on && !writeTextFile(tmp, block, error)) {
+        m_networkError = error;
+        wiredFail(error);
+        emit networkChanged();
+        return;
+    }
+    const QString hosts = etcRootDir() + QStringLiteral("/hosts");
+    QStringList args;
+    if (on) {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "touch \"$2\" && "
+                "sed -i '/# vision-tracker-block begin/,"
+                "/# vision-tracker-block end/d' \"$2\" && "
+                "cat \"$1\" >> \"$2\""),
+            QStringLiteral("sh"), tmp, hosts};
+    } else {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "sed -i '/# vision-tracker-block begin/,"
+                "/# vision-tracker-block end/d' \"$1\""),
+            QStringLiteral("sh"), hosts};
+    }
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    m_networkError.clear();
+    emit wiredChanged();
+    emit networkChanged();
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, on](const CmdResult& r) {
+        m_wiredBusy = false;
+        readTrackerBlock();
+        QString e = r.ok ? QString() : r.error;
+        if (e.isEmpty()
+            && (!m_trackerBlockKnown || m_trackerBlock != on))
+            e = tr("Limit IP address tracking was turned %1, "
+                   "but /etc/hosts still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_trackerBlockKnown
+                             ? (m_trackerBlock ? tr("the block")
+                                               : tr("no block"))
+                             : tr("an unreadable hosts file"));
+        m_wiredError = e;
+        m_networkError = e;
+        emit wiredChanged();
+        emit networkChanged();
+    });
+}
+
+QString SettingsBackend::webContentFilter() const {
+    if (!m_networkInfo.contains(QStringLiteral("manualDns")))
+        return tr("Unknown");
+    const QString dns = m_networkInfo
+        .value(QStringLiteral("manualDns")).toString();
+    if (dns.contains(QStringLiteral("1.1.1.3"))
+        || dns.contains(QStringLiteral("1.0.0.3")))
+        return tr("Limit adult websites");
+    return dns.trimmed().isEmpty() ? tr("Unrestricted")
+                                   : tr("Custom DNS");
+}
+void SettingsBackend::setWebContentFilter(const QString& label) {
+    if (screenTimeWriteRefused(tr("Web content"))) return;
+    if (label == tr("Allowed websites only")) {
+        wiredFail(tr("Allowed websites only needs an allowlist "
+                     "proxy backend, which Vision does not have "
+                     "yet — the choice was not saved as if it "
+                     "worked. Limit adult websites is live."));
+        return;
+    }
+    if (label != tr("Unrestricted")
+        && label != tr("Limit adult websites")) {
+        wiredFail(tr("Unknown web content setting: %1").arg(label));
+        return;
+    }
+    const QString now = webContentFilter();
+    if (now == label) {
+        m_wiredError.clear();
+        emit wiredChanged();
+        return;
+    }
+    if (label == tr("Unrestricted") && now == tr("Custom DNS")) {
+        wiredFail(tr("This connection has custom manual DNS "
+                     "(%1), so Unrestricted will not wipe it. "
+                     "Clear it in Network › DNS Servers first.")
+                      .arg(m_networkInfo
+                               .value(QStringLiteral("manualDns"))
+                               .toString()));
+        return;
+    }
+    const QString uuid = m_networkInfo
+        .value(QStringLiteral("primaryUuid")).toString();
+    const QString device = m_networkInfo
+        .value(QStringLiteral("device")).toString();
+    if (uuid.isEmpty()) {
+        wiredFail(tr("No active connection — web content "
+                     "filtering is set on the joined network's "
+                     "profile. Join a network, then retry."));
+        return;
+    }
+    if (m_networkBusy) return;
+    const bool limit = label == tr("Limit adult websites");
+    // Cloudflare for Families malware+adult resolvers.
+    const QString dns = limit
+        ? QStringLiteral("1.1.1.3,1.0.0.3") : QString();
+    m_networkBusy = true;
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    m_networkError.clear();
+    emit networkChanged();
+    emit wiredChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("modify"),
+         QStringLiteral("uuid"), uuid,
+         QStringLiteral("ipv4.dns"), dns,
+         QStringLiteral("ipv4.ignore-auto-dns"),
+         limit ? QStringLiteral("yes") : QStringLiteral("no")},
+        15000, kNmHint,
+        [this, device, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        auto settle = [this, label, setError](
+                          const QString& reapplyError) {
+            readNetwork([this, label, setError, reapplyError] {
+                m_networkBusy = false;
+                m_wiredBusy = false;
+                QString e = setError;
+                if (e.isEmpty() && webContentFilter() != label)
+                    e = tr("Web content was set to %1, but the "
+                           "active profile's DNS still reports "
+                           "%2.")
+                            .arg(label, webContentFilter());
+                else if (e.isEmpty() && !reapplyError.isEmpty())
+                    e = tr("Saved on the profile; applying it "
+                           "now failed (%1) — it takes effect "
+                           "on the next reconnect.")
+                            .arg(reapplyError);
+                m_wiredError = e;
+                m_networkError = e;
+                emit networkChanged();
+                emit wiredChanged();
+            });
+        };
+        if (!setError.isEmpty() || device.isEmpty()) {
+            settle(QString());
+            return;
+        }
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("device"), QStringLiteral("reapply"),
+             device},
+            20000, kNmHint,
+            [settle](const CmdResult& r2) {
+                settle(r2.ok ? QString() : r2.error); });
+    });
+}
+
+// Screen Time passcode: salted hash + lock flag in one 0600
+// JSON file. The code itself is never stored or logged.
+static QString screenTimeFile() {
+    return configBaseDir()
+        + QStringLiteral("/vision-screentime.json");
+}
+static QJsonObject loadScreenTimeFile() {
+    QFile f(screenTimeFile());
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(f.readAll()).object();
+}
+static QString screenTimeHash(const QString& salt,
+                              const QString& code) {
+    return QString::fromLatin1(QCryptographicHash::hash(
+        (salt + QLatin1Char(':') + code).toUtf8(),
+        QCryptographicHash::Sha256).toHex());
+}
+void SettingsBackend::readScreenTimeLock() {
+    const QJsonObject o = loadScreenTimeFile();
+    m_stPasscodeSet = !o.value(QStringLiteral("hash"))
+                           .toString().isEmpty();
+    m_stLocked = m_stPasscodeSet
+        && o.value(QStringLiteral("locked")).toBool();
+}
+bool SettingsBackend::screenTimeWriteRefused(const QString& what) {
+    readScreenTimeLock();
+    if (!m_stLocked || m_stUnlocked) return false;
+    const QString e = tr("%1 is locked. Enter the Screen "
+                         "Time passcode in Screen Time to "
+                         "make changes.").arg(what);
+    // Do not clear another in-flight write's busy flag.
+    if (m_wiredBusy) { m_wiredError = e; emit wiredChanged(); }
+    else wiredFail(e);
+    return true;
+}
+bool SettingsBackend::setScreenTimePasscode(
+        const QString& current, const QString& newCode) {
+    readScreenTimeLock();
+    const QJsonObject o = loadScreenTimeFile();
+    if (m_stPasscodeSet
+        && screenTimeHash(o.value(QStringLiteral("salt")).toString(),
+                          current)
+               != o.value(QStringLiteral("hash")).toString()) {
+        wiredFail(tr("The current Screen Time passcode does "
+                     "not match, so nothing was changed."));
+        return false;
+    }
+    if (newCode.isEmpty()) {
+        QFile::remove(screenTimeFile());
+        readScreenTimeLock();
+        m_stUnlocked = false;
+        m_stStatus = tr("Screen Time passcode removed; "
+                        "settings are unlocked.");
+        m_wiredError.clear();
+        emit wiredChanged();
+        return !m_stPasscodeSet;
+    }
+    static const QRegularExpression codeRe(
+        QStringLiteral("^[0-9]{4,8}$"));
+    if (!codeRe.match(newCode).hasMatch()) {
+        wiredFail(tr("A Screen Time passcode is 4 to 8 digits."));
+        return false;
+    }
+    QDir().mkpath(configBaseDir());
+    const QString salt = QString::number(
+                             QRandomGenerator::system()
+                                 ->generate64(), 16)
+        + QString::number(QRandomGenerator::system()
+                              ->generate64(), 16);
+    const QJsonObject out{
+        {QStringLiteral("salt"), salt},
+        {QStringLiteral("hash"), screenTimeHash(salt, newCode)},
+        {QStringLiteral("locked"), m_stLocked}};
+    QString error;
+    if (!writeTextFile(screenTimeFile(),
+                       QString::fromUtf8(QJsonDocument(out)
+                                             .toJson()),
+                       error)) {
+        wiredFail(error);
+        return false;
+    }
+    QFile::setPermissions(screenTimeFile(),
+                          QFile::ReadOwner | QFile::WriteOwner);
+    readScreenTimeLock();
+    m_stUnlocked = true; // just proved/set it this session
+    m_stStatus = tr("Screen Time passcode set.");
+    m_wiredError.clear();
+    emit wiredChanged();
+    return m_stPasscodeSet;
+}
+bool SettingsBackend::verifyScreenTimePasscode(
+        const QString& code) {
+    readScreenTimeLock();
+    if (!m_stPasscodeSet) {
+        wiredFail(tr("No Screen Time passcode is set yet."));
+        return false;
+    }
+    const QJsonObject o = loadScreenTimeFile();
+    if (screenTimeHash(o.value(QStringLiteral("salt")).toString(),
+                       code)
+        != o.value(QStringLiteral("hash")).toString()) {
+        wiredFail(tr("That Screen Time passcode does not "
+                     "match; settings stay locked."));
+        return false;
+    }
+    m_stUnlocked = true;
+    m_stStatus = tr("Screen Time settings unlocked for this "
+                    "Settings session.");
+    m_wiredError.clear();
+    emit wiredChanged();
+    return true;
+}
+void SettingsBackend::setScreenTimeLocked(bool on) {
+    readScreenTimeLock();
+    if (on && !m_stPasscodeSet) {
+        wiredFail(tr("Set a Screen Time passcode first — "
+                     "locking without one would lock nobody "
+                     "out and everybody in."));
+        return;
+    }
+    if (!on && m_stLocked && !m_stUnlocked) {
+        wiredFail(tr("Enter the Screen Time passcode first, "
+                     "then turn the lock off."));
+        return;
+    }
+    QJsonObject o = loadScreenTimeFile();
+    o[QStringLiteral("locked")] = on;
+    QString error;
+    if (!writeTextFile(screenTimeFile(),
+                       QString::fromUtf8(QJsonDocument(o)
+                                             .toJson()),
+                       error)) {
+        wiredFail(error);
+        return;
+    }
+    QFile::setPermissions(screenTimeFile(),
+                          QFile::ReadOwner | QFile::WriteOwner);
+    readScreenTimeLock();
+    if (on) m_stUnlocked = false;
+    m_stStatus = on ? tr("Screen Time settings are locked. "
+                         "Downtime, restrictions and web "
+                         "content changes need the passcode.")
+                    : tr("Screen Time settings are unlocked.");
+    m_wiredError.clear();
+    emit wiredChanged();
+}
+
+void SettingsBackend::readLuksRecovery(
+        std::function<void()> done) {
+    // First crypttab entry names the encrypted device; its
+    // key slots are the recovery-key surface (each slot is a
+    // passphrase that can unlock the volume).
+    QString device;
+    const QString crypttab = readTextFile(
+        etcRootDir() + QStringLiteral("/crypttab"));
+    for (const QString& line : crypttab.split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.isEmpty() || t.startsWith(QLatin1Char('#')))
+            continue;
+        const QStringList f = t.split(
+            QRegularExpression(QStringLiteral("\\s+")),
+            Qt::SkipEmptyParts);
+        if (f.size() >= 2) { device = f.at(1); break; }
+    }
+    if (device.isEmpty()) {
+        m_luksRecovery = diskEncryption().startsWith(tr("On"))
+            ? tr("Encrypted root; no crypttab entry to read "
+                 "key slots from")
+            : tr("No encrypted volume found");
+        if (done) done();
+        return;
+    }
+    if (device.startsWith(QStringLiteral("UUID=")))
+        device = QStringLiteral("/dev/disk/by-uuid/")
+            + device.mid(5);
+    run(QStringLiteral("cryptsetup"),
+        {QStringLiteral("luksDump"), device}, 15000,
+        tr("Install cryptsetup to read LUKS key slots."),
+        [this, device, done](const CmdResult& r) {
+        if (!r.ok) {
+            m_luksRecovery = tr("Key slots unreadable: %1")
+                .arg(r.error.section(QLatin1Char('\n'), 0, 0));
+        } else {
+            int slotCount = 0;
+            bool inKeyslots = false;
+            for (const QString& line
+                 : r.out.split(QLatin1Char('\n'))) {
+                const QString t = line.trimmed();
+                if (t == QStringLiteral("Keyslots:"))
+                    inKeyslots = true;
+                else if (inKeyslots
+                         && !line.startsWith(QLatin1Char(' '))
+                         && !line.startsWith(QLatin1Char('\t')))
+                    inKeyslots = false;
+                // LUKS1: "Key Slot 0: ENABLED"
+                // LUKS2: "  0: luks2" under Keyslots:
+                if (t.startsWith(QStringLiteral("Key Slot "))
+                    && t.contains(QStringLiteral("ENABLED")))
+                    ++slotCount;
+                else if (inKeyslots
+                         && QRegularExpression(
+                                QStringLiteral("^[0-9]+: luks2"))
+                                .match(t).hasMatch())
+                    ++slotCount;
+            }
+            m_luksRecovery = tr(
+                "%1 key slot(s) in use · add a recovery key: "
+                "cryptsetup luksAddKey %2")
+                .arg(slotCount).arg(device);
+        }
+        if (done) done();
+    });
 }
