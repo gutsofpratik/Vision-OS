@@ -533,3 +533,128 @@ GlassWindow {
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.callout; lineHeight: 1.35
                 text: (win.selectedRows.length === 1
+                       ? qsTr("1 item") : qsTr("%1 items")
+                         .arg(win.selectedRows.length))
+                    + (Files.selectionSummary(win.selectedRows).length > 0
+                       ? " · " + Files.selectionSummary(win.selectedRows)
+                       : "")
+                    + qsTr(" — creates a .zip in “%1”. Files are stored "
+                           + "without recompression, so it may not be "
+                           + "much smaller. Undo works.")
+                      .arg(win.folderTitle()) }
+            Row { width: parent.width; spacing: 8
+                SheetField { id: archiveField
+                    width: parent.width - 44
+                    placeholder: qsTr("Archive name")
+                    onAccepted: compressBtn.confirmed() }
+                Text { text: ".zip"; anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.muted; font.family: Theme.monoFont
+                    font.pixelSize: Theme.fontSize } }
+            SheetButtons { id: compressBtn; anchors.right: parent.right
+                primaryLabel: qsTr("Compress")
+                primaryEnabled: archiveField.text.trim().length > 0
+                    && !archiveField.text.includes("/")
+                onCancelled: compressSheet.close()
+                onConfirmed: {
+                    Files.compressPathsAs(win.selectedPaths(),
+                                          archiveField.text.trim())
+                    compressSheet.close() } } } }
+    GlassSheet { id: checksumSheet; title: qsTr("Checksum")
+        sheetWidth: 520; sheetHeight: 240
+        Column { spacing: 10; width: parent.width
+            Text { width: parent.width; elide: Text.ElideMiddle
+                color: Theme.text; font.family: Theme.font
+                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
+                text: win.checksum ? (win.checksum.name || "") : "" }
+            Text { width: parent.width; wrapMode: Text.WrapAnywhere
+                color: Theme.muted; font.family: Theme.monoFont
+                font.pixelSize: Theme.callout; lineHeight: 1.4
+                text: win.checksum ? (win.checksum.error
+                    || ("SHA-256  " + win.checksum.sha256 + "\n"
+                        + win.checksum.size)) : "" }
+            Row { spacing: 8; anchors.right: parent.right
+                GlassButton { label: qsTr("Copy")
+                    enabled: win.checksum !== null && !win.checksum.error
+                    onClicked: Files.copyPathText([win.checksum.sha256]) }
+                GlassButton { label: qsTr("Done"); primary: true
+                    onClicked: checksumSheet.close() } } } }
+    GlassAlert { id: emptyTrashAlert
+        title: qsTr("Empty Trash?")
+        message: Files.count === 1
+            ? qsTr("1 item will be permanently deleted. This cannot be undone.")
+            : qsTr("%1 items will be permanently deleted. This cannot be undone.").arg(Files.count)
+        confirmLabel: qsTr("Empty Trash"); destructive: true
+        onConfirmed: Files.emptyTrash() }
+    // ---- Quick Look ----
+    Item { id: quickLook; anchors.fill: parent; visible: false; z: 5000
+        property var info: ({})
+        property string textPreview: ""
+        function open() {
+            if (win.selected < 0) return
+            info = Files.infoMap(win.selected)
+            textPreview = info.isImage || info.isDir ? ""
+                          : Files.previewText(info.path)
+            visible = true; forceActiveFocus()
+        }
+        function close() { visible = false }
+        focus: visible
+        Keys.onEscapePressed: close()
+        Keys.onSpacePressed: close()
+        opacity: visible ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.55)
+            MouseArea { anchors.fill: parent; onClicked: quickLook.close() } }
+        GlassPanel { anchors.centerIn: parent
+            scale: quickLook.visible ? 1 : 0.97
+            Behavior on scale { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } }
+            width: Math.min(win.width - 120, 760)
+            height: Math.min(win.height - 120, 560); radius: 18
+            Column { anchors.fill: parent; anchors.margins: 20; spacing: 10
+                Row { width: parent.width; spacing: 10
+                    Column { width: parent.width - 110; spacing: 2
+                        Text { text: quickLook.info.name || ""; color: Theme.text
+                            font.family: Theme.font; font.pixelSize: Theme.title3
+                            font.weight: Font.DemiBold; elide: Text.ElideMiddle
+                            width: parent.width }
+                        Text { text: (quickLook.info.kind || "") + " · "
+                                     + (quickLook.info.size || "")
+                            color: Theme.muted; font.family: Theme.font
+                            font.pixelSize: Theme.subhead } }
+                    GlassButton { label: qsTr("Open"); primary: true
+                        onClicked: { Files.openIndex(win.selected)
+                                     quickLook.close() } }
+                    GlassGroup { GlassIconButton { icon: "x"
+                        label: qsTr("Close"); onClicked: quickLook.close() } } }
+                Item { width: parent.width; height: parent.height - 76
+                    Image { anchors.fill: parent
+                        visible: quickLook.info.isImage === true
+                        source: visible ? Files.fileUrl(quickLook.info.path) : ""
+                        asynchronous: true; fillMode: Image.PreserveAspectFit }
+                    FileIcon { anchors.centerIn: parent
+                        visible: quickLook.info.isImage !== true
+                                 && quickLook.textPreview.length === 0
+                        width: 160; height: 160
+                        name: quickLook.info.name || ""
+                        suffix: quickLook.info.suffix || ""
+                        kind: quickLook.info.kind || ""
+                        isDir: quickLook.info.isDir === true }
+                    Flickable { anchors.fill: parent; clip: true
+                        visible: quickLook.textPreview.length > 0
+                        contentHeight: previewTextItem.implicitHeight
+                        Text { id: previewTextItem; width: parent.width
+                            text: quickLook.textPreview; color: Theme.text
+                            font.family: Theme.monoFont; font.pixelSize: 12
+                            wrapMode: Text.Wrap } } } } } }
+    // Error banner (exact backend errors)
+    GlassPanel { visible: win.errorText.length > 0; z: 10
+        anchors.bottom: pathBar.top; anchors.bottomMargin: 16
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: errorLabel.width + 28; height: errorLabel.implicitHeight + 18
+        radius: 12
+        Text { id: errorLabel; anchors.centerIn: parent
+            width: Math.min(win.width - 68, 520)
+            text: win.errorText; color: Theme.danger
+            font.family: Theme.font; font.pixelSize: Theme.fontSize
+            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
+    GlassPanel { visible: win.noticeText.length > 0 && win.errorText.length === 0; z: 10
+        anchors.bottom: pathBar.top; anchors.bottomMargin: 16
