@@ -27,9 +27,12 @@ class NotificationAdaptor;
 // Per-app policy (Settings > Notifications > app, shared store
 // notifications/notif-app-<slug>-*): allow / desktop banner / centre /
 // lock screen / alert style / time-sensitive / previews override /
-// grouping, read fresh at notify() so a Settings change applies to
-// the next notification without a shell restart. Badge and sound
-// have no shell subsystem yet and stay labelled pending in Settings.
+// grouping, badge (menu-bar badge count) and sound (banner earcon),
+// read fresh at notify() so a Settings change applies to the next
+// notification without a shell restart. Speak announcements
+// (Settings > Accessibility > Spoken Content, shared a11y/*) speaks
+// the summary of notifications that break through Focus, via
+// spd-say/espeak when installed.
 // Snoozed items leave the centre list until they wake.
 class NotificationServer : public QObject {
     Q_OBJECT
@@ -39,6 +42,9 @@ class NotificationServer : public QObject {
     Q_PROPERTY(QVariantList lockItems READ lockItems NOTIFY itemsChanged)
     Q_PROPERTY(QVariantList banners READ banners NOTIFY bannersChanged)
     Q_PROPERTY(int count READ count NOTIFY itemsChanged)
+    // Centre items whose app allows badging (per-app Badge row);
+    // count stays the full centre count for the centre itself.
+    Q_PROPERTY(int badgeCount READ badgeCount NOTIFY itemsChanged)
     Q_PROPERTY(int snoozedCount READ snoozedCount NOTIFY itemsChanged)
     Q_PROPERTY(bool focusMode READ focusMode WRITE setFocusMode NOTIFY focusModeChanged)
     Q_PROPERTY(QString focusModeName READ focusModeName NOTIFY focusModeChanged)
@@ -52,6 +58,7 @@ public:
     QVariantList lockItems() const; // lock list: previews policy applied
     QVariantList banners() const;  // live toasts, newest first
     int count() const;
+    int badgeCount() const;
     int snoozedCount() const;
     bool focusMode() const { return !m_effectiveMode.isEmpty(); }
     QString focusModeName() const { return m_effectiveName; }
@@ -107,6 +114,8 @@ private:
         bool showCentre = true;    // listed in Notification Centre
         bool showLock = true;      // listed on the lock screen
         bool appTimeSensitive = true; // may break through Focus when urgent
+        bool badge = true;            // counts in the menu-bar badge
+        bool sound = true;            // banner plays the alert earcon
         QString previews;          // "" = inherit the global policy
         QString grouping = QStringLiteral("Automatic");
     };
@@ -114,6 +123,7 @@ private:
         bool allow = true;
         bool desktop = true, centre = true, lock = true;
         bool timeSensitive = true;
+        bool badge = true, sound = true;
         QString style = QStringLiteral("Temporary"); // Temporary|Persistent|None
         QString previews;          // "" = inherit global
         QString grouping = QStringLiteral("Automatic");
@@ -129,6 +139,7 @@ private:
     void seedDemoIfRequested();
     void reloadFocus();          // shared store -> effective mode
     bool breakthrough(const Item& it) const;
+    void speakAnnouncement(const Item& it) const;
     QVector<Item> m_items;      // newest first
     QVector<uint> m_bannerIds;  // newest first
     uint m_nextId = 1;
