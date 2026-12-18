@@ -7,8 +7,9 @@ import GlassClock
 // Clock: World Clock / Alarms / Stopwatch / Timer, macOS-first.
 // Real QTimeZone data + JSON persistence via the Clock backend.
 // Alarms ring in the background via glass-alarmd when it is running
-// (real status shown in the Alarms pane); the timer still rings only
-// while this app is open -- stated in the UI, not faked.
+// (real status shown in the Alarms pane); the timer rings its
+// selected bundled tone, but only while this app is open --
+// stated in the UI, not faked.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -79,7 +80,7 @@ GlassWindow {
     property bool timerRunning: false
     property real timerEndAt: 0
     property string timerLabel: ""
-    property string timerSound: "Radial (Default)"
+    property string timerSound: "glass-dawn"
     property bool addCityOpen: false
     function pad2(n) { return (n < 10 ? "0" : "") + n }
     function applyTimerFields() {
@@ -187,6 +188,7 @@ GlassWindow {
                         ? qsTr("Timer finished · %1").arg(win.timerLabel)
                         : qsTr("Timer finished")
                     win.bannerIsAlarm = false
+                    Clock.playTimerSound()
                 }
             }
         } }
@@ -237,6 +239,7 @@ GlassWindow {
                         win.addCityOpen = !win.addCityOpen
                         if (win.addCityOpen) zoneSearch.forceActiveFocus() }
                     else { win.timerRunning = false
+                           Clock.stopTimerSound()
                            win.timerTotal = 900
                            win.timerRemainingMs = 900000
                            win.timerLabel = "" } } } }
@@ -273,7 +276,9 @@ GlassWindow {
                           onClicked: { Clock.snoozeLastAlarm(); win.banner = "" } }
             GlassButton { label: qsTr("Dismiss"); primary: true
                           anchors.verticalCenter: parent.verticalCenter
-                          onClicked: win.banner = "" } }
+                          onClicked: { if (!win.bannerIsAlarm)
+                                           Clock.stopTimerSound()
+                                       win.banner = "" } } }
     }
 
     Item {
@@ -960,7 +965,7 @@ GlassWindow {
                             color: soundArea.containsMouse ? Theme.hover : Theme.off
                             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Row { anchors.centerIn: parent; spacing: 6
-                        Text { text: win.timerSound; color: Theme.text
+                        Text { text: win.alarmSoundLabel(win.timerSound); color: Theme.text
                                font.family: Theme.font; font.pixelSize: 12
                                anchors.verticalCenter: parent.verticalCenter }
                         GlassIcon { name: "chevron-down"; width: 11; height: 11
@@ -976,7 +981,7 @@ GlassWindow {
                     placeholder: qsTr("Label (optional)")
                     onTextChanged: win.timerLabel = text.trim() }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
-                       text: qsTr("Sound choice is saved; playback needs a sound daemon — not built yet.")
+                       text: qsTr("Rings with this tone while Clock is open. Closing Clock stops the timer — background timers are not built yet.")
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.caption
                        width: Math.min(implicitWidth, 420)
@@ -1022,6 +1027,7 @@ GlassWindow {
                         enabled: win.timerRemainingMs < win.timerTotal * 1000
                                  || win.timerRunning
                         onClicked: { win.timerRunning = false
+                                     Clock.stopTimerSound()
                                      win.timerRemainingMs = win.timerTotal * 1000 } }
                     Accessible.role: Accessible.Button
                     Accessible.name: qsTr("Cancel") }
@@ -1081,14 +1087,15 @@ GlassWindow {
                                 Clock.previewAlarmSound() } } } } } }
     GlassPopover { id: soundPop; panelWidth: 230; panelHeight: 152
         Column { anchors.fill: parent; spacing: 2
-            Repeater { model: ["Radial (Default)", "Chime", "Bell", "None"]
+            Repeater { model: ["glass-dawn", "glass-chime", "glass-pulse", "none"]
                 Rectangle { id: sndOpt; required property string modelData
                     width: parent.width; height: 30; radius: 8
                     color: sndArea.containsMouse ? Theme.hover : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
                            anchors.verticalCenter: parent.verticalCenter
-                           text: sndOpt.modelData; color: Theme.text
+                           text: win.alarmSoundLabel(sndOpt.modelData)
+                           color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: win.timerSound === sndOpt.modelData
                         name: "check"; width: 13; height: 13; color: Theme.accent
@@ -1099,7 +1106,9 @@ GlassWindow {
                         onClicked: {
                             win.timerSound = sndOpt.modelData
                             Clock.saveTimerSound(win.timerSound)
-                            soundPop.close() } } } } } }
+                            soundPop.close()
+                            if (sndOpt.modelData !== "none")
+                                Clock.previewTimerSound() } } } } } }
     // Space starts/stops the stopwatch and timer (macOS grammar).
     Shortcut { sequence: "Space"
                enabled: win.mode === "stopwatch" && !win.addCityOpen
