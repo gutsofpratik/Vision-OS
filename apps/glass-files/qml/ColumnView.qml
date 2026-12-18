@@ -21,6 +21,11 @@ Item {
     property bool paneActive: true
     property var dropHandler: null
     signal paneActivated()
+    // A folder DropArea sits inside the pane/column DropAreas;
+    // while it is hovered the outer areas must stand down or the
+    // drop fires twice (folder + pane folder) and the pane label
+    // names the wrong destination.
+    property int folderDropHover: 0
     property bool dragging: false
     property bool dragForceCopy: false
     function dragMimeFor(path) {
@@ -76,6 +81,7 @@ Item {
                     Rectangle { anchors.right: parent.right; width: 1
                                 height: parent.height; color: Theme.separator }
                     DropArea { anchors.fill: parent; keys: ["text/uri-list"]
+                        enabled: root.folderDropHover === 0
                         onEntered: drag => {
                             const a = root.dropHandler
                                 ? root.dropHandler("probe", drag,
@@ -166,7 +172,9 @@ Item {
                             DropArea { id: folderDrop; anchors.fill: parent
                                 enabled: entryRow.modelData.isDir
                                 keys: ["text/uri-list"]
+                                onExited: root.folderDropHover = Math.max(0, root.folderDropHover - 1)
                                 onEntered: drag => {
+                                    root.folderDropHover++
                                     const a = root.dropHandler
                                         ? root.dropHandler("probe", drag,
                                               entryRow.modelData.path,
