@@ -89,11 +89,19 @@ static bool asBool(const QString& v, bool fallback) {
 // KWin reads kwinrc/kcminputrc on reconfigure; if it is not running
 // the stored value applies at next sign-in (rows say so).
 static void kwinReconfigure() {
-    QProcess::startDetached(
-        QStringLiteral("busctl"),
-        {QStringLiteral("--user"), QStringLiteral("call"),
-         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
-         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")});
+    // Detached and silenced: no session bus / no KWin is a normal
+    // state (value applies at next sign-in), not a pane error.
+    QProcess p;
+    p.setProgram(QStringLiteral("busctl"));
+    p.setArguments({QStringLiteral("--user"), QStringLiteral("call"),
+                    QStringLiteral("org.kde.KWin"),
+                    QStringLiteral("/KWin"),
+                    QStringLiteral("org.kde.KWin"),
+                    QStringLiteral("reconfigure")});
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.setStandardErrorFile(QProcess::nullDevice());
+    qint64 pid = 0;
+    p.startDetached(&pid);
 }
 
 struct InputDevice {
