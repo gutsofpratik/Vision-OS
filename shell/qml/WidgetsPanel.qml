@@ -10,7 +10,21 @@ import GlassShell
 // machine actually has one, otherwise the card says that too.
 Window {
     id: win
-    objectName: "widgets"; property bool open: ShellState.widgetsOpen
+    objectName: "widgets"
+    // Settings ▸ Desktop & Dock ▸ Show widgets on Desktop (shared
+    // customize/*): off means the panel does not open. Widget layout
+    // itself (hide/reorder/resize) persists below via ShellPrefs.
+    property bool enabledPref: true
+    property bool open: ShellState.widgetsOpen && win.enabledPref
+    function refreshPrefs() {
+        var v = ShellPrefs.sharedGet(
+            "customize/desktop-dock-show-widgets-on-desktop", "")
+        win.enabledPref = v === "" || v === undefined || v === null
+            ? true : (v === true || v === "true" || v === 1 || v === "1")
+        if (!win.enabledPref) ShellState.widgetsOpen = false
+    }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() { win.refreshPrefs() } }
     visible: open || panel.opacity > 0.01
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 372; height: 720
@@ -90,7 +104,7 @@ Window {
             win.cellBuffer.push({ day: i, today: i === now.getDate() })
         win.calendarCells = win.cellBuffer
     }
-    Component.onCompleted: { win.loadLayout(); win.refreshClock() }
+    Component.onCompleted: { win.refreshPrefs(); win.loadLayout(); win.refreshClock() }
     Timer { interval: 10000; running: true; repeat: true
             onTriggered: win.refreshClock() }
 
