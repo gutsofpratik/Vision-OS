@@ -1,0 +1,22 @@
+# Vision OS glass-reminders package. Monorepo PKGBUILD: builds ../../apps/glass-reminders in place.
+# Build on Arch:  cd packaging/glass-reminders && makepkg -f   (glass-ui first)
+pkgname=glass-reminders
+pkgver=0.1.0
+pkgrel=4
+pkgdesc="Vision OS Reminders: Reminders with due dates and priorities"
+arch=('x86_64')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+makedepends=('cmake' 'ninja')
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../../apps/glass-reminders" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
