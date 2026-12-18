@@ -22,8 +22,52 @@ Window {
     function refresh() {
         win.source = ShellPrefs.wallpaperSource(false, Theme.light, win.qaDir)
         win.fill = ShellPrefs.wallpaperFill(false)
+        win.refreshShuffle()
     }
-    Component.onCompleted: win.refresh()
+    // Settings > Wallpaper > Shuffle wallpapers + Change picture
+    // (shared customize/wallpaper-col-*): rotates the built-in
+    // desktop picture on the chosen cadence. A custom picture is
+    // never replaced -- shuffle only runs while a built-in is
+    // selected. The write goes to the shared store and is
+    // confirmed by re-reading it before the surface refreshes.
+    readonly property var builtinIds: ["first-light", "abyss",
+        "graphite", "aurora-glass", "ember", "glacier"]
+    property bool shuffle: false
+    property string shuffleCadence: "Every hour"
+    function refreshShuffle() {
+        var v = ShellPrefs.sharedGet(
+            "customize/wallpaper-col-shuffle-wallpapers", "")
+        win.shuffle = v === true || v === "true" || v === 1
+                      || v === "1"
+        win.shuffleCadence = String(ShellPrefs.sharedGet(
+            "customize/wallpaper-col-change-picture", "Every hour"))
+        shuffleTimer.interval = win.shuffleCadence === "Every day"
+            ? 24 * 60 * 60 * 1000 : 60 * 60 * 1000
+        shuffleTimer.running = win.shuffle
+            && win.shuffleCadence !== "At login"
+    }
+    function rotateWallpaper() {
+        if (!win.shuffle) return
+        var current = String(ShellPrefs.sharedGet(
+            "wallpaper/desktopId", "first-light"))
+        if (win.builtinIds.indexOf(current) < 0) return
+        var next = current
+        while (next === current)
+            next = win.builtinIds[Math.floor(
+                Math.random() * win.builtinIds.length)]
+        ShellPrefs.sharedSet("wallpaper/desktopId", next)
+        if (String(ShellPrefs.sharedGet("wallpaper/desktopId", ""))
+                === next)
+            win.refresh()
+    }
+    Timer { id: shuffleTimer; repeat: true
+            onTriggered: win.rotateWallpaper() }
+    Component.onCompleted: {
+        win.refresh()
+        // "At login" cadence: one rotation per shell start.
+        if (win.shuffle && win.shuffleCadence === "At login")
+            win.rotateWallpaper()
+    }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refresh() } }
     Connections { target: Theme
