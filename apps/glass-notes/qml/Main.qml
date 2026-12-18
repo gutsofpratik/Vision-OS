@@ -30,6 +30,8 @@ GlassWindow {
                  || st === "list" || st === "share") win.menuOpen = st
         var list = win.listFor(win.rev)
         if (list.length > 0) win.openNote(list[0])
+        if (st === "lock" && win.selectedId.length > 0)
+            win.openPassword(win.selectedLocked() ? "unlock" : "set")
     }
 
     property string folder: "Notes"
@@ -56,6 +58,50 @@ GlassWindow {
     property string renamingFolder: ""
     property string pendingFolderDelete: ""
     property bool pendingPurge: false
+    property string toast: ""
+    property string pwMode: "set"   // set | unlock | remove | change
+    property string pwError: ""
+    property bool pwBusy: false
+    property string exportFormat: "pdf"
+    readonly property bool anyUnlocked: {
+        var t = win.rev; return Notes.anySessionUnlocked() }
+    function selectedLocked() {
+        return win.selectedNote(win.rev).locked === true }
+    function selectedShut() { // locked and not unlocked this session
+        var n = win.selectedNote(win.rev)
+        return n.locked === true && n.sessionUnlocked !== true }
+    function showToast(msg) { win.toast = msg; toastTimer.restart() }
+    function flushSave() {
+        if (saveTimer.running && win.selectedId.length > 0
+                && !win.selectedShut()) {
+            saveTimer.stop()
+            Notes.updateNote(win.selectedId, noteTitle.text, noteBody.text) } }
+    function reportResult(r, okMsg) {
+        if (r.ok) win.showToast(r.warning ? r.warning : okMsg)
+        else win.showToast(r.error || qsTr("That did not work."))
+        return r.ok }
+    function openPassword(mode) {
+        win.pwMode = mode; win.pwError = ""; win.pwBusy = false
+        pwField.text = ""; pwConfirmField.text = ""; pwCurrentField.text = ""
+        pwField.revealed = false
+        passwordSheet.open() }
+    function relockSelected() {
+        win.flushSave()
+        var r = Notes.relockNote(win.selectedId)
+        if (r.ok) { // body must not linger in the editor
+            win.loading = true; noteBody.text = ""; win.loading = false
+            win.showToast(qsTr("Note locked")) }
+        else win.showToast(r.error) }
+    function startExport(format) {
+        win.flushSave()
+        win.exportFormat = format
+        exportDialog.nameFilters =
+            format === "pdf" ? [qsTr("PDF (*.pdf)")]
+            : format === "md" ? [qsTr("Markdown (*.md)")]
+            : [qsTr("Text (*.txt)")]
+        exportDialog.currentFile =
+            Notes.suggestedExportUrl(win.selectedId, format)
+        exportDialog.open() }
 
     function listFor(token) {
         var list = Notes.search(win.query, win.folder)
@@ -121,7 +167,8 @@ GlassWindow {
         return plain.length === 0 ? 0 : plain.split(/\s+/).length
     }
     function queueSave() {
-        if (win.loading || win.selectedId.length === 0) return
+        if (win.loading || win.selectedId.length === 0
+                || win.selectedShut()) return
         win.saveStatus = qsTr("Editing…")
         saveTimer.restart()
     }
@@ -171,6 +218,11 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+Shift+F"
                onActivated: win.viewMode = win.viewMode === "gallery"
                             ? "list" : "gallery" }
+    Shortcut { sequence: "Ctrl+Shift+L"; enabled: win.selectedId.length > 0
+               onActivated: {
+                   if (!win.selectedLocked()) win.openPassword("set")
+                   else if (win.selectedShut()) win.openPassword("unlock")
+                   else win.relockSelected() } }
 
     // Capsule search / folder field with a drawn leading icon.
     component Field: Rectangle {
@@ -178,6 +230,8 @@ GlassWindow {
         property alias text: input.text
         property string placeholder: ""
         property string icon: ""
+        property bool secret: false
+        property bool revealed: false
         signal accepted()
         function forceFocus() { input.forceActiveFocus() }
         implicitHeight: 32; radius: 16
@@ -190,11 +244,20 @@ GlassWindow {
                     width: 15; height: 15; color: Theme.muted }
         TextInput { id: input; anchors.fill: parent
                     anchors.leftMargin: field.icon.length > 0 ? 32 : 12
-                    anchors.rightMargin: 12
+                    anchors.rightMargin: field.secret ? 36 : 12
                     verticalAlignment: TextInput.AlignVCenter; clip: true
+                    echoMode: field.secret && !field.revealed
+                              ? TextInput.Password : TextInput.Normal
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.fontSize
                     onAccepted: field.accepted() }
+        GlassIcon { visible: field.secret; name: "eye"
+                    anchors.right: parent.right; anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 16; height: 16
+                    color: field.revealed ? Theme.accent : Theme.muted
+                    MouseArea { anchors.fill: parent; anchors.margins: -6
+                        onClicked: field.revealed = !field.revealed } }
         Text { visible: input.text.length === 0
                anchors.left: parent.left
                anchors.leftMargin: field.icon.length > 0 ? 32 : 12
@@ -277,6 +340,7 @@ GlassWindow {
     component MenuRow: Rectangle {
         id: mrow
         property string label: ""
+        property string icon: ""
         property bool checked: false
         property bool enabledRow: true
         property bool danger: false
@@ -287,6 +351,11 @@ GlassWindow {
         GlassIcon { visible: mrow.checked; name: "check"; width: 13; height: 13
             anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter; color: Theme.text }
+        GlassIcon { visible: !mrow.checked && mrow.icon.length > 0
+            name: mrow.icon; width: 15; height: 15
+            anchors.left: parent.left; anchors.leftMargin: 9
+            anchors.verticalCenter: parent.verticalCenter
+            color: mrow.danger ? Theme.danger : Theme.muted }
         Text { anchors.left: parent.left; anchors.leftMargin: 30
                anchors.verticalCenter: parent.verticalCenter
                text: mrow.label
@@ -355,7 +424,8 @@ GlassWindow {
                     implicitWidth: 30; implicitHeight: 28
                     onClicked: win.newNote() } }
             GlassGroup { pad: 3
-                opacity: win.selectedId.length > 0 ? 1 : 0.45
+                opacity: win.selectedId.length > 0 && !win.selectedShut()
+                         ? 1 : 0.45
                 ToolBtn { label: "Aa"; tip: qsTr("Format")
                           onClicked: if (win.selectedId.length > 0)
                               win.toggleMenu("style", parent) }
@@ -369,6 +439,13 @@ GlassWindow {
                               win.toggleMenu("attach", parent) } }
             GlassGroup { pad: 3
                 opacity: win.selectedId.length > 0 ? 1 : 0.45
+                GlassIconButton { icon: "lock"
+                    visible: win.selectedLocked()
+                    label: win.selectedShut() ? qsTr("Unlock note")
+                                              : qsTr("Lock note now")
+                    implicitWidth: 30; implicitHeight: 28
+                    onClicked: win.selectedShut()
+                        ? win.openPassword("unlock") : win.relockSelected() }
                 GlassIconButton { icon: "share"; label: qsTr("Share")
                     implicitWidth: 30; implicitHeight: 28
                     selected: win.menuOpen === "share"
@@ -402,6 +479,15 @@ GlassWindow {
                   onPicked: { win.viewMode = "list"; win.menuOpen = "" } }
         MenuRow { label: qsTr("View as Gallery"); checked: win.viewMode === "gallery"
                   onPicked: { win.viewMode = "gallery"; win.menuOpen = "" } }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        MenuRow { label: qsTr("Lock All Notes"); icon: "lock"
+                  enabledRow: win.anyUnlocked
+                  onPicked: { win.menuOpen = ""; win.flushSave()
+                              if (Notes.lockAll().ok) {
+                                  if (win.selectedLocked()) {
+                                      win.loading = true
+                                      noteBody.text = ""; win.loading = false }
+                                  win.showToast(qsTr("All notes locked")) } } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
         MenuRow { label: qsTr("New Folder")
                   onPicked: { win.menuOpen = ""; win.sidebarOpen = true
@@ -486,12 +572,61 @@ GlassWindow {
                text: qsTr("Row and column actions apply to the table your cursor is in.")
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.caption } }
-    MenuPop { menuId: "share"
+    // Share sheet (mac grammar, honest routes): mail compose, mail with
+    // PDF attached via xdg-email, copy, export. No account sync exists,
+    // so there is no "invite people" row to fake.
+    MenuPop { menuId: "share"; width: 264
         Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
-               topPadding: 6; bottomPadding: 6
-               text: qsTr("Sharing needs an account — not connected yet. Your note stays on this device.")
+               rightPadding: 10; topPadding: 6; bottomPadding: 2
+               text: win.selectedNote(win.rev).title || qsTr("Untitled")
+               color: Theme.text; font.family: Theme.font
+               font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
+               elide: Text.ElideRight; maximumLineCount: 1 }
+        Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
+               rightPadding: 10; bottomPadding: 6
+               visible: win.selectedShut()
+               text: qsTr("This note is locked. Unlock it to share or export.")
                color: Theme.muted; font.family: Theme.font
-               font.pixelSize: Theme.callout } }
+               font.pixelSize: Theme.callout }
+        MenuRow { visible: win.selectedShut(); label: qsTr("Unlock Note…")
+                  icon: "lock"
+                  onPicked: { win.menuOpen = ""; win.openPassword("unlock") } }
+        MenuRow { label: qsTr("Mail Note"); icon: "share"
+                  enabledRow: !win.selectedShut()
+                  onPicked: { win.menuOpen = ""; win.flushSave()
+                              win.reportResult(Notes.mailNote(win.selectedId),
+                                               qsTr("Opening Mail…")) } }
+        MenuRow { label: qsTr("Email as PDF…"); icon: "file"
+                  enabledRow: !win.selectedShut()
+                  onPicked: { win.menuOpen = ""; win.flushSave()
+                              win.reportResult(Notes.emailNotePdf(win.selectedId),
+                                               qsTr("Opening Mail with PDF…")) } }
+        MenuRow { label: qsTr("Copy Note"); icon: "copy"
+                  enabledRow: !win.selectedShut()
+                  onPicked: { win.menuOpen = ""; win.flushSave()
+                              win.reportResult(Notes.copyNote(win.selectedId),
+                                               qsTr("Copied")) } }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        Text { leftPadding: 10; topPadding: 4; bottomPadding: 2
+               text: qsTr("Export"); color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.subhead
+               font.weight: Font.DemiBold }
+        MenuRow { label: qsTr("Export as PDF…"); icon: "download"
+                  enabledRow: !win.selectedShut()
+                  onPicked: { win.menuOpen = ""; win.startExport("pdf") } }
+        MenuRow { label: qsTr("Export as Markdown…"); icon: "note"
+                  enabledRow: !win.selectedShut()
+                  onPicked: { win.menuOpen = ""; win.startExport("md") } }
+        MenuRow { label: qsTr("Export as Text…"); icon: "note"
+                  enabledRow: !win.selectedShut()
+                  onPicked: { win.menuOpen = ""; win.startExport("txt") } } }
+    FileDialog { id: exportDialog; title: qsTr("Export note")
+        fileMode: FileDialog.SaveFile
+        onAccepted: {
+            var r = Notes.exportNote(win.selectedId, win.exportFormat,
+                                     selectedFile)
+            win.reportResult(r, qsTr("Exported to %1")
+                                 .arg(r.path ? r.path.split("/").pop() : "")) } }
     MenuPop { menuId: "attach"
         MenuRow { label: qsTr("Attach File…")
                   onPicked: { win.menuOpen = ""; attachDialog.open() } }
@@ -510,7 +645,22 @@ GlassWindow {
                   onPicked: { win.menuOpen = ""
                               var id = Notes.duplicateNote(win.selectedId)
                               if (id.length > 0) win.openNote(Notes.noteById(id)) } }
-        MenuRow { label: qsTr("Lock Note — not built yet"); enabledRow: false }
+        MenuRow { visible: !win.selectedLocked()
+                  label: qsTr("Lock Note…"); icon: "lock"
+                  onPicked: { win.menuOpen = ""; win.flushSave()
+                              win.openPassword("set") } }
+        MenuRow { visible: win.selectedShut()
+                  label: qsTr("Unlock Note…"); icon: "lock"
+                  onPicked: { win.menuOpen = ""; win.openPassword("unlock") } }
+        MenuRow { visible: win.selectedLocked() && !win.selectedShut()
+                  label: qsTr("Lock Now"); icon: "lock"
+                  onPicked: { win.menuOpen = ""; win.relockSelected() } }
+        MenuRow { visible: win.selectedLocked()
+                  label: qsTr("Change Password…")
+                  onPicked: { win.menuOpen = ""; win.openPassword("change") } }
+        MenuRow { visible: win.selectedLocked()
+                  label: qsTr("Remove Lock…")
+                  onPicked: { win.menuOpen = ""; win.openPassword("remove") } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
         Text { leftPadding: 10; topPadding: 4; bottomPadding: 2
                text: qsTr("Move to Folder"); color: Theme.muted
@@ -765,6 +915,12 @@ GlassWindow {
                                                name: "star"; color: Theme.accent
                                                width: 12; height: 12
                                                anchors.verticalCenter: parent.verticalCenter }
+                                        GlassIcon { visible: card.modelData.locked === true
+                                               name: "lock"
+                                               color: card.modelData.sessionUnlocked
+                                                      ? Theme.muted : Theme.accent
+                                               width: 12; height: 12
+                                               anchors.verticalCenter: parent.verticalCenter }
                                         Text { text: card.modelData.title.length > 0
                                                      ? card.modelData.title
                                                      : qsTr("Untitled")
@@ -775,8 +931,11 @@ GlassWindow {
                                                elide: Text.ElideRight
                                                width: parent.width - 24 } }
                                     Text { text: win.dateLabel(card.modelData.updated)
-                                               + (card.modelData.preview.length > 0
-                                                  ? "   " + card.modelData.preview : "")
+                                               + (card.modelData.locked === true
+                                                  && card.modelData.sessionUnlocked !== true
+                                                  ? "   " + qsTr("Locked")
+                                                  : card.modelData.preview.length > 0
+                                                    ? "   " + card.modelData.preview : "")
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.callout
                                            wrapMode: Text.Wrap
@@ -816,9 +975,28 @@ GlassWindow {
                 text: qsTr("No note selected")
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.title3 }
+            // Locked-and-shut editor: title + lock only, no body anywhere.
+            Column { anchors.centerIn: parent; spacing: 12
+                     visible: win.selectedId.length > 0 && win.selectedShut()
+                Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                    width: 72; height: 72; radius: 36; color: Theme.capsule
+                    border.color: Theme.hairline; border.width: 1
+                    GlassIcon { anchors.centerIn: parent; name: "lock"
+                                width: 30; height: 30; color: Theme.accent } }
+                Text { anchors.horizontalCenter: parent.horizontalCenter
+                    text: win.selectedNote(win.rev).title || qsTr("Untitled")
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
+                Text { anchors.horizontalCenter: parent.horizontalCenter
+                    text: qsTr("This note is locked.")
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: Theme.fontSize }
+                GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                    label: qsTr("Unlock Note"); primary: true
+                    onClicked: win.openPassword("unlock") } }
             Column { anchors.fill: parent; anchors.margins: Theme.margin
                      anchors.topMargin: Theme.toolbarHeight + 14; spacing: 12
-                     visible: win.selectedId.length > 0
+                     visible: win.selectedId.length > 0 && !win.selectedShut()
                 // writing column
                 Flickable { id: editScroll; width: parent.width
                             height: parent.height - 24; clip: true
@@ -917,4 +1095,112 @@ GlassWindow {
         message: qsTr("Every note in Recently Deleted is erased forever.")
         confirmLabel: qsTr("Empty"); cancelLabel: qsTr("Cancel")
         onConfirmed: { Notes.emptyTrash(); win.selectAfterRemoval() } }
+
+    // Password sheet: set / unlock / remove / change. The backend call
+    // (PBKDF2, ~0.25 s) is deferred one tick so the busy label paints.
+    GlassSheet { id: passwordSheet; sheetWidth: 440
+        sheetHeight: win.pwMode === "change" ? 380 : 320
+        title: win.pwMode === "set" ? qsTr("Lock Note")
+             : win.pwMode === "unlock" ? qsTr("Unlock Note")
+             : win.pwMode === "remove" ? qsTr("Remove Lock")
+             : qsTr("Change Password")
+        onShownChanged: if (shown)
+            (win.pwMode === "change" ? pwCurrentField : pwField).forceFocus()
+        onCancelled: { pwTimer.stop(); win.pwBusy = false }
+        Column { width: parent.width; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout; lineHeight: 1.3
+                   text: win.pwMode === "set"
+                       ? qsTr("The note body and its attachments are encrypted with this password (AES-256). The title stays visible. If you forget the password, the note cannot be recovered — there is no reset.")
+                       : win.pwMode === "unlock"
+                       ? qsTr("Enter the password for “%1”. It stays unlocked until you lock it or quit Notes.")
+                             .arg(win.selectedNote(win.rev).title || qsTr("Untitled"))
+                       : win.pwMode === "remove"
+                       ? qsTr("Enter the password to remove the lock. The note and its attachments become readable on this device again.")
+                       : qsTr("Enter the current password, then a new one. The note is re-encrypted with the new password.") }
+            Field { id: pwCurrentField; width: parent.width; secret: true
+                    icon: "lock"; visible: win.pwMode === "change"
+                    placeholder: qsTr("Current password")
+                    onAccepted: pwField.forceFocus() }
+            Field { id: pwField; width: parent.width; secret: true
+                    icon: "lock"
+                    placeholder: win.pwMode === "change"
+                                 ? qsTr("New password (at least 6 characters)")
+                                 : win.pwMode === "set"
+                                   ? qsTr("Password (at least 6 characters)")
+                                   : qsTr("Password")
+                    onAccepted: (win.pwMode === "set" || win.pwMode === "change")
+                                ? pwConfirmField.forceFocus()
+                                : win.submitPassword() }
+            Field { id: pwConfirmField; width: parent.width; secret: true
+                    icon: "lock"
+                    visible: win.pwMode === "set" || win.pwMode === "change"
+                    placeholder: qsTr("Verify password")
+                    onAccepted: win.submitPassword() }
+            Text { visible: win.pwError.length > 0; width: parent.width
+                   wrapMode: Text.Wrap; text: win.pwError
+                   color: Theme.danger; font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+            Row { anchors.right: parent.right; spacing: 10
+                GlassButton { label: qsTr("Cancel"); enabled: !win.pwBusy
+                              onClicked: passwordSheet.close() }
+                GlassButton { primary: true; enabled: !win.pwBusy
+                    label: win.pwBusy ? qsTr("Working…")
+                         : win.pwMode === "set" ? qsTr("Lock Note")
+                         : win.pwMode === "unlock" ? qsTr("Unlock")
+                         : win.pwMode === "remove" ? qsTr("Remove Lock")
+                         : qsTr("Change Password")
+                    onClicked: win.submitPassword() } } } }
+    function submitPassword() {
+        if (win.pwBusy || win.selectedId.length === 0) return
+        if ((win.pwMode === "set" || win.pwMode === "change")) {
+            if (pwField.text.length < 6) {
+                win.pwError = qsTr("Use a password of at least 6 characters.")
+                return }
+            if (pwField.text !== pwConfirmField.text) {
+                win.pwError = qsTr("The passwords do not match."); return } }
+        if (win.pwMode === "set") win.flushSave()
+        win.pwError = ""; win.pwBusy = true
+        pwTimer.restart() }
+    Timer { id: pwTimer; interval: 40
+        onTriggered: {
+            var id = win.selectedId, r
+            if (win.pwMode === "set") r = Notes.lockNote(id, pwField.text)
+            else if (win.pwMode === "unlock") r = Notes.unlockNote(id, pwField.text)
+            else if (win.pwMode === "remove") r = Notes.removeLock(id, pwField.text)
+            else r = Notes.changeLockPassword(id, pwCurrentField.text, pwField.text)
+            win.pwBusy = false
+            if (!r.ok) { win.pwError = r.error; pwField.forceFocus(); return }
+            passwordSheet.close()
+            pwField.text = ""; pwConfirmField.text = ""; pwCurrentField.text = ""
+            if (win.pwMode === "unlock" || win.pwMode === "remove")
+                win.openNote(Notes.noteById(id)) // load decrypted body
+            win.showToast(r.warning ? r.warning
+                : win.pwMode === "set" ? qsTr("Note locked — tap the lock to hide it")
+                : win.pwMode === "unlock" ? qsTr("Note unlocked")
+                : win.pwMode === "remove" ? qsTr("Lock removed")
+                : qsTr("Password changed")) } }
+
+    // Transient status pill (export/copy/lock confirmations).
+    Rectangle { id: toastPill; z: 300
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom
+        anchors.bottomMargin: win.toast.length > 0 ? 28 : 12
+        width: Math.min(toastText.implicitWidth + 36, parent.width - 80)
+        height: 36; radius: 18
+        color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g,
+                       Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        border.color: Theme.hairline; border.width: 1
+        opacity: win.toast.length > 0 ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        Behavior on anchors.bottomMargin {
+            NumberAnimation { duration: Theme.springMs
+                              easing.type: Easing.OutCubic } }
+        Text { id: toastText; anchors.centerIn: parent
+               width: parent.width - 36; horizontalAlignment: Text.AlignHCenter
+               elide: Text.ElideRight; text: win.toast
+               color: Theme.text; font.family: Theme.font
+               font.pixelSize: Theme.fontSize } }
+    Timer { id: toastTimer; interval: 3200; onTriggered: win.toast = "" }
 }
