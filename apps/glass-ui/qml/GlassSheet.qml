@@ -70,6 +70,7 @@ Item {
         Column {
             anchors.fill: parent; anchors.margins: 20; spacing: 12
             Text { id: sheetTitle; visible: root.title.length > 0
+                   width: parent.width; elide: Text.ElideRight
                    text: root.title
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.title3; font.bold: true }
