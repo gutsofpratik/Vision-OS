@@ -23,6 +23,9 @@
 #include <QTextTable>
 #include <QTextTableFormat>
 #include <QUuid>
+#include <QFileInfo>
+#include <QMimeDatabase>
+#include <QUrl>
 namespace {
 QString dataFile(const QString& name) {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -56,6 +59,14 @@ bool saveList(const QString& name, const QVariantList& list) {
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
 QString nowIso() { return QDateTime::currentDateTime().toString(Qt::ISODate); }
 const QString kHome = QStringLiteral("Notes");
+QString attachmentDir(const QString& noteId) {
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/attachments/") + noteId;
+    QDir().mkpath(dir); return dir;
+}
+void deleteAttachments(const QVariantMap& m) {
+    QDir(attachmentDir(m.value(QStringLiteral("id")).toString())).removeRecursively();
+}
 bool isPseudo(const QString& f) {
     return f == QStringLiteral("All Notes") || f == QStringLiteral("Pinned")
         || f == QStringLiteral("Recently Deleted");
@@ -185,6 +196,15 @@ QString NotesBackend::duplicateNote(const QString& id) {
         m[QStringLiteral("deleted")] = false;
         m[QStringLiteral("created")] = nowIso();
         m[QStringLiteral("updated")] = nowIso();
+        QVariantList copied;
+        for (const QVariant& av : m.value(QStringLiteral("attachments")).toList()) {
+            QVariantMap a = av.toMap();
+            const QString src = a.value(QStringLiteral("path")).toString();
+            const QString dst = attachmentDir(m.value(QStringLiteral("id")).toString())
+                + QLatin1Char('/') + QFileInfo(src).fileName();
+            if (QFile::copy(src, dst)) { a[QStringLiteral("path")] = dst; copied << a; }
+        }
+        m[QStringLiteral("attachments")] = copied;
         m_notes.prepend(m);
         persist();
         return m.value(QStringLiteral("id")).toString();
@@ -217,11 +237,13 @@ void NotesBackend::restoreNote(const QString& id) {
 void NotesBackend::purgeNote(const QString& id) {
     for (int i = 0; i < m_notes.size(); ++i)
         if (m_notes[i].toMap().value(QStringLiteral("id")).toString() == id) {
-            m_notes.removeAt(i); break;
+            deleteAttachments(m_notes[i].toMap()); m_notes.removeAt(i); break;
         }
     persist();
 }
 void NotesBackend::emptyTrash() {
+    for (const QVariant& v : m_notes)
+        if (v.toMap().value(QStringLiteral("deleted")).toBool()) deleteAttachments(v.toMap());
     m_notes.erase(std::remove_if(m_notes.begin(), m_notes.end(),
         [](const QVariant& v) {
             return v.toMap().value(QStringLiteral("deleted")).toBool();
@@ -311,8 +333,13 @@ QVariantList NotesBackend::search(const QString& query, const QString& folder) c
         if (!q.isEmpty()
             && !m.value(QStringLiteral("title")).toString().contains(q, Qt::CaseInsensitive)
             && !plainText(m.value(QStringLiteral("body")).toString())
-                    .contains(q, Qt::CaseInsensitive))
-            continue;
+                    .contains(q, Qt::CaseInsensitive)) {
+            bool hit = false;
+            for (const QVariant& av : m.value(QStringLiteral("attachments")).toList())
+                hit = hit || av.toMap().value(QStringLiteral("name")).toString()
+                                 .contains(q, Qt::CaseInsensitive);
+            if (!hit) continue;
+        }
         out << enriched(m);
     }
     return out;
@@ -324,6 +351,47 @@ QVariantMap NotesBackend::noteById(const QString& id) const {
     return {};
 }
 
+QVariantMap NotesBackend::addAttachment(const QString& id, const QString& url) {
+    const QString src = QUrl(url).isLocalFile() ? QUrl(url).toLocalFile() : url;
+    QFileInfo info(src);
+    if (!info.isFile()) return {{QStringLiteral("ok"), false},
+        {QStringLiteral("error"), QStringLiteral("That file could not be read.")}};
+    if (info.size() > 25 * 1024 * 1024) return {{QStringLiteral("ok"), false},
+        {QStringLiteral("error"), QStringLiteral("Attachments are limited to 25 MB.")}};
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() != id) continue;
+        const QString aid = newId();
+        const QString dst = attachmentDir(id) + QLatin1Char('/') + aid
+            + QLatin1Char('-') + info.fileName();
+        if (!QFile::copy(src, dst)) return {{QStringLiteral("ok"), false},
+            {QStringLiteral("error"), QStringLiteral("Could not copy the attachment.")}};
+        QVariantMap a{{QStringLiteral("id"), aid}, {QStringLiteral("name"), info.fileName()},
+            {QStringLiteral("mime"), QMimeDatabase().mimeTypeForFile(info).name()},
+            {QStringLiteral("size"), info.size()}, {QStringLiteral("path"), dst}};
+        QVariantList list = m.value(QStringLiteral("attachments")).toList();
+        list << a; m[QStringLiteral("attachments")] = list;
+        m[QStringLiteral("updated")] = nowIso(); v = m; persist();
+        a[QStringLiteral("ok")] = true; return a;
+    }
+    return {{QStringLiteral("ok"), false},
+            {QStringLiteral("error"), QStringLiteral("Note not found.")}};
+}
+void NotesBackend::removeAttachment(const QString& id, const QString& attachmentId) {
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() != id) continue;
+        QVariantList kept;
+        for (const QVariant& av : m.value(QStringLiteral("attachments")).toList()) {
+            const QVariantMap a = av.toMap();
+            if (a.value(QStringLiteral("id")).toString() == attachmentId)
+                QFile::remove(a.value(QStringLiteral("path")).toString());
+            else kept << a;
+        }
+        m[QStringLiteral("attachments")] = kept;
+        m[QStringLiteral("updated")] = nowIso(); v = m; persist(); return;
+    }
+}
 void NotesBackend::formatSelection(QObject* document, int selStart,
                                    int selEnd, const QString& kind) {
     auto* quickDoc = qobject_cast<QQuickTextDocument*>(document);
