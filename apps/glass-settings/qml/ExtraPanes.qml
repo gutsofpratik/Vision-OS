@@ -929,3 +929,86 @@ Flickable {
                              value: prefs.fnKey
                              onPicked: v => prefs.fnKey = v } }
                 SettingsRow { label: qsTr("Keyboard navigation")
+                    detail: qsTr("Move focus between controls with Tab")
+                    last: true
+                    GlassToggle { on: prefs.keyboardNavigation
+                        onToggled: v => prefs.keyboardNavigation = v } } }
+            GroupedSection {
+                SettingsRow { label: qsTr("Keyboard Shortcuts…")
+                    detail: qsTr("Not available yet")
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } }
+                SettingsRow { label: qsTr("Input Sources")
+                    detail: qsTr("English (India)")
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } }
+                SettingsRow { label: qsTr("Text Replacements…")
+                    detail: qsTr("Not available yet"); last: true
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } } }
+            GroupedSection { title: qsTr("Dictation")
+                SettingsRow { label: qsTr("Dictation")
+                    GlassToggle { on: prefs.dictation
+                        onToggled: v => prefs.dictation = v } }
+                SettingsRow { label: qsTr("Language")
+                    detail: qsTr("English (India)")
+                    GlassButton { label: qsTr("Change…"); onClicked: {} } }
+                SettingsRow { label: qsTr("Microphone")
+                    detail: qsTr("System default")
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } }
+                SettingsRow { label: qsTr("Shortcut")
+                    detail: qsTr("Press fn twice"); last: true
+                    GlassButton { label: qsTr("Set Up…"); onClicked: {} } } } }
+
+        // --- Mouse ----------------------------------------------------
+        Column { visible: root.pane === "Mouse"
+                 width: parent.width; spacing: 22
+            GroupedSection {
+                SettingsRow { label: qsTr("Tracking speed")
+                    detail: qsTr("Saved preference; input backend pending")
+                    GlassSlider { from: 0; to: 1; value: prefs.mouseTracking
+                        onMoved: prefs.mouseTracking = value } }
+                SettingsRow { label: qsTr("Natural scrolling")
+                    GlassToggle { on: prefs.mouseNatural
+                        onToggled: v => prefs.mouseNatural = v } }
+                SettingsRow { label: qsTr("Secondary click")
+                    Picker { options: ["Click Right Side", "Click Left Side", "Off"]
+                             value: prefs.mouseSecondary
+                             onPicked: v => prefs.mouseSecondary = v } }
+                SettingsRow { label: qsTr("Double-click speed")
+                    GlassSlider { from: 0; to: 1; value: prefs.mouseDouble
+                        onMoved: prefs.mouseDouble = value } }
+                SettingsRow { label: qsTr("Scrolling speed"); last: true
+                    GlassSlider { from: 0; to: 1; value: prefs.mouseScroll
+                        onMoved: prefs.mouseScroll = value } } }
+            GroupedSection {
+                SettingsRow { label: qsTr("Advanced…")
+                    detail: qsTr("Pointer acceleration and buttons")
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } }
+                SettingsRow { label: qsTr("Set Up Bluetooth Mouse…")
+                    detail: qsTr("See the Bluetooth pane"); last: true
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } } } }
+
+        // --- Printers & Scanners --------------------------------------
+        Column { visible: root.pane === "Printers & Scanners"
+                 width: parent.width; spacing: 22
+            GroupedSection {
+                SettingsRow { label: qsTr("Default printer")
+                    Picker { options: ["Last Printer Used", "None"]
+                             value: prefs.defaultPrinter
+                             onPicked: v => prefs.defaultPrinter = v } }
+                SettingsRow { label: qsTr("Default paper size"); last: true
+                    Picker { options: ["A4", "Letter", "Legal", "A5"]
+                             value: prefs.defaultPaper
+                             onPicked: v => prefs.defaultPaper = v } } }
+            EmptyState { icon: "printer"
+                title: qsTr("No printers")
+                detail: qsTr("Printers and scanners on your network will appear here. Printing is not available yet.") }
+            Row { anchors.horizontalCenter: parent.horizontalCenter
+                GlassButton { label: qsTr("Add Printer, Scanner or Fax…")
+                    primary: true; onClicked: {} } } }
+    }
+}
