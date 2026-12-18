@@ -91,7 +91,7 @@ QVariantMap normalize(QVariantMap m) {
     for (const char* key : {"extraProps", "rawSubcomponents", "rawTimezones"})
         if (!m.contains(QLatin1String(key)))
             m[QLatin1String(key)] = QStringList();
-    for (const char* key : {"dirty", "conflict"})
+    for (const char* key : {"dirty", "conflict", "forcePush"})
         if (!m.contains(QLatin1String(key))) m[QLatin1String(key)] = false;
     for (const char* key : {"sequence", "percentComplete", "priority"})
         if (!m.contains(QLatin1String(key))) m[QLatin1String(key)] = 0;
@@ -102,6 +102,49 @@ QVariantMap normalize(QVariantMap m) {
 void markDirty(QVariantMap& m) {
     if (!m.value(QStringLiteral("calendarHref")).toString().isEmpty())
         m[QStringLiteral("dirty")] = true;
+}
+// A resource is dirty when its master OR any override is: editing a
+// single occurrence marks only the override, and the push must
+// still send the whole resource.
+bool groupDirty(const QVariantList& events, const QVariantMap& master) {
+    if (master.value(QStringLiteral("dirty")).toBool()) return true;
+    const QString id = master.value(QStringLiteral("id")).toString();
+    for (const QVariant& v : events) {
+        const QVariantMap o = v.toMap();
+        if (o.value(QStringLiteral("recurrenceId")).toString() == id
+            && o.value(QStringLiteral("dirty")).toBool())
+            return true;
+    }
+    return false;
+}
+// Content fingerprint of a resource (master + overrides), excluding
+// sync bookkeeping. Compared across a PUT so an edit made while the
+// request was in flight stays dirty instead of being silently
+// marked synced.
+QString resourceFingerprint(const QVariantList& events,
+                            const QString& masterId) {
+    static const QStringList volatileKeys{
+        QStringLiteral("dirty"), QStringLiteral("conflict"),
+        QStringLiteral("conflictKind"), QStringLiteral("conflictEtag"),
+        QStringLiteral("forcePush"), QStringLiteral("etag"),
+        QStringLiteral("href"), QStringLiteral("created"),
+        QStringLiteral("updated"), QStringLiteral("sequence")};
+    QStringList parts;
+    for (const QVariant& v : events) {
+        QVariantMap m = v.toMap();
+        const bool isMaster =
+            m.value(QStringLiteral("id")).toString() == masterId;
+        const bool isOverride =
+            m.value(QStringLiteral("recurrenceId")).toString() == masterId;
+        if (!isMaster && !isOverride) continue;
+        for (const QString& k : volatileKeys) m.remove(k);
+        parts << (isMaster ? QStringLiteral("M:") : QStringLiteral("O:"))
+            + QString::fromUtf8(QJsonDocument(
+                  QJsonObject::fromVariantMap(m)).toJson(
+                  QJsonDocument::Compact));
+    }
+    std::sort(parts.begin(), parts.end());
+    return parts.join(QLatin1Char('\n'));
 }
 bool eventLess(const QVariant& a, const QVariant& b) {
     const QVariantMap ma = a.toMap(), mb = b.toMap();
@@ -1175,7 +1218,11 @@ void CalendarBackend::removeEventEx(const QString& id, const QString& scope,
                  m.value(QStringLiteral("calendarHref"))},
                 {QStringLiteral("uid"), m.value(QStringLiteral("uid"))},
                 {QStringLiteral("title"), m.value(QStringLiteral("title"))}};
-            saveSyncState();
+            if (!saveSyncState())
+                m_syncError = QStringLiteral(
+                    "The deletion could not be recorded in "
+                    "caldav.json; the event may reappear after a "
+                    "restart until it syncs.");
         }
         for (int j = m_events.size() - 1; j >= 0; --j) {
             const QVariantMap o = m_events[j].toMap();
@@ -1200,11 +1247,19 @@ void CalendarBackend::removeEvent(const QString& id) {
 // edits becomes a named conflict, never a silent overwrite.
 namespace {
 QString passwordFilePath() { return dataFile(QStringLiteral("caldav-password.txt")); }
-QString normHref(QString href) {
-    href = QUrl::fromPercentEncoding(href.toUtf8());
-    while (href.size() > 1 && href.endsWith(QLatin1Char('/')))
-        href.chop(1);
-    return href;
+QString normHref(const QString& href) {
+    QUrl url(QUrl::fromPercentEncoding(href.toUtf8()));
+    QString path = url.path();
+    while (path.size() > 1 && path.endsWith(QLatin1Char('/')))
+        path.chop(1);
+    // Scheme/host compare case-insensitively (a server echoing
+    // "EXAMPLE.com" must not make every local copy look deleted);
+    // the path stays case-sensitive, as DAV paths are.
+    return url.scheme().toLower() + QStringLiteral("://")
+        + url.host().toLower()
+        + (url.port() >= 0 ? QLatin1Char(':') + QString::number(url.port())
+                           : QString())
+        + path;
 }
 QString nearestColorKey(const QString& hex, int fallbackIndex) {
     static const QList<QPair<QString, QString>> palette{
@@ -1584,52 +1639,93 @@ QVariantList CalendarBackend::conflicts() const {
 }
 
 void CalendarBackend::loadSyncState() {
-    QFile f(dataFile(QStringLiteral("caldav.json")));
+    const QString path = dataFile(QStringLiteral("caldav.json"));
+    QFile f(path);
     if (f.open(QIODevice::ReadOnly)) {
-        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+        const QByteArray raw = f.readAll();
+        QJsonParseError parseError;
+        const QJsonDocument doc = QJsonDocument::fromJson(raw, &parseError);
         if (doc.isObject()) {
             const QVariantMap root = doc.object().toVariantMap();
             m_account = root.value(QStringLiteral("account")).toMap();
             m_calendars = root.value(QStringLiteral("calendars")).toList();
             m_tombstones = root.value(QStringLiteral("tombstones")).toList();
             m_lastSync = root.value(QStringLiteral("lastSync")).toString();
+        } else if (!raw.trimmed().isEmpty()) {
+            // Never let a later save silently destroy a corrupt-but-
+            // recoverable account file (same rule as events.json).
+            const QString backup = path + QStringLiteral(".corrupt-")
+                + QDateTime::currentDateTime().toString(
+                      QStringLiteral("yyyyMMdd-HHmmss"));
+            QFile::rename(path, backup);
+            m_syncError = QStringLiteral(
+                "The saved account file was unreadable and was moved "
+                "to %1; connect the account again.").arg(backup);
         }
     }
-    // Label where the password will come from, without reading it yet.
+    // The password is never persisted in plaintext. An older build
+    // kept a 0600 password file: read it into memory for this
+    // session, then delete it, whatever the build flavour.
+    bool migrated = false;
+    if (QFile::exists(passwordFilePath())) {
+        QFile legacy(passwordFilePath());
+        if (legacy.open(QIODevice::ReadOnly))
+            m_sessionPassword =
+                QString::fromUtf8(legacy.readAll()).trimmed();
+        legacy.close();
+        migrated = !m_sessionPassword.isEmpty();
+        if (!QFile::remove(passwordFilePath()))
+            m_syncError = QStringLiteral(
+                "Could not delete the old plaintext password file at "
+                "%1 — delete it manually.").arg(passwordFilePath());
+    }
+    // Label where the password will come from, honestly.
 #ifdef GLASS_HAVE_QTKEYCHAIN
-    m_passwordSource = QStringLiteral("system keychain (QtKeychain)");
+    m_passwordSource = migrated
+        ? QStringLiteral("this session only (migrated from the old "
+                         "plaintext file, now deleted — reconnect to "
+                         "store it in the system keychain)")
+        : QStringLiteral("system keychain (QtKeychain)");
 #else
-    if (!qEnvironmentVariableIsEmpty("GLASS_CALDAV_PASSWORD"))
+    if (migrated)
+        m_passwordSource = QStringLiteral(
+            "this session only (migrated from the old plaintext file, "
+            "now deleted; QtKeychain is not available in this build, "
+            "so it is never written to disk — you will type it again "
+            "next launch)");
+    else if (!qEnvironmentVariableIsEmpty("GLASS_CALDAV_PASSWORD"))
         m_passwordSource = QStringLiteral(
             "environment variable GLASS_CALDAV_PASSWORD");
-    else if (QFile::exists(passwordFilePath()))
-        m_passwordSource = QStringLiteral(
-            "private file (0600) in the app data folder — QtKeychain "
-            "is not available in this build");
     else
         m_passwordSource = QStringLiteral(
-            "not stored yet (QtKeychain is not available in this "
-            "build; a private 0600 file will be used)");
+            "this session only — QtKeychain is not available in this "
+            "build, so the password is never written to disk and you "
+            "will type it again next launch");
 #endif
     if (accountConfigured() && m_lastSync.isEmpty())
         m_syncStatus = QStringLiteral("Account configured — not synced yet.");
     else if (!m_lastSync.isEmpty())
         m_syncStatus = QStringLiteral("Last synced %1.").arg(m_lastSync);
 }
-void CalendarBackend::saveSyncState() {
+bool CalendarBackend::saveSyncState() {
     const QVariantMap root{
         {QStringLiteral("account"), m_account},
         {QStringLiteral("calendars"), m_calendars},
         {QStringLiteral("tombstones"), m_tombstones},
         {QStringLiteral("lastSync"), m_lastSync}};
     QSaveFile f(dataFile(QStringLiteral("caldav.json")));
-    if (f.open(QIODevice::WriteOnly)) {
-        f.write(QJsonDocument(QJsonObject::fromVariantMap(root)).toJson());
-        f.commit();
-    }
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    const QByteArray bytes =
+        QJsonDocument(QJsonObject::fromVariantMap(root)).toJson();
+    if (f.write(bytes) != bytes.size()) return false;
+    return f.commit();
 }
 
-void CalendarBackend::resolvePassword(std::function<void(const QString&)> cb) {
+void CalendarBackend::resolvePassword(
+    std::function<void(const QString&, const QString&)> cb) {
+    // An explicitly typed (or migrated) session password wins: it
+    // is the newest thing the user told us.
+    if (!m_sessionPassword.isEmpty()) { cb(m_sessionPassword, QString()); return; }
 #ifdef GLASS_HAVE_QTKEYCHAIN
     auto* job = new QKeychain::ReadPasswordJob(
         QStringLiteral("Glass Calendar CalDAV"), this);
@@ -1639,17 +1735,27 @@ void CalendarBackend::resolvePassword(std::function<void(const QString&)> cb) {
         if (job->error() == QKeychain::NoError
             && !job->textData().isEmpty()) {
             m_passwordSource = QStringLiteral("system keychain (QtKeychain)");
-            cb(job->textData());
+            cb(job->textData(), QString());
             return;
         }
         const QString env = qEnvironmentVariable("GLASS_CALDAV_PASSWORD");
         if (!env.isEmpty()) {
             m_passwordSource = QStringLiteral(
                 "environment variable GLASS_CALDAV_PASSWORD");
-            cb(env);
+            cb(env, QString());
             return;
         }
-        cb(QString());
+        if (job->error() != QKeychain::NoError
+            && job->error() != QKeychain::EntryNotFound) {
+            // Locked keychain / no backend is not "no password":
+            // say which, so the user fixes the right thing.
+            cb(QString(), QStringLiteral(
+                   "The system keychain could not be read (%1). "
+                   "Unlock it, or open Calendar Accounts and type "
+                   "the password again.").arg(job->errorString()));
+            return;
+        }
+        cb(QString(), QString());
     });
     job->start();
 #else
@@ -1657,23 +1763,19 @@ void CalendarBackend::resolvePassword(std::function<void(const QString&)> cb) {
     if (!env.isEmpty()) {
         m_passwordSource = QStringLiteral(
             "environment variable GLASS_CALDAV_PASSWORD");
-        cb(env);
+        cb(env, QString());
         return;
     }
-    QFile f(passwordFilePath());
-    if (f.open(QIODevice::ReadOnly)) {
-        m_passwordSource = QStringLiteral(
-            "private file (0600) in the app data folder — QtKeychain "
-            "is not available in this build");
-        cb(QString::fromUtf8(f.readAll()).trimmed());
-        return;
-    }
-    cb(QString());
+    cb(QString(), QString());
 #endif
 }
 
 void CalendarBackend::storePassword(
     const QString& password, std::function<void(bool, const QString&)> cb) {
+    // Always keep it for this session first, so a keychain failure
+    // degrades to session-only instead of blocking the sync.
+    m_sessionPassword = password;
+    QFile::remove(passwordFilePath()); // legacy plaintext, if any
 #ifdef GLASS_HAVE_QTKEYCHAIN
     auto* job = new QKeychain::WritePasswordJob(
         QStringLiteral("Glass Calendar CalDAV"), this);
@@ -1685,38 +1787,34 @@ void CalendarBackend::storePassword(
             m_passwordSource = QStringLiteral("system keychain (QtKeychain)");
             cb(true, QString());
         } else {
-            cb(false, QStringLiteral("Could not store the password in "
-                                     "the system keychain: %1")
-                          .arg(job->errorString()));
+            m_passwordSource = QStringLiteral(
+                "this session only — storing in the system keychain "
+                "failed (%1), so it was not written anywhere")
+                                  .arg(job->errorString());
+            cb(true, QStringLiteral(
+                   "Could not store the password in the system "
+                   "keychain (%1); it is kept for this session only.")
+                         .arg(job->errorString()));
         }
     });
     job->start();
 #else
-    if (!qEnvironmentVariableIsEmpty("GLASS_CALDAV_PASSWORD")) {
-        // The environment wins at read time; writing the file would
-        // silently do nothing, so say so instead.
-        m_passwordSource = QStringLiteral(
-            "environment variable GLASS_CALDAV_PASSWORD");
-        cb(true, QString());
-        return;
-    }
-    QFile f(passwordFilePath());
-    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
-        cb(false, QStringLiteral("Could not write the password file in "
-                                 "the app data folder."));
-        return;
-    }
-    f.write(password.toUtf8());
-    f.close();
-    // Owner read/write only, whatever the umask said.
-    QFile::setPermissions(passwordFilePath(),
-                          QFileDevice::ReadOwner | QFileDevice::WriteOwner);
     m_passwordSource = QStringLiteral(
-        "private file (0600) in the app data folder — QtKeychain is "
-        "not available in this build");
+        "this session only — QtKeychain is not available in this "
+        "build, so the password is never written to disk and you "
+        "will type it again next launch");
     cb(true, QString());
 #endif
 }
+
+namespace {
+bool isLoopbackHost(const QString& host) {
+    const QString h = host.toLower();
+    return h == QStringLiteral("localhost")
+        || h == QStringLiteral("::1")
+        || h.startsWith(QStringLiteral("127."));
+}
+} // namespace
 
 bool CalendarBackend::connectAccount(const QString& server,
                                      const QString& user,
@@ -1725,7 +1823,7 @@ bool CalendarBackend::connectAccount(const QString& server,
     QString url = server.trimmed();
     if (!url.contains(QStringLiteral("://")))
         url = QStringLiteral("https://") + url;
-    const QUrl parsed(url);
+    QUrl parsed(url);
     if (!parsed.isValid() || parsed.host().isEmpty()
         || (parsed.scheme() != QStringLiteral("https")
             && parsed.scheme() != QStringLiteral("http"))) {
@@ -1734,15 +1832,62 @@ bool CalendarBackend::connectAccount(const QString& server,
         emit changed();
         return false;
     }
+    if (!parsed.userName().isEmpty() || !parsed.password().isEmpty()) {
+        // A pasted https://user:password@host would otherwise be
+        // persisted verbatim in caldav.json — plaintext at rest.
+        m_syncError = QStringLiteral(
+            "Remove the username/password from the server address "
+            "and enter them in the fields below instead.");
+        emit changed();
+        return false;
+    }
+    if (parsed.scheme() == QStringLiteral("http")
+        && !isLoopbackHost(parsed.host())) {
+        // Basic/Digest over plain http sends the password (and every
+        // event) unencrypted. Loopback (a local Radicale) is fine.
+        m_syncError = QStringLiteral(
+            "That address uses plain http, which would send your "
+            "password and events unencrypted. Use the https address "
+            "(http is only accepted for a server on this device).");
+        emit changed();
+        return false;
+    }
     if (user.trimmed().isEmpty()) {
         m_syncError = QStringLiteral("Enter the account username.");
         emit changed();
         return false;
     }
+    parsed.setQuery(QString());
+    parsed.setFragment(QString());
+    url = parsed.toString();
+    while (url.size() > 1 && url.endsWith(QLatin1Char('/'))
+           && parsed.path() == QStringLiteral("/"))
+        url.chop(1);
+    const bool identityChanged = accountConfigured()
+        && (accountServer() != url
+            || accountUser() != user.trimmed());
+    if (identityChanged) {
+        // Events/tombstones belong to the old account: detach them
+        // (local copies stay) so they are never pushed to, or
+        // deleted from, a server under new credentials.
+        detachSynced();
+        m_sessionPassword.clear();
+        m_caldav.clearCredentials();
+        persist(); // detached state must survive a restart too
+    }
+    ++m_syncGeneration; // any in-flight run is now stale
+    const QVariantMap previousAccount = m_account;
     m_account[QStringLiteral("server")] = url;
     m_account[QStringLiteral("user")] = user.trimmed();
     m_account[QStringLiteral("email")] = email.trimmed().toLower();
-    saveSyncState();
+    if (!saveSyncState()) {
+        m_account = previousAccount;
+        m_syncError = QStringLiteral(
+            "Could not write caldav.json in the app data folder; "
+            "the account was not saved.");
+        emit changed();
+        return false;
+    }
     emit changed();
     if (!password.isEmpty()) {
         storePassword(password, [this](bool ok, const QString& error) {
@@ -1752,6 +1897,12 @@ bool CalendarBackend::connectAccount(const QString& server,
                 return;
             }
             startSync();
+            if (!error.isEmpty()) {
+                // Keychain-store warning (session-only fallback):
+                // keep it visible; passwordSource carries it too.
+                m_syncError = error;
+                emit changed();
+            }
         });
     } else {
         startSync();
@@ -1759,18 +1910,11 @@ bool CalendarBackend::connectAccount(const QString& server,
     return true;
 }
 
-void CalendarBackend::removeAccount() {
-#ifdef GLASS_HAVE_QTKEYCHAIN
-    const QString keychainKey = accountUser() + QLatin1Char('@')
-                              + accountServer();
-#endif
-    m_account.clear();
+void CalendarBackend::detachSynced() {
     m_calendars.clear();
     m_tombstones.clear();
     m_lastSync.clear();
-    m_syncStatus = QStringLiteral(
-        "Account removed. Synced events remain as local copies.");
-    m_syncError.clear();
+    m_account.remove(QStringLiteral("defaultCalendarHref"));
     for (QVariant& v : m_events) {
         QVariantMap m = v.toMap();
         for (const char* key : {"href", "etag", "calendarHref",
@@ -1779,23 +1923,61 @@ void CalendarBackend::removeAccount() {
             m[QLatin1String(key)] = QString();
         m[QStringLiteral("dirty")] = false;
         m[QStringLiteral("conflict")] = false;
+        m[QStringLiteral("forcePush")] = false;
         v = m;
     }
+}
+
+void CalendarBackend::removeAccount() {
 #ifdef GLASS_HAVE_QTKEYCHAIN
-    auto* job = new QKeychain::DeletePasswordJob(
-        QStringLiteral("Glass Calendar CalDAV"), this);
-    job->setKey(keychainKey);
-    job->start(); // best-effort; account is detached either way
-#else
-    QFile::remove(passwordFilePath());
+    const QString keychainKey = accountUser() + QLatin1Char('@')
+                              + accountServer();
+    const bool hadAccount = accountConfigured();
 #endif
-    saveSyncState();
+    ++m_syncGeneration; // in-flight sync callbacks become no-ops
+    m_syncQueued = false;
+    m_syncing = false;
+    m_sessionPassword.clear();
+    m_caldav.clearCredentials();
+    detachSynced();
+    m_account.clear();
+    m_syncStatus = QStringLiteral(
+        "Account removed. Synced events remain as local copies.");
+    m_syncError.clear();
+    QFile::remove(passwordFilePath()); // legacy plaintext, if any
+#ifdef GLASS_HAVE_QTKEYCHAIN
+    if (hadAccount) {
+        auto* job = new QKeychain::DeletePasswordJob(
+            QStringLiteral("Glass Calendar CalDAV"), this);
+        job->setKey(keychainKey);
+        const int generation = m_syncGeneration;
+        connect(job, &QKeychain::Job::finished, this,
+                [this, job, generation](QKeychain::Job*) {
+            if (generation != m_syncGeneration) return; // reconnected
+            if (job->error() != QKeychain::NoError
+                && job->error() != QKeychain::EntryNotFound) {
+                m_syncError = QStringLiteral(
+                    "The account was removed here, but its password "
+                    "could not be deleted from the system keychain "
+                    "(%1).").arg(job->errorString());
+                emit changed();
+            }
+        });
+        job->start();
+    }
+#endif
+    if (!saveSyncState())
+        m_syncError = QStringLiteral(
+            "Could not write caldav.json in the app data folder; "
+            "the removed account may reappear next launch.");
     persist();
 }
 
 void CalendarBackend::setDefaultCalendar(const QString& href) {
     m_account[QStringLiteral("defaultCalendarHref")] = href;
-    saveSyncState();
+    if (!saveSyncState())
+        m_syncError = QStringLiteral(
+            "Could not write caldav.json in the app data folder.");
     emit changed();
 }
 
@@ -1813,6 +1995,14 @@ bool CalendarBackend::respondToInvitation(const QString& eventId,
     for (QVariant& v : m_events) {
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() != eventId) continue;
+        if (m.value(QStringLiteral("conflict")).toBool()) {
+            m_syncError = QStringLiteral(
+                "This event has a sync conflict; resolve it in "
+                "Calendar Accounts before replying, so the reply is "
+                "not written over the server's newer copy.");
+            emit changed();
+            return false;
+        }
         QVariantList attendees = m.value(QStringLiteral("attendees")).toList();
         bool found = false;
         for (QVariant& a : attendees) {
@@ -1847,16 +2037,23 @@ void CalendarBackend::resolveConflict(const QString& eventId, bool keepLocal) {
     for (int i = 0; i < m_events.size(); ++i) {
         QVariantMap m = m_events[i].toMap();
         if (m.value(QStringLiteral("id")).toString() != eventId) continue;
+        if (!m.value(QStringLiteral("conflict")).toBool()) return;
         const QString kind = m.value(QStringLiteral("conflictKind")).toString();
         if (keepLocal) {
             if (kind == QStringLiteral("deleted")) {
                 m[QStringLiteral("href")] = QString(); // recreate
                 m[QStringLiteral("etag")] = QString();
+                m[QStringLiteral("forcePush")] = false;
             } else {
                 // Push over the server's newer copy, guarded by its
-                // current etag so a third change still 412s.
+                // current etag so a third change still 412s. Only
+                // when no etag could be learned does the user's
+                // explicit Keep Mine authorise an unguarded PUT.
                 m[QStringLiteral("etag")] =
                     m.value(QStringLiteral("conflictEtag"));
+                m[QStringLiteral("forcePush")] =
+                    m.value(QStringLiteral("conflictEtag"))
+                        .toString().isEmpty();
             }
             m[QStringLiteral("dirty")] = true;
             m[QStringLiteral("conflict")] = false;
@@ -1874,6 +2071,7 @@ void CalendarBackend::resolveConflict(const QString& eventId, bool keepLocal) {
         } else {
             m[QStringLiteral("dirty")] = false;
             m[QStringLiteral("conflict")] = false;
+            m[QStringLiteral("forcePush")] = false;
             m[QStringLiteral("conflictKind")] = QString();
             m[QStringLiteral("conflictEtag")] = QString();
             m[QStringLiteral("etag")] = QString(); // force re-pull
@@ -1898,17 +2096,45 @@ namespace {
 // Shared state for one sync run (sequential callback chain).
 struct SyncRun {
     int pulled = 0, pushed = 0, deleted = 0, skipped = 0, conflictCount = 0;
+    int retries = 0;
     QString firstError;
     bool offline = false;
+    // Auth failure or offline (after transport retries): stop the
+    // chain instead of hammering every remaining calendar/item
+    // with credentials the server already refused, or timing out
+    // once per item while offline.
+    bool abort = false;
+    bool authFailed = false;
     void noteError(const QString& error, bool isOffline = false) {
         if (firstError.isEmpty() && !error.isEmpty()) firstError = error;
         offline = offline || isOffline;
     }
+    void noteResponse(const CalDavClient::Response& r) {
+        retries += qMax(0, r.attempts - 1);
+        if (r.authFailed || r.offline) abort = true;
+        authFailed = authFailed || r.authFailed;
+        if (!r.error.isEmpty()) noteError(r.error, r.offline);
+    }
 };
 } // namespace
 
+void CalendarBackend::syncRunStale(int generation) {
+    if (m_activeSyncGeneration != generation) return; // newer run owns it
+    m_syncing = false;
+    if (m_syncQueued) {
+        m_syncQueued = false;
+        startSync(); // for the account that replaced this run
+    }
+}
+
 void CalendarBackend::startSync() {
-    if (m_syncing) return;
+    if (m_syncing) {
+        // Not dropped: rerun once the current run finishes (an
+        // edit/RSVP/connect during a sync must still reach the
+        // server, and the status must not claim it already did).
+        m_syncQueued = true;
+        return;
+    }
     if (!accountConfigured()) {
         m_syncError = QStringLiteral(
             "No calendar account is configured yet.");
@@ -1918,29 +2144,53 @@ void CalendarBackend::startSync() {
     m_syncing = true;
     m_syncError.clear();
     m_syncStatus = QStringLiteral("Syncing…");
+    const int generation = m_syncGeneration;
+    m_activeSyncGeneration = generation;
     emit changed();
-    resolvePassword([this](const QString& password) {
+    resolvePassword([this, generation](const QString& password,
+                                       const QString& pwError) {
+        if (generation != m_syncGeneration) {
+            syncRunStale(generation);
+            return;
+        }
         if (password.isEmpty()) {
             m_syncing = false;
-            m_syncError = QStringLiteral(
-                "No password is stored for this account. Open Calendar "
-                "Accounts and enter it (source: %1).")
-                              .arg(m_passwordSource);
+            m_syncQueued = false; // rerunning cannot invent a password
+            m_syncError = pwError.isEmpty()
+                ? QStringLiteral(
+                      "No password is stored for this account. Open "
+                      "Calendar Accounts and enter it (source: %1).")
+                      .arg(m_passwordSource)
+                : pwError;
             m_syncStatus = QStringLiteral("Not synced.");
             emit changed();
             return;
         }
         m_caldav.setCredentials(accountUser(), password);
         m_caldav.discover(QUrl(accountServer()),
-                          [this](const CalDavClient::Discovery& d) {
+                          [this, generation](
+                              const CalDavClient::Discovery& d) {
+            if (generation != m_syncGeneration) {
+                syncRunStale(generation);
+                return;
+            }
             auto run = std::make_shared<SyncRun>();
             if (!d.ok) {
                 m_syncing = false;
                 m_syncError = d.error;
                 m_syncStatus = d.offline
                     ? QStringLiteral("Offline — local events unchanged.")
-                    : QStringLiteral("Sync failed.");
+                    : d.authFailed
+                        ? QStringLiteral("Sign-in refused — local "
+                                         "events unchanged.")
+                        : QStringLiteral("Sync failed.");
                 emit changed();
+                if (m_syncQueued && !d.offline && !d.authFailed) {
+                    m_syncQueued = false;
+                    startSync();
+                } else {
+                    m_syncQueued = false;
+                }
                 return;
             }
             // Refresh the calendar list from discovery.
@@ -1963,21 +2213,44 @@ void CalendarBackend::startSync() {
             // Sequential chain: pull each calendar, then push.
             auto pullNext = std::make_shared<std::function<void(int)>>();
             auto pushAll = std::make_shared<std::function<void()>>();
-            auto finish = [this, run]() {
+            auto finish = [this, run, generation]() {
+                if (generation != m_syncGeneration) {
+                    syncRunStale(generation);
+                    return;
+                }
                 m_syncing = false;
-                if (run->firstError.isEmpty()) {
-                    m_lastSync = QDateTime::currentDateTime().toString(
-                        QStringLiteral("d MMM yyyy, HH:mm"));
+                const QString now = QDateTime::currentDateTime().toString(
+                    QStringLiteral("d MMM yyyy, HH:mm"));
+                // lastSync means "fully synced": conflicts, skipped
+                // server items or errors must not advance it.
+                const bool clean = run->firstError.isEmpty()
+                    && run->conflictCount == 0 && run->skipped == 0;
+                if (clean) {
+                    m_lastSync = now;
                     m_syncError.clear();
                     m_syncStatus = QStringLiteral(
                         "Synced %1 · %2 pulled, %3 pushed%4%5.")
-                        .arg(m_lastSync).arg(run->pulled).arg(run->pushed)
+                        .arg(now).arg(run->pulled).arg(run->pushed)
                         .arg(run->deleted
                                  ? QStringLiteral(", %1 deleted").arg(run->deleted)
                                  : QString())
+                        .arg(run->retries
+                                 ? QStringLiteral(" (after %1 retr%2)")
+                                       .arg(run->retries)
+                                       .arg(run->retries == 1
+                                                ? QStringLiteral("y")
+                                                : QStringLiteral("ies"))
+                                 : QString());
+                } else if (run->firstError.isEmpty()) {
+                    m_syncError.clear();
+                    m_syncStatus = QStringLiteral(
+                        "Sync finished %1 · %2 pulled, %3 pushed — "
+                        "not fully synced%4.")
+                        .arg(now).arg(run->pulled).arg(run->pushed)
                         .arg(run->skipped
                                  ? QStringLiteral(" · %1 server item(s) "
-                                                  "skipped (no usable date)")
+                                                  "skipped (no usable "
+                                                  "date)")
                                        .arg(run->skipped)
                                  : QString());
                 } else {
@@ -1985,17 +2258,32 @@ void CalendarBackend::startSync() {
                     m_syncStatus = run->offline
                         ? QStringLiteral("Offline — changes stay on this "
                                          "device until the next sync.")
-                        : QStringLiteral("Sync finished with errors.");
+                        : run->authFailed
+                            ? QStringLiteral("Sign-in refused — changes "
+                                             "stay on this device.")
+                            : QStringLiteral("Sync finished with errors.");
                 }
                 if (run->conflictCount > 0)
                     m_syncStatus += QStringLiteral(
                         " %1 conflict(s) need your decision in Calendar "
                         "Accounts.").arg(run->conflictCount);
-                saveSyncState();
+                if (!saveSyncState() && m_syncError.isEmpty())
+                    m_syncError = QStringLiteral(
+                        "Could not write caldav.json in the app data "
+                        "folder; sync state may not survive a restart.");
                 persist(); // also emits changed()
+                if (m_syncQueued) {
+                    m_syncQueued = false;
+                    // Rerun for edits/connects that landed mid-run,
+                    // unless the server just refused us or we are
+                    // offline — then the dirty flags + status above
+                    // already say the truth, and hammering helps no
+                    // one.
+                    if (!run->abort) startSync();
+                }
             };
 
-            *pushAll = [this, run, finish]() {
+            *pushAll = [this, run, finish, generation]() {
                 // Tombstones first, then dirty resources, one at a
                 // time so etag updates land before the next request.
                 // Each item is attempted once per run: a failure is
@@ -2005,23 +2293,48 @@ void CalendarBackend::startSync() {
                 auto triedDirty = std::make_shared<QSet<QString>>();
                 auto step = std::make_shared<std::function<void()>>();
                 *step = [this, run, finish, step, triedTombstones,
-                         triedDirty]() {
+                         triedDirty, generation]() {
+                    if (generation != m_syncGeneration) {
+                        syncRunStale(generation);
+                        return;
+                    }
+                    if (run->abort) { finish(); return; }
                     for (const QVariant& tv : m_tombstones) {
                         const QVariantMap tomb = tv.toMap();
                         const QString href =
                             tomb.value(QStringLiteral("href")).toString();
                         if (triedTombstones->contains(href)) continue;
                         triedTombstones->insert(href);
-                        QMap<QByteArray, QByteArray> headers;
                         const QString etag =
                             tomb.value(QStringLiteral("etag")).toString();
-                        if (!etag.isEmpty())
-                            headers["If-Match"] =
-                                ('"' + etag + '"').toLatin1();
+                        if (etag.isEmpty()) {
+                            // No known etag: an unguarded DELETE could
+                            // remove a copy someone else edited after
+                            // the local delete. Stay queued, say so;
+                            // the pull listing normally fills the
+                            // etag in before we get here.
+                            run->noteError(QStringLiteral(
+                                "A deleted event (%1) has no known "
+                                "server version tag, so it was not "
+                                "deleted on the server; it stays "
+                                "queued rather than risk deleting a "
+                                "newer copy.")
+                                .arg(tomb.value(QStringLiteral("title"))
+                                         .toString()));
+                            continue;
+                        }
+                        QMap<QByteArray, QByteArray> headers;
+                        headers["If-Match"] =
+                            ('"' + etag + '"').toLatin1();
                         m_caldav.request(
                             "DELETE", QUrl(href), {}, {}, -1, headers,
-                            [this, run, step, href](
+                            [this, run, step, href, generation](
                                 const CalDavClient::Response& r) {
+                                if (generation != m_syncGeneration) {
+                                    syncRunStale(generation);
+                                    return;
+                                }
+                                run->retries += qMax(0, r.attempts - 1);
                                 if (r.status == 404 || r.error.isEmpty()) {
                                     for (int i = m_tombstones.size() - 1;
                                          i >= 0; --i)
@@ -2030,35 +2343,45 @@ void CalendarBackend::startSync() {
                                                 .toString() == href)
                                             m_tombstones.removeAt(i);
                                     if (r.status != 404) ++run->deleted;
+                                } else if (r.status == 412) {
+                                    // Changed on the server after the
+                                    // local delete: drop the tombstone
+                                    // so the server copy reappears on
+                                    // the next pull instead of being
+                                    // silently deleted later.
+                                    for (int i = m_tombstones.size() - 1;
+                                         i >= 0; --i)
+                                        if (m_tombstones[i].toMap()
+                                                .value(QStringLiteral("href"))
+                                                .toString() == href)
+                                            m_tombstones.removeAt(i);
+                                    run->noteError(QStringLiteral(
+                                        "A deleted event changed on "
+                                        "the server, so it was not "
+                                        "deleted there; the server "
+                                        "copy will reappear on the "
+                                        "next sync."));
                                 } else {
-                                    run->noteError(
-                                        r.status == 412
-                                            ? QStringLiteral(
-                                                  "A deleted event changed "
-                                                  "on the server, so it was "
-                                                  "not deleted there; it "
-                                                  "stays queued and the "
-                                                  "server copy will reappear "
-                                                  "on the next pull.")
-                                            : r.error, r.offline);
+                                    run->noteResponse(r);
                                 }
                                 saveSyncState();
                                 (*step)();
                             });
                         return;
                     }
-                    // Dirty masters (overrides ride with their master).
+                    // Dirty resources (master or any override dirty;
+                    // overrides ride with their master).
                     int idx = -1;
                     for (int i = 0; i < m_events.size(); ++i) {
                         const QVariantMap m = m_events[i].toMap();
-                        if (m.value(QStringLiteral("dirty")).toBool()
-                            && !m.value(QStringLiteral("conflict")).toBool()
+                        if (!m.value(QStringLiteral("conflict")).toBool()
                             && !triedDirty->contains(
                                    m.value(QStringLiteral("id")).toString())
                             && m.value(QStringLiteral("recurrenceId"))
                                    .toString().isEmpty()
                             && !m.value(QStringLiteral("calendarHref"))
-                                    .toString().isEmpty()) {
+                                    .toString().isEmpty()
+                            && groupDirty(m_events, m)) {
                             idx = i;
                             break;
                         }
@@ -2068,8 +2391,64 @@ void CalendarBackend::startSync() {
                     const QString masterId =
                         master.value(QStringLiteral("id")).toString();
                     triedDirty->insert(masterId);
-                    if (master.value(QStringLiteral("uid")).toString().isEmpty())
+                    if (master.value(QStringLiteral("uid")).toString().isEmpty()) {
                         master[QStringLiteral("uid")] = newId();
+                        // Write it back now: otherwise the next pull
+                        // cannot match this resource by UID and
+                        // inserts a duplicate.
+                        m_events[idx] = master;
+                    }
+                    const QString href =
+                        master.value(QStringLiteral("href")).toString();
+                    const QString knownEtag =
+                        master.value(QStringLiteral("etag")).toString();
+                    if (!href.isEmpty() && knownEtag.isEmpty()
+                        && !master.value(QStringLiteral("forcePush"))
+                                .toBool()) {
+                        // Existing resource, unknown server version:
+                        // an unguarded PUT could silently overwrite
+                        // someone else's edit. Learn the current
+                        // etag and surface a conflict for the user
+                        // to decide (Keep Mine then pushes guarded
+                        // by that etag).
+                        m_caldav.fetchEtag(
+                            QUrl(href),
+                            [this, run, step, masterId, generation](
+                                const CalDavClient::Response& r) {
+                                if (generation != m_syncGeneration) {
+                                    syncRunStale(generation);
+                                    return;
+                                }
+                                run->retries += qMax(0, r.attempts - 1);
+                                if (r.authFailed || r.offline) {
+                                    run->noteResponse(r);
+                                    (*step)();
+                                    return;
+                                }
+                                for (QVariant& v : m_events) {
+                                    QVariantMap m = v.toMap();
+                                    if (m.value(QStringLiteral("id"))
+                                            .toString() != masterId)
+                                        continue;
+                                    m[QStringLiteral("conflict")] = true;
+                                    m[QStringLiteral("conflictKind")] =
+                                        r.status == 404
+                                            ? QStringLiteral("deleted")
+                                            : QStringLiteral("modified");
+                                    m[QStringLiteral("conflictEtag")] =
+                                        r.etag;
+                                    v = m;
+                                }
+                                ++run->conflictCount;
+                                (*step)();
+                            });
+                        return;
+                    }
+                    // SEQUENCE bumps on every pushed revision so
+                    // other clients/organizers see a newer copy.
+                    const int sentSequence =
+                        master.value(QStringLiteral("sequence")).toInt() + 1;
+                    master[QStringLiteral("sequence")] = sentSequence;
                     ICal::Calendar cal;
                     cal.rawTimezones =
                         master.value(QStringLiteral("rawTimezones")).toStringList();
@@ -2080,30 +2459,87 @@ void CalendarBackend::startSync() {
                             == masterId)
                             cal.components << mapToComponent(o);
                     }
-                    QString href = master.value(QStringLiteral("href")).toString();
+                    const QString sentFingerprint =
+                        resourceFingerprint(m_events, masterId);
+                    QString putHref = href;
                     QMap<QByteArray, QByteArray> headers;
-                    if (href.isEmpty()) {
+                    if (putHref.isEmpty()) {
                         QString base =
                             master.value(QStringLiteral("calendarHref")).toString();
                         if (!base.endsWith(QLatin1Char('/')))
                             base += QLatin1Char('/');
-                        href = base + QString::fromLatin1(QUrl::toPercentEncoding(
+                        putHref = base + QString::fromLatin1(QUrl::toPercentEncoding(
                                           master.value(QStringLiteral("uid"))
                                               .toString()))
                              + QStringLiteral(".ics");
                         headers["If-None-Match"] = "*";
-                    } else if (!master.value(QStringLiteral("etag"))
-                                    .toString().isEmpty()) {
+                    } else if (!knownEtag.isEmpty()) {
                         headers["If-Match"] =
-                            ('"' + master.value(QStringLiteral("etag")).toString()
-                             + '"').toLatin1();
+                            ('"' + knownEtag + '"').toLatin1();
                     }
+                    // else: forcePush — the user explicitly chose
+                    // Keep Mine with no learnable etag.
                     m_caldav.request(
-                        "PUT", QUrl(href),
+                        "PUT", QUrl(putHref),
                         ICal::serialize(cal).toUtf8(),
                         "text/calendar; charset=utf-8", -1, headers,
-                        [this, run, step, masterId, href](
+                        [this, run, step, masterId, putHref, generation,
+                         sentFingerprint, sentSequence](
                             const CalDavClient::Response& r) {
+                            if (generation != m_syncGeneration) {
+                                syncRunStale(generation);
+                                return;
+                            }
+                            run->retries += qMax(0, r.attempts - 1);
+                            if (r.status == 412) {
+                                // Learn the server's current etag
+                                // (or that it is gone) so Keep Mine
+                                // can push guarded, never blind.
+                                m_caldav.fetchEtag(
+                                    QUrl(putHref),
+                                    [this, run, step, masterId,
+                                     generation](
+                                        const CalDavClient::Response& fr) {
+                                    if (generation != m_syncGeneration) {
+                                        syncRunStale(generation);
+                                        return;
+                                    }
+                                    run->retries +=
+                                        qMax(0, fr.attempts - 1);
+                                    for (QVariant& v : m_events) {
+                                        QVariantMap m = v.toMap();
+                                        if (m.value(QStringLiteral("id"))
+                                                .toString() != masterId)
+                                            continue;
+                                        m[QStringLiteral("conflict")] = true;
+                                        m[QStringLiteral("conflictKind")] =
+                                            fr.status == 404
+                                                ? QStringLiteral("deleted")
+                                                : QStringLiteral("modified");
+                                        m[QStringLiteral("conflictEtag")] =
+                                            fr.etag;
+                                        v = m;
+                                    }
+                                    ++run->conflictCount;
+                                    if (fr.authFailed || fr.offline)
+                                        run->noteResponse(fr);
+                                    (*step)();
+                                });
+                                return;
+                            }
+                            if (!r.error.isEmpty()) {
+                                run->noteResponse(r);
+                                (*step)();
+                                return;
+                            }
+                            ++run->pushed;
+                            // An edit that landed while the PUT was
+                            // in flight must stay dirty: only clear
+                            // when the content is exactly what was
+                            // sent.
+                            const bool unchanged =
+                                resourceFingerprint(m_events, masterId)
+                                == sentFingerprint;
                             for (QVariant& v : m_events) {
                                 QVariantMap m = v.toMap();
                                 const bool isMaster =
@@ -2113,32 +2549,35 @@ void CalendarBackend::startSync() {
                                     m.value(QStringLiteral("recurrenceId"))
                                         .toString() == masterId;
                                 if (!isMaster && !isOverride) continue;
-                                if (r.error.isEmpty()) {
+                                if (unchanged)
                                     m[QStringLiteral("dirty")] = false;
-                                    if (isMaster) {
-                                        m[QStringLiteral("href")] = href;
-                                        // No ETag header: leave blank so
-                                        // the next pull refreshes it.
-                                        m[QStringLiteral("etag")] = r.etag;
-                                    }
-                                } else if (r.status == 412 && isMaster) {
-                                    m[QStringLiteral("conflict")] = true;
-                                    m[QStringLiteral("conflictKind")] =
-                                        QStringLiteral("modified");
-                                    ++run->conflictCount;
+                                if (isMaster) {
+                                    m[QStringLiteral("href")] =
+                                        r.finalUrl.isEmpty()
+                                            ? putHref : r.finalUrl;
+                                    // No ETag header: leave blank so
+                                    // the next pull refreshes it
+                                    // (and the unguarded-PUT guard
+                                    // above covers edits meanwhile).
+                                    m[QStringLiteral("etag")] = r.etag;
+                                    m[QStringLiteral("sequence")] =
+                                        sentSequence;
+                                    m[QStringLiteral("forcePush")] = false;
                                 }
                                 v = m;
                             }
-                            if (r.error.isEmpty()) ++run->pushed;
-                            else if (r.status != 412)
-                                run->noteError(r.error, r.offline);
                             (*step)();
                         });
                 };
                 (*step)();
             };
 
-            *pullNext = [this, run, pullNext, pushAll](int calIndex) {
+            *pullNext = [this, run, pullNext, pushAll, finish, generation](int calIndex) {
+                if (generation != m_syncGeneration) {
+                    syncRunStale(generation);
+                    return;
+                }
+                if (run->abort) { finish(); return; }
                 if (calIndex >= m_calendars.size()) {
                     (*pushAll)();
                     return;
@@ -2154,33 +2593,100 @@ void CalendarBackend::startSync() {
                     || comps.contains(QStringLiteral("VEVENT"));
                 // 1) ETag listing for deletion detection.
                 m_caldav.listEtags(QUrl(calHref),
-                    [this, run, pullNext, calIndex, cal, calHref,
-                     wantTodos, wantEvents](
+                    [this, run, pullNext, finish, generation, calIndex,
+                     cal, calHref, wantTodos, wantEvents](
                         const CalDavClient::Response& listResp) {
-                    QSet<QString> presentHrefs;
-                    bool listingOk = listResp.status == 207;
-                    if (listingOk) {
-                        for (const auto& res : CalDavClient::parseMultistatus(
-                                 listResp.body, QUrl(calHref)))
-                            if (!res.href.isEmpty()
-                                && normHref(res.href) != normHref(calHref))
-                                presentHrefs.insert(normHref(res.href));
-                    } else {
-                        run->noteError(listResp.error, listResp.offline);
+                    if (generation != m_syncGeneration) {
+                        syncRunStale(generation);
+                        return;
                     }
+                    run->retries += qMax(0, listResp.attempts - 1);
+                    QSet<QString> presentHrefs;
+                    // The listing is only trusted for deletion
+                    // detection when it really is a multistatus
+                    // naming the collection itself. Anything else
+                    // (proxy page, truncation, wrong URL) must not
+                    // read as "every event was deleted".
+                    bool listingOk = false;
+                    if (listResp.status == 207) {
+                        bool parsed = false;
+                        bool sawSelf = false;
+                        QMap<QString, QString> etagByHref;
+                        for (const auto& res : CalDavClient::parseMultistatus(
+                                 listResp.body, QUrl(calHref), &parsed)) {
+                            if (res.href.isEmpty()) continue;
+                            if (normHref(res.href) == normHref(calHref)) {
+                                sawSelf = true;
+                                continue;
+                            }
+                            presentHrefs.insert(normHref(res.href));
+                            if (!res.etag.isEmpty())
+                                etagByHref[normHref(res.href)] = res.etag;
+                        }
+                        listingOk = parsed && sawSelf;
+                        if (!listingOk)
+                            run->noteError(QStringLiteral(
+                                "The calendar listing from %1 could "
+                                "not be trusted, so server-side "
+                                "deletions were not applied this sync.")
+                                .arg(QUrl(calHref).host()));
+                        // Fill tombstone etags learned from the
+                        // listing so DELETE can stay If-Match
+                        // guarded even when the local copy never
+                        // learned an etag.
+                        for (QVariant& tv : m_tombstones) {
+                            QVariantMap tomb = tv.toMap();
+                            if (!tomb.value(QStringLiteral("etag"))
+                                     .toString().isEmpty())
+                                continue;
+                            const QString etag = etagByHref.value(
+                                normHref(tomb.value(
+                                    QStringLiteral("href")).toString()));
+                            if (!etag.isEmpty()) {
+                                tomb[QStringLiteral("etag")] = etag;
+                                tv = tomb;
+                            }
+                        }
+                    } else {
+                        run->noteResponse(listResp);
+                    }
+                    if (run->abort) { finish(); return; }
                     auto queryTodos = std::make_shared<std::function<void()>>();
                     auto reconcile = [this, run, cal, calHref](
                                          const CalDavClient::Response& r) {
+                        run->retries += qMax(0, r.attempts - 1);
                         if (r.status != 207) {
-                            run->noteError(r.error.isEmpty()
-                                ? QStringLiteral("Calendar query failed "
-                                                 "(HTTP %1).").arg(r.status)
-                                : r.error, r.offline);
+                            if (r.error.isEmpty())
+                                run->noteError(QStringLiteral(
+                                    "Calendar query failed (HTTP %1).")
+                                    .arg(r.status));
+                            else
+                                run->noteResponse(r);
+                            return;
+                        }
+                        bool parsedOk = false;
+                        const auto resources = CalDavClient::parseMultistatus(
+                            r.body, QUrl(calHref), &parsedOk);
+                        if (!parsedOk) {
+                            run->noteError(QStringLiteral(
+                                "The calendar query answer from %1 was "
+                                "not a CalDAV response; nothing was "
+                                "pulled from it.")
+                                .arg(QUrl(calHref).host()));
                             return;
                         }
                         const QString self = selfEmail();
-                        for (const auto& res : CalDavClient::parseMultistatus(
-                                 r.body, QUrl(calHref))) {
+                        for (const auto& res : resources) {
+                            // Locally deleted, DELETE not yet pushed:
+                            // do not resurrect it from the pull.
+                            bool tombstoned = false;
+                            for (const QVariant& tv : m_tombstones)
+                                if (normHref(tv.toMap()
+                                        .value(QStringLiteral("href"))
+                                        .toString())
+                                    == normHref(res.href))
+                                    tombstoned = true;
+                            if (tombstoned) continue;
                             if (res.calendarData.trimmed().isEmpty()) continue;
                             ICal::Calendar parsed;
                             QString parseError;
@@ -2199,28 +2705,67 @@ void CalendarBackend::startSync() {
                             for (auto it = byUid.constBegin();
                                  it != byUid.constEnd(); ++it) {
                                 const QString uid = it.key();
-                                // Existing local master for this UID?
+                                if (uid.isEmpty()) {
+                                    // No UID: cannot reconcile safely
+                                    // (every such item would collide).
+                                    ++run->skipped;
+                                    continue;
+                                }
+                                // Existing local master for this UID
+                                // in THIS calendar (the same UID may
+                                // legitimately exist in another).
                                 int existingIdx = -1;
                                 for (int i = 0; i < m_events.size(); ++i) {
                                     const QVariantMap m = m_events[i].toMap();
                                     if (m.value(QStringLiteral("uid")).toString()
                                             == uid
                                         && m.value(QStringLiteral("recurrenceId"))
-                                               .toString().isEmpty()) {
+                                               .toString().isEmpty()
+                                        && (m.value(QStringLiteral("calendarHref"))
+                                                .toString() == calHref
+                                            || m.value(QStringLiteral("calendarHref"))
+                                                   .toString().isEmpty())) {
                                         existingIdx = i;
                                         break;
+                                    }
+                                }
+                                if (existingIdx >= 0) {
+                                    const QString existingHref =
+                                        m_events[existingIdx].toMap()
+                                            .value(QStringLiteral("href"))
+                                            .toString();
+                                    if (!existingHref.isEmpty()
+                                        && !res.href.isEmpty()
+                                        && normHref(existingHref)
+                                               != normHref(res.href)) {
+                                        // Same UID, two server
+                                        // resources: merging them
+                                        // would silently drop one.
+                                        run->noteError(QStringLiteral(
+                                            "Two server items share UID "
+                                            "%1 (%2 and %3); the second "
+                                            "was not merged over the "
+                                            "first.")
+                                            .arg(uid, existingHref,
+                                                 res.href));
+                                        ++run->skipped;
+                                        continue;
                                     }
                                 }
                                 QVariantMap existing = existingIdx >= 0
                                     ? m_events[existingIdx].toMap()
                                     : QVariantMap();
-                                const bool localDirty =
-                                    existing.value(QStringLiteral("dirty")).toBool();
+                                const bool localDirty = existingIdx >= 0
+                                    && groupDirty(m_events, existing);
                                 const QString localEtag =
                                     existing.value(QStringLiteral("etag")).toString();
                                 if (existingIdx >= 0 && !res.etag.isEmpty()
                                     && res.etag == localEtag && !localDirty)
                                     continue; // unchanged
+                                if (existingIdx >= 0
+                                    && existing.value(QStringLiteral("conflict"))
+                                           .toBool())
+                                    continue; // awaiting user decision
                                 if (existingIdx >= 0 && localDirty
                                     && !res.etag.isEmpty()
                                     && res.etag != localEtag) {
@@ -2237,6 +2782,42 @@ void CalendarBackend::startSync() {
                                 }
                                 if (existingIdx >= 0 && localDirty)
                                     continue; // server unchanged; push wins
+                                // A resource with overrides but no
+                                // master, or with several masters,
+                                // cannot be modelled without
+                                // inventing/dropping data: skip it
+                                // loudly instead of self-referencing
+                                // an override as its own master.
+                                int masterCount = 0;
+                                for (const auto& comp : it.value())
+                                    if (!comp.first(QStringLiteral(
+                                            "RECURRENCE-ID")))
+                                        ++masterCount;
+                                bool masterUsable = false;
+                                for (const auto& comp : it.value())
+                                    if (!comp.first(QStringLiteral(
+                                            "RECURRENCE-ID"))
+                                        && !componentToMap(comp, self)
+                                                .isEmpty())
+                                        masterUsable = true;
+                                if (masterCount == 1 && !masterUsable) {
+                                    // Master has no usable date:
+                                    // inserting only its overrides
+                                    // would orphan them.
+                                    ++run->skipped;
+                                    continue;
+                                }
+                                if (masterCount != 1) {
+                                    run->noteError(QStringLiteral(
+                                        "Server item %1 has %2 master "
+                                        "component(s) for UID %3; it "
+                                        "was skipped rather than "
+                                        "guessed at.")
+                                        .arg(res.href)
+                                        .arg(masterCount).arg(uid));
+                                    ++run->skipped;
+                                    continue;
+                                }
                                 // Replace the local group with the
                                 // server copy, keeping local id/colour.
                                 QString masterId = existingIdx >= 0
@@ -2291,14 +2872,18 @@ void CalendarBackend::startSync() {
                     };
                     *queryTodos = [this, run, pullNext, calIndex, calHref,
                                    wantTodos, reconcile, presentHrefs,
-                                   listingOk]() {
+                                   listingOk, generation]() {
                         auto afterQueries = [this, run, pullNext, calIndex,
                                              calHref, presentHrefs,
-                                             listingOk]() {
+                                             listingOk, generation]() {
+                            if (generation != m_syncGeneration) {
+                                syncRunStale(generation);
+                                return;
+                            }
                             // Server-side deletions: local synced
                             // masters whose href vanished from the
                             // collection listing.
-                            if (listingOk) {
+                            if (listingOk && !run->abort) {
                                 for (int j = m_events.size() - 1; j >= 0; --j) {
                                     QVariantMap m = m_events[j].toMap();
                                     if (m.value(QStringLiteral("calendarHref"))
@@ -2312,7 +2897,10 @@ void CalendarBackend::startSync() {
                                     if (href.isEmpty()
                                         || presentHrefs.contains(normHref(href)))
                                         continue;
-                                    if (m.value(QStringLiteral("dirty")).toBool()) {
+                                    if (groupDirty(m_events, m)) {
+                                        if (m.value(QStringLiteral("conflict"))
+                                                .toBool())
+                                            continue;
                                         m[QStringLiteral("conflict")] = true;
                                         m[QStringLiteral("conflictKind")] =
                                             QStringLiteral("deleted");
@@ -2340,8 +2928,12 @@ void CalendarBackend::startSync() {
                         if (!wantTodos) { afterQueries(); return; }
                         m_caldav.calendarQuery(
                             QUrl(calHref), true, {}, {},
-                            [reconcile, afterQueries](
+                            [this, reconcile, afterQueries, generation](
                                 const CalDavClient::Response& r) {
+                                if (generation != m_syncGeneration) {
+                                    syncRunStale(generation);
+                                    return;
+                                }
                                 reconcile(r);
                                 afterQueries();
                             });
@@ -2351,8 +2943,12 @@ void CalendarBackend::startSync() {
                     m_caldav.calendarQuery(
                         QUrl(calHref), false,
                         now.addDays(-370), now.addDays(1095),
-                        [reconcile, queryTodos](
+                        [this, reconcile, queryTodos, generation](
                             const CalDavClient::Response& r) {
+                            if (generation != m_syncGeneration) {
+                                syncRunStale(generation);
+                                return;
+                            }
                             reconcile(r);
                             (*queryTodos)();
                         });
