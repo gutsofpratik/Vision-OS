@@ -11,3 +11,27 @@ VPN import/tunnel+kill-switch enforcement, Family accounts, per-app page/permiss
 Wallet/payment, Game Center (no payment/social account v1); fax/dial-up legacy.
 ## Verify
 Compile OK Qt6.4.2, qmllint 0 warnings, 18 screenshots dark+light screenshots/settings-missing/.
+
+## Landed Dec 19, 2026 (Personal/Input/System pending reduction)
+- Menu Bar controls live in the shell: Focus name, Display
+  (brightness), Now Playing (MPRIS, click play/pause),
+  Accessibility shortcuts, input-menu layout code (Keyboard),
+  fast-user menu (Icon/Full name/Account name/Off + Show when
+  active; one unified key across Menu Bar/Lock Screen/Users).
+- Lock Screen: custom lock message text (editable row, shell
+  renders it under the clock; empty = default notice).
+- Advanced: settings history recorded locally on every
+  pref/shared change (coalesced, secret-named keys excluded)
+  with Undo last change; diagnostics payload row shows exactly
+  what would be sent (opt-in flag only, nothing collected, no
+  sender yet).
+- "Backend pending" mentions in the three panes: 282 -> 269.
+  Still pending there, honestly labelled: a11y hover/voice/
+  switch/type-to-speak, appearance icon/folder/scrollbar,
+  Nearby/Stage/Mirroring/Backup menu items, Dock recents/
+  Stage/Spaces, Search categories, notification summary/
+  sharing previews, keyring vault, continuity pairing,
+  trackpad/mouse gestures, dictation, Screen Time limits,
+  Family accounts, privacy-cap portal, firewall block-all/
+  per-app, screensaver style, sound-effects output device,
+  reset/transfer. No faking.
