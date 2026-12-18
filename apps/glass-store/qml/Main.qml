@@ -599,3 +599,103 @@ GlassWindow {
                                      anchors.left: parent.left; anchors.leftMargin: 62
                                      anchors.right: parent.right
                                      anchors.rightMargin: 12; y: 68; spacing: 10
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize; lineHeight: 1.35
+                                       text: row.modelData.description
+                                             || row.modelData.appId }
+                                Text { text: row.modelData.version + " · "
+                                             + row.modelData.remotes
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout }
+                                Row { spacing: 8
+                                    GetPill { label: qsTr("Get"); enabled: !Store.busy
+                                        onClicked: win.askInstall(row.modelData) }
+                                    GlassButton { label: qsTr("Details")
+                                        enabled: !Store.busy
+                                        onClicked: Store.detailApp(row.modelData.source || "Flatpak",
+                                                                   win.remoteOf(row.modelData),
+                                                                   row.modelData.appId) }
+                                    GlassButton { label: qsTr("Review Install")
+                                        enabled: !Store.busy
+                                        onClicked: Store.dryRunApp(row.modelData.source || "Flatpak",
+                                                                   win.remoteOf(row.modelData),
+                                                                   row.modelData.appId) } }
+                                Rectangle { width: parent.width; radius: 12
+                                            color: Theme.grouped
+                                            height: Math.min(220,
+                                                outText.implicitHeight + 28)
+                                    Flickable { anchors.fill: parent
+                                                anchors.margins: 14; clip: true
+                                                contentWidth: width
+                                                contentHeight: outText.implicitHeight
+                                        Text { id: outText; width: parent.width
+                                               wrapMode: Text.Wrap
+                                               text: Store.jobOutput
+                                                     || qsTr("Details and install progress appear here.")
+                                               color: Theme.text
+                                               font.family: Theme.monoFont
+                                               font.pixelSize: Theme.subhead
+                                               lineHeight: 1.4 } } } }
+                            Rectangle { visible: !row.expanded
+                                        anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 62
+                                        anchors.right: parent.right; height: 1
+                                        color: Theme.separator }
+                            MouseArea { id: rowArea; anchors.fill: parent; z: -1
+                                        hoverEnabled: true
+                                        onClicked: win.selected =
+                                            row.expanded ? null : row.modelData } } }
+                    Item { width: parent.width
+                           height: emptyResults.visible ? emptyResults.implicitHeight : 0
+                        EmptyState { id: emptyResults; anchors.horizontalCenter: parent.horizontalCenter
+                                     visible: Store.results.length === 0
+                                     icon: "store"
+                                     title: win.page === "categories"
+                                            ? qsTr("Pick a category")
+                                            : qsTr("Find an app")
+                                     detail: qsTr("Search in the sidebar — real Arch repository packages plus your Flatpak remotes. Prefix a search with aur: for the AUR (labelled, builds from source).") }
+                    } }
+
+                // ---------- Installed ----------
+                Column { visible: win.page === "installed"
+                         width: parent.width; spacing: 6
+                    Repeater { model: Store.installed
+                        delegate: Item { id: instRow; required property var modelData
+                            width: pageCol.width; height: 68
+                            AppTile { x: 6; anchors.verticalCenter: parent.verticalCenter
+                                      name: instRow.modelData.name }
+                            Column { anchors.left: parent.left; anchors.leftMargin: 62
+                                     anchors.right: parent.right
+                                     anchors.rightMargin: 260
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     spacing: 2
+                                Text { text: instRow.modelData.name + "  "
+                                             + instRow.modelData.version
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: Theme.title3
+                                       font.weight: Font.DemiBold }
+                                Text { width: parent.width; elide: Text.ElideRight
+                                       text: (instRow.modelData.source || "Flatpak")
+                                             + " · " + instRow.modelData.appId
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout } }
+                            Row { anchors.right: parent.right
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  spacing: 8
+                                GlassGroup {
+                                    visible: (instRow.modelData.source || "Flatpak") === "Flatpak"
+                                    GlassIconButton { icon: "search"
+                                        label: qsTr("Check leftover data")
+                                        enabled: !Store.busy
+                                        onClicked: win.leftoverText =
+                                            Store.leftoverScan(instRow.modelData.appId).text } }
+                                GetPill { enabled: !Store.busy
+                                    label: qsTr("Open")
+                                    visible: (instRow.modelData.source || "Flatpak") === "Flatpak"
+                                    onClicked: Store.launchApp(instRow.modelData.appId) }
+                                GetPill { enabled: !Store.busy
+                                    label: win.pendingUninstall === (instRow.modelData.source || "Flatpak") + ":" + instRow.modelData.appId
+                                           ? qsTr("Confirm") : qsTr("Remove")
+                                    onClicked: {
