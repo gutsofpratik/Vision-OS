@@ -165,3 +165,83 @@ Item {
                 model: root.model
                 delegate: Item {
                     id: row
+                    required property var modelData
+                    required property int index
+                    width: panel.width
+                    height: row.modelData.separator ? 9 : root.rowHeight
+                    readonly property bool enabledRow: root.entryEnabled(row.index)
+                    Rectangle { // separator
+                        visible: !!row.modelData.separator
+                        anchors.left: parent.left; anchors.right: parent.right
+                        anchors.leftMargin: 12; anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        height: 1; color: Theme.hairline
+                    }
+                    Rectangle { // hover / keyboard highlight
+                        visible: !row.modelData.separator
+                        anchors.fill: parent
+                        anchors.leftMargin: 5; anchors.rightMargin: 5
+                        radius: 6
+                        color: (row.enabledRow && root.currentIndex === row.index)
+                               ? Theme.accent : "transparent"
+                    }
+                    Text { // checkmark
+                        visible: !!row.modelData.checked
+                        x: 8; anchors.verticalCenter: parent.verticalCenter
+                        text: "✓"; font.family: Theme.font; font.pixelSize: Theme.callout
+                        color: root.currentIndex === row.index ? "white" : Theme.text
+                    }
+                    Text { // glyph column (optional, muted, fixed width)
+                        visible: !row.modelData.separator && root.hasGlyph
+                        x: 26; width: 24
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: row.modelData.glyph !== undefined
+                              ? String(row.modelData.glyph) : ""
+                        font.family: Theme.font; font.pixelSize: Theme.subhead
+                        opacity: row.enabledRow ? 1 : 0.42
+                        color: root.currentIndex === row.index && row.enabledRow
+                               ? "white" : Theme.muted
+                    }
+                    Text {
+                        visible: !row.modelData.separator
+                        x: root.hasGlyph ? 54 : 26
+                        width: panel.width - x - 12
+                               - (tailText.visible ? tailText.implicitWidth + 14 : 0)
+                        elide: Text.ElideRight
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: row.modelData.label !== undefined ? row.modelData.label : ""
+                        font.family: Theme.font; font.pixelSize: Theme.fontSize
+                        opacity: row.enabledRow ? 1 : 0.42
+                        color: root.currentIndex === row.index && row.enabledRow
+                               ? "white"
+                               : (row.modelData.danger ? Theme.danger : Theme.text)
+                    }
+                    Text { id: tailText // shortcut / why-disabled, right aligned
+                        visible: !row.modelData.separator
+                                 && (row.modelData.shortcut !== undefined
+                                     || (!row.enabledRow && row.modelData.why !== undefined))
+                        anchors.right: parent.right; anchors.rightMargin: 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: row.enabledRow
+                              ? (row.modelData.shortcut !== undefined ? row.modelData.shortcut : "")
+                              : (row.modelData.why !== undefined ? row.modelData.why : "")
+                        font.family: Theme.font; font.pixelSize: Theme.callout
+                        opacity: 0.55
+                        color: root.currentIndex === row.index && row.enabledRow
+                               ? "white" : Theme.muted
+                    }
+                    MouseArea {
+                        anchors.fill: parent; hoverEnabled: true
+                        enabled: !row.modelData.separator
+                        onEntered: if (row.enabledRow) root.currentIndex = row.index
+                        onClicked: root.activate(row.index)
+                    }
+                    Accessible.role: Accessible.MenuItem
+                    Accessible.name: row.modelData.label !== undefined
+                                     ? row.modelData.label : ""
+                    Accessible.onPressAction: root.activate(row.index)
+                }
+            }
+        }
+    }
+}
