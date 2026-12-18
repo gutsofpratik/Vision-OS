@@ -1,0 +1,59 @@
+import QtQuick
+import GlassUI
+// Multiline editor surface (text-editor copy): exposes the QTextDocument
+// for the C++ syntax highlighter, wrap/mono/font-size, cursor-keep-
+// visible. Borderless near-opaque content, generous margins, measured
+// line length, relaxed line height.
+Rectangle {
+    id: root
+    property alias text: area.text
+    property alias cursorPosition: area.cursorPosition
+    property alias selectedText: area.selectedText
+    property alias selectionStart: area.selectionStart
+    property alias selectionEnd: area.selectionEnd
+    property alias textDocument: area.textDocument
+    property bool readOnly: false
+    property bool mono: false
+    property bool wrap: true
+    property int fontSize: 15
+    signal textEdited()
+    function select(start, end) { area.forceActiveFocus(); area.select(start, end) }
+    function selectAndShow(start, end) {
+        area.forceActiveFocus(); area.select(start, end)
+        var r = area.positionToRectangle(start)
+        if (r.y < flick.contentY) flick.contentY = Math.max(0, r.y - 24)
+        else if (r.y + r.height > flick.contentY + flick.height)
+            flick.contentY = r.y + r.height - flick.height + 24
+    }
+    function scrollToEnd() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
+    color: Theme.dark ? "#1e1e21" : "#ffffff"
+    radius: 0
+    border.width: 0
+    Flickable { id: flick; anchors.fill: parent; clip: true
+        contentWidth: root.wrap ? width
+                                : Math.max(width, area.implicitWidth + 96)
+        contentHeight: area.implicitHeight + 56
+        TextEdit { id: area
+            // Generous margins; prose measure capped and centred.
+            x: root.wrap ? Math.max(48, (flick.width - width) / 2) : 48
+            y: 28
+            width: root.wrap ? Math.min(flick.width - 96, 760)
+                             : Math.max(flick.width - 96, implicitWidth)
+            readOnly: root.readOnly
+            color: Theme.text; selectionColor: Theme.selection
+            font.family: root.mono ? Theme.monoFont : Theme.font
+            font.pixelSize: root.fontSize
+            wrapMode: root.wrap ? TextEdit.Wrap : TextEdit.NoWrap
+            onTextChanged: root.textEdited()
+            onCursorPositionChanged: {
+                var r = area.positionToRectangle(area.cursorPosition)
+                if (r.y + area.y < flick.contentY)
+                    flick.contentY = Math.max(0, r.y + area.y - 16)
+                else if (r.y + area.y + r.height > flick.contentY + flick.height)
+                    flick.contentY = r.y + area.y + r.height - flick.height + 16
+                if (!root.wrap) {
+                    if (r.x + area.x < flick.contentX)
+                        flick.contentX = Math.max(0, r.x + area.x - 16)
+                    else if (r.x + area.x > flick.contentX + flick.width)
+                        flick.contentX = r.x + area.x - flick.width + 32 } } } }
+}
