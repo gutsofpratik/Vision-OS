@@ -825,3 +825,53 @@ patterns); `tests/connect-rows-test.py` passes (row/dispatch/
 invokable/re-read contract, QML↔backend label parity, sample
 resolvectl/cupsctl parsing). Hardware checks (real NM
 profile, resolved, CUPS) remain the coordinator's step.
+
+## Dec 19, 2026 — Personal/Input/System pending pass (shell consumers)
+10 rows wired; pending-mention rows Personal 34 → 33, Input
+30 → 23, System 8 → 6 (pages/subpages JSON counter; Connect
+and General subpages untouched). All consumers are real and
+the rows state their limits:
+- **System > Focus > Allowed people / Focus filters**: editors
+  write focus/<mode>/allowedPeople + filteredApps to the shared
+  store; the shell notification server breaks through
+  notifications naming a listed person (summary/body) and holds
+  filtered apps even when time-sensitive or from an allowed
+  person (critical urgency still banners).
+- **Input > Trackpad/Mouse gestures**: the desktop (Wallpaper)
+  surface consumes Notification Centre (right-edge horizontal
+  swipe), Launcher (pinch), Show Desktop (spread, KWin) and
+  Swipe between full-screen apps (horizontal swipe switches
+  Space via kglobalaccel; Trackpad+Mouse share one switch,
+  wheel events report no finger count, rows say so). App
+  windows receive their own scroll/pinch; KWin's built-in
+  desktop swipes are not configurable.
+- **Input > Trackpad > Look up & data detectors**: three-finger
+  tap (middle click) or press-and-hold (force-click choice; no
+  pressure channel reaches Qt) on a word in shell text fields
+  looks it up in Search (Dictionary row, Results From gate
+  applies).
+- **Input > Passwords & Keys > Deleted**: glass-passwords now
+  moves removed entries to deleted.json (deletedAt, 0600) with
+  restore/purge in its sidebar; Settings shows the live count
+  only, contents never read there.
+- **Personal > Displays > True Tone**: shell poll maps IIO lux
+  to a 3800–6500K KWin NightColor Constant temperature
+  (hysteresis, re-read confirmed), overriding Night Shift while
+  on and restoring the prior NightColor state when turned off;
+  no sensor = no change.
+Still honestly pending: Desktop & Dock minimise-into-icon /
+hold-Option tiling / Spaces MRU reorder (no KWin config or
+window-list protocol in the shell), dictation + fn-key rows
+(no STT/fn consumer), click pressure/force click/rotate/smart
+zoom (no libinput/Qt channel), account sign-in, Family/Screen
+Time sharing + login-window style (no account backend / stock
+SDDM greeter), AutoFill/Handoff/warranty (General subpages).
+Verification: glass-shell + glass-settings + glass-passwords
+build clean; qmllint shell 7 / settings 9 warnings, all
+pre-existing lines, none on new code; consumer harness 62/62
+(new: allowed-person breakthrough, filtered-app hold vs
+person+time-sensitive, critical bypass, unlisted held; True
+Tone 10 lux → 4737K written, hysteresis, off restores prior
+NightColor, no-sensor inert). Gesture/look-up paths are QML
+consumers over the same shared keys (build + qmllint verified;
+trackpad hardware proof on a real KWin session still owed).
