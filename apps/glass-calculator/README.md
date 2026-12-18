@@ -20,17 +20,27 @@ Programmer, Convert, RPN Mode, Math Notes…** with checkmarks.
 - **Convert**: 12 categories (length/mass/temperature/volume/area/
   speed/time/data/pressure/energy/power/angle), exact factors, swap,
   formula line, copy; Enter or "Add to history" records. SI (KB=×1000)
-  vs binary (KiB=×1024) data units labelled, not conflated.
+  vs binary (KiB=×1024) data units labelled, not conflated; bit,
+  PB/PiB and ft/s included; below-absolute-zero temperatures refused.
 - **RPN Mode**: real stack — type, `enter` pushes, operators pop two;
   stack shown above the display, honest error when underfilled.
 - **Math Notes**: one calculation per line, answers live on the right
   from the same parser; `rent = 12400` assigns a variable usable on
   later lines (redefinition wins downward, reserved names rejected);
-  unit conversion inside expressions (`5 km in mi`, `100 °C in °F`,
-  assignable, same exact factors as Convert; cross-category lines
-  stay notes); non-calculation lines stay as notes.
+  unit conversion inside expressions — `5 km in miles`, `100 cm to m`,
+  `72 F in C`, `2 kg in lb`, `1 GiB in MiB` (SI GB ≠ binary GiB),
+  attached/spelled units (`5km`, `kilometers`, `meters per second`),
+  expression left sides, quantity sums (`5 km + 500 m in m`), chains,
+  and quantity variables (`trip = 5 km` then `trip in mi`; plain
+  reassignment clears the unit). Same exact factors as Convert,
+  temperature affine, answers carry the canonical symbol. Unknown
+  or cross-category units, below-absolute-zero temperatures and
+  currency (no rates source, never faked) answer `⚠ …` and assign
+  nothing; non-calculation lines stay as notes. The keypad evaluator
+  converts too (`5 km in mi` typed/pasted, `ans m in km`).
 - **Math Notes graphs**: `y = x^2` or `f(x) = ...` lines (variables
-  and unit conversions above apply as constants; an assigned `x`
+  and unit conversions above apply as constants; `y = x km in mi`
+  and `y = x °C in °F` sample the affine conversion; an assigned `x`
   stays arithmetic) answer "Graph" and open a sheet plotting up to
   6 equations together — grid/axes, legend with the real equations,
   x-range −5…5 / −10…10 / −20…20, hover trace readout. Sampling is
@@ -69,3 +79,13 @@ truncation honesty), targeted compile, qmllint 0, offscreen
 graph-sheet screenshots dark + light. Still missing: currency
 conversion (rates source), implicit equations (x^2 + y^2 = 9),
 graph export/share image.
+
+Unit conversion depth (Dec 19, 2026): plain `F`/`C`, attached and
+spelled units, quantity variables/sums/chains, conversion in the
+keypad evaluator and on graph lines, honest `⚠` errors (unknown,
+cross-category, below absolute zero, currency without a rates
+source) instead of silent notes. Verified tests/run-unit-test.sh
+128/128 PASS. Still missing: currency conversion (needs a rates
+source, never faked), spelled-out numbers ("five km"), derived
+compound units beyond the table (e.g. m·m → m2), implicit
+equations, graph export/share image.
