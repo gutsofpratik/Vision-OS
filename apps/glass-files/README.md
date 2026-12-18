@@ -126,3 +126,35 @@ Still missing: sharing, spring-loaded folders, group-by, saved
 searches, disk-wide tag scan, D-Bus-activatable-only apps (no
 Exec = not listed), app icons in the chooser (drawn initial tile
 until an icon-theme lookup exists).
+
+Saved searches (Dec 19, 2026, app-depth chunk): Finder smart
+folders, closing the "saved searches" gap. More/background menu >
+Save Search… (prefilled from the current filter) opens a criteria
+sheet — name, name-contains, kind (folders/images/documents/
+audio/video/archives/code/other, extension-based like the Kind
+column), modified within (24 h/7/30/365 days), minimum size
+(1/10/100 MB, 1 GB), exact tag, include-subfolders — scoped to
+the folder being shown. Searches live in the sidebar's Saved
+Searches section (right-click: Edit… / Delete… with confirm, no
+files deleted), persist as JSON in QSettings (stored data is
+sanitised on read; duplicates and criterion-less searches are
+refused), and evaluate live on every open/reload — nothing is
+indexed, so a file created a second ago already matches. The
+path bar shows the criteria summary; results cap at 2,000 matches
+/ 200,000 scanned with the cap stated in the path bar, hidden
+files (incl. inside hidden folders) follow the Show Hidden
+toggle, symlinked folders are listed but not descended into, and
+a vanished scope errors exactly without disturbing the current
+view. Editing a search re-runs any pane showing it (renames are
+followed); deleting it returns that pane to the folder underneath.
+Honest limits, stated in the sheet: name/kind/date/size/tag only
+— no content search (no Spotlight index), minimum size excludes
+folders (recursive size is not computed), one scope folder per
+search (no "This Mac" whole-disk scope). Logic is pure in
+`src/savedsearch.*`; harnesses `tests/run-savedsearch-test.sh`
+(37 checks) and `tests/run-savedsearch-model-test.sh` (26 checks,
+real files + xattr tag + throwaway QSettings). Verified: full app
+build against `build/prefix` glass-ui, qmllint on touched QML
+(same 7 pre-existing warnings as HEAD, none new), offscreen
+smoke 5 s clean. Still missing: sharing, spring-loaded folders,
+group-by, disk-wide tag scan.
