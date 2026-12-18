@@ -42,6 +42,23 @@ Rectangle {
     // Launcher) as you type. Transforms only touch the text just
     // before the cursor, never rewrite earlier words.
     property bool applyingTransform: false
+    // Settings > Accessibility > Speak typing feedback: the word
+    // just completed (space/punctuation typed after it) is spoken
+    // by the shell; System gates on the shared a11y pref, so this
+    // call is inert while the row is off. Deletions and
+    // programmatic clears never speak (text must have grown).
+    property string prevText: ""
+    function noteTypingFeedback() {
+        var text = input.text
+        var grew = text.length > root.prevText.length
+        root.prevText = text
+        if (!grew || text.length < 2) return
+        var last = text.charAt(text.length - 1)
+        if (" .,!?;:".indexOf(last) < 0) return
+        var word = text.substring(0, text.length - 1)
+            .split(/\s+/).pop()
+        if (word) System.speakTypingFeedback(word)
+    }
     function prefOn(key, fallback) {
         var v = ShellPrefs.sharedGet("customize/" + key, "")
         if (v === "" || v === undefined || v === null) return fallback
@@ -116,7 +133,8 @@ Rectangle {
         root.applyingTransform = false
     }
     TextInput { id: input; clip: true; color: Theme.text
-        onTextChanged: root.applyTextOptions()
+        onTextChanged: { root.applyTextOptions()
+                         root.noteTypingFeedback() }
         anchors.left: root.showIcon ? glyph.right : parent.left
         anchors.leftMargin: root.showIcon ? 9 : 16
         anchors.right: parent.right; anchors.rightMargin: 16
