@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
+import QtQuick.Dialogs
 import GlassUI
 import GlassNotes
 
@@ -492,11 +493,15 @@ GlassWindow {
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.callout } }
     MenuPop { menuId: "attach"
+        MenuRow { label: qsTr("Attach File…")
+                  onPicked: { win.menuOpen = ""; attachDialog.open() } }
         Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
                topPadding: 6; bottomPadding: 6
-               text: qsTr("Attachments aren't built yet — photos and files can't be added to notes.")
+               text: qsTr("Copied into this note on this device (25 MB max).")
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.callout } }
+    FileDialog { id: attachDialog; title: qsTr("Attach file")
+        onAccepted: Notes.addAttachment(win.selectedId, selectedFile) }
     MenuPop { menuId: "note"
         MenuRow { label: win.selectedNote(win.rev).pinned ? qsTr("Unpin Note")
                                                           : qsTr("Pin Note")
@@ -846,6 +851,26 @@ GlassWindow {
                                         : "  ·  " + qsTr("Autosaves as you type")) }
                         Rectangle { width: parent.width; height: 1
                                     color: Theme.separator }
+                        Flow { width: parent.width; spacing: 6
+                            visible: (win.selectedNote(win.rev).attachments || []).length > 0
+                            Repeater { model: win.selectedNote(win.rev).attachments || []
+                                Rectangle { required property var modelData
+                                    height: 28; radius: 14; color: Theme.hover
+                                    width: chipText.implicitWidth + 44
+                                    Text { id: chipText; anchors.left: parent.left
+                                           anchors.leftMargin: 12
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           text: modelData.name; color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout }
+                                    MouseArea { anchors.fill: parent
+                                        onClicked: Qt.openUrlExternally("file://" + modelData.path) }
+                                    Text { anchors.right: parent.right; anchors.rightMargin: 10
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           text: "×"; color: Theme.muted
+                                           font.pixelSize: 16
+                                           MouseArea { anchors.fill: parent; anchors.margins: -6
+                                               onClicked: Notes.removeAttachment(win.selectedId, modelData.id) } } } } }
                         Item { width: parent.width
                                height: Math.max(noteBody.implicitHeight, 320)
                             TextEdit { id: noteBody; anchors.fill: parent
