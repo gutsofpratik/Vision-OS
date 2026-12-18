@@ -146,3 +146,125 @@ GlassWindow {
                              placeholder: qsTr("Open an image…")
                              anchors.verticalCenter: parent.verticalCenter
                              onAccepted: Shot.openExisting(openField.text) }
+            GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                GlassIconButton { icon: "image"; label: qsTr("Open Image")
+                                  enabled: openField.text.length > 0
+                                  onClicked: Shot.openExisting(openField.text) } } }
+        }
+        Text { width: parent.width; elide: Text.ElideRight
+               color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               text: !Shot.available
+                     ? qsTr("Marking up existing images still works — open one or pick a recent capture.")
+                     : win.strokes.length > 0
+                       ? qsTr("%1 mark(s) — saved as a separate annotated copy; the capture is never modified.")
+                             .arg(win.strokes.length)
+                       : qsTr("Captures save to Pictures, timestamped, never overwriting.") }
+
+        // ---- Stage with floating markup capsule ----
+        Item { id: stage; width: parent.width
+               height: parent.height - (Shot.recents.length > 0 ? 344 : 226)
+               Behavior on height { NumberAnimation { duration: Theme.springMs
+                                                      easing.type: Easing.OutCubic } }
+            Rectangle { anchors.fill: parent; radius: 14; color: Theme.grouped
+                        border.width: 1; border.color: Theme.separator }
+            Image { id: shotImg; anchors.fill: parent; anchors.margins: 1
+                    fillMode: Image.PreserveAspectFit; asynchronous: true
+                    source: Shot.lastFile ? "file://" + Shot.lastFile : ""
+                    onSourceChanged: { win.strokes = []; win.redoStack = []
+                                       win.textDraft = null
+                                       win.redraw(); shotFade.restart() }
+                    NumberAnimation { id: shotFade; target: shotImg
+                        property: "opacity"; from: 0.35; to: 1
+                        duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+            EmptyState { anchors.centerIn: parent; visible: !Shot.lastFile
+                         icon: "expand"; title: qsTr("Nothing captured yet")
+                         detail: qsTr("Choose a mode and Capture, open an existing image, or pick a recent capture below.") }
+            Rectangle { anchors.centerIn: parent; width: 92; height: 92
+                        radius: 46; visible: Shot.busy && win.countdown > 0
+                        color: Theme.glassStrong
+                        border.width: 1; border.color: Theme.hairline
+                Text { id: countdownNum
+                       anchors.centerIn: parent; text: win.countdown
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: 40; font.weight: Font.DemiBold
+                       onTextChanged: countdownPulse.restart() }
+                SequentialAnimation { id: countdownPulse
+                    NumberAnimation { target: countdownNum; property: "scale"
+                        from: Theme.reduceMotion ? 1 : 1.22; to: 1
+                        duration: Theme.reduceMotion ? 0 : 320
+                        easing.type: Easing.OutCubic } } }
+            Canvas { id: canvas; anchors.fill: parent
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    ctx.lineCap = "round"; ctx.lineJoin = "round"
+                    var all = win.currentStroke
+                              ? win.strokes.concat([win.currentStroke])
+                              : win.strokes
+                    for (var i = 0; i < all.length; i++) {
+                        var s = all[i]
+                        if (s.points.length === 0) continue
+                        if (s.tool === "text") {
+                            ctx.globalAlpha = 1
+                            ctx.fillStyle = s.color
+                            ctx.font = "600 " + (15 + s.width * 3)
+                                       + "px sans-serif"
+                            ctx.fillText(s.text, s.points[0].x, s.points[0].y)
+                            continue
+                        }
+                        ctx.globalAlpha = s.tool === "highlight" ? 0.35 : 1
+                        ctx.strokeStyle = s.color
+                        ctx.lineWidth = s.tool === "highlight"
+                                        ? s.width * 3 : s.width
+                        ctx.beginPath()
+                        var a = s.points[0]
+                        var b = s.points[s.points.length - 1]
+                        if (s.tool === "rect" && s.points.length > 1) {
+                            ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y),
+                                     Math.abs(b.x - a.x), Math.abs(b.y - a.y))
+                        } else if (s.tool === "ellipse" && s.points.length > 1) {
+                            var cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2
+                            var rx = Math.abs(b.x - a.x) / 2
+                            var ry = Math.abs(b.y - a.y) / 2
+                            for (var t = 0; t <= 40; t++) {
+                                var ang = t / 40 * Math.PI * 2
+                                var px = cx + rx * Math.cos(ang)
+                                var py = cy + ry * Math.sin(ang)
+                                if (t === 0) ctx.moveTo(px, py)
+                                else ctx.lineTo(px, py)
+                            }
+                        } else {
+                            ctx.moveTo(a.x, a.y)
+                            for (var j = 1; j < s.points.length; j++)
+                                ctx.lineTo(s.points[j].x, s.points[j].y)
+                            if (s.tool === "arrow" && s.points.length > 1) {
+                                var ang2 = Math.atan2(b.y - a.y, b.x - a.x)
+                                var head = 14 + s.width * 2
+                                ctx.moveTo(b.x, b.y)
+                                ctx.lineTo(b.x - head * Math.cos(ang2 - 0.45),
+                                           b.y - head * Math.sin(ang2 - 0.45))
+                                ctx.moveTo(b.x, b.y)
+                                ctx.lineTo(b.x - head * Math.cos(ang2 + 0.45),
+                                           b.y - head * Math.sin(ang2 + 0.45))
+                            }
+                        }
+                        ctx.stroke()
+                    }
+                    ctx.globalAlpha = 1
+                }
+                MouseArea { anchors.fill: parent
+                            enabled: Shot.lastFile.length > 0
+                    onPressed: function(mouse) {
+                        if (win.tool === "text") {
+                            win.textDraft = { x: mouse.x, y: mouse.y }
+                            textField.text = ""
+                            // GlassTextField wraps its TextInput;
+                            // focus the inner input so typing lands.
+                            if (textField.children.length > 0)
+                                textField.children[0].forceActiveFocus()
+                            return
+                        }
+                        win.currentStroke = { tool: win.tool, color: win.ink,
+                                              width: win.strokeWidth,
+                                              points: [{ x: mouse.x,
