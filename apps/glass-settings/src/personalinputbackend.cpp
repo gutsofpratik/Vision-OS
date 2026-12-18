@@ -7,6 +7,7 @@
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -476,6 +477,82 @@ static QString profileOrganisation(const QString& path) {
     static const QRegularExpression re(QStringLiteral(
         "PayloadOrganization</key>\\s*<string>([^<]+)</string>"));
     return re.match(text).captured(1).trimmed();
+}
+
+// --- Internet Accounts + Warranty ---------------------------------
+// App-data folders of the Glass apps (org GlassOS), the same
+// convention the Deleted-passwords count above uses.
+static QString appDataFile(const QString& app, const QString& name) {
+    return QStandardPaths::writableLocation(
+               QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/GlassOS/") + app + QLatin1Char('/') + name;
+}
+static QJsonDocument readJsonFile(const QString& path, bool& exists) {
+    QFile f(path);
+    exists = f.exists();
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    return QJsonDocument::fromJson(f.readAll());
+}
+static bool writeJsonFile(const QString& path,
+                          const QJsonDocument& doc, QString& error) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    const QByteArray bytes = doc.toJson();
+    if (!f.open(QIODevice::WriteOnly)
+        || f.write(bytes) != bytes.size() || !f.commit()) {
+        error = QObject::tr("Could not write %1: %2")
+                    .arg(path, f.errorString());
+        return false;
+    }
+    return true;
+}
+// Mail account as Glass Mail stores it: account.json is a list
+// whose first entry is {name, email, imap, smtp}.
+static QVariantMap mailAccount() {
+    bool exists = false;
+    const QJsonDocument doc = readJsonFile(
+        appDataFile(QStringLiteral("glass-mail"),
+                    QStringLiteral("account.json")), exists);
+    if (!doc.isArray() || doc.array().isEmpty()) return {};
+    return doc.array().first().toObject().toVariantMap();
+}
+// Calendar account as Glass Calendar stores it: caldav.json
+// {account:{server,user,email}, calendars, tombstones, lastSync}.
+static QVariantMap calendarAccount() {
+    bool exists = false;
+    const QJsonDocument doc = readJsonFile(
+        appDataFile(QStringLiteral("glass-calendar"),
+                    QStringLiteral("caldav.json")), exists);
+    if (!doc.isObject()) return {};
+    return doc.object().value(QStringLiteral("account"))
+        .toObject().toVariantMap();
+}
+static QString warrantyDir() {
+    QString docs = QStandardPaths::writableLocation(
+        QStandardPaths::DocumentsLocation);
+    if (docs.isEmpty()) docs = QDir::homePath() + QStringLiteral("/Documents");
+    return docs + QStringLiteral("/Vision Care");
+}
+// Newest proof-of-purchase file in the warranty folder (empty
+// when none). The date in the name is the day it was added here.
+static QFileInfo newestProof() {
+    const QFileInfoList files = QDir(warrantyDir()).entryInfoList(
+        {QStringLiteral("proof-of-purchase*")}, QDir::Files,
+        QDir::Time);
+    return files.isEmpty() ? QFileInfo() : files.first();
+}
+static QString warrantyUnit(const QString& ext) {
+    return configDir()
+        + QStringLiteral("/systemd/user/glass-warranty-remind.")
+        + ext;
+}
+static QString warrantyScriptPath() {
+    QString data = qEnvironmentVariable("XDG_DATA_HOME");
+    if (data.isEmpty())
+        data = QDir::homePath() + QStringLiteral("/.local/share");
+    const QString dir = data + QStringLiteral("/vision-os");
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/glass-warranty-remind.sh");
 }
 
 void PersonalInputBackend::readAll() {
@@ -1359,6 +1436,44 @@ void PersonalInputBackend::readAll() {
              QStringLiteral("glass-trackpad-guard.timer")},
             out, err, 3000)
             && out == QStringLiteral("enabled");
+    }
+
+    // Internet Accounts: identities the Mail/Calendar apps have
+    // on file (never passwords -- none are stored in either).
+    {
+        QStringList parts;
+        const QString mail = mailAccount()
+            .value(QStringLiteral("email")).toString();
+        if (!mail.isEmpty()) parts << tr("Mail: %1").arg(mail);
+        const QVariantMap cal = calendarAccount();
+        const QString calUser =
+            cal.value(QStringLiteral("user")).toString();
+        if (!calUser.isEmpty())
+            parts << tr("Calendar: %1").arg(calUser);
+        m_accountSummary = parts.isEmpty()
+            ? tr("No accounts yet")
+            : parts.join(QStringLiteral(" · "));
+    }
+
+    // Warranty: proof of purchase on file + reminder timer.
+    {
+        const QFileInfo proof = newestProof();
+        m_warrantyCoverage = proof.exists()
+            ? tr("Proof of purchase on file (%1) · no Vision "
+                 "Care cover record")
+                  .arg(proof.fileName())
+            : tr("No proof of purchase on file");
+        m_warrantyRemind = false;
+        if (QFile::exists(warrantyUnit(QStringLiteral("timer")))) {
+            QString out, err;
+            m_warrantyRemind = runCapture(
+                QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("is-enabled"),
+                 QStringLiteral("glass-warranty-remind.timer")},
+                out, err, 3000)
+                && out == QStringLiteral("enabled");
+        }
     }
 }
 
@@ -4030,4 +4145,328 @@ void PersonalInputBackend::restoreSnapshot(const QString& label) {
                   "restart. Restart to finish; until then this "
                   "system keeps running as it is.").arg(number);
     emit changed();
+}
+
+void PersonalInputBackend::addInternetAccount(
+        const QString& provider, const QString& emailIn,
+        const QString& serverIn, bool mail, bool calendars) {
+    m_error.clear(); m_status.clear();
+    const QString email = emailIn.trimmed();
+    QString server = serverIn.trimmed();
+    // OAuth providers sign in through the system account manager;
+    // Settings collects no password for them (or anyone).
+    if (provider == QStringLiteral("Google")
+        || provider == QStringLiteral("Microsoft")
+        || provider == QStringLiteral("Other")) {
+        openAccountManager();
+        return;
+    }
+    const bool wantMail = provider == QStringLiteral("Mail (IMAP)");
+    const bool wantCal = provider == QStringLiteral("Calendar (CalDAV)");
+    if (!wantMail && !wantCal) {
+        fail(tr("Choose a provider first."));
+        return;
+    }
+    if (mail && !wantMail) {
+        fail(tr("Mail is set up with the Mail (IMAP) provider; "
+                "choose it, or uncheck Mail."));
+        return;
+    }
+    if (calendars && !wantCal) {
+        fail(tr("Calendars are set up with the Calendar (CalDAV) "
+                "provider; choose it, or uncheck Calendars."));
+        return;
+    }
+    if (!mail && !calendars) {
+        fail(tr("Check Mail or Calendars so there is a service "
+                "to set up."));
+        return;
+    }
+    static const QRegularExpression emailRe(QStringLiteral(
+        "^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$"));
+    if (!emailRe.match(email).hasMatch()) {
+        fail(tr("Enter the account email address."));
+        return;
+    }
+    if (server.isEmpty()) {
+        fail(wantMail
+            ? tr("Enter the IMAP server host.")
+            : tr("Enter the CalDAV server address."));
+        return;
+    }
+    QString error;
+    if (wantMail) {
+        // Preserve name/SMTP already on file for the same
+        // account; a different account starts clean rather than
+        // inheriting another account's sending host.
+        const QVariantMap old = mailAccount();
+        const bool same = old.value(QStringLiteral("email"))
+                              .toString().compare(
+                                  email, Qt::CaseInsensitive) == 0;
+        const QVariantMap account{
+            {QStringLiteral("name"),
+             same ? old.value(QStringLiteral("name")).toString()
+                  : QString()},
+            {QStringLiteral("email"), email},
+            {QStringLiteral("imap"), server},
+            {QStringLiteral("smtp"),
+             same ? old.value(QStringLiteral("smtp")).toString()
+                  : QString()}};
+        const QString path = appDataFile(
+            QStringLiteral("glass-mail"),
+            QStringLiteral("account.json"));
+        if (!writeJsonFile(path,
+                QJsonDocument(QJsonArray{
+                    QJsonObject::fromVariantMap(account)}),
+                error)) {
+            fail(error); return;
+        }
+        readAll();
+        const QVariantMap now = mailAccount();
+        if (now.value(QStringLiteral("email")).toString() != email
+            || now.value(QStringLiteral("imap")).toString()
+                   != server) {
+            fail(tr("The Mail account did not re-read as written."));
+            return;
+        }
+        m_status = tr("Mail account saved for %1. Glass Mail "
+                      "shows it in its account settings; it has "
+                      "no IMAP transport yet, so no mail syncs "
+                      "until that lands.").arg(email);
+        emit changed();
+        return;
+    }
+    // Calendar (CalDAV): mirror Glass Calendar's own validation
+    // (https URL, no credentials embedded) so the file we write
+    // is one it would have written itself.
+    if (!server.contains(QStringLiteral("://")))
+        server = QStringLiteral("https://") + server;
+    const QUrl parsed(server);
+    const QString host = parsed.host().toLower();
+    const bool loopback = host == QStringLiteral("localhost")
+        || host == QStringLiteral("::1")
+        || host.startsWith(QStringLiteral("127."));
+    if (!parsed.isValid() || host.isEmpty()
+        || (parsed.scheme() != QStringLiteral("https")
+            && parsed.scheme() != QStringLiteral("http"))) {
+        fail(tr("That server address is not a valid http(s) URL."));
+        return;
+    }
+    if (!parsed.userName().isEmpty()
+        || !parsed.password().isEmpty()) {
+        fail(tr("Remove the username/password from the server "
+                "address; the password is entered in Calendar, "
+                "never stored here."));
+        return;
+    }
+    if (parsed.scheme() == QStringLiteral("http") && !loopback) {
+        fail(tr("That address uses plain http, which would send "
+                "your password and events unencrypted. Use the "
+                "https address."));
+        return;
+    }
+    QUrl clean = parsed;
+    clean.setQuery(QString());
+    clean.setFragment(QString());
+    server = clean.toString();
+    while (server.size() > 1 && server.endsWith(QLatin1Char('/'))
+           && clean.path() == QStringLiteral("/"))
+        server.chop(1);
+    const QString path = appDataFile(
+        QStringLiteral("glass-calendar"),
+        QStringLiteral("caldav.json"));
+    bool exists = false;
+    QJsonDocument doc = readJsonFile(path, exists);
+    QJsonObject root = doc.isObject() ? doc.object() : QJsonObject{};
+    if (exists && !doc.isObject()) {
+        fail(tr("Calendar's account file is unreadable; open "
+                "Calendar Accounts there so it can recover it "
+                "before adding an account here."));
+        return;
+    }
+    const QVariantMap old = calendarAccount();
+    const QString oldServer =
+        old.value(QStringLiteral("server")).toString();
+    const QString oldUser =
+        old.value(QStringLiteral("user")).toString();
+    if (!oldServer.isEmpty()
+        && (oldServer != server || oldUser != email)) {
+        // Calendar detaches synced events/tombstones when the
+        // identity changes; writing past it could push local
+        // copies to the new server. Refuse, honestly.
+        fail(tr("Calendar already has an account (%1). Change it "
+                "in Calendar Accounts, where synced events are "
+                "detached safely.").arg(oldUser));
+        return;
+    }
+    root.insert(QStringLiteral("account"),
+        QJsonObject::fromVariantMap(QVariantMap{
+            {QStringLiteral("server"), server},
+            {QStringLiteral("user"), email},
+            {QStringLiteral("email"), email.toLower()}}));
+    if (!root.contains(QStringLiteral("calendars")))
+        root.insert(QStringLiteral("calendars"), QJsonArray{});
+    if (!root.contains(QStringLiteral("tombstones")))
+        root.insert(QStringLiteral("tombstones"), QJsonArray{});
+    if (!root.contains(QStringLiteral("lastSync")))
+        root.insert(QStringLiteral("lastSync"), QString());
+    if (!writeJsonFile(path, QJsonDocument(root), error)) {
+        fail(error); return;
+    }
+    readAll();
+    const QVariantMap now = calendarAccount();
+    if (now.value(QStringLiteral("server")).toString() != server
+        || now.value(QStringLiteral("user")).toString() != email) {
+        fail(tr("The Calendar account did not re-read as written."));
+        return;
+    }
+    m_status = tr("Calendar account saved for %1. Open Calendar "
+                  "Accounts and enter the password there; "
+                  "calendars then sync both ways.").arg(email);
+    emit changed();
+}
+
+void PersonalInputBackend::addProofOfPurchase(const QString& path) {
+    m_error.clear(); m_status.clear();
+    const QFileInfo src(path);
+    if (!src.isFile()) {
+        fail(tr("That proof-of-purchase file does not exist."));
+        return;
+    }
+    const QString dir = warrantyDir();
+    QDir().mkpath(dir);
+    const QString ext = src.suffix().isEmpty()
+        ? QString() : QLatin1Char('.') + src.suffix().toLower();
+    const QString dest = dir + QStringLiteral("/proof-of-purchase-")
+        + QDateTime::currentDateTime().toString(
+              QStringLiteral("yyyyMMdd-HHmmss")) + ext;
+    if (!QFile::copy(path, dest)) {
+        fail(tr("Could not copy the proof of purchase into %1.")
+                 .arg(dir));
+        return;
+    }
+    readAll();
+    if (newestProof().absoluteFilePath() != dest) {
+        fail(tr("The proof of purchase did not re-read from %1.")
+                 .arg(dir));
+        return;
+    }
+    m_status = tr("Proof of purchase saved in %1. No Vision "
+                  "Care cover record exists yet, so this does "
+                  "not claim cover.").arg(dir);
+    emit changed();
+}
+
+void PersonalInputBackend::setWarrantyRemind(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error, out;
+    if (on) {
+        if (!newestProof().exists()) {
+            fail(tr("Add a proof of purchase first; the reminder "
+                    "counts from its date."));
+            return;
+        }
+        if (QStandardPaths::findExecutable(
+                QStringLiteral("notify-send")).isEmpty()) {
+            fail(tr("notify-send is not installed, so the "
+                    "reminder could not be shown."));
+            return;
+        }
+        // Monthly check: notify once when the proof date's
+        // yearly anniversary is within 30 days. The state file
+        // keeps it to one notice per anniversary year. Cover
+        // length is not recorded anywhere, so the notice asks
+        // the user to check, never claims cover ends.
+        const QString script = QStringLiteral(
+            "#!/bin/sh\n"
+            "# Vision warranty reminder (installed by Settings).\n"
+            "dir=\"%1\"\n"
+            "proof=$(ls -t \"$dir\"/proof-of-purchase* "
+            "2>/dev/null | head -n 1)\n"
+            "[ -n \"$proof\" ] || exit 0\n"
+            "base=$(basename \"$proof\")\n"
+            "date=$(echo \"$base\" | sed -n "
+            "'s/proof-of-purchase-\\([0-9]\\{8\\}\\)-.*/\\1/p')\n"
+            "[ -n \"$date\" ] || exit 0\n"
+            "month=$(echo \"$date\" | cut -c5-6)\n"
+            "day=$(echo \"$date\" | cut -c7-8)\n"
+            "year=$(date +%Y)\n"
+            "anniv=$(date -d \"$year-$month-$day\" +%s "
+            "2>/dev/null) || exit 0\n"
+            "now=$(date +%s)\n"
+            "if [ \"$anniv\" -lt \"$now\" ]; then\n"
+            "  year=$((year + 1))\n"
+            "  anniv=$(date -d \"$year-$month-$day\" +%s) || exit 0\n"
+            "fi\n"
+            "days=$(( (anniv - now) / 86400 ))\n"
+            "state=\"${XDG_STATE_HOME:-$HOME/.local/state}"
+            "/vision-warranty-reminded\"\n"
+            "if [ \"$days\" -le 30 ] && "
+            "[ \"$(cat \"$state\" 2>/dev/null)\" != \"$year\" ]; then\n"
+            "  mkdir -p \"$(dirname \"$state\")\"\n"
+            "  echo \"$year\" > \"$state\"\n"
+            "  notify-send \"Vision Care\" \"The proof-of-"
+            "purchase anniversary is in $days day(s). Check "
+            "whether your cover is still running; Settings "
+            "does not record cover length.\"\n"
+            "fi\n").arg(warrantyDir());
+        const QString scriptPath = warrantyScriptPath();
+        if (!writeText(scriptPath, script, error)
+            || !QFile::setPermissions(scriptPath,
+                    QFileDevice::ReadOwner
+                        | QFileDevice::WriteOwner
+                        | QFileDevice::ExeOwner)) {
+            fail(error.isEmpty()
+                ? tr("Could not make %1 executable.").arg(scriptPath)
+                : error);
+            return;
+        }
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision warranty reminder\n\n"
+            "[Service]\nType=oneshot\nExecStart=%1\n")
+            .arg(scriptPath);
+        const QString timer = QStringLiteral(
+            "[Unit]\nDescription=Vision warranty reminder "
+            "monthly\n\n[Timer]\nOnCalendar=monthly\n"
+            "Persistent=true\n\n[Install]\n"
+            "WantedBy=timers.target\n");
+        if (!writeText(warrantyUnit(QStringLiteral("service")),
+                       service, error)
+            || !writeText(warrantyUnit(QStringLiteral("timer")),
+                          timer, error)) {
+            fail(error); return;
+        }
+        if (!runTool(QStringLiteral("systemctl"),
+                     {QStringLiteral("--user"),
+                      QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral(
+                             "glass-warranty-remind.timer")},
+                        out)) {
+            QFile::remove(warrantyUnit(QStringLiteral("service")));
+            QFile::remove(warrantyUnit(QStringLiteral("timer")));
+            fail(tr("systemd could not enable the warranty "
+                    "reminder timer: %1").arg(out));
+            return;
+        }
+    } else {
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("disable"), QStringLiteral("--now"),
+                 QStringLiteral("glass-warranty-remind.timer")},
+                out);
+        QFile::remove(warrantyUnit(QStringLiteral("service")));
+        QFile::remove(warrantyUnit(QStringLiteral("timer")));
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out);
+    }
+    readAll();
+    if (m_warrantyRemind != on)
+        fail(tr("The warranty reminder timer did not re-read "
+                "as written."));
+    else emit changed();
 }
