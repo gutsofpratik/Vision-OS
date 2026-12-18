@@ -22,6 +22,21 @@ GlassSidebar {
             out.push(String(event.urls[i]))
         return out
     }
+    // One payload entry (file URL or plain path) -> local path, or
+    // "" for anything not on this machine. Handles file://localhost
+    // and percent-decoding; a malformed escape is refused, not
+    // thrown into the drop handler.
+    function localPath(entry) {
+        if (entry.startsWith("file://")) {
+            let rest = entry.substring(7)
+            if (rest.startsWith("localhost/"))
+                rest = rest.substring(9)
+            else if (!rest.startsWith("/"))
+                return "" // file://otherhost/... is not local
+            try { return decodeURIComponent(rest) } catch (e) { return "" }
+        }
+        return entry.startsWith("/") ? entry : ""
+    }
     component Section: Text {
         color: Theme.muted; font.family: Theme.font
         font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
@@ -53,14 +68,14 @@ GlassSidebar {
                     ? dropRow.handler("probe", drag, dropRow.dest,
                                       dropRow.destModel) : ""
                 if (a.length > 0)
-                    drag.accept(a === "copy" ? Qt.CopyAction : Qt.MoveAction)
+                    drag.accept(a === "move" ? Qt.MoveAction : Qt.CopyAction)
                 else drag.accepted = false }
             onDropped: drop => {
                 const a = dropRow.handler
                     ? dropRow.handler("drop", drop, dropRow.dest,
                                       dropRow.destModel) : ""
                 if (a.length > 0)
-                    drop.accept(a === "copy" ? Qt.CopyAction : Qt.MoveAction)
+                    drop.accept(a === "move" ? Qt.MoveAction : Qt.CopyAction)
                 else drop.accepted = false } }
     }
     Flickable { anchors.fill: parent; clip: true
@@ -142,8 +157,8 @@ GlassSidebar {
                                       volItem.modelData.mount, root.model)
                                 : ""
                             if (a.length > 0)
-                                drag.accept(a === "copy" ? Qt.CopyAction
-                                                          : Qt.MoveAction)
+                                drag.accept(a === "move" ? Qt.MoveAction
+                                                          : Qt.CopyAction)
                             else drag.accepted = false }
                         onDropped: drop => {
                             const a = root.dropHandler
@@ -151,8 +166,8 @@ GlassSidebar {
                                       volItem.modelData.mount, root.model)
                                 : ""
                             if (a.length > 0)
-                                drop.accept(a === "copy" ? Qt.CopyAction
-                                                          : Qt.MoveAction)
+                                drop.accept(a === "move" ? Qt.MoveAction
+                                                          : Qt.CopyAction)
                             else drop.accepted = false } }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: volItem.modelData.name } }
@@ -181,22 +196,37 @@ GlassSidebar {
                     MouseArea { id: tagArea; anchors.fill: parent; hoverEnabled: true
                         onClicked: root.model.showTag(tagItem.modelData) }
                     // Dropping files on a tag tags them (no move).
+                    // The probe only accepts when at least one local
+                    // item would actually gain the tag, so the
+                    // highlight never promises a no-op.
                     DropArea { id: tagDrop; anchors.fill: parent
                         keys: ["text/uri-list"]
-                        onEntered: drag => drag.accept(Qt.CopyAction)
+                        function untaggedPaths(event) {
+                            const entries = root.dropPaths(event)
+                            let out = []
+                            for (let i = 0; i < entries.length; ++i) {
+                                const pth = root.localPath(entries[i])
+                                if (pth.length > 0
+                                        && root.model.pathExists(pth)
+                                        && root.model.tagsForPath(pth)
+                                               .indexOf(tagItem.modelData) < 0
+                                        && out.indexOf(pth) < 0)
+                                    out.push(pth)
+                            }
+                            return out
+                        }
+                        onEntered: drag => {
+                            if (untaggedPaths(drag).length > 0)
+                                drag.accept(Qt.CopyAction)
+                            else drag.accepted = false }
                         onDropped: drop => {
-                            const paths = root.dropPaths(drop)
+                            const paths = untaggedPaths(drop)
                             let tagged = 0
                             for (let i = 0; i < paths.length; ++i) {
-                                let pth = paths[i]
-                                if (pth.startsWith("file://"))
-                                    pth = decodeURIComponent(
-                                              pth.substring(7))
-                                const tags = root.model.tagsForPath(pth)
-                                if (tags.indexOf(tagItem.modelData) < 0
-                                        && root.model.setTagsForPath(
-                                               pth, tags.concat(
-                                                   [tagItem.modelData])))
+                                const tags = root.model.tagsForPath(paths[i])
+                                if (root.model.setTagsForPath(
+                                        paths[i], tags.concat(
+                                            [tagItem.modelData])))
                                     tagged++
                             }
                             if (tagged > 0) drop.accept(Qt.CopyAction)
