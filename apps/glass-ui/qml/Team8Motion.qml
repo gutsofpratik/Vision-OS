@@ -349,3 +349,136 @@ Item {
     component WindowTransition: PanelTransition {
         scaleFrom: 0.98
         riseFrom: 8
+        response: 0.32
+    }
+
+    // =====================================================================
+    // SelectionPill — sidebar/tab highlight that slides (27-C20, 160 ms
+    // snap). Caller sets targetY/targetHeight (or targetX/targetWidth
+    // for horizontal tab bars); the pill springs there, retargeting
+    // continuously under arrow-key repeat without lagging selection.
+    // Place it behind the rows; rows keep their own text/icon colours.
+    // =====================================================================
+    component SelectionPill: Rectangle {
+        id: pill
+        property real targetX: 0
+        property real targetY: 0
+        property real targetWidth: 0
+        property real targetHeight: 30
+        property bool reduceMotion: Theme.reduceMotion
+        property bool animationsPaused: false
+        property bool _placed: false
+        radius: 9
+        color: Theme.accent
+
+        property SpringValue _x: SpringValue {
+            response: 0.18; epsilon: 0.05
+            reduceMotion: pill.reduceMotion
+            paused: pill.animationsPaused
+            onValueChanged: pill.x = value
+        }
+        property SpringValue _y: SpringValue {
+            response: 0.18; epsilon: 0.05
+            reduceMotion: pill.reduceMotion
+            paused: pill.animationsPaused
+            onValueChanged: pill.y = value
+        }
+        property SpringValue _w: SpringValue {
+            response: 0.18; epsilon: 0.05
+            reduceMotion: pill.reduceMotion
+            paused: pill.animationsPaused
+            onValueChanged: pill.width = value
+        }
+        property SpringValue _h: SpringValue {
+            response: 0.18; epsilon: 0.05
+            reduceMotion: pill.reduceMotion
+            paused: pill.animationsPaused
+            onValueChanged: pill.height = value
+        }
+
+        function _retarget() {
+            if (!pill._placed) {
+                // First placement is exact, never a slide from (0,0).
+                pill._x.jumpTo(pill.targetX)
+                pill._y.jumpTo(pill.targetY)
+                pill._w.jumpTo(pill.targetWidth)
+                pill._h.jumpTo(pill.targetHeight)
+                pill.x = pill.targetX; pill.y = pill.targetY
+                pill.width = pill.targetWidth; pill.height = pill.targetHeight
+                pill._placed = true
+                return
+            }
+            pill._x.setTarget(pill.targetX)
+            pill._y.setTarget(pill.targetY)
+            pill._w.setTarget(pill.targetWidth)
+            pill._h.setTarget(pill.targetHeight)
+        }
+        onTargetXChanged: pill._retarget()
+        onTargetYChanged: pill._retarget()
+        onTargetWidthChanged: pill._retarget()
+        onTargetHeightChanged: pill._retarget()
+        Component.onCompleted: pill._retarget()
+        function stepForTest(dtMs) {
+            pill._x.stepForTest(dtMs); pill._y.stepForTest(dtMs)
+            pill._w.stepForTest(dtMs); pill._h.stepForTest(dtMs)
+        }
+    }
+
+    // =====================================================================
+    // Disclosure — accordion section (27-C21): height springs with the
+    // control response (220 ms perceptual), content fades + rises 8 px,
+    // chevron rotation is the caller's binding: rotation: progress * 90.
+    // State commits instantly (expanded), height is the cosmetic tail;
+    // nested disclosures are independent springs.
+    // =====================================================================
+    component Disclosure: Item {
+        id: disc
+        property bool expanded: false
+        property real contentHeight: 0
+        property bool reduceMotion: Theme.reduceMotion
+        property bool animationsPaused: false
+        default property alias content: discContent.children
+        readonly property real progress: disc._p.value
+        clip: true
+        enabled: disc.expanded || disc._p.running
+
+        Item {
+            id: discContent
+            width: parent.width
+            height: disc.contentHeight
+            y: (1 - disc._p.value) * (disc.reduceMotion ? 0 : -8)
+            opacity: disc._p.value
+        }
+        property SpringValue _p: SpringValue {
+            response: 0.22
+            epsilon: 0.002
+            reduceMotion: false  // RM handled below: fade, no height travel
+            paused: disc.animationsPaused
+            onValueChanged: {
+                if (!disc.reduceMotion)
+                    disc.height = value * disc.contentHeight
+            }
+        }
+        function _apply(animate) {
+            if (disc.reduceMotion) {
+                // RM1: final height frame 1, opacity fade only.
+                disc._p.response = 0.10
+                if (animate)
+                    disc._p.setTarget(disc.expanded ? 1 : 0)
+                else
+                    disc._p.jumpTo(disc.expanded ? 1 : 0)
+                disc.height = disc.expanded ? disc.contentHeight : 0
+                return
+            }
+            disc._p.response = 0.22
+            if (animate)
+                disc._p.setTarget(disc.expanded ? 1 : 0)
+            else
+                disc._p.jumpTo(disc.expanded ? 1 : 0)
+        }
+        onExpandedChanged: disc._apply(true)
+        onContentHeightChanged: disc.height = disc._p.value * disc.contentHeight
+        Component.onCompleted: disc._apply(false)
+        function stepForTest(dtMs) { disc._p.stepForTest(dtMs) }
+    }
+}
