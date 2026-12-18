@@ -784,6 +784,7 @@ void SettingsBackend::readBluetoothWake() {
 void SettingsBackend::refreshBluetooth() {
     readBluetoothWake();
     readBtPairingAgent();
+    readBtAudio();
     if (m_btBusy) return;
     m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
     run(QStringLiteral("bluetoothctl"), {QStringLiteral("show")}, 8000, kBtHint,
@@ -11167,6 +11168,7 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
     readAppSource();
     readStoreContent();
     readAppLimitSpec();
+    readCommLimitsSpec();
     readLoginAccessibility();
     readDeviceProfiles();
     readLockdownState();
@@ -11182,6 +11184,11 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
                         [this, done](bool knownA, bool onA) {
             m_appLimit[QStringLiteral("known")] = knownA;
             m_appLimit[QStringLiteral("on")] = onA;
+        readUnitEnabled(QStringLiteral("glass-comm-limits.timer"),
+                        true,
+                        [this, done](bool knownC, bool onC) {
+            m_commLimits[QStringLiteral("known")] = knownC;
+            m_commLimits[QStringLiteral("on")] = onC;
         readGuestSharedFolders([this, done] {
             readUnitEnabled(
                 QStringLiteral("glass-background-updates.timer"),
@@ -11203,6 +11210,7 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
                     });
                 });
             });
+        });
         });
         });
     });
@@ -14120,6 +14128,694 @@ void SettingsBackend::setCrashReports(bool on) {
                                   "override it).")
                     .arg(on ? tr("on") : tr("off"));
             emit wiredChanged();
+        });
+    });
+}
+
+// --- Pending-reduction pass 2: communication limits, Always
+// Allowed, Bluetooth-device audio processing ------------------
+// Communication limits freeze known communication apps with
+// SIGSTOP (resumed with SIGCONT, only PIDs this watcher froze
+// and whose /proc comm still matches) at the level chosen for
+// outside/inside the Downtime window. It cannot tell people
+// apart inside an app — Contacts Only / Specific Contacts are
+// app exemptions, and the pane says so. Bluetooth noise/mic
+// rows are PipeWire processing on this computer (echo-cancel
+// source, remap-source channel, pause-on-disconnect watcher);
+// the headset's own ANC and wear detection stay firmware and
+// the pane says that too. Rows with no enforceable backend
+// (family purchase/location/subscription sharing, Screen Time
+// share-across-devices, SDDM list/name login window, Focus
+// allowed people/filters) stay labelled backend-pending.
+static QString commLevelCode(const QString& label) {
+    if (label == QStringLiteral("Everyone"))
+        return QStringLiteral("Everyone");
+    if (label == QStringLiteral("Contacts Only"))
+        return QStringLiteral("ContactsOnly");
+    if (label == QStringLiteral("Specific Contacts"))
+        return QStringLiteral("SpecificContacts");
+    if (label == QStringLiteral("No One"))
+        return QStringLiteral("NoOne");
+    return QString();
+}
+static QString commLevelLabel(const QString& code) {
+    if (code == QStringLiteral("Everyone"))
+        return QStringLiteral("Everyone");
+    if (code == QStringLiteral("ContactsOnly"))
+        return QStringLiteral("Contacts Only");
+    if (code == QStringLiteral("SpecificContacts"))
+        return QStringLiteral("Specific Contacts");
+    if (code == QStringLiteral("NoOne"))
+        return QStringLiteral("No One");
+    return QString();
+}
+void SettingsBackend::readCommLimitsSpec() {
+    QFile f(configBaseDir()
+            + QStringLiteral("/systemd/user/"
+                             "glass-comm-limits.timer"));
+    if (!f.open(QIODevice::ReadOnly)) return;
+    static const QRegularExpression marker(QStringLiteral(
+        "# vision-comm-limits: screen=(\\w+) downtime=(\\w+) "
+        "always=(\\S*) specific=(\\S*)"));
+    const auto m = marker.match(QString::fromUtf8(f.readAll()));
+    if (!m.hasMatch()) return;
+    const QString screen = commLevelLabel(m.captured(1));
+    const QString downtime = commLevelLabel(m.captured(2));
+    if (!screen.isEmpty())
+        m_commLimits[QStringLiteral("duringScreenTime")] = screen;
+    if (!downtime.isEmpty())
+        m_commLimits[QStringLiteral("duringDowntime")] = downtime;
+    m_commLimits[QStringLiteral("alwaysAllowed")] =
+        m.captured(3).isEmpty()
+            ? QStringList()
+            : m.captured(3).split(QLatin1Char(','));
+    m_commLimits[QStringLiteral("specificApps")] =
+        m.captured(4).isEmpty()
+            ? QStringList()
+            : m.captured(4).split(QLatin1Char(','));
+}
+void SettingsBackend::applyCommLimits(bool on) {
+    if (screenTimeWriteRefused(tr("Communication Limits")))
+        return;
+    if (m_wiredBusy) {
+        // Latest spec is already in m_commLimits; retry once
+        // the in-flight write settles instead of dropping it.
+        QTimer::singleShot(600, this,
+                           [this, on] { applyCommLimits(on); });
+        return;
+    }
+    const QString screen = m_commLimits.value(
+        QStringLiteral("duringScreenTime")).toString();
+    const QString downtime = m_commLimits.value(
+        QStringLiteral("duringDowntime")).toString();
+    const QStringList always = m_commLimits.value(
+        QStringLiteral("alwaysAllowed")).toStringList();
+    const QStringList specific = m_commLimits.value(
+        QStringLiteral("specificApps")).toStringList();
+    const QString marker = QStringLiteral(
+        "# vision-comm-limits: screen=%1 downtime=%2 "
+        "always=%3 specific=%4\n")
+        .arg(commLevelCode(screen), commLevelCode(downtime),
+             always.join(QLatin1Char(',')),
+             specific.join(QLatin1Char(',')));
+    const QString scriptPath = visionScriptPath(
+        QStringLiteral("glass-comm-limits.sh"));
+    // The watcher runs every minute. It reads the Downtime
+    // marker + timer state itself, so changing Downtime later
+    // needs no rewrite here. Frozen PIDs are tracked with the
+    // app and /proc comm seen at freeze time; a PID is only
+    // resumed when its comm still matches, so a reused PID is
+    // never signalled.
+    const QString script = QStringLiteral(
+        "#!/bin/sh\n"
+        "# Managed by Vision Settings: communication limits.\n"
+        "# Freezes known communication apps (SIGSTOP) that are\n"
+        "# not exempt at the current level; resumes (SIGCONT)\n"
+        "# only PIDs recorded here whose comm still matches.\n"
+        "screen=%1\n"
+        "downtime_level=%2\n"
+        "always=\"%3\"\n"
+        "specific=\"%4\"\n"
+        "comm_apps=\"telegram-desktop signal-desktop discord"
+        " Discord element-desktop thunderbird evolution geary"
+        " mailspring slack Slack zoom teams skypeforlinux"
+        " fractal nheko caprine viber wire-desktop"
+        " deltachat-desktop simplex briar session-desktop"
+        " whatsapp-for-linux franz ferdi rambox pidgin gajim"
+        " dino kaidan hexchat weechat irssi senpai polari\"\n"
+        "state_dir=\"${XDG_STATE_HOME:-$HOME/.local/state}"
+        "/vision/comm-limits\"\n"
+        "mkdir -p \"$state_dir\"\n"
+        "state=\"$state_dir/frozen\"\n"
+        "touch \"$state\"\n"
+        "resume_pid() {\n"
+        "  [ -d \"/proc/$1\" ] || return 0\n"
+        "  cur=$(cat \"/proc/$1/comm\" 2>/dev/null)\n"
+        "  [ \"$cur\" = \"$3\" ] && kill -CONT \"$1\" 2>/dev/null\n"
+        "  return 0\n"
+        "}\n"
+        "if [ \"$1\" = resume ]; then\n"
+        "  while read -r pid app comm; do\n"
+        "    [ -n \"$pid\" ] && resume_pid \"$pid\" \"$app\""
+        " \"$comm\"\n"
+        "  done < \"$state\"\n"
+        "  : > \"$state\"\n"
+        "  exit 0\n"
+        "fi\n"
+        "mins() {\n"
+        "  h=$(printf %s \"$1\" | cut -d: -f1 | sed 's/^0//')\n"
+        "  m=$(printf %s \"$1\" | cut -d: -f2 | sed 's/^0//')\n"
+        "  [ -z \"$h\" ] && h=0\n"
+        "  [ -z \"$m\" ] && m=0\n"
+        "  echo $((h * 60 + m))\n"
+        "}\n"
+        "level=$screen\n"
+        "config_dir=\"${XDG_CONFIG_HOME:-$HOME/.config}\"\n"
+        "dt_timer=\"$config_dir/systemd/user/"
+        "glass-downtime.timer\"\n"
+        "if systemctl --user is-enabled glass-downtime.timer"
+        " >/dev/null 2>&1 && [ -f \"$dt_timer\" ]; then\n"
+        "  marker=$(grep '^# vision-downtime:' \"$dt_timer\""
+        " | head -n 1)\n"
+        "  from=$(printf %s \"$marker\""
+        " | sed -n 's/.*from=\\([0-9:]*\\).*/\\1/p')\n"
+        "  to=$(printf %s \"$marker\""
+        " | sed -n 's/.*to=\\([0-9:]*\\).*/\\1/p')\n"
+        "  dow=$(date +%u)\n"
+        "  day_ok=1\n"
+        "  case \"$marker\" in\n"
+        "    *days=Weekdays*) [ \"$dow\" -le 5 ] || day_ok=0 ;;\n"
+        "    *days=Weekends*) [ \"$dow\" -ge 6 ] || day_ok=0 ;;\n"
+        "  esac\n"
+        "  if [ \"$day_ok\" = 1 ] && [ -n \"$from\" ]"
+        " && [ -n \"$to\" ]; then\n"
+        "    now=$(mins \"$(date +%H:%M)\")\n"
+        "    f=$(mins \"$from\"); t=$(mins \"$to\")\n"
+        "    if [ \"$f\" -lt \"$t\" ]; then\n"
+        "      [ \"$now\" -ge \"$f\" ] && [ \"$now\" -lt \"$t\" ]"
+        " && level=$downtime_level\n"
+        "    elif [ \"$f\" -gt \"$t\" ]; then\n"
+        "      { [ \"$now\" -ge \"$f\" ] || [ \"$now\" -lt \"$t\" ]; }"
+        " && level=$downtime_level\n"
+        "    fi\n"
+        "  fi\n"
+        "fi\n"
+        "case \"$level\" in\n"
+        "  Everyone) exempt=\" $comm_apps \" ;;\n"
+        "  ContactsOnly) exempt=\" $always \" ;;\n"
+        "  SpecificContacts) exempt=\" $always $specific \" ;;\n"
+        "  *) exempt=\" \" ;;\n"
+        "esac\n"
+        "tmp=$(mktemp)\n"
+        "trap 'rm -f \"$tmp\"' EXIT\n"
+        "while read -r pid app comm; do\n"
+        "  [ -n \"$pid\" ] || continue\n"
+        "  case \"$exempt\" in\n"
+        "    *\" $app \"*) resume_pid \"$pid\" \"$app\" \"$comm\";"
+        " continue ;;\n"
+        "  esac\n"
+        "  cur=$(cat \"/proc/$pid/comm\" 2>/dev/null)\n"
+        "  [ \"$cur\" = \"$comm\" ]"
+        " && printf '%s %s %s\\n' \"$pid\" \"$app\" \"$comm\""
+        " >> \"$tmp\"\n"
+        "done < \"$state\"\n"
+        "cat \"$tmp\" > \"$state\"\n"
+        "uid=$(id -u)\n"
+        "for app in $comm_apps; do\n"
+        "  case \"$exempt\" in *\" $app \"*) continue ;; esac\n"
+        "  short=$(printf %.15s \"$app\")\n"
+        "  for proc in /proc/[0-9]*; do\n"
+        "    pid=${proc#/proc/}\n"
+        "    [ \"$pid\" = \"$$\" ] && continue\n"
+        "    comm=$(cat \"$proc/comm\" 2>/dev/null)\n"
+        "    [ \"$comm\" = \"$short\" ] || continue\n"
+        "    owner=$(stat -c %u \"$proc\" 2>/dev/null)\n"
+        "    [ \"$owner\" = \"$uid\" ] || continue\n"
+        "    grep -qx \"$pid $app $comm\" \"$state\" && continue\n"
+        "    if kill -STOP \"$pid\" 2>/dev/null; then\n"
+        "      printf '%s %s %s\\n' \"$pid\" \"$app\" \"$comm\""
+        " >> \"$state\"\n"
+        "    fi\n"
+        "  done\n"
+        "done\n"
+        "true\n")
+        .arg(commLevelCode(screen), commLevelCode(downtime),
+             always.join(QLatin1Char(' ')),
+             specific.join(QLatin1Char(' ')));
+    QString error;
+    if (!writeTextFile(scriptPath, script, error)) {
+        wiredFail(error);
+        return;
+    }
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision communication limits\n\n"
+        "[Service]\nType=oneshot\nExecStart=/bin/sh %1\n")
+        .arg(scriptPath);
+    const QString timer = marker + QStringLiteral(
+        "[Unit]\nDescription=Vision communication limits\n\n"
+        "[Timer]\nOnBootSec=1min\nOnUnitActiveSec=1min\n"
+        "Persistent=false\n\n"
+        "[Install]\nWantedBy=timers.target\n");
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    auto settle = [this, on, screen, downtime, always,
+                   specific](const QString& setError) {
+        readSecurityExtras(
+            [this, on, screen, downtime, always, specific,
+             setError] {
+            m_wiredBusy = false;
+            const bool known = m_commLimits.value(
+                QStringLiteral("known")).toBool();
+            const bool nowOn = m_commLimits.value(
+                QStringLiteral("on")).toBool();
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (!known || nowOn != on
+                     || m_commLimits.value(QStringLiteral(
+                            "duringScreenTime")).toString()
+                            != screen
+                     || m_commLimits.value(QStringLiteral(
+                            "duringDowntime")).toString()
+                            != downtime
+                     || m_commLimits.value(QStringLiteral(
+                            "alwaysAllowed")).toStringList()
+                            != always
+                     || m_commLimits.value(QStringLiteral(
+                            "specificApps")).toStringList()
+                            != specific)
+                m_wiredError = tr(
+                    "Communication limits were set, but their "
+                    "timer still reports %1.")
+                    .arg(known ? (nowOn ? tr("enabled")
+                                        : tr("disabled"))
+                               : tr("unknown"));
+            emit wiredChanged();
+        });
+    };
+    if (!on) {
+        // Resume anything frozen before disabling, so turning
+        // limits off never leaves an app stopped.
+        run(QStringLiteral("/bin/sh"),
+            {scriptPath, QStringLiteral("resume")}, 15000,
+            tr("Install a POSIX shell (/bin/sh)."),
+            [this, service, timer, settle](const CmdResult& r) {
+            if (!r.ok) { settle(r.error); return; }
+            setUserUnitTimer(
+                QStringLiteral("glass-comm-limits.timer"),
+                service, timer, false, settle);
+        });
+        return;
+    }
+    setUserUnitTimer(QStringLiteral("glass-comm-limits.timer"),
+                     service, timer, true,
+                     [this, scriptPath, settle](
+                         const QString& setError) {
+        if (!setError.isEmpty()) { settle(setError); return; }
+        // Enforce once now instead of at the next minute tick.
+        run(QStringLiteral("/bin/sh"), {scriptPath}, 30000,
+            tr("Install a POSIX shell (/bin/sh)."),
+            [settle](const CmdResult& r) {
+            settle(r.ok ? QString() : r.error);
+        });
+    });
+}
+void SettingsBackend::setCommLimits(bool on) {
+    if (screenTimeWriteRefused(tr("Communication Limits")))
+        return;
+    applyCommLimits(on);
+}
+void SettingsBackend::setCommLimitLevel(const QString& which,
+                                        const QString& label) {
+    if (screenTimeWriteRefused(tr("Communication Limits")))
+        return;
+    const bool screen = which == QStringLiteral("screen");
+    if ((!screen && which != QStringLiteral("downtime"))
+        || commLevelCode(label).isEmpty()
+        || (screen && label == tr("No One"))
+        || (!screen && label == tr("Everyone"))) {
+        wiredFail(tr("Not a communication limit this pane "
+                     "offers: %1").arg(label));
+        return;
+    }
+    m_commLimits[screen
+                     ? QStringLiteral("duringScreenTime")
+                     : QStringLiteral("duringDowntime")] = label;
+    applyCommLimits(m_commLimits.value(QStringLiteral("on"))
+                        .toBool());
+}
+void SettingsBackend::setCommLimitApps(const QString& which,
+                                       const QStringList& apps) {
+    if (screenTimeWriteRefused(tr("Communication Limits")))
+        return;
+    const bool always = which == QStringLiteral("always");
+    if (!always && which != QStringLiteral("specific")) {
+        wiredFail(tr("Unknown communication app list: %1")
+                      .arg(which));
+        return;
+    }
+    static const QRegularExpression nameRe(
+        QStringLiteral("^[A-Za-z0-9._+-]{1,64}$"));
+    QStringList clean;
+    for (const QString& raw : apps) {
+        const QString name = raw.trimmed();
+        if (name.isEmpty()) continue;
+        if (!nameRe.match(name).hasMatch()) {
+            wiredFail(tr(
+                "Not a process name this pane accepts: %1 "
+                "(letters, digits, . _ + - only)").arg(name));
+            return;
+        }
+        if (!clean.contains(name)) clean.append(name);
+    }
+    if (clean.size() > 32) {
+        wiredFail(tr("At most 32 process names per list."));
+        return;
+    }
+    m_commLimits[always ? QStringLiteral("alwaysAllowed")
+                        : QStringLiteral("specificApps")] = clean;
+    applyCommLimits(m_commLimits.value(QStringLiteral("on"))
+                        .toBool());
+}
+
+void SettingsBackend::readBtAudio(std::function<void()> done) {
+    run(QStringLiteral("pactl"),
+        {QStringLiteral("list"), QStringLiteral("short"),
+         QStringLiteral("modules")},
+        8000, kPactlHint, [this, done](const CmdResult& r) {
+        m_btNoiseKnown = r.ok;
+        m_btNoiseModule.clear();
+        m_btMicModule.clear();
+        m_btMicMaster.clear();
+        QString micSide;
+        if (r.ok)
+            for (const QString& line :
+                 r.out.split(QLatin1Char('\n'))) {
+                const QStringList f =
+                    line.split(QLatin1Char('\t'));
+                if (f.size() < 3) continue;
+                if (f.at(1) == QStringLiteral("module-echo-cancel")
+                    && f.at(2).contains(QStringLiteral(
+                           "glass-noise-cancel")))
+                    m_btNoiseModule = f.at(0);
+                if (f.at(1)
+                        == QStringLiteral("module-remap-source")
+                    && (f.at(2).contains(QStringLiteral(
+                            "glass-mic-left"))
+                        || f.at(2).contains(QStringLiteral(
+                               "glass-mic-right")))) {
+                    m_btMicModule = f.at(0);
+                    micSide = f.at(2).contains(QStringLiteral(
+                                  "glass-mic-left"))
+                        ? QStringLiteral("Left")
+                        : QStringLiteral("Right");
+                    static const QRegularExpression masterRe(
+                        QStringLiteral("master=([^\\s]+)"));
+                    const auto mm = masterRe.match(f.at(2));
+                    if (mm.hasMatch())
+                        m_btMicMaster = mm.captured(1);
+                }
+            }
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("get-default-source")}, 8000,
+            kPactlHint,
+            [this, micSide, done](const CmdResult& r2) {
+            const QString def =
+                r2.ok ? r2.out.trimmed() : QString();
+            m_btNoise = !m_btNoiseModule.isEmpty()
+                            && def == QStringLiteral(
+                                   "glass-noise-cancel")
+                ? QStringLiteral("Noise cancelling")
+                : QStringLiteral("Off");
+            m_btMicChannel = !m_btMicModule.isEmpty()
+                                 && (def == QStringLiteral(
+                                         "glass-mic-left")
+                                     || def == QStringLiteral(
+                                            "glass-mic-right"))
+                ? micSide
+                : QStringLiteral("Automatic");
+            readUnitEnabled(
+                QStringLiteral("glass-bt-pause.service"), true,
+                [this, done](bool known, bool on) {
+                m_btPauseKnown = known;
+                m_btPause = on;
+                emit bluetoothChanged();
+                if (done) done();
+            });
+        });
+    });
+}
+void SettingsBackend::setBtNoiseControl(const QString& label) {
+    if (label != tr("Off")
+        && label != tr("Noise cancelling")) {
+        m_btError = tr("Not a noise-control mode this pane "
+                       "offers: %1").arg(label);
+        emit bluetoothChanged();
+        return;
+    }
+    if (m_btBusy) {
+        // A read/write is in flight; retry once it
+        // settles instead of dropping the toggle.
+        QTimer::singleShot(300, this,
+                           [this, label] { setBtNoiseControl(label); });
+        return;
+    }
+    m_btBusy = true;
+    m_btError.clear();
+    emit bluetoothChanged();
+    auto settle = [this, label](const QString& setError) {
+        readBtAudio([this, label, setError] {
+            m_btBusy = false;
+            if (!setError.isEmpty())
+                m_btError = setError;
+            else if (!m_btNoiseKnown || m_btNoise != label)
+                m_btError = tr(
+                    "Noise control was set to %1, but "
+                    "PipeWire still reports %2.")
+                    .arg(label,
+                         m_btNoiseKnown ? m_btNoise
+                                        : tr("unknown"));
+            emit bluetoothChanged();
+        });
+    };
+    if (label == tr("Off")) {
+        auto unload = [this, settle] {
+            if (m_btNoiseModule.isEmpty()) {
+                settle(QString());
+                return;
+            }
+            run(QStringLiteral("pactl"),
+                {QStringLiteral("unload-module"),
+                 m_btNoiseModule},
+                8000, kPactlHint,
+                [settle](const CmdResult& r) {
+                settle(r.ok ? QString() : r.error);
+            });
+        };
+        if (m_prevSource.isEmpty()
+            || m_prevSource
+                   == QStringLiteral("glass-noise-cancel")) {
+            unload();
+            return;
+        }
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("set-default-source"),
+             m_prevSource},
+            8000, kPactlHint,
+            [unload](const CmdResult&) { unload(); });
+        return;
+    }
+    run(QStringLiteral("pactl"),
+        {QStringLiteral("get-default-source")}, 8000,
+        kPactlHint, [this, settle](const CmdResult& r) {
+        if (r.ok && r.out.trimmed()
+                        != QStringLiteral("glass-noise-cancel"))
+            m_prevSource = r.out.trimmed();
+        auto makeDefault = [this, settle] {
+            run(QStringLiteral("pactl"),
+                {QStringLiteral("set-default-source"),
+                 QStringLiteral("glass-noise-cancel")},
+                8000, kPactlHint,
+                [settle](const CmdResult& r3) {
+                settle(r3.ok ? QString() : r3.error);
+            });
+        };
+        if (!m_btNoiseModule.isEmpty()) {
+            makeDefault();
+            return;
+        }
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("load-module"),
+             QStringLiteral("module-echo-cancel"),
+             QStringLiteral("source_name=glass-noise-cancel"),
+             QStringLiteral("sink_name="
+                            "glass-noise-cancel-sink"),
+             QStringLiteral("aec_method=webrtc")},
+            10000, kPactlHint,
+            [makeDefault, settle](const CmdResult& r2) {
+            if (!r2.ok) { settle(r2.error); return; }
+            makeDefault();
+        });
+    });
+}
+void SettingsBackend::setBtMicChannel(const QString& label) {
+    if (label != tr("Automatic") && label != tr("Left")
+        && label != tr("Right")) {
+        m_btError = tr("Not a microphone channel this pane "
+                       "offers: %1").arg(label);
+        emit bluetoothChanged();
+        return;
+    }
+    if (m_btBusy) {
+        // A read/write is in flight; retry once it
+        // settles instead of dropping the toggle.
+        QTimer::singleShot(300, this,
+                           [this, label] { setBtMicChannel(label); });
+        return;
+    }
+    m_btBusy = true;
+    m_btError.clear();
+    emit bluetoothChanged();
+    auto settle = [this, label](const QString& setError) {
+        readBtAudio([this, label, setError] {
+            m_btBusy = false;
+            if (!setError.isEmpty())
+                m_btError = setError;
+            else if (!m_btNoiseKnown
+                     || m_btMicChannel != label)
+                m_btError = tr(
+                    "Microphone channel was set to %1, but "
+                    "PipeWire still reports %2.")
+                    .arg(label,
+                         m_btNoiseKnown ? m_btMicChannel
+                                        : tr("unknown"));
+            emit bluetoothChanged();
+        });
+    };
+    auto unloadExisting = [this](std::function<void()> next) {
+        if (m_btMicModule.isEmpty()) { next(); return; }
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("unload-module"), m_btMicModule},
+            8000, kPactlHint,
+            [next](const CmdResult&) { next(); });
+    };
+    if (label == tr("Automatic")) {
+        const QString master = !m_btMicMaster.isEmpty()
+            ? m_btMicMaster : m_prevSource;
+        auto finish = [unloadExisting, settle] {
+            unloadExisting([settle] { settle(QString()); });
+        };
+        if (master.isEmpty()
+            || master.startsWith(QStringLiteral("glass-mic-"))) {
+            finish();
+            return;
+        }
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("set-default-source"), master},
+            8000, kPactlHint,
+            [finish](const CmdResult&) { finish(); });
+        return;
+    }
+    run(QStringLiteral("pactl"),
+        {QStringLiteral("get-default-source")}, 8000,
+        kPactlHint,
+        [this, label, settle, unloadExisting](
+            const CmdResult& r) {
+        QString master = r.ok ? r.out.trimmed() : QString();
+        if (master.startsWith(QStringLiteral("glass-mic-")))
+            master = m_btMicMaster;
+        static const QRegularExpression srcRe(
+            QStringLiteral("^[A-Za-z0-9._-]+$"));
+        if (!srcRe.match(master).hasMatch()) {
+            settle(tr("No default microphone to take the %1 "
+                      "channel from. Connect a microphone "
+                      "first.").arg(label));
+            return;
+        }
+        m_prevSource = master;
+        const QString side = label == tr("Left")
+            ? QStringLiteral("left") : QStringLiteral("right");
+        unloadExisting([this, master, side, settle] {
+            run(QStringLiteral("pactl"),
+                {QStringLiteral("load-module"),
+                 QStringLiteral("module-remap-source"),
+                 QStringLiteral("master=") + master,
+                 QStringLiteral("source_name=glass-mic-")
+                     + side,
+                 QStringLiteral("master_channel_map=front-")
+                     + side,
+                 QStringLiteral("channel_map=mono")},
+                10000, kPactlHint,
+                [this, side, settle](const CmdResult& r2) {
+                if (!r2.ok) { settle(r2.error); return; }
+                run(QStringLiteral("pactl"),
+                    {QStringLiteral("set-default-source"),
+                     QStringLiteral("glass-mic-") + side},
+                    8000, kPactlHint,
+                    [settle](const CmdResult& r3) {
+                    settle(r3.ok ? QString() : r3.error);
+                });
+            });
+        });
+    });
+}
+void SettingsBackend::setBtPauseOnDisconnect(bool on) {
+    if (m_btBusy) {
+        // A read/write is in flight; retry once it
+        // settles instead of dropping the toggle.
+        QTimer::singleShot(300, this,
+                           [this, on] { setBtPauseOnDisconnect(on); });
+        return;
+    }
+    const QString scriptPath = visionScriptPath(
+        QStringLiteral("glass-bt-pause.sh"));
+    // Poll Bluetooth sinks; when the last one disappears,
+    // pause every MPRIS player. Wear detection inside the
+    // earbuds is firmware — this reacts to disconnect, and
+    // the pane detail says exactly that.
+    const QString script = QStringLiteral(
+        "#!/bin/sh\n"
+        "# Managed by Vision Settings: pause media when the\n"
+        "# last Bluetooth audio sink disconnects.\n"
+        "pactl=$1\n"
+        "busctl=$2\n"
+        "prev=\"\"\n"
+        "while true; do\n"
+        "  count=$(\"$pactl\" list short sinks 2>/dev/null"
+        " | grep -ci bluez)\n"
+        "  if [ -n \"$prev\" ] && [ \"$prev\" -gt 0 ]"
+        " && [ \"$count\" -eq 0 ]; then\n"
+        "    for name in $(\"$busctl\" --user list 2>/dev/null"
+        " | awk '{print $1}'"
+        " | grep '^org\\.mpris\\.MediaPlayer2\\.'); do\n"
+        "      \"$busctl\" --user call \"$name\""
+        " /org/mpris/MediaPlayer2"
+        " org.mpris.MediaPlayer2.Player Pause"
+        " >/dev/null 2>&1\n"
+        "    done\n"
+        "  fi\n"
+        "  prev=$count\n"
+        "  sleep 2\n"
+        "done\n");
+    QString error;
+    if (!writeTextFile(scriptPath, script, error)) {
+        m_btError = error;
+        emit bluetoothChanged();
+        return;
+    }
+    const QString unit = QStringLiteral(
+        "[Unit]\n"
+        "Description=Vision: pause media on Bluetooth "
+        "disconnect\n\n"
+        "[Service]\n"
+        "ExecStart=/bin/sh %1 %2 %3\n"
+        "Restart=on-failure\n\n"
+        "[Install]\nWantedBy=default.target\n")
+        .arg(scriptPath, exeOr(QStringLiteral("pactl")),
+             exeOr(QStringLiteral("busctl")));
+    m_btBusy = true;
+    m_btError.clear();
+    emit bluetoothChanged();
+    setUserService(QStringLiteral("glass-bt-pause.service"),
+                   unit, on,
+                   [this, on](const QString& setError) {
+        readUnitEnabled(
+            QStringLiteral("glass-bt-pause.service"), true,
+            [this, on, setError](bool known, bool nowOn) {
+            m_btBusy = false;
+            m_btPauseKnown = known;
+            m_btPause = nowOn;
+            if (!setError.isEmpty())
+                m_btError = setError;
+            else if (!known || nowOn != on)
+                m_btError = tr(
+                    "Pause on disconnect was turned %1, but "
+                    "its user service still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         known ? (nowOn ? tr("enabled")
+                                        : tr("disabled"))
+                               : tr("unknown"));
+            emit bluetoothChanged();
         });
     });
 }
