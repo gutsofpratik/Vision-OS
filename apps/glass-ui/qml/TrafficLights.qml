@@ -97,8 +97,17 @@ Row {
             Behavior on scale { NumberAnimation {
                 duration: Theme.reduceMotion ? 0 : 80
                 easing.type: Easing.OutCubic } }
+            activeFocusOnTab: dot.dotEnabled
+            Keys.onSpacePressed: if (dot.dotEnabled) root.activate(dot.index)
+            Keys.onReturnPressed: if (dot.dotEnabled) root.activate(dot.index)
+            Keys.onEnterPressed: if (dot.dotEnabled) root.activate(dot.index)
+            Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 9
+                        color: "transparent"; border.width: 2
+                        border.color: Theme.accent
+                        visible: dot.activeFocus && dot.dotEnabled }
             Text { anchors.centerIn: parent; text: dot.modelData.g
-                   visible: root.clusterHover && root.windowActive && dot.dotEnabled
+                   visible: (root.clusterHover || dot.activeFocus)
+                            && root.windowActive && dot.dotEnabled
                    color: Qt.rgba(0, 0, 0, 0.55)
                    font.family: Theme.font; font.pixelSize: 9; font.bold: true }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
@@ -115,6 +124,7 @@ Row {
                     root.activate(dot.index)
                 } }
             Accessible.role: Accessible.Button
+            Accessible.focusable: dot.dotEnabled
             Accessible.name: dot.modelData.name
             Accessible.onPressAction: if (dot.dotEnabled)
                 root.activate(dot.index)
@@ -137,9 +147,21 @@ Row {
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : 80
             easing.type: Easing.OutCubic } }
+        activeFocusOnTab: root.showFullScreenDisc && root.fullScreenEnabled
+        Keys.onSpacePressed: if (root.fullScreenEnabled) {
+            root.fullScreenClicked(); if (root.win) root.win.toggleFullScreen() }
+        Keys.onReturnPressed: if (root.fullScreenEnabled) {
+            root.fullScreenClicked(); if (root.win) root.win.toggleFullScreen() }
+        Keys.onEnterPressed: if (root.fullScreenEnabled) {
+            root.fullScreenClicked(); if (root.win) root.win.toggleFullScreen() }
+        Rectangle { anchors.fill: parent; anchors.margins: -3; radius: 9
+                    color: "transparent"; border.width: 2
+                    border.color: Theme.accent
+                    visible: fsDot.activeFocus && root.fullScreenEnabled }
         Canvas {
             anchors.centerIn: parent; width: 8; height: 8
-            visible: root.clusterHover && root.windowActive
+            visible: (root.clusterHover || fsDot.activeFocus)
+                     && root.windowActive
                      && root.fullScreenEnabled
             onPaint: {
                 const ctx = getContext("2d")
@@ -161,6 +183,7 @@ Row {
                 if (root.win) root.win.toggleFullScreen()
             } }
         Accessible.role: Accessible.Button
+        Accessible.focusable: root.fullScreenEnabled
         Accessible.name: qsTr("Full Screen")
         Accessible.onPressAction: if (root.fullScreenEnabled) {
             root.fullScreenClicked()
