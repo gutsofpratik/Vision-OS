@@ -186,3 +186,7 @@ intel-media-driver
 egl-wayland
 # darling-bin     # macOS experimental lane; CLI tools mainly, see docs
 # bottles         # prefer Flatpak route above
+polkit
+snapper
+pacman-contrib
+polkit-kde-agent
