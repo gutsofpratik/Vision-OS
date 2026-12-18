@@ -28,6 +28,45 @@ static QString humanSize(qint64 n) {
 static QSettings storeSettings() {
     return QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-store"));
 }
+// Settings > Apps download-policy prefs live in the shared store
+// (customize/<row-key> in QSettings("GlassOS","glass-ui")); the
+// Settings-local fallback mirrors SettingsBackend::sharedGet's
+// migration for choices saved before the shared store existed.
+static bool sharedPrefBool(const QString& rowKey, bool fallback) {
+    const QVariant v = QSettings(QStringLiteral("GlassOS"),
+                                 QStringLiteral("glass-ui"))
+        .value(QStringLiteral("customize/") + rowKey);
+    if (v.isValid()) return v.toBool();
+    return QSettings(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-settings"))
+        .value(QStringLiteral("glass-settings-team1/") + rowKey,
+               fallback).toBool();
+}
+// Short synchronous capture for nmcli/systemctl probes (install
+// clicks and startup reconcile only; never the streamed job proc).
+static bool runCaptureSync(const QString& exe, const QStringList& args,
+                           QString& out, QString& err, int timeoutMs = 4000) {
+    QProcess proc;
+    proc.start(exe, args);
+    if (!proc.waitForFinished(timeoutMs)) {
+        proc.kill(); proc.waitForFinished(1000);
+        err = QStringLiteral("%1 timed out").arg(exe);
+        return false;
+    }
+    out = QString::fromUtf8(proc.readAllStandardOutput()).trimmed();
+    err = QString::fromUtf8(proc.readAllStandardError()).trimmed();
+    return proc.exitStatus() == QProcess::NormalExit
+        && proc.exitCode() == 0;
+}
+// nmcli terse mode escapes ':' and '\\' inside fields.
+static QString nmcliUnescape(const QString& v) {
+    QString out;
+    for (int i = 0; i < v.size(); ++i) {
+        if (v[i] == QLatin1Char('\\') && i + 1 < v.size()) ++i;
+        out += v[i];
+    }
+    return out;
+}
 // Source-labelled row helpers: update lists mix Arch / AUR / Flatpak
 // rows, and every recheck must replace exactly its own source's rows.
 // Appending a stage's rows without first removing that source's old
@@ -1053,14 +1092,57 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     loadCache();
     loadQueue();
     initConnectivity();
+    // Enforce Settings > Apps download policy from the start:
+    // probe the metered state and reconcile the weekly offload
+    // timer with its pref (a pref flipped while Store was closed
+    // takes effect now, not whenever Settings next opens).
+    refreshDownloadPolicy(true, true);
+    // Live pref changes: Settings writes the shared store file;
+    // watch it (and its directory, in case the file is replaced)
+    // so toggling either row while Store is open applies at once.
+    const QString configDir =
+        QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+        + QStringLiteral("/GlassOS");
+    QDir().mkpath(configDir); // so the directory watch can attach
+    auto watchPrefs = [this, configDir] {
+        for (const QString& path :
+             {configDir, configDir + QStringLiteral("/glass-ui.conf"),
+              configDir + QStringLiteral("/glass-settings.conf")})
+            if (!m_prefWatcher.files().contains(path)
+                && !m_prefWatcher.directories().contains(path))
+                m_prefWatcher.addPath(path);
+    };
+    watchPrefs();
+    auto* prefDebounce = new QTimer(this);
+    prefDebounce->setSingleShot(true);
+    prefDebounce->setInterval(300);
+    connect(prefDebounce, &QTimer::timeout, this,
+            [this, watchPrefs] {
+        watchPrefs(); // a replaced file drops out of the watcher
+        refreshDownloadPolicy(true, false);
+        processQueue(); // drains if now allowed; gate notifies if not
+    });
+    connect(&m_prefWatcher, &QFileSystemWatcher::fileChanged,
+            prefDebounce, qOverload<>(&QTimer::start));
+    connect(&m_prefWatcher, &QFileSystemWatcher::directoryChanged,
+            prefDebounce, qOverload<>(&QTimer::start));
     // Queued Flatpak work retries on its own once we're online and
-    // idle; the timer also covers "queued while another job ran".
+    // idle; the timer also covers "queued while another job ran"
+    // and a metered connection becoming unmetered (probe only
+    // while work is actually waiting or paused).
     auto* queueTimer = new QTimer(this);
     queueTimer->setInterval(5000);
-    connect(queueTimer, &QTimer::timeout, this, [this] { processQueue(); });
+    connect(queueTimer, &QTimer::timeout, this, [this] {
+        if (!m_queue.isEmpty() || downloadsPausedForMetered())
+            refreshDownloadPolicy(false, false);
+        processQueue();
+    });
     queueTimer->start();
     if (!m_queue.isEmpty() && m_connectivityKnown && !m_online)
         m_status = QStringLiteral("%1 queued action(s) waiting for a connection — nothing is installed yet.")
+                       .arg(m_queue.size());
+    else if (!m_queue.isEmpty() && downloadsPausedForMetered())
+        m_status = QStringLiteral("%1 queued action(s) paused — this connection is metered and Settings disallows metered downloads. Nothing is installed yet.")
                        .arg(m_queue.size());
 }
 
@@ -1267,6 +1349,10 @@ void StoreBackend::install(const QString& remote, const QString& appId) {
             "retry when the connection returns. It is not installed yet.").arg(appId);
         emit changed(); return;
     }
+    if (meteredGate(QStringLiteral("install"), QStringLiteral("Flatpak"),
+                    remote, appId,
+                    QStringLiteral("Install %1 from %2").arg(appId, remote)))
+        return;
     m_pendingJobKind = QStringLiteral("install");
     m_pendingJobSource = QStringLiteral("Flatpak");
     m_pendingJobRemote = remote; m_pendingJobAppId = appId;
@@ -1339,6 +1425,10 @@ void StoreBackend::applyUpdates() {
             "will retry when the connection returns. Nothing is updated yet.");
         emit changed(); return;
     }
+    if (meteredGate(QStringLiteral("update-all"), QStringLiteral("Flatpak"),
+                    QString(), QString(),
+                    QStringLiteral("Update all Flatpak apps")))
+        return;
     m_pendingJobKind = QStringLiteral("update-all");
     m_pendingJobSource = QStringLiteral("Flatpak");
     m_pendingJobRemote.clear(); m_pendingJobAppId.clear();
@@ -1455,6 +1545,16 @@ void StoreBackend::routeFile(const QString& rawPath) {
              QStringLiteral("-U"), QStringLiteral("--noconfirm"), path},
             QStringLiteral("Arch package install of %1").arg(QFileInfo(path).fileName()), pk);
     } else if (lane == QStringLiteral("Linux") && (ext == QLatin1String("flatpakref") || ext == QLatin1String("flatpak"))) {
+        // A .flatpakref pulls the app + runtimes over the network,
+        // so the metered gate applies. It cannot join the persisted
+        // queue (no remote/id pair), so it pauses in place with the
+        // reason instead of pretending to be queued.
+        refreshDownloadPolicy(true, false);
+        if (downloadsPausedForMetered()) {
+            m_status = QStringLiteral("Paused: this connection is metered and Settings disallows metered downloads, so %1 was not installed. Retry on an unmetered connection, or allow metered downloads in Settings > Apps.")
+                           .arg(QFileInfo(path).fileName());
+            emit changed(); return;
+        }
         run({QStringLiteral("install"), QStringLiteral("--user"),
              QStringLiteral("--noninteractive"), path},
             QStringLiteral("install of %1").arg(QFileInfo(path).fileName()));
@@ -1542,6 +1642,10 @@ void StoreBackend::updateOne(const QString& appId) {
             "retry when the connection returns. It is not updated yet.").arg(appId);
         emit changed(); return;
     }
+    if (meteredGate(QStringLiteral("update-one"), QStringLiteral("Flatpak"),
+                    QString(), appId,
+                    QStringLiteral("Update %1").arg(appId)))
+        return;
     m_pendingJobKind = QStringLiteral("update-one");
     m_pendingJobSource = QStringLiteral("Flatpak");
     m_pendingJobRemote.clear(); m_pendingJobAppId = appId;
@@ -1609,6 +1713,10 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
             "will be asked then). It is not installed yet.").arg(appId);
         emit changed(); return;
     }
+    if (meteredGate(QStringLiteral("install"), QStringLiteral("Arch"),
+                    remote, appId,
+                    QStringLiteral("Install %1/%2 (Arch)").arg(remote, appId)))
+        return;
     m_pendingJobKind = QStringLiteral("install");
     m_pendingJobSource = QStringLiteral("Arch");
     m_pendingJobRemote = remote; m_pendingJobAppId = appId;
@@ -1778,6 +1886,10 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
             "first and admin authorisation asked then. Nothing is updated yet.");
         emit changed(); return;
     }
+    if (meteredGate(QStringLiteral("system-update"), QStringLiteral("Arch"),
+                    QString(), QString(),
+                    QStringLiteral("System update (Arch, snapshot first)")))
+        return;
     m_pendingJobKind = QStringLiteral("system-update");
     m_pendingJobSource = QStringLiteral("Arch");
     m_pendingJobRemote.clear(); m_pendingJobAppId.clear();
@@ -1929,6 +2041,289 @@ QString StoreBackend::updatesCheckedText() const {
         + (m_updatesPartial
                ? QStringLiteral(" The latest check was partial — see the status line.")
                : QString());
+}
+
+
+// ---- Settings download policy: metered gate + offload timer ----
+// Prefs (shared customize/* store, see downloadpolicy.h):
+//   apps-download-apps-over-metered-connections (default off)
+//   apps-offload-unused-apps-automatically      (default off)
+void StoreBackend::refreshDownloadPolicy(bool forceMetered,
+                                         bool reconcileOffload) {
+    const bool allow = sharedPrefBool(
+        QStringLiteral("apps-download-apps-over-metered-connections"),
+        false);
+    const bool offload = sharedPrefBool(
+        QStringLiteral("apps-offload-unused-apps-automatically"),
+        false);
+    bool dirty = allow != m_allowMetered || offload != m_offloadPref;
+    const bool offloadChanged = offload != m_offloadPref;
+    m_allowMetered = allow;
+    m_offloadPref = offload;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (forceMetered || now - m_meteredCheckedAt > 10000) {
+        m_meteredCheckedAt = now;
+        const auto prevState = m_meteredState;
+        const QString prevDetail = m_meteredDetail;
+        const QString forced = qEnvironmentVariable("GLASS_STORE_METERED");
+        if (!forced.isEmpty()) {
+            // QA override, same pattern as GLASS_STORE_OFFLINE.
+            m_meteredForced = true;
+            m_meteredState = forced == QStringLiteral("1")
+                ? StoreDownloadPolicy::MeteredState::Metered
+                : forced == QStringLiteral("0")
+                    ? StoreDownloadPolicy::MeteredState::Unmetered
+                    : StoreDownloadPolicy::MeteredState::Unknown;
+            m_meteredDetail = QStringLiteral("GLASS_STORE_METERED test override");
+        } else {
+            m_meteredForced = false;
+            const QString nmcli =
+                QStandardPaths::findExecutable(QStringLiteral("nmcli"));
+            if (nmcli.isEmpty()) {
+                m_meteredState =
+                    StoreDownloadPolicy::MeteredState::Unknown;
+                m_meteredDetail = QStringLiteral(
+                    "nmcli (NetworkManager) is not installed");
+            } else {
+                QString out, err;
+                if (!runCaptureSync(nmcli,
+                        {QStringLiteral("-t"), QStringLiteral("-f"),
+                         QStringLiteral("DEVICE,STATE"),
+                         QStringLiteral("device"),
+                         QStringLiteral("status")}, out, err)) {
+                    m_meteredState =
+                        StoreDownloadPolicy::MeteredState::Unknown;
+                    m_meteredDetail = QStringLiteral(
+                        "nmcli device status failed: %1")
+                        .arg(err.isEmpty() ? out : err);
+                } else {
+                    QStringList devices;
+                    for (const QString& line :
+                         out.split(QLatin1Char('\n'),
+                                   Qt::SkipEmptyParts)) {
+                        const int sep = line.lastIndexOf(QLatin1Char(':'));
+                        if (sep <= 0) continue;
+                        if (line.mid(sep + 1).trimmed()
+                                != QStringLiteral("connected"))
+                            continue;
+                        const QString dev =
+                            nmcliUnescape(line.left(sep).trimmed());
+                        if (!dev.isEmpty()
+                            && dev != QStringLiteral("lo"))
+                            devices.append(dev);
+                    }
+                    if (devices.isEmpty()) {
+                        m_meteredState =
+                            StoreDownloadPolicy::MeteredState::Unknown;
+                        m_meteredDetail = QStringLiteral(
+                            "no connected NetworkManager device");
+                    } else {
+                        QList<StoreDownloadPolicy::MeteredState> states;
+                        QStringList notes;
+                        for (const QString& dev : devices) {
+                            QString value, valueErr;
+                            if (runCaptureSync(nmcli,
+                                    {QStringLiteral("-g"),
+                                     QStringLiteral("GENERAL.METERED"),
+                                     QStringLiteral("device"),
+                                     QStringLiteral("show"), dev},
+                                    value, valueErr)) {
+                                states.append(
+                                    StoreDownloadPolicy::
+                                        parseMeteredValue(value));
+                                notes.append(QStringLiteral("%1: %2")
+                                                 .arg(dev, value));
+                            } else {
+                                states.append(
+                                    StoreDownloadPolicy::
+                                        MeteredState::Unknown);
+                                notes.append(QStringLiteral(
+                                    "%1: unreadable").arg(dev));
+                            }
+                        }
+                        m_meteredState =
+                            StoreDownloadPolicy::combineMetered(states);
+                        m_meteredDetail = notes.join(
+                            QStringLiteral(", "));
+                    }
+                }
+            }
+        }
+        if (m_meteredState != prevState
+            || m_meteredDetail != prevDetail)
+            dirty = true;
+    }
+    if (reconcileOffload || offloadChanged) {
+        const QString prevStatus = m_offloadStatus;
+        reconcileOffloadTimer();
+        if (m_offloadStatus != prevStatus) dirty = true;
+    }
+    if (dirty) emit changed();
+}
+QString StoreBackend::meteredText() const {
+    const QString state =
+        m_meteredState == StoreDownloadPolicy::MeteredState::Metered
+            ? QStringLiteral("metered")
+        : m_meteredState == StoreDownloadPolicy::MeteredState::Unmetered
+            ? QStringLiteral("not metered")
+            : QStringLiteral("unknown");
+    QString text;
+    if (m_allowMetered)
+        text = QStringLiteral(
+            "Downloads over metered connections are allowed "
+            "(Settings > Apps). Current connection: %1 (%2).")
+            .arg(state, m_meteredDetail);
+    else if (downloadsPausedForMetered())
+        text = QStringLiteral(
+            "This connection is metered (%1) and Settings > Apps "
+            "disallows metered downloads — installs and updates "
+            "queue and retry on an unmetered connection.")
+            .arg(m_meteredDetail);
+    else if (meteredStateKnown())
+        text = QStringLiteral(
+            "This connection is not metered (%1), so installs and "
+            "updates download normally. Metered downloads are off "
+            "in Settings > Apps.").arg(m_meteredDetail);
+    else
+        text = QStringLiteral(
+            "Whether this connection is metered is unknown (%1), "
+            "so downloads proceed and report their own errors. "
+            "Metered downloads are off in Settings > Apps; the "
+            "pause applies when NetworkManager reports a metered "
+            "connection.").arg(m_meteredDetail);
+    if (m_meteredForced)
+        text += QStringLiteral(" (test override)");
+    return text;
+}
+bool StoreBackend::meteredGate(const QString& kind,
+                               const QString& source,
+                               const QString& remote,
+                               const QString& appId,
+                               const QString& label) {
+    refreshDownloadPolicy(true, false); // fresh probe on a real ask
+    if (!downloadsPausedForMetered()) return false;
+    enqueue(kind, source, remote, appId, label,
+            QStringLiteral("Paused: metered connection"));
+    m_meteredPauseNotified = true;
+    m_status = QStringLiteral(
+        "Paused — this connection is metered (%1) and Settings > "
+        "Apps disallows metered downloads. %2 is queued and will "
+        "retry on an unmetered connection; nothing is downloaded "
+        "yet.").arg(m_meteredDetail, label);
+    emit changed();
+    return true;
+}
+void StoreBackend::reconcileOffloadTimer() {
+    const QString unitDir =
+        QStandardPaths::writableLocation(QStandardPaths::ConfigLocation)
+        + QStringLiteral("/systemd/user");
+    const QString servicePath =
+        unitDir + QStringLiteral("/glass-offload-unused.service");
+    const QString timerPath =
+        unitDir + QStringLiteral("/glass-offload-unused.timer");
+    const QString systemctl =
+        QStandardPaths::findExecutable(QStringLiteral("systemctl"));
+    auto removeUnits = [&] {
+        // Nothing installed (no units, no enable symlink): do not
+        // touch systemctl at all — startup stays instant and a
+        // session without a user bus is not probed for nothing.
+        const bool had = QFile::exists(servicePath)
+            || QFile::exists(timerPath)
+            || QFileInfo::exists(
+                   unitDir + QStringLiteral(
+                       "/timers.target.wants/"
+                       "glass-offload-unused.timer"));
+        if (!had) return false;
+        QString out, err;
+        if (!systemctl.isEmpty())
+            runCaptureSync(systemctl,
+                {QStringLiteral("--user"), QStringLiteral("disable"),
+                 QStringLiteral("--now"),
+                 QStringLiteral("glass-offload-unused.timer")},
+                out, err, 10000);
+        QFile::remove(servicePath);
+        QFile::remove(timerPath);
+        if (!systemctl.isEmpty())
+            runCaptureSync(systemctl,
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out, err, 10000);
+        return true;
+    };
+    if (!m_offloadPref) {
+        const bool had = removeUnits();
+        m_offloadStatus = had
+            ? QStringLiteral("Offload unused apps is off — the "
+                             "weekly timer was disabled and its "
+                             "units removed.")
+            : QStringLiteral("Offload unused apps is off — no "
+                             "weekly timer is installed.");
+        return;
+    }
+    if (m_exe.isEmpty()) {
+        removeUnits();
+        m_offloadStatus = QStringLiteral(
+            "Offload unused apps is on in Settings, but Flatpak "
+            "is not installed, so no timer is enabled and nothing "
+            "is removed.");
+        return;
+    }
+    if (systemctl.isEmpty()) {
+        m_offloadStatus = QStringLiteral(
+            "Offload unused apps is on in Settings, but systemctl "
+            "is not installed, so the weekly timer cannot be "
+            "enabled.");
+        return;
+    }
+    QDir().mkpath(unitDir);
+    auto writeIfChanged = [](const QString& path,
+                             const QString& content) {
+        QFile existing(path);
+        if (existing.open(QIODevice::ReadOnly)
+            && QString::fromUtf8(existing.readAll()) == content)
+            return true;
+        QFile f(path);
+        return f.open(QIODevice::WriteOnly | QIODevice::Truncate)
+            && f.write(content.toUtf8()) == content.toUtf8().size();
+    };
+    if (!writeIfChanged(servicePath,
+                        StoreDownloadPolicy::offloadServiceUnit(m_exe))
+        || !writeIfChanged(timerPath,
+                           StoreDownloadPolicy::offloadTimerUnit())) {
+        m_offloadStatus = QStringLiteral(
+            "Offload unused apps is on, but writing the weekly "
+            "timer units in %1 failed.").arg(unitDir);
+        return;
+    }
+    QString out, err;
+    if (!runCaptureSync(systemctl,
+            {QStringLiteral("--user"),
+             QStringLiteral("daemon-reload")}, out, err, 10000)
+        || !runCaptureSync(systemctl,
+            {QStringLiteral("--user"), QStringLiteral("enable"),
+             QStringLiteral("--now"),
+             QStringLiteral("glass-offload-unused.timer")},
+            out, err, 10000)) {
+        m_offloadStatus = QStringLiteral(
+            "Offload unused apps is on, but systemd could not "
+            "enable the weekly timer: %1")
+            .arg((err.isEmpty() ? out : err).left(200));
+        return;
+    }
+    QString enabled, enabledErr;
+    const bool verified = runCaptureSync(systemctl,
+        {QStringLiteral("--user"), QStringLiteral("is-enabled"),
+         QStringLiteral("glass-offload-unused.timer")},
+        enabled, enabledErr, 10000)
+        && enabled == QStringLiteral("enabled");
+    m_offloadStatus = verified
+        ? QStringLiteral("Offload unused apps is on — a weekly "
+                         "systemd user timer runs flatpak "
+                         "uninstall --unused --user -y (unused "
+                         "runtimes only; apps are never removed).")
+        : QStringLiteral("Offload unused apps is on, but the "
+                         "weekly timer does not re-read as "
+                         "enabled (%1).")
+              .arg(enabled.isEmpty() ? enabledErr : enabled);
 }
 
 // Cache: last successful search + update lists, as JSON in QSettings.
@@ -2248,6 +2643,27 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
 }
 void StoreBackend::processQueue() {
     if (m_busy || knownOffline() || m_queue.isEmpty()) return;
+    // Metered gate: queued downloads wait for an unmetered
+    // connection (the 5s timer re-probes while work waits). Say so
+    // once per pause, not on every tick.
+    refreshDownloadPolicy(false, false);
+    if (downloadsPausedForMetered()) {
+        bool anyAutoQueued = false;
+        for (const QVariant& v : m_queue) {
+            const QVariantMap item = v.toMap();
+            if (item.value(QStringLiteral("auto")).toBool()
+                && item.value(QStringLiteral("state")).toString()
+                       == QStringLiteral("queued"))
+                anyAutoQueued = true;
+        }
+        if (anyAutoQueued && !m_meteredPauseNotified) {
+            m_meteredPauseNotified = true;
+            m_status = QStringLiteral("Downloads paused — this connection is metered and Settings disallows metered downloads. Queued installs/updates will retry on an unmetered connection; nothing is installed yet.");
+            emit changed();
+        }
+        return;
+    }
+    m_meteredPauseNotified = false;
     for (const QVariant& v : m_queue) {
         const QVariantMap item = v.toMap();
         if (!item.value(QStringLiteral("auto")).toBool()) continue;
@@ -2292,6 +2708,14 @@ void StoreBackend::retryQueued(const QString& id) {
     for (QVariant& v : m_queue) {
         QVariantMap item = v.toMap();
         if (item.value(QStringLiteral("id")).toString() != id) continue;
+        // Manual retry is not a metered override: the Settings
+        // pref still gates it, and the item stays queued.
+        if (meteredGate(item.value(QStringLiteral("kind")).toString(),
+                        item.value(QStringLiteral("source")).toString(),
+                        item.value(QStringLiteral("remote")).toString(),
+                        item.value(QStringLiteral("appId")).toString(),
+                        item.value(QStringLiteral("label")).toString()))
+            return;
         item[QStringLiteral("state")] = QStringLiteral("queued");
         item[QStringLiteral("attempts")] = 0; // manual retry resets the cap
         item[QStringLiteral("nextRetryAt")] = 0; // ...and any backoff
