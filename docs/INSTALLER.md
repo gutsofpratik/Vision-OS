@@ -110,3 +110,27 @@ refusals from the mega-study apply to our own installer too.
    report; install only to a spare drive/partition he names.
 4. Later: Secure Boot signing, custom glass front-end decision, recovery
    partition.
+
+## Update Dec 18 2026 — custom installer built (Pratik's order)
+
+Pratik ordered a custom macOS-style GUI installer, NOT Calamares/
+archinstall. Built: `apps/glass-installer` (GlassWindow, Recovery
+grammar: Welcome/language → Disk → Account → Time Zone → Summary →
+Installing → Done), packaged `packaging/glass-installer`, in the ISO
+profile with live-session autostart.
+
+Engine (`src/backend.cpp`): lsblk disk enumeration with hard refusals
+(live/system disk via /proc/mounts incl. /run/archiso, read-only,
+<16 GiB), GPT 1 GiB ESP + Btrfs (@/@home/@snapshots/@var_log/
+@var_cache, zstd), pacstrap from live config ([visionos] repo),
+genfstab, locale/timezone/hostname, mkinitcpio systemd hooks, useradd
+wheel + chpasswd via stdin (password never in argv/log), systemd-boot
+Vision + Vision Recovery entries, enable sddm/NetworkManager/
+timesyncd/fstrim.
+
+Safety: dry-run default (simulates, logs exact commands, writes
+nothing); real install requires root + typed `ERASE` + fresh disk
+re-check. Erase-only in v1 — alongside/resize/LUKS are future work,
+labelled, never faked. VM test gate still applies before any real
+disk: install to a VM disk first, boot it, then USB live, then a
+target Pratik names. Never his main drive without explicit approval.
