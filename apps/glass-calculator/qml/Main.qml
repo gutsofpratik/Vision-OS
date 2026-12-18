@@ -755,3 +755,121 @@ GlassWindow {
                      width: 15; height: 18
                 onPaint: {
                     var ctx = getContext("2d"); ctx.reset()
+                    ctx.strokeStyle = modeMenu.shown ? Theme.accent : Theme.text
+                    ctx.fillStyle = ctx.strokeStyle
+                    ctx.lineWidth = 1.3; ctx.lineJoin = "round"
+                    ctx.strokeRect(1.5, 1, 12, 16)
+                    ctx.beginPath(); ctx.moveTo(1.5, 6); ctx.lineTo(13.5, 6); ctx.stroke()
+                    for (var r = 0; r < 3; ++r)
+                        for (var c = 0; c < 3; ++c) {
+                            ctx.beginPath()
+                            ctx.arc(4.5 + c * 3.2, 9.5 + r * 3.2, 0.9, 0, Math.PI * 2)
+                            ctx.fill()
+                        }
+                } }
+            Connections { target: modeMenu
+                          function onShownChanged() {
+                              modeGlyph.requestPaint() } }
+            MouseArea { id: modeArea; anchors.fill: parent; hoverEnabled: true
+                        onClicked: modeMenu.shown ? modeMenu.close()
+                                                   : win.openMenu() }
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("Mode")
+        }
+    }
+
+    // ================= body =================
+    Row {
+        anchors.fill: parent; anchors.topMargin: 44
+        // ---------- history sidebar ----------
+        Item {
+            visible: win.showTape; width: 248; height: parent.height
+            Rectangle { anchors.fill: parent; anchors.margins: 8; radius: 16
+                        color: Theme.sidebarGlass
+                        border.color: Theme.hairline; border.width: 1
+                Column { anchors.fill: parent; anchors.margins: 14; spacing: 10
+                    Row { width: parent.width
+                        Text { id: historyTitle; text: qsTr("History")
+                               color: Theme.text
+                               font.family: Theme.font; font.pixelSize: Theme.title3
+                               font.weight: Font.DemiBold
+                               anchors.verticalCenter: parent.verticalCenter }
+                        Item { width: parent.width - historyTitle.width
+                                      - clearBtn.width; height: 1 }
+                        CapsuleBtn { id: clearBtn; label: qsTr("Clear")
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onTapped: { win.pendingClear = "tape"
+                                                 clearDialog.open() } } }
+                    Item { width: parent.width; height: parent.height - 52
+                        Text { anchors.centerIn: parent; width: parent.width - 20
+                               visible: Calc.tapeEntries.length === 0
+                               horizontalAlignment: Text.AlignHCenter
+                               wrapMode: Text.Wrap
+                               text: qsTr("No calculations yet.\nResults you keep will appear here.")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout }
+                        ListView { id: tapeList; anchors.fill: parent; clip: true
+                                   spacing: 4; model: Calc.tapeEntries
+                            delegate: Rectangle {
+                                id: tapeRow
+                                required property var modelData
+                                required property int index
+                                width: tapeList.width; height: 52; radius: 10
+                                color: tapeArea.containsMouse ? Theme.hover : "transparent"
+                                Column { anchors.left: parent.left; anchors.leftMargin: 10
+                                         anchors.right: parent.right; anchors.rightMargin: 30
+                                         anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                                    Text { width: parent.width; elide: Text.ElideLeft
+                                           horizontalAlignment: Text.AlignRight
+                                           text: tapeRow.modelData.expr; color: Theme.muted
+                                           font.family: Theme.monoFont
+                                           font.pixelSize: Theme.subhead }
+                                    Text { width: parent.width; elide: Text.ElideLeft
+                                           horizontalAlignment: Text.AlignRight
+                                           text: "= " + tapeRow.modelData.result
+                                           color: Theme.text; font.family: Theme.font
+                                           font.pixelSize: Theme.title3
+                                           font.weight: Font.Medium } }
+                                Rectangle { anchors.right: parent.right; anchors.rightMargin: 6
+                                            anchors.top: parent.top; anchors.topMargin: 6
+                                            width: 20; height: 20; radius: 10; z: 2
+                                            color: Theme.capsule
+                                            visible: tapeArea.containsMouse
+                                    Text { anchors.centerIn: parent; text: "×"
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: 13 }
+                                    MouseArea { anchors.fill: parent; anchors.margins: -4
+                                        onClicked: Calc.removeTape(tapeRow.index) } }
+                                MouseArea { id: tapeArea; anchors.fill: parent
+                                            hoverEnabled: true; z: -1
+                                    onClicked: {
+                                        win.setMode("basic")
+                                        win.expr = String(tapeRow.modelData.result)
+                                            .replace(/,/g, "").replace(/ [^0-9.]+$/, "")
+                                        win.justEvaluated = false; win.refreshPreview()
+                                        keyCatcher.forceActiveFocus() } } } } } } }
+        }
+
+        Item {
+            id: mainArea
+            width: parent.width - win.tapeW; height: parent.height
+            SequentialAnimation { id: modeFade
+                NumberAnimation { target: mainArea; property: "opacity"
+                                  to: 0.3; duration: Theme.fadeMs / 2 }
+                NumberAnimation { target: mainArea; property: "opacity"
+                                  to: 1; duration: Theme.fadeMs } }
+
+            // ---------- calculator (basic / scientific / programmer) ----------
+            Column {
+                id: calcCol
+                visible: win.mode === "basic" || win.mode === "scientific"
+                         || win.mode === "programmer"
+                anchors.fill: parent
+                anchors.leftMargin: 16; anchors.rightMargin: 16
+                anchors.bottomMargin: 16; spacing: 11
+                readonly property int cols: win.mode === "scientific" ? 10
+                                          : win.mode === "programmer" ? 7 : 4
+                readonly property real gap: 11
+                readonly property real keyW: (width - (cols - 1) * gap) / cols
+                readonly property real keyH: win.mode === "basic" ? keyW : 44
+
+                // Right-aligned display, no slab.
