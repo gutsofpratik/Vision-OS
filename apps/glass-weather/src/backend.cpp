@@ -499,3 +499,95 @@ void WeatherBackend::fetchForecastNow(int index) {
                 {QStringLiteral("kind"), kindFor(hc)},
                 {QStringLiteral("condition"), conditionFor(hc)},
                 {QStringLiteral("precipProb"), int(at(hProb, i))},
+                {QStringLiteral("isDay"), at(hDay, i, 1) > 0.5}};
+        }
+        p[QStringLiteral("hourly")] = hours;
+        p[QStringLiteral("dewPoint")] = at(hDew, start);
+        p[QStringLiteral("visibility")] =
+            start < hVis.size() && !hVis.at(start).isNull()
+                ? hVis.at(start).toDouble() / 1000.0 : -1.0; // metres -> km
+
+        // Daily: 7 days with range, sun times, UV and precipitation.
+        QJsonArray dTime = daily.value(QStringLiteral("time")).toArray();
+        QJsonArray dHi = daily.value(QStringLiteral("temperature_2m_max")).toArray();
+        QJsonArray dLo = daily.value(QStringLiteral("temperature_2m_min")).toArray();
+        QJsonArray dCode = daily.value(QStringLiteral("weather_code")).toArray();
+        QJsonArray dSunrise = daily.value(QStringLiteral("sunrise")).toArray();
+        QJsonArray dSunset = daily.value(QStringLiteral("sunset")).toArray();
+        QJsonArray dUv = daily.value(QStringLiteral("uv_index_max")).toArray();
+        QJsonArray dPrecip = daily.value(QStringLiteral("precipitation_sum")).toArray();
+        QJsonArray dProb = daily.value(QStringLiteral("precipitation_probability_max")).toArray();
+        QJsonArray dWind = daily.value(QStringLiteral("wind_speed_10m_max")).toArray();
+        QVariantList days;
+        for (int d = 0; d < dTime.size(); ++d) {
+            int dc = int(at(dCode, d));
+            QDate date = QDate::fromString(dTime.at(d).toString(),
+                                           QStringLiteral("yyyy-MM-dd"));
+            days << QVariantMap{
+                {QStringLiteral("day"),
+                 d == 0 ? QStringLiteral("Today")
+                        : date.toString(QStringLiteral("ddd"))},
+                {QStringLiteral("date"), dTime.at(d).toString()},
+                {QStringLiteral("hi"), at(dHi, d)},
+                {QStringLiteral("lo"), at(dLo, d)},
+                {QStringLiteral("code"), dc},
+                {QStringLiteral("kind"), kindFor(dc)},
+                {QStringLiteral("condition"), conditionFor(dc)},
+                {QStringLiteral("precipProb"), int(at(dProb, d))},
+                {QStringLiteral("precipSum"), at(dPrecip, d)},
+                {QStringLiteral("uvMax"), at(dUv, d)},
+                {QStringLiteral("sunrise"), timeOf(dSunrise.at(d).toString())},
+                {QStringLiteral("sunset"), timeOf(dSunset.at(d).toString())},
+                {QStringLiteral("windMax"), at(dWind, d)}};
+        }
+        p[QStringLiteral("daily")] = days;
+        if (!days.isEmpty()) {
+            QVariantMap today = days.first().toMap();
+            p[QStringLiteral("hi")] = today.value(QStringLiteral("hi"));
+            p[QStringLiteral("lo")] = today.value(QStringLiteral("lo"));
+            p[QStringLiteral("uvMax")] = today.value(QStringLiteral("uvMax"));
+            p[QStringLiteral("sunrise")] = today.value(QStringLiteral("sunrise"));
+            p[QStringLiteral("sunset")] = today.value(QStringLiteral("sunset"));
+        }
+        m_places[idx] = p;
+        m_error.clear();
+        save(); // snapshot for an honest offline start
+        emit changed();
+        // Real air quality from Open-Meteo's air-quality API; failure
+        // leaves aqi absent and the UI says so — never invented.
+        QUrl aqUrl(QStringLiteral("https://air-quality-api.open-meteo.com/v1/air-quality"));
+        QUrlQuery aq;
+        aq.addQueryItem(QStringLiteral("latitude"), QString::number(lat, 'f', 4));
+        aq.addQueryItem(QStringLiteral("longitude"), QString::number(lon, 'f', 4));
+        aq.addQueryItem(QStringLiteral("current"),
+                        QStringLiteral("us_aqi,european_aqi,pm2_5,pm10"));
+        aq.addQueryItem(QStringLiteral("timezone"), QStringLiteral("auto"));
+        aqUrl.setQuery(aq);
+        beginRequest();
+        QNetworkReply* aqReply = m_net.get(requestFor(aqUrl));
+        connect(aqReply, &QNetworkReply::finished, this, [this, aqReply, lat, lon] {
+            aqReply->deleteLater(); endRequest();
+            if (aqReply->error() != QNetworkReply::NoError) {
+                finishFetch(); return;
+            }
+            QJsonObject cur = QJsonDocument::fromJson(aqReply->readAll())
+                                  .object().value(QStringLiteral("current")).toObject();
+            if (cur.isEmpty() || cur.value(QStringLiteral("us_aqi")).isNull()) {
+                finishFetch(); return;
+            }
+            for (int i = 0; i < m_places.size(); ++i) {
+                QVariantMap pp = m_places.at(i).toMap();
+                if (pp.value(QStringLiteral("lat")).toDouble() == lat
+                    && pp.value(QStringLiteral("lon")).toDouble() == lon) {
+                    pp[QStringLiteral("aqi")] = int(cur.value(QStringLiteral("us_aqi")).toDouble());
+                    pp[QStringLiteral("aqiEu")] = int(cur.value(QStringLiteral("european_aqi")).toDouble());
+                    pp[QStringLiteral("pm25")] = cur.value(QStringLiteral("pm2_5")).toDouble();
+                    pp[QStringLiteral("pm10")] = cur.value(QStringLiteral("pm10")).toDouble();
+                    m_places[i] = pp; save(); emit changed();
+                    finishFetch(); return;
+                }
+            }
+            finishFetch(); // place removed mid-flight; release the slot
+        });
+    });
+}
