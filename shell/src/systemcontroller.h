@@ -87,6 +87,19 @@ public:
     // Missing/corrupt file = no rows, never invented events.
     Q_INVOKABLE QVariantList calendarEvents(const QString& term,
                                             int limit) const;
+    // More Search sources (Settings > Search > Results From),
+    // same read-only local-data pattern: glass-contacts
+    // contacts.json (name/email/phone/org), glass-dictionary
+    // user words (word/definition; the system wordlist has no
+    // definitions and is not presented as if it did), and
+    // glass-mail drafts + glass-messages conversations.
+    // Missing/corrupt file = no rows.
+    Q_INVOKABLE QVariantList contactResults(const QString& term,
+                                            int limit) const;
+    Q_INVOKABLE QVariantList dictionaryResults(const QString& term,
+                                               int limit) const;
+    Q_INVOKABLE QVariantList mailMessageResults(const QString& term,
+                                                int limit) const;
     // Async PAM verify for the current user; result via authFinished().
     // The password copy is wiped after use; a second call while one is in
     // flight is refused through authFinished(false, ...), not queued.
