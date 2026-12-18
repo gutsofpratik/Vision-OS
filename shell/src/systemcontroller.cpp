@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDateTime>
+#include <QRegularExpression>
 #include <cmath>
 #include <QDBusInterface>
 #include <QDBusMessage>
@@ -146,9 +147,10 @@ void SystemController::refreshCapsLock(){
     if(m_capsKnown && m_capsSource!=QLatin1String("inferred from typing"))
         setCapsLock(m_capsLock,false,QString());
 }
-bool SystemController::run(const QString& prog,const QStringList& args,QString* out) const {
+bool SystemController::run(const QString& prog,const QStringList& args,QString* out,
+                           int timeoutMs) const {
     QProcess pr; pr.start(prog,args);
-    if(!pr.waitForFinished(3000)) return false;
+    if(!pr.waitForFinished(timeoutMs)) return false;
     if(out) *out=QString::fromUtf8(pr.readAllStandardOutput()).trimmed();
     return pr.exitStatus()==QProcess::NormalExit && pr.exitCode()==0;
 }
@@ -565,6 +567,124 @@ bool SystemController::setZoomEffect(bool on){
         return false;
     kwinReconfigure();
     return zoomEffectEnabled()==on;
+}
+bool SystemController::colourFiltersEnabled() const{
+    return iniGet(a11yConfigRoot()+QStringLiteral("/kwinrc"),
+                  QStringLiteral("Plugins"),
+                  QStringLiteral("colorblindnesscorrectionEnabled"))
+               .toLower()==QLatin1String("true");
+}
+bool SystemController::setColourFilters(bool on){
+    if(!iniSet(a11yConfigRoot()+QStringLiteral("/kwinrc"),
+               QStringLiteral("Plugins"),
+               QStringLiteral("colorblindnesscorrectionEnabled"),
+               on?QStringLiteral("true"):QStringLiteral("false")))
+        return false;
+    kwinReconfigure();
+    return colourFiltersEnabled()==on;
+}
+// Primary (priority 1) enabled+connected output from
+// kscreen-doctor -j, else the first enabled+connected one;
+// empty object when the tool is absent/unreadable or no output
+// qualifies. Same JSON shape Settings' refreshKScreen parses.
+static QJsonObject primaryKscreenOutput(const QString& json){
+    const QJsonDocument doc=QJsonDocument::fromJson(json.toUtf8());
+    if(!doc.isObject()) return QJsonObject();
+    QJsonObject first;
+    for(const QJsonValue& v:doc.object()
+             .value(QStringLiteral("outputs")).toArray()){
+        const QJsonObject o=v.toObject();
+        if(!o.value(QStringLiteral("connected")).toBool()
+           || !o.value(QStringLiteral("enabled")).toBool())
+            continue;
+        if(o.value(QStringLiteral("priority")).toInt()==1) return o;
+        if(first.isEmpty()) first=o;
+    }
+    return first;
+}
+QVariantList SystemController::displayModes(){
+    // Gate first: row off (the default) = no menu-bar resolution
+    // list at all, even if QML asks.
+    if(!sharedPrefOn(
+            "displays-allow-resolution-changes-from-the-menu-bar",
+            false))
+        return {};
+    QString json;
+    if(!run(QStringLiteral("kscreen-doctor"),
+            {QStringLiteral("-j")},&json,10000))
+        return {};
+    const QJsonObject output=primaryKscreenOutput(json);
+    if(output.isEmpty()) return {};
+    const QString name=output.value(QStringLiteral("name")).toString();
+    const QString currentId=output
+        .value(QStringLiteral("currentModeId")).toString();
+    // Dedupe by size: a mode list carries every refresh variant;
+    // the menu offers each resolution once, at its fastest
+    // refresh (the current mode's own entry wins its size so the
+    // checkmark never points at a different refresh than live).
+    struct Mode { QString id; int w=0,h=0,refresh=0; bool current=false; };
+    QVector<Mode> modes;
+    for(const QJsonValue& mv:output.value(QStringLiteral("modes"))
+             .toArray()){
+        const QJsonObject m=mv.toObject();
+        const QJsonObject size=m.value(QStringLiteral("size")).toObject();
+        Mode mode;
+        mode.id=m.value(QStringLiteral("id")).toString();
+        mode.w=size.value(QStringLiteral("width")).toInt();
+        mode.h=size.value(QStringLiteral("height")).toInt();
+        mode.refresh=qRound(m.value(QStringLiteral("refreshRate"))
+                                .toDouble());
+        mode.current=mode.id==currentId;
+        if(mode.id.isEmpty() || mode.w<=0 || mode.h<=0) continue;
+        bool merged=false;
+        for(Mode& kept:modes){
+            if(kept.w!=mode.w || kept.h!=mode.h) continue;
+            if(mode.current || (!kept.current
+                                && mode.refresh>kept.refresh))
+                kept=mode;
+            merged=true;
+            break;
+        }
+        if(!merged) modes.append(mode);
+    }
+    QVariantList out;
+    for(const Mode& mode:modes)
+        out.append(QVariantMap{
+            {QStringLiteral("output"),name},
+            {QStringLiteral("id"),mode.id},
+            {QStringLiteral("label"),
+             QStringLiteral("%1 × %2 · %3 Hz")
+                 .arg(mode.w).arg(mode.h).arg(mode.refresh)},
+            {QStringLiteral("current"),mode.current}});
+    return out;
+}
+bool SystemController::setDisplayMode(const QString& output,
+                                      const QString& modeId){
+    if(!sharedPrefOn(
+            "displays-allow-resolution-changes-from-the-menu-bar",
+            false))
+        return false; // row off: menu bar may not change modes
+    static const QRegularExpression nameRe(
+        QStringLiteral("^[A-Za-z0-9._-]{1,40}$"));
+    static const QRegularExpression modeRe(
+        QStringLiteral("^[A-Za-z0-9._@-]{1,40}$"));
+    if(!nameRe.match(output).hasMatch()
+       || !modeRe.match(modeId).hasMatch())
+        return false;
+    if(!run(QStringLiteral("kscreen-doctor"),
+            {QStringLiteral("output.")+output
+             +QStringLiteral(".mode.")+modeId},
+            nullptr,15000))
+        return false;
+    // Confirm on compositor truth, not the exit code alone.
+    QString json;
+    if(!run(QStringLiteral("kscreen-doctor"),
+            {QStringLiteral("-j")},&json,10000))
+        return false;
+    const QJsonObject after=primaryKscreenOutput(json);
+    return after.value(QStringLiteral("name")).toString()==output
+        && after.value(QStringLiteral("currentModeId")).toString()
+               ==modeId;
 }
 bool SystemController::speakText(const QString& text){
     const double rate=qBound(0.0,GlassWallpaper::sharedGet(
