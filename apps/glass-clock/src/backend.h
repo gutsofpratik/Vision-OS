@@ -45,6 +45,18 @@ class ClockBackend : public QObject {
     Q_PROPERTY(QString wakeStatus READ wakeStatus NOTIFY changed)
     // [{label, at}] alarms the daemon recorded missed, until cleared.
     Q_PROPERTY(QVariantList missedAlarms READ missedAlarms NOTIFY changed)
+    // Sleep Schedule: bedtime/wake "HH:mm", sleepDays = WAKE-UP days
+    // CSV ("" = every day). The wake side is a managed alarm record
+    // (id/kind "sleep-wake", label "Wake Up") in alarms.json, so the
+    // daemon rings it like any alarm; toggling/editing/deleting that
+    // row in the list drives the schedule, never a divergent copy.
+    Q_PROPERTY(bool sleepEnabled READ sleepEnabled NOTIFY changed)
+    Q_PROPERTY(QString bedtime READ bedtime NOTIFY changed)
+    Q_PROPERTY(QString wakeTime READ wakeTime NOTIFY changed)
+    Q_PROPERTY(QString sleepDays READ sleepDays NOTIFY changed)
+    // "8 hr in bed · Bedtime 23:00 tonight · Wake Up 07:00 tomorrow",
+    // or the same duration with "Wake alarm off" when disabled.
+    Q_PROPERTY(QString sleepSummary READ sleepSummary NOTIFY changed)
 public:
     explicit ClockBackend(QObject* parent = nullptr);
     QVariantList alarms() const { return m_alarms; }
@@ -58,6 +70,16 @@ public:
     bool wakeFromSuspend() const { return m_wakeFromSuspend; }
     QString wakeStatus() const { return m_wakeStatus; }
     QVariantList missedAlarms() const { return m_missedAlarms; }
+    bool sleepEnabled() const { return m_sleepEnabled; }
+    QString bedtime() const { return m_bedtime; }
+    QString wakeTime() const { return m_wakeTime; }
+    QString sleepDays() const { return m_sleepDays; }
+    QString sleepSummary() const;
+    // Validate + persist the schedule and sync the managed wake
+    // alarm. Invalid input sets error and changes nothing.
+    Q_INVOKABLE void saveSleepSchedule(bool enabled, const QString& bedtime,
+                                       const QString& wakeTime,
+                                       const QString& daysCsv);
     // Also refreshes missedAlarms/wakeStatus from the daemon state file.
     Q_INVOKABLE void refreshDaemonStatus();
     Q_INVOKABLE void saveAlarmSound(const QString& name);
@@ -101,13 +123,21 @@ public:
     // One play of the selected tone (sound-picker preview).
     Q_INVOKABLE void previewTimerSound();
     Q_INVOKABLE void stopTimerSound();
-    // QA hook: GLASS_CLOCK_STATE env (world|alarms|stopwatch|timer|
-    // alarm-new) for screenshot states; empty normally.
+    // QA hook: GLASS_CLOCK_STATE env (world|alarms|sleep|stopwatch|
+    // timer|alarm-new) for screenshot states; empty normally.
     Q_INVOKABLE QString initialState() const;
 signals:
     void changed();
 private:
     void persist();
+    // Upsert the managed "sleep-wake" alarm from the schedule fields
+    // (created only when enabling; an existing row is kept, disabled,
+    // when the schedule is switched off). Caller persists.
+    void syncSleepAlarm();
+    // On load, the alarm record is what the daemon will ring, so it
+    // wins over settings if the two drifted (manual toggle/edit of
+    // the Wake Up row while Clock was closed, deleted row, ...).
+    void reconcileSleepAlarm();
     void refreshDaemonState();
     void startTimerTone(bool repeat);
     void killTimerProc();
@@ -127,6 +157,10 @@ private:
     bool m_wakeFromSuspend = true;
     QString m_wakeStatus;
     QVariantList m_missedAlarms;
+    bool m_sleepEnabled = false;
+    QString m_bedtime = QStringLiteral("23:00");
+    QString m_wakeTime = QStringLiteral("07:00");
+    QString m_sleepDays = QStringLiteral("1,2,3,4,5");
     // settings.json fields this backend does not own (e.g.
     // alarmSoundFile) -- preserved verbatim on every persist instead
     // of being silently dropped, as before.
