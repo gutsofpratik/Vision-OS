@@ -36,6 +36,28 @@ public:
     // Attach/re-tint the highlighter; returns the language label shown in UI.
     Q_INVOKABLE QString attachHighlighter(QObject* quickDocument,
                                           const QString& path, bool dark);
+    // Find/replace on the editor's QTextDocument itself (never by
+    // assigning editor.text, which would wipe the undo stack):
+    // replaceAll applies every non-overlapping match inside ONE
+    // QTextCursor edit block, so a single Undo restores the whole
+    // document and Redo replays it. Matches are located before any
+    // edit, so a replacement containing the needle is not rescanned.
+    // countMatches uses the same search, so the "n matches" label
+    // always equals what Replace All would replace.
+    // Return {ok, count, error}.
+    Q_INVOKABLE QVariant replaceAll(QObject* quickDocument,
+                                    const QString& needle,
+                                    const QString& replacement,
+                                    bool matchCase);
+    Q_INVOKABLE QVariant replaceRange(QObject* quickDocument, int start,
+                                      int end, const QString& replacement);
+    Q_INVOKABLE int countMatches(QObject* quickDocument,
+                                 const QString& needle, bool matchCase);
+    // Next/previous match offset with wrap-around, or -1. Forward
+    // searches from `from`; backward searches for a match starting
+    // strictly before `from`. Same folding as count/replace.
+    Q_INVOKABLE int findMatch(QObject* quickDocument, const QString& needle,
+                              int from, bool backwards, bool matchCase);
     Q_INVOKABLE QVariantList recents() const;
     Q_INVOKABLE void noteRecent(const QString& path);
     // Text-ish files beside the given document (sidebar "In this folder").

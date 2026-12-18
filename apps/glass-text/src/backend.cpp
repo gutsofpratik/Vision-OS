@@ -178,6 +178,7 @@ bool TextBackend::save(const QString& path, const QString& text) {
 #include <QSettings>
 #include <QSyntaxHighlighter>
 #include <QTextCharFormat>
+#include <QTextCursor>
 #include <QTextDocument>
 #include <QtQuick/qquicktextdocument.h>
 
@@ -302,6 +303,105 @@ QString TextBackend::attachHighlighter(QObject* quickDocument,
              ? QFileInfo(path).suffix().toUpper() + QStringLiteral(" · syntax tint")
              : QStringLiteral("plain text");
 }
+namespace {
+// Non-overlapping match offsets, left to right — the one search
+// behind both the match count and Replace All. Case-insensitive
+// matching is QString's Unicode-aware fold, not toLower() on both
+// sides (which can change lengths and shift every later offset).
+QList<int> matchOffsets(const QString& haystack, const QString& needle,
+                        bool matchCase) {
+    QList<int> offsets;
+    if (needle.isEmpty()) return offsets;
+    const Qt::CaseSensitivity cs =
+        matchCase ? Qt::CaseSensitive : Qt::CaseInsensitive;
+    for (int at = haystack.indexOf(needle, 0, cs); at >= 0;
+         at = haystack.indexOf(needle, at + needle.size(), cs))
+        offsets.append(at);
+    return offsets;
+}
+QTextDocument* documentOf(QObject* quickDocument) {
+    // QML passes the editor's QQuickTextDocument; a plain
+    // QTextDocument is accepted too (the test harness drives one
+    // directly — a standalone QQuickTextDocument has no TextEdit
+    // parent and cannot be constructed safely).
+    if (auto* td = qobject_cast<QTextDocument*>(quickDocument)) return td;
+    auto* qd = qobject_cast<QQuickTextDocument*>(quickDocument);
+    return qd ? qd->textDocument() : nullptr;
+}
+QVariant replaceResult(bool ok, int count, const QString& error = {}) {
+    return QVariant(QVariantMap{{QStringLiteral("ok"), ok},
+                                {QStringLiteral("count"), count},
+                                {QStringLiteral("error"), error}});
+}
+} // namespace
+
+int TextBackend::countMatches(QObject* quickDocument, const QString& needle,
+                              bool matchCase) {
+    QTextDocument* doc = documentOf(quickDocument);
+    if (!doc) return 0;
+    // toPlainText() joins blocks with '\n', one char per paragraph
+    // break — the same offsets QTextCursor positions use.
+    return int(matchOffsets(doc->toPlainText(), needle, matchCase).size());
+}
+
+int TextBackend::findMatch(QObject* quickDocument, const QString& needle,
+                           int from, bool backwards, bool matchCase) {
+    QTextDocument* doc = documentOf(quickDocument);
+    if (!doc || needle.isEmpty()) return -1;
+    const QList<int> offsets =
+        matchOffsets(doc->toPlainText(), needle, matchCase);
+    if (offsets.isEmpty()) return -1;
+    if (!backwards) {
+        for (int at : offsets)
+            if (at >= from) return at;
+        return offsets.first(); // wrap to the top
+    }
+    for (int i = offsets.size() - 1; i >= 0; --i)
+        if (offsets.at(i) < from) return offsets.at(i);
+    return offsets.last(); // wrap to the bottom
+}
+
+QVariant TextBackend::replaceAll(QObject* quickDocument,
+                                 const QString& needle,
+                                 const QString& replacement, bool matchCase) {
+    QTextDocument* doc = documentOf(quickDocument);
+    if (!doc) return replaceResult(false, 0, QStringLiteral("no document"));
+    if (needle.isEmpty())
+        return replaceResult(false, 0, QStringLiteral("nothing to find"));
+    const QList<int> offsets =
+        matchOffsets(doc->toPlainText(), needle, matchCase);
+    if (offsets.isEmpty()) return replaceResult(true, 0);
+    QTextCursor cursor(doc);
+    cursor.beginEditBlock();
+    // Back to front: earlier offsets stay valid whatever the
+    // replacement length, and precomputed matches are never rescanned.
+    for (int i = offsets.size() - 1; i >= 0; --i) {
+        cursor.setPosition(offsets.at(i));
+        cursor.setPosition(offsets.at(i) + needle.size(),
+                           QTextCursor::KeepAnchor);
+        cursor.insertText(replacement);
+    }
+    cursor.endEditBlock();
+    return replaceResult(true, int(offsets.size()));
+}
+
+QVariant TextBackend::replaceRange(QObject* quickDocument, int start,
+                                   int end, const QString& replacement) {
+    QTextDocument* doc = documentOf(quickDocument);
+    if (!doc) return replaceResult(false, 0, QStringLiteral("no document"));
+    const int length = doc->characterCount() - 1; // trailing block mark
+    if (start < 0 || end < start || end > length)
+        return replaceResult(false, 0,
+                             QStringLiteral("selection out of range"));
+    QTextCursor cursor(doc);
+    cursor.beginEditBlock();
+    cursor.setPosition(start);
+    cursor.setPosition(end, QTextCursor::KeepAnchor);
+    cursor.insertText(replacement);
+    cursor.endEditBlock();
+    return replaceResult(true, 1);
+}
+
 QVariantList TextBackend::recents() const {
     QVariantList out;
     for (const QString& p : QSettings().value(QStringLiteral("recentFiles")).toStringList())
