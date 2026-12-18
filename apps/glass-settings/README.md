@@ -386,3 +386,68 @@ of VPN/Energy/Network/Security/Users + fw-apps/energy-schedule/
 sharing/hotspot/wifi-known subpages: stays running, only the
 known missing-wallpaper-asset lines. Screenshot QA and the
 kill-switch leak test on hardware remain the coordinator's step.
+
+## Dec 19, 2026 — Personal/Input pending pass (chunk B)
+Personal pending rows 115 → 102, Input 62 → 56 (detail/value
+mentions "pending"; the rest stay labelled). Newly wired, all
+re-read confirmed with verbatim tool errors:
+- **Personal config stores**: Calendar system (kdeglobals
+  [Locale] CalendarSystem), KRunner search shortcut read from
+  kglobalshortcutsrc, Look up in Dictionary now writes the
+  `search-dictionary-definitions` shared key SearchOverlay
+  consumes, Added extensions counts user kio servicemenus,
+  Tiled windows have margins writes kwinrc [Tiling] padding.
+  Personal pane now shows PersonalInput.status like Input did.
+- **Search (Baloo)**: Private folders toggles a folder in
+  baloofilerc exclude folders via a folder dialog; Rebuild
+  search index runs `balooctl6 purge` + status. Rows say plainly
+  this is the Baloo/Dolphin index — Vision Search walks the
+  filesystem and does not use it.
+- **Backup (snapper)**: Last/Oldest from `snapper --csvout -c
+  root list`, Back up now is one pkexec `snapper create
+  --print-number` confirmed by re-listing, Back up automatically
+  installs/removes a `glass-backup` system timer (hourly/daily/
+  manually, one pkexec, confirmed by timer file + is-enabled),
+  Backup disk / Boot volume show the root volume from
+  /proc/mounts.
+- **Startup disk**: Restart from another disk is a picker over
+  efibootmgr entries setting BootNext for the next boot only
+  (one pkexec, re-read confirmed; Default clears it; missing
+  efibootmgr / non-EFI shows Not available with the tool error).
+  Startup security shows the EFI Secure Boot state.
+- **Input**: All passwords shows secret-service collection/item
+  counts via busctl get-property (nothing unlocked or read);
+  Allow apps in background shows the systemd user service count;
+  Archive unused apps is a monthly user timer running
+  `flatpak uninstall --user --unused`; Standard function keys
+  writes hid_apple fnmode (sysfs + modprobe.d, one pkexec) and
+  fails honestly when the driver is absent.
+- **Reset** (confirm dialog first): Reset all settings clears
+  the Settings-local + shared personalisation QSettings stores
+  (KDE/system config untouched, row and dialog say so),
+  confirmed empty by re-read; Network reset deletes every
+  NetworkManager profile via nmcli, confirmed by re-listing,
+  mid-way refusals report the count deleted + nmcli's error.
+Still honestly pending: Stage/Spaces arrangement, AutoFill and
+password vault contents, Handoff/AirPlay/screen sharing (no
+server packages), dictation and trackpad/mouse gestures (no
+consumer), text replacements, account sign-in, warranty/
+profiles/transfer (no backend), summary schedule and
+screen-sharing notification holds (shell does not read them).
+Test hooks (inert when unset): `GLASS_SETTINGS_ETC_ROOT`,
+`GLASS_SETTINGS_SYS_ROOT`, `GLASS_SETTINGS_PROC_MOUNTS`.
+Verification: glass-ui + glass-settings compile clean; qmllint
+7 warnings, identical to the pre-pass baseline (all
+pre-existing); structural lint 7 QML 0 errors; C++ harness
+against fake snapper/efibootmgr/pkexec/systemctl/nmcli/
+balooctl6/busctl/flatpak + temp config/etc/sys fixtures: 32/32
+checks pass (calendar, tiled margins, shortcut, extensions,
+private folders add/remove/bad path, index rebuild, backup
+list/now/auto hourly/daily/manually, EFI set/clear/unknown,
+secret collections, archive timer on/off, fnmode on/off,
+network reset + empty, reset all). Offscreen smoke of Search,
+Desktop & Dock, Keyboard, Apps, Advanced, Passwords & Keys and
+the backup/startup-disk/language/dictionary/login-items
+subpages: stays running, only the known missing-wallpaper-asset
+lines. Screenshot QA and hardware checks (snapper config,
+BootNext, hid_apple) remain the coordinator's step.
