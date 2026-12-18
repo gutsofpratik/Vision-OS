@@ -1454,3 +1454,65 @@ GlassWindow {
                               onClicked: newPlaylistSheet.close() }
                 GlassButton { id: createPlaylistBtn; label: qsTr("Create")
                               primary: true
+                              enabled: playlistNameField.text.trim().length > 0
+                              onClicked: {
+                                  if (Music.createPlaylist(playlistNameField.text)) {
+                                      win.setView("playlist")
+                                      win.playlistName = playlistNameField.text.trim()
+                                      playlistNameField.text = ""
+                                      newPlaylistSheet.close()
+                                  }
+                              } }
+            }
+        }
+    }
+    GlassSheet {
+        id: renameSheet
+        property string oldName: ""
+        title: qsTr("Rename Playlist")
+        sheetHeight: 216
+        Column { width: parent.width; spacing: 12
+            GlassTextField { id: renameField; width: parent.width
+                             placeholder: qsTr("Playlist name")
+                             onAccepted: if (renameBtn.enabled)
+                                             renameBtn.clicked() }
+            Text { height: 16; width: parent.width; elide: Text.ElideRight
+                   text: Music.error; color: Theme.danger
+                   font.family: Theme.font; font.pixelSize: 12 }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: renameSheet.close() }
+                GlassButton { id: renameBtn; label: qsTr("Rename")
+                              primary: true
+                              enabled: renameField.text.trim().length > 0
+                                       && renameField.text.trim()
+                                          !== renameSheet.oldName
+                              onClicked: {
+                                  if (Music.renamePlaylist(renameSheet.oldName,
+                                                           renameField.text)) {
+                                      if (win.playlistName === renameSheet.oldName)
+                                          win.playlistName = renameField.text.trim()
+                                      renameSheet.close()
+                                  }
+                              } }
+            }
+        }
+    }
+    Shortcut { sequence: "Ctrl+R"; onActivated: Music.rescan() }
+    Shortcut { sequence: "Up"; enabled: !searchPill.focused
+               onActivated: win.moveSelection(-1) }
+    Shortcut { sequence: "Down"; enabled: !searchPill.focused
+               onActivated: win.moveSelection(1) }
+    Shortcut { sequence: "Space"
+               enabled: win.selected.length > 0 && !searchPill.focused
+                        && !newPlaylistSheet.visible && !renameSheet.visible
+                        && !deletePlaylistDialog.visible
+               onActivated: win.play(win.selected) }
+    Shortcut { sequence: "Ctrl+F"
+               onActivated: { win.setView("songs"); searchPill.focusInput() } }
+    Shortcut { sequence: "Return"
+               enabled: win.selected.length > 0 && !searchPill.focused
+                        && !newPlaylistSheet.visible && !renameSheet.visible
+                        && !deletePlaylistDialog.visible
+               onActivated: win.play(win.selected) }
+}
