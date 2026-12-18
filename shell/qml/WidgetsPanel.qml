@@ -250,6 +250,18 @@ Window {
             onTriggered: win.refreshClock() }
 
     GlassPanel { id: panel
+        // Settings > Mouse > Swipe between pages: horizontal
+        // scrolling pages to the neighbouring shell panel
+        // (ShellState.noteHorizontalScroll); vertical wheel is
+        // left unaccepted so lists keep scrolling.
+        WheelHandler { enabled: win.open && Theme.mouseSwipePages
+            onWheel: event => {
+                var horizontal = Math.abs(event.angleDelta.x)
+                    > Math.abs(event.angleDelta.y)
+                event.accepted = horizontal
+                if (horizontal)
+                    ShellState.noteHorizontalScroll(
+                        event.angleDelta.x) } }
         opacity: win.open ? win.dimOpacity : 0
         color: Theme.stylePlate
         HoverHandler { onHoveredChanged: win.panelHovered = hovered }
