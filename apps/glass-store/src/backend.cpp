@@ -147,3 +147,119 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         const bool noUpdates = ((m_job == QStringLiteral("arch update check")
                                  || m_job == QStringLiteral("system update check"))
                                 && (fromCheckupdates ? code == 2 : code == 1))
+            || (m_job == QStringLiteral("aur update check") && code == 1)
+            || ((m_job.startsWith(QStringLiteral("arch search"))
+                 || m_job.startsWith(QStringLiteral("arch category"))
+                 || m_job.startsWith(QStringLiteral("aur search"))) && code == 1);
+        if ((es != QProcess::NormalExit || code != 0) && !noUpdates) {
+            if (m_job == QStringLiteral("aur update check")) {
+                m_output.clear(); finishSystemCheck(); emit changed(); return;
+            }
+            if (m_job == QStringLiteral("snapshot status")) {
+                m_snapshotStatus = QStringLiteral("snapper present but listing failed (exit %1) — snapshot safety unproven.").arg(code);
+                m_output.clear(); m_status = systemStatusLine();
+                m_progress = -1; emit changed(); return;
+            }
+            if (m_job == QStringLiteral("arch repos")) {
+                m_archRepos.clear(); m_output.clear();
+                m_status = QStringLiteral("%1 Flatpak source(s); Arch repo list unavailable (pacman-conf exit %2).")
+                               .arg(m_remotes.size()).arg(code);
+                m_progress = -1; emit changed(); return;
+            }
+            // An Arch stage failing must not hide Flatpak results.
+            if (m_job.startsWith(QStringLiteral("arch ")) && !m_exe.isEmpty()
+                && !m_chainQuery.isNull()) {
+                const QString q = m_chainQuery; m_chainQuery = QString();
+                m_appendStage = true;
+                if (m_job.contains(QStringLiteral("search")) || m_job.contains(QStringLiteral("category")))
+                    run(QStringList{QStringLiteral("search"),
+                         QStringLiteral("--columns=name,application,version,branch,remotes,description")}
+                        + q.split(QLatin1Char(' '), Qt::SkipEmptyParts),
+                        QStringLiteral("search for %1").arg(q));
+                else if (m_job.contains(QStringLiteral("installed")))
+                    run({QStringLiteral("list"), QStringLiteral("--user"), QStringLiteral("--app"),
+                         QStringLiteral("--columns=name,application,version")},
+                        QStringLiteral("installed list"));
+                else
+                    run({QStringLiteral("remote-ls"), QStringLiteral("--user"), QStringLiteral("--updates"),
+                         QStringLiteral("--columns=name,application,version")},
+                        QStringLiteral("update check"));
+                return;
+            }
+            m_status = QStringLiteral("%1 failed (exit %2) — exact output below.").arg(m_job).arg(code);
+            m_progress = -1; emit changed(); return;
+        }
+        auto chainFlatpak = [&](const QStringList& args, const QString& what) {
+            m_chainQuery = QString(); m_appendStage = true;
+            QTimer::singleShot(0, this, [this, args, what] { run(args, what); });
+        };
+        if (m_job == QStringLiteral("arch installed")) {
+            m_installed = parseArchInstalled(out); m_output.clear();
+            if (!m_exe.isEmpty()) {
+                chainFlatpak({QStringLiteral("list"), QStringLiteral("--user"), QStringLiteral("--app"),
+                              QStringLiteral("--columns=name,application,version")},
+                             QStringLiteral("installed list"));
+                emit changed(); return;
+            }
+            m_status = QStringLiteral("%1 installed Arch package(s).").arg(m_installed.size());
+        } else if (m_job == QStringLiteral("installed list")) {
+            const QVariantList rows = parseRows(out, 3);
+            if (m_appendStage) m_installed += rows; else m_installed = rows;
+            m_appendStage = false;
+            m_status = QStringLiteral("%1 installed app(s) — Arch + Flatpak.").arg(m_installed.size());
+            m_output.clear();
+        } else if (m_job.startsWith(QStringLiteral("arch search"))
+                   || m_job.startsWith(QStringLiteral("arch category"))
+                   || m_job.startsWith(QStringLiteral("aur search"))) {
+            m_results = parseArchSearch(out, m_job.startsWith(QStringLiteral("aur"))
+                                            ? QStringLiteral("AUR") : QStringLiteral("Arch"));
+            m_output.clear();
+            if (!m_exe.isEmpty() && !m_job.startsWith(QStringLiteral("aur"))) {
+                chainFlatpak(QStringList{QStringLiteral("search"),
+                              QStringLiteral("--columns=name,application,version,branch,remotes,description")}
+                             + m_chainQuery.split(QLatin1Char(' '), Qt::SkipEmptyParts),
+                             QStringLiteral("search for %1").arg(m_chainQuery));
+                emit changed(); return;
+            }
+            m_status = m_results.isEmpty()
+                ? QStringLiteral("No matches. Try a shorter search.")
+                : QStringLiteral("%1 real result(s) — review before installing.").arg(m_results.size());
+        } else if (m_job.startsWith(QStringLiteral("search")) || m_job.startsWith(QStringLiteral("category"))) {
+            const QVariantList rows = parseRows(out, 6);
+            if (m_appendStage) m_results += rows; else m_results = rows;
+            m_appendStage = false;
+            m_status = m_results.isEmpty()
+                ? QStringLiteral("No matches in Arch repositories or your remotes. Try a shorter search.")
+                : QStringLiteral("%1 real result(s) — Arch + Flatpak, dry-run before believing any size.").arg(m_results.size());
+            m_output.clear();
+        } else if (m_job == QStringLiteral("arch update check")) {
+            m_updates = noUpdates ? QVariantList() : parseArchUpdates(out);
+            m_systemUpdates = m_updates; noteReboot(m_systemUpdates);
+            m_output.clear();
+            if (!m_exe.isEmpty()) {
+                chainFlatpak({QStringLiteral("remote-ls"), QStringLiteral("--user"), QStringLiteral("--updates"),
+                              QStringLiteral("--columns=name,application,version")},
+                             QStringLiteral("update check"));
+                emit changed(); return;
+            }
+            m_status = m_updates.isEmpty() ? QStringLiteral("No Arch app updates available.")
+                : QStringLiteral("%1 Arch update(s) available.").arg(m_updates.size());
+        } else if (m_job == QStringLiteral("update check")) {
+            const QVariantList rows = parseRows(out, 3);
+            if (m_appendStage) m_updates += rows; else m_updates = rows;
+            m_appendStage = false;
+            m_status = m_updates.isEmpty() ? QStringLiteral("No app updates available.")
+                : QStringLiteral("%1 app update(s) available — Arch + Flatpak.").arg(m_updates.size());
+            m_output.clear();
+        } else if (m_job == QStringLiteral("system update check")) {
+            m_systemUpdates = noUpdates ? QVariantList() : parseArchUpdates(out);
+            noteReboot(m_systemUpdates);
+            // Keep Store > Updates in sync for the Arch portion.
+            QVariantList kept;
+            for (const QVariant& v : m_updates)
+                if (v.toMap().value(QStringLiteral("source")).toString() != QStringLiteral("Arch"))
+                    kept.append(v);
+            m_updates = m_systemUpdates + kept;
+            m_output.clear();
+            if (!m_aur.isEmpty()) {
+                QTimer::singleShot(0, this, [this] {
