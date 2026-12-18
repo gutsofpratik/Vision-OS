@@ -1,0 +1,83 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Window
+// Attached sheet, macOS-first: slides down from the titlebar, dimmed
+// window behind, glass panel with hairline + shadow, bottom corners
+// rounded (top edge joins the toolbar). Esc cancels. Content in the
+// default slot; footer buttons are the caller's (GlassButton row).
+//   GlassSheet { id: sheet; title: "Rename"; Column { ... } }
+//   sheet.open() / sheet.close()
+// Motion: `shown` drives slide+fade (springMs OutCubic, no bounce);
+// `visible` outlives the exit slide so closing animates too, and
+// open()/close() interrupt each other cleanly mid-flight.
+// Original component, no Apple/Microsoft assets.
+Item {
+    id: root
+    default property alias content: contentHolder.data
+    property string title: ""
+    property int sheetWidth: 460
+    property int sheetHeight: 300
+    readonly property color panelColor: Qt.rgba(Theme.glassStrong.r,
+        Theme.glassStrong.g, Theme.glassStrong.b,
+        Math.max(0.96, Theme.glassStrong.a))
+    readonly property bool shown: _shown
+    property bool _shown: false
+    signal cancelled()
+    visible: root._shown || panel.opacity > 0.01
+    anchors.fill: parent
+    z: 18000
+
+    function open() { root._shown = true; root.forceActiveFocus() }
+    function close() { root._shown = false }
+
+    focus: root._shown
+    Keys.onEscapePressed: { root.close(); root.cancelled() }
+
+    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.32)
+                opacity: root._shown ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
+                MouseArea { anchors.fill: parent; enabled: root._shown
+                            onClicked: {} } }
+    Rectangle { // shadow under sheet
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: panel.y + 6; width: panel.width; height: panel.height
+        radius: Theme.radiusSheet; color: Theme.shadowSoft; opacity: panel.opacity }
+    Rectangle {
+        id: panel
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: Math.max(240, Math.min(root.sheetWidth, root.width - 32))
+        height: Math.min(root.sheetHeight, root.height - Theme.toolbarHeight - 24)
+        y: root._shown || Theme.reduceMotion ? Theme.toolbarHeight - 6
+                        : Theme.toolbarHeight - height - 12
+        radius: Theme.radiusSheet
+        color: root.panelColor
+        border.color: Theme.hairline; border.width: 1
+        opacity: root._shown ? 1 : 0
+        Behavior on y { NumberAnimation {
+            duration: Theme.reduceMotion ? 0
+                    : root._shown ? Theme.sheetInMs : Theme.sheetOutMs
+            easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                    : root._shown ? Theme.sheetInMs : Theme.sheetOutMs } }
+        // Square off the top corners so the sheet reads as attached to
+        // the toolbar, not floating: cover strip in panel colour.
+        Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+                    anchors.left: parent.left; anchors.leftMargin: 1
+                    anchors.right: parent.right; anchors.rightMargin: 1
+                    height: 12
+                    color: root.panelColor }
+        Column {
+            anchors.fill: parent; anchors.margins: 20; spacing: 12
+            Text { id: sheetTitle; visible: root.title.length > 0
+                   text: root.title
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.title3; font.bold: true }
+            Item { id: contentHolder
+                   width: parent.width
+                   height: parent.height
+                           - (root.title.length > 0
+                              ? sheetTitle.implicitHeight + 12 : 0) }
+        }
+    }
+}
