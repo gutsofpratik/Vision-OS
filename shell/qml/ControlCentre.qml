@@ -511,7 +511,7 @@ Window {
                         Capsule { width: leftTop.width; height: 66
                             label: "Focus"; icon: "focus"; holdable: true
                             on: Notifications.focusMode
-                            subtitle: Notifications.focusMode ? "On" : "Off"
+                            subtitle: Notifications.focusMode ? Notifications.focusModeName : "Off"
                             onClicked: Notifications.setFocusMode(
                                            !Notifications.focusMode)
                             onHeld: win.view = "focus" }
