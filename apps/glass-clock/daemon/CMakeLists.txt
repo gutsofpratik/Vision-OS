@@ -1,0 +1,31 @@
+# glass-alarmd -- background alarm daemon for Glass Clock.
+# Builds standalone (cmake -S daemon -B build-alarmd) or as part of the
+# glass-clock package (add_subdirectory from ../CMakeLists.txt).
+cmake_minimum_required(VERSION 3.21)
+if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
+    project(glass-alarmd VERSION 0.1.0 LANGUAGES CXX)
+endif()
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+include(GNUInstallDirs)
+find_package(Qt6 REQUIRED COMPONENTS Core DBus)
+
+add_executable(glass-alarmd main.cpp)
+target_include_directories(glass-alarmd PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../src)
+target_link_libraries(glass-alarmd PRIVATE Qt6::Core Qt6::DBus)
+
+install(TARGETS glass-alarmd RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+# Packaging integration (enabling the unit / shipping these files in the
+# ISO) happens at Pratik's ISO go; the files live here so the clock
+# package installs them together with the daemon binary.
+install(FILES glass-alarmd.service
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/user)
+install(FILES org.glassos.AlarmDaemon.service
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
+
+option(GLASS_ALARMD_TESTS "Build the fake notification server used by tests/run-logic-test.sh" OFF)
+if(GLASS_ALARMD_TESTS)
+    add_executable(fake-notifications tests/fake-notifications.cpp)
+    target_link_libraries(fake-notifications PRIVATE Qt6::Core Qt6::DBus)
+endif()
