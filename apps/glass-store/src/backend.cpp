@@ -263,3 +263,136 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             m_output.clear();
             if (!m_aur.isEmpty()) {
                 QTimer::singleShot(0, this, [this] {
+                    run({QStringLiteral("-Qua")}, QStringLiteral("aur update check"),
+                        QStandardPaths::findExecutable(m_aur));
+                });
+                emit changed(); return;
+            }
+            finishSystemCheck();
+        } else if (m_job == QStringLiteral("aur update check")) {
+            if (!noUpdates) {
+                QVariantList rows = parseArchUpdates(out);
+                for (QVariant& v : rows) {
+                    QVariantMap m = v.toMap();
+                    m[QStringLiteral("source")] = QStringLiteral("AUR");
+                    m[QStringLiteral("remotes")] = QStringLiteral("AUR");
+                    v = m;
+                }
+                m_systemUpdates += rows; m_updates += rows;
+            }
+            m_output.clear();
+            finishSystemCheck();
+        } else if (m_job == QStringLiteral("snapshot status")) {
+            int n = 0;
+            for (const QString& line : out.split(QLatin1Char('\n')))
+                if (!line.trimmed().isEmpty() && line.trimmed().at(0).isDigit()) ++n;
+            m_snapshotStatus = QStringLiteral("snapper root config: %1 snapshot(s) — a fresh one is taken before updating.").arg(n);
+            m_output.clear();
+            m_status = systemStatusLine();
+        } else if (m_job == QStringLiteral("arch repos")) {
+            m_archRepos.clear();
+            for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+                m_archRepos.append(line.trimmed());
+            m_output.clear();
+            m_status = QStringLiteral("%1 Flatpak source(s), %2 Arch repositor%3.")
+                           .arg(m_remotes.size()).arg(m_archRepos.size())
+                           .arg(m_archRepos.size() == 1 ? QStringLiteral("y") : QStringLiteral("ies"));
+        } else if (m_job == QStringLiteral("sources list")) {
+            m_remotes.clear();
+            for (const QString& line : out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const QStringList c = line.split(QLatin1Char('\t'));
+                if (c.size() >= 2)
+                    m_remotes.append(QVariantMap{
+                        {QStringLiteral("name"), c[0].trimmed()},
+                        {QStringLiteral("url"), c[1].trimmed()}});
+            }
+            m_status = QStringLiteral("%1 source(s) configured.").arg(m_remotes.size());
+            m_output.clear();
+            const QString pc = QStandardPaths::findExecutable(QStringLiteral("pacman-conf"));
+            if (!pc.isEmpty()) {
+                QTimer::singleShot(0, this, [this, pc] {
+                    run({QStringLiteral("--repo-list")}, QStringLiteral("arch repos"), pc);
+                });
+                emit changed(); return;
+            }
+        } else if (m_job.startsWith(QStringLiteral("system update apply"))) {
+            m_status = m_rebootRecommended
+                ? QStringLiteral("System update finished. A restart is recommended when convenient (kernel/core libraries changed) — never forced.")
+                : QStringLiteral("System update finished. No restart needed.");
+            QTimer::singleShot(0, this, [this] { checkSystemUpdates(); });
+        } else if (m_job.startsWith(QStringLiteral("dry run"))) {
+            m_status = QStringLiteral("%1 finished — nothing was installed.").arg(m_job);
+        } else {
+            m_status = QStringLiteral("%1 finished.").arg(m_job);
+            if (m_job.startsWith(QStringLiteral("add source")) ||
+                m_job.startsWith(QStringLiteral("remove source")))
+                QTimer::singleShot(0, this, [this] { refreshRemotes(); });
+            else if (m_job.contains(QStringLiteral("install of")) ||
+                m_job.startsWith(QStringLiteral("uninstall")) ||
+                m_job.contains(QStringLiteral("remove of")) ||
+                m_job.contains(QStringLiteral("update of")) ||
+                m_job.startsWith(QStringLiteral("Flatpak update")))
+                QTimer::singleShot(0, this, [this] { refresh(); });
+        }
+        m_progress = -1;
+        emit changed();
+        if (m_pendingSystemCheck || m_pendingUpdateCheck) {
+            QTimer::singleShot(60, this, [this] {
+                if (m_busy) { // a chained stage started; retry shortly
+                    if (m_pendingSystemCheck) { m_pendingSystemCheck = false; checkSystemUpdates(); }
+                    else if (m_pendingUpdateCheck) { m_pendingUpdateCheck = false; checkUpdates(); }
+                    return;
+                }
+                if (m_pendingSystemCheck) { m_pendingSystemCheck = false; checkSystemUpdates(); }
+                else if (m_pendingUpdateCheck) { m_pendingUpdateCheck = false; checkUpdates(); }
+            });
+        }
+    });
+    connect(&m_proc, &QProcess::errorOccurred, this, [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) {
+            m_busy = false; m_progress = -1;
+            m_status = QStringLiteral("could not start %1: %2").arg(m_jobExe, m_proc.errorString());
+            emit changed();
+        }
+    });
+}
+
+QVariantList StoreBackend::categories() const {
+    // Category browsing = a labelled search against the configured
+    // remotes (flatpak CLI exposes no AppStream category column here);
+    // results are real remote apps, never a seeded catalogue.
+    const QList<QPair<QString, QString>> cats = {
+        {QStringLiteral("Create"), QStringLiteral("photo editor")},
+        {QStringLiteral("Work"), QStringLiteral("office")},
+        {QStringLiteral("Develop"), QStringLiteral("code editor")},
+        {QStringLiteral("Play"), QStringLiteral("game")},
+        {QStringLiteral("Chat"), QStringLiteral("messenger")},
+        {QStringLiteral("Media"), QStringLiteral("music player")},
+        {QStringLiteral("Learn"), QStringLiteral("dictionary")},
+        {QStringLiteral("Utilities"), QStringLiteral("utility")}};
+    QVariantList out;
+    for (const auto& c : cats)
+        out.append(QVariantMap{{QStringLiteral("name"), c.first},
+                               {QStringLiteral("query"), c.second}});
+    return out;
+}
+
+QVariantList StoreBackend::lanes() const {
+    auto lane = [](const QString& name, const QString& tool, const QString& exe,
+                   const QString& note) {
+        const QString found = QStandardPaths::findExecutable(exe);
+        return QVariantMap{{QStringLiteral("name"), name},
+                           {QStringLiteral("tool"), tool},
+                           {QStringLiteral("available"), !found.isEmpty()},
+                           {QStringLiteral("note"), found.isEmpty()
+                               ? QStringLiteral("not installed in this build — ") + note : note}};
+    };
+    return {
+        lane(QStringLiteral("Linux"), QStringLiteral("Arch (pacman) / Flatpak / AppImage"),
+             QStringLiteral("pacman"),
+             QStringLiteral("Arch core/extra system packages + per-user Flatpak")),
+        lane(QStringLiteral("Windows"), QStringLiteral("Wine / Proton + DXVK"), QStringLiteral("wine"),
+             QStringLiteral("per-app prefix; kernel anti-cheat refused")),
+        lane(QStringLiteral("Android"), QStringLiteral("Waydroid"), QStringLiteral("waydroid"),
+             QStringLiteral("Android in LXC; banking/Play Integrity and some ARM-native apps refused")),
+        lane(QStringLiteral("macOS"), QStringLiteral("Darling (experimental)"), QStringLiteral("darling"),
