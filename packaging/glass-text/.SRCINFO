@@ -1,0 +1,14 @@
+pkgbase = glass-text
+	pkgdesc = Vision OS Text Editor: Write plain text and Markdown, quietly
+	pkgver = 0.1.0
+	pkgrel = 2
+	url = https://trykrafto.xyz
+	arch = x86_64
+	license = GPL-3.0-or-later
+	makedepends = cmake
+	makedepends = ninja
+	depends = glass-ui
+	depends = qt6-base
+	depends = qt6-declarative
+
+pkgname = glass-text
