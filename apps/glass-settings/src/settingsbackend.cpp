@@ -4372,6 +4372,51 @@ void SettingsBackend::readWired(std::function<void()> done) {
                             QStringLiteral("NightTemperature"),
                             QStringLiteral("4500")).toInt();
     m_nightTemp = qBound(0.0, (6500 - temp) / 4000.0, 1.0);
+    // Lock/display idle: kscreenlockerrc [Daemon] (Autolock +
+    // Timeout minutes; LockGrace seconds + LockOnResume) and
+    // powerdevilrc [Battery|AC][Display]
+    // TurnOffDisplayIdleTimeoutSec (-1 = never). Absent keys read
+    // as the locker/PowerDevil defaults, never invented state.
+    {
+        const QString locker = configBaseDir()
+            + QStringLiteral("/kscreenlockerrc");
+        const bool autolock = iniGet(locker, QStringLiteral("Daemon"),
+                                     QStringLiteral("Autolock"),
+                                     QStringLiteral("true"))
+                                  .toLower()
+                              == QStringLiteral("true");
+        const int timeout = iniGet(locker, QStringLiteral("Daemon"),
+                                   QStringLiteral("Timeout"),
+                                   QStringLiteral("5")).toInt();
+        m_screenSaverIdle = !autolock || timeout <= 0
+            ? tr("Never")
+            : tr("%1 minutes").arg(timeout);
+        const bool onResume = iniGet(locker, QStringLiteral("Daemon"),
+                                     QStringLiteral("LockOnResume"),
+                                     QStringLiteral("true"))
+                                  .toLower()
+                              == QStringLiteral("true");
+        const int grace = iniGet(locker, QStringLiteral("Daemon"),
+                                 QStringLiteral("LockGrace"),
+                                 QStringLiteral("0")).toInt();
+        m_requirePassword = !onResume ? tr("Never")
+            : grace <= 0 ? tr("Immediately")
+            : grace < 60 ? tr("%1 seconds").arg(grace)
+            : grace == 60 ? tr("1 minute")
+                          : tr("%1 minutes").arg(grace / 60);
+        const QString power = configBaseDir()
+            + QStringLiteral("/powerdevilrc");
+        auto displayOff = [this, &power](const QString& profile) {
+            const int sec = iniGet(
+                power, profile + QStringLiteral("][Display"),
+                QStringLiteral("TurnOffDisplayIdleTimeoutSec"),
+                QStringLiteral("-1")).toInt();
+            return sec <= 0 ? tr("Never")
+                            : tr("%1 minutes").arg(sec / 60);
+        };
+        m_displayOffBattery = displayOff(QStringLiteral("Battery"));
+        m_displayOffAc = displayOff(QStringLiteral("AC"));
+    }
     // Charge limit (sysfs; absent on desktops/VMs).
     m_chargeKnown = false;
     QDir ps(sysRootDir() + QStringLiteral("/class/power_supply"));
@@ -5321,6 +5366,138 @@ void SettingsBackend::setPointerSize(double v) {
          QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
          QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
         5000, kSystemdHint, [](const CmdResult&) {});
+}
+
+// Lock/display idle setters: one config store each, confirmed by
+// re-reading through readWired() like the other wired rows. The
+// locker/PowerDevil pick the files up on their own watchers; no
+// daemon is poked and no result is claimed before the re-read.
+static int idleLabelMinutes(const QString& label, bool& ok) {
+    ok = true;
+    if (label == QStringLiteral("Never")) return -1;
+    const QStringList parts = label.split(QLatin1Char(' '));
+    if (parts.size() == 2
+        && (parts.at(1) == QStringLiteral("minutes")
+            || parts.at(1) == QStringLiteral("minute"))) {
+        const int n = parts.at(0).toInt(&ok);
+        if (ok && n > 0) return n;
+    }
+    ok = false;
+    return -1;
+}
+void SettingsBackend::setScreenSaverIdle(const QString& label) {
+    bool ok = false;
+    const int minutes = idleLabelMinutes(label, ok);
+    if (!ok) {
+        wiredFail(tr("Not a screen-saver idle time this pane "
+                     "offers: %1").arg(label));
+        return;
+    }
+    const QString locker = configBaseDir()
+        + QStringLiteral("/kscreenlockerrc");
+    QString error;
+    if (!iniSet(locker, QStringLiteral("Daemon"),
+                QStringLiteral("Autolock"),
+                minutes < 0 ? QStringLiteral("false")
+                            : QStringLiteral("true"), error)
+        || (minutes > 0
+            && !iniSet(locker, QStringLiteral("Daemon"),
+                       QStringLiteral("Timeout"),
+                       QString::number(minutes), error))) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, label] {
+        if (m_screenSaverIdle != label)
+            m_wiredError = tr("Screen saver idle was set to %1, "
+                              "but kscreenlockerrc still reports %2.")
+                               .arg(label, m_screenSaverIdle);
+        emit wiredChanged();
+    });
+}
+static bool setDisplayOff(const QString& profile, const QString& label,
+                          QString& error, int& minutes) {
+    bool ok = false;
+    minutes = idleLabelMinutes(label, ok);
+    if (!ok) return false;
+    return iniSet(configBaseDir() + QStringLiteral("/powerdevilrc"),
+                  profile + QStringLiteral("][Display"),
+                  QStringLiteral("TurnOffDisplayIdleTimeoutSec"),
+                  QString::number(minutes < 0 ? -1 : minutes * 60),
+                  error);
+}
+void SettingsBackend::setDisplayOffBattery(const QString& label) {
+    QString error; int minutes = -1;
+    if (!setDisplayOff(QStringLiteral("Battery"), label, error,
+                       minutes)) {
+        wiredFail(error.isEmpty()
+            ? tr("Not a display-off time this pane offers: %1")
+                  .arg(label)
+            : error);
+        return;
+    }
+    m_wiredError.clear();
+    readWired([this, label] {
+        if (m_displayOffBattery != label)
+            m_wiredError = tr("Display off on battery was set to "
+                              "%1, but powerdevilrc still reports %2.")
+                               .arg(label, m_displayOffBattery);
+        emit wiredChanged();
+    });
+}
+void SettingsBackend::setDisplayOffAc(const QString& label) {
+    QString error; int minutes = -1;
+    if (!setDisplayOff(QStringLiteral("AC"), label, error, minutes)) {
+        wiredFail(error.isEmpty()
+            ? tr("Not a display-off time this pane offers: %1")
+                  .arg(label)
+            : error);
+        return;
+    }
+    m_wiredError.clear();
+    readWired([this, label] {
+        if (m_displayOffAc != label)
+            m_wiredError = tr("Display off on power adapter was "
+                              "set to %1, but powerdevilrc still "
+                              "reports %2.")
+                               .arg(label, m_displayOffAc);
+        emit wiredChanged();
+    });
+}
+void SettingsBackend::setRequirePasswordAfter(const QString& label) {
+    // Never = do not lock on resume at all; the rest are the
+    // LockGrace window after the saver/display-off starts.
+    int grace = -1;
+    if (label == tr("Immediately")) grace = 0;
+    else if (label == tr("5 seconds")) grace = 5;
+    else if (label == tr("1 minute")) grace = 60;
+    else if (label == tr("5 minutes")) grace = 300;
+    else if (label != tr("Never")) {
+        wiredFail(tr("Not a password delay this pane offers: %1")
+                      .arg(label));
+        return;
+    }
+    const QString locker = configBaseDir()
+        + QStringLiteral("/kscreenlockerrc");
+    QString error;
+    if (!iniSet(locker, QStringLiteral("Daemon"),
+                QStringLiteral("LockOnResume"),
+                grace < 0 ? QStringLiteral("false")
+                          : QStringLiteral("true"), error)
+        || (grace >= 0
+            && !iniSet(locker, QStringLiteral("Daemon"),
+                       QStringLiteral("LockGrace"),
+                       QString::number(grace), error))) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, label] {
+        if (m_requirePassword != label)
+            m_wiredError = tr("Password delay was set to %1, but "
+                              "kscreenlockerrc still reports %2.")
+                               .arg(label, m_requirePassword);
+        emit wiredChanged();
+    });
 }
 
 QString SettingsBackend::diskEncryption() const {
