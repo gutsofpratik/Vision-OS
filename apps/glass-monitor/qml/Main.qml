@@ -261,7 +261,15 @@ GlassWindow {
             GlassCapsule { id: searchCapsule
                 width: win.searchOpen ? 212 : 36; height: 36
                 hovered: searchArea.containsMouse
-                border.color: searchInput.activeFocus ? Theme.accent : Theme.hairline
+                objectName: "localFocus"
+                activeFocusOnTab: true
+                Keys.onSpacePressed: { win.searchOpen = true
+                                       searchInput.forceActiveFocus() }
+                Keys.onReturnPressed: { win.searchOpen = true
+                                        searchInput.forceActiveFocus() }
+                border.color: searchInput.activeFocus
+                              || searchCapsule.activeFocus
+                              ? Theme.accent : Theme.hairline
                 Behavior on width { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
                 MouseArea { id: searchArea; anchors.fill: parent; hoverEnabled: true
@@ -283,7 +291,8 @@ GlassWindow {
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.fontSize
                     onTextChanged: win.filter = text
-                    Keys.onEscapePressed: { text = ""; win.searchOpen = false }
+                    Keys.onEscapePressed: { text = ""; win.searchOpen = false
+                                            searchCapsule.forceActiveFocus() }
                     Text { visible: searchInput.text.length === 0
                            anchors.verticalCenter: parent.verticalCenter
                            text: win.tab === "network" ? qsTr("Search interfaces")
@@ -299,6 +308,10 @@ GlassWindow {
                                              searchInput.forceActiveFocus() } } }
                 Accessible.role: Accessible.Button; Accessible.name: qsTr("Search") } }
     }
+    Shortcut { sequence: "Escape"
+               enabled: win.searchOpen && !quitAlert.shown
+               onActivated: { searchInput.text = ""; win.searchOpen = false
+                              searchCapsule.forceActiveFocus() } }
     GlassAlert {
         id: quitAlert
         title: qsTr("Quit “%1”?").arg(win.selectedName)
