@@ -1,0 +1,15 @@
+[Unit]
+Description=Glass Clock alarm daemon
+Documentation=file:///usr/share/doc/glass-clock/daemon-README.md
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+Type=dbus
+BusName=org.glassos.AlarmDaemon
+ExecStart=/usr/bin/glass-alarmd
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=graphical-session.target
