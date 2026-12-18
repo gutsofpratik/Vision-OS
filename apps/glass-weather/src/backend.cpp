@@ -188,3 +188,179 @@ void WeatherBackend::endRequest() { --m_pending; emit changed(); }
 
 void WeatherBackend::clearSearch() {
     ++m_searchSeq; // invalidate any in-flight search reply
+    m_searchResults.clear();
+    m_searchNote.clear();
+    m_searching = false;
+    emit changed();
+}
+
+void WeatherBackend::searchPlaces(const QString& queryRaw) {
+    QString query = queryRaw.trimmed();
+    if (query.size() < 2) { clearSearch(); return; }
+    if (m_searching && query == m_searchQuery) return; // already asking
+    m_searchQuery = query;
+    const int seq = ++m_searchSeq;
+    m_searching = true;
+    m_searchNote.clear();
+    emit changed();
+    QUrl url(QStringLiteral("https://geocoding-api.open-meteo.com/v1/search"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("name"), query);
+    q.addQueryItem(QStringLiteral("count"), QStringLiteral("6"));
+    q.addQueryItem(QStringLiteral("language"), QStringLiteral("en"));
+    q.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    url.setQuery(q);
+    QNetworkReply* reply = m_net.get(requestFor(url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, query, seq] {
+        reply->deleteLater();
+        if (seq != m_searchSeq) return; // a newer keystroke superseded us
+        m_searching = false;
+        if (reply->error() != QNetworkReply::NoError) {
+            m_searchResults.clear();
+            m_searchNote = QStringLiteral("Place search unavailable: ")
+                + failureText(reply) + QLatin1Char('.');
+            emit changed();
+            return;
+        }
+        QJsonArray results = QJsonDocument::fromJson(reply->readAll())
+                                 .object().value(QStringLiteral("results")).toArray();
+        m_searchResults.clear();
+        for (const QJsonValue& v : results) {
+            QJsonObject r = v.toObject();
+            QString region = r.value(QStringLiteral("admin1")).toString();
+            QString country = r.value(QStringLiteral("country")).toString();
+            if (!country.isEmpty())
+                region = region.isEmpty() ? country
+                                          : region + QStringLiteral(", ") + country;
+            m_searchResults << QVariantMap{
+                {QStringLiteral("name"), r.value(QStringLiteral("name")).toString()},
+                {QStringLiteral("region"), region},
+                {QStringLiteral("lat"), r.value(QStringLiteral("latitude")).toDouble()},
+                {QStringLiteral("lon"), r.value(QStringLiteral("longitude")).toDouble()},
+                {QStringLiteral("tz"), r.value(QStringLiteral("timezone")).toString()}};
+        }
+        m_searchNote = m_searchResults.isEmpty()
+            ? QStringLiteral("No place found for \"") + query
+                  + QStringLiteral("\". Try a city name.")
+            : QString();
+        emit changed();
+    });
+}
+
+int WeatherBackend::addResolved(const QString& name, const QString& region,
+                                double lat, double lon) {
+    for (int i = 0; i < m_places.size(); ++i) {
+        QVariantMap p = m_places.at(i).toMap();
+        if (qAbs(p.value(QStringLiteral("lat")).toDouble() - lat) < 0.01
+            && qAbs(p.value(QStringLiteral("lon")).toDouble() - lon) < 0.01) {
+            m_selected = i;
+            save();
+            emit changed();
+            return i;
+        }
+    }
+    m_places << QVariantMap{
+        {QStringLiteral("name"), name},
+        {QStringLiteral("region"), region},
+        {QStringLiteral("lat"), lat},
+        {QStringLiteral("lon"), lon},
+        {QStringLiteral("hasData"), false},
+        {QStringLiteral("stale"), false}};
+    m_selected = int(m_places.size()) - 1;
+    m_error.clear();
+    save();
+    emit changed();
+    fetchForecast(m_selected);
+    return m_selected;
+}
+
+int WeatherBackend::addSearchResult(int index) {
+    if (index < 0 || index >= m_searchResults.size()) return -1;
+    QVariantMap r = m_searchResults.at(index).toMap();
+    int placeIndex = addResolved(r.value(QStringLiteral("name")).toString(),
+                                 r.value(QStringLiteral("region")).toString(),
+                                 r.value(QStringLiteral("lat")).toDouble(),
+                                 r.value(QStringLiteral("lon")).toDouble());
+    clearSearch();
+    return placeIndex;
+}
+
+void WeatherBackend::addPlace(const QString& name) {
+    QString query = name.trimmed();
+    if (query.isEmpty()) return;
+    m_error.clear();
+    QUrl url(QStringLiteral("https://geocoding-api.open-meteo.com/v1/search"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("name"), query);
+    q.addQueryItem(QStringLiteral("count"), QStringLiteral("1"));
+    q.addQueryItem(QStringLiteral("language"), QStringLiteral("en"));
+    q.addQueryItem(QStringLiteral("format"), QStringLiteral("json"));
+    url.setQuery(q);
+    beginRequest();
+    QNetworkReply* reply = m_net.get(requestFor(url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, query] {
+        reply->deleteLater();
+        endRequest();
+        if (reply->error() != QNetworkReply::NoError) {
+            m_error = QStringLiteral("Could not look up \"") + query
+                + QStringLiteral("\": ") + failureText(reply)
+                + QStringLiteral(". Nothing was added.");
+            emit changed();
+            return;
+        }
+        QJsonArray results = QJsonDocument::fromJson(reply->readAll())
+                                 .object().value(QStringLiteral("results")).toArray();
+        if (results.isEmpty()) {
+            m_error = QStringLiteral("Open-Meteo found no place called \"") + query
+                + QStringLiteral("\". Try a city name, e.g. \"Pune\".");
+            emit changed();
+            return;
+        }
+        QJsonObject r = results.first().toObject();
+        QString region = r.value(QStringLiteral("admin1")).toString();
+        QString country = r.value(QStringLiteral("country")).toString();
+        if (!country.isEmpty())
+            region = region.isEmpty() ? country : region + QStringLiteral(", ") + country;
+        addResolved(r.value(QStringLiteral("name")).toString(), region,
+                    r.value(QStringLiteral("latitude")).toDouble(),
+                    r.value(QStringLiteral("longitude")).toDouble());
+    });
+}
+
+void WeatherBackend::removePlace(int index) {
+    if (index < 0 || index >= m_places.size()) return;
+    m_places.removeAt(index);
+    if (index < m_selected) --m_selected;
+    if (m_selected >= m_places.size())
+        m_selected = qMax(0, int(m_places.size()) - 1);
+    save();
+    emit changed();
+}
+
+void WeatherBackend::refreshAll() {
+    for (int i = 0; i < m_places.size(); ++i) fetchForecast(i);
+    emit changed();
+}
+
+void WeatherBackend::refreshPlace(int index) { fetchForecast(index); }
+
+void WeatherBackend::fetchForecast(int index) {
+    if (index < 0 || index >= m_places.size()) return;
+    QVariantMap place = m_places.at(index).toMap();
+    QPair<double, double> key{
+        place.value(QStringLiteral("lat")).toDouble(),
+        place.value(QStringLiteral("lon")).toDouble()};
+    if (!m_fetchQueue.contains(key)) m_fetchQueue << key;
+    emit changed();
+    processFetchQueue();
+}
+void WeatherBackend::processFetchQueue() {
+    if (m_fetchActive) return;
+    while (!m_fetchQueue.isEmpty()) {
+        QPair<double, double> key = m_fetchQueue.takeFirst();
+        for (int i = 0; i < m_places.size(); ++i) {
+            QVariantMap p = m_places.at(i).toMap();
+            if (p.value(QStringLiteral("lat")).toDouble() == key.first
+                && p.value(QStringLiteral("lon")).toDouble() == key.second) {
+                m_fetchActive = true;
+                fetchForecastNow(i);
