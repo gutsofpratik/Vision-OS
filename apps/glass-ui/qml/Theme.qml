@@ -1,0 +1,132 @@
+pragma Singleton
+import QtQuick
+// Glass design tokens — single source for shell + apps (shell/qml/Theme.qml
+// is the pre-glass-ui copy; migrate shell to `import GlassUI` once this
+// compiles on Arch, then delete the duplicate). 13px density, hairline
+// borders, translucent glass chrome, blue ON. Original tokens, no Apple
+// or Microsoft assets. Writable props are set from GlassPreferences at
+// app startup (see each app's main.cpp); defaults match the prototype.
+QtObject {
+    property bool dark: true
+    property color accent: "#0a84ff" // blue ON, per Pratik Dec 16
+    property real glassAlpha: 0.55   // Clear/Tinted slider, Clear-side default
+    property bool reduceTransparency: false
+    property bool reduceMotion: false
+    readonly property color glass: reduceTransparency
+        ? (dark ? "#232329" : "#f2f2f5")
+        : Qt.rgba(dark ? 0.13 : 0.97, dark ? 0.13 : 0.97, dark ? 0.16 : 0.98, glassAlpha)
+    readonly property color glassStrong: Qt.rgba(dark ? 0.13 : 0.97, dark ? 0.13 : 0.97, dark ? 0.16 : 0.98, Math.min(0.88, glassAlpha + 0.14))
+    readonly property color hairline: dark ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(0, 0, 0, 0.16)
+    readonly property color text: dark ? "white" : "#1c1c20"
+    readonly property color muted: dark ? Qt.rgba(1, 1, 1, 0.65) : Qt.rgba(0, 0, 0, 0.55)
+    readonly property color off: dark ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.14)
+    // Liquid Glass material (Dec 18 overhaul): translucent body, clearer
+    // chrome, white-glass capsules, one specular hairline.
+    // V2 mac grammar: CONTENT is near-opaque (glass is chrome only);
+    // Clear/Tinted slider moves chrome, not the whole window slab.
+    readonly property real bodyAlpha: reduceTransparency ? 1
+        : Math.max(0.88, Math.min(0.97, 0.82 + glassAlpha * 0.18))
+    readonly property color windowBody: reduceTransparency
+        ? (dark ? "#1d1d24" : "#f4f4f7")
+        : Qt.rgba(dark ? 0.13 : 1.0, dark ? 0.13 : 1.0, dark ? 0.15 : 1.0, bodyAlpha)
+    readonly property color windowBodyTop: reduceTransparency ? windowBody
+        : Qt.rgba(dark ? 0.16 : 1.0, dark ? 0.17 : 1.0, dark ? 0.23 : 1.0, Math.max(0.4, bodyAlpha - 0.14))
+    readonly property color toolbarGlass: "transparent"
+    readonly property color sidebarGlass: reduceTransparency ? windowBody
+        : Qt.rgba(dark ? 0.20 : 0.92, dark ? 0.20 : 0.93, dark ? 0.24 : 0.96, Math.max(0.55, glassAlpha))
+    readonly property color contentGlass: reduceTransparency ? windowBody
+        : Qt.rgba(dark ? 0.09 : 0.97, dark ? 0.10 : 0.97, dark ? 0.13 : 0.99, Math.min(0.92, bodyAlpha + 0.10))
+    readonly property color capsule: dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.62)
+    readonly property color capsuleHover: dark ? Qt.rgba(1,1,1,0.20) : Qt.rgba(1,1,1,0.75)
+    readonly property color specular: dark ? Qt.rgba(1,1,1,0.38) : Qt.rgba(1,1,1,0.85)
+    readonly property color separator: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10)
+    readonly property color grouped: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(1,1,1,0.66)
+    readonly property color content: dark ? "#1e1e21" : "#ffffff"
+    readonly property color sidebarSelection: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
+    readonly property color hover: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(0,0,0,0.045)
+    readonly property color selection: Qt.rgba(accent.r, accent.g, accent.b, 0.28)
+    readonly property color danger: "#e5484d"
+    readonly property string font: "Inter"
+    readonly property string monoFont: "JetBrains Mono"
+    readonly property int fontSize: 13
+    // Inter type ramp (mac scale, original font): quiet hierarchy.
+    readonly property int largeTitle: 26
+    readonly property int title1: 22
+    readonly property int title2: 17
+    readonly property int title3: 15
+    readonly property int callout: 12
+    readonly property int subhead: 11
+    readonly property int caption: 10
+    readonly property int margin: 20
+    readonly property int sidebarRow: 30
+    readonly property int radius: 18
+    readonly property int radiusSmall: 10
+    readonly property int sidebarWidth: 232
+    readonly property int toolbarHeight: 52
+    // Window chrome (GlassWindow): corner radius in normal state (0 when
+    // maximised/fullscreen), soft shadow colour for menus/dialogs/sheets
+    // and the window inner-edge shade. Dark/light both covered.
+    readonly property int windowRadius: 20
+    readonly property color shadowSoft: dark ? Qt.rgba(0, 0, 0, 0.38)
+                                              : Qt.rgba(0, 0, 0, 0.20)
+    readonly property color windowShade: dark ? Qt.rgba(0, 0, 0, 0.28)
+                                               : Qt.rgba(0, 0, 0, 0.12)
+    // ---- Canonical pixel grid (POLISH8_DESIGN.md; base unit 4) ----
+    // Spacing scale: use these, not literals. Half-steps only as named.
+    readonly property int space2: 2
+    readonly property int space4: 4
+    readonly property int space6: 6
+    readonly property int space8: 8
+    readonly property int space10: 10
+    readonly property int space12: 12
+    readonly property int space16: 16
+    readonly property int space20: 20
+    readonly property int space22: 22
+    readonly property int space28: 28
+    readonly property int pageMargin: 20          // app content
+    readonly property int formMargin: 28          // settings-form panes
+    readonly property int sectionGap: 22
+    readonly property int sectionHeaderGap: 6     // header -> card
+    readonly property int sidebarInset: 8         // floating sidebar inset
+    readonly property int sidebarPad: 8           // rows inset in sidebar
+    readonly property int sidebarRowRadius: 9
+    readonly property int sidebarChip: 22
+    readonly property int sidebarChipRadius: 6
+    readonly property int sidebarGlyph: 16
+    readonly property int sidebarLabelX: 38       // 8 pad + 22 chip + 8 gap
+    readonly property int groupHeaderLeft: 10
+    readonly property int searchHeight: 32
+    readonly property int rowHeight: 44           // grouped-list row
+    readonly property int rowHeightDetail: 48     // label + detail (Devanagari-safe)
+    readonly property int rowInset: 14            // label & control columns
+    readonly property int chevronSize: 13
+    readonly property int hairlineWidth: 1
+    readonly property int specularInset: 14
+    // Radius set (only these on chrome): chip/row/media/card/button/
+    // capsule/panel/window. Anything else is artwork or a bug.
+    readonly property int radiusChip: 6
+    readonly property int radiusRow: 9
+    readonly property int radiusMedia: 12
+    readonly property int radiusCard: 14
+    readonly property int radiusButton: 15
+    readonly property int radiusCapsule: 16
+    readonly property int radiusPanel: 18
+    // Control geometry.
+    readonly property int toggleW: 44
+    readonly property int toggleH: 26
+    readonly property int toggleKnob: 20
+    readonly property int sliderH: 28
+    readonly property int sliderTrack: 6
+    readonly property int sliderThumb: 20
+    readonly property int segmentedH: 32
+    readonly property int segmentedPillH: 24
+    readonly property int buttonH: 30
+    readonly property int iconButtonW: 34
+    readonly property int iconButtonH: 28
+    readonly property int iconGlyph: 17
+    readonly property int groupH: 36
+    readonly property int fieldH: 32
+    // Typography line-height factors (no negative tracking: matra safety).
+    readonly property real lineHeightBody: 1.25
+    readonly property real lineHeightTitle: 1.15
+
