@@ -1,9 +1,12 @@
 #include "caldav.h"
 #include <QAuthenticator>
 #include <QBuffer>
+#include <QDateTime>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QRandomGenerator>
 #include <QSslError>
+#include <QTimer>
 #include <QXmlStreamReader>
 
 namespace {
@@ -37,26 +40,83 @@ QByteArray propfindBody(const QByteArray& props) {
 
 CalDavClient::CalDavClient(QObject* parent) : QObject(parent) {
     connect(&m_net, &QNetworkAccessManager::authenticationRequired, this,
-            [this](QNetworkReply* reply, QAuthenticator* auth) {
-                // Answer the challenge once per request. A second
-                // challenge means the credentials were refused:
-                // leave it unanswered so Qt surfaces the 401.
+            [](QNetworkReply* reply, QAuthenticator* auth) {
+                // Answer the challenge once per request, with the
+                // credentials snapshotted when the request was sent
+                // (a mid-flight account change must not leak the new
+                // password to the old server, or vice versa). A
+                // second challenge means the credentials were
+                // refused: leave it unanswered so Qt surfaces the 401.
                 if (reply->property("glassAuthTried").toBool()) return;
+                const QString user =
+                    reply->property("glassAuthUser").toString();
+                if (user.isEmpty()) return; // nothing to answer with
                 reply->setProperty("glassAuthTried", true);
-                auth->setUser(m_user);
-                auth->setPassword(m_password);
+                auth->setUser(user);
+                auth->setPassword(
+                    reply->property("glassAuthPassword").toString());
             });
+    // Deliberately no proxyAuthenticationRequired handler: the
+    // CalDAV password must never be offered to a proxy. A 407 is
+    // surfaced as its own error below.
 }
+
+namespace {
+// Retry-After is either delay-seconds or an HTTP-date. Returns
+// milliseconds to wait, or -1 when absent/unparseable.
+qint64 retryAfterMs(const QNetworkReply* reply) {
+    const QString value = QString::fromLatin1(
+        reply->rawHeader("Retry-After")).trimmed();
+    if (value.isEmpty()) return -1;
+    bool ok = false;
+    const qint64 seconds = value.toLongLong(&ok);
+    if (ok) return qMax<qint64>(0, seconds) * 1000;
+    const QDateTime when = QDateTime::fromString(value, Qt::RFC2822Date);
+    if (when.isValid())
+        return qMax<qint64>(0, QDateTime::currentDateTimeUtc().msecsTo(
+                                   when.toUTC()));
+    return -1;
+}
+bool isOfflineClass(QNetworkReply::NetworkError e) {
+    return e == QNetworkReply::HostNotFoundError
+        || e == QNetworkReply::ConnectionRefusedError
+        || e == QNetworkReply::TimeoutError
+        || e == QNetworkReply::NetworkSessionFailedError
+        || e == QNetworkReply::TemporaryNetworkFailureError
+        || e == QNetworkReply::ProxyConnectionRefusedError
+        || e == QNetworkReply::ProxyNotFoundError
+        || e == QNetworkReply::ProxyTimeoutError;
+}
+} // namespace
 
 void CalDavClient::request(const QByteArray& method, const QUrl& url,
                            const QByteArray& body,
                            const QByteArray& contentType, int depth,
                            const QMap<QByteArray, QByteArray>& headers,
                            Callback cb) {
+    ++m_inFlight; // one logical request, however many attempts
+    requestAttempt(method, url, body, contentType, depth, headers, 1, 0,
+                   false,
+                   [this, cb](const Response& r) {
+                       --m_inFlight;
+                       if (cb) cb(r);
+                   });
+}
+
+void CalDavClient::requestAttempt(const QByteArray& method, const QUrl& url,
+                                  const QByteArray& body,
+                                  const QByteArray& contentType, int depth,
+                                  const QMap<QByteArray, QByteArray>& headers,
+                                  int attempt, int redirects, bool stripAuth,
+                                  Callback cb) {
     QNetworkRequest req(url);
     req.setTransferTimeout(30000);
+    // Manual redirects: Qt's automatic policy converts a redirected
+    // PUT/DELETE to GET, so a 302 to a login page can end in a 200
+    // that looks like a stored event. We follow only redirects
+    // that preserve the request (read-only verbs, or 307/308).
     req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
-                     QNetworkRequest::NoLessSafeRedirectPolicy);
+                     QNetworkRequest::ManualRedirectPolicy);
     req.setRawHeader("User-Agent", "GlassCalendar/0.1 (GlassOS)");
     if (!contentType.isEmpty())
         req.setHeader(QNetworkRequest::ContentTypeHeader, contentType);
@@ -80,7 +140,12 @@ void CalDavClient::request(const QByteArray& method, const QUrl& url,
         reply = m_net.sendCustomRequest(req, method, buffer);
         buffer->setParent(reply);
     }
-    ++m_inFlight;
+    // Snapshot credentials for this attempt (see the auth handler).
+    // After a cross-host redirect they are stripped: the password
+    // must not be offered to a different server.
+    reply->setProperty("glassAuthUser", stripAuth ? QString() : m_user);
+    reply->setProperty("glassAuthPassword",
+                       stripAuth ? QString() : m_password);
     connect(reply, &QNetworkReply::sslErrors, reply,
             [reply](const QList<QSslError>& errors) {
                 // Never ignore: record the first problem and abort so
@@ -90,9 +155,11 @@ void CalDavClient::request(const QByteArray& method, const QUrl& url,
                                        errors.first().errorString());
                 reply->abort();
             });
-    connect(reply, &QNetworkReply::finished, this, [this, reply, cb, url]() {
-        --m_inFlight;
+    connect(reply, &QNetworkReply::finished, this,
+            [this, reply, cb, url, method, body, contentType, depth,
+             headers, attempt, redirects, stripAuth]() {
         Response r;
+        r.attempts = attempt;
         r.status = reply->attribute(
                         QNetworkRequest::HttpStatusCodeAttribute).toInt();
         r.body = reply->readAll();
@@ -100,52 +167,167 @@ void CalDavClient::request(const QByteArray& method, const QUrl& url,
             reply->rawHeader("ETag")));
         const QString ssl = reply->property("glassSslError").toString();
         const QNetworkReply::NetworkError netErr = reply->error();
+        const qint64 retryAfter = retryAfterMs(reply);
+        const QString location = QString::fromLatin1(
+            reply->rawHeader("Location"));
+        const QString wwwAuth = QString::fromLatin1(
+            reply->rawHeader("WWW-Authenticate"));
+        reply->deleteLater();
+
+        const bool readOnlyVerb = method == "GET" || method == "PROPFIND"
+            || method == "REPORT" || method == "HEAD"
+            || method == "OPTIONS";
+        if (r.status >= 300 && r.status < 400 && !location.isEmpty()
+            && ssl.isEmpty() && redirects < 5
+            && (readOnlyVerb || r.status == 307 || r.status == 308)) {
+            const QUrl target = url.resolved(QUrl(location));
+            const bool downgrade =
+                url.scheme() == QStringLiteral("https")
+                && target.scheme() == QStringLiteral("http");
+            if (target.isValid() && !target.host().isEmpty()
+                && !downgrade) {
+                const bool crossHost =
+                    target.host().toLower() != url.host().toLower();
+                requestAttempt(method, target, body, contentType, depth,
+                               headers, attempt, redirects + 1,
+                               stripAuth || crossHost, cb);
+                return;
+            }
+        }
+        if (redirects > 0) r.finalUrl = url.toString();
+
+        // Retry transient failures with backoff, but only when
+        // repeating cannot overwrite someone else's change:
+        // read-only verbs always; PUT/DELETE only behind an
+        // If-Match / If-None-Match precondition (a repeat then
+        // 412s instead of clobbering). Auth, conflict and TLS
+        // failures are never retried — they will not heal, and
+        // retrying bad credentials risks account lockout.
+        const bool readOnly = readOnlyVerb;
+        const bool guarded = headers.contains("If-Match")
+            || headers.contains("If-None-Match");
+        const bool transientStatus = r.status == 429 || r.status == 502
+            || r.status == 503 || r.status == 504;
+        const bool transientNet = r.status == 0 && ssl.isEmpty()
+            && isOfflineClass(netErr);
+        if (attempt < 3 && (readOnly || guarded)
+            && (transientStatus || transientNet)) {
+            // Honour Retry-After; if the server asks for longer
+            // than we will block a sync, fail honestly instead of
+            // retrying early against its instruction.
+            if (retryAfter <= 30000) {
+                qint64 delay = retryAfter >= 0
+                    ? retryAfter
+                    : (attempt == 1 ? 1000 : 3000)
+                          + QRandomGenerator::global()->bounded(250);
+                QTimer::singleShot(int(delay), this,
+                                   [this, method, url, body, contentType,
+                                    depth, headers, attempt, redirects,
+                                    stripAuth, cb]() {
+                    requestAttempt(method, url, body, contentType, depth,
+                                   headers, attempt + 1, redirects,
+                                   stripAuth, cb);
+                });
+                return;
+            }
+        }
+
         if (!ssl.isEmpty()) {
             r.error = QStringLiteral("TLS certificate problem at %1: %2. "
                                      "The connection was refused.")
                           .arg(url.host(), ssl);
-        } else if (r.status == 401 || r.status == 403) {
+        } else if (r.status == 401) {
+            r.authFailed = true;
+            r.error = wwwAuth.contains(QStringLiteral("Bearer"),
+                                       Qt::CaseInsensitive)
+                ? QStringLiteral(
+                      "The server at %1 wants OAuth sign-in (Bearer "
+                      "token), which Calendar does not support yet — "
+                      "a username/password will not work there.")
+                      .arg(url.host())
+                : QStringLiteral(
+                      "The server refused the username or password "
+                      "(HTTP 401). Check the account details — app "
+                      "passwords are required by some providers.");
+        } else if (r.status == 403) {
+            r.authFailed = true;
             r.error = QStringLiteral(
-                "The server refused the username or password (HTTP %1). "
-                "Check the account details — app passwords are required "
-                "by some providers.").arg(r.status);
+                "The server forbids this request (HTTP 403) for %1. "
+                "The account may lack access to this calendar, or it "
+                "may be read-only; this is not necessarily a wrong "
+                "password.").arg(url.toString());
+        } else if (r.status == 407) {
+            r.authFailed = true;
+            r.error = QStringLiteral(
+                "A proxy demands authentication (HTTP 407) before "
+                "reaching %1. Calendar does not send your CalDAV "
+                "password to proxies.").arg(url.host());
+        } else if (r.status == 412) {
+            r.error = QStringLiteral(
+                "The server copy changed since the last sync "
+                "(HTTP 412 precondition failed).");
+        } else if (r.status == 429 || r.status == 503) {
+            r.error = QStringLiteral(
+                "The server is rate-limiting or temporarily "
+                "unavailable (HTTP %1)%2. Nothing was changed; "
+                "try syncing again later.")
+                          .arg(r.status)
+                          .arg(retryAfter > 0
+                                   ? QStringLiteral(" and asked to wait "
+                                                    "%1 s")
+                                         .arg(retryAfter / 1000)
+                                   : QString());
+        } else if (r.status >= 300 && r.status < 400) {
+            // A redirect Qt did not follow (common for PUT/DELETE
+            // to a login page) is NOT success: treating it as one
+            // would clear dirty flags for data never stored.
+            r.error = QStringLiteral(
+                "The server redirected %1 %2 (HTTP %3%4) instead of "
+                "answering it. Nothing was changed — check the "
+                "server address.")
+                          .arg(QString::fromLatin1(method),
+                               url.toString()).arg(r.status)
+                          .arg(location.isEmpty()
+                                   ? QString()
+                                   : QStringLiteral(" to ") + location);
         } else if (r.status >= 400) {
             r.error = QStringLiteral("The server answered HTTP %1 for %2.")
                           .arg(r.status).arg(url.toString());
         } else if (netErr != QNetworkReply::NoError && r.status == 0) {
-            r.offline = netErr == QNetworkReply::HostNotFoundError
-                || netErr == QNetworkReply::ConnectionRefusedError
-                || netErr == QNetworkReply::TimeoutError
-                || netErr == QNetworkReply::NetworkSessionFailedError
-                || netErr == QNetworkReply::TemporaryNetworkFailureError
-                || netErr == QNetworkReply::ProxyConnectionRefusedError
-                || netErr == QNetworkReply::ProxyNotFoundError
-                || netErr == QNetworkReply::ProxyTimeoutError;
+            r.offline = isOfflineClass(netErr);
             r.error = r.offline
-                ? QStringLiteral("Could not reach %1 (%2). You appear to "
+                ? QStringLiteral("Could not reach %1. You appear to "
                                  "be offline or the server is down; "
                                  "nothing was changed.")
-                      .arg(url.host(), reply->errorString())
-                : QStringLiteral("Network error talking to %1: %2.")
-                      .arg(url.host(), reply->errorString());
+                      .arg(url.host())
+                : QStringLiteral("Network error talking to %1 "
+                                 "(error %2).")
+                      .arg(url.host()).arg(int(netErr));
+        } else if (r.status == 0) {
+            r.error = QStringLiteral(
+                "No answer from %1; nothing was changed.")
+                          .arg(url.host());
         }
-        reply->deleteLater();
         if (cb) cb(r);
     });
 }
 
 QList<CalDavClient::DavResource> CalDavClient::parseMultistatus(
-    const QByteArray& body, const QUrl& base) {
+    const QByteArray& body, const QUrl& base, bool* ok) {
     QList<DavResource> out;
     QXmlStreamReader xml(body);
     DavResource* cur = nullptr;
     QStringList path; // element local-names inside <response>
     QString text;
+    bool sawMultistatus = false;
     while (!xml.atEnd()) {
         const auto token = xml.readNext();
         if (token == QXmlStreamReader::StartElement) {
             const QString name = localName(xml.name());
             const QString ns = xml.namespaceUri().toString();
+            if (name == QStringLiteral("multistatus")
+                && ns == QLatin1String(kDavNs))
+                sawMultistatus = true;
             if (name == QStringLiteral("response") && ns == QLatin1String(kDavNs)) {
                 out.append(DavResource());
                 cur = &out.last();
@@ -209,6 +391,8 @@ QList<CalDavClient::DavResource> CalDavClient::parseMultistatus(
             text.clear();
         }
     }
+    if (ok)
+        *ok = sawMultistatus && !xml.hasError();
     return out;
 }
 
@@ -219,10 +403,39 @@ void CalDavClient::propfind(
             "application/xml; charset=utf-8", depth, {},
             [url, cb](const Response& r) {
                 QList<DavResource> resources;
-                if (r.status == 207)
-                    resources = parseMultistatus(r.body, url);
+                if (r.status == 207) {
+                    bool parsed = false;
+                    const QUrl base = r.finalUrl.isEmpty()
+                        ? url : QUrl(r.finalUrl);
+                    resources = parseMultistatus(r.body, base, &parsed);
+                    if (!parsed) {
+                        // A 207 whose body is not a DAV multistatus
+                        // (proxy/login page, truncation) must fail
+                        // loudly, not read as "nothing there".
+                        Response bad = r;
+                        bad.error = QStringLiteral(
+                            "The server at %1 answered PROPFIND with "
+                            "something that is not a CalDAV response. "
+                            "Check the server address — it should "
+                            "point at the CalDAV service, not a web "
+                            "page.").arg(url.host());
+                        cb(bad, {});
+                        return;
+                    }
+                }
                 cb(r, resources);
             });
+}
+
+void CalDavClient::fetchEtag(const QUrl& url, Callback cb) {
+    propfind(url, 0, QByteArrayLiteral("<D:getetag/>"),
+             [cb](const Response& r,
+                  const QList<DavResource>& resources) {
+                 Response out = r;
+                 if (r.status == 207 && !resources.isEmpty())
+                     out.etag = resources.first().etag;
+                 cb(out);
+             });
 }
 
 namespace {
@@ -254,12 +467,13 @@ void CalDavClient::discover(const QUrl& serverUrl, DiscoveryCallback cb) {
     }
     auto state = std::make_shared<Discovery>();
     auto tryStart = std::make_shared<std::function<void(int)>>();
-    auto listHome = std::make_shared<std::function<void(const QUrl&)>>();
+    auto listHome = std::make_shared<std::function<void(const QUrl&, int)>>();
     auto finish = [cb, state]() { cb(*state); };
 
-    *listHome = [this, state, finish, tryStart, starts](const QUrl& home) {
+    *listHome = [this, state, finish, tryStart, starts](const QUrl& home,
+                                                        int startIndex) {
         propfind(home, 1, kDiscoveryProps(),
-                 [state, finish, tryStart, starts, home](
+                 [state, finish, tryStart, starts, home, startIndex](
                      const Response& r, const QList<DavResource>& resources) {
             QList<CalDavClient::DavResource> calendars;
             for (const auto& res : resources)
@@ -280,7 +494,11 @@ void CalDavClient::discover(const QUrl& serverUrl, DiscoveryCallback cb) {
                       .arg(home.toString())
                 : r.error;
             state->offline = r.offline;
-            (*tryStart)(int(starts.size())); // exhausted: report
+            state->authFailed = r.authFailed;
+            // Auth/offline will not heal at the next candidate;
+            // anything else (a home that 404s, an empty home) may.
+            if (r.offline || r.authFailed) { finish(); return; }
+            (*tryStart)(startIndex + 1);
         });
     };
 
@@ -295,9 +513,10 @@ void CalDavClient::discover(const QUrl& serverUrl, DiscoveryCallback cb) {
                 if (!r.error.isEmpty()) {
                     state->error = r.error;
                     state->offline = r.offline;
+                    state->authFailed = r.authFailed;
                     // Wrong credentials / offline will not heal by
                     // trying the next candidate URL.
-                    if (r.offline || r.status == 401 || r.status == 403) {
+                    if (r.offline || r.authFailed) {
                         finish();
                         return;
                     }
@@ -317,7 +536,7 @@ void CalDavClient::discover(const QUrl& serverUrl, DiscoveryCallback cb) {
                 return;
             }
             if (!self.calendarHomeHref.isEmpty()) {
-                (*listHome)(QUrl(self.calendarHomeHref));
+                (*listHome)(QUrl(self.calendarHomeHref), i);
                 return;
             }
             if (!self.principalHref.isEmpty()
@@ -329,7 +548,7 @@ void CalDavClient::discover(const QUrl& serverUrl, DiscoveryCallback cb) {
                              const QList<DavResource>& principals) {
                     if (r2.status == 207 && !principals.isEmpty()
                         && !principals.first().calendarHomeHref.isEmpty()) {
-                        (*listHome)(QUrl(principals.first().calendarHomeHref));
+                        (*listHome)(QUrl(principals.first().calendarHomeHref), i);
                         return;
                     }
                     state->error = r2.error.isEmpty()
@@ -338,12 +557,14 @@ void CalDavClient::discover(const QUrl& serverUrl, DiscoveryCallback cb) {
                                          "discovery cannot continue.")
                         : r2.error;
                     state->offline = r2.offline;
+                    state->authFailed = r2.authFailed;
+                    if (r2.offline || r2.authFailed) { finish(); return; }
                     (*tryStart)(i + 1);
                 });
                 return;
             }
             // No principal advertised: maybe this URL is the home.
-            (*listHome)(start);
+            (*listHome)(start, i);
         });
     };
     (*tryStart)(0);
