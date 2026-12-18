@@ -1,0 +1,60 @@
+cmake_minimum_required(VERSION 3.21)
+project(glass-shell VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+include(GNUInstallDirs)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
+# LayerShellQt (Qt6/KF6) is required for real layer-shell surfaces on Arch.
+# Ubuntu noble ships only the Qt5/KF5 build, so allow a compile/test fallback:
+# plain windows, loudly warned, never presented as layer-shell.
+find_package(LayerShellQt QUIET)
+if(NOT TARGET LayerShellQt::Interface)
+    message(WARNING "LayerShellQt (Qt6) not found: building glass-shell "
+        "fallback with plain windows for compile/QML testing only. "
+        "This is NOT a layer-shell session; Arch packaging depends on "
+        "layer-shell-qt and gets the real surfaces.")
+endif()
+qt_add_executable(glass-shell src/main.cpp src/appsmodel.cpp src/systemcontroller.cpp
+    src/notificationserver.cpp src/focusedapp.cpp src/mpris.cpp)
+# Singleton marking must precede qt_add_qml_module (see glass-ui).
+set_source_files_properties(qml/Theme.qml qml/ShellState.qml
+    PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_qml_module(glass-shell
+    URI GlassShell VERSION 1.0
+    OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassShell
+    SOURCES src/appsmodel.h src/systemcontroller.h
+        src/notificationserver.h src/shellprefs.h src/focusedapp.h src/mpris.h
+    QML_FILES
+        qml/Main.qml qml/Theme.qml qml/ShellState.qml qml/GlassPanel.qml
+        qml/Wallpaper.qml qml/MenuBar.qml qml/Dock.qml qml/SearchOverlay.qml qml/TextFieldLike.qml
+        qml/Launcher.qml qml/ControlCentre.qml qml/ToggleTile.qml
+        qml/SliderLike.qml qml/SystemIcon.qml qml/LockScreen.qml qml/PillButton.qml
+        qml/NotificationCard.qml qml/NotificationCentre.qml
+        qml/BannerToasts.qml qml/WidgetsPanel.qml)
+target_include_directories(glass-shell PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common) # QML singleton registration includes backend header
+target_link_libraries(glass-shell PRIVATE
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
+# PAM (pam_unix) verifies the lock-screen password. Arch's pam package ships
+# the headers; without them the lock falls back to its labelled prototype
+# unlock, loudly warned here and in the UI, never presented as authentication.
+find_path(PAM_INCLUDE_DIR security/pam_appl.h)
+find_library(PAM_LIBRARY pam)
+if(PAM_INCLUDE_DIR AND PAM_LIBRARY)
+    target_include_directories(glass-shell PRIVATE ${PAM_INCLUDE_DIR})
+    target_link_libraries(glass-shell PRIVATE ${PAM_LIBRARY})
+    target_compile_definitions(glass-shell PRIVATE GLASS_HAVE_PAM)
+else()
+    message(WARNING "libpam headers/library not found: lock screen will show "
+        "the labelled prototype unlock. This is NOT authentication; Arch "
+        "packaging must build against pam for the real lock.")
+endif()
+if(TARGET LayerShellQt::Interface)
+    target_link_libraries(glass-shell PRIVATE LayerShellQt::Interface)
+    target_compile_definitions(glass-shell PRIVATE GLASS_HAVE_LAYER_SHELL)
+endif()
+install(TARGETS glass-shell RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES data/glass-shell.desktop
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
+install(FILES data/icons/downloads.svg data/icons/trash.svg data/icons/folder.svg
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/glass-os/icons)
