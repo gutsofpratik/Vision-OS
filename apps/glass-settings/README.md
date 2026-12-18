@@ -124,3 +124,17 @@ where macOS grammar calls for one, not forced everywhere:
   submit buttons are disabled and labelled — no secret is collected
   for an account that cannot be created yet.
 - Privacy capabilities and General subpages stay subpages (macOS
+  grammar); plain toggle/slider/picker rows got no dialogs.
+Rows: hover wash + pointing cursor on nav/action rows, chevron
+nudge, "Backend pending" pill on info rows, grouped cards radius
+12, section headers aligned to row text, hero icon/text centred,
+rubber-band scroll, slide+fade subpage transitions (Reduce Motion
+collapses both via Theme). Sidebar: 32px rows, 24px chips aligned
+with the Software Update chip, hairline group separators, profile
+hover, search clear button + animated focus ring.
+QA deep links for screenshot proof: `--pane=` (existing) plus
+`--sub=<subpage-id>` / `GLASS_SETTINGS_SUB` (+
+`GLASS_SETTINGS_SUB_TITLE`) and `--sheet=<id>` /
+`GLASS_SETTINGS_SHEET` (add-user, change-password; wifi-join and
+bt-forget only open over a real listed network/device). Inert
+when unset. Screenshots: `screenshots/polish8/team2/`.
