@@ -34,6 +34,11 @@ QtObject {
     property string scrollBarClick: "Jump to the next page"
     property bool keyboardNavigation: false
     property bool autoPlayAnimated: true
+    // Settings > Accessibility > Dwell control (shared a11y/*,
+    // applied in Main.qml): resting the pointer on a Dock icon or
+    // shell control clicks it after a pause (Dock/ToggleTile/
+    // PillButton read this live).
+    property bool dwellControl: false
     property string iconWidgetStyle: "Default"
     property bool tintWithWallpaper: false
     property color tintColour: "transparent"
