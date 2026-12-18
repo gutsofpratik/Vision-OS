@@ -403,6 +403,32 @@ class SettingsBackend : public QObject {
     // Ask-to-join mode read back from the glass-ask-join timer +
     // its unit file marker: "Notify" / "Ask" / "Off", "" unknown.
     Q_PROPERTY(QString askToJoinNetworks READ askToJoinNetworks NOTIFY networkChanged)
+    // Ask-to-join-hotspots mode, same timer+marker read-back:
+    // "Never" / "Ask" / "Automatic", "" unknown.
+    Q_PROPERTY(QString askToJoinHotspots READ askToJoinHotspots NOTIFY networkChanged)
+    // Allow VPN over metered: on = no watcher; off = the
+    // glass-vpn-metered timer is enabled and downs VPNs on
+    // metered connections. Known=false when systemctl cannot say.
+    Q_PROPERTY(bool vpnOverMetered READ vpnOverMetered NOTIFY networkChanged)
+    Q_PROPERTY(bool vpnOverMeteredKnown READ vpnOverMeteredKnown NOTIFY networkChanged)
+    // Bluetooth internet sharing = the "Vision Bluetooth Sharing"
+    // NetworkManager NAP profile being active.
+    Q_PROPERTY(bool bluetoothInternetSharing READ bluetoothInternetSharing NOTIFY networkChanged)
+    Q_PROPERTY(bool bluetoothInternetSharingKnown READ bluetoothInternetSharingKnown NOTIFY networkChanged)
+    // Audio auto-switch = module-switch-on-connect loaded in the
+    // PulseAudio/PipeWire-pulse server (pactl list short modules).
+    Q_PROPERTY(bool btAudioAutoSwitch READ btAudioAutoSwitch NOTIFY networkChanged)
+    Q_PROPERTY(bool btAudioAutoSwitchKnown READ btAudioAutoSwitchKnown NOTIFY networkChanged)
+    // Optimise video on battery = glass-video-battery timer on.
+    Q_PROPERTY(bool videoStreamingOnBattery READ videoStreamingOnBattery NOTIFY networkChanged)
+    Q_PROPERTY(bool videoStreamingOnBatteryKnown READ videoStreamingOnBatteryKnown NOTIFY networkChanged)
+    // Firmware power settings from /sys/class/firmware-attributes;
+    // known=false when the firmware exposes no matching setting
+    // (then the setter says so, it never fakes a toggle).
+    Q_PROPERTY(bool restartAfterPowerFailure READ restartAfterPowerFailure NOTIFY networkChanged)
+    Q_PROPERTY(bool restartAfterPowerFailureKnown READ restartAfterPowerFailureKnown NOTIFY networkChanged)
+    Q_PROPERTY(bool startUpOnLidOpen READ startUpOnLidOpen NOTIFY networkChanged)
+    Q_PROPERTY(bool startUpOnLidOpenKnown READ startUpOnLidOpenKnown NOTIFY networkChanged)
     Q_PROPERTY(bool vpnDisconnectOnSwitch READ vpnDisconnectOnSwitch NOTIFY networkChanged)
     Q_PROPERTY(bool vpnDisconnectOnSwitchKnown READ vpnDisconnectOnSwitchKnown NOTIFY networkChanged)
     Q_PROPERTY(bool screenSharing READ screenSharing NOTIFY networkChanged)
@@ -985,6 +1011,66 @@ public:
     // opens Wi-Fi settings for a secured one). Off disables the
     // timer. Mode settles on is-enabled + the unit-file marker.
     Q_INVOKABLE void setAskToJoinNetworks(const QString& mode);
+    QString askToJoinHotspots() const { return m_askHotspots; }
+    // User timer (5 min), only while Wi-Fi is on and not joined:
+    // unknown networks whose SSID looks like a personal hotspot
+    // (phones do not broadcast a hotspot flag, so this is a name
+    // match and the pane says so). Ask notifies with a Join
+    // action for open ones / Wi-Fi settings for secured ones;
+    // Automatic joins open ones without asking and notifies for
+    // secured ones (their password cannot be invented). Never
+    // disables the timer.
+    Q_INVOKABLE void setAskToJoinHotspots(const QString& mode);
+    bool vpnOverMetered() const { return m_vpnMetered; }
+    bool vpnOverMeteredKnown() const { return m_vpnMeteredKnown; }
+    // Off installs a 1-minute user timer that downs every active
+    // VPN/WireGuard profile while an underlying connection is
+    // metered (connection.metered=yes or the device reports
+    // metered). On disables the timer. No reconnect is promised.
+    Q_INVOKABLE void setVpnOverMetered(bool allow);
+    bool bluetoothInternetSharing() const { return m_btShare; }
+    bool bluetoothInternetSharingKnown() const {
+        return m_btShareKnown; }
+    // NetworkManager Bluetooth NAP hotspot profile ("Vision
+    // Bluetooth Sharing", btnap0, ipv4/ipv6 method shared — the
+    // documented nmcli-examples recipe; shared addressing needs
+    // dnsmasq and NetworkManager's error surfaces if it is
+    // absent). On creates (once) and activates it, off downs it;
+    // the active-profile list is the re-read.
+    Q_INVOKABLE void setBluetoothInternetSharing(bool on);
+    bool btAudioAutoSwitch() const { return m_btAutoSwitch; }
+    bool btAudioAutoSwitchKnown() const {
+        return m_btAutoSwitchKnown; }
+    // module-switch-on-connect in the audio server: newly
+    // connected devices (Bluetooth included) become the output.
+    // On loads it now and enables a login service that loads it
+    // (idempotently); off unloads it and disables the service.
+    // pactl's module list is the re-read; a server without the
+    // module errors honestly.
+    Q_INVOKABLE void setBtAudioAutoSwitch(bool on);
+    bool videoStreamingOnBattery() const { return m_videoBattery; }
+    bool videoStreamingOnBatteryKnown() const {
+        return m_videoBatteryKnown; }
+    // User timer (2 min): on battery it switches the power
+    // profile to power-saver (lower CPU/GPU clocks for video
+    // decode/display), remembering the previous profile; on AC
+    // it restores that profile if power-saver is still active.
+    // It does not change streaming quality inside apps, and the
+    // pane says so. No powerprofilesctl = honest install error.
+    Q_INVOKABLE void setVideoStreamingOnBattery(bool on);
+    bool restartAfterPowerFailure() const { return m_fwAc; }
+    bool restartAfterPowerFailureKnown() const {
+        return m_fwAcKnown; }
+    bool startUpOnLidOpen() const { return m_fwLid; }
+    bool startUpOnLidOpenKnown() const { return m_fwLidKnown; }
+    // Firmware settings via /sys/class/firmware-attributes
+    // (Wake-on-AC / AC-recovery and Flip-to-Boot style names,
+    // matched on the attribute and display names). Writing
+    // current_value needs one pkexec; the re-read confirms, and
+    // firmware that exposes no such setting is an honest error
+    // naming firmware setup as the only place, never a fake on.
+    Q_INVOKABLE void setRestartAfterPowerFailure(bool on);
+    Q_INVOKABLE void setStartUpOnLidOpen(bool on);
     bool vpnDisconnectOnSwitch() const { return m_vpnDiscSwitch; }
     bool vpnDisconnectOnSwitchKnown() const {
         return m_vpnDiscSwitchKnown; }
@@ -1280,6 +1366,13 @@ private:
     bool m_hotspotPowerSaving = false, m_hotspotPowerSavingKnown = false;
     bool m_vpnKillSwitch = false, m_vpnKillSwitchKnown = false;
     QString m_askToJoin; // "" unknown, else Notify/Ask/Off
+    QString m_askHotspots; // "" unknown, else Never/Ask/Automatic
+    bool m_vpnMetered = true, m_vpnMeteredKnown = false;
+    bool m_btShare = false, m_btShareKnown = false;
+    bool m_btAutoSwitch = false, m_btAutoSwitchKnown = false;
+    bool m_videoBattery = false, m_videoBatteryKnown = false;
+    bool m_fwAc = false, m_fwAcKnown = false;
+    bool m_fwLid = false, m_fwLidKnown = false;
     bool m_vpnDiscSwitch = false, m_vpnDiscSwitchKnown = false;
     bool m_screenSharing = false, m_screenSharingKnown = false;
     bool m_remoteMgmt = false, m_remoteMgmtKnown = false;
@@ -1299,6 +1392,8 @@ private:
     QString m_usbAccessories = QStringLiteral("Unknown");
     QString m_usersStatus;
     void readSharingExtras(std::function<void()> done);
+    void readFirmwarePower(); // sync firmware-attributes scan
+    void setFirmwarePower(bool lid, bool on);
     // systemctl is-enabled: done(known, on); a missing unit is
     // known-off, systemctl missing is unknown.
     void readUnitEnabled(const QString& unit, bool user,
