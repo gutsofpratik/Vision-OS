@@ -9,6 +9,7 @@ Rectangle {
     property string label: ""; property string icon: ""
     property bool selected: false; property string badge: ""
     signal clicked()
+    readonly property bool isSidebarItem: true
     // Right-click for GlassContextMenu call sites; x/y are window
     // coordinates, ready for menu.openAt(x, y). Left click unchanged.
     signal rightClicked(real x, real y)
@@ -22,6 +23,33 @@ Rectangle {
     // Keyboard: Tab-focusable, Space/Return activate, inset focus ring.
     activeFocusOnTab: true
     Keys.onSpacePressed: root.clicked()
+    // Arrow nav (mac sidebar): Up/Down move + select sibling row,
+    // Home/End jump; clamped, no wrap. Siblings found via marker
+    // so section headers/dividers in the same Column are skipped.
+    function _siblings() {
+        var out = []
+        if (!root.parent) return out
+        for (var i = 0; i < root.parent.children.length; ++i) {
+            var c = root.parent.children[i]
+            if (c.isSidebarItem && c.visible) out.push(c)
+        }
+        return out
+    }
+    function _move(dir) {
+        var sibs = root._siblings(), idx = sibs.indexOf(root)
+        var next = dir === 0 ? sibs[0]
+                 : dir === 2 ? sibs[sibs.length - 1]
+                 : sibs[idx + dir]
+        if (next && next !== root) { next.forceActiveFocus(); next.clicked() }
+    }
+    Keys.onUpPressed: root._move(-1)
+    Keys.onDownPressed: root._move(1)
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Home) root._move(0)
+        else if (event.key === Qt.Key_End) root._move(2)
+        else return
+        event.accepted = true
+    }
     Keys.onReturnPressed: root.clicked()
     Keys.onEnterPressed: root.clicked()
     Rectangle { anchors.fill: parent; radius: parent.radius; color: "transparent"
