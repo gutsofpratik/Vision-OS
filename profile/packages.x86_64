@@ -176,6 +176,13 @@ imagemagick
 xdg-utils
 cups
 
+# --- Accessibility ----------------------------------------------------------
+# Settings > Accessibility screen reader launches Orca (autostart +
+# kaccessrc); speech-dispatcher is its speech backend and provides
+# spd-say for Menu Bar > Announce the time. Both in Arch extra.
+orca
+speech-dispatcher
+
 # --- AUR-only: NOT installable by mkarchiso, needs a Vision OS repo ---------
 waydroid
 wine-gecko
