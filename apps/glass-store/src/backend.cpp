@@ -396,3 +396,151 @@ QVariantList StoreBackend::lanes() const {
         lane(QStringLiteral("Android"), QStringLiteral("Waydroid"), QStringLiteral("waydroid"),
              QStringLiteral("Android in LXC; banking/Play Integrity and some ARM-native apps refused")),
         lane(QStringLiteral("macOS"), QStringLiteral("Darling (experimental)"), QStringLiteral("darling"),
+             QStringLiteral("experimental, CLI tools mainly; GUI/Metal not promised"))};
+}
+
+void StoreBackend::run(const QStringList& args, const QString& what,
+                       const QString& exe, const QStringList& env) {
+    const QString program = exe.isEmpty() ? m_exe : exe;
+    if (program.isEmpty()) {
+        m_status = QStringLiteral("required tool is not installed; %1 unavailable, nothing invented.").arg(what);
+        emit changed(); return;
+    }
+    if (m_busy) { m_status = QStringLiteral("busy: %1 still running").arg(m_job); emit changed(); return; }
+    m_job = what; m_jobExe = program; m_busy = true; m_progress = -1;
+    m_output.clear(); m_parseOutput.clear();
+    m_status = QStringLiteral("running %1…").arg(what);
+    QProcessEnvironment e = QProcessEnvironment::systemEnvironment();
+    for (const QString& kv : env) {
+        const int eq = kv.indexOf(QLatin1Char('='));
+        if (eq > 0) e.insert(kv.left(eq), kv.mid(eq + 1));
+    }
+    m_proc.setProcessEnvironment(e);
+    emit changed();
+    m_proc.start(program, args);
+}
+void StoreBackend::cancel() {
+    if (!m_busy) return;
+    if (m_job.startsWith(QStringLiteral("Arch ")) || m_job.startsWith(QStringLiteral("system update apply"))) {
+        m_status = QStringLiteral("not cancelling %1 — interrupting pacman mid-transaction can corrupt the package database.").arg(m_job);
+        emit changed(); return;
+    }
+    m_proc.terminate();
+    const QString job = m_job;
+    QTimer::singleShot(3000, this, [this, job] {
+        if (m_busy && m_job == job) m_proc.kill();
+    });
+    m_status = QStringLiteral("cancelling %1…").arg(m_job);
+    emit changed();
+}
+void StoreBackend::refresh() {
+    m_appendStage = false; m_chainQuery = QStringLiteral("");
+    if (!m_pacman.isEmpty()) {
+        run({QStringLiteral("-Qe")}, QStringLiteral("arch installed"), m_pacman);
+        return;
+    }
+    run({QStringLiteral("list"), QStringLiteral("--user"), QStringLiteral("--app"),
+         QStringLiteral("--columns=name,application,version")}, QStringLiteral("installed list"));
+}
+void StoreBackend::search(const QString& query) {
+    const QString q = query.trimmed();
+    if (q.isEmpty()) { m_status = QStringLiteral("type a search first"); emit changed(); return; }
+    if (q.startsWith(QLatin1Char('-'))) { m_status = QStringLiteral("search may not start with '-'"); emit changed(); return; }
+    QSettings st(QStringLiteral("GlassOS"), QStringLiteral("glass-store"));
+    QStringList recent = st.value(QStringLiteral("recentSearches")).toStringList();
+    recent.removeAll(q); recent.prepend(q);
+    while (recent.size() > 8) recent.removeLast();
+    st.setValue(QStringLiteral("recentSearches"), recent);
+    m_appendStage = false;
+    if (q.startsWith(QStringLiteral("aur:"))) {
+        const QString term = q.mid(4).trimmed();
+        if (m_aur.isEmpty() || term.isEmpty() || term.startsWith(QLatin1Char('-'))) {
+            m_status = m_aur.isEmpty()
+                ? QStringLiteral("AUR helper (yay/paru) is not installed; AUR search unavailable, nothing invented.")
+                : QStringLiteral("type a term after aur:");
+            emit changed(); return;
+        }
+        m_chainQuery = QString();
+        run(QStringList{QStringLiteral("-Ss")} + term.split(QLatin1Char(' '), Qt::SkipEmptyParts),
+            QStringLiteral("aur search for %1").arg(term),
+            QStandardPaths::findExecutable(m_aur));
+        return;
+    }
+    m_chainQuery = q;
+    if (!m_pacman.isEmpty()) {
+        run(QStringList{QStringLiteral("-Ss")} + q.split(QLatin1Char(' '), Qt::SkipEmptyParts),
+            QStringLiteral("arch search for %1").arg(q), m_pacman);
+        return;
+    }
+    run(QStringList{QStringLiteral("search"),
+         QStringLiteral("--columns=name,application,version,branch,remotes,description")}
+            + q.split(QLatin1Char(' '), Qt::SkipEmptyParts),
+        QStringLiteral("search for %1").arg(q));
+}
+void StoreBackend::browseCategory(const QString& category) {
+    for (const QVariant& v : categories()) {
+        const QVariantMap c = v.toMap();
+        if (c.value(QStringLiteral("name")).toString() == category) {
+            const QString q = c.value(QStringLiteral("query")).toString();
+            m_appendStage = false; m_chainQuery = q;
+            if (!m_pacman.isEmpty()) {
+                run(QStringList{QStringLiteral("-Ss")} + q.split(QLatin1Char(' '), Qt::SkipEmptyParts),
+                    QStringLiteral("arch category %1").arg(category), m_pacman);
+                return;
+            }
+            run(QStringList{QStringLiteral("search"),
+                 QStringLiteral("--columns=name,application,version,branch,remotes,description")}
+                    + q.split(QLatin1Char(' '), Qt::SkipEmptyParts),
+                QStringLiteral("category %1").arg(category));
+            return;
+        }
+    }
+    m_status = QStringLiteral("unknown category: %1").arg(category); emit changed();
+}
+static bool checkIds(StoreBackend* self, const QString& remote, const QString& appId, QString& err) {
+    Q_UNUSED(self)
+    if (!safeId(remote) || !safeId(appId)) {
+        err = QStringLiteral("refused: remote/app id contains characters outside [A-Za-z0-9._-]");
+        return false;
+    }
+    return true;
+}
+void StoreBackend::detail(const QString& remote, const QString& appId) {
+    QString err;
+    if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    run({QStringLiteral("remote-info"), QStringLiteral("--user"), remote, appId},
+        QStringLiteral("detail for %1").arg(appId));
+}
+void StoreBackend::dryRun(const QString& remote, const QString& appId) {
+    QString err;
+    if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    run({QStringLiteral("install"), QStringLiteral("--user"), QStringLiteral("--dry-run"),
+         QStringLiteral("--noninteractive"), remote, appId},
+        QStringLiteral("dry run of %1 from %2").arg(appId, remote));
+}
+void StoreBackend::install(const QString& remote, const QString& appId) {
+    QString err;
+    if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    run({QStringLiteral("install"), QStringLiteral("--user"),
+         QStringLiteral("--noninteractive"), remote, appId},
+        QStringLiteral("install of %1 from %2").arg(appId, remote));
+}
+QVariant StoreBackend::leftoverScan(const QString& appId) const {
+    // What uninstall --delete-data would remove: ~/.var/app/<id> tree.
+    if (!safeId(appId))
+        return QVariant(QVariantMap{{QStringLiteral("ok"), false},
+            {QStringLiteral("text"), QStringLiteral("refused: unsafe app id")}});
+    const QString dir = QDir::homePath() + QStringLiteral("/.var/app/") + appId;
+    qint64 bytes = 0; int files = 0;
+    QDirIterator it(dir, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext()) { it.next(); bytes += it.fileInfo().size(); ++files; }
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), true}, {QStringLiteral("path"), dir},
+        {QStringLiteral("files"), files}, {QStringLiteral("size"), humanSize(bytes)},
+        {QStringLiteral("text"), files
+            ? QStringLiteral("Leftover data: %1 file(s), %2 in %3 — removed on uninstall.")
+                  .arg(files).arg(humanSize(bytes), dir)
+            : QStringLiteral("No leftover data found in %1.").arg(dir)}});
+}
+void StoreBackend::uninstall(const QString& appId) {
+    if (!safeId(appId)) {
