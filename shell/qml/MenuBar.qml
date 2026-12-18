@@ -460,7 +460,10 @@ Window {
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
                     visible: win.showBackground
                     color: Theme.hairline } }
-    MouseArea { anchors.fill: parent; visible: win.openMenu !== ""
+    // Click-away covers the whole (grown) surface, not just the
+    // 28px barContent wrapper.
+    MouseArea { width: win.width; height: win.height
+                visible: win.openMenu !== ""
                 onClicked: win.closeAll() }
     // Tracking pill glides behind the open/hovered title instead of
     // each title fading its own background in place.
