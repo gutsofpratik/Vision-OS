@@ -680,3 +680,114 @@ GlassWindow {
                            onToggled: win.showReminders = !win.showReminders }
                 CheckRow { label: qsTr("Birthdays"); checkColor: "#98989f"
                            checked: win.showBirthdays
+                           onToggled: win.showBirthdays = !win.showBirthdays }
+                CheckRow { label: qsTr("Siri Suggestions"); checkColor: "#e8b93e"
+                           checked: win.showSuggestions
+                           onToggled: win.showSuggestions = !win.showSuggestions }
+                Text { width: parent.width - 16; x: 8; topPadding: 6
+                       wrapMode: Text.Wrap
+                       text: qsTr("Birthdays and suggestions need an account — not connected yet.")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.caption } }
+        }
+        // Mini-month pinned to the sidebar bottom in both switch states.
+        Column { visible: win.sidebarMode !== "hidden"
+            anchors.bottom: parent.bottom; anchors.left: parent.left
+            anchors.right: parent.right; anchors.margins: 12; spacing: 10
+            Rectangle { width: parent.width; height: 1; color: Theme.separator }
+            MiniMonth { anchors.horizontalCenter: parent.horizontalCenter } }
+    }
+
+        // Main view
+        Item {
+            id: mainPane
+            anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
+            anchors.bottomMargin: 8
+            anchors.left: sidebar.right
+            anchors.leftMargin: win.sidebarMode === "hidden" ? 0 : 8
+            Behavior on anchors.leftMargin { NumberAnimation {
+                duration: Theme.springMs; easing.type: Easing.OutCubic } }
+            anchors.right: agenda.left
+            anchors.rightMargin: agenda.width > 4 ? 8 : 4
+            Column { anchors.fill: parent; anchors.leftMargin: 12
+                     anchors.rightMargin: 4; anchors.topMargin: 8; spacing: 12
+                Row { width: parent.width; spacing: 12
+                    Row { spacing: 7
+                        Text { text: win.titleBold(); color: Theme.text
+                               font.family: Theme.font; font.pixelSize: 26
+                               font.weight: Font.Bold }
+                        Text { visible: win.titleLight().length > 0
+                               text: win.titleLight(); color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: 26
+                               font.weight: Font.Light } }
+                    Item { width: Math.max(10, parent.width - 430); height: 1 }
+                    Row { spacing: 6
+                        GlassGroup { pad: 2
+                            GlassIconButton { icon: "chevron-left"; label: qsTr("Previous")
+                                implicitWidth: 28; implicitHeight: 26
+                                onClicked: win.shiftPeriod(-1) } }
+                        GlassGroup { pad: 2
+                            Rectangle { width: todayText.implicitWidth + 22; height: 26; radius: 13
+                                color: todayArea.containsMouse ? Theme.hover : "transparent"
+                                Text { id: todayText; anchors.centerIn: parent
+                                    text: qsTr("Today"); color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.callout
+                                    font.weight: Font.DemiBold }
+                                MouseArea { id: todayArea; anchors.fill: parent
+                                    hoverEnabled: true; onClicked: win.goToday() }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Today") } }
+                        GlassGroup { pad: 2
+                            GlassIconButton { icon: "chevron-right"; label: qsTr("Next")
+                                implicitWidth: 28; implicitHeight: 26
+                                onClicked: win.shiftPeriod(1) } } } }
+                Text { visible: win.viewMode === "day"
+                       text: Calendar.dateLabel(win.selected, "dddd")
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.title3 }
+                Grid { visible: win.viewMode === "year"; columns: 4
+                       opacity: visible ? 1 : 0
+                       Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+                       width: parent.width; height: parent.height - 90
+                       columnSpacing: 18; rowSpacing: 14
+                    Repeater { model: 12
+                        Column { id: ym; required property int index
+                            width: (parent.width - 54) / 4; spacing: 4
+                            Text { text: Calendar.monthLabel(win.year, ym.index + 1).split(" ")[0]
+                                   color: win.calRed; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
+                            Grid { columns: 7; spacing: 0
+                                Repeater { model: Calendar.monthGrid(win.year, ym.index + 1)
+                                    Item { id: yd; required property var modelData
+                                        width: ym.width / 7; height: 17
+                                        Rectangle { anchors.centerIn: parent; width: 16; height: 16; radius: 8
+                                            visible: yd.modelData.isToday; color: win.calRed }
+                                        Text { anchors.centerIn: parent; text: yd.modelData.day
+                                               color: yd.modelData.isToday ? "white"
+                                                    : yd.modelData.inMonth ? Theme.text : Theme.muted
+                                               font.family: Theme.font; font.pixelSize: 10 }
+                                        MouseArea { anchors.fill: parent
+                                            onClicked: { win.selectDate(yd.modelData.date); win.viewMode = "month" } } } } } } } }
+                // ---- Month ----
+                Column { visible: win.viewMode === "month"
+                         opacity: visible ? 1 : 0
+                         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+                         width: parent.width
+                         height: parent.height - 48; spacing: 0
+                    Row { width: parent.width; height: 24
+                        Repeater { model: [qsTr("Mon"), qsTr("Tue"), qsTr("Wed"),
+                                           qsTr("Thu"), qsTr("Fri"), qsTr("Sat"),
+                                           qsTr("Sun")]
+                            Text { required property string modelData
+                                   text: modelData
+                                   width: (mainPane.width - 16) / 7
+                                   horizontalAlignment: Text.AlignRight; rightPadding: 9
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead
+                                   font.weight: Font.DemiBold } } }
+                    Grid { id: monthGrid; columns: 7; spacing: 0
+                           width: parent.width; height: parent.height - 24
+                        property real cellW: width / 7
+                        property real cellH: height / 6
+                        Repeater { model: Calendar.monthGrid(win.year, win.month)
+                            Rectangle { id: cell; required property var modelData
