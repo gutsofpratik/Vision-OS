@@ -733,7 +733,11 @@ void NotificationServer::tick() {
             m_lastSummaryHour = nowDt.time().hour();
             releaseHeld(true, false);
         }
-        if (!displaySleeping()) releaseHeld(false, true);
+        bool anySleepHeld = false;
+        for (const Item& it : m_items)
+            if (it.sleepHeld) { anySleepHeld = true; break; }
+        if (anySleepHeld && !displaySleeping())
+            releaseHeld(false, true);
     }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     bool bannersDirty = false, itemsDirty = false;
