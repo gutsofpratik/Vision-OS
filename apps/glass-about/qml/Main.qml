@@ -281,3 +281,99 @@ GlassWindow {
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: 12 }
                         Text { width: parent.width - 180
+                               text: kv.modelData.value
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 12; wrapMode: Text.Wrap } } }
+                Item { width: 1; height: 14 }
+                // Usage bars stay on the Hardware overview only.
+                Column { visible: win.catIndex === 0
+                                  && win.childName.length === 0
+                         width: parent.width; spacing: 12
+                    Repeater { model: [
+                            { label: qsTr("Memory"),
+                              detail: About.memoryDetail,
+                              fraction: About.memoryUsedFraction },
+                            { label: qsTr("Storage"),
+                              detail: About.storageDetail,
+                              fraction: About.storageUsedFraction } ]
+                        delegate: Column { id: usage
+                            required property var modelData
+                            width: parent ? parent.width : 560; spacing: 5
+                            Row { id: usageHead; width: parent.width
+                                Text { id: usageLabel
+                                       text: usage.modelData.label
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: 12
+                                       font.weight: Font.DemiBold }
+                                Item { height: 1
+                                       width: Math.max(0, usageHead.width
+                                           - usageLabel.width - 340) }
+                                Text { width: 340
+                                       horizontalAlignment: Text.AlignRight
+                                       text: usage.modelData.detail
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout } }
+                            Rectangle { width: parent.width; height: 6; radius: 3
+                                        color: Theme.off
+                                Rectangle { height: parent.height; radius: 3
+                                    color: Theme.accent
+                                    width: usage.modelData.fraction >= 0
+                                        ? Math.max(6, parent.width
+                                           * Math.min(1, usage.modelData.fraction))
+                                        : 0
+                                    Behavior on width { NumberAnimation {
+                                        duration: Theme.springMs
+                                        easing.type: Easing.OutCubic } } } } } } }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.subhead
+                       text: qsTr("Serial numbers and network addresses are never collected.") } } }
+        // Bottom breadcrumb: device > category (> child).
+        Item { id: breadcrumb
+               anchors.bottom: parent.bottom
+               anchors.left: parent.left; anchors.right: parent.right
+               height: 30
+            Rectangle { anchors.top: parent.top; anchors.left: parent.left
+                        anchors.right: parent.right; height: 1
+                        color: Theme.separator }
+            Row { anchors.left: parent.left; anchors.leftMargin: 24
+                  anchors.verticalCenter: parent.verticalCenter; spacing: 6
+                Canvas { id: crumbCanvas; width: 15; height: 15
+                    anchors.verticalCenter: parent.verticalCenter
+                    property bool dk: Theme.dark
+                    onDkChanged: requestPaint()
+                    onPaint: {
+                        var ctx = getContext("2d"); ctx.reset()
+                        ctx.strokeStyle = Theme.muted; ctx.lineWidth = 1.4
+                        ctx.lineJoin = "round"
+                        ctx.beginPath()
+                        ctx.moveTo(2, 2.5); ctx.lineTo(13, 2.5)
+                        ctx.lineTo(13, 10); ctx.lineTo(2, 10)
+                        ctx.closePath(); ctx.stroke()
+                        ctx.beginPath(); ctx.moveTo(5.5, 13.5)
+                        ctx.lineTo(9.5, 13.5); ctx.stroke()
+                        ctx.beginPath(); ctx.moveTo(7.5, 10)
+                        ctx.lineTo(7.5, 13.5); ctx.stroke()
+                    } }
+                Text { text: "›"; color: Theme.muted
+                       font.family: Theme.font; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter }
+                Text { text: win.category ? win.category.name : ""
+                       color: win.childName.length === 0 ? Theme.text
+                                                         : Theme.muted
+                       font.family: Theme.font; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter
+                    MouseArea { anchors.fill: parent; anchors.margins: -4
+                                enabled: win.childName.length > 0
+                                onClicked: win.select(win.catIndex, "") } }
+                Text { visible: win.childName.length > 0; text: "›"
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter }
+                Text { visible: win.childName.length > 0
+                       text: win.childName; color: Theme.text
+                       font.family: Theme.font; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter } } } }
+}
