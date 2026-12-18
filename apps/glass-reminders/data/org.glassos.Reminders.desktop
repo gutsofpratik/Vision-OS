@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Reminders
+Comment=Reminders with due dates and priorities
+Exec=glass-reminders
+Icon=org.glassos.Reminders
+Terminal=false
+Categories=Office;
