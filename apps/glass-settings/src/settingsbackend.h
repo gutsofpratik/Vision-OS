@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QVector>
 #include <functional>
 // Pane registry + search index + real system backends, one per pane:
 //   Wi-Fi     -> nmcli        (NetworkManager, in the ISO package list)
@@ -17,7 +18,8 @@
 //                changing accounts is privileged, stays labelled)
 //   Printers  -> lpstat (list/default) + lpoptions -d/-o media
 //   Network   -> nmcli (airplane, addressing, metered, private MAC,
-//                VPN list, hotspot, Wake-on-LAN) + systemctl (SSH)
+//                VPN list, hotspot, Wake-on-LAN, global auto-join,
+//                service order) + systemctl (SSH)
 //   Wired     -> timedatectl (NTP/time zone), pactl (mono remap),
 //                systemd user units (sleep inhibitor, trash/update
 //                timers), sysfs charge limit, kcminputrc/kwinrc
@@ -181,6 +183,18 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString hotspotBand READ hotspotBand NOTIFY networkChanged)
     Q_PROPERTY(bool sshActive READ sshActive NOTIFY networkChanged)
     Q_PROPERTY(bool sshKnown READ sshKnown NOTIFY networkChanged)
+    // Global auto-join aggregate over saved Wi-Fi profiles (Hotspot
+    // excluded): wifiAutoJoinAll is true only when every saved
+    // profile has connection.autoconnect=yes; counts let the pane
+    // show a mixed state honestly instead of a bare off.
+    Q_PROPERTY(bool wifiAutoJoinAll READ wifiAutoJoinAll NOTIFY networkChanged)
+    Q_PROPERTY(bool wifiAutoJoinKnown READ wifiAutoJoinKnown NOTIFY networkChanged)
+    Q_PROPERTY(int wifiAutoJoinCount READ wifiAutoJoinCount NOTIFY networkChanged)
+    Q_PROPERTY(int wifiAutoJoinTotal READ wifiAutoJoinTotal NOTIFY networkChanged)
+    // Service order from connection.autoconnect-priority across
+    // saved Ethernet/Wi-Fi profiles: "Ethernet first" | "Wi-Fi
+    // first" | "Manual order", "" when not read / nmcli absent.
+    Q_PROPERTY(QString serviceOrder READ serviceOrder NOTIFY networkChanged)
     // Wired rows: timedatectl / pactl mono / lpoptions paper / sysfs
     // charge limit / systemd user units / kcminputrc / kwinrc.
     Q_PROPERTY(bool wiredBusy READ wiredBusy NOTIFY wiredChanged)
@@ -439,7 +453,19 @@ public:
     QString hotspotBand() const { return m_hotspotBand; }
     bool sshActive() const { return m_sshActive; }
     bool sshKnown() const { return m_sshKnown; }
+    bool wifiAutoJoinAll() const { return m_wifiAutoJoinAll; }
+    bool wifiAutoJoinKnown() const { return m_wifiAutoJoinKnown; }
+    int wifiAutoJoinCount() const { return m_wifiAutoJoinCount; }
+    int wifiAutoJoinTotal() const { return m_wifiAutoJoinTotal; }
+    QString serviceOrder() const { return m_serviceOrder; }
     Q_INVOKABLE void refreshNetwork();
+    // Sets connection.autoconnect on every saved Wi-Fi profile
+    // (Hotspot excluded), then re-reads the aggregate to confirm.
+    Q_INVOKABLE void setWifiAutoJoinKnown(bool on);
+    // label: Ethernet first|Wi-Fi first|Manual order. Writes
+    // connection.autoconnect-priority (+10/-10, or 0 for manual)
+    // on every saved Ethernet/Wi-Fi profile, then re-reads.
+    Q_INVOKABLE void setServiceOrder(const QString& label);
     Q_INVOKABLE void setAirplaneMode(bool on);
     // Metered + private address act on the active connection /
     // active Wi-Fi profile; confirmed by nmcli re-read.
@@ -588,6 +614,11 @@ private:
     void nmModify(const QString& uuid, const QString& field,
                   const QString& value,
                   std::function<void(const QString&)> done);
+    // Sequential nmModify over {uuid, field, value} jobs; done gets
+    // every failure joined ("" when all landed) — a partial write is
+    // reported, never silently half-applied.
+    void nmModifyMany(const QVector<QStringList>& jobs,
+                      std::function<void(const QString&)> done);
     void networkFail(const QString& error);
     void applyVolume(bool output, double v);
 
@@ -654,6 +685,9 @@ private:
     QString m_hotspotBand = QStringLiteral("Automatic");
     QString m_hotspotUuid, m_wifiDevice;
     bool m_sshActive = false, m_sshKnown = false;
+    bool m_wifiAutoJoinAll = false, m_wifiAutoJoinKnown = false;
+    int m_wifiAutoJoinCount = 0, m_wifiAutoJoinTotal = 0;
+    QString m_serviceOrder;
     bool m_wiredBusy = false;
     QString m_wiredError, m_timeSource, m_tzName, m_paperSize;
     QString m_exportStatus, m_capsAction = QStringLiteral("Caps Lock");
