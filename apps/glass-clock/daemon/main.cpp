@@ -328,3 +328,171 @@ private:
         bool changed = false;
         for (Alarm& a : alarms)
             if (a.id == id && a.enabled) { a.enabled = false; changed = true; }
+        if (changed && saveAlarms(alarmsPath(), alarms))
+            logLine(QStringLiteral("one-time alarm %1 disabled after firing").arg(id));
+        m_alarms = alarms;
+    }
+
+    void clearSnooze() {
+        m_snooze = {};
+        QFile::remove(snoozePath());
+    }
+    void writeSnooze(const QString& alarmId, const QString& label) {
+        const QDateTime at = QDateTime::currentDateTime().addSecs(9 * 60);
+        saveJsonObject(snoozePath(),
+                       {{QStringLiteral("alarmId"), alarmId},
+                        {QStringLiteral("label"), label},
+                        {QStringLiteral("fireAt"), at.toString(Qt::ISODate)}});
+        m_snooze = loadJsonObject(snoozePath());
+        logLine(QStringLiteral("snoozed until %1").arg(at.toString(Qt::ISODate)));
+        evaluate(false);
+    }
+
+    void fire(const QString& alarmId, const QString& label,
+              const QDateTime& occurrence, bool missed) {
+        const QString summary = label.isEmpty() ? QStringLiteral("Alarm") : label;
+        const QString body = occurrence.toString(QStringLiteral("HH:mm"))
+            + (missed ? QStringLiteral(" · missed alarm") : QString());
+        logLine(QStringLiteral("FIRE %1 \"%2\" scheduled %3%4")
+                    .arg(alarmId, summary,
+                         occurrence.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                         missed ? QStringLiteral(" (missed, firing late)")
+                                : QString()));
+        notify(alarmId, summary, body);
+        playSound();
+    }
+
+    void notify(const QString& alarmId, const QString& summary, const QString& body) {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected()) {
+            logLine(QStringLiteral(
+                "notification NOT delivered: no session bus "
+                "(org.freedesktop.Notifications unreachable)"));
+            return;
+        }
+        QDBusMessage msg = QDBusMessage::createMethodCall(
+            QStringLiteral("org.freedesktop.Notifications"),
+            QStringLiteral("/org/freedesktop/Notifications"),
+            QStringLiteral("org.freedesktop.Notifications"),
+            QStringLiteral("Notify"));
+        QVariantMap hints;
+        hints[QStringLiteral("urgency")] = QVariant::fromValue<uchar>(2); // critical
+        hints[QStringLiteral("category")] = QStringLiteral("alarm");
+        hints[QStringLiteral("desktop-entry")] = QStringLiteral("org.glassos.Clock");
+        msg << QStringLiteral("Clock") << uint(0)
+            << QStringLiteral("org.glassos.Clock") << summary << body
+            << QStringList{QStringLiteral("snooze"), QStringLiteral("Snooze 9 min"),
+                           QStringLiteral("dismiss"), QStringLiteral("Dismiss")}
+            << hints << int(0); // 0 = never expire; an alarm waits for the user
+        auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this,
+                [this, watcher, alarmId, summary](QDBusPendingCallWatcher* w) {
+                    QDBusPendingReply<uint> reply = *w;
+                    if (reply.isError()) {
+                        logLine(QStringLiteral(
+                            "notification NOT delivered: %1 (%2)")
+                            .arg(reply.error().name(), reply.error().message()));
+                    } else {
+                        m_notifications[reply.value()] = {alarmId, summary};
+                        logLine(QStringLiteral("notification delivered, id %1")
+                                    .arg(reply.value()));
+                    }
+                    w->deleteLater();
+                });
+    }
+
+    QString resolveSoundFile() const {
+        const QString env = QString::fromLocal8Bit(qgetenv("GLASS_ALARM_SOUND"));
+        if (!env.isEmpty() && QFileInfo::exists(env)) return env;
+        QFile f(settingsPath());
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+            if (doc.isArray() && !doc.array().isEmpty()) {
+                const QString configured = doc.array().first().toObject()
+                    .value(QStringLiteral("alarmSoundFile")).toString();
+                if (!configured.isEmpty() && QFileInfo::exists(configured))
+                    return configured;
+            }
+        }
+        for (const QString& candidate : {
+                 QStringLiteral("/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"),
+                 QStringLiteral("/usr/share/sounds/freedesktop/stereo/bell.oga")})
+            if (QFileInfo::exists(candidate)) return candidate;
+        return {};
+    }
+
+    void playSound() {
+        const QString file = resolveSoundFile();
+        if (file.isEmpty()) {
+            logLine(QStringLiteral(
+                "sound: no-op (no alarm sound file/setting found -- set "
+                "alarmSoundFile in settings.json or GLASS_ALARM_SOUND)"));
+            return;
+        }
+        struct Player { QString name; QStringList args; };
+        const QList<Player> players{
+            {QStringLiteral("paplay"), {file}},
+            {QStringLiteral("pw-play"), {file}},
+            {QStringLiteral("ffplay"),
+             {QStringLiteral("-nodisp"), QStringLiteral("-autoexit"),
+              QStringLiteral("-loglevel"), QStringLiteral("quiet"), file}},
+            {QStringLiteral("aplay"), {QStringLiteral("-q"), file}}};
+        for (const Player& p : players) {
+            const QString exe = QStandardPaths::findExecutable(p.name);
+            if (exe.isEmpty()) continue;
+            auto* proc = new QProcess(this);
+            connect(proc, &QProcess::finished, this,
+                    [proc, name = p.name](int code, QProcess::ExitStatus) {
+                        logLine(QStringLiteral("sound: %1 exited %2").arg(name).arg(code));
+                        proc->deleteLater();
+                    });
+            proc->start(exe, p.args);
+            logLine(QStringLiteral("sound: playing %1 via %2").arg(file, p.name));
+            return;
+        }
+        logLine(QStringLiteral(
+            "sound: no-op (sound file %1 exists but no player found: "
+            "paplay/pw-play/ffplay/aplay)").arg(file));
+    }
+
+private slots:
+    void onActionInvoked(uint notificationId, const QString& action) {
+        const auto it = m_notifications.constFind(notificationId);
+        if (it == m_notifications.constEnd()) return;
+        const QString alarmId = it->first, label = it->second;
+        m_notifications.erase(it);
+        if (action == QStringLiteral("snooze")) {
+            writeSnooze(alarmId, label);
+        } else {
+            logLine(QStringLiteral("notification %1 dismissed").arg(notificationId));
+        }
+    }
+
+private:
+    QList<Alarm> m_alarms;
+    QJsonObject m_snooze;
+    QDateTime m_lastRun;
+    bool m_firstRun = false;
+    bool m_constructing = true;
+    int m_missedWindowMin = 15;
+    QStringList m_fired;
+    QJsonArray m_missed;
+    QDateTime m_nextAt;
+    QString m_nextWhat;
+    QMap<uint, QPair<QString, QString>> m_notifications;
+    QFileSystemWatcher m_watcher;
+    QTimer m_debounce;
+    QTimer m_timer;
+};
+
+namespace {
+int g_signalPipe[2] = {-1, -1};
+void signalHandler(int) {
+    const char byte = 1;
+    (void)!::write(g_signalPipe[1], &byte, 1);
+}
+} // namespace
+
+int main(int argc, char* argv[]) {
+    QCoreApplication app(argc, argv);
+    app.setOrganizationName(QStringLiteral("GlassOS"));
