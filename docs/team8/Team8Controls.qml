@@ -760,3 +760,82 @@ Item {
                     }
                     seg._select(best)
                 } else {
+                    for (var j = 0; j < seg.options.length; ++j) {
+                        var cj = segRepeater.itemAt(j)
+                        if (cj && mouse.x >= 4 + cj.x
+                                && mouse.x <= 4 + cj.x + cj.width) {
+                            seg._select(j)
+                            break
+                        }
+                    }
+                }
+            }
+            onCanceled: {
+                seg._dragging = false
+                seg._retargetPill(false)
+            }
+        }
+        function _select(index) {
+            if (index < 0 || index >= seg.options.length)
+                return
+            var v = seg.options[index].value
+            if (v !== seg.value) {
+                seg.value = v         // commits frame 1, pill tails
+                seg.changed(v)
+            }
+            seg._retargetPill(false)
+        }
+        Keys.onLeftPressed: seg._select(Math.max(0, seg._index - 1))
+        Keys.onRightPressed: seg._select(
+            Math.min(seg.options.length - 1, seg._index + 1))
+        function stepForTest(dtMs) {
+            seg._pillX.stepForTest(dtMs)
+            seg._pillW.stepForTest(dtMs)
+        }
+    }
+
+    // =====================================================================
+    // Team8Chevron — disclosure chevron, rotates 0->90 with snap spring
+    // (27-C21 chevron 180 ms). Drawn, no glyph font, no unicode.
+    // =====================================================================
+    component Team8Chevron: Item {
+        id: chev
+        property bool expanded: false
+        property color color: Theme.muted
+        property bool reduceMotion: Theme.reduceMotion
+        implicitWidth: 13
+        implicitHeight: 13
+        property SpringValue _rot: SpringValue {
+            response: 0.18
+            epsilon: 0.1
+            reduceMotion: chev.reduceMotion
+            onValueChanged: glyph.rotation = value
+        }
+        onExpandedChanged: chev._rot.setTarget(chev.expanded ? 90 : 0)
+        Component.onCompleted: {
+            chev._rot.jumpTo(chev.expanded ? 90 : 0)
+            glyph.rotation = chev.expanded ? 90 : 0
+        }
+        Canvas {
+            id: glyph
+            anchors.fill: parent
+            antialiasing: true
+            transformOrigin: Item.Center
+            onPaint: {
+                var ctx = getContext("2d")
+                ctx.reset()
+                ctx.strokeStyle = chev.color
+                ctx.lineWidth = 1.8
+                ctx.lineCap = "round"
+                ctx.lineJoin = "round"
+                ctx.beginPath()
+                ctx.moveTo(width * 0.38, height * 0.24)
+                ctx.lineTo(width * 0.64, height * 0.5)
+                ctx.lineTo(width * 0.38, height * 0.76)
+                ctx.stroke()
+            }
+            onWidthChanged: requestPaint()
+        }
+        function stepForTest(dtMs) { chev._rot.stepForTest(dtMs) }
+    }
+}
