@@ -2321,7 +2321,7 @@ GlassWindow {
                             placeholder: "https://caldav.example.com" } }
                 Text { width: parent.width; wrapMode: Text.Wrap
                        visible: acctServer.text.indexOf("http://") === 0
-                       text: qsTr("This address uses plain http — the password and your events would travel unencrypted.")
+                       text: qsTr("This address uses plain http — the password and your events would travel unencrypted, so Connect will refuse it unless the server is on this device. Use the https address.")
                        color: Theme.danger; font.family: Theme.font
                        font.pixelSize: Theme.caption }
                 Row { width: parent.width; spacing: 10
@@ -2338,10 +2338,10 @@ GlassWindow {
                     Field { id: acctPassword; width: parent.width
                             echoMode: TextInput.Password
                             placeholder: Calendar.accountConfigured
-                                         ? qsTr("Stored — leave blank to keep")
+                                         ? qsTr("Leave blank to keep the current password")
                                          : qsTr("Password or app password") }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           text: qsTr("Stored in: %1.").arg(Calendar.passwordSource)
+                           text: qsTr("Password storage: %1.").arg(Calendar.passwordSource)
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.caption } }
                 Text { width: parent.width; wrapMode: Text.Wrap
