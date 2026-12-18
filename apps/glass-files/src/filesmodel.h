@@ -28,12 +28,21 @@ class FilesModel : public QAbstractListModel {
     Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY sortChanged)
     Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
     Q_PROPERTY(bool searchRecursive READ searchRecursive WRITE setSearchRecursive NOTIFY filterChanged)
-    Q_PROPERTY(QString specialMode READ specialMode NOTIFY pathChanged) // "", "recents"
+    Q_PROPERTY(QString specialMode READ specialMode NOTIFY pathChanged) // "", "recents", "saved"
     Q_PROPERTY(bool clipboardHasFiles READ clipboardHasFiles NOTIFY clipboardChanged)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY undoChanged)
     Q_PROPERTY(bool inTrash READ inTrash NOTIFY pathChanged)
     Q_PROPERTY(bool dualPane READ dualPane WRITE setDualPane NOTIFY dualPaneChanged)
+    // Saved searches (smart folders): named criteria in QSettings,
+    // evaluated live on open (src/savedsearch.*). savedSearches is
+    // the sidebar list (maps incl. a human summary);
+    // activeSavedSearch is the open one's name ("" = none, and
+    // specialMode is then "saved"); savedSearchTruncated says the
+    // walk hit its result/scan cap, so the count is a floor.
+    Q_PROPERTY(QVariantList savedSearches READ savedSearches NOTIFY savedSearchesChanged)
+    Q_PROPERTY(QString activeSavedSearch READ activeSavedSearch NOTIFY pathChanged)
+    Q_PROPERTY(bool savedSearchTruncated READ savedSearchTruncated NOTIFY pathChanged)
 public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
                  ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole };
@@ -85,6 +94,29 @@ public:
     Q_INVOKABLE bool setTagsForRow(int row, const QStringList& tags);
     Q_INVOKABLE void showTag(const QString& tag); // model = tagged files
     Q_INVOKABLE void clearTag();
+    // Saved searches. saveSearch scopes to the folder this pane is
+    // showing (refused in Recents/tag/saved views, which have no
+    // folder of their own); updateSavedSearch keeps the original
+    // scope. Names are unique case-insensitively. showSavedSearch
+    // runs the criteria live; a vanished scope errors exactly and
+    // leaves the current view alone. minSizeBytes travels as a
+    // double because QML numbers are doubles (exact below 2^53).
+    QVariantList savedSearches() const;
+    QString activeSavedSearch() const { return m_activeSavedSearch; }
+    bool savedSearchTruncated() const { return m_savedSearchTruncated; }
+    Q_INVOKABLE QVariantMap savedSearch(const QString& name) const;
+    Q_INVOKABLE bool saveSearch(const QString& name, const QString& query,
+                                const QString& kind, int modifiedDays,
+                                double minSizeBytes, const QString& tag,
+                                bool recursive);
+    Q_INVOKABLE bool updateSavedSearch(const QString& oldName,
+                                       const QString& name,
+                                       const QString& query,
+                                       const QString& kind, int modifiedDays,
+                                       double minSizeBytes, const QString& tag,
+                                       bool recursive);
+    Q_INVOKABLE bool deleteSavedSearch(const QString& name);
+    Q_INVOKABLE bool showSavedSearch(const QString& name);
     Q_INVOKABLE void goBack();
     Q_INVOKABLE void goForward();
     Q_INVOKABLE void showRecents();
@@ -163,7 +195,7 @@ signals:
     void tagsChanged(); void sortChanged(); void showHiddenChanged();
     void clipboardChanged(); void error(const QString& message);
     void undoChanged(); void notice(const QString& message);
-    void dualPaneChanged();
+    void dualPaneChanged(); void savedSearchesChanged();
 private:
     void reload();
     void rebuildTagIndex(); // verify index vs xattrs, prune, recompute allTags
@@ -214,6 +246,13 @@ private:
     void rebuildTagIndexAll();
     void emitUndoChangedAll();
     void emitClipboardChangedAll();
+    // The saved-search list is shared by every pane: after a
+    // save/edit/delete, all panes re-read the sidebar list, a pane
+    // showing the edited search re-runs it, and a pane showing a
+    // deleted one falls back to its folder.
+    void savedSearchesChangedAll(const QString& affectedName);
+    QString m_activeSavedSearch;
+    bool m_savedSearchTruncated = false;
     bool m_dualPane = false;
 };
 
