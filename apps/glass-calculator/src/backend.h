@@ -42,6 +42,17 @@ public:
     // (pi/e/tau/phi/ans/functions) cannot be assigned. Pure:
     // never touches tape/ans/error.
     Q_INVOKABLE QStringList evaluateNotes(const QString& text, bool degrees);
+    // Math Notes graphs: lines "y = <expr in x>" or "f(x) = <expr>"
+    // (variables assigned above are constants in the expression;
+    // a line whose x was assigned a value earlier stays arithmetic).
+    // Returns {series: [{label, expr, points: [{x, y, brk}]}],
+    // ymin, ymax, xmin, xmax, total, truncated}. Points are sampled
+    // across [xmin, xmax]; brk marks a segment break (undefined or
+    // asymptote) so the caller never draws a line through a gap.
+    // ymin/ymax are Tukey-fence clipped so tan(x) does not flatten
+    // every other curve. Pure: never touches tape/ans/error.
+    Q_INVOKABLE QVariant graphNotes(const QString& text, bool degrees,
+                                    double xmin, double xmax);
     Q_INVOKABLE double evaluate(const QString& expr); // compat: radians, records
     Q_INVOKABLE QString format(double value) const;   // grouped, trimmed, sci when huge/tiny
     Q_INVOKABLE void memoryClear();
@@ -72,6 +83,11 @@ public:
     Q_INVOKABLE void prefSet(const QString& key, const QVariant& value);
 signals: void changed();
 private:
+    // Shared Math Notes pass: answers per line plus, when wantGraph,
+    // sampled series for graph lines (variables/conversions above a
+    // graph line apply to it exactly as they do to answers).
+    QVariantMap processNotes(const QString& text, bool degrees,
+                             double xmin, double xmax, bool wantGraph);
     void pushTape(const QString& expr, const QString& result, const QString& kind);
     void save() const;
     QString m_error;
