@@ -1,4 +1,6 @@
 #include "systemcontroller.h"
+#include "glasswallpaper.h"
+#include <QStandardPaths>
 #include <QClipboard>
 #include <QDir>
 #include <QFile>
@@ -194,6 +196,49 @@ QString SystemController::userName() const {
         return QString::fromUtf8(pw->pw_name);
 #endif
     return qEnvironmentVariable("USER");
+}
+bool SystemController::playEarcon(const QString& kind){
+    auto pref=[](const char* key,const QVariant& fb){
+        return GlassWallpaper::sharedGet(
+            QStringLiteral("customize/")+QLatin1String(key),fb); };
+    if(kind==QStringLiteral("startup")
+       && !pref("sound-play-sound-on-startup",false).toBool())
+        return false;
+    if(kind==QStringLiteral("volume")
+       && !pref("sound-play-feedback-when-volume-is-changed",true).toBool())
+        return false;
+    if(kind==QStringLiteral("alert")
+       && !pref("sound-play-user-interface-sound-effects",true).toBool())
+        return false;
+    const QString alert=pref("sound-alert-sound",
+                             QStringLiteral("Glass")).toString();
+    if(alert==QStringLiteral("None")) return false;
+    const QString tone=kind==QStringLiteral("startup")
+        ? QStringLiteral("glass-dawn")
+        : alert==QStringLiteral("Chime")
+            ? QStringLiteral("glass-chime")
+            : QStringLiteral("glass-pulse");
+    QString file;
+    const QStringList dirs={
+        QStringLiteral("/usr/share/glass-clock/sounds"),
+        QStandardPaths::writableLocation(
+            QStandardPaths::GenericDataLocation)
+            +QStringLiteral("/glass-clock/sounds")};
+    for(const QString& d:dirs){
+        const QString cand=d+QLatin1Char('/')+tone+QStringLiteral(".wav");
+        if(QFile::exists(cand)){ file=cand; break; }
+    }
+    if(file.isEmpty()) return false;
+    const double vol=qBound(0.0,
+        pref("sound-alert-volume",0.7).toDouble(),1.0);
+    // Detached, argv-only; volume honoured where the player supports it.
+    if(QProcess::startDetached(QStringLiteral("paplay"),
+            {QStringLiteral("--volume=%1").arg(int(vol*65536)),file}))
+        return true;
+    if(QProcess::startDetached(QStringLiteral("pw-play"),
+            {QStringLiteral("--volume=%1").arg(vol,0,'f',2),file}))
+        return true;
+    return QProcess::startDetached(QStringLiteral("aplay"),{file});
 }
 QString SystemController::passwordHint() const {
     QFile f(QDir::homePath() + QStringLiteral("/.vision-hint"));
