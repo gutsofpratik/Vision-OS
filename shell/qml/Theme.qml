@@ -39,6 +39,52 @@ QtObject {
     // shell control clicks it after a pause (Dock/ToggleTile/
     // PillButton read this live).
     property bool dwellControl: false
+    // Settings > Accessibility > Display > Filter type / Filter
+    // intensity + Pointer colour, Captions > Caption style, and
+    // Mouse > Swipe between pages (shared a11y/* + customize/*,
+    // applied in Main.qml, live). The colour filter transforms
+    // the shell's own accent/alert colours (accent, danger, glass
+    // tint) while KWin Colour filters is on -- Main.qml gates the
+    // intensity on System.colourFiltersEnabled(), so intensity 0
+    // here means the feature is off, never a hidden default.
+    // Pointer colour recolours the shell focus ring + dwell
+    // pointer bar (the system cursor needs a cursor theme, and
+    // the Settings row says so). Caption style restyles the
+    // notification banners that caption spoken announcements.
+    // Swipe between pages lets horizontal scrolling switch shell
+    // panels (ShellState.noteHorizontalScroll, WheelHandlers in panels).
+    property string colourFilterType: "Greyscale"
+    property real colourFilterIntensity: 0
+    property string pointerColour: "Accent"
+    property string captionStyle: "Default"
+    property bool mouseSwipePages: true
+    readonly property color focusRing:
+        pointerColour === "White" ? "#ffffff"
+        : pointerColour === "Black" ? "#000000" : accent
+    // Colour-blindness simulation matrices (protan/deutan/tritan
+    // approximations), blended by intensity so the slider is a
+    // real 0..1 mix, not an on/off in disguise.
+    function filtered(c) {
+        var i = colourFilterIntensity
+        if (i <= 0) return c
+        i = Math.min(1, i)
+        var m
+        if (colourFilterType === "Red/Green")
+            m = [0.625, 0.375, 0, 0.7, 0.3, 0, 0, 0.3, 0.7]
+        else if (colourFilterType === "Green/Red")
+            m = [0.567, 0.433, 0, 0.558, 0.442, 0, 0, 0.242, 0.758]
+        else if (colourFilterType === "Blue/Yellow")
+            m = [0.95, 0.05, 0, 0, 0.433, 0.567, 0, 0.475, 0.525]
+        else { var l = 0.299 * c.r + 0.587 * c.g + 0.114 * c.b
+               return Qt.rgba(c.r + (l - c.r) * i,
+                              c.g + (l - c.g) * i,
+                              c.b + (l - c.b) * i, c.a) }
+        var r = m[0] * c.r + m[1] * c.g + m[2] * c.b
+        var g = m[3] * c.r + m[4] * c.g + m[5] * c.b
+        var b = m[6] * c.r + m[7] * c.g + m[8] * c.b
+        return Qt.rgba(c.r + (r - c.r) * i, c.g + (g - c.g) * i,
+                       c.b + (b - c.b) * i, c.a)
+    }
     property string iconWidgetStyle: "Default"
     property bool tintWithWallpaper: false
     property color tintColour: "transparent"
@@ -105,9 +151,13 @@ QtObject {
     readonly property color muted: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.88) : Qt.rgba(1, 1, 1, 0.95))
         : light ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(1, 1, 1, 0.72)
-    // Writable: Settings ▸ Appearance accent (shared appearance/accent,
-    // applied in Main.qml). Blue ON default, per Pratik Dec 16.
-    property color accent: "#0a84ff"
+    // Writable base: Settings ▸ Appearance accent (shared
+    // appearance/accent, applied in Main.qml). Blue ON default,
+    // per Pratik Dec 16. `accent` is the base passed through the
+    // Accessibility colour filter above, so every shell surface
+    // reading Theme.accent follows Filter type/intensity live.
+    property color accentBase: "#0a84ff"
+    readonly property color accent: filtered(accentBase)
     readonly property color off: light ? Qt.rgba(0, 0, 0, 0.10)
                                        : Qt.rgba(1, 1, 1, 0.20)
     readonly property string font: "Inter"
@@ -143,7 +193,7 @@ QtObject {
     readonly property color separator: increaseContrast
         ? (light ? Qt.rgba(0,0,0,0.40) : Qt.rgba(1,1,1,0.45))
         : light ? Qt.rgba(0,0,0,0.10) : Qt.rgba(1,1,1,0.14)
-    readonly property color danger: "#e5484d"
+    readonly property color danger: filtered("#e5484d")
     // Motion: critically damped, no bounce; exit = 0.65 x enter.
     readonly property real responseMicro: 0.12
     readonly property real responseSnap: 0.18
