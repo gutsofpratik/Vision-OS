@@ -178,6 +178,20 @@ QString tagFolderName(const QString& folder) {
     if (!folder.startsWith(QStringLiteral("tag:"))) return QString();
     return cleanTag(folder.mid(4));
 }
+// ---- smart folders ------------------------------------------------------
+// "smart:<id>" pseudo-folder -> smart-folder id, empty otherwise.
+QString smartFolderId(const QString& folder) {
+    if (!folder.startsWith(QStringLiteral("smart:"))) return QString();
+    return folder.mid(6).trimmed();
+}
+bool hasSmartCriteria(const QVariantMap& sf) {
+    return !sf.value(QStringLiteral("query")).toString().isEmpty()
+        || !sf.value(QStringLiteral("tag")).toString().isEmpty()
+        || !sf.value(QStringLiteral("folder")).toString().isEmpty()
+        || sf.value(QStringLiteral("pinnedOnly")).toBool()
+        || sf.value(QStringLiteral("hasAttachments")).toBool()
+        || sf.value(QStringLiteral("modifiedWithinDays")).toInt() > 0;
+}
 } // namespace
 
 NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
@@ -204,6 +218,25 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
         m_notes << m;
     }
     sortNotes(); // pinned first even before the first save
+    // Hand-edited smart folders are normalised like tags: invalid
+    // entries, duplicate ids and duplicate names are dropped, a
+    // criterion pointing at a vanished folder is cleared.
+    for (const QVariant& v : loadList(QStringLiteral("smartfolders.json"))) {
+        QString error;
+        const QVariantMap sf = cleanSmartFolder(v.toMap(), &error, true);
+        if (sf.isEmpty()) continue;
+        bool dup = false;
+        for (const QVariant& e : m_smartFolders) {
+            const QVariantMap em = e.toMap();
+            dup = dup
+                || em.value(QStringLiteral("id")).toString()
+                       == sf.value(QStringLiteral("id")).toString()
+                || em.value(QStringLiteral("name")).toString().compare(
+                       sf.value(QStringLiteral("name")).toString(),
+                       Qt::CaseInsensitive) == 0;
+        }
+        if (!dup) m_smartFolders << sf;
+    }
     loadSyncState();
 }
 void NotesBackend::sortNotes() {
@@ -327,15 +360,35 @@ void NotesBackend::persistFolders() {
         m_error.clear();
     emit changed();
 }
+void NotesBackend::persistSmartFolders() {
+    if (!saveList(QStringLiteral("smartfolders.json"), m_smartFolders))
+        m_error = QStringLiteral(
+            "Could not write smartfolders.json in the app data folder.");
+    else
+        m_error.clear();
+    emit changed();
+}
 QString NotesBackend::createNote(const QString& folder) {
     const QString id = newId();
     // Composing from a tag view: the note lands in "Notes" already
     // carrying the tag, so it stays in the view it was created from.
-    const QString tag = tagFolderName(folder);
+    // From a smart folder it takes the criteria a new note can
+    // carry (folder, tag, pin) for the same reason.
+    QString tag = tagFolderName(folder);
+    QString home = m_folders.contains(folder) ? folder : kHome;
+    bool pinned = false;
+    const QVariantMap sf = smartFolderById(smartFolderId(folder));
+    if (!sf.isEmpty()) {
+        const QString sfFolder =
+            sf.value(QStringLiteral("folder")).toString();
+        if (m_folders.contains(sfFolder)) home = sfFolder;
+        tag = sf.value(QStringLiteral("tag")).toString();
+        pinned = sf.value(QStringLiteral("pinnedOnly")).toBool();
+    }
     QVariantMap m{{QStringLiteral("id"), id}, {QStringLiteral("title"), QString()},
         {QStringLiteral("body"), QString()},
-        {QStringLiteral("folder"), m_folders.contains(folder) ? folder : kHome},
-        {QStringLiteral("pinned"), false}, {QStringLiteral("deleted"), false},
+        {QStringLiteral("folder"), home},
+        {QStringLiteral("pinned"), pinned}, {QStringLiteral("deleted"), false},
         {QStringLiteral("created"), nowIso()}, {QStringLiteral("updated"), nowIso()}};
     m[QStringLiteral("tags")] = tag.isEmpty() ? QVariantList{}
                                               : QVariantList{tag};
@@ -535,6 +588,10 @@ bool NotesBackend::renameFolder(const QString& oldName, const QString& newName) 
     const QString folderError = m_error;
     persist();
     if (!folderError.isEmpty()) m_error = folderError;
+    // Smart-folder criteria follow the rename.
+    const QString priorError = m_error;
+    rewriteSmartCriteria(QStringLiteral("folder"), oldName, clean);
+    if (!priorError.isEmpty()) m_error = priorError;
     return m_error.isEmpty();
 }
 void NotesBackend::removeFolder(const QString& name) {
@@ -550,10 +607,16 @@ void NotesBackend::removeFolder(const QString& name) {
     const QString folderError = m_error;
     persist();
     if (!folderError.isEmpty()) { m_error = folderError; emit changed(); }
+    // Clear the criterion (removing a smart folder it leaves empty).
+    const QString priorError = m_error;
+    rewriteSmartCriteria(QStringLiteral("folder"), name, QString());
+    if (!priorError.isEmpty()) { m_error = priorError; emit changed(); }
 }
 int NotesBackend::folderCount(const QString& folder) const {
     const QString tag = tagFolderName(folder);
     if (!tag.isEmpty()) return tagCount(tag);
+    const QString smartId = smartFolderId(folder);
+    if (!smartId.isEmpty()) return smartFolderCount(smartId);
     int n = 0;
     for (const QVariant& v : m_notes) {
         const QVariantMap m = v.toMap();
@@ -691,6 +754,7 @@ QVariantMap NotesBackend::renameTag(const QString& oldName,
     if (!anyChanged)
         return errResult(QStringLiteral("No note has the tag #%1.").arg(from));
     persist();
+    rewriteSmartCriteria(QStringLiteral("tag"), from, to);
     QVariantMap r = okResult();
     r[QStringLiteral("count")] = changed;
     r[QStringLiteral("tag")] = to;
@@ -716,45 +780,288 @@ QVariantMap NotesBackend::deleteTag(const QString& name) {
     if (!anyChanged)
         return errResult(QStringLiteral("No note has the tag #%1.").arg(clean));
     persist();
+    rewriteSmartCriteria(QStringLiteral("tag"), clean, QString());
     QVariantMap r = okResult();
     r[QStringLiteral("count")] = changed;
     return r;
 }
+// ---- smart folders --------------------------------------------------------
+QVariantMap NotesBackend::cleanSmartFolder(const QVariantMap& in,
+                                           QString* error,
+                                           bool lenient) const {
+    const auto fail = [&](const QString& e) {
+        if (error) *error = e;
+        return QVariantMap{};
+    };
+    const QString name = in.value(QStringLiteral("name")).toString().trimmed();
+    if (name.isEmpty() || name.size() > 60)
+        return fail(QStringLiteral(
+            "A smart folder name is 1 to 60 characters."));
+    if (isPseudo(name) || name.startsWith(QStringLiteral("tag:"))
+        || name.startsWith(QStringLiteral("smart:")))
+        return fail(QStringLiteral("That smart folder name cannot be used."));
+    const QString query =
+        in.value(QStringLiteral("query")).toString().trimmed();
+    if (query.size() > 200)
+        return fail(QStringLiteral("That search text is too long."));
+    const QString rawTag =
+        in.value(QStringLiteral("tag")).toString().trimmed();
+    const QString tag = rawTag.isEmpty() ? QString() : cleanTag(rawTag);
+    if (!rawTag.isEmpty() && tag.isEmpty())
+        return fail(QStringLiteral(
+            "Tags are one word: letters, numbers, - or _, up to 40 characters."));
+    QString folder = in.value(QStringLiteral("folder")).toString().trimmed();
+    if (!folder.isEmpty()) {
+        QString canonical;
+        for (const QString& f : m_folders)
+            if (f.compare(folder, Qt::CaseInsensitive) == 0) canonical = f;
+        if (canonical.isEmpty()) {
+            if (!lenient)
+                return fail(QStringLiteral(
+                    "The folder “%1” does not exist.").arg(folder));
+            folder.clear(); // vanished folder: clear, never dangle
+        } else {
+            folder = canonical;
+        }
+    }
+    const int days = in.value(QStringLiteral("modifiedWithinDays")).toInt();
+    if (days != 0 && days != 1 && days != 7 && days != 30 && days != 90
+        && days != 365)
+        return fail(QStringLiteral(
+            "Modified-within must be any time, 1, 7, 30, 90 or 365 days."));
+    QVariantMap sf{
+        {QStringLiteral("id"),
+         in.value(QStringLiteral("id")).toString().trimmed()},
+        {QStringLiteral("name"), name},
+        {QStringLiteral("query"), query},
+        {QStringLiteral("tag"), tag},
+        {QStringLiteral("folder"), folder},
+        {QStringLiteral("pinnedOnly"),
+         in.value(QStringLiteral("pinnedOnly")).toBool()},
+        {QStringLiteral("hasAttachments"),
+         in.value(QStringLiteral("hasAttachments")).toBool()},
+        {QStringLiteral("modifiedWithinDays"), days},
+        {QStringLiteral("created"),
+         in.value(QStringLiteral("created")).toString()},
+        {QStringLiteral("updated"),
+         in.value(QStringLiteral("updated")).toString()}};
+    if (!hasSmartCriteria(sf))
+        return fail(QStringLiteral(
+            "Choose at least one rule for this smart folder."));
+    if (error) error->clear();
+    return sf;
+}
+QVariantMap NotesBackend::smartFolderById(const QString& id) const {
+    if (id.isEmpty()) return {};
+    for (const QVariant& v : m_smartFolders)
+        if (v.toMap().value(QStringLiteral("id")).toString() == id)
+            return v.toMap();
+    return {};
+}
+bool NotesBackend::matchesQuery(const QVariantMap& stored,
+                                const QString& q) const {
+    if (q.isEmpty()) return true;
+    // Match against the effective (visible) content only: a locked
+    // note that is not session-unlocked matches on title/tags alone
+    // -- its body and attachment names are ciphertext, not searchable.
+    const QVariantMap eff = enriched(stored);
+    if (eff.value(QStringLiteral("title")).toString()
+            .contains(q, Qt::CaseInsensitive)
+        || plainText(eff.value(QStringLiteral("body")).toString())
+               .contains(q, Qt::CaseInsensitive))
+        return true;
+    for (const QVariant& av :
+         eff.value(QStringLiteral("attachments")).toList())
+        if (av.toMap().value(QStringLiteral("name")).toString()
+                .contains(q, Qt::CaseInsensitive))
+            return true;
+    // "#work" and "work" both find the #work tag.
+    const QString qTag = q.startsWith(QLatin1Char('#'))
+        ? q.mid(1).trimmed() : q;
+    if (qTag.isEmpty()) return false;
+    for (const QString& t : noteTags(stored))
+        if (t.contains(qTag, Qt::CaseInsensitive)) return true;
+    return false;
+}
+bool NotesBackend::matchesSmartFolder(const QVariantMap& sf,
+                                      const QVariantMap& stored) const {
+    if (stored.value(QStringLiteral("deleted")).toBool()) return false;
+    const QString folder = sf.value(QStringLiteral("folder")).toString();
+    if (!folder.isEmpty()
+        && stored.value(QStringLiteral("folder")).toString() != folder)
+        return false;
+    const QString tag = sf.value(QStringLiteral("tag")).toString();
+    if (!tag.isEmpty() && !hasTag(stored, tag)) return false;
+    if (sf.value(QStringLiteral("pinnedOnly")).toBool()
+        && !stored.value(QStringLiteral("pinned")).toBool())
+        return false;
+    if (sf.value(QStringLiteral("hasAttachments")).toBool()
+        && enriched(stored).value(QStringLiteral("attachments"))
+               .toList().isEmpty())
+        return false; // locked-and-shut: attachments are ciphertext
+    const int days = sf.value(QStringLiteral("modifiedWithinDays")).toInt();
+    if (days > 0) {
+        const QDateTime updated = QDateTime::fromString(
+            stored.value(QStringLiteral("updated")).toString(),
+            Qt::ISODateWithMs);
+        if (!updated.isValid()
+            || updated < QDateTime::currentDateTime().addDays(-days))
+            return false;
+    }
+    return matchesQuery(stored,
+                        sf.value(QStringLiteral("query")).toString());
+}
+QVariantList NotesBackend::smartFolders() const {
+    QVariantList out;
+    for (const QVariant& v : m_smartFolders) {
+        QVariantMap sf = v.toMap();
+        sf[QStringLiteral("count")] =
+            smartFolderCount(sf.value(QStringLiteral("id")).toString());
+        out << sf;
+    }
+    return out;
+}
+int NotesBackend::smartFolderCount(const QString& id) const {
+    const QVariantMap sf = smartFolderById(id);
+    if (sf.isEmpty()) return 0;
+    int n = 0;
+    for (const QVariant& v : m_notes)
+        if (matchesSmartFolder(sf, v.toMap())) ++n;
+    return n;
+}
+QString NotesBackend::describeSmartFolder(const QString& id) const {
+    const QVariantMap sf = smartFolderById(id);
+    if (sf.isEmpty()) return QString();
+    QStringList parts;
+    const QString query = sf.value(QStringLiteral("query")).toString();
+    if (!query.isEmpty())
+        parts << QStringLiteral("contains “%1”").arg(query);
+    const QString tag = sf.value(QStringLiteral("tag")).toString();
+    if (!tag.isEmpty()) parts << QStringLiteral("#%1").arg(tag);
+    const QString folder = sf.value(QStringLiteral("folder")).toString();
+    if (!folder.isEmpty())
+        parts << QStringLiteral("in %1").arg(folder);
+    if (sf.value(QStringLiteral("pinnedOnly")).toBool())
+        parts << QStringLiteral("pinned");
+    if (sf.value(QStringLiteral("hasAttachments")).toBool())
+        parts << QStringLiteral("with attachments");
+    const int days = sf.value(QStringLiteral("modifiedWithinDays")).toInt();
+    if (days == 1) parts << QStringLiteral("edited today");
+    else if (days > 0)
+        parts << QStringLiteral("edited in the last %1 days").arg(days);
+    return parts.join(QStringLiteral(" · "));
+}
+QVariantMap NotesBackend::createSmartFolder(const QString& name,
+                                            const QVariantMap& criteria) {
+    QVariantMap in = criteria;
+    in[QStringLiteral("name")] = name;
+    in[QStringLiteral("id")] = newId();
+    in[QStringLiteral("created")] = nowIso();
+    in[QStringLiteral("updated")] = nowIso();
+    QString error;
+    const QVariantMap sf = cleanSmartFolder(in, &error, false);
+    if (sf.isEmpty()) return errResult(error);
+    for (const QVariant& v : m_smartFolders)
+        if (v.toMap().value(QStringLiteral("name")).toString().compare(
+                sf.value(QStringLiteral("name")).toString(),
+                Qt::CaseInsensitive) == 0)
+            return errResult(QStringLiteral(
+                "A smart folder with that name already exists."));
+    m_smartFolders << sf;
+    persistSmartFolders();
+    if (!m_error.isEmpty()) return errResult(m_error);
+    QVariantMap r = okResult();
+    r[QStringLiteral("id")] = sf.value(QStringLiteral("id"));
+    return r;
+}
+QVariantMap NotesBackend::updateSmartFolder(const QString& id,
+                                            const QString& name,
+                                            const QVariantMap& criteria) {
+    for (QVariant& v : m_smartFolders) {
+        const QVariantMap old = v.toMap();
+        if (old.value(QStringLiteral("id")).toString() != id) continue;
+        QVariantMap in = criteria;
+        in[QStringLiteral("name")] = name;
+        in[QStringLiteral("id")] = id;
+        in[QStringLiteral("created")] =
+            old.value(QStringLiteral("created"));
+        in[QStringLiteral("updated")] = nowIso();
+        QString error;
+        const QVariantMap sf = cleanSmartFolder(in, &error, false);
+        if (sf.isEmpty()) return errResult(error);
+        for (const QVariant& e : m_smartFolders) {
+            const QVariantMap em = e.toMap();
+            if (em.value(QStringLiteral("id")).toString() != id
+                && em.value(QStringLiteral("name")).toString().compare(
+                       sf.value(QStringLiteral("name")).toString(),
+                       Qt::CaseInsensitive) == 0)
+                return errResult(QStringLiteral(
+                    "A smart folder with that name already exists."));
+        }
+        v = sf;
+        persistSmartFolders();
+        return m_error.isEmpty() ? okResult() : errResult(m_error);
+    }
+    return errResult(QStringLiteral("That smart folder no longer exists."));
+}
+QVariantMap NotesBackend::deleteSmartFolder(const QString& id) {
+    const int before = m_smartFolders.size();
+    m_smartFolders.erase(
+        std::remove_if(m_smartFolders.begin(), m_smartFolders.end(),
+            [&id](const QVariant& v) {
+                return v.toMap().value(QStringLiteral("id")).toString()
+                    == id; }),
+        m_smartFolders.end());
+    if (m_smartFolders.size() == before)
+        return errResult(
+            QStringLiteral("That smart folder no longer exists."));
+    persistSmartFolders();
+    return m_error.isEmpty() ? okResult() : errResult(m_error);
+}
+void NotesBackend::rewriteSmartCriteria(const QString& key,
+                                        const QString& from,
+                                        const QString& to) {
+    bool changed = false;
+    QVariantList kept;
+    for (const QVariant& v : m_smartFolders) {
+        QVariantMap sf = v.toMap();
+        if (sf.value(key).toString().compare(from, Qt::CaseInsensitive)
+            == 0) {
+            sf[key] = to;
+            sf[QStringLiteral("updated")] = nowIso();
+            changed = true;
+            // Left with no rules it would match everything: remove
+            // it instead of silently widening a saved search.
+            if (!hasSmartCriteria(sf)) continue;
+        }
+        kept << sf;
+    }
+    if (!changed) return;
+    m_smartFolders = kept;
+    persistSmartFolders();
+}
 QVariantList NotesBackend::search(const QString& query, const QString& folder) const {
     const QString q = query.trimmed();
     const QString tag = tagFolderName(folder);
+    const QVariantMap sf = smartFolderById(smartFolderId(folder));
+    const bool smartView = folder.startsWith(QStringLiteral("smart:"));
     QVariantList out;
+    if (smartView && sf.isEmpty()) return out; // deleted smart folder
     for (const QVariant& v : m_notes) {
         const QVariantMap m = v.toMap();
         const bool deleted = m.value(QStringLiteral("deleted")).toBool();
         if (folder == QStringLiteral("Recently Deleted")) { if (!deleted) continue; }
         else if (deleted) continue;
-        else if (!tag.isEmpty()) {
+        else if (smartView) {
+            if (!matchesSmartFolder(sf, m)) continue;
+        } else if (!tag.isEmpty()) {
             if (!hasTag(m, tag)) continue;
         } else if (folder == QStringLiteral("Pinned")) {
             if (!m.value(QStringLiteral("pinned")).toBool()) continue;
         } else if (folder != QStringLiteral("All Notes")
                    && m.value(QStringLiteral("folder")).toString() != folder) continue;
-        // Match against the effective (visible) content only: a locked
-        // note that is not session-unlocked matches on title alone --
-        // its body and attachment names are ciphertext, not searchable.
-        const QVariantMap eff = enriched(m);
-        if (!q.isEmpty()
-            && !eff.value(QStringLiteral("title")).toString().contains(q, Qt::CaseInsensitive)
-            && !plainText(eff.value(QStringLiteral("body")).toString())
-                    .contains(q, Qt::CaseInsensitive)) {
-            bool hit = false;
-            for (const QVariant& av : eff.value(QStringLiteral("attachments")).toList())
-                hit = hit || av.toMap().value(QStringLiteral("name")).toString()
-                                 .contains(q, Qt::CaseInsensitive);
-            // "#work" and "work" both find the #work tag.
-            const QString qTag = q.startsWith(QLatin1Char('#'))
-                ? q.mid(1).trimmed() : q;
-            for (const QString& t : noteTags(m))
-                hit = hit || t.contains(qTag, Qt::CaseInsensitive);
-            if (!hit) continue;
-        }
-        out << eff;
+        if (!matchesQuery(m, q)) continue;
+        out << enriched(m);
     }
     return out;
 }
@@ -1348,6 +1655,7 @@ QVariantMap NotesBackend::emailNotePdf(const QString& id) {
 //   notes/<id>.json          one stored note map per file
 //   attachments/<id>/<file>  attachment files (.enc when locked)
 //   folders.json             folder name list (union-merged)
+//   smartfolders.json        smart folders (union by id, newer wins)
 //   tombstones/<id>.json     {id, deletedAt} permanent deletions
 // The merge is three-way against m_syncBase (last-synced hash per
 // note): only-local-changed pushes, only-remote-changed pulls, both
@@ -1990,6 +2298,90 @@ QVariantMap NotesBackend::syncNow() {
                     QJsonArray::fromVariantList(list)).toJson(), true))
                 problems << QStringLiteral(
                     "Could not write folders.json to the sync folder.");
+        }
+    }
+
+    // Smart folders: union by id, the newer `updated` wins (they
+    // are small named rule sets, not documents; a same-id edit on
+    // both sides keeps the later one and says so in the summary
+    // only via the merged result). Deletion is not propagated, like
+    // folders. A corrupt file is left untouched. Runs after the
+    // folders union so folder criteria validate against merged names.
+    {
+        const QString path =
+            m_syncFolder + QStringLiteral("/smartfolders.json");
+        QVariantList remoteSmart;
+        bool remoteOk = true;
+        if (QFileInfo::exists(path)) {
+            QFile f(path);
+            const QJsonDocument doc = f.open(QIODevice::ReadOnly)
+                ? QJsonDocument::fromJson(f.readAll()) : QJsonDocument();
+            if (!doc.isArray()) {
+                remoteOk = false;
+                problems << QStringLiteral(
+                    "smartfolders.json in the sync folder is "
+                    "unreadable; it was left untouched.");
+            } else {
+                remoteSmart = doc.array().toVariantList();
+            }
+        }
+        if (remoteOk) {
+            bool localChanged = false;
+            for (const QVariant& v : remoteSmart) {
+                QString error;
+                const QVariantMap sf =
+                    cleanSmartFolder(v.toMap(), &error, true);
+                if (sf.isEmpty()
+                    || sf.value(QStringLiteral("id")).toString().isEmpty())
+                    continue; // invalid remote entry: dropped, not trusted
+                bool found = false;
+                for (QVariant& e : m_smartFolders) {
+                    QVariantMap em = e.toMap();
+                    if (em.value(QStringLiteral("id")).toString()
+                        != sf.value(QStringLiteral("id")).toString())
+                        continue;
+                    found = true;
+                    if (sf.value(QStringLiteral("updated")).toString()
+                        > em.value(QStringLiteral("updated")).toString()) {
+                        e = sf;
+                        localChanged = true;
+                    }
+                    break;
+                }
+                if (!found) {
+                    // A name already used by a different id here
+                    // would break the unique-name rule: keep ours.
+                    bool nameTaken = false;
+                    for (const QVariant& e : m_smartFolders)
+                        nameTaken = nameTaken
+                            || e.toMap().value(QStringLiteral("name"))
+                                       .toString().compare(
+                                       sf.value(QStringLiteral("name"))
+                                           .toString(),
+                                       Qt::CaseInsensitive) == 0;
+                    if (!nameTaken) {
+                        m_smartFolders << sf;
+                        localChanged = true;
+                    }
+                }
+            }
+            if (localChanged) persistSmartFolders();
+            // Push the merged set when it differs from the folder's.
+            const QByteArray merged = QJsonDocument(
+                QJsonArray::fromVariantList(m_smartFolders)).toJson();
+            QFile rf(path);
+            const QByteArray current = rf.open(QIODevice::ReadOnly)
+                ? rf.readAll() : QByteArray();
+            const QJsonDocument currentDoc =
+                QJsonDocument::fromJson(current);
+            if (!currentDoc.isArray()
+                || currentDoc.array()
+                       != QJsonArray::fromVariantList(m_smartFolders)) {
+                if (!atomicWriteFile(path, merged, true))
+                    problems << QStringLiteral(
+                        "Could not write smartfolders.json to the "
+                        "sync folder.");
+            }
         }
     }
 
