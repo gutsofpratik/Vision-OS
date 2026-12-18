@@ -163,3 +163,159 @@ GlassWindow {
                 win.progValue = 305419896; win.progEntry = "12345678"; win.progFresh = false
                 if (wantParens) win.progStack = [{ acc: 2, op: "+" }]
             } else if (win.mode === "notes") {
+                notesEdit.text = "Rent share\n12400 / 4\nGroceries\n2380 + 1450 + 620\n15% of salary\n85000 × 15%\nsqrt(2) × 100"
+            } else if (win.rpn) {
+                win.rpnStack = [128, 46]; win.rpnEntry = ""
+            } else if (win.mode === "basic") {
+                win.expr = "128×46"; win.refreshPreview()
+            }
+        }
+        win.notesReady = true
+        win.applySize()
+        if (win.menuOpen) win.openMenu()
+        if (win.mode === "convert") convertInput.forceActiveFocus()
+        else if (win.mode === "notes") notesEdit.forceActiveFocus()
+        else keyCatcher.forceActiveFocus()
+    }
+
+    // ================= converter =================
+    function setCategory(c) {
+        win.category = c
+        var u = Calc.units(c)
+        win.fromUnit = u.length > 3 ? u[3] : u[0]
+        win.toUnit = u.length > 1 ? u[1] : u[0]
+        if (c === "Length") { win.fromUnit = "km"; win.toUnit = "mi" }
+        if (c === "Temperature") { win.fromUnit = "°C"; win.toUnit = "°F" }
+        if (c === "Mass") { win.fromUnit = "kg"; win.toUnit = "lb" }
+        if (c === "Data") { win.fromUnit = "GB"; win.toUnit = "GiB" }
+        win.doConvert(false)
+    }
+    function doConvert(record) {
+        var v = parseFloat(String(convertInput.text).replace(/,/g, ""))
+        if (isNaN(v)) { win.convertResult = "—"; win.convertFormula = qsTr("Type a number to convert."); return }
+        var r = Calc.convertEx(v, win.category, win.fromUnit, win.toUnit, record)
+        if (r.ok) { win.convertResult = Calc.format(r.value); win.convertFormula = r.formula }
+        else { win.convertResult = "—"; win.convertFormula = r.error }
+    }
+
+    // ================= calculator core =================
+    function refreshPreview() {
+        if (win.expr.trim().length === 0) { win.previewText = ""; return }
+        var r = Calc.evaluateEx(win.expr, win.degrees, false)
+        win.previewText = r.ok ? "= " + r.text : ""
+        if (!win.justEvaluated) win.errorText = ""
+    }
+    function insertText(t, freshStart) {
+        if (win.justEvaluated) {
+            win.expr = freshStart ? t : win.lastRaw + t
+            win.justEvaluated = false
+        } else win.expr += t
+        win.refreshPreview()
+    }
+    function currentValue() {
+        var r = Calc.evaluateEx(win.expr, win.degrees, false)
+        return r.ok ? r.value : parseFloat(win.lastRaw)
+    }
+    function displayMain() {
+        if (win.mode === "programmer") return win.progDisplay()
+        if (win.rpn && win.mode === "basic")
+            return win.rpnEntry.length ? win.rpnEntry
+                : (win.rpnStack.length ? Calc.format(win.rpnStack[win.rpnStack.length - 1]) : "0")
+        return win.justEvaluated || win.expr.length === 0 ? win.resultText
+            : (win.previewText.length > 2 ? win.previewText.substring(2)
+                                           : (win.expr || "0"))
+    }
+    function displaySub() {
+        if (win.mode === "programmer") {
+            var ch = win.progChar()
+            return qsTr("Decimal %1").arg(Calc.format(win.progValue))
+                + (ch.length ? "   ·   " + (win.progUnicode ? qsTr("Unicode ") : qsTr("ASCII ")) + ch : "")
+                + (win.progStack.length
+                   ? "   ·   " + "(".repeat(win.progStack.length) : "")
+                + (win.progPending.length ? "   " + win.progPending : "")
+        }
+        if (win.rpn && win.mode === "basic")
+            return win.rpnStack.length
+                ? win.rpnStack.map(function(v) { return Calc.format(v) }).join("  ·  ")
+                : qsTr("RPN — type a number, press enter")
+        if (Calc.hasMemory)
+            return qsTr("M  %1").arg(Calc.format(Calc.memory))
+                   + (win.expr.length ? "   ·   " + win.expr : "")
+        return win.expr
+    }
+
+    // ---- RPN ----
+    function rpnPress(act) {
+        var ops = ["+", "-", "×", "÷", "^", "%"]
+        if (/^[0-9.]$/.test(act)) {
+            if (act === "." && win.rpnEntry.indexOf(".") >= 0) return
+            win.rpnEntry += act; win.errorText = ""; return
+        }
+        if (act === "ac") { win.rpnEntry = ""; win.rpnStack = []; win.errorText = ""; return }
+        if (act === "back") { win.rpnEntry = win.rpnEntry.substring(0, win.rpnEntry.length - 1); return }
+        if (act === "neg") {
+            if (win.rpnEntry.length)
+                win.rpnEntry = win.rpnEntry.startsWith("-") ? win.rpnEntry.substring(1) : "-" + win.rpnEntry
+            else if (win.rpnStack.length) {
+                var s = win.rpnStack.slice(); s[s.length - 1] = -s[s.length - 1]; win.rpnStack = s
+            }
+            return
+        }
+        if (act === "enter" || act === "eq") {
+            if (win.rpnEntry.length) {
+                var v = parseFloat(win.rpnEntry)
+                if (!isNaN(v)) win.rpnStack = win.rpnStack.concat([v])
+                win.rpnEntry = ""
+            } else if (win.rpnStack.length)
+                win.rpnStack = win.rpnStack.concat([win.rpnStack[win.rpnStack.length - 1]])
+            return
+        }
+        if (ops.indexOf(act) >= 0) {
+            if (win.rpnEntry.length) { win.rpnPress("enter") }
+            if (win.rpnStack.length < 2) { win.errorText = qsTr("RPN needs two numbers on the stack"); return }
+            var st = win.rpnStack.slice()
+            var b = st.pop(), a = st.pop(), r = 0
+            if (act === "+") r = a + b
+            else if (act === "-") r = a - b
+            else if (act === "×") r = a * b
+            else if (act === "÷") { if (b === 0) { win.errorText = qsTr("division by zero"); return } r = a / b }
+            else if (act === "^") r = Math.pow(a, b)
+            else if (act === "%") r = a * b / 100
+            st.push(r); win.rpnStack = st; win.errorText = ""
+            return
+        }
+    }
+
+    function press(act) {
+        if (win.mode === "programmer") { win.progPress(act); return }
+        if (win.rpn && win.mode === "basic") { win.rpnPress(act); return }
+        if (act === "ac") {
+            win.expr = ""; win.resultText = "0"; win.lastRaw = "0"
+            win.previewText = ""; win.errorText = ""; win.justEvaluated = false
+            win.pendingOp = ""; return
+        }
+        if (act === "back") {
+            if (win.justEvaluated) { win.expr = ""; win.justEvaluated = false }
+            else {
+                // Delete a whole function token, not just its bracket.
+                var m = win.expr.match(/(asin|acos|atan|asinh|acosh|atanh|sin|cos|tan|sinh|cosh|tanh|sqrt|cbrt|log|ln|exp)\($/)
+                win.expr = m ? win.expr.substring(0, win.expr.length - m[0].length)
+                             : win.expr.substring(0, win.expr.length - 1)
+            }
+            win.refreshPreview(); return
+        }
+        if (act === "eq") {
+            if (win.expr.trim().length === 0) return
+            // "=" auto-closes open brackets: sin(30  ->  sin(30)
+            var open = (win.expr.match(/\(/g) || []).length
+                     - (win.expr.match(/\)/g) || []).length
+            if (open > 0) win.expr += ")".repeat(open)
+            var r = Calc.evaluateEx(win.expr, win.degrees, true)
+            if (r.ok) {
+                win.resultText = r.text; win.lastRaw = String(r.value)
+                win.previewText = ""; win.errorText = ""; win.justEvaluated = true
+                win.pendingOp = ""
+            } else win.errorText = r.error
+            return
+        }
+        if (act === "neg") {
