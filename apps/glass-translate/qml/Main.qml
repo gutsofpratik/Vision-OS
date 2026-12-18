@@ -135,8 +135,15 @@ GlassWindow {
         signal tapped()
         width: Math.min(chipText.implicitWidth + 22, 280)
         height: 30; radius: 15
+        objectName: "localFocus"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: chip.tapped()
+        Keys.onReturnPressed: chip.tapped()
+        Accessible.role: Accessible.Button
+        Accessible.name: chip.label
         color: chipArea.containsMouse ? Theme.selection : Theme.grouped
-        border.width: 1; border.color: Theme.separator
+        border.width: chip.activeFocus ? 2 : 1
+        border.color: chip.activeFocus ? Theme.accent : Theme.separator
         scale: chipArea.pressed ? 0.95 : 1
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on scale { NumberAnimation { duration: Theme.fadeMs
