@@ -51,14 +51,16 @@ public:
     bool isGlass() const { return m_appId.startsWith(QStringLiteral("org.glassos.")); }
 
     // org.glassos.ShellMenu (also QML-callable for QA)
-    Q_INVOKABLE void SetFocusedApp(const QString& appId, const QString& appName,
+public slots:
+    void SetFocusedApp(const QString& appId, const QString& appName,
                                    const QString& title, const QString& menusJson,
                                    bool canBack, bool canUndo);
-    Q_INVOKABLE void ClearFocusedApp(const QString& appId);
+    void ClearFocusedApp(const QString& appId);
     // Called by the KWin focus-reporter script on windowActivated.
-    Q_INVOKABLE void SetFocusedWindow(const QString& caption,
+    void SetFocusedWindow(const QString& caption,
                                       const QString& resourceClass,
                                       const QString& resourceName, int pid);
+public:
     // Dispatch a menu item. actionId "app:<id>" goes to the focused app
     // (Glass signal or dbusmenu Event); returns false for shell actions.
     Q_INVOKABLE bool invokeAction(const QString& actionId, int dbusMenuId);
