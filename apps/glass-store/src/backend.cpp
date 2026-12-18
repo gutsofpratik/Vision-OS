@@ -802,3 +802,123 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
     if (source == QStringLiteral("Flatpak")) { install(remote, appId); return; }
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (source == QStringLiteral("AUR")) {
+        // Backend-pending, labelled: an AUR build runs arbitrary PKGBUILD
+        // code, and --noconfirm would skip the review entirely. Refuse
+        // until a real PKGBUILD review sheet exists.
+        m_status = QStringLiteral("AUR install of %1 is not wired yet: it needs a PKGBUILD review step first (backend-pending). Review it, then install from Terminal with %2 -S %1.")
+                       .arg(appId, m_aur.isEmpty() ? QStringLiteral("yay") : m_aur);
+        emit changed();
+        return;
+    }
+    const QString pk = pkexecPath();
+    if (pk.isEmpty()) {
+        m_status = QStringLiteral("pkexec is not installed; Arch installs need admin authorisation, nothing faked.");
+        emit changed(); return;
+    }
+    run({m_pacman, QStringLiteral("-S"), QStringLiteral("--needed"), QStringLiteral("--noconfirm"),
+         remote + QLatin1Char('/') + appId},
+        QStringLiteral("Arch install of %1/%2").arg(remote, appId), pk);
+}
+void StoreBackend::removeApp(const QString& source, const QString& appId) {
+    if (source == QStringLiteral("Flatpak")) { uninstall(appId); return; }
+    if (!safeId(appId)) { m_status = QStringLiteral("refused: unsafe package name"); emit changed(); return; }
+    const QString pk = pkexecPath();
+    if (pk.isEmpty()) {
+        m_status = QStringLiteral("pkexec is not installed; Arch removal needs admin authorisation, nothing faked.");
+        emit changed(); return;
+    }
+    // -R only (not -Rns): never cascade-remove dependencies silently.
+    run({m_pacman, QStringLiteral("-R"), QStringLiteral("--noconfirm"), appId},
+        QStringLiteral("Arch remove of %1").arg(appId), pk);
+}
+void StoreBackend::updateApp(const QString& source, const QString& appId) {
+    if (source == QStringLiteral("Flatpak")) { updateOne(appId); return; }
+    if (!safeId(appId)) { m_status = QStringLiteral("refused: unsafe package name"); emit changed(); return; }
+    const QString pk = pkexecPath();
+    if (pk.isEmpty()) {
+        m_status = QStringLiteral("pkexec is not installed; Arch updates need admin authorisation, nothing faked.");
+        emit changed(); return;
+    }
+    // Never `pacman -S <one pkg>` against a newer sync DB: that is a
+    // partial upgrade and can break the system. Arch updates apply as
+    // one full -Syu in System Update (snapshot first).
+    m_status = QStringLiteral("%1 updates with the full system update — open System Update (snapshot first, no forced reboot).").arg(appId);
+    emit changed();
+}
+
+// ---- System Update (all Arch-related updates; snapshot-first) ----
+QString StoreBackend::systemStatusLine() const {
+    if (m_systemUpdates.isEmpty())
+        return QStringLiteral("System is up to date (Arch repositories checked read-only).");
+    return QStringLiteral("%1 system update(s) available — snapshot first, then one full pacman -Syu. No forced reboot.")
+        .arg(m_systemUpdates.size());
+}
+void StoreBackend::noteReboot(const QVariantList& rows) {
+    m_rebootRecommended = false;
+    for (const QVariant& v : rows) {
+        const QString n = v.toMap().value(QStringLiteral("appId")).toString();
+        if (n.startsWith(QStringLiteral("linux")) || n == QStringLiteral("systemd")
+            || n == QStringLiteral("glibc") || n.startsWith(QStringLiteral("nvidia")))
+            m_rebootRecommended = true;
+    }
+}
+void StoreBackend::finishSystemCheck() {
+    // Snapshot health is part of the verdict, checked every time.
+    const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    if (!snapper.isEmpty()) {
+        QTimer::singleShot(0, this, [this, snapper] {
+            run({QStringLiteral("-c"), QStringLiteral("root"), QStringLiteral("list")},
+                QStringLiteral("snapshot status"), snapper);
+        });
+        m_status = systemStatusLine();
+        emit changed(); return;
+    }
+    m_snapshotStatus = QStandardPaths::findExecutable(QStringLiteral("timeshift")).isEmpty()
+        ? QStringLiteral("No snapshot tool found (snapper/timeshift) — updating has no rollback safety net.")
+        : QStringLiteral("timeshift found; snapshot creation is not wired yet — no automatic rollback point.");
+    m_status = systemStatusLine();
+    emit changed();
+}
+void StoreBackend::checkSystemUpdates() {
+    if (m_busy) { m_pendingSystemCheck = true; return; }
+    // Read-only: checkupdates syncs a TEMP database; pacman -Qu reads
+    // the existing sync DB. Never a bare -Sy (partial-upgrade risk).
+    if (m_pacman.isEmpty()) {
+        m_status = QStringLiteral("pacman is not installed here; system updates unavailable, nothing invented.");
+        emit changed(); return;
+    }
+    const QString cu = QStandardPaths::findExecutable(QStringLiteral("checkupdates"));
+    if (!cu.isEmpty()) { run({}, QStringLiteral("system update check"), cu); return; }
+    run({QStringLiteral("-Qu")}, QStringLiteral("system update check"), m_pacman);
+}
+void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
+    if (m_pacman.isEmpty()) {
+        m_status = QStringLiteral("pacman is not installed here; nothing to apply.");
+        emit changed(); return;
+    }
+    const QString pk = pkexecPath();
+    if (pk.isEmpty()) {
+        m_status = QStringLiteral("pkexec is not installed; system updates need admin authorisation, nothing faked.");
+        emit changed(); return;
+    }
+    const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    if (!snapper.isEmpty()) {
+        // Fixed script, no user input interpolated: snapshot must
+        // succeed before pacman runs; failure stops the update.
+        run({QStringLiteral("/bin/sh"), QStringLiteral("-c"),
+             QStringLiteral("snapper -c root create --description 'Vision pre-update' && pacman -Syu --noconfirm")},
+            QStringLiteral("system update apply (snapshot first)"), pk);
+        return;
+    }
+    if (!allowNoSnapshot) {
+        m_status = QStringLiteral("No snapshot tool (snapper) — refusing to update without a rollback point unless you confirm explicitly.");
+        emit changed(); return;
+    }
+    run({m_pacman, QStringLiteral("-Syu"), QStringLiteral("--noconfirm")},
+        QStringLiteral("system update apply (no snapshot — confirmed)"), pk);
+}
+
+bool StoreBackend::snapshotAvailable() const {
+    return !QStandardPaths::findExecutable(QStringLiteral("snapper")).isEmpty();
+}
