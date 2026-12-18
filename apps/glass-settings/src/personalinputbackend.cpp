@@ -1,5 +1,7 @@
 #include "personalinputbackend.h"
+#include <QDateTime>
 #include <QDir>
+#include <QUrl>
 #include <QMap>
 #include <QFile>
 #include <QFileInfo>
@@ -463,6 +465,17 @@ static QString backupWatchScriptPath() {
     return dir + QStringLiteral("/glass-backup-watch.sh");
 }
 
+// Organisation named by a profile file, from the plist
+// PayloadOrganization value (empty when unnamed/unreadable).
+static QString profileOrganisation(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return QString();
+    const QString text = QString::fromUtf8(f.read(1024 * 1024));
+    static const QRegularExpression re(QStringLiteral(
+        "PayloadOrganization</key>\\s*<string>([^<]+)</string>"));
+    return re.match(text).captured(1).trimmed();
+}
+
 void PersonalInputBackend::readAll() {
     const QString kwin = kwinPath();
     const bool lamp = asBool(iniGet(kwin, QStringLiteral("Plugins"),
@@ -769,6 +782,20 @@ void PersonalInputBackend::readAll() {
         m_oldestBackup = snapshots.snaps.first().second;
         m_lastBackup = snapshots.snaps.last().second;
     }
+    // Restore picker: newest snapshot first; the first entry
+    // is the resting value, picking a snapshot asks first.
+    m_snapshotOptions.clear();
+    if (!snapshots.ok || snapshots.snaps.isEmpty()) {
+        m_snapshotOptions << (snapshots.ok
+            ? tr("No snapshots available") : snapshots.error);
+    } else {
+        m_snapshotOptions << tr("Choose a snapshot…");
+        for (int i = snapshots.snaps.size() - 1; i >= 0; --i)
+            m_snapshotOptions << tr("#%1 · %2")
+                .arg(snapshots.snaps.at(i).first)
+                .arg(snapshots.snaps.at(i).second);
+    }
+    m_snapshotRestore = m_snapshotOptions.first();
     m_backupAuto = tr("Manually");
     {
         const QString timerPath = etcRoot()
@@ -804,6 +831,52 @@ void PersonalInputBackend::readAll() {
             out, err, 3000)
             && out == QStringLiteral("enabled");
     }
+    // Automatic time zone: glass-autotz timer on disk and
+    // enabled (same read-back shape as the backup timer).
+    m_autoTimeZone = false;
+    if (QFile::exists(etcRoot() + QStringLiteral(
+            "/systemd/system/glass-autotz.timer"))) {
+        QString out, err;
+        m_autoTimeZone = runCapture(
+            QStringLiteral("systemctl"),
+            {QStringLiteral("is-enabled"),
+             QStringLiteral("glass-autotz.timer")},
+            out, err, 3000) && out == QStringLiteral("enabled");
+    }
+
+    // Device profiles: files an organisation installed into
+    // /etc/vision/profiles (or /var/lib/vision/profiles),
+    // read live; no enrolment agent applies them yet.
+    {
+        int count = 0;
+        QStringList organisations;
+        for (const QString& dir :
+             {etcRoot() + QStringLiteral("/vision/profiles"),
+              QStringLiteral("/var/lib/vision/profiles")}) {
+            for (const QString& name :
+                 QDir(dir).entryList(QDir::Files)) {
+                ++count;
+                const QString org =
+                    profileOrganisation(dir + QLatin1Char('/')
+                                        + name);
+                if (!org.isEmpty()
+                    && !organisations.contains(org))
+                    organisations << org;
+            }
+        }
+        m_deviceProfiles = count == 0
+            ? tr("None installed")
+            : tr("%1 profile file(s) present").arg(count);
+        m_enrolmentStatus = count == 0
+            ? tr("Not managed")
+            : tr("Profile files present · no enrolment agent "
+                 "applies them yet");
+        m_managedBy = count == 0 ? tr("Not managed")
+            : organisations.isEmpty()
+                ? tr("Organisation not named in profile")
+                : organisations.join(QStringLiteral(", "));
+    }
+
     // Root volume from /proc/mounts (test hook like the others).
     m_rootVolume = tr("Unknown");
     {
@@ -3584,4 +3657,355 @@ void PersonalInputBackend::setSwitchToSpace(bool on) {
         fail(tr("Window switcher Space scope did not re-read as "
                 "written in kwinrc."));
     else emit changed();
+}
+
+
+// ---- General subpages: Date & Time, Dictionary, Device
+// Management, Backup restore (see header). ----
+
+void PersonalInputBackend::setAutoTimeZone(bool on) {
+    m_error.clear(); m_status.clear();
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+            .isEmpty()) {
+        fail(tr("pkexec is not installed, so administrator "
+                "approval cannot be asked for the time zone "
+                "timer."));
+        return;
+    }
+    const QString destDir =
+        etcRoot() + QStringLiteral("/systemd/system");
+    const QString scriptDest =
+        etcRoot() + QStringLiteral("/vision/glass-autotz.sh");
+    QString out, err;
+    bool ok = false;
+    if (!on) {
+        ok = runCapture(
+            QStringLiteral("pkexec"),
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral("systemctl disable --now "
+                            "glass-autotz.timer 2>/dev/null; "
+                            "rm -f \"$1/glass-autotz.timer\" "
+                            "\"$1/glass-autotz.service\" \"$2\"; "
+                            "systemctl daemon-reload"),
+             QStringLiteral("sh"), destDir, scriptDest},
+            out, err, 120000);
+    } else {
+        const QString curl =
+            QStandardPaths::findExecutable(QStringLiteral("curl"));
+        const QString timedatectl = QStandardPaths::findExecutable(
+            QStringLiteral("timedatectl"));
+        if (curl.isEmpty() || timedatectl.isEmpty()) {
+            fail(tr("curl and timedatectl are needed to look up "
+                    "the network location's time zone; one of "
+                    "them is not installed."));
+            return;
+        }
+        // Test hook (inert when unset): zoneinfo tree root.
+        QString zoneinfo =
+            qEnvironmentVariable("GLASS_SETTINGS_ZONEINFO_ROOT");
+        if (zoneinfo.isEmpty())
+            zoneinfo = QStringLiteral("/usr/share/zoneinfo");
+        // The script runs as root from the timer, so it trusts
+        // nothing from the network: the reply must be a plain
+        // zone name that exists in the zoneinfo tree, and it
+        // is passed as one argument, never through a shell.
+        // Offline / lookup failure exits 0 and changes nothing.
+        const QString script = QStringLiteral(
+            "#!/bin/sh\n"
+            "# Managed by Vision Settings: set the system time "
+            "zone\n# from the network (IP) location.\n"
+            "zone=$(\"%1\" -fsS --max-time 10 "
+            "https://ipapi.co/timezone/ 2>/dev/null) || exit 0\n"
+            "zone=$(printf %s \"$zone\" | tr -d ' \\r\\n\\t')\n"
+            "case \"$zone\" in ''|*[!A-Za-z/_+-]*|/*|*..*) "
+            "exit 0;; esac\n"
+            "[ -f \"%2/$zone\" ] || exit 0\n"
+            "cur=$(\"%3\" show -p Timezone --value "
+            "2>/dev/null)\n"
+            "[ \"$cur\" = \"$zone\" ] && exit 0\n"
+            "exec \"%3\" set-timezone \"$zone\"\n")
+            .arg(curl, zoneinfo, timedatectl);
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision automatic time zone\n"
+            "After=network-online.target\n"
+            "Wants=network-online.target\n\n"
+            "[Service]\nType=oneshot\n"
+            "ExecStart=/bin/sh \"%1\"\n").arg(scriptDest);
+        const QString timer = QStringLiteral(
+            "[Unit]\nDescription=Vision automatic time zone\n\n"
+            "[Timer]\nOnBootSec=2min\nOnUnitActiveSec=6h\n"
+            "Persistent=true\n\n"
+            "[Install]\nWantedBy=timers.target\n");
+        QString cache = QStandardPaths::writableLocation(
+            QStandardPaths::CacheLocation);
+        if (cache.isEmpty()) cache = QDir::tempPath();
+        QDir().mkpath(cache);
+        const QString tmpScript = cache + QStringLiteral("/glass-autotz.sh");
+        const QString tmpService =
+            cache + QStringLiteral("/glass-autotz.service");
+        const QString tmpTimer =
+            cache + QStringLiteral("/glass-autotz.timer");
+        QString error;
+        if (!writeText(tmpScript, script, error)
+            || !writeText(tmpService, service, error)
+            || !writeText(tmpTimer, timer, error)) {
+            fail(error); return;
+        }
+        ok = runCapture(
+            QStringLiteral("pkexec"),
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral("install -D -m 0755 \"$1\" \"$4\" && "
+                            "install -D -m 0644 \"$2\" "
+                            "\"$5/glass-autotz.service\" && "
+                            "install -D -m 0644 \"$3\" "
+                            "\"$5/glass-autotz.timer\" && "
+                            "systemctl daemon-reload && "
+                            "systemctl enable --now "
+                            "glass-autotz.timer && "
+                            "systemctl start glass-autotz.service"),
+             QStringLiteral("sh"), tmpScript, tmpService,
+             tmpTimer, scriptDest, destDir},
+            out, err, 120000);
+    }
+    if (!ok) {
+        fail(tr("The automatic time zone change failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    if (m_autoTimeZone != on)
+        fail(tr("Automatic time zone was turned %1, but the "
+                "glass-autotz timer does not confirm it.")
+                 .arg(on ? tr("on") : tr("off")));
+    else {
+        m_status = on
+            ? tr("The time zone will follow your network "
+                 "location (checked every 6 hours).")
+            : tr("Automatic time zone is off; the current "
+                 "zone stays until you change it.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setManualDateTime(const QString& text) {
+    m_error.clear(); m_status.clear();
+    const QString trimmed = text.trimmed();
+    QDateTime when = QDateTime::fromString(
+        trimmed, QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    if (!when.isValid())
+        when = QDateTime::fromString(
+            trimmed, QStringLiteral("yyyy-MM-dd HH:mm"));
+    if (!when.isValid() || when.date().year() < 2000
+        || when.date().year() > 2100) {
+        fail(tr("Enter the date and time as yyyy-MM-dd HH:mm, "
+                "for example 2026-12-19 14:30."));
+        return;
+    }
+    const QString timedatectl = QStandardPaths::findExecutable(
+        QStringLiteral("timedatectl"));
+    if (timedatectl.isEmpty()
+        || QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+               .isEmpty()) {
+        fail(tr("timedatectl and pkexec are needed to set the "
+                "system clock; one of them is not installed."));
+        return;
+    }
+    const QString stamp =
+        when.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    QString out, err;
+    if (!runCapture(
+            QStringLiteral("pkexec"),
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral("\"$1\" set-ntp false && "
+                            "\"$1\" set-time \"$2\""),
+             QStringLiteral("sh"), timedatectl, stamp},
+            out, err, 120000)) {
+        fail(tr("Setting the date and time failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    // Re-read: network time must now be off, or the manual
+    // clock would be overwritten at the next sync.
+    QString showOut, showErr;
+    const bool ntpOff = runCapture(
+        timedatectl,
+        {QStringLiteral("show"), QStringLiteral("-p"),
+         QStringLiteral("NTP"), QStringLiteral("--value")},
+        showOut, showErr, 8000)
+        && showOut.trimmed() == QStringLiteral("no");
+    readAll();
+    if (!ntpOff)
+        fail(tr("The clock was set to %1, but timedatectl does "
+                "not confirm network time is off, so it may "
+                "be overwritten.").arg(stamp));
+    else {
+        m_status = tr("Date and time set to %1. Network time "
+                      "is off.").arg(stamp);
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::downloadDictionaries() {
+    m_error.clear(); m_status.clear();
+    readAll();
+    QStringList packages;
+    if (m_dictEnglish != tr("Installed"))
+        packages << QStringLiteral("hunspell-en_GB");
+    if (m_thesaurus != tr("Installed"))
+        packages << QStringLiteral("mythes-en");
+    const bool indicMissing = m_dictHindi != tr("Installed")
+        || m_dictMarathi != tr("Installed");
+    if (packages.isEmpty()) {
+        m_status = indicMissing
+            ? tr("English dictionary and thesaurus are already "
+                 "installed. Hindi and Marathi have no official "
+                 "Arch package, so they cannot be downloaded "
+                 "here.")
+            : tr("All dictionaries are already installed.");
+        emit changed();
+        return;
+    }
+    const QString pacman =
+        QStandardPaths::findExecutable(QStringLiteral("pacman"));
+    if (pacman.isEmpty()
+        || QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+               .isEmpty()) {
+        fail(tr("pacman and pkexec are needed to install "
+                "dictionary packages; one of them is not "
+                "installed."));
+        return;
+    }
+    QStringList args = {pacman, QStringLiteral("-S"),
+                        QStringLiteral("--needed"),
+                        QStringLiteral("--noconfirm")};
+    args += packages;
+    QString out, err;
+    if (!runCapture(QStringLiteral("pkexec"), args, out, err,
+                    600000)) {
+        fail(tr("Installing %1 failed: %2")
+                 .arg(packages.join(QStringLiteral(", ")),
+                      err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    const bool englishOk = !packages.contains(
+                               QStringLiteral("hunspell-en_GB"))
+        || m_dictEnglish == tr("Installed");
+    const bool thesaurusOk = !packages.contains(
+                                 QStringLiteral("mythes-en"))
+        || m_thesaurus == tr("Installed");
+    if (!englishOk || !thesaurusOk)
+        fail(tr("pacman reported success, but the dictionary "
+                "files are still not on disk."));
+    else {
+        m_status = tr("Installed %1 for offline look-up.%2")
+                       .arg(packages.join(QStringLiteral(", ")),
+                            indicMissing
+                                ? tr(" Hindi and Marathi have no "
+                                     "official Arch package, so "
+                                     "they were not downloaded.")
+                                : QString());
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::installProfile(const QString& path) {
+    m_error.clear(); m_status.clear();
+    QString local = path;
+    if (local.startsWith(QStringLiteral("file://")))
+        local = QUrl(local).toLocalFile();
+    QFile f(local);
+    if (!f.open(QIODevice::ReadOnly)) {
+        fail(tr("Could not read %1.").arg(local));
+        return;
+    }
+    const QByteArray content = f.read(5 * 1024 * 1024 + 1);
+    if (content.size() > 5 * 1024 * 1024) {
+        fail(tr("That file is too large to be a configuration "
+                "profile."));
+        return;
+    }
+    const QString text = QString::fromUtf8(content);
+    if (!text.contains(QStringLiteral("PayloadType"))
+        && !text.contains(QStringLiteral("PayloadOrganization"))) {
+        fail(tr("That file is not a configuration profile: it "
+                "carries no PayloadType or "
+                "PayloadOrganization."));
+        return;
+    }
+    QString name = QFileInfo(local).fileName();
+    name.replace(QRegularExpression(
+                     QStringLiteral("[^A-Za-z0-9._-]")),
+                 QStringLiteral("_"));
+    if (name.isEmpty() || name.startsWith(QLatin1Char('.')))
+        name = QStringLiteral("profile.mobileconfig");
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+            .isEmpty()) {
+        fail(tr("pkexec is not installed, so administrator "
+                "approval cannot be asked to install the "
+                "profile."));
+        return;
+    }
+    const QString dest = etcRoot()
+        + QStringLiteral("/vision/profiles/") + name;
+    QString out, err;
+    if (!runCapture(
+            QStringLiteral("pkexec"),
+            {QStringLiteral("install"), QStringLiteral("-D"),
+             QStringLiteral("-m"), QStringLiteral("0644"),
+             local, dest},
+            out, err, 120000)) {
+        fail(tr("Installing the profile failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    if (!QFile::exists(dest))
+        fail(tr("The profile was installed, but %1 is not on "
+                "disk.").arg(dest));
+    else {
+        m_status = tr("Profile installed to %1. No enrolment "
+                      "agent applies its payloads yet, so "
+                      "nothing on this computer changes until "
+                      "one lands.").arg(dest);
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::restoreSnapshot(const QString& label) {
+    m_error.clear(); m_status.clear();
+    static const QRegularExpression re(
+        QStringLiteral("^#(\\d+)\\b"));
+    const auto match = re.match(label);
+    if (!match.hasMatch()
+        || !m_snapshotOptions.contains(label)) {
+        fail(tr("Choose a snapshot from the list first."));
+        return;
+    }
+    const QString number = match.captured(1);
+    const QString snapper =
+        QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    if (snapper.isEmpty()
+        || QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+               .isEmpty()) {
+        fail(tr("snapper and pkexec are needed to restore a "
+                "snapshot; one of them is not installed."));
+        return;
+    }
+    QString out, err;
+    if (!runCapture(
+            QStringLiteral("pkexec"),
+            {snapper, QStringLiteral("-c"),
+             QStringLiteral("root"), QStringLiteral("rollback"),
+             number},
+            out, err, 300000)) {
+        fail(tr("Restoring snapshot %1 failed: %2")
+                 .arg(number, err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    m_status = tr("Snapshot %1 will be restored at the next "
+                  "restart. Restart to finish; until then this "
+                  "system keeps running as it is.").arg(number);
+    emit changed();
 }
