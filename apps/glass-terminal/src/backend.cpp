@@ -94,6 +94,11 @@ int TerminalBackend::createSessionIn(int cols, int rows, const QString& cwd) {
         if (s > STDERR_FILENO) ::close(s);
         ::close(master);
         ::setenv("TERM", "xterm-256color", 1);
+        // So shell-integration snippets (shell-integration/) and
+        // prompts can tell they are running under Glass Terminal
+        // and emit OSC 133 prompt marks / OSC 7 cwd reports.
+        ::setenv("TERM_PROGRAM", "GlassTerminal", 1);
+        ::setenv("GLASS_TERMINAL", "1", 1);
         if (::chdir(home.constData()) != 0) { /* shell still starts in inherited cwd */ }
         ::execl(shell.constData(), shell.constData(), "-i", nullptr);
         const char* msg = "Glass Terminal: could not start your shell.\r\n";
@@ -166,7 +171,19 @@ void TerminalBackend::clearSession(int id) {
     auto it = m_sessions.find(id);
     if (it == m_sessions.end()) return;
     it->grid.clear();
+    it->grid.takeEvents(); // drop the marksChanged clear() raised
+    emit promptMarksChanged(id, QVariantList());
     emitScreen(id);
+}
+static QVariantList marksVariant(const VtGrid& grid) {
+    QVariantList out;
+    for (const VtGrid::PromptMark& m : grid.promptMarks())
+        out.append(QVariantMap{
+            {QStringLiteral("line"), m.line},
+            {QStringLiteral("commandLine"), m.commandLine},
+            {QStringLiteral("exitCode"), m.exitCode},
+            {QStringLiteral("finished"), m.finished}});
+    return out;
 }
 void TerminalBackend::drain(int id) {
     auto it = m_sessions.find(id);
@@ -185,6 +202,8 @@ void TerminalBackend::drain(int id) {
     for (const QString& title : ev.titles) emit titleChanged(id, title);
     for (const QString& cwd : ev.cwds) emit cwdChanged(id, cwd);
     for (int i = 0; i < ev.bells; ++i) emit bell(id);
+    if (ev.marksChanged)
+        emit promptMarksChanged(id, marksVariant(it->grid));
     emitScreen(id);
 }
 void TerminalBackend::reap() {
