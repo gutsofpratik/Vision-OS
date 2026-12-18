@@ -258,3 +258,40 @@ live files:
 
 - Dock: magnification peak 4px offset fixed (pointer now plate
   coords, same space as `cellCentre`); tooltip clears on icon-gap
+  exit, not only plate exit; letter fallback only on `Image.Error`/
+  no icon (no loading flash), same for Downloads/Trash.
+- Menu bar: window stays expanded while the exit fade runs and the
+  last menu/submenu model is retained, so closing no longer collapses
+  height to 28px / blanks the panel mid-fade; disabled rows never take
+  the highlight (detail/checkmark white-on-light fixed); keyboard
+  highlight clears when every item is disabled. Right-side text
+  vertical centring and Restart/Shut Down 2-tap confirm were already
+  fixed in the live set — verified, untouched.
+- Search/Launcher/NotificationCard: broken icon path now falls back
+  on `Image.Error` (letter/glyph), not only on empty path, and not
+  while loading.
+- Already fixed before this chunk (verified, not regressed): exact
+  slider fill at 0% + knob, CC content-following height, lock
+  Accessible/reduce-motion, shell Theme reduce-motion tokens (tokens
+  exist; `Theme.reduceMotion` is still not fed from ShellPrefs —
+  LockScreen reads `a11y/reduce-motion` itself).
+- Still open from the audit (not in this chunk's candidate list):
+  Dock icon+dot group centring arithmetic, Trash opens `glass-files`
+  (not the Trash location), Launcher Left/Right arrows + square icon
+  corners, banner removal jump, widgets calendar centring/drag
+  reorder, lock Caps Lock/hint/throttling, notification-centre height
+  math + ageing times.
+
+MPRIS Now Playing landed in the same chunk: `shell/src/mpris.h/.cpp`
+(QML singleton `Mpris`) watches `org.mpris.MediaPlayer2.*` on the
+session bus (ListNames + NameOwnerChanged + PropertiesChanged),
+exposes title/artist/album/artUrl/playbackStatus/playerName/
+canPlayPause/canNext/canPrev + `playPause()/next()/previous()`;
+selection prefers Playing > Paused > Stopped. Control Centre card is
+wired to it (artwork, pause glyph while Playing, per-control
+enablement); no player = honest "Nothing playing". Note: nested
+Metadata `a{sv}` arrives as `QDBusArgument` and must be demarshalled
+explicitly — `toMap()` is empty (caught with a fake QA player).
+Screenshots: `screenshots/integrate/cc-{dark,light}-enlarged.png`
+(no player) and `cc-mpris-qa-*-enlarged.png` (labelled fake QA
+player harness data, not a real track). No ISO built.
