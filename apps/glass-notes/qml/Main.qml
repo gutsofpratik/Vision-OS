@@ -263,6 +263,9 @@ GlassWindow {
                anchors.leftMargin: field.icon.length > 0 ? 32 : 12
                anchors.verticalCenter: parent.verticalCenter
                text: field.placeholder; color: Theme.muted
+               anchors.right: parent.right
+               anchors.rightMargin: field.secret ? 36 : 12
+               elide: Text.ElideRight
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
     }
     // Formatting-bar button: drawn icon, or a typographic label (B/I/U…).
@@ -302,15 +305,19 @@ GlassWindow {
         property bool selected: false; property string badge: ""
         signal clicked()
         width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: 8
-        color: sr.selected ? Theme.selection
+        color: sr.selected ? Theme.sidebarSelection
              : (srArea.containsMouse ? Theme.hover : "transparent")
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { visible: sr.icon.length > 0; name: sr.icon
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             width: 16; height: 16; color: Theme.accent }
         Text { anchors.left: parent.left
                anchors.leftMargin: sr.icon.length > 0 ? 32 : 10
+               anchors.right: parent.right
+               anchors.rightMargin: sr.badge.length > 0 ? 44 : 10
                anchors.verticalCenter: parent.verticalCenter
+               elide: Text.ElideRight
                text: sr.label
                color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -357,7 +364,9 @@ GlassWindow {
             anchors.verticalCenter: parent.verticalCenter
             color: mrow.danger ? Theme.danger : Theme.muted }
         Text { anchors.left: parent.left; anchors.leftMargin: 30
+               anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
+               elide: Text.ElideRight
                text: mrow.label
                color: mrow.danger ? Theme.danger : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
@@ -754,7 +763,7 @@ GlassWindow {
                                             anchors.leftMargin: 8
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: 16; height: 16
-                                            color: "#e8b93e" }
+                                            color: Theme.dark ? "#e8b93e" : "#b8860b" }
                                         Text { anchors.left: parent.left
                                                anchors.leftMargin: 32
                                                anchors.right: parent.right
@@ -869,7 +878,8 @@ GlassWindow {
                             contentHeight: listCol.implicitHeight
                     Flow { id: listCol; width: parent.width
                            spacing: win.viewMode === "gallery" ? 10 : 2
-                        Item { width: parent.width; height: 320
+                        Item { width: parent.width
+                               height: Math.max(320, win.height - 230)
                             visible: win.listFor(win.rev).length === 0
                             Column { anchors.centerIn: parent; spacing: 6
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
@@ -883,6 +893,8 @@ GlassWindow {
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.title3 }
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                                       width: 240; wrapMode: Text.Wrap
+                                       horizontalAlignment: Text.AlignHCenter
                                        visible: win.query.trim().length > 0
                                                 || win.folder === "Recently Deleted"
                                        text: win.query.trim().length > 0
@@ -929,7 +941,10 @@ GlassWindow {
                                                font.pixelSize: 14
                                                font.weight: Font.DemiBold
                                                elide: Text.ElideRight
-                                               width: parent.width - 24 } }
+                                               width: parent.width
+                                                   - (card.modelData.pinned ? 18 : 0)
+                                                   - (card.modelData.locked === true
+                                                      ? 18 : 0) } }
                                     Text { text: win.dateLabel(card.modelData.updated)
                                                + (card.modelData.locked === true
                                                   && card.modelData.sessionUnlocked !== true
@@ -945,7 +960,9 @@ GlassWindow {
                                                   || win.folder === "Pinned"
                                                   || win.query.trim().length > 0
                                            text: card.modelData.folder
-                                           color: Theme.accent; font.family: Theme.font
+                                           color: Theme.muted; font.family: Theme.font
+                                           width: parent.width
+                                           elide: Text.ElideRight
                                            font.pixelSize: Theme.caption
                                            font.weight: Font.DemiBold } }
                                 Rectangle { visible: win.viewMode === "list"
@@ -971,8 +988,8 @@ GlassWindow {
             height: parent.height
             Text { anchors.centerIn: parent
                 visible: win.selectedId.length === 0
-                         && win.listFor(win.rev).length > 0
-                text: qsTr("No note selected")
+                text: win.listFor(win.rev).length > 0
+                      ? qsTr("No note selected") : qsTr("No notes")
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.title3 }
             // Locked-and-shut editor: title + lock only, no body anywhere.
@@ -984,6 +1001,8 @@ GlassWindow {
                     GlassIcon { anchors.centerIn: parent; name: "lock"
                                 width: 30; height: 30; color: Theme.accent } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                    width: Math.min(implicitWidth, editorPane.width - 80)
+                    elide: Text.ElideRight
                     text: win.selectedNote(win.rev).title || qsTr("Untitled")
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
@@ -1008,6 +1027,8 @@ GlassWindow {
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.largeTitle
                             font.weight: Font.DemiBold; clip: true
+                            selectionColor: Theme.selection
+                            selectedTextColor: Theme.text
                             onTextChanged: win.queueSave()
                             Keys.onReturnPressed: noteBody.forceActiveFocus()
                             Text { visible: noteTitle.text.length === 0
@@ -1032,17 +1053,26 @@ GlassWindow {
                         Flow { width: parent.width; spacing: 6
                             visible: (win.selectedNote(win.rev).attachments || []).length > 0
                             Repeater { model: win.selectedNote(win.rev).attachments || []
-                                Rectangle { required property var modelData
-                                    height: 28; radius: 14; color: Theme.hover
-                                    width: chipText.implicitWidth + 44
+                                Rectangle { id: chip; required property var modelData
+                                    height: 28; radius: 14
+                                    color: chipArea.containsMouse
+                                           ? Theme.capsuleHover : Theme.hover
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.fadeMs } }
+                                    width: Math.min(chipText.implicitWidth + 44,
+                                                    writeCol.width)
                                     Text { id: chipText; anchors.left: parent.left
                                            anchors.leftMargin: 12
                                            anchors.verticalCenter: parent.verticalCenter
-                                           text: modelData.name; color: Theme.text
+                                           text: chip.modelData.name; color: Theme.text
                                            font.family: Theme.font
-                                           font.pixelSize: Theme.callout }
-                                    MouseArea { anchors.fill: parent
-                                        onClicked: Qt.openUrlExternally("file://" + modelData.path) }
+                                           font.pixelSize: Theme.callout
+                                           width: Math.min(implicitWidth,
+                                                       writeCol.width - 44)
+                                           elide: Text.ElideRight }
+                                    MouseArea { id: chipArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: Qt.openUrlExternally("file://" + chip.modelData.path) }
                                     Text { anchors.right: parent.right; anchors.rightMargin: 10
                                            anchors.verticalCenter: parent.verticalCenter
                                            text: "×"; color: Theme.muted
