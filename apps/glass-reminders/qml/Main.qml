@@ -654,3 +654,95 @@ GlassWindow {
                                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                                     onClicked: function(mouse) {
                                                         win.selectedId = remRow.modelData.id
+                                                        if (mouse.button === Qt.RightButton) {
+                                                            var pt = remRow.mapToItem(win.contentItem, mouse.x, mouse.y)
+                                                            win.ctxId = remRow.modelData.id
+                                                            win.ctxX = pt.x; win.ctxY = pt.y
+                                                            win.ctxOpen = true } }
+                                                    onDoubleClicked:
+                                                        win.openInspector(remRow.modelData) }
+                                        Rectangle {
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 12
+                                            anchors.top: parent.top
+                                            anchors.topMargin: 12
+                                            width: 22; height: 22; radius: 11
+                                            color: remRow.modelData.done
+                                                ? remRow.modelData.listColor
+                                                : "transparent"
+                                            border.color: remRow.modelData.listColor
+                                            border.width: 2
+                                            GlassIcon { anchors.centerIn: parent
+                                                   visible: remRow.modelData.done
+                                                   name: "check"
+                                                   width: 13; height: 13
+                                                   color: "white" }
+                                            MouseArea { anchors.fill: parent
+                                                anchors.margins: -6
+                                                onClicked: Reminders.toggleDone(remRow.modelData.id) }
+                                            Accessible.role: Accessible.CheckBox
+                                            Accessible.name: remRow.modelData.title
+                                            Accessible.checked: remRow.modelData.done
+                                        }
+                                        Column { id: rowCol
+                                                 anchors.left: parent.left
+                                                 anchors.leftMargin: 46
+                                                 anchors.right: parent.right
+                                                 anchors.rightMargin: 86
+                                                 anchors.top: parent.top
+                                                 anchors.topMargin: 10
+                                                 spacing: 2
+                                            Row { spacing: 6; width: parent.width
+                                                Text { visible: remRow.modelData.priority > 0
+                                                       text: ["", "!", "!!", "!!!"][remRow.modelData.priority]
+                                                       color: remRow.modelData.priority >= 3
+                                                           ? Theme.danger : "#ff9f0a"
+                                                       font.family: Theme.font
+                                                       font.pixelSize: 14
+                                                       font.weight: Font.DemiBold }
+                                                Text { text: remRow.modelData.title
+                                                       color: Theme.text
+                                                       font.family: Theme.font
+                                                       font.pixelSize: 14
+                                                       font.strikeout: remRow.modelData.done
+                                                       opacity: remRow.modelData.done ? 0.55 : 1
+                                                       width: parent.width - 40
+                                                       elide: Text.ElideRight } }
+                                            Text { visible: remRow.modelData.notes
+                                                            && remRow.modelData.notes.length > 0
+                                                   text: remRow.modelData.notes
+                                                   color: Theme.muted
+                                                   font.family: Theme.font
+                                                   font.pixelSize: Theme.callout
+                                                   width: parent.width
+                                                   elide: Text.ElideRight }
+                                            Row { spacing: 8
+                                                Text { visible: remRow.modelData.dueLabel.length > 0
+                                                       text: remRow.modelData.dueLabel
+                                                       color: remRow.modelData.overdue
+                                                           ? Theme.danger
+                                                           : remRow.modelData.dueToday
+                                                             ? Theme.accent : Theme.muted
+                                                       font.family: Theme.font
+                                                       font.pixelSize: Theme.callout
+                                                       font.weight: remRow.modelData.overdue
+                                                           ? Font.DemiBold : Font.Normal }
+                                                Text { visible: (remRow.modelData.tags || "").length > 0
+                                                       text: remRow.modelData.tags.split(",").map(
+                                                           function(t) { return "#" + t.trim() }).join(" ")
+                                                       color: Theme.accent
+                                                       font.family: Theme.font
+                                                       font.pixelSize: Theme.callout }
+                                                Text { visible: (remRow.modelData.location || "").length > 0
+                                                       text: remRow.modelData.location
+                                                       color: Theme.muted
+                                                       font.family: Theme.font
+                                                       font.pixelSize: Theme.callout }
+                                                Text { visible: remRow.modelData.repeat
+                                                                && remRow.modelData.repeat !== "Never"
+                                                       text: "↻ " + remRow.modelData.repeat
+                                                       color: Theme.muted
+                                                       font.family: Theme.font
+                                                       font.pixelSize: Theme.callout }
+                                                Row { visible: win.mode !== "list"
+                                                      spacing: 4
