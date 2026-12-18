@@ -4,7 +4,9 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
+# Network: QNetworkInformation reachability for honest offline state
+# (unknown when no backend answers; never guessed).
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Network)
 find_package(GlassUI REQUIRED) # from glass-ui package; build that first
 qt_add_executable(glass-store src/main.cpp src/backend.cpp src/appstream.cpp)
 # AppStream catalogs are usually gzip-compressed; zlib is optional so
@@ -24,7 +26,7 @@ set_target_properties(glass-store PROPERTIES
     QT_QML_IMPORT_PATH "${GLASSUI_QML_IMPORT_PATH}")
 target_include_directories(glass-store PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../../common) # QML singleton registration includes backend header
 target_link_libraries(glass-store PRIVATE
-    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick GlassUI::glass-ui)
+    Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Network GlassUI::glass-ui)
 install(TARGETS glass-store RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
 install(FILES data/org.glassos.Store.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
