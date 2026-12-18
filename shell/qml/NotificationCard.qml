@@ -3,6 +3,11 @@ import QtQuick
 import GlassShell
 // One notification, shared by the centre list and banner toasts.
 // Original glass card: translucent fill, hairline border, blue primary.
+// Settings > Accessibility > Captions > Caption style (Theme,
+// shared a11y/*, live) restyles these cards -- the banners are
+// the shell's caption surface for spoken announcements:
+// Large text enlarges summary/body, Classic is the solid black
+// caption plate with white text, Transparent drops the backing.
 Rectangle {
     id: root
     property var item: ({})
@@ -31,9 +36,20 @@ Rectangle {
             easing.type: Easing.OutQuint }
         running: root.staggerIndex >= 0 }
     HoverHandler { id: cardHover }
+    readonly property bool captionClassic:
+        Theme.captionStyle === "Classic"
+    readonly property bool captionLarge:
+        Theme.captionStyle === "Large text"
+    readonly property color ink: root.captionClassic
+        ? "#ffffff" : Theme.text
+    readonly property color inkMuted: root.captionClassic
+        ? Qt.rgba(1, 1, 1, 0.75) : Theme.muted
     radius: 16
-    // Banners float over arbitrary wallpaper: own glass backing.
-    color: Theme.glassStrong
+    // Banners float over arbitrary wallpaper: own glass backing
+    // (Classic/Transparent caption styles override it above).
+    color: root.captionClassic ? Qt.rgba(0, 0, 0, 0.92)
+         : Theme.captionStyle === "Transparent background"
+           ? "transparent" : Theme.glassStrong
     border.color: Theme.hairline; border.width: 1
     implicitHeight: content.implicitHeight + 24
     MouseArea { anchors.fill: parent; onClicked: root.cardClicked() }
@@ -46,12 +62,12 @@ Rectangle {
                     sourceSize.width: 56; sourceSize.height: 56
                     visible: status === Image.Ready }
             SystemIcon { anchors.centerIn: parent; name: "bell"
-                   width: 18; height: 18; color: Theme.text
+                   width: 18; height: 18; color: root.ink
                    visible: !root.item.icon || root.item.icon.charAt(0) !== "/"
                            || iconImg.status === Image.Error } }
         Column { width: content.width - 46; spacing: 2
             Row { width: parent.width; spacing: 6
-                Text { text: root.item.app || ""; color: Theme.muted; elide: Text.ElideRight
+                Text { text: root.item.app || ""; color: root.inkMuted; elide: Text.ElideRight
                        width: parent.width - timeText.implicitWidth - 19
                        font.family: Theme.font; font.pixelSize: Theme.subhead; font.bold: true }
                 Rectangle { width: 7; height: 7; radius: 3.5
@@ -64,20 +80,24 @@ Rectangle {
                                 && root.item.urgency !== 1
                        anchors.verticalCenter: parent.verticalCenter
                        text: root.item.urgency >= 2 ? "Critical" : "Low"
-                       color: Theme.text; font.family: Theme.font
+                       color: root.ink; font.family: Theme.font
                        font.pixelSize: Theme.caption; font.bold: true }
-                Text { id: timeText; text: root.item.time || ""; color: Theme.muted
+                Text { id: timeText; text: root.item.time || ""; color: root.inkMuted
                        font.family: Theme.font; font.pixelSize: Theme.subhead } }
-            Text { text: root.item.summary || ""; color: Theme.text; width: parent.width
+            Text { text: root.item.summary || ""; color: root.ink; width: parent.width
                    wrapMode: Text.Wrap; maximumLineCount: 2
                    elide: Text.ElideRight
                    font.family: Theme.font
-                   font.pixelSize: Theme.fontSize; font.bold: true }
-            Text { text: root.item.body || ""; color: Theme.muted; width: parent.width
+                   font.pixelSize: root.captionLarge ? Theme.title3
+                                     : Theme.fontSize
+                   font.bold: true }
+            Text { text: root.item.body || ""; color: root.inkMuted; width: parent.width
                    wrapMode: Text.Wrap; visible: text !== ""
                    maximumLineCount: root.bannerMode ? 3 : 6
                    elide: Text.ElideRight
-                   font.family: Theme.font; font.pixelSize: Theme.callout }
+                   font.family: Theme.font
+                   font.pixelSize: root.captionLarge
+                       ? Theme.fontSize : Theme.callout }
             Flow { width: parent.width; spacing: 6; topPadding: 4
                 Repeater { model: root.item.actions || []
                     PillButton { required property var modelData
