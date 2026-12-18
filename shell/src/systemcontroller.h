@@ -81,6 +81,11 @@ public:
     // windows to the desktop. False when KWin/the shortcut is not
     // reachable -- never a faked reveal.
     Q_INVOKABLE bool showDesktop();
+    // Settings > Trackpad/Mouse > Swipe between full-screen
+    // apps: ask KWin (kglobalaccel "Switch to Next/Previous
+    // Desktop") to move one Space. dir > 0 = next, < 0 =
+    // previous. False when KWin/the shortcut is unreachable.
+    Q_INVOKABLE bool switchDesktop(int dir);
     // Settings > Displays > Automatically adjust brightness:
     // ambient-light sensor (IIO illuminance) -> backlight, only
     // while the pref is on and a sensor exists. Returns true when

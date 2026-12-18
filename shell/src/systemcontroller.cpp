@@ -814,6 +814,19 @@ bool SystemController::showDesktop(){
                                        true);
     return reply.type()!=QDBusMessage::ErrorMessage;
 }
+bool SystemController::switchDesktop(int dir){
+    if(dir==0) return false;
+    QDBusInterface accel(QStringLiteral("org.kde.kglobalaccel"),
+        QStringLiteral("/component/kwin"),
+        QStringLiteral("org.kde.kglobalaccel.Component"),
+        QDBusConnection::sessionBus());
+    if(!accel.isValid()) return false;
+    const QDBusMessage reply=accel.call(
+        QStringLiteral("invokeShortcut"),
+        dir>0 ? QStringLiteral("Switch to Next Desktop")
+              : QStringLiteral("Switch to Previous Desktop"));
+    return reply.type()!=QDBusMessage::ErrorMessage;
+}
 bool SystemController::applyAutoBrightness(){
     if(!sharedPrefOn("displays-automatically-adjust-brightness",true)){
         m_lastAutoBright=-1;

@@ -60,7 +60,87 @@ Window {
         win.stageWidgets = win.stageBool(
             "desktop-dock-show-widgets-in-stage-manager", false)
         if (win.stageOn) Apps.refreshRunning()
+        // Settings > Trackpad/Mouse gestures (shared customize/*):
+        // enforced on the desktop surface, the one place the shell
+        // itself receives the gesture (app windows get their own
+        // scroll/pinch events; KWin's built-in desktop swipes are
+        // not configurable, so these rows govern the shell's).
+        // Wheel events do not say how many fingers sent them, so
+        // the finger-count choices share one switch: Off on either
+        // Swipe-between-full-screen-apps row disables it.
+        win.ncGesture = String(ShellPrefs.sharedGet(
+            "customize/trackpad-notification-centre",
+            "Swipe left from the right edge with two fingers")) !== "Off"
+        win.launcherGesture = String(ShellPrefs.sharedGet(
+            "customize/trackpad-launchpad",
+            "Pinch with thumb and three fingers")) !== "Off"
+        win.showDesktopGesture = String(ShellPrefs.sharedGet(
+            "customize/trackpad-show-desktop",
+            "Spread with thumb and three fingers")) !== "Off"
+        win.swipeSpaces = String(ShellPrefs.sharedGet(
+            "customize/trackpad-swipe-between-full-screen-apps",
+            "Swipe with three fingers")) !== "Off"
+            && String(ShellPrefs.sharedGet(
+                "customize/mouse-swipe-between-full-screen-apps",
+                "Swipe with two fingers")) !== "Off"
         win.refreshShuffle()
+    }
+    property bool ncGesture: true
+    property bool launcherGesture: true
+    property bool showDesktopGesture: true
+    property bool swipeSpaces: true
+    property real gestureAccum: 0
+    property double gestureCooldownUntil: 0
+    function noteDesktopScroll(deltaX, atRightEdge) {
+        if (ShellState.locked) return
+        var now = Date.now()
+        if (now < win.gestureCooldownUntil) return
+        win.gestureAccum += deltaX
+        if (Math.abs(win.gestureAccum) < 120) return
+        var dir = win.gestureAccum > 0 ? 1 : -1
+        win.gestureAccum = 0
+        win.gestureCooldownUntil = now + 700
+        if (atRightEdge && win.ncGesture) {
+            if (!ShellState.notificationsOpen)
+                ShellState.toggleNotifications()
+        } else if (win.swipeSpaces) {
+            System.switchDesktop(dir)
+        }
+    }
+    property bool pinchFired: false
+    function notePinch(scale) {
+        if (ShellState.locked || win.pinchFired) return
+        if (scale < 0.78 && win.launcherGesture) {
+            win.pinchFired = true
+            if (!ShellState.launcherOpen) ShellState.toggleLauncher()
+        } else if (scale > 1.28 && win.showDesktopGesture) {
+            win.pinchFired = true
+            System.showDesktop()
+        }
+    }
+    // Desktop gestures (above): horizontal two-finger scroll on
+    // the desktop, pinch in for Launcher, spread for Show
+    // Desktop. Ctrl+wheel is how many trackpads report pinch to
+    // Qt, so it feeds the same pinch path.
+    WheelHandler {
+        acceptedModifiers: Qt.NoModifier
+        onWheel: event => {
+            if (Math.abs(event.angleDelta.x)
+                    <= Math.abs(event.angleDelta.y)) return
+            win.noteDesktopScroll(event.angleDelta.x,
+                                  event.x > win.width - 56)
+            event.accepted = true
+        } }
+    WheelHandler {
+        acceptedModifiers: Qt.ControlModifier
+        onWheel: event => {
+            win.notePinch(event.angleDelta.y > 0 ? 1.35 : 0.7)
+            win.pinchFired = false
+            event.accepted = true
+        } }
+    PinchHandler {
+        onActiveChanged: if (!active) win.pinchFired = false
+        onScaleChanged: win.notePinch(scale)
     }
     MouseArea { anchors.fill: parent
         onClicked: {
