@@ -364,3 +364,172 @@ SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
     }
     const KWin::RectF geo = window->frameGeometry();
     if (geo.height() <= 40.0 && geo.width() > geo.height() * 4.0) {
+        return SurfaceKind::ToolbarCapsule; // menubar strip
+    }
+    // Dock plate: short wide strip low on screen (602x76 at y=724 in
+    // the round-5 VM; isDock() false for layer-shell, so geometry is
+    // the only signal until the private Glass protocol exists).
+    if (geo.height() >= 48.0 && geo.height() <= 110.0
+        && geo.width() >= 280.0 && geo.width() <= 1100.0
+        && geo.y() > 320.0) {
+        return SurfaceKind::Dock;
+    }
+    if (geo.width() >= 480.0 && geo.height() >= 320.0) {
+        return SurfaceKind::Search; // search / launcher / control centre
+    }
+    return SurfaceKind::GenericWindow;
+}
+
+bool GlassEffect::isFullscreenShellSurface(KWin::EffectWindow *window) const
+{
+    // The wallpaper (layer Background) and lock screen (layer Overlay)
+    // share the "glass-shell" class with the Dock/menubar and cover the
+    // whole output. Glass-treating them would composite a displaced
+    // copy of everything below over the entire screen (and the lock
+    // capsule is a child rect, not the fullscreen window). Until the
+    // shell exposes per-surface identity, a glass-shell window covering
+    // >=95% of its output is wallpaper/lock, never a glass surface.
+    // Search/launcher/control-centre overlays are centred and smaller.
+    if (!window || !window->screen()) {
+        return false;
+    }
+    const KWin::RectF geo = window->frameGeometry();
+    const KWin::RectF out = window->screen()->geometryF();
+    return geo.width() >= out.width() * 0.95
+        && geo.height() >= out.height() * 0.95;
+}
+
+void GlassEffect::ensureSceneRegistration(KWin::EffectWindow *window,
+                                          SurfaceState &state)
+{
+    if (isFullscreenShellSurface(window)) {
+        // Wallpaper/lock: never glass, and drop any registration made
+        // before its geometry settled to fullscreen.
+        state.sceneItem.reset();
+        state.windowEffect.reset();
+        state.localBounds = KWin::RectF();
+        return;
+    }
+    KWin::WindowItem *item = window->windowItem();
+    if (!item) {
+        if (!state.loggedNoWindowItem) {
+            state.loggedNoWindowItem = true;
+            qCWarning(lcGlass)
+                << "tracked surface has no WindowItem yet class="
+                << window->windowClass()
+                << "(registration retried every prePaintWindow)";
+        }
+        return;
+    }
+    if (!state.windowEffect) {
+        // Mark the WindowItem itself effect-bearing. BackgroundEffect
+        // Item only addEffect()s itself; without this the window can
+        // still look like a plain layer/direct-scanout candidate.
+        state.windowEffect = std::make_shared<KWin::ItemEffect>(item);
+    }
+    if (!state.sceneItem) {
+        state.sceneItem =
+            std::make_shared<KWin::BackgroundEffectItem>(item);
+        const GlassParams params =
+            applyOverrides(presetFor(state.kind), m_overrides);
+        state.sceneItem->setPixelsToExpandRepaintsBelowOpaqueRegions(
+            uint32_t(params.rimShiftPx + params.blurPx * 2.0f + 4.0f));
+        state.localBounds = KWin::RectF(); // force bounds set below
+    }
+    // WINDOW-LOCAL bounds. updateGeometry() intersects these with
+    // windowContainer()->rect() == (0,0,w,h); global frameGeometry
+    // here was the 0.1.0-9 bug that emptied the Dock's item.
+    const KWin::RectF geo = window->frameGeometry();
+    const KWin::RectF local(0.0, 0.0, geo.width(), geo.height());
+    if (local != state.localBounds) {
+        state.localBounds = local;
+        state.sceneItem->setEffectBoundingRect(local);
+        qCInfo(lcGlass) << "scene registration class="
+                        << window->windowClass()
+                        << "localBounds=" << local.width() << local.height()
+                        << "globalGeo=" << geo.x() << geo.y()
+                        << "windowItemHasEffects=" << item->hasEffects()
+                        << "sceneItemSize=" << state.sceneItem->size().width()
+                        << state.sceneItem->size().height();
+    }
+}
+
+void GlassEffect::trackWindow(KWin::EffectWindow *window)
+{
+    if (!isGlassWindow(window) || m_surfaces.contains(window)) {
+        return; // duplicate track would destroy the scene registration
+    }
+    SurfaceState state;
+    state.kind = kindForWindow(window);
+    m_surfaces.insert(window, std::move(state));
+    ensureSceneRegistration(window, m_surfaces[window]);
+    const KWin::RectF geo = window->frameGeometry();
+    qCInfo(lcGlass) << "tracking glass surface class=" << window->windowClass()
+                    << "role=" << window->windowRole()
+                    << "tag=" << window->tag()
+                    << "geo=" << geo.x() << geo.y() << geo.width() << geo.height()
+                    << "dock=" << window->isDock()
+                    << "desktop=" << window->isDesktop()
+                    << "fullscreenShell=" << isFullscreenShellSurface(window)
+                    << "kind=" << int(m_surfaces[window].kind);
+    // A static surface may never damage again on its own; without a
+    // forced repaint the scene has no reason to route a frame (and
+    // therefore paintWindow/drawWindow) through this effect at all.
+    if (effects) {
+        effects->addRepaintFull();
+    }
+}
+
+bool GlassEffect::ensureShaders()
+{
+    if (m_shadersLoaded) {
+        return true;
+    }
+    if (m_shadersFailed) {
+        return false;
+    }
+    if (!effects || !effects->isOpenGLCompositing()
+        || !KWin::ShaderManager::instance()) {
+        return false; // no context yet; retry next paint, don't latch
+    }
+    const QByteArray vert = shaderSource(QStringLiteral("glass.vert"));
+    auto *sm = KWin::ShaderManager::instance();
+    auto down = sm->loadShaderFromCode(
+        vert, shaderSource(QStringLiteral("kawase_down.frag")));
+    auto up = sm->loadShaderFromCode(
+        vert, shaderSource(QStringLiteral("kawase_up.frag")));
+    auto composite = sm->loadShaderFromCode(
+        vert, shaderSource(QStringLiteral("glass_composite.frag")));
+    if (!down || !up || !composite) {
+        // Compile failure: log once, stay inactive, session keeps stock
+        // rendering. Never retry in a hot loop.
+        qCWarning(lcGlass) << "shader compilation failed; glass effect "
+                              "stays inactive (reconfigure to retry)";
+        m_shadersFailed = true;
+        return false;
+    }
+    m_kawaseDown = std::move(down);
+    m_kawaseUp = std::move(up);
+    m_composite = std::move(composite);
+    m_shadersLoaded = true;
+    qCInfo(lcGlass) << "shaders compiled; glass pipeline ready";
+    return true;
+}
+
+void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
+{
+    m_displacedThisFrame = 0;
+    ++m_prePaintScreenCount;
+    if (m_prePaintScreenCount <= 3) {
+        qCInfo(lcGlass) << "prePaintScreen #" << m_prePaintScreenCount
+                        << "surfaces=" << m_surfaces.size()
+                        << "shaders=" << m_shadersLoaded
+                        << "mask=" << data.mask
+                        << "paintRegion=" << data.paint.boundingRect().width()
+                        << data.paint.boundingRect().height();
+    }
+    // Expand even before shaders compile: the expanded region is what
+    // guarantees drawWindow a non-empty device region in which to
+    // lazily compile them. Gating expansion on m_shadersLoaded was a
+    // second chicken-and-egg for static surfaces.
+    if (!m_surfaces.isEmpty()) {
