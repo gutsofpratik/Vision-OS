@@ -496,3 +496,56 @@ void signalHandler(int) {
 int main(int argc, char* argv[]) {
     QCoreApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("GlassOS"));
+    app.setApplicationName(QStringLiteral("glass-alarmd"));
+    const QStringList args = app.arguments();
+    if (args.contains(QStringLiteral("--help")) || args.contains(QStringLiteral("-h"))) {
+        std::printf("glass-alarmd -- Glass Clock background alarm daemon\n"
+                    "Reads %s (shared with the Clock app), fires desktop\n"
+                    "notifications + sound. Env: GLASS_CLOCK_DATA_DIR,\n"
+                    "GLASS_ALARMS_FILE, GLASS_ALARM_SOUND,\n"
+                    "GLASS_ALARMD_MISSED_WINDOW_MIN (default 15).\n"
+                    "  --check   print alarms/next occurrence and exit\n",
+                    qPrintable(alarmsPath()));
+        return 0;
+    }
+    if (args.contains(QStringLiteral("--check"))) {
+        QList<Alarm> alarms;
+        QString err;
+        if (!loadAlarms(alarmsPath(), alarms, &err)) {
+            std::printf("error: %s\n", qPrintable(err));
+            return 1;
+        }
+        const QDateTime now = QDateTime::currentDateTime();
+        std::printf("%lld alarm(s) in %s\n", qsizetype(alarms.size()),
+                    qPrintable(alarmsPath()));
+        for (const Alarm& a : alarms) {
+            const QDateTime next = nextOccurrence(a, now);
+            std::printf("  %s %s enabled=%d days=%s next=%s\n",
+                        qPrintable(a.time.toString(QStringLiteral("HH:mm"))),
+                        qPrintable(a.label), int(a.enabled), qPrintable(a.days),
+                        qPrintable(next.isValid() ? next.toString(Qt::ISODate)
+                                                  : QStringLiteral("-")));
+        }
+        return 0;
+    }
+
+    if (::pipe(g_signalPipe) == 0) {
+        std::signal(SIGTERM, signalHandler);
+        std::signal(SIGINT, signalHandler);
+        auto* notifier = new QSocketNotifier(g_signalPipe[0],
+                                             QSocketNotifier::Read, &app);
+        QObject::connect(notifier, &QSocketNotifier::activated, &app, [] {
+            logLine(QStringLiteral("signal received, shutting down"));
+            QCoreApplication::quit();
+        });
+    }
+
+    logLine(QStringLiteral("starting; alarms file %1; missed window %2 min")
+                .arg(alarmsPath()).arg(missedWindowMinutes()));
+    AlarmDaemon daemon;
+    const int rc = app.exec();
+    logLine(QStringLiteral("stopped"));
+    return rc;
+}
+
+#include "main.moc"
