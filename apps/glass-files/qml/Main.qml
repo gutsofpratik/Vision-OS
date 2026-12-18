@@ -5,49 +5,122 @@ import GlassFiles
 // Finder-like Files: unified toolbar (back/forward, title, view
 // switcher, sort, search), translucent sidebar, list/icons/columns/
 // gallery, breadcrumb path bar + status, inspector, context menus,
-// Quick Look, rename/new-folder sheets. macOS-first, no ribbon.
+// Quick Look, rename/new-folder sheets. Dual pane (toolbar toggle /
+// Ctrl+backslash): a second FilePane with its own FilesPane model, path and
+// selection; Tab/F6 or a click switches the keyboard pane, and the
+// toolbar/sidebar/path bar/inspector always act on that pane.
+// Drag-and-drop: DragHandler sources in every view, DropAreas on
+// pane backgrounds, folders, sidebar rows and breadcrumbs; internal
+// and external text/uri-list, Option-drag copies, same-volume moves,
+// other-volume copies. macOS-first, no ribbon.
 GlassWindow {
     id: win
     width: 1080; height: 680; visible: true; title: qsTr("Files")
     color: "transparent" // Liquid Glass body from GlassWindow
-    property var selectedRows: []
-    readonly property int selected: selectedRows.length > 0 ? selectedRows[0] : -1
+    property bool dualPane: Files.dualPane
+    property int activePane: 0
+    property bool pane2Ready: false
+    property real paneRatio: 0.5
+    // Per-window token so a drop marker from another Files window is
+    // never mistaken for one of this window's panes.
+    readonly property string windowToken:
+        "w" + Math.floor(Math.random() * 1000000000)
+    FilesPane { id: pane2Model }
+    readonly property var activeModel:
+        dualPane && activePane === 1 ? pane2Model : Files
+    readonly property var activePaneItem:
+        dualPane && activePane === 1 ? pane2 : pane1
+    readonly property var selectedRows: activePaneItem.selectedRows
+    readonly property int selected: activePaneItem.selected
     property bool inspectorOn: true
     property string errorText: ""
     property string noticeText: ""
     property var checksum: null
-    function setSelection(rows) {
-        selectedRows = rows
-        fileList.selectedRows = rows
-        iconView.selectedRows = rows
-        gallery.selectedRows = rows
+    function setSelection(rows) { activePaneItem.setSelection(rows) }
+    function selectedPaths() { return activePaneItem.selectedPaths() }
+    function folderTitle() { return activePaneItem.title() }
+    function activatePane(index) {
+        if (!dualPane) index = 0
+        if (activePane === index) return
+        activePane = index
+        // Search is per pane: show the newly active pane's filter.
+        searchField.text = activeModel.filter
     }
-    function selectedPaths() {
-        let out = []
-        for (let i = 0; i < selectedRows.length; ++i) {
-            const m = Files.infoMap(selectedRows[i])
-            if (m.path) out.push(m.path)
+    function switchPane() {
+        if (dualPane) activatePane(activePane === 0 ? 1 : 0)
+    }
+    function toggleDualPane() {
+        if (!dualPane && !pane2Ready) {
+            // Second pane opens where the first one is (Home when the
+            // first shows Recents/a tag, which have no folder).
+            if (Files.specialMode.length === 0
+                    && Files.tagFilter.length === 0)
+                pane2Model.navigate(Files.path)
+            pane2Ready = true
         }
-        return out
+        dualPane = !dualPane
+        Files.dualPane = dualPane
+        if (!dualPane) activatePane(0)
     }
-    function folderTitle() {
-        if (Files.specialMode === "recents") return qsTr("Recents")
-        if (Files.tagFilter.length > 0) return qsTr("Tag: %1").arg(Files.tagFilter)
-        const parts = Files.path.split("/").filter(function(p) { return p.length > 0 })
-        return parts.length > 0 ? parts[parts.length - 1] : qsTr("Computer")
+    // Single drop entry point for every DropArea (pane, folder,
+    // sidebar, breadcrumb). mode "probe" only asks the backend
+    // which action would happen (for highlight/label); "drop"
+    // performs it. Returns "copy"/"move"/"mixed"/"" (refused).
+    function performDrop(mode, event, destDir, destModel) {
+        let paths = []
+        let forceCopy = false, forceMove = false, sourcePane = ""
+        if (event.formats.indexOf("application/x-vision-files") >= 0) {
+            const lines = event.getDataAsString(
+                              "application/x-vision-files").split("\n")
+            if (lines.length > 2) {
+                sourcePane = lines[0]
+                forceCopy = lines[1] === "copy"
+                paths = lines.slice(2)
+            }
+        }
+        if (paths.length === 0 && event.hasUrls) {
+            for (let i = 0; i < event.urls.length; ++i)
+                paths.push(String(event.urls[i]))
+            // External source: honour its proposed action (a file
+            // manager proposes Copy under Ctrl/Option, Move under
+            // Shift; browsers propose Copy). No proposal = auto.
+            if (event.proposedAction === Qt.CopyAction) forceCopy = true
+            else if (event.proposedAction === Qt.MoveAction)
+                forceMove = true
+        }
+        if (paths.length === 0) return ""
+        const action = destModel.dropActionFor(paths, destDir,
+                                               forceCopy, forceMove)
+        if (action.length === 0 || mode === "probe") return action
+        const ok = destModel.dropUrls(paths, destDir,
+                                      forceCopy ? "copy"
+                                      : forceMove ? "move" : "auto")
+        if (!ok) return ""
+        // The other pane may now be stale (moved away / dropped in).
+        if (destModel !== Files) Files.refresh()
+        if (dualPane && destModel !== pane2Model) pane2Model.refresh()
+        if (action !== "copy") {
+            if (sourcePane === windowToken + ":0") pane1.setSelection([])
+            else if (sourcePane === windowToken + ":1")
+                pane2.setSelection([])
+        }
+        return action
     }
     Connections { target: Files as QtObject
         function onError(message) { win.errorText = message; errorTimer.restart() }
-        function onNotice(message) { win.noticeText = message; noticeTimer.restart() }
-        function onPathChanged() {
-            win.setSelection([])
-            if ((Files.tagFilter.length > 0 || Files.specialMode.length > 0)
-                    && Files.viewMode === "columns")
-                Files.viewMode = "list"
-        } }
+        function onNotice(message) { win.noticeText = message; noticeTimer.restart() } }
+    Connections { target: pane2Model as QtObject
+        function onError(message) { win.errorText = message; errorTimer.restart() }
+        function onNotice(message) { win.noticeText = message; noticeTimer.restart() } }
     Timer { id: errorTimer; interval: 6000; onTriggered: win.errorText = "" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.noticeText = "" }
     Component.onCompleted: {
+        if (dualPane && !pane2Ready) {
+            if (Files.specialMode.length === 0
+                    && Files.tagFilter.length === 0)
+                pane2Model.navigate(Files.path)
+            pane2Ready = true
+        }
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
@@ -57,6 +130,7 @@ GlassWindow {
     component SearchPill: Rectangle {
         id: pill
         property alias text: pillInput.text
+        readonly property bool inputFocus: pillInput.activeFocus
         property string placeholder: qsTr("Search")
         implicitWidth: 200; implicitHeight: 32; radius: 16
         color: Theme.capsule
@@ -81,7 +155,8 @@ GlassWindow {
     Sidebar { id: sidebar
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.margins: 8
-        width: 208 }
+        width: 208
+        model: win.activeModel; dropHandler: win.performDrop }
     TrafficLights { id: lights
         anchors.left: sidebar.left; anchors.leftMargin: 14
         anchors.top: sidebar.top; anchors.topMargin: 14
@@ -97,31 +172,31 @@ GlassWindow {
             anchors.verticalCenter: parent.verticalCenter; spacing: 12
             GlassGroup {
                 GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
-                    enabled: Files.canGoBack; onClicked: Files.goBack() }
+                    enabled: win.activeModel.canGoBack; onClicked: win.activeModel.goBack() }
                 GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
-                    enabled: Files.canGoForward; onClicked: Files.goForward() } }
+                    enabled: win.activeModel.canGoForward; onClicked: win.activeModel.goForward() } }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
                 Text { text: win.folderTitle(); color: Theme.text
                     font.family: Theme.font; font.pixelSize: Theme.title3
                     font.weight: Font.DemiBold }
-                Text { text: qsTr("%1 items").arg(Files.count)
+                Text { text: qsTr("%1 items").arg(win.activeModel.count)
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.subhead } } }
         Row { anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassGroup {
                 GlassIconButton { icon: "grid"; label: qsTr("Icons")
-                    selected: Files.viewMode === "icons"
-                    onClicked: Files.viewMode = "icons" }
+                    selected: win.activeModel.viewMode === "icons"
+                    onClicked: win.activeModel.viewMode = "icons" }
                 GlassIconButton { icon: "list"; label: qsTr("List")
-                    selected: Files.viewMode === "list"
-                    onClicked: Files.viewMode = "list" }
+                    selected: win.activeModel.viewMode === "list"
+                    onClicked: win.activeModel.viewMode = "list" }
                 GlassIconButton { icon: "columns"; label: qsTr("Columns")
-                    selected: Files.viewMode === "columns"
-                    onClicked: { Files.clearTag(); Files.viewMode = "columns" } }
+                    selected: win.activeModel.viewMode === "columns"
+                    onClicked: { win.activeModel.clearTag(); win.activeModel.viewMode = "columns" } }
                 GlassIconButton { icon: "gallery"; label: qsTr("Gallery")
-                    selected: Files.viewMode === "gallery"
-                    onClicked: Files.viewMode = "gallery" } }
+                    selected: win.activeModel.viewMode === "gallery"
+                    onClicked: win.activeModel.viewMode = "gallery" } }
             GlassGroup {
                 GlassIconButton { icon: "plus"; label: qsTr("New Folder")
                     onClicked: newFolderSheet.open() }
@@ -131,7 +206,10 @@ GlassWindow {
             GlassGroup {
                 GlassIconButton { icon: "share"; label: qsTr("Share")
                     enabled: win.selected >= 0
-                    onClicked: Files.copyPaths(win.selectedPaths(), false) }
+                    onClicked: win.activeModel.copyPaths(win.selectedPaths(), false) }
+                GlassIconButton { icon: "sidebar"; label: qsTr("Dual Pane")
+                    selected: win.dualPane
+                    onClicked: win.toggleDualPane() }
                 GlassIconButton { icon: "info"; label: qsTr("Tags and Info")
                     selected: win.inspectorOn && win.selected >= 0
                     onClicked: win.inspectorOn = !win.inspectorOn }
@@ -139,55 +217,69 @@ GlassWindow {
                     onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
                                  bgMenu.openAt(p.x, p.y + 6) } } }
             SearchPill { id: searchField; width: 170
-                onTextChanged: Files.filter = text } }
+                onTextChanged: win.activeModel.filter = text } }
     }
-    FileList { id: fileList; visible: Files.viewMode === "list"
-        opacity: visible ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
-        anchors.top: toolbar.bottom; anchors.bottom: pathBar.top
-        anchors.bottomMargin: 6
-        anchors.left: sidebar.right; anchors.leftMargin: 8
-        anchors.right: info.visible ? info.left : parent.right
-        anchors.rightMargin: info.visible ? 8 : 8
-        onSelectionChanged: rows => win.setSelection(rows)
-        onContextRequested: (row, x, y) => fileMenu.openAt(x, y)
-        onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
-        onNewFolderRequested: newFolderSheet.open() }
-    IconView { id: iconView; visible: Files.viewMode === "icons"
-        opacity: visible ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+    Item { id: content
         anchors.top: toolbar.bottom; anchors.bottom: pathBar.top
         anchors.bottomMargin: 6
         anchors.left: sidebar.right; anchors.leftMargin: 8
         anchors.right: info.visible ? info.left : parent.right
         anchors.rightMargin: 8
-        onSelectionChanged: rows => win.setSelection(rows)
-        onContextRequested: (row, x, y) => fileMenu.openAt(x, y)
-        onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
-        onNewFolderRequested: newFolderSheet.open() }
-    ColumnView { visible: Files.viewMode === "columns"
-        anchors.top: toolbar.bottom; anchors.bottom: pathBar.top
-        anchors.bottomMargin: 6
-        anchors.left: sidebar.right; anchors.leftMargin: 8
-        anchors.right: parent.right; anchors.rightMargin: 8 }
-    GalleryView { id: gallery; visible: Files.viewMode === "gallery"
-        opacity: visible ? 1 : 0
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
-        anchors.top: toolbar.bottom; anchors.bottom: pathBar.top
-        anchors.bottomMargin: 6
-        anchors.left: sidebar.right; anchors.leftMargin: 8
-        anchors.right: info.visible ? info.left : parent.right
-        anchors.rightMargin: 8
-        onSelectionChanged: rows => win.setSelection(rows)
-        onContextRequested: (row, x, y) => fileMenu.openAt(x, y)
-        onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
-        onNewFolderRequested: newFolderSheet.open() }
+        FilePane { id: pane1
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            anchors.left: parent.left
+            width: win.dualPane
+                   ? Math.max(240, (content.width - 9) * win.paneRatio)
+                   : content.width
+            model: Files; paneId: win.windowToken + ":0"
+            dual: win.dualPane; active: win.activePane === 0
+            dropHandler: win.performDrop
+            onActivated: win.activatePane(0)
+            onContextRequested: (row, x, y) => fileMenu.openAt(x, y)
+            onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
+            onNewFolderRequested: newFolderSheet.open() }
+        // Draggable hairline divider (dual mode); ratio clamped so
+        // neither pane collapses below a usable list width.
+        Item { id: divider; visible: win.dualPane; width: 9
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            anchors.left: pane1.right
+            Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                anchors.top: parent.top; anchors.bottom: parent.bottom
+                anchors.topMargin: 8; anchors.bottomMargin: 8
+                width: dividerDrag.active || dividerHover.hovered ? 3 : 1
+                radius: 1.5
+                color: dividerDrag.active ? Theme.accent : Theme.separator }
+            HoverHandler { id: dividerHover
+                cursorShape: Qt.SplitHCursor }
+            DragHandler { id: dividerDrag; target: null
+                acceptedButtons: Qt.LeftButton; dragThreshold: 2
+                xAxis.enabled: true; yAxis.enabled: false
+                property real startWidth: 0
+                onActiveChanged: if (active) startWidth = pane1.width
+                onTranslationChanged: {
+                    if (!active) return
+                    // startWidth, not pane1.width: the width moves
+                    // with the ratio, so adding translation to the
+                    // live width would feed back on itself.
+                    win.paneRatio = Math.max(0.25, Math.min(0.75,
+                        (startWidth + translation.x)
+                        / Math.max(1, content.width - 9))) } } }
+        FilePane { id: pane2; visible: win.dualPane
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            anchors.left: divider.right; anchors.right: parent.right
+            model: pane2Model; paneId: win.windowToken + ":1"
+            dual: win.dualPane; active: win.activePane === 1
+            dropHandler: win.performDrop
+            onActivated: win.activatePane(1)
+            onContextRequested: (row, x, y) => fileMenu.openAt(x, y)
+            onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
+            onNewFolderRequested: newFolderSheet.open() } }
     GetInfo { id: info
-        visible: win.inspectorOn && win.selected >= 0 && Files.viewMode !== "columns"
+        visible: win.inspectorOn && win.selected >= 0 && win.activeModel.viewMode !== "columns"
         anchors.top: toolbar.bottom; anchors.bottom: pathBar.top
         anchors.bottomMargin: 6
         anchors.right: parent.right; anchors.rightMargin: 8
-        width: 264; row: win.selected
+        width: 264; row: win.selected; model: win.activeModel
         opacity: visible ? 1 : 0
         transform: Translate { x: info.visible ? 0 : 16
             Behavior on x { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } } }
@@ -201,8 +293,8 @@ GlassWindow {
         height: 32; radius: 16; color: Theme.capsule
         Row { anchors.left: parent.left; anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter; spacing: 2
-            visible: Files.tagFilter.length === 0 && Files.specialMode.length === 0
-            Repeater { model: Files.pathParts()
+            visible: win.activeModel.tagFilter.length === 0 && win.activeModel.specialMode.length === 0
+            Repeater { model: win.activeModel.pathParts()
                 delegate: Item { id: crumb
                     required property int index
                     required property string modelData
@@ -211,48 +303,70 @@ GlassWindow {
                     Text { id: crumbText; anchors.left: parent.left
                         anchors.verticalCenter: parent.verticalCenter
                         text: crumb.modelData
-                        color: crumb.index >= Files.pathParts().length - 2
+                        color: crumb.index >= win.activeModel.pathParts().length - 2
                                ? Theme.text : Theme.muted
                         font.family: Theme.font; font.pixelSize: Theme.subhead
-                        font.weight: crumb.index >= Files.pathParts().length - 2
+                        font.weight: crumb.index >= win.activeModel.pathParts().length - 2
                                      ? Font.DemiBold : Font.Normal }
                     GlassIcon { anchors.right: parent.right
                         anchors.verticalCenter: parent.verticalCenter
-                        visible: crumb.index < Files.pathParts().length - 2
+                        visible: crumb.index < win.activeModel.pathParts().length - 2
                         name: "chevron-right"; width: 10; height: 10
                         color: Theme.muted }
+                    Rectangle { anchors.fill: parent; radius: 6
+                        color: "transparent"
+                        visible: crumbDrop.containsDrag
+                        border.width: 2; border.color: Theme.accent }
                     MouseArea { anchors.fill: parent
-                        onClicked: Files.navigate(Files.pathParts()[crumb.index + 1]) } } } }
+                        onClicked: win.activeModel.navigate(win.activeModel.pathParts()[crumb.index + 1]) }
+                    DropArea { id: crumbDrop; anchors.fill: parent
+                        keys: ["text/uri-list"]
+                        onEntered: drag => {
+                            const a = win.performDrop("probe", drag,
+                                win.activeModel.pathParts()[crumb.index + 1],
+                                win.activeModel)
+                            if (a.length > 0)
+                                drag.accept(a === "copy" ? Qt.CopyAction
+                                                          : Qt.MoveAction)
+                            else drag.accepted = false }
+                        onDropped: drop => {
+                            const a = win.performDrop("drop", drop,
+                                win.activeModel.pathParts()[crumb.index + 1],
+                                win.activeModel)
+                            if (a.length > 0)
+                                drop.accept(a === "copy" ? Qt.CopyAction
+                                                          : Qt.MoveAction)
+                            else drop.accepted = false } } } } }
         Text { anchors.left: parent.left; anchors.leftMargin: 14
             anchors.verticalCenter: parent.verticalCenter
-            visible: Files.tagFilter.length > 0 || Files.specialMode.length > 0
-            text: Files.specialMode === "recents" ? qsTr("Recently opened files")
-                  : qsTr("Files tagged “%1”").arg(Files.tagFilter)
+            visible: win.activeModel.tagFilter.length > 0 || win.activeModel.specialMode.length > 0
+            text: win.activeModel.specialMode === "recents" ? qsTr("Recently opened files")
+                  : qsTr("Files tagged “%1”").arg(win.activeModel.tagFilter)
             color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead }
         Text { anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter
             text: win.selectedRows.length > 0
-                  ? qsTr("%1 of %2 selected").arg(win.selectedRows.length).arg(Files.count)
-                    + (Files.selectionSummary(win.selectedRows).length > 0
-                       ? ", " + Files.selectionSummary(win.selectedRows) : "")
-                  : qsTr("%1 items").arg(Files.count)
+                  ? qsTr("%1 of %2 selected").arg(win.selectedRows.length).arg(win.activeModel.count)
+                    + (win.activeModel.selectionSummary(win.selectedRows).length > 0
+                       ? ", " + win.activeModel.selectionSummary(win.selectedRows) : "")
+                  : qsTr("%1 items").arg(win.activeModel.count)
             color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead } }
     // ---- Menus ----
     GlassContextMenu { id: sortMenu
         model: [
-            { label: qsTr("Sort by Name"), id: "name", checked: Files.sortKey === "name" },
-            { label: qsTr("Sort by Date Modified"), id: "modified", checked: Files.sortKey === "modified" },
-            { label: qsTr("Sort by Size"), id: "size", checked: Files.sortKey === "size" },
-            { label: qsTr("Sort by Kind"), id: "kind", checked: Files.sortKey === "kind" },
+            { label: qsTr("Sort by Name"), id: "name", checked: win.activeModel.sortKey === "name" },
+            { label: qsTr("Sort by Date Modified"), id: "modified", checked: win.activeModel.sortKey === "modified" },
+            { label: qsTr("Sort by Size"), id: "size", checked: win.activeModel.sortKey === "size" },
+            { label: qsTr("Sort by Kind"), id: "kind", checked: win.activeModel.sortKey === "kind" },
             { separator: true },
-            { label: qsTr("Ascending"), id: "asc", checked: Files.sortAscending },
-            { label: qsTr("Show Hidden Files"), id: "hidden", checked: Files.showHidden },
-            { label: qsTr("Search Subfolders"), id: "recursive", checked: Files.searchRecursive } ]
+            { label: qsTr("Ascending"), id: "asc", checked: win.activeModel.sortAscending },
+            { label: qsTr("Show Hidden Files"), id: "hidden", checked: win.activeModel.showHidden },
+            { label: qsTr("Search Subfolders"), id: "recursive", checked: win.activeModel.searchRecursive } ]
         onTriggered: (index, id) => {
-            if (id === "asc") Files.sortAscending = !Files.sortAscending
-            else if (id === "hidden") Files.showHidden = !Files.showHidden
-            else if (id === "recursive") Files.searchRecursive = !Files.searchRecursive
-            else Files.sortKey = id } }
+            if (id === "asc") win.activeModel.sortAscending = !win.activeModel.sortAscending
+            else if (id === "hidden") win.activeModel.showHidden = !win.activeModel.showHidden
+            else if (id === "recursive") win.activeModel.searchRecursive = !win.activeModel.searchRecursive
+            else win.activeModel.sortKey = id } }
     GlassContextMenu { id: fileMenu
         model: [
             { label: qsTr("Open"), id: "open", shortcut: "Return" },
@@ -271,7 +385,7 @@ GlassWindow {
             { label: qsTr("Copy Path"), id: "copypath", shortcut: "Ctrl+Shift+C" },
             { label: qsTr("Checksum (SHA-256)…"), id: "checksum" },
             { label: qsTr("Rename Items…"), id: "batchrename" },
-            { label: qsTr("Put Back"), id: "putback", enabled: Files.inTrash,
+            { label: qsTr("Put Back"), id: "putback", enabled: win.activeModel.inTrash,
               why: qsTr("Only for items in Trash") },
             { separator: true },
             { label: qsTr("Move to Trash"), id: "trash", shortcut: "Delete", danger: true } ]
@@ -280,51 +394,51 @@ GlassWindow {
         model: [
             { label: qsTr("New Folder…"), id: "newfolder", shortcut: "Ctrl+Shift+N" },
             { label: qsTr("Paste"), id: "paste", shortcut: "Ctrl+V",
-              enabled: Files.clipboardHasFiles,
+              enabled: win.activeModel.clipboardHasFiles,
               why: qsTr("Copy a file first") },
             { separator: true },
             { label: qsTr("Select All"), id: "selectall", shortcut: "Ctrl+A" },
-            { label: qsTr("Show Hidden Files"), id: "hidden", checked: Files.showHidden },
+            { label: qsTr("Show Hidden Files"), id: "hidden", checked: win.activeModel.showHidden },
             { separator: true },
+            { label: win.dualPane ? qsTr("Hide Second Pane")
+                                  : qsTr("Show Second Pane"),
+              id: "dual", shortcut: "Ctrl+\\", checked: win.dualPane },
             { label: qsTr("Go to Folder…"), id: "goto", shortcut: "Ctrl+Shift+G" },
             { label: qsTr("Open Terminal Here"), id: "terminal" },
-            { label: qsTr("Undo %1").arg(Files.undoLabel), id: "undo",
-              shortcut: "Ctrl+Z", enabled: Files.canUndo,
+            { label: qsTr("Undo %1").arg(win.activeModel.undoLabel), id: "undo",
+              shortcut: "Ctrl+Z", enabled: win.activeModel.canUndo,
               why: qsTr("Nothing to undo") },
             { label: qsTr("Empty Trash…"), id: "emptytrash", danger: true,
-              enabled: Files.inTrash && Files.count > 0,
+              enabled: win.activeModel.inTrash && win.activeModel.count > 0,
               why: qsTr("Open Trash first") } ]
         onTriggered: (index, id) => {
             if (id === "newfolder") newFolderSheet.open()
-            else if (id === "paste") Files.pasteHere()
-            else if (id === "hidden") Files.showHidden = !Files.showHidden
+            else if (id === "paste") win.activeModel.pasteHere()
+            else if (id === "hidden") win.activeModel.showHidden = !win.activeModel.showHidden
             else if (id === "selectall") win.selectAll()
+            else if (id === "dual") win.toggleDualPane()
             else if (id === "goto") goToSheet.open()
-            else if (id === "terminal") Files.openTerminalHere()
-            else if (id === "undo") Files.undoLast()
+            else if (id === "terminal") win.activeModel.openTerminalHere()
+            else if (id === "undo") win.activeModel.undoLast()
             else if (id === "emptytrash") emptyTrashAlert.open() } }
-    function selectAll() {
-        let rows = []
-        for (let i = 0; i < Files.count; ++i) rows.push(i)
-        setSelection(rows)
-    }
+    function selectAll() { activePaneItem.selectAll() }
     function fileAction(id) {
         if (selected < 0) return
-        if (id === "open") Files.openIndex(selected)
+        if (id === "open") win.activeModel.openIndex(selected)
         else if (id === "quicklook") quickLook.open()
-        else if (id === "duplicate") Files.duplicateIndex(selected)
-        else if (id === "copy") Files.copyPaths(selectedPaths(), false)
-        else if (id === "cut") Files.copyPaths(selectedPaths(), true)
+        else if (id === "duplicate") win.activeModel.duplicateIndex(selected)
+        else if (id === "copy") win.activeModel.copyPaths(selectedPaths(), false)
+        else if (id === "cut") win.activeModel.copyPaths(selectedPaths(), true)
         else if (id === "rename") renameSheet.open()
         else if (id === "info") inspectorOn = true
         else if (id === "compress") compressSheet.open()
-        else if (id === "extract") Files.extractPath(selectedPaths()[0])
-        else if (id === "alias") Files.makeAlias(selectedPaths())
-        else if (id === "copypath") Files.copyPathText(selectedPaths())
-        else if (id === "checksum") { win.checksum = Files.checksumPath(selectedPaths()[0]); checksumSheet.open() }
+        else if (id === "extract") win.activeModel.extractPath(selectedPaths()[0])
+        else if (id === "alias") win.activeModel.makeAlias(selectedPaths())
+        else if (id === "copypath") win.activeModel.copyPathText(selectedPaths())
+        else if (id === "checksum") { win.checksum = win.activeModel.checksumPath(selectedPaths()[0]); checksumSheet.open() }
         else if (id === "batchrename") batchSheet.open()
-        else if (id === "putback") Files.putBackPaths(selectedPaths())
-        else if (id === "trash") Files.trashPaths(selectedPaths())
+        else if (id === "putback") win.activeModel.putBackPaths(selectedPaths())
+        else if (id === "trash") win.activeModel.trashPaths(selectedPaths())
     }
     // ---- Sheets ----
     // Sheet field with real focus + base-name selection (Finder rename
@@ -385,13 +499,13 @@ GlassWindow {
                 text: qsTr("In “%1”. Leave empty for “untitled folder”.")
                       .arg(win.folderTitle()) }
             SheetField { id: folderName; width: parent.width
-                placeholder: Files.uniqueName(qsTr("untitled folder"))
+                placeholder: win.activeModel.uniqueName(qsTr("untitled folder"))
                 onAccepted: createFolderBtn.confirmed() }
             SheetButtons { id: createFolderBtn; anchors.right: parent.right
                 primaryLabel: qsTr("Create")
                 onCancelled: newFolderSheet.close()
                 onConfirmed: {
-                    Files.createFolder(folderName.text.trim().length > 0
+                    win.activeModel.createFolder(folderName.text.trim().length > 0
                         ? folderName.text.trim() : qsTr("untitled folder"))
                     folderName.text = ""; newFolderSheet.close() } } } }
     GlassSheet { id: renameSheet; title: qsTr("Rename")
@@ -399,7 +513,7 @@ GlassWindow {
         property string original: ""
         property string meta: ""
         onVisibleChanged: if (visible && win.selected >= 0) {
-            const m = Files.infoMap(win.selected)
+            const m = win.activeModel.infoMap(win.selected)
             renameSheet.original = m.name ? String(m.name) : ""
             renameSheet.meta = (m.kind || "") + " · " + (m.size || "")
             renameField.text = renameSheet.original
@@ -431,7 +545,7 @@ GlassWindow {
                     && !renameField.text.includes("/")
                 onCancelled: renameSheet.close()
                 onConfirmed: {
-                    Files.renameIndex(win.selected,
+                    win.activeModel.renameIndex(win.selected,
                                       renameField.text.trim())
                     renameSheet.close() } } } }
     GlassSheet { id: goToSheet; title: qsTr("Go to Folder")
@@ -449,7 +563,7 @@ GlassWindow {
                 primaryLabel: qsTr("Go")
                 primaryEnabled: goToField.text.trim().length > 0
                 onCancelled: goToSheet.close()
-                onConfirmed: { if (Files.goToPath(goToField.text))
+                onConfirmed: { if (win.activeModel.goToPath(goToField.text))
                                    goToSheet.close() } } } }
     GlassSheet { id: batchSheet; title: qsTr("Rename Items")
         sheetWidth: 480; sheetHeight: 336
@@ -461,7 +575,7 @@ GlassWindow {
             let lines = []
             const n = Math.min(3, win.selectedRows.length)
             for (let i = 0; i < n; ++i) {
-                const m = Files.infoMap(win.selectedRows[i])
+                const m = win.activeModel.infoMap(win.selectedRows[i])
                 const ext = (!m.isDir && m.suffix) ? "." + m.suffix : ""
                 lines.push((m.name || "") + "  →  " + base + " "
                            + (batchSheet.startAt + i) + ext)
@@ -513,7 +627,7 @@ GlassWindow {
                     && !batchField.text.includes("/")
                 onCancelled: batchSheet.close()
                 onConfirmed: {
-                    Files.batchRename(win.selectedPaths(),
+                    win.activeModel.batchRename(win.selectedPaths(),
                                       batchField.text.trim(),
                                       batchSheet.startAt)
                     batchSheet.close() } } } }
@@ -521,7 +635,7 @@ GlassWindow {
         sheetWidth: 460; sheetHeight: 284
         onVisibleChanged: if (visible) {
             if (win.selectedRows.length === 1) {
-                const m = Files.infoMap(win.selected)
+                const m = win.activeModel.infoMap(win.selected)
                 const nm = String(m.name || qsTr("Archive"))
                 const dot = nm.lastIndexOf(".")
                 archiveField.text = (!m.isDir && dot > 0)
@@ -535,8 +649,8 @@ GlassWindow {
                 text: (win.selectedRows.length === 1
                        ? qsTr("1 item") : qsTr("%1 items")
                          .arg(win.selectedRows.length))
-                    + (Files.selectionSummary(win.selectedRows).length > 0
-                       ? " · " + Files.selectionSummary(win.selectedRows)
+                    + (win.activeModel.selectionSummary(win.selectedRows).length > 0
+                       ? " · " + win.activeModel.selectionSummary(win.selectedRows)
                        : "")
                     + qsTr(" — creates a .zip in “%1”. Files are stored "
                            + "without recompression, so it may not be "
@@ -556,7 +670,7 @@ GlassWindow {
                     && !archiveField.text.includes("/")
                 onCancelled: compressSheet.close()
                 onConfirmed: {
-                    Files.compressPathsAs(win.selectedPaths(),
+                    win.activeModel.compressPathsAs(win.selectedPaths(),
                                           archiveField.text.trim())
                     compressSheet.close() } } } }
     GlassSheet { id: checksumSheet; title: qsTr("Checksum")
@@ -575,25 +689,25 @@ GlassWindow {
             Row { spacing: 8; anchors.right: parent.right
                 GlassButton { label: qsTr("Copy")
                     enabled: win.checksum !== null && !win.checksum.error
-                    onClicked: Files.copyPathText([win.checksum.sha256]) }
+                    onClicked: win.activeModel.copyPathText([win.checksum.sha256]) }
                 GlassButton { label: qsTr("Done"); primary: true
                     onClicked: checksumSheet.close() } } } }
     GlassAlert { id: emptyTrashAlert
         title: qsTr("Empty Trash?")
-        message: Files.count === 1
+        message: win.activeModel.count === 1
             ? qsTr("1 item will be permanently deleted. This cannot be undone.")
-            : qsTr("%1 items will be permanently deleted. This cannot be undone.").arg(Files.count)
+            : qsTr("%1 items will be permanently deleted. This cannot be undone.").arg(win.activeModel.count)
         confirmLabel: qsTr("Empty Trash"); destructive: true
-        onConfirmed: Files.emptyTrash() }
+        onConfirmed: win.activeModel.emptyTrash() }
     // ---- Quick Look ----
     Item { id: quickLook; anchors.fill: parent; visible: false; z: 5000
         property var info: ({})
         property string textPreview: ""
         function open() {
             if (win.selected < 0) return
-            info = Files.infoMap(win.selected)
+            info = win.activeModel.infoMap(win.selected)
             textPreview = info.isImage || info.isDir ? ""
-                          : Files.previewText(info.path)
+                          : win.activeModel.previewText(info.path)
             visible = true; forceActiveFocus()
         }
         function close() { visible = false }
@@ -621,14 +735,14 @@ GlassWindow {
                             color: Theme.muted; font.family: Theme.font
                             font.pixelSize: Theme.subhead } }
                     GlassButton { label: qsTr("Open"); primary: true
-                        onClicked: { Files.openIndex(win.selected)
+                        onClicked: { win.activeModel.openIndex(win.selected)
                                      quickLook.close() } }
                     GlassGroup { GlassIconButton { icon: "x"
                         label: qsTr("Close"); onClicked: quickLook.close() } } }
                 Item { width: parent.width; height: parent.height - 76
                     Image { anchors.fill: parent
                         visible: quickLook.info.isImage === true
-                        source: visible ? Files.fileUrl(quickLook.info.path) : ""
+                        source: visible ? win.activeModel.fileUrl(quickLook.info.path) : ""
                         asynchronous: true; fillMode: Image.PreserveAspectFit }
                     FileIcon { anchors.centerIn: parent
                         visible: quickLook.info.isImage !== true
@@ -670,29 +784,38 @@ GlassWindow {
             wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
     // ---- Shortcuts ----
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: newFolderSheet.open() }
-    Shortcut { sequence: "Ctrl+1"; onActivated: Files.viewMode = "icons" }
-    Shortcut { sequence: "Ctrl+2"; onActivated: Files.viewMode = "list" }
-    Shortcut { sequence: "Ctrl+3"; onActivated: { Files.clearTag(); Files.viewMode = "columns" } }
-    Shortcut { sequence: "Ctrl+4"; onActivated: Files.viewMode = "gallery" }
+    Shortcut { sequence: "Ctrl+\\"; onActivated: win.toggleDualPane() }
+    Shortcut { sequence: "Tab"; enabled: win.dualPane
+        && !searchField.inputFocus && !quickLook.visible
+        && !newFolderSheet.visible && !renameSheet.visible
+        && !goToSheet.visible && !batchSheet.visible
+        && !compressSheet.visible && !checksumSheet.visible
+        onActivated: win.switchPane() }
+    Shortcut { sequence: "F6"; enabled: win.dualPane
+        onActivated: win.switchPane() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: win.activeModel.viewMode = "icons" }
+    Shortcut { sequence: "Ctrl+2"; onActivated: win.activeModel.viewMode = "list" }
+    Shortcut { sequence: "Ctrl+3"; onActivated: { win.activeModel.clearTag(); win.activeModel.viewMode = "columns" } }
+    Shortcut { sequence: "Ctrl+4"; onActivated: win.activeModel.viewMode = "gallery" }
     Shortcut { sequence: "Ctrl+A"; onActivated: win.selectAll() }
-    Shortcut { sequence: "Ctrl+C"; onActivated: if (win.selected >= 0) Files.copyPaths(win.selectedPaths(), false) }
-    Shortcut { sequence: "Ctrl+X"; onActivated: if (win.selected >= 0) Files.copyPaths(win.selectedPaths(), true) }
-    Shortcut { sequence: "Ctrl+V"; onActivated: Files.pasteHere() }
-    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.selected >= 0) Files.duplicateIndex(win.selected) }
+    Shortcut { sequence: "Ctrl+C"; onActivated: if (win.selected >= 0) win.activeModel.copyPaths(win.selectedPaths(), false) }
+    Shortcut { sequence: "Ctrl+X"; onActivated: if (win.selected >= 0) win.activeModel.copyPaths(win.selectedPaths(), true) }
+    Shortcut { sequence: "Ctrl+V"; onActivated: win.activeModel.pasteHere() }
+    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.selected >= 0) win.activeModel.duplicateIndex(win.selected) }
     Shortcut { sequence: "Ctrl+I"; onActivated: win.inspectorOn = true }
-    Shortcut { sequence: "Ctrl+H"; onActivated: Files.showHidden = !Files.showHidden }
-    Shortcut { sequence: "Delete"; onActivated: if (win.selected >= 0) Files.trashPaths(win.selectedPaths()) }
+    Shortcut { sequence: "Ctrl+H"; onActivated: win.activeModel.showHidden = !win.activeModel.showHidden }
+    Shortcut { sequence: "Delete"; onActivated: if (win.selected >= 0) win.activeModel.trashPaths(win.selectedPaths()) }
     Shortcut { sequence: "Space"; onActivated: if (win.selected >= 0 && !quickLook.visible) quickLook.open() }
-    Shortcut { sequence: "Return"; onActivated: if (win.selected >= 0) Files.openIndex(win.selected) }
-    Shortcut { sequence: "Backspace"; onActivated: Files.goUp() }
+    Shortcut { sequence: "Return"; onActivated: if (win.selected >= 0) win.activeModel.openIndex(win.selected) }
+    Shortcut { sequence: "Backspace"; onActivated: win.activeModel.goUp() }
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.focusInput() }
-    Shortcut { sequence: "Ctrl+Z"; onActivated: Files.undoLast() }
+    Shortcut { sequence: "Ctrl+Z"; onActivated: win.activeModel.undoLast() }
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: goToSheet.open() }
-    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selected >= 0) Files.copyPathText(win.selectedPaths()) }
+    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selected >= 0) win.activeModel.copyPathText(win.selectedPaths()) }
     Shortcut { sequence: "Down"; onActivated: {
-        const n = Math.min(Files.count - 1, win.selected + 1)
+        const n = Math.min(win.activeModel.count - 1, win.selected + 1)
         if (n >= 0) win.setSelection([n]) } }
     Shortcut { sequence: "Up"; onActivated: {
         const n = Math.max(0, win.selected - 1)
-        if (Files.count > 0) win.setSelection([n]) } }
+        if (win.activeModel.count > 0) win.setSelection([n]) } }
 }
