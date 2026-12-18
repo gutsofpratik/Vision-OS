@@ -59,11 +59,22 @@ Window {
         return ShellPrefs.getString("cc/" + key, fallback ? "1" : "0") === "1"
     }
     function setPref(key, v) { ShellPrefs.setString("cc/" + key, v ? "1" : "0") }
+    // Settings > Desktop & Dock > Stage (shared customize/*):
+    // the circle below toggles the desktop Stage strip for real
+    // (Wallpaper.qml renders it); re-read on open + watcher.
+    property bool stageOn: false
     function loadPrefs() {
         win.showNearby = win.pref("show-nearby", true)
         win.showStage = win.pref("show-stage", true)
         win.showMirror = win.pref("show-mirror", true)
+        var st = ShellPrefs.sharedGet(
+            "customize/desktop-dock-stage-manager", "")
+        win.stageOn = st === true || st === "true" || st === 1
+                      || st === "1"
     }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() {
+                      win.loadPrefs() } }
     Timer { id: brightTimer; interval: 180; property int pending: 0
             onTriggered: win.status = System.setBrightness(pending)
                          ? "" : "Brightness couldn't change" }
@@ -155,7 +166,7 @@ Window {
         width: 66; height: 66; radius: width / 2
         color: circ.on && circ.available ? Theme.accent
                : (circHover.hovered ? Theme.cardHover : Theme.off)
-        border.color: circ.activeFocus ? Theme.accent : Theme.hairline
+        border.color: circ.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: circ.activeFocus ? 2 : 1
         opacity: circ.available ? 1.0 : 0.55
         scale: circArea.pressed ? 0.94 : 1.0
@@ -228,7 +239,7 @@ Window {
         signal held()
         height: 62; radius: height / 2
         color: tileHover.hovered ? Theme.cardHover : Theme.card
-        border.color: tile.activeFocus ? Theme.accent : Theme.hairline
+        border.color: tile.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: tile.activeFocus ? 2 : 1
         opacity: tile.available ? 1.0 : 0.62
         scale: tileArea.pressed ? 0.97 : 1.0
@@ -294,6 +305,18 @@ Window {
     }
 
     GlassPanel { id: panel
+        // Settings > Mouse > Swipe between pages: horizontal
+        // scrolling pages to the neighbouring shell panel
+        // (ShellState.noteHorizontalScroll); vertical wheel is
+        // left unaccepted so lists keep scrolling.
+        WheelHandler { enabled: win.open && Theme.mouseSwipePages
+            onWheel: event => {
+                var horizontal = Math.abs(event.angleDelta.x)
+                    > Math.abs(event.angleDelta.y)
+                event.accepted = horizontal
+                if (horizontal)
+                    ShellState.noteHorizontalScroll(
+                        event.angleDelta.x) } }
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
@@ -520,16 +543,21 @@ Window {
                             onClicked: Notifications.setFocusMode(
                                            !Notifications.focusMode)
                             onHeld: win.view = "focus" }
-                        // No Stage Manager in the compositor yet: honest
-                        // unavailable, never a persisted fake ON.
+                        // Stage strip on the desktop (Wallpaper):
+                        // a real toggle of the shared Settings key.
                         CircleBtn { width: 66; height: 66
                             visible: win.showStage
                             glyph: "stage"
                             name: "Stage"
-                            description: "Not available"
-                            on: false; available: false
-                            onClicked: win.status =
-                                "Stage isn't available yet" }
+                            description: win.stageOn
+                                ? "On. Recent-apps strip on the desktop."
+                                : "Off"
+                            on: win.stageOn
+                            onClicked: {
+                                ShellPrefs.sharedSet(
+                                    "customize/desktop-dock-stage-manager",
+                                    !win.stageOn)
+                                win.loadPrefs() } }
                         CircleBtn { width: 66; height: 66
                             visible: win.showMirror
                             glyph: "mirror"; holdable: true
@@ -708,7 +736,7 @@ Window {
                         width: editText.implicitWidth + 28; height: 30
                         radius: 15; color: editHover.hovered
                                               ? Theme.cardHover : Theme.card
-                        border.color: editBtn.activeFocus ? Theme.accent
+                        border.color: editBtn.activeFocus ? Theme.focusRing
                                                           : Theme.hairline
                         border.width: editBtn.activeFocus ? 2 : 1
                         scale: editArea.pressed ? 0.94 : 1.0
@@ -757,7 +785,7 @@ Window {
                             Accessible.role: Accessible.Button
                             Accessible.name: "Back to Control Centre"
                             activeFocusOnTab: Theme.keyboardNavigation
-                            border.color: activeFocus ? Theme.accent
+                            border.color: activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                             border.width: activeFocus ? 2 : 1
                             Keys.onSpacePressed: win.view = "main"
