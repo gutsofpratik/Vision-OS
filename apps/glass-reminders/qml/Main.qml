@@ -165,3 +165,148 @@ GlassWindow {
                                     urlField.text)
         if (!Reminders.error) win.inspectorOpen = false
     }
+    function sortedRows(rows) {
+        var arr = JSON.parse(JSON.stringify(rows))
+        if (win.sortMode === "title")
+            arr.sort(function(a, b) { return a.title.localeCompare(b.title) })
+        else if (win.sortMode === "priority")
+            arr.sort(function(a, b) { return b.priority - a.priority })
+        return arr
+    }
+    function openListEditor(list) {
+        win.editingListId = list ? list.id : ""
+        listNameField.text = list ? list.name : ""
+        win.editListColor = list ? list.color
+            : win.palette[Reminders.lists.length % win.palette.length]
+        win.listEditorOpen = true
+    }
+    function saveList() {
+        if (win.editingListId.length > 0)
+            Reminders.editList(win.editingListId, listNameField.text,
+                               win.editListColor)
+        else
+            Reminders.addList(listNameField.text, win.editListColor)
+        if (!Reminders.error) win.listEditorOpen = false
+    }
+    function emptyTitle() {
+        return win.searchQuery.length > 0 ? qsTr("No matches")
+             : win.mode === "today" ? qsTr("Nothing due today")
+             : win.mode === "scheduled" ? qsTr("Nothing scheduled")
+             : win.mode === "flagged" ? qsTr("No flagged reminders")
+             : win.mode === "completed" ? qsTr("Nothing completed yet")
+             : qsTr("No reminders")
+    }
+    function emptyDetail() {
+        return win.searchQuery.length > 0
+            ? qsTr("Nothing in this view matches “%1”.").arg(win.searchQuery)
+             : win.mode === "today"
+               ? qsTr("Reminders due today — and anything overdue — land here.")
+             : win.mode === "scheduled"
+               ? qsTr("Give a reminder a due date and it will show up here.")
+             : win.mode === "flagged"
+               ? qsTr("Flag a reminder to keep it in this list.")
+             : win.mode === "completed"
+               ? qsTr("Tick a reminder's circle and it moves here.")
+             : qsTr("Add your first reminder above.")
+    }
+    function duePreset() {
+        return dueField.text === Reminders.dueToday() ? "today"
+             : dueField.text === Reminders.dueTomorrow() ? "tomorrow"
+             : dueField.text === Reminders.dueNextWeek() ? "week"
+             : dueField.text.length === 0 ? "none" : ""
+    }
+
+
+    property string pickerProp: ""
+    property var pickerOptions: []
+    function pickerOpts(list) {
+        var out = []
+        for (var i = 0; i < list.length; i++)
+            out.push({ label: list[i], value: list[i] })
+        return out
+    }
+    function openPicker(anchor, prop, options) {
+        win.pickerProp = prop; win.pickerOptions = options
+        pickerPop.panelHeight = options.length * 32 + 24
+        pickerPop.openAt(anchor)
+    }
+    GlassPopover { id: pickerPop; panelWidth: 230
+        Column { anchors.fill: parent; spacing: 2
+            Repeater { model: win.pickerOptions
+                Rectangle { id: pickOpt; required property var modelData
+                    width: parent.width; height: 30; radius: 8
+                    color: pickOptArea.containsMouse ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: pickOpt.modelData.label; color: Theme.text
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    GlassIcon { visible: win[win.pickerProp] === pickOpt.modelData.value
+                        name: "check"; width: 13; height: 13; color: Theme.accent
+                        anchors.right: parent.right; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter }
+                    MouseArea { id: pickOptArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            win[win.pickerProp] = pickOpt.modelData.value
+                            pickerPop.close() } } } } } }
+    Shortcut { sequence: "Ctrl+N"; onActivated: win.openInspector(null) }
+    Shortcut { sequence: "Ctrl+F"; onActivated: searchField.forceActiveFocus() }
+    Shortcut { sequence: "Delete"
+               enabled: win.selectedId.length > 0 && !win.inspectorOpen
+               onActivated: win.askDelete(win.selectedId, "") }
+    Shortcut { sequence: "Escape"; enabled: win.ctxOpen || win.inspectorOpen
+               onActivated: { win.ctxOpen = false; win.inspectorOpen = false } }
+
+    // Sidebar row: accent-tint selection pill, blue text when selected.
+    component SideRow: Rectangle {
+        id: sr
+        property string label: ""; property string icon: ""
+        property bool selected: false; property string badge: ""
+        signal clicked()
+        width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: 8
+        color: sr.selected ? Theme.selection
+             : (srArea.containsMouse ? Theme.hover : "transparent")
+        GlassIcon { visible: sr.icon.length > 0; name: sr.icon
+            anchors.left: parent.left; anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            width: 16; height: 16; color: Theme.accent }
+        Text { anchors.left: parent.left
+               anchors.leftMargin: sr.icon.length > 0 ? 32 : 10
+               anchors.verticalCenter: parent.verticalCenter
+               text: sr.label
+               color: sr.selected ? Theme.accent : Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize
+               font.weight: sr.selected ? Font.DemiBold : Font.Normal }
+        Text { visible: sr.badge.length > 0; anchors.right: parent.right
+               anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+               text: sr.badge; color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.subhead }
+        MouseArea { id: srArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: sr.clicked() }
+        Accessible.role: Accessible.ListItem; Accessible.name: sr.label
+    }
+
+    component SectionLabel: Text {
+        color: Theme.muted; font.family: Theme.font
+        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
+    }
+
+    // Pure content ground (white light / near-black dark); glass is
+    // chrome only — floating sidebar + toolbar capsules float over it.
+    Rectangle { anchors.fill: parent; radius: Theme.windowRadius
+                color: Theme.content; z: -2 }
+
+    // ---- unified toolbar -------------------------------------------------
+    GlassToolbar {
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.leftMargin: Theme.sidebarWidth + 16
+        anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
+        Column { anchors.left: parent.left; anchors.leftMargin: Theme.margin
+                 anchors.verticalCenter: parent.verticalCenter; spacing: 0
+            Text { text: qsTr("Reminders"); color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.title3
+                   font.weight: Font.DemiBold }
+            Text { text: Reminders.overdueCount > 0
+                       ? qsTr("%1 overdue").arg(Reminders.overdueCount)
+                       : qsTr("%1 open").arg(Reminders.allCount)
