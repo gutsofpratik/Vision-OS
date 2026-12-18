@@ -13,7 +13,8 @@ import GlassTerminal
 // that reveals on hover at the top-right (and on keyboard: Ctrl+T,
 // Ctrl+Tab, Ctrl+Shift+D/E, Ctrl+F, Ctrl+Shift+P). Real PTY per
 // pane, split panes, profiles persisted, find in transcript,
-// OSC title + cwd.
+// OSC title + cwd, OSC 133 prompt marks (Ctrl+Shift+Up/Down jumps
+// between prompts, last exit status in the capsule).
 GlassWindow {
     id: win
     // Sized so the default PTY is honestly 120x30 at 13px.
@@ -46,6 +47,9 @@ GlassWindow {
             { label: qsTr("Find…"), action: "app:find" },
             { label: qsTr("Clear Scrollback"), action: "app:clear" } ] },
         { title: qsTr("View"), items: [
+            { label: qsTr("Previous Prompt"), action: "app:prev-prompt" },
+            { label: qsTr("Next Prompt"), action: "app:next-prompt" },
+            { sep: true },
             { label: qsTr("Profile…"), action: "app:profile" },
             { label: qsTr("Bigger Text"), action: "app:bigger" },
             { label: qsTr("Smaller Text"), action: "app:smaller" },
@@ -71,6 +75,8 @@ GlassWindow {
             win.clearPane(win.pane.sid)
         else if (actionId === "profile") { win.findOpen = false
                                            win.profileOpen = !win.profileOpen }
+        else if (actionId === "prev-prompt") win.jumpPrompt(-1)
+        else if (actionId === "next-prompt") win.jumpPrompt(1)
         else if (actionId === "bigger") win.setFontSize(win.fontSize + 1)
         else if (actionId === "smaller") win.setFontSize(win.fontSize - 1)
         else if (actionId === "actual-size") win.setFontSize(13)
@@ -218,6 +224,7 @@ GlassWindow {
         var sid = Term.createSessionIn(win.paneCols(), win.paneRows(),
                                        cwd || (win.tab && win.tab.cwd) || "")
         return { sid: sid, alive: sid > 0, history: [], histIdx: -1,
+                 marks: [], markIdx: -1, // OSC 133 prompts; -1 = live end
                  log: sid > 0 ? "" : qsTr("Could not start %1 — see error below.\n").arg(Term.shell) } }
     function newTab(cwd) {
         var p = win.makePane(cwd)
@@ -300,6 +307,7 @@ GlassWindow {
             for (var j = 0; j < win.tabs[i].panes.length; j++)
                 if (win.tabs[i].panes[j].sid === sid) p = win.tabs[i].panes[j]
         if (!p || !p.alive) return
+        win.patchPane(sid, function(t) { t.markIdx = -1 }) // back to live end
         if (line.trim().length > 0) {
             var h = p.history.concat([line])
             win.patchPane(sid, function(t) { t.history = h; t.histIdx = -1 }) }
@@ -322,7 +330,42 @@ GlassWindow {
         return idx >= 0 ? p.history[idx] : "" }
     function clearPane(sid) {
         Term.clearSession(sid)
-        win.patchPane(sid, function(t) { t.log = ""; t.rich = "" }) }
+        win.patchPane(sid, function(t) { t.log = ""; t.rich = ""
+                                         t.marks = []; t.markIdx = -1 }) }
+    // OSC 133 prompt jump. markIdx -1 means "at the live end";
+    // stepping down past the newest prompt returns there (and
+    // re-enables autoscroll). No marks = shell integration is not
+    // set up in that shell: say so instead of silently doing nothing.
+    function jumpPrompt(dir) {
+        if (!win.pane) return
+        var marks = win.pane.marks || []
+        if (marks.length === 0) {
+            win.statusText = qsTr("No prompt marks — enable shell integration (see Terminal README)")
+            statusTimer.restart(); return }
+        var idx = win.pane.markIdx === undefined ? -1 : win.pane.markIdx
+        idx = dir < 0 ? (idx < 0 ? marks.length - 1 : Math.max(0, idx - 1))
+                      : (idx < 0 ? -1 : idx + 1)
+        var view = win.paneViews[win.pane.sid]
+        if (idx < 0 || idx >= marks.length) {
+            win.patchPane(win.pane.sid, function(t) { t.markIdx = -1 })
+            if (view) view.scrollEnd()
+            win.statusText = qsTr("Latest output")
+            statusTimer.restart(); return }
+        win.patchPane(win.pane.sid, function(t) { t.markIdx = idx })
+        if (view) view.showLine(marks[idx].line)
+        var m = marks[idx]
+        win.statusText = (m.finished && m.exitCode >= 0)
+            ? qsTr("Prompt %1 of %2 · exit %3").arg(idx + 1)
+                  .arg(marks.length).arg(m.exitCode)
+            : qsTr("Prompt %1 of %2").arg(idx + 1).arg(marks.length)
+        statusTimer.restart() }
+    function lastExit() { // newest finished mark's code, or -2 = none
+        var p = win.pane
+        if (!p || !p.marks) return -2
+        for (var i = p.marks.length - 1; i >= 0; i--)
+            if (p.marks[i].finished && p.marks[i].exitCode >= 0)
+                return p.marks[i].exitCode
+        return -2 }
     function findStep(dir) {
         if (!win.pane) return
         var needle = findField.text
@@ -415,6 +458,8 @@ GlassWindow {
                     clip: true; color: "transparent"
                     function focusInput() { cmd.forceActiveFocus() }
                     function showMatch(at, len) { out.selectAndShow(at, at + len) }
+                    function showLine(line) { out.scrollToLine(line) }
+                    function scrollEnd() { out.scrollToEnd() }
                     Component.onCompleted: {
                         win.paneViews[paneItem.modelData.sid] = paneItem
                         cmd.text = paneItem.modelData.cmdText || ""
@@ -457,7 +502,16 @@ GlassWindow {
                         bgColor: "transparent"; fgColor: win.profile.fg
                         selectionColor: win.profile.selection
                         fontSize: win.fontSize; border.width: 0
-                        onTextChanged: out.scrollToEnd() }
+                        // Autoscroll only at the live end: while the
+                        // user has jumped to an earlier prompt
+                        // (markIdx >= 0) new output must not yank
+                        // the view away from what they are reading.
+                        onTextChanged: {
+                            var live = win.tab
+                                ? win.tab.panes[paneItem.index] : null
+                            if (!live || live.markIdx === undefined
+                                    || live.markIdx < 0)
+                                out.scrollToEnd() } }
                     // Input inline right after the shell prompt — the
                     // small prompt top-left, no command bar, no button.
                     TextInput { id: cmd
@@ -610,6 +664,13 @@ GlassWindow {
                    text: win.statusText; color: "#bcd2ff"
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    elide: Text.ElideMiddle; width: Math.min(implicitWidth, 260)
+                   anchors.verticalCenter: parent.verticalCenter }
+            Text { visible: win.statusText.length === 0
+                            && (win.revision, win.lastExit() >= 0)
+                   text: (win.revision, qsTr("exit %1").arg(win.lastExit()))
+                   color: (win.revision, win.lastExit() === 0)
+                       ? "#46b96a" : "#ff7a72"
+                   font.family: Theme.monoFont; font.pixelSize: Theme.subhead
                    anchors.verticalCenter: parent.verticalCenter }
             Text { visible: win.statusText.length === 0
                             && (win.revision, win.tab && win.tab.cwd.length > 0)
@@ -870,7 +931,7 @@ GlassWindow {
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: win.panelMuted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35
-                   text: qsTr("Real PTY per pane. No VT screen grid yet — full-screen apps render as a scrolling transcript.") } }
+                   text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } }
     }
 
     // ---- Find: floating glass capsule under the hover capsule ----
@@ -923,6 +984,9 @@ GlassWindow {
                 p.rich = rich; p.log = plain
                 p.cursorLine = cursorLine; p.cursorCol = cursorCol
                 p.alternate = alt }) }
+        function onPromptMarksChanged(id, marks) {
+            win.patchPane(id, function(p) { p.marks = marks
+                if (p.markIdx >= marks.length) p.markIdx = -1 }) }
         function onTitleChanged(id, title) {
             win.patchTabOf(id, function(t) { t.title = title }) }
         function onCwdChanged(id, cwd) {
@@ -961,6 +1025,8 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
     Shortcut { sequence: "Ctrl+0"; onActivated: win.setFontSize(13) }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.exportTranscript() }
+    Shortcut { sequence: "Ctrl+Shift+Up"; onActivated: win.jumpPrompt(-1) }
+    Shortcut { sequence: "Ctrl+Shift+Down"; onActivated: win.jumpPrompt(1) }
     Shortcut { sequence: "Ctrl+Shift+T"; onActivated: win.reopenTab() }
     Shortcut { sequence: "Ctrl+1"; onActivated: if (win.tabs.length > 0) { win.current = 0; win.focusActive() } }
     Shortcut { sequence: "Ctrl+2"; onActivated: if (win.tabs.length > 1) { win.current = 1; win.focusActive() } }
