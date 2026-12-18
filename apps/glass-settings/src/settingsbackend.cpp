@@ -253,3 +253,168 @@ void SettingsBackend::run(const QString& program, const QStringList& args,
         if (!r.ok) {
             const QString detail = !r.err.trimmed().isEmpty() ? r.err.trimmed()
                                                               : r.out.trimmed();
+            r.error = detail.isEmpty()
+                ? tr("%1 failed (exit %2) with no message.").arg(program).arg(exitCode)
+                : detail;
+        }
+        finish(r);
+    });
+    connect(proc, &QProcess::errorOccurred, this,
+            [finish, program](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return; // finished/timeout cover the rest
+        CmdResult r;
+        r.error = tr("%1 could not be started.").arg(program);
+        finish(r);
+    });
+    proc->setStandardInputFile(QProcess::nullDevice());
+    proc->start(exe, args);
+}
+
+// nmcli -t escapes ':' and '\' inside fields with a backslash.
+static QStringList splitTerse(const QString& line) {
+    QStringList fields;
+    QString cur;
+    for (int i = 0; i < line.size(); ++i) {
+        const QChar c = line.at(i);
+        if (c == QLatin1Char('\\') && i + 1 < line.size()) { cur += line.at(++i); continue; }
+        if (c == QLatin1Char(':')) { fields.append(cur); cur.clear(); continue; }
+        cur += c;
+    }
+    fields.append(cur);
+    return fields;
+}
+static const QString kNmHint = QStringLiteral(
+    "Install NetworkManager (it is in the Vision package list) and make "
+    "sure NetworkManager.service is running.");
+static const QString kBtHint = QStringLiteral(
+    "Install bluez-utils (it is in the Vision package list) and make "
+    "sure bluetooth.service is running.");
+static const QString kWpHint = QStringLiteral(
+    "Install WirePlumber (it is in the Vision package list) with "
+    "PipeWire running in your session.");
+
+// --- Wi-Fi (nmcli) --------------------------------------------------------
+void SettingsBackend::refreshWifi(bool rescan) {
+    if (m_wifiBusy) return;
+    m_wifiBusy = true; m_wifiError.clear(); emit wifiChanged();
+    auto list = [this] {
+        run(QStringLiteral("nmcli"), {QStringLiteral("-t"), QStringLiteral("-f"),
+            QStringLiteral("WIFI"), QStringLiteral("radio")}, 8000, kNmHint,
+            [this](const CmdResult& r) {
+            if (!r.ok) {
+                m_wifiBusy = false; m_wifiStateKnown = false;
+                m_wifiError = r.error; m_wifiNetworks.clear();
+                emit wifiChanged(); return;
+            }
+            m_wifiStateKnown = true;
+            m_wifiEnabled = r.out.trimmed() == QStringLiteral("enabled");
+            if (!m_wifiEnabled) {
+                m_wifiBusy = false; m_wifiNetworks.clear();
+                emit wifiChanged(); return;
+            }
+            listWifiNetworks();
+        });
+    };
+    if (!rescan) { list(); return; }
+    // Rescan errors (e.g. scanning throttled by NetworkManager) are
+    // surfaced, but the cached list is still shown underneath.
+    run(QStringLiteral("nmcli"), {QStringLiteral("device"), QStringLiteral("wifi"),
+        QStringLiteral("rescan")}, 15000, kNmHint,
+        [this, list](const CmdResult& r) {
+        if (!r.ok) m_wifiError = r.error;
+        list();
+    });
+}
+void SettingsBackend::listWifiNetworks() {
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("IN-USE,SSID,SIGNAL,SECURITY"),
+         QStringLiteral("device"), QStringLiteral("wifi"),
+         QStringLiteral("list"), QStringLiteral("--rescan"), QStringLiteral("no")},
+        10000, kNmHint, [this](const CmdResult& r) {
+        m_wifiBusy = false;
+        if (!r.ok) { m_wifiError = r.error; emit wifiChanged(); return; }
+        QMap<QString, QVariantMap> best; // one row per SSID, strongest wins
+        for (const QString& line : r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = splitTerse(line);
+            if (f.size() < 4) continue;
+            const bool inUse = f.at(0).trimmed() == QStringLiteral("*");
+            const QString ssid = f.at(1);
+            if (ssid.isEmpty()) continue; // hidden network: join via Join Other Network
+            const int signal = f.at(2).toInt();
+            const QString security = f.at(3).trimmed();
+            QVariantMap m;
+            m[QStringLiteral("ssid")] = ssid;
+            m[QStringLiteral("signal")] = signal;
+            m[QStringLiteral("security")] = security;
+            m[QStringLiteral("secured")] = !security.isEmpty() &&
+                                           security != QStringLiteral("--");
+            m[QStringLiteral("inUse")] = inUse;
+            const auto it = best.constFind(ssid);
+            if (it == best.constEnd() || inUse ||
+                (!it.value()[QStringLiteral("inUse")].toBool() &&
+                 signal > it.value()[QStringLiteral("signal")].toInt()))
+                best[ssid] = m;
+        }
+        QVariantList rows;
+        for (const QVariantMap& m : best) rows.append(m);
+        std::sort(rows.begin(), rows.end(), [](const QVariant& a, const QVariant& b) {
+            const QVariantMap ma = a.toMap(), mb = b.toMap();
+            if (ma[QStringLiteral("inUse")].toBool() != mb[QStringLiteral("inUse")].toBool())
+                return ma[QStringLiteral("inUse")].toBool();
+            return ma[QStringLiteral("signal")].toInt() >
+                   mb[QStringLiteral("signal")].toInt();
+        });
+        m_wifiNetworks = rows;
+        emit wifiChanged();
+    });
+}
+void SettingsBackend::setWifiEnabled(bool on) {
+    if (m_wifiBusy) return;
+    m_wifiBusy = true; m_wifiError.clear(); emit wifiChanged();
+    run(QStringLiteral("nmcli"), {QStringLiteral("radio"), QStringLiteral("wifi"),
+        on ? QStringLiteral("on") : QStringLiteral("off")}, 10000, kNmHint,
+        [this, on](const CmdResult& r) {
+        m_wifiBusy = false;
+        if (!r.ok) { m_wifiError = r.error; emit wifiChanged(); return; }
+        refreshWifi(false); // toggle only moves once nmcli confirms
+        if (on) // radios need a moment before networks appear
+            QTimer::singleShot(2000, this, [this] { refreshWifi(false); });
+    });
+}
+void SettingsBackend::connectWifi(const QString& ssid, const QString& password) {
+    if (m_wifiBusy || ssid.isEmpty()) return;
+    m_wifiBusy = true; m_wifiError.clear(); emit wifiChanged();
+    QStringList args{QStringLiteral("device"), QStringLiteral("wifi"),
+                     QStringLiteral("connect"), ssid};
+    if (!password.isEmpty()) args << QStringLiteral("password") << password;
+    run(QStringLiteral("nmcli"), args, 45000, kNmHint,
+        [this](const CmdResult& r) {
+        m_wifiBusy = false;
+        if (!r.ok) m_wifiError = r.error;
+        emit wifiChanged();
+        refreshWifi(false);
+    });
+}
+void SettingsBackend::disconnectWifi() {
+    if (m_wifiBusy) return;
+    m_wifiBusy = true; m_wifiError.clear(); emit wifiChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("DEVICE,TYPE,STATE"), QStringLiteral("device"),
+         QStringLiteral("status")}, 8000, kNmHint,
+        [this](const CmdResult& r) {
+        QString device;
+        if (r.ok) {
+            for (const QString& line : r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const QStringList f = splitTerse(line);
+                if (f.size() >= 3 && f.at(1) == QStringLiteral("wifi") &&
+                    f.at(2) == QStringLiteral("connected")) { device = f.at(0); break; }
+            }
+        }
+        if (device.isEmpty()) {
+            m_wifiBusy = false;
+            m_wifiError = r.ok ? tr("No connected Wi-Fi device to disconnect.")
+                               : r.error;
+            emit wifiChanged(); return;
+        }
