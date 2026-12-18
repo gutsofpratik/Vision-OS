@@ -219,6 +219,10 @@ GlassWindow {
                         label: modelData
                         good: modelData === "MJPG" || modelData === "YUYV" } } }
         }
+        Rectangle { visible: win.countdown > 0
+                    anchors.centerIn: countdownText
+                    width: 156; height: 156; radius: 78
+                    color: Qt.rgba(0, 0, 0, 0.38) }
         Text { id: countdownText
                visible: win.countdown > 0; anchors.centerIn: parent
                text: win.countdown; color: "white"
@@ -236,7 +240,7 @@ GlassWindow {
                anchors.horizontalCenter: parent.horizontalCenter
                anchors.top: countdownText.bottom; anchors.topMargin: 8
                text: qsTr("Press Esc or the shutter to cancel")
-               color: Qt.rgba(1, 1, 1, 0.65)
+               color: Qt.rgba(1, 1, 1, 0.88)
                font.family: Theme.font; font.pixelSize: Theme.callout }
         Rectangle { id: flash; anchors.fill: parent; color: "white"
                     opacity: 0; z: 40 }
@@ -277,6 +281,13 @@ GlassWindow {
                lineHeight: 1.35 } }
     }
 
+    Rectangle { // top scrim under the toolbar (bright-preview legibility)
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right; height: Theme.toolbarHeight + 28
+        z: 5
+        gradient: Gradient {
+            GradientStop { position: 0; color: Qt.rgba(0, 0, 0, 0.42) }
+            GradientStop { position: 1; color: "transparent" } } }
     // ---- toolbar over the stage ---------------------------------------
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
@@ -294,12 +305,21 @@ GlassWindow {
             Text { text: Camera.deviceDetails.length === 0
                          ? qsTr("No camera detected")
                          : (win.device ? win.device.name : "")
-                   color: Qt.rgba(1, 1, 1, 0.65)
+                   color: Qt.rgba(1, 1, 1, 0.78)
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    elide: Text.ElideRight; width: 340 } }
         GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
                      anchors.verticalCenter: parent.verticalCenter
-            Rectangle { width: 34; height: 28; radius: 14
+            Rectangle { id: refreshBtn; objectName: "localFocus"
+                width: 34; height: 28; radius: 14
+                border.color: refreshBtn.activeFocus ? Theme.accent
+                                                     : "transparent"
+                border.width: refreshBtn.activeFocus ? 2 : 0
+                activeFocusOnTab: true
+                Keys.onSpacePressed: { refreshSpin.restart(); Camera.refresh()
+                                       win.pickDefaultDevice() }
+                Keys.onReturnPressed: { refreshSpin.restart(); Camera.refresh()
+                                        win.pickDefaultDevice() }
                 color: refreshArea.containsMouse ? Theme.hover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 scale: refreshArea.pressed && !Theme.reduceMotion ? 0.92 : 1
@@ -341,15 +361,21 @@ GlassWindow {
                     required property var modelData
                     width: 78; height: 54; radius: 10; clip: true
                     color: Qt.rgba(1, 1, 1, 0.10)
-                    border.color: win.viewing
+                    border.color: recentCard.activeFocus ? Theme.accent
+                                  : (win.viewing
                                   && win.viewing.path === recentCard.modelData.path
                                   ? Theme.accent
                                   : (recentArea.containsMouse
                                      ? Qt.rgba(1, 1, 1, 0.55)
-                                     : Qt.rgba(1, 1, 1, 0.25))
-                    border.width: win.viewing
+                                     : Qt.rgba(1, 1, 1, 0.25)))
+                    border.width: recentCard.activeFocus ? 3
+                                  : (win.viewing
                                   && win.viewing.path === recentCard.modelData.path
-                                  ? 2 : 1
+                                  ? 2 : 1)
+                    objectName: "localFocus"
+                    activeFocusOnTab: true
+                    Keys.onSpacePressed: win.viewing = recentCard.modelData
+                    Keys.onReturnPressed: win.viewing = recentCard.modelData
                     Behavior on border.color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     scale: recentArea.containsMouse && !Theme.reduceMotion
@@ -377,8 +403,8 @@ GlassWindow {
         anchors.bottom: parent.bottom; anchors.bottomMargin: 20
         width: Math.min(560, parent.width - 40); height: 76
         radius: 38; z: 10
-        color: Theme.sidebarGlass
-        border.color: Theme.hairline; border.width: 1
+        color: Qt.rgba(0.08, 0.08, 0.11, 0.74)
+        border.color: Qt.rgba(1, 1, 1, 0.22); border.width: 1
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.leftMargin: 38; anchors.rightMargin: 38
@@ -393,21 +419,21 @@ GlassWindow {
                         Behavior on scale { NumberAnimation {
                             duration: Theme.reduceMotion ? 0 : 80
                             easing.type: Easing.OutCubic } }
-                        color: Theme.off
-                        border.color: Theme.hairline; border.width: 1
+                        color: Qt.rgba(1, 1, 1, 0.10)
+                        border.color: Qt.rgba(1, 1, 1, 0.28); border.width: 1
                 Image { anchors.fill: parent
                         fillMode: Image.PreserveAspectCrop
                         asynchronous: true; cache: false
                         source: Camera.recentPhotos.length > 0
                                 ? "file://" + Camera.recentPhotos[0].path : "" }
                 LocalIcon { anchors.centerIn: parent; kind: "camera"
-                            stroke: Theme.muted
+                            stroke: Qt.rgba(1, 1, 1, 0.72)
                             visible: Camera.recentPhotos.length === 0 }
                 MouseArea { id: lastArea; anchors.fill: parent
                             enabled: Camera.recentPhotos.length > 0
                             onClicked: win.viewing = Camera.recentPhotos[0] } }
             GlassSegmented {
-                id: timerSeg
+                id: timerSeg; equalWidths: false
                 anchors.right: shutter.left; anchors.rightMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ label: qsTr("Off"), value: "0" },
@@ -421,12 +447,23 @@ GlassWindow {
                 }
             }
             // shutter, dead-centre of the capsule
-            Rectangle { id: shutter
+            Rectangle { id: shutter; objectName: "localFocus"
                         width: 60; height: 60; radius: 30
+                        activeFocusOnTab: win.canCapture || win.countdown > 0
+                        Keys.onSpacePressed: win.countdown > 0
+                                             ? win.cancelCountdown()
+                                             : win.shoot()
+                        Keys.onReturnPressed: win.countdown > 0
+                                              ? win.cancelCountdown()
+                                              : win.shoot()
+                Rectangle { anchors.fill: parent; anchors.margins: -5
+                            radius: 35; color: "transparent"
+                            border.color: Theme.accent; border.width: 2
+                            visible: shutter.activeFocus }
                         anchors.centerIn: parent
                         color: "transparent"
                         border.color: win.canCapture || win.countdown > 0
-                                      ? Theme.text : Theme.off
+                                      ? "white" : Qt.rgba(1, 1, 1, 0.35)
                         border.width: 4
                         opacity: win.canCapture || win.countdown > 0 ? 1 : 0.45
                 Rectangle { anchors.centerIn: parent
@@ -444,7 +481,7 @@ GlassWindow {
                 Accessible.name: qsTr("Take photo") }
             Row { anchors.right: parent.right; anchors.rightMargin: 14
                   anchors.verticalCenter: parent.verticalCenter; spacing: 12
-                Text { text: qsTr("Photo"); color: Theme.text
+                Text { text: qsTr("Photo"); color: "white"
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
@@ -469,12 +506,15 @@ GlassWindow {
         anchors.right: parent.right; anchors.rightMargin: 20
         anchors.bottom: parent.bottom; anchors.bottomMargin: 20
         width: 300; z: 20
+        color: Theme.dark ? Qt.rgba(0.13, 0.13, 0.16, 0.90)
+                          : Qt.rgba(0.97, 0.97, 0.98, 0.94)
         Flickable { anchors.fill: parent; anchors.margins: 20; clip: true
                     contentHeight: panelCol.implicitHeight
             Column { id: panelCol; width: parent.width; spacing: 18
                 Item { width: parent.width; height: 48
                     GlassTitle { anchors.left: parent.left
                                  anchors.verticalCenter: parent.verticalCenter
+                                 width: parent.width - 52; clip: true
                                  title: qsTr("Camera")
                                  subtitle: Camera.deviceDetails.length === 0
                                      ? qsTr("No camera detected")
@@ -518,7 +558,7 @@ GlassWindow {
                                    anchors.top: parent.top
                                    anchors.topMargin: Theme.sidebarRow + 2
                                    anchors.left: parent.left
-                                   anchors.leftMargin: 32
+                                   anchors.leftMargin: 38
                                    anchors.right: parent.right
                                    wrapMode: Text.Wrap
                                    text: devItem.modelData.error
@@ -539,12 +579,16 @@ GlassWindow {
                     Text { text: qsTr("Mode"); color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
-                           font.weight: Font.DemiBold }
+                           font.weight: Font.DemiBold; font.letterSpacing: 0.6 }
                     Row { spacing: 6
                         Rectangle { width: photoText.implicitWidth + 26
                                     height: 28; radius: 14
                                     color: win.mode === "photo"
-                                        ? Theme.selection : Theme.capsule
+                                        ? Theme.selection
+                                        : (photoArea.containsMouse
+                                           ? Theme.capsuleHover : Theme.capsule)
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } }
                                     border.color: Theme.hairline; border.width: 1
                             Text { id: photoText; anchors.centerIn: parent
                                    text: qsTr("Photo")
@@ -553,10 +597,11 @@ GlassWindow {
                                    font.family: Theme.font
                                    font.pixelSize: Theme.callout
                                    font.weight: Font.DemiBold }
-                            MouseArea { anchors.fill: parent
+                            MouseArea { id: photoArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.mode = "photo" } }
                         Rectangle { width: videoText.implicitWidth + 26
-                                    height: 28; radius: 14; opacity: 0.42
+                                    height: 28; radius: 14; opacity: 0.62
                                     color: Theme.capsule
                                     border.color: Theme.hairline; border.width: 1
                             Text { id: videoText; anchors.centerIn: parent
@@ -572,10 +617,10 @@ GlassWindow {
                     Text { text: qsTr("Capture"); color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
-                           font.weight: Font.DemiBold }
+                           font.weight: Font.DemiBold; font.letterSpacing: 0.6 }
                     Text { text: qsTr("Resolution (request)"); color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.callout }
-                    GlassSegmented {
+                    GlassSegmented { equalWidths: false
                         options: [{ label: "640×480", value: "640x480" },
                                   { label: "720p", value: "1280x720" },
                                   { label: "1080p", value: "1920x1080" }]
@@ -606,7 +651,7 @@ GlassWindow {
                                font.pixelSize: Theme.callout
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
-                        GlassSegmented {
+                        GlassSegmented { equalWidths: false
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: "JPEG", value: "jpg" },
@@ -618,7 +663,7 @@ GlassWindow {
                     Text { text: qsTr("Save to"); color: Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
-                           font.weight: Font.DemiBold }
+                           font.weight: Font.DemiBold; font.letterSpacing: 0.6 }
                     Row { width: parent.width; spacing: 8
                         Text { width: parent.width - 52
                                anchors.verticalCenter: parent.verticalCenter
@@ -660,7 +705,8 @@ GlassWindow {
                            color: "white"; font.family: Theme.font
                            font.pixelSize: Theme.title3
                            font.weight: Font.DemiBold }
-                    Text { text: win.viewing
+                    Text { width: parent.width; elide: Text.ElideRight
+                           text: win.viewing
                                ? qsTr("%1 × %2 · %3 KB · %4")
                                      .arg(win.viewing.width).arg(win.viewing.height)
                                      .arg(win.viewing.sizeKb).arg(win.viewing.modified)
@@ -718,6 +764,8 @@ GlassWindow {
                             : (win.panelOpen = false) }
     Shortcut { sequence: "Space"
                enabled: win.viewing === null && !win.panelOpen
+                        && (win.activeFocusItem === null
+                            || win.activeFocusItem.objectName !== "localFocus")
                onActivated: win.countdown > 0 ? win.cancelCountdown()
                                               : win.shoot() }
     Shortcut { sequence: "Left"; enabled: win.viewing !== null
