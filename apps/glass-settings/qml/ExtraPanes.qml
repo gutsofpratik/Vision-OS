@@ -3,9 +3,12 @@ import QtQuick
 import GlassUI
 import GlassSettings
 // Network / Energy / Menu Bar / Desktop & Dock / Spotlight /
-// Wallpaper panes (Pratik refs Dec 18). Real data from Backend;
-// preferences persist locally via QSettings. Where the shell does
-// not consume a preference yet, the row says so — no fake effect.
+// Wallpaper panes (Pratik refs Dec 18). Real data from Backend.
+// Superseded by the Team1 panes and NOT shipped (see CMakeLists);
+// kept consistent anyway: rows the shell renders (Dock/Menu Bar/
+// widgets) read/write the shared customize/* store like
+// Team1PersonalPane, never a Settings-local copy. Other preferences
+// persist locally via QSettings and say so — no fake effect.
 Flickable {
     id: root
     property string pane: "Network"
@@ -85,26 +88,37 @@ Flickable {
         property bool _loaded: false
         Component.onCompleted: {
             dockPosition = Backend.prefGet(category, "dockPosition", dockPosition)
-            dockMagnify = Backend.prefGet(category, "dockMagnify", dockMagnify)
-            dockAutoHide = Backend.prefGet(category, "dockAutoHide", dockAutoHide)
-            menuClockSeconds = Backend.prefGet(category, "menuClockSeconds", menuClockSeconds)
+            dockMagnify = Backend.sharedGet("customize/desktop-dock-magnification",
+                Backend.prefGet(category, "dockMagnify", dockMagnify))
+            dockAutoHide = Backend.sharedGet("customize/desktop-dock-automatically-hide-and-show-the-dock",
+                Backend.prefGet(category, "dockAutoHide", dockAutoHide))
+            menuClockSeconds = Backend.sharedGet("customize/menu-bar-show-seconds",
+                Backend.prefGet(category, "menuClockSeconds", menuClockSeconds))
             spotlightApps = Backend.prefGet(category, "spotlightApps", spotlightApps)
             spotlightFiles = Backend.prefGet(category, "spotlightFiles", spotlightFiles)
             wallpaper = Backend.prefGet(category, "wallpaper", wallpaper)
             menuAutoHide = Backend.prefGet(category, "menuAutoHide", menuAutoHide)
-            menuBackground = Backend.prefGet(category, "menuBackground", menuBackground)
+            menuBackground = Backend.sharedGet("customize/menu-bar-show-menu-bar-background",
+                Backend.prefGet(category, "menuBackground", menuBackground))
             menuRecent = Backend.prefGet(category, "menuRecent", menuRecent)
-            ctrlWifi = Backend.prefGet(category, "ctrlWifi", ctrlWifi)
-            ctrlBluetooth = Backend.prefGet(category, "ctrlBluetooth", ctrlBluetooth)
-            ctrlSound = Backend.prefGet(category, "ctrlSound", ctrlSound)
-            ctrlBattery = Backend.prefGet(category, "ctrlBattery", ctrlBattery)
+            ctrlWifi = Backend.sharedGet("customize/menu-bar-wi-fi",
+                Backend.prefGet(category, "ctrlWifi", ctrlWifi))
+            ctrlBluetooth = Backend.sharedGet("customize/menu-bar-bluetooth",
+                Backend.prefGet(category, "ctrlBluetooth", ctrlBluetooth))
+            ctrlSound = Backend.sharedGet("customize/menu-bar-sound",
+                Backend.prefGet(category, "ctrlSound", ctrlSound))
+            ctrlBattery = Backend.sharedGet("customize/menu-bar-battery",
+                Backend.prefGet(category, "ctrlBattery", ctrlBattery))
             showWhenActive = Backend.prefGet(category, "showWhenActive", showWhenActive)
-            dockSize = Backend.prefGet(category, "dockSize", dockSize)
-            dockMag = Backend.prefGet(category, "dockMag", dockMag)
+            dockSize = Backend.sharedGet("customize/desktop-dock-size",
+                Backend.prefGet(category, "dockSize", dockSize))
+            dockMag = Backend.sharedGet("customize/desktop-dock-magnification-amount",
+                Backend.prefGet(category, "dockMag", dockMag))
             dockAnimation = Backend.prefGet(category, "dockAnimation", dockAnimation)
             dockDoubleClick = Backend.prefGet(category, "dockDoubleClick", dockDoubleClick)
             stageManager = Backend.prefGet(category, "stageManager", stageManager)
-            widgetsOnDesktop = Backend.prefGet(category, "widgetsOnDesktop", widgetsOnDesktop)
+            widgetsOnDesktop = Backend.sharedGet("customize/desktop-dock-show-widgets-on-desktop",
+                Backend.prefGet(category, "widgetsOnDesktop", widgetsOnDesktop))
             tiling = Backend.prefGet(category, "tiling", tiling)
             tilingMargins = Backend.prefGet(category, "tilingMargins", tilingMargins)
             mcGroupWindows = Backend.prefGet(category, "mcGroupWindows", mcGroupWindows)
@@ -155,26 +169,26 @@ Flickable {
             defaultPaper = Backend.prefGet(category, "defaultPaper", defaultPaper)
             _loaded = true }
         onDockPositionChanged: if (_loaded) Backend.prefSet(category, "dockPosition", dockPosition)
-        onDockMagnifyChanged: if (_loaded) Backend.prefSet(category, "dockMagnify", dockMagnify)
-        onDockAutoHideChanged: if (_loaded) Backend.prefSet(category, "dockAutoHide", dockAutoHide)
-        onMenuClockSecondsChanged: if (_loaded) Backend.prefSet(category, "menuClockSeconds", menuClockSeconds)
+        onDockMagnifyChanged: if (_loaded) Backend.sharedSet("customize/desktop-dock-magnification", dockMagnify)
+        onDockAutoHideChanged: if (_loaded) Backend.sharedSet("customize/desktop-dock-automatically-hide-and-show-the-dock", dockAutoHide)
+        onMenuClockSecondsChanged: if (_loaded) Backend.sharedSet("customize/menu-bar-show-seconds", menuClockSeconds)
         onSpotlightAppsChanged: if (_loaded) Backend.prefSet(category, "spotlightApps", spotlightApps)
         onSpotlightFilesChanged: if (_loaded) Backend.prefSet(category, "spotlightFiles", spotlightFiles)
         onWallpaperChanged: if (_loaded) Backend.prefSet(category, "wallpaper", wallpaper)
         onMenuAutoHideChanged: if (_loaded) Backend.prefSet(category, "menuAutoHide", menuAutoHide)
-        onMenuBackgroundChanged: if (_loaded) Backend.prefSet(category, "menuBackground", menuBackground)
+        onMenuBackgroundChanged: if (_loaded) Backend.sharedSet("customize/menu-bar-show-menu-bar-background", menuBackground)
         onMenuRecentChanged: if (_loaded) Backend.prefSet(category, "menuRecent", menuRecent)
-        onCtrlWifiChanged: if (_loaded) Backend.prefSet(category, "ctrlWifi", ctrlWifi)
-        onCtrlBluetoothChanged: if (_loaded) Backend.prefSet(category, "ctrlBluetooth", ctrlBluetooth)
-        onCtrlSoundChanged: if (_loaded) Backend.prefSet(category, "ctrlSound", ctrlSound)
-        onCtrlBatteryChanged: if (_loaded) Backend.prefSet(category, "ctrlBattery", ctrlBattery)
+        onCtrlWifiChanged: if (_loaded) Backend.sharedSet("customize/menu-bar-wi-fi", ctrlWifi)
+        onCtrlBluetoothChanged: if (_loaded) Backend.sharedSet("customize/menu-bar-bluetooth", ctrlBluetooth)
+        onCtrlSoundChanged: if (_loaded) Backend.sharedSet("customize/menu-bar-sound", ctrlSound)
+        onCtrlBatteryChanged: if (_loaded) Backend.sharedSet("customize/menu-bar-battery", ctrlBattery)
         onShowWhenActiveChanged: if (_loaded) Backend.prefSet(category, "showWhenActive", showWhenActive)
-        onDockSizeChanged: if (_loaded) Backend.prefSet(category, "dockSize", dockSize)
-        onDockMagChanged: if (_loaded) Backend.prefSet(category, "dockMag", dockMag)
+        onDockSizeChanged: if (_loaded) Backend.sharedSet("customize/desktop-dock-size", dockSize)
+        onDockMagChanged: if (_loaded) Backend.sharedSet("customize/desktop-dock-magnification-amount", dockMag)
         onDockAnimationChanged: if (_loaded) Backend.prefSet(category, "dockAnimation", dockAnimation)
         onDockDoubleClickChanged: if (_loaded) Backend.prefSet(category, "dockDoubleClick", dockDoubleClick)
         onStageManagerChanged: if (_loaded) Backend.prefSet(category, "stageManager", stageManager)
-        onWidgetsOnDesktopChanged: if (_loaded) Backend.prefSet(category, "widgetsOnDesktop", widgetsOnDesktop)
+        onWidgetsOnDesktopChanged: if (_loaded) Backend.sharedSet("customize/desktop-dock-show-widgets-on-desktop", widgetsOnDesktop)
         onTilingChanged: if (_loaded) Backend.prefSet(category, "tiling", tiling)
         onTilingMarginsChanged: if (_loaded) Backend.prefSet(category, "tilingMargins", tilingMargins)
         onMcGroupWindowsChanged: if (_loaded) Backend.prefSet(category, "mcGroupWindows", mcGroupWindows)
