@@ -58,3 +58,15 @@ install(FILES data/glass-shell.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 install(FILES data/icons/downloads.svg data/icons/trash.svg data/icons/folder.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/glass-os/icons)
+# Built-in wallpapers (original art, assets/wallpapers/wallpapers.json):
+# Settings ▸ Wallpaper and the shell wallpaper/lock layers resolve
+# glass-<id>-<dark|light>.jpg from share/backgrounds/glassos
+# (common/glasswallpaper.h). Guarded glob: a tree without the assets
+# still configures, and the shell falls back to procedural art.
+file(GLOB GLASS_WALLPAPERS
+     "${CMAKE_CURRENT_SOURCE_DIR}/../assets/wallpapers/glass-*.jpg"
+     "${CMAKE_CURRENT_SOURCE_DIR}/../assets/wallpapers/wallpapers.json")
+if(GLASS_WALLPAPERS)
+    install(FILES ${GLASS_WALLPAPERS}
+        DESTINATION ${CMAKE_INSTALL_DATADIR}/backgrounds/glassos)
+endif()
