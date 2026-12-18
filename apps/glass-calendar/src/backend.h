@@ -30,11 +30,19 @@
 // memory once at startup and deleted.
 //
 // Event map fields: id, title, date (ISO), time / endTime ("HH:MM",
-// empty = all day), location, notes, color (blue|violet|green|orange|
+// empty = all day), endDate (ISO last day inclusive, "" = single
+// day; a timed event may end at an earlier clock time on endDate),
+// location, notes, color (blue|violet|green|orange|
 // red|teal — the local "calendars"), allDay, created, updated,
 // rrule (canonical RRULE value, "" = one-off), exdates (ISO dates of
 // skipped occurrences), recurrenceId + originalDate (set only on an
 // edited single occurrence — an override of the series master).
+// Occurrence maps additionally carry spanDays / isMultiDay and an
+// occurrence-relative endDate; eventsOn adds viewDate / spanIndex /
+// isSpanStart / isSpanEnd for the day being shown. A multi-day
+// occurrence overlaps a range when any covered day falls in it, so
+// it appears on every day it spans (month cells, all-day strip,
+// agenda, upcoming while still running).
 //
 // Recurrence: FREQ=DAILY|WEEKLY|MONTHLY|YEARLY with INTERVAL, COUNT,
 // UNTIL, BYDAY (incl. ordinal 2TU/-1FR for monthly/yearly),
@@ -119,6 +127,7 @@ public:
     // {date, day, weekdayName, isToday}
     Q_INVOKABLE QVariantList weekDates(const QString& date) const;
     Q_INVOKABLE QString addDays(const QString& date, int days) const;
+    Q_INVOKABLE int daysBetween(const QString& from, const QString& to) const;
     Q_INVOKABLE QString dateLabel(const QString& date, const QString& format) const;
     Q_INVOKABLE QString nowTime() const; // "HH:MM", for the week/day now-line
     // QA hook: GLASS_CAL_STATE env (month|calendars|invitations|day|
@@ -153,11 +162,13 @@ public:
     // "occurrence" (only occurrenceDate — edit creates an override,
     // delete adds an EXDATE), "following" (occurrenceDate onward —
     // the series is split: master truncated, new series created).
+    // endDate: last day inclusive ("" or == date = single day).
     Q_INVOKABLE QString addEventEx(const QString& title, const QString& date,
                                    const QString& time, const QString& endTime,
                                    const QString& location, const QString& notes,
                                    const QString& color, const QString& rrule,
-                                   const QStringList& exdates);
+                                   const QStringList& exdates,
+                                   const QString& endDate);
     Q_INVOKABLE bool updateEventEx(const QString& id, const QString& title,
                                    const QString& date, const QString& time,
                                    const QString& endTime,
@@ -166,13 +177,15 @@ public:
                                    const QString& rrule,
                                    const QStringList& exdates,
                                    const QString& scope,
-                                   const QString& occurrenceDate);
+                                   const QString& occurrenceDate,
+                                   const QString& endDate);
     Q_INVOKABLE void removeEventEx(const QString& id, const QString& scope,
                                    const QString& occurrenceDate);
 signals: void changed();
 private:
     bool validate(const QString& title, const QString& date, const QString& time,
-                  const QString& endTime, QVariantMap& fields);
+                  const QString& endTime, const QString& endDate,
+                  QVariantMap& fields);
     bool validateRecurrenceFields(const QString& rrule, const QString& date,
                                   const QStringList& exdates,
                                   QVariantMap& fields);
