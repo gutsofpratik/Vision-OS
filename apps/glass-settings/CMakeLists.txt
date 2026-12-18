@@ -11,11 +11,12 @@ qt_add_qml_module(glass-settings
     URI GlassSettings VERSION 1.0
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassSettings
     SOURCES src/settingsbackend.h
-    # Team1*Pane.qml carry the 31 panes / 774 rows and are the live
-    # panes routed from Main.qml (General incl. real Software Update
+    # Team1*Pane.qml carry the 31 panes and are the live panes
+    # routed from Main.qml (General incl. real Software Update
     # check/apply). The older General/Appearance/Wifi/Bluetooth/
-    # Sound/Display/Extra/Missing/Placeholder pane files are
-    # superseded and no longer shipped.
+    # Sound/Display/Extra/Missing/Placeholder pane files were
+    # superseded duplicates and were deleted Dec 18, 2026 — this
+    # list is every QML file in qml/, nothing dead on disk.
     QML_FILES qml/Main.qml qml/PaneIcon.qml qml/BackendError.qml
               qml/Team1ConnectPane.qml
               qml/Team1PersonalPane.qml qml/Team1SystemPane.qml
