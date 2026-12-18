@@ -1,0 +1,10 @@
+# Vision OS: locking is owned by glass-shell (own PAM lock screen), NOT
+# KWin's kscreenlocker. The kscreenlocker greeter cannot even load in
+# this ISO (its fallback QML needs org.kde.plasma.private.sessions
+# from plasma-workspace, which we do not ship -- VM serial logs
+# Dec 18 2026: greeter crash loop -> black emergency locker over a
+# healthy desktop). Disable its autolock so it never takes the screen;
+# glass-shell's lock (menu / shortcut) is the lock path.
+[Daemon]
+Autolock=false
+LockOnResume=false
