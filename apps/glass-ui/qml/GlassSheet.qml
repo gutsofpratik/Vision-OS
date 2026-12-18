@@ -27,8 +27,20 @@ Item {
     anchors.fill: parent
     z: 18000
 
-    function open() { root._shown = true; root.forceActiveFocus() }
-    function close() { root._shown = false }
+    property var _returnFocus: null
+    function open() {
+        if (!root._shown && Window.window)
+            root._returnFocus = Window.window.activeFocusItem
+        root._shown = true; root.forceActiveFocus()
+    }
+    function close() {
+        root._shown = false
+        // Restore focus to the invoker (mac grammar); guard a
+        // destroyed/hidden invoker instead of stranding focus.
+        var t = root._returnFocus; root._returnFocus = null
+        if (t && t.visible && t.enabled !== false)
+            t.forceActiveFocus()
+    }
 
     focus: root._shown
     Keys.onEscapePressed: { root.close(); root.cancelled() }
