@@ -126,3 +126,63 @@ Flickable {
                         GlassIcon { visible: net.modelData.secured; name: "lock"
                             width: 14; height: 14; color: Theme.muted }
                         GlassIcon { name: "wifi"; width: 16; height: 16
+                            color: net.modelData.signal >= 60 ? Theme.text
+                                 : net.modelData.signal >= 35 ? Theme.muted
+                                 : Theme.danger }
+                        GlassButton {
+                            visible: net.modelData.ssid.length > 0
+                            label: net.modelData.inUse ? qsTr("Disconnect")
+                                 : root.selectedSsid === net.modelData.ssid
+                                   ? qsTr("Close") : qsTr("Join…")
+                            enabled: !Backend.wifiBusy
+                            onClicked: {
+                                if (net.modelData.inUse) Backend.disconnectWifi()
+                                else root.selectedSsid =
+                                    root.selectedSsid === net.modelData.ssid
+                                    ? "" : net.modelData.ssid
+                            } } }
+                    Row { visible: root.selectedSsid === net.modelData.ssid
+                                   && !net.modelData.inUse
+                          anchors.left: parent.left; anchors.leftMargin: 14
+                          spacing: 8; height: visible ? 40 : 0
+                        // Inline password field: GlassTextField has no echo
+                        // mode, and a Wi-Fi password must not show in plain
+                        // text on screen.
+                        Rectangle { width: 220; height: 32; radius: 16
+                            color: Theme.capsule; border.width: 1
+                            border.color: pwInput.activeFocus ? Theme.accent : Theme.hairline
+                            anchors.verticalCenter: parent.verticalCenter
+                            TextInput { id: pwInput; anchors.fill: parent
+                                anchors.leftMargin: 10; anchors.rightMargin: 10
+                                verticalAlignment: TextInput.AlignVCenter; clip: true
+                                echoMode: TextInput.Password
+                                color: Theme.text; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                onAccepted: joinButton.clicked() }
+                            Text { visible: pwInput.text.length === 0
+                                anchors.left: parent.left; anchors.leftMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: net.modelData.secured ? qsTr("Password")
+                                                            : qsTr("No password needed")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize } }
+                        GlassButton { id: joinButton; label: qsTr("Join")
+                            primary: true; enabled: !Backend.wifiBusy
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: {
+                                Backend.connectWifi(net.modelData.ssid, pwInput.text)
+                                pwInput.text = ""; root.selectedSsid = ""
+                            } } } } } }
+        Row { spacing: 10
+            GlassButton { label: qsTr("Advanced…")
+                          enabled: !Backend.wifiBusy
+                          onClicked: { root.showNetworks = true
+                                       Backend.refreshWifi(true) } }
+            GlassButton { label: qsTr("Rescan"); enabled: !Backend.wifiBusy
+                          onClicked: Backend.refreshWifi(true) } }
+        Text { visible: Backend.wifiEnabled && !Backend.wifiBusy
+                       && Backend.wifiNetworks.length === 0
+               text: qsTr("No networks listed. Rescan, or check that a Wi-Fi adapter exists.")
+               color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead
+               wrapMode: Text.WordWrap; width: parent.width } }
+}
