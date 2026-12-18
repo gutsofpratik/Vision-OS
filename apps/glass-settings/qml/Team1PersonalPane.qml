@@ -497,3 +497,105 @@ Flickable {
                     Rectangle { visible: updSection.moreOpen
                         anchors.left: parent.left; anchors.leftMargin: 14
                         anchors.right: parent.right; anchors.rightMargin: 14
+                        height: 1; color: Theme.separator }
+                    Text { visible: updSection.moreOpen
+                           width: parent.width; leftPadding: 14
+                           rightPadding: 14; topPadding: 8; bottomPadding: 4
+                           wrapMode: Text.WordWrap
+                           text: Backend.snapshotStatus
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead }
+                    Repeater { model: updSection.moreOpen
+                                      ? Backend.systemUpdates : []
+                        delegate: Item { id: updRow
+                            required property var modelData
+                            width: parent.width; implicitHeight: 32
+                            Text { anchors.left: parent.left
+                                   anchors.leftMargin: 14
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: updRow.modelData.name
+                                         + (updRow.modelData.core
+                                            ? qsTr("  · kernel/core") : "")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { anchors.right: parent.right
+                                   anchors.rightMargin: 14
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: updRow.modelData.from + " → "
+                                         + updRow.modelData.to
+                                   color: Theme.muted; font.family: Theme.monoFont
+                                   font.pixelSize: Theme.callout } } }
+                    Text { width: parent.width; leftPadding: 14
+                           topPadding: 2; bottomPadding: 12
+                           text: updSection.moreOpen ? qsTr("Less Info…")
+                                                     : qsTr("More Info…")
+                           color: Theme.accent; font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                        MouseArea { anchors.fill: parent
+                                    onClicked: updSection.moreOpen
+                                               = !updSection.moreOpen } } } }
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: 48
+                Text { anchors.left: parent.left; anchors.leftMargin: 14
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Installed"); color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                Text { anchors.right: parent.right; anchors.rightMargin: 14
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: Backend.osName + " · " + Backend.kernel
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize } }
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: 48
+                Text { anchors.left: parent.left; anchors.leftMargin: 14
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Automatic Updates"); color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                Row { anchors.right: parent.right; anchors.rightMargin: 14
+                      anchors.verticalCenter: parent.verticalCenter; spacing: 8
+                    Text { anchors.verticalCenter: parent.verticalCenter
+                           text: { var rev = root.prefRev
+                               return Backend.prefGet("glass-settings-team1",
+                                   "update-check-for-updates-automatically", true)
+                                   ? qsTr("Glass updates") : qsTr("Off") }
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    GlassIcon { name: "info"; width: 16; height: 16
+                                color: Theme.muted
+                                anchors.verticalCenter: parent.verticalCenter
+                        MouseArea { anchors.fill: parent; anchors.margins: -6
+                                    onClicked: updSection.autoOpen
+                                               = !updSection.autoOpen } } } }
+            T1Section { visible: updSection.autoOpen; title: ""
+                rows: [["Check for updates automatically", "Saved preference · backend pending", "toggle", "update-check-for-updates-automatically", true, ""],
+                       ["Download new updates when available", "Saved preference · backend pending", "toggle", "update-download-new-updates-when-available", true, ""],
+                       ["Install system updates automatically", "Saved preference · backend pending", "toggle", "update-install-system-updates-automatically", false, ""],
+                       ["Install app updates automatically", "Saved preference · backend pending", "toggle", "update-install-app-updates-automatically", true, ""],
+                       ["Install security responses automatically", "Saved preference · backend pending", "toggle", "update-install-security-responses-automatically", true, ""],
+                       ["Beta updates", "Saved preference · backend pending", "picker", "update-beta-updates", ["Off", "Developer beta", "Public beta"], ""],
+                       ["Update history", "Previously installed updates", "info", "", "Backend pending", ""]] }
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: licenceText.implicitHeight + 24
+                Text { id: licenceText
+                       anchors.left: parent.left; anchors.leftMargin: 14
+                       anchors.right: parent.right; anchors.rightMargin: 14
+                       anchors.verticalCenter: parent.verticalCenter
+                       wrapMode: Text.WordWrap
+                       text: qsTr("Use of this software is subject to the licence that accompanied the software being updated. ")
+                             + (updSection.licenceOpen
+                                ? Backend.snapshotStatus
+                                : qsTr("Learn more…"))
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.subhead
+                    MouseArea { anchors.fill: parent
+                                onClicked: updSection.licenceOpen
+                                           = !updSection.licenceOpen } } } }
+        // Appearance: real mode / accent / glass controls
+        Column { visible: root.pane === "Appearance" && root.sub.length === 0
+                 width: parent.width; spacing: 22
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                height: 164
