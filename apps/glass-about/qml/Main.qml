@@ -87,6 +87,12 @@ GlassWindow {
         property real spin: 0
         signal clicked()
         implicitWidth: 34; implicitHeight: 28; radius: 14
+        objectName: "localFocus"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: gb.clicked()
+        Keys.onReturnPressed: gb.clicked()
+        border.width: gb.activeFocus ? 2 : 0
+        border.color: Theme.accent
         color: gb.selected ? Theme.selection
              : (gbArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -146,6 +152,16 @@ GlassWindow {
         signal clicked()
         signal chevronClicked()
         width: parent ? parent.width : 220; height: 24; radius: 7
+        objectName: "localFocus"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: tr.clicked()
+        Keys.onReturnPressed: tr.clicked()
+        Keys.onLeftPressed: if (tr.isCategory && tr.isExpanded)
+                                tr.chevronClicked()
+        Keys.onRightPressed: if (tr.isCategory && !tr.isExpanded)
+                                 tr.chevronClicked()
+        border.width: tr.activeFocus ? 2 : 0
+        border.color: Theme.accent
         scale: trArea.pressed && !Theme.reduceMotion ? 0.98 : 1
         Behavior on scale { NumberAnimation { duration: Theme.fadeMs
                                               easing.type: Easing.OutCubic } }
