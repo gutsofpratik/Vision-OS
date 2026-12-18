@@ -138,3 +138,124 @@ Window {
                     var phase = r * 1.7, amp = H * (0.055 + r * 0.012)
                     function edgeY(x, off) {
                         return cy + off + Math.sin(x / W * 4.4 + phase) * amp
+                               + Math.sin(x / W * 9.1 + phase * 2.3) * amp * 0.28
+                               - (x / W - 0.5) * H * 0.16
+                    }
+                    ctx.beginPath()
+                    for (var x1 = -40; x1 <= W + 40; x1 += 24)
+                        x1 === -40 ? ctx.moveTo(x1, edgeY(x1, -thick/2))
+                                   : ctx.lineTo(x1, edgeY(x1, -thick/2))
+                    for (var x2 = W + 40; x2 >= -40; x2 -= 24)
+                        ctx.lineTo(x2, edgeY(x2, thick/2))
+                    ctx.closePath()
+                    var rg = ctx.createLinearGradient(0, cy - thick, W, cy + thick)
+                    rg.addColorStop(0, "rgba(" + rb[2] + "," + rb[4] + ")")
+                    rg.addColorStop(0.55, "rgba(" + rb[3] + "," + (rb[4] * 0.75) + ")")
+                    rg.addColorStop(1, "rgba(" + rb[2] + ",0.06)")
+                    ctx.fillStyle = rg; ctx.fill()
+                    // Specular top edge — the glass rim catching light.
+                    ctx.beginPath()
+                    for (var x3 = -40; x3 <= W + 40; x3 += 24)
+                        x3 === -40 ? ctx.moveTo(x3, edgeY(x3, -thick/2))
+                                   : ctx.lineTo(x3, edgeY(x3, -thick/2))
+                    ctx.strokeStyle = L ? "rgba(255,255,255,0.85)" : "rgba(255,255,255,0.55)"
+                    ctx.lineWidth = 2.2; ctx.stroke()
+                    ctx.beginPath()
+                    for (var x4 = -40; x4 <= W + 40; x4 += 24)
+                        x4 === -40 ? ctx.moveTo(x4, edgeY(x4, -thick/2) + 5)
+                                   : ctx.lineTo(x4, edgeY(x4, -thick/2) + 5)
+                    ctx.strokeStyle = "rgba(255,255,255,0.18)"
+                    ctx.lineWidth = 7; ctx.stroke()
+                    // Shadow under-edge for layered depth.
+                    ctx.beginPath()
+                    for (var x5 = -40; x5 <= W + 40; x5 += 24)
+                        x5 === -40 ? ctx.moveTo(x5, edgeY(x5, thick/2))
+                                   : ctx.lineTo(x5, edgeY(x5, thick/2))
+                    ctx.strokeStyle = L ? "rgba(90,60,110,0.16)" : "rgba(0,0,10,0.34)"
+                    ctx.lineWidth = 10; ctx.stroke()
+                }
+                // Fine deterministic grain so gradients never band flat.
+                ctx.fillStyle = L ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.045)"
+                var seed = 1234567
+                for (var g = 0; g < 2600; ++g) {
+                    seed = (seed * 1103515245 + 12345) % 2147483648
+                    var gx = seed % Math.max(1, Math.floor(W))
+                    seed = (seed * 1103515245 + 12345) % 2147483648
+                    var gy = seed % Math.max(1, Math.floor(H))
+                    ctx.fillRect(gx, gy, 1.4, 1.4)
+                }
+            }
+        }
+        // Legibility vignettes: top for clock, bottom for login cluster.
+        Rectangle { anchors.top: parent.top; width: parent.width; height: parent.height * 0.34
+            gradient: Gradient {
+                GradientStop { position: 0; color: win.light ? Qt.rgba(1,1,1,0.20) : Qt.rgba(0.02,0.03,0.08,0.34) }
+                GradientStop { position: 1; color: "transparent" } } }
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.height * 0.36
+            gradient: Gradient {
+                GradientStop { position: 0; color: "transparent" }
+                GradientStop { position: 1; color: win.light ? Qt.rgba(0.25,0.20,0.35,0.18) : Qt.rgba(0.01,0.02,0.06,0.44) } } }
+    }
+    // Quiet status capsule, top-right.
+    Rectangle {
+        anchors.top: parent.top; anchors.topMargin: 16
+        anchors.right: parent.right; anchors.rightMargin: 18
+        width: statusRow.implicitWidth + 26; height: 32; radius: 16
+        color: win.panelGlass; border.color: win.glassEdge; border.width: 1
+        visible: System.wifiAvailable || System.battery >= 0
+        Row { id: statusRow; anchors.centerIn: parent; spacing: 9
+            SystemIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: 16; height: 16
+                         anchors.verticalCenter: parent.verticalCenter
+                         color: win.ink; visible: System.wifiAvailable }
+            SystemIcon { name: "battery"; width: 21; height: 16; color: win.ink
+                         anchors.verticalCenter: parent.verticalCenter
+                         visible: System.battery >= 0 }
+            Text { text: System.battery >= 0 ? System.battery + "%" : ""
+                   visible: System.battery >= 0; color: win.ink
+                   anchors.verticalCenter: parent.verticalCenter
+                   font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium } }
+    }
+    MouseArea { anchors.fill: parent
+        onClicked: { win.revealed = true; password.forceActiveFocus() } }
+    // ---- Clock: date over huge glyph-glass time, top-centre.
+    Column { id: clockCol; anchors.top: parent.top; anchors.topMargin: 52
+        anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
+        property real entered: 0
+        opacity: entered
+        transform: Translate { y: (1 - clockCol.entered) * -16 }
+        NumberAnimation { id: clockIn; target: clockCol; property: "entered"
+            from: 0; to: 1; duration: win.reduceMotion ? 0 : 650
+            easing.type: Easing.OutQuint }
+        Item { anchors.horizontalCenter: parent.horizontalCenter
+               width: 520; height: date.implicitHeight + 4
+            Text { text: date.text; x: 1; y: 2; width: parent.width
+                   horizontalAlignment: Text.AlignHCenter
+                   visible: !win.reduceTransparency
+                   color: win.light ? Qt.rgba(1,1,1,0.55) : Qt.rgba(0,0,0,0.35)
+                   font.family: Theme.font; font.pixelSize: 23
+                   font.weight: Font.DemiBold; font.letterSpacing: 0.4 }
+            Text { id: date; width: parent.width
+                   horizontalAlignment: Text.AlignHCenter
+                   color: win.reduceTransparency ? win.ink
+                        : win.light ? Qt.rgba(0.07,0.09,0.16,0.78)
+                                    : Qt.rgba(1,1,1,0.88)
+                   style: Text.Outline
+                   styleColor: win.light ? Qt.rgba(1,1,1,0.65) : Qt.rgba(1,1,1,0.35)
+                   font.family: Theme.font; font.pixelSize: 23
+                   font.weight: Font.DemiBold; font.letterSpacing: 0.4 } }
+        Item { anchors.horizontalCenter: parent.horizontalCenter
+               width: 640; height: time.implicitHeight
+            // Refraction ghost: displaced tinted copy under translucent fill.
+            Text { text: time.text; x: 3; y: 3; width: parent.width
+                   horizontalAlignment: Text.AlignHCenter
+                   visible: !win.reduceTransparency
+                   color: win.light ? Qt.rgba(0.85,0.45,0.55,0.22)
+                                    : Qt.rgba(0.35,0.65,1,0.28)
+                   font.family: Theme.font; font.pixelSize: 172
+                   font.weight: Font.Medium; font.letterSpacing: -7 }
+            Text { text: time.text; x: -2; y: -2; width: parent.width
+                   horizontalAlignment: Text.AlignHCenter
+                   visible: !win.reduceTransparency
+                   color: Qt.rgba(1,1,1, win.light ? 0.22 : 0.10)
+                   font.family: Theme.font; font.pixelSize: 172
+                   font.weight: Font.Medium; font.letterSpacing: -7 }
