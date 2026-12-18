@@ -206,3 +206,128 @@ Flickable {
         onLockShowUserChanged: if (_loaded) Backend.prefSet(category, "lockShowUser", lockShowUser)
         onLockShowHintsChanged: if (_loaded) Backend.prefSet(category, "lockShowHints", lockShowHints)
         onLockShowMessageChanged: if (_loaded) Backend.prefSet(category, "lockShowMessage", lockShowMessage)
+        onLockSwitchingChanged: if (_loaded) Backend.prefSet(category, "lockSwitching", lockSwitching)
+        onLockPowerButtonsChanged: if (_loaded) Backend.prefSet(category, "lockPowerButtons", lockPowerButtons)
+        onWallpaperFillChanged: if (_loaded) Backend.prefSet(category, "wallpaperFill", wallpaperFill)
+        onWallpaperAllSpacesChanged: if (_loaded) Backend.prefSet(category, "wallpaperAllSpaces", wallpaperAllSpaces)
+        onClockAppearanceChanged: if (_loaded) Backend.prefSet(category, "clockAppearance", clockAppearance)
+        onKeyRepeatChanged: if (_loaded) Backend.prefSet(category, "keyRepeat", keyRepeat)
+        onKeyDelayChanged: if (_loaded) Backend.prefSet(category, "keyDelay", keyDelay)
+        onFnKeyChanged: if (_loaded) Backend.prefSet(category, "fnKey", fnKey)
+        onKeyboardNavigationChanged: if (_loaded) Backend.prefSet(category, "keyboardNavigation", keyboardNavigation)
+        onDictationChanged: if (_loaded) Backend.prefSet(category, "dictation", dictation)
+        onMouseTrackingChanged: if (_loaded) Backend.prefSet(category, "mouseTracking", mouseTracking)
+        onMouseNaturalChanged: if (_loaded) Backend.prefSet(category, "mouseNatural", mouseNatural)
+        onMouseSecondaryChanged: if (_loaded) Backend.prefSet(category, "mouseSecondary", mouseSecondary)
+        onMouseDoubleChanged: if (_loaded) Backend.prefSet(category, "mouseDouble", mouseDouble)
+        onMouseScrollChanged: if (_loaded) Backend.prefSet(category, "mouseScroll", mouseScroll)
+        onDefaultPrinterChanged: if (_loaded) Backend.prefSet(category, "defaultPrinter", defaultPrinter)
+        onDefaultPaperChanged: if (_loaded) Backend.prefSet(category, "defaultPaper", defaultPaper)
+    }
+
+    component Picker: Rectangle {
+        id: pk
+        property var options: []
+        property string value: ""
+        signal picked(string v)
+        implicitWidth: pkText.implicitWidth + 34; implicitHeight: 28
+        radius: 14; color: Theme.capsule
+        border.color: Theme.hairline; border.width: 1
+        Text { id: pkText; anchors.centerIn: parent
+               anchors.horizontalCenterOffset: -6
+               text: pk.value; color: Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize }
+        GlassIcon { anchors.right: parent.right; anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "chevron-down"; width: 11; height: 11
+                    color: Theme.muted }
+        MouseArea { anchors.fill: parent
+            onClicked: {
+                var i = pk.options.indexOf(pk.value)
+                pk.picked(pk.options[(i + 1) % pk.options.length])
+            } }
+    }
+
+    Column { id: col; anchors.left: parent.left; anchors.right: parent.right
+             anchors.leftMargin: 28; anchors.rightMargin: 28
+             y: 6; spacing: 22
+
+        // --- Network -------------------------------------------------
+        Column { visible: root.pane === "Network"
+                 width: parent.width; spacing: 22
+            GroupedSection { title: qsTr("Interfaces")
+                Repeater { model: Backend.networkInterfaces
+                    delegate: SettingsRow { id: iface
+                        required property var modelData
+                        label: iface.modelData.kind
+                        detail: iface.modelData.name + " · "
+                                + (iface.modelData.state.length > 0
+                                   ? iface.modelData.state : qsTr("unknown"))
+                        Rectangle { width: 8; height: 8; radius: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: iface.modelData.state === "up"
+                                   ? "#34c759" : Theme.danger } } } }
+            GroupedSection { title: qsTr("Security")
+                SettingsRow { label: qsTr("Firewall")
+                    detail: Backend.firewallStatus }
+                SettingsRow { label: qsTr("VPN")
+                    detail: qsTr("No VPN configured"); last: true
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } } } }
+
+        // --- Energy --------------------------------------------------
+        Column { visible: root.pane === "Energy"
+                 width: parent.width; spacing: 22
+            GroupedSection { title: qsTr("Power")
+                SettingsRow { label: qsTr("Battery")
+                    detail: Backend.energyStatus }
+                SettingsRow { label: qsTr("CPU governor")
+                    detail: Backend.cpuGovernor }
+                SettingsRow { label: qsTr("Uptime")
+                    detail: Backend.uptime; last: true } }
+            GroupedSection { title: qsTr("Energy Saver")
+                SettingsRow { label: qsTr("Low Power Mode")
+                    detail: qsTr("Needs a power-profiles backend — not available yet")
+                    GlassToggle { on: false; opacity: 0.4
+                        onToggled: {} } }
+                SettingsRow { label: qsTr("Prevent sleep on power adapter")
+                    detail: qsTr("Needs a logind idle-inhibit backend — not available yet")
+                    last: true
+                    GlassToggle { on: false; opacity: 0.4
+                        onToggled: {} } } } }
+
+        // --- Menu Bar ------------------------------------------------
+        Column { visible: root.pane === "Menu Bar"
+                 width: parent.width; spacing: 22
+            GroupedSection { title: qsTr("Menu Bar")
+                SettingsRow { label: qsTr("Automatically hide and show")
+                    Picker { options: ["Never", "In Full Screen", "Always"]
+                             value: prefs.menuAutoHide
+                             onPicked: v => prefs.menuAutoHide = v } }
+                SettingsRow { label: qsTr("Show menu bar background")
+                    GlassToggle { on: prefs.menuBackground
+                        onToggled: v => prefs.menuBackground = v } }
+                SettingsRow { label: qsTr("Recent documents, applications and servers")
+                    last: true
+                    Picker { options: ["0", "5", "10", "20"]
+                             value: prefs.menuRecent
+                             onPicked: v => prefs.menuRecent = v } } }
+            GroupedSection { title: qsTr("Clock")
+                SettingsRow { label: qsTr("Show seconds")
+                    detail: qsTr("Saved preference; shell clock integration pending")
+                    last: true
+                    GlassToggle { on: prefs.menuClockSeconds
+                        onToggled: v => prefs.menuClockSeconds = v } } }
+            GroupedSection { title: qsTr("Controls")
+                SettingsRow { label: qsTr("Wi-Fi")
+                    GlassToggle { on: prefs.ctrlWifi
+                        onToggled: v => prefs.ctrlWifi = v } }
+                SettingsRow { label: qsTr("Bluetooth")
+                    GlassToggle { on: prefs.ctrlBluetooth
+                        onToggled: v => prefs.ctrlBluetooth = v } }
+                SettingsRow { label: qsTr("Sound")
+                    GlassToggle { on: prefs.ctrlSound
+                        onToggled: v => prefs.ctrlSound = v } }
+                SettingsRow { label: qsTr("Battery")
+                    GlassToggle { on: prefs.ctrlBattery
+                        onToggled: v => prefs.ctrlBattery = v } }
