@@ -436,7 +436,7 @@ Window {
             onTriggered: if (!barHover.hovered) win.barRevealed = false }
     MouseArea { anchors.left: parent.left; anchors.right: parent.right
                 anchors.top: parent.top; height: 4; z: 10
-                hoverEnabled: true
+                hoverEnabled: true; acceptedButtons: Qt.NoButton
                 onEntered: { win.barRevealed = true; barHideTimer.stop() } }
     Item { id: barContent; width: win.width; height: 28
            enabled: win.barShown
