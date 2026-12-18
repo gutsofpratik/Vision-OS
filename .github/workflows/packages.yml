@@ -32,8 +32,8 @@ jobs:
           mkdir -p repo/x86_64
           sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
           built=0; failed=""; seen=""
-          export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=safe.directory GIT_CONFIG_VALUE_0="$PWD"
-          VER="0.1.0.$(git rev-list --count HEAD || echo 0)"
+          VER="0.1.0.$(git -C "$GITHUB_WORKSPACE" -c safe.directory="$GITHUB_WORKSPACE" rev-list --count HEAD)"
+          [ "$VER" != "0.1.0.0" ] || { echo "::error::version count failed"; exit 1; }
           sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" packaging/*/PKGBUILD
           echo "version=$VER"
           # glass-ui first + install it: every app find_package(GlassUI)
