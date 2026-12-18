@@ -531,3 +531,123 @@ GlassWindow {
             Text { anchors.verticalCenter: parent.verticalCenter
                    text: (win.revision, win.width, win.height,
                           win.fontSize, win.current, win.titleText())
+                   color: win.titlebarText; font.family: Theme.font
+                   font.pixelSize: 13; font.weight: Font.Bold
+                   elide: Text.ElideRight
+                   width: Math.min(implicitWidth,
+                                   Math.max(120, win.width - 320)) } }
+    }
+
+    // Hover zone: top-right corner of the titlebar reveals the capsule.
+    // No buttons accepted, so titlebar drag still works through it.
+    MouseArea { z: 20; hoverEnabled: true; acceptedButtons: Qt.NoButton
+                anchors.top: parent.top; anchors.right: parent.right
+                width: 320; height: win.titlebarH
+                onEntered: win.pokeChrome()
+                onPositionChanged: win.pokeChrome() }
+
+    // ---- Hover-reveal glass capsule, top-right over the content ----
+    Rectangle { id: capsule; z: 30
+                anchors.top: parent.top
+                anchors.topMargin: win.titlebarH + 8
+                anchors.right: parent.right; anchors.rightMargin: 12
+                width: capsuleRow.implicitWidth + 12; height: 34; radius: 17
+                color: Qt.rgba(0.10, 0.12, 0.20, 0.86)
+                border.color: Qt.rgba(1, 1, 1, 0.20); border.width: 1
+                opacity: win.chromeShown ? 1 : 0
+                visible: opacity > 0.01
+                enabled: win.chromeShown
+                scale: win.chromeShown ? 1 : 0.97
+                transformOrigin: Item.TopRight
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                Behavior on scale { NumberAnimation {
+                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+        Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: 18; anchors.rightMargin: 18
+                    height: 1; color: Qt.rgba(1, 1, 1, 0.35) }
+        MouseArea { anchors.fill: parent; hoverEnabled: true
+                    onEntered: win.pokeChrome()
+                    onPositionChanged: win.pokeChrome() }
+        Row { id: capsuleRow; anchors.centerIn: parent; spacing: 4
+            Text { visible: win.statusText.length > 0
+                   text: win.statusText; color: "#bcd2ff"
+                   font.family: Theme.font; font.pixelSize: 11
+                   elide: Text.ElideMiddle; width: Math.min(implicitWidth, 260)
+                   anchors.verticalCenter: parent.verticalCenter }
+            Text { visible: win.statusText.length === 0
+                            && (win.revision, win.tab && win.tab.cwd.length > 0)
+                   text: (win.revision, win.tab) ? win.tab.cwd : ""
+                   color: Qt.rgba(1, 1, 1, 0.55)
+                   font.family: Theme.monoFont; font.pixelSize: 11
+                   elide: Text.ElideMiddle
+                   width: Math.min(implicitWidth, 170)
+                   anchors.verticalCenter: parent.verticalCenter }
+            Row { visible: win.tabs.length > 1; spacing: 4
+                  anchors.verticalCenter: parent.verticalCenter
+                Repeater { model: win.tabs
+                    delegate: Rectangle {
+                        id: tabPill; required property var modelData
+                        required property int index
+                        width: tabLabel.implicitWidth + 40; height: 26; radius: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: tabPill.index === win.current
+                               ? Qt.rgba(0.48, 0.63, 0.97, 0.38)
+                               : Qt.rgba(1, 1, 1, 0.08)
+                        border.width: 1
+                        border.color: tabPill.index === win.current
+                               ? Qt.rgba(0.48, 0.63, 0.97, 0.65)
+                               : Qt.rgba(1, 1, 1, 0.14)
+                        Rectangle { width: 6; height: 6; radius: 3
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 9
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: (win.revision,
+                                            tabPill.modelData.panes[0].alive)
+                                           ? "#46b96a" : Qt.rgba(1, 1, 1, 0.4) }
+                        Text { id: tabLabel; anchors.left: parent.left
+                               anchors.leftMargin: 20
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: win.revision >= 0 && win.tabs[tabPill.index] ? win.tabs[tabPill.index].title : tabPill.modelData.title
+                                   + (tabPill.modelData.panes.length > 1
+                                      ? "  · " + tabPill.modelData.panes.length : "")
+                               color: "#eef1f8"; font.family: Theme.font
+                               font.pixelSize: 12
+                               font.weight: tabPill.index === win.current
+                                   ? Font.DemiBold : Font.Normal
+                               elide: Text.ElideRight
+                               width: Math.min(implicitWidth, 130) }
+                        Rectangle { anchors.right: parent.right
+                                    anchors.rightMargin: 3
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 18; height: 18; radius: 9
+                                    color: tabCloseArea.containsMouse
+                                           ? Qt.rgba(1, 1, 1, 0.16)
+                                           : "transparent"
+                            GlassIcon { anchors.centerIn: parent; name: "x"
+                                        width: 10; height: 10
+                                        color: Qt.rgba(1, 1, 1, 0.7) }
+                            MouseArea { id: tabCloseArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: win.closeTab(tabPill.index) } }
+                        MouseArea { anchors.fill: parent; z: -1
+                                    onClicked: { win.current = tabPill.index
+                                                 win.focusActive() } } } } }
+            Rectangle { visible: win.tabs.length > 1
+                        width: 1; height: 18
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Qt.rgba(1, 1, 1, 0.16) }
+            ToolBtn { icon: "plus"; label: qsTr("New tab (Ctrl+T)")
+                      onClicked: win.newTab() }
+            ToolBtn { glyph: "split-right"; label: qsTr("Split right (Ctrl+Shift+D)")
+                      onClicked: win.splitPane("right") }
+            ToolBtn { glyph: "split-below"; label: qsTr("Split below (Ctrl+Shift+E)")
+                      onClicked: win.splitPane("below") }
+            ToolBtn { visible: win.tab && win.tab.panes.length > 1
+                      icon: "x"; label: qsTr("Close pane (Ctrl+W)")
+                      onClicked: win.closePaneAt(win.current, win.tab.active) }
+            Rectangle { width: 1; height: 18
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Qt.rgba(1, 1, 1, 0.16) }
+            ToolBtn { icon: "search"; label: qsTr("Find (Ctrl+F)")
