@@ -6,9 +6,11 @@ import GlassPhotos
 // Photos — macOS-first library: sidebar (Library / Favourites / Recents /
 // real ~/Pictures subfolder albums with covers), justified grid (rows
 // packed by each photo's real aspect ratio), viewer with filmstrip,
-// info inspector and a real edit panel. Edits write a new "-edited"
-// PNG, never overwrite; trash is the system trash. No seeded photos,
-// no fake EXIF: every number shown comes from the file/header.
+// info inspector (file facts + real EXIF camera details when the
+// file carries them) and a real edit panel. Edits write a new
+// "-edited" PNG, never overwrite; trash is the system trash. No
+// seeded photos, no fake EXIF: every number shown comes from the
+// file/header.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -30,6 +32,10 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.reduceMotion = Prefs.reduceMotion
         Photos.refresh()
+        if (Photos.qaState === "info" && Photos.items.length > 0) {
+            win.openPhoto(Photos.items[0].path)
+            win.panel = "info"
+        }
     }
 
     // ---- state -------------------------------------------------------
@@ -116,6 +122,34 @@ GlassWindow {
     // drop to the target, then scale the whole row to fit exactly.
     // Years/Months insert a real group header row and flush the
     // partial row at every group boundary (date order, newest first).
+    // Inspector Camera rows from the backend EXIF map: one row per
+    // tag the file really carries, macOS order (camera, lens, the
+    // exposure triangle, focal length, flash, location, software).
+    function exifRows() {
+        var e = win.meta.exif || {}
+        var rows = []
+        function add(label, value) {
+            if (value) rows.push({ label: label, value: String(value) })
+        }
+        add(qsTr("Camera"), e.camera)
+        add(qsTr("Lens"), e.lens)
+        add(qsTr("Shutter"), e.exposure)
+        add(qsTr("Aperture"), e.aperture)
+        add(qsTr("ISO"), e.iso)
+        add(qsTr("Focal Length"), e.focalLength35
+            ? (e.focalLength ? qsTr("%1 (%2 equiv.)").arg(e.focalLength).arg(e.focalLength35)
+                             : qsTr("%1 equiv.").arg(e.focalLength35))
+            : e.focalLength)
+        add(qsTr("Flash"), e.flash)
+        add(qsTr("Orientation"), e.orientation)
+        add(qsTr("Location"), e.location
+            ? (e.altitude ? qsTr("%1 · %2").arg(e.location).arg(e.altitude)
+                          : e.location)
+            : "")
+        add(qsTr("Description"), e.description)
+        add(qsTr("Software"), e.software)
+        return rows
+    }
     function groupLabel(epoch) {
         var d = new Date(epoch * 1000)
         if (win.browseMode === "years") return String(d.getFullYear())
@@ -1297,15 +1331,46 @@ GlassWindow {
                                     InfoRow { label: qsTr("Size")
                                               value: win.meta.sizeKb !== undefined
                                                   ? qsTr("%1 KB").arg(win.meta.sizeKb) : "—" }
+                                    InfoRow { label: qsTr("Captured")
+                                              visible: win.meta.capturedSource === "exif"
+                                              value: win.meta.captured || "—" }
                                     InfoRow { label: qsTr("Modified")
                                               value: win.meta.modified || "—" }
                                     InfoRow { label: qsTr("Folder")
                                               value: win.meta.folder || "—" }
                                 }
                             }
+                            // Camera (EXIF): rows only for tags the
+                            // file really carries; nothing invented.
                             Text {
+                                visible: !!(win.current || win.selected)
+                                text: qsTr("Camera")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead
+                                font.weight: Font.DemiBold
+                            }
+                            GlassPanel {
+                                visible: !!win.meta.hasExif
+                                width: parent.width; radius: 14
+                                color: Theme.capsule
+                                border.width: 1; border.color: Theme.hairline
+                                implicitHeight: exifCol.implicitHeight
+                                Column { id: exifCol; width: parent.width
+                                    Repeater {
+                                        model: win.exifRows()
+                                        delegate: InfoRow {
+                                            required property var modelData
+                                            label: modelData.label
+                                            value: modelData.value
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: !!(win.current || win.selected)
+                                         && !win.meta.hasExif
                                 width: parent.width; wrapMode: Text.Wrap
-                                text: qsTr("Camera details aren't shown.")
+                                text: qsTr("No camera (EXIF) details in this file.")
                                 color: Theme.muted; font.family: Theme.font
                                 font.pixelSize: Theme.subhead; lineHeight: 1.3
                             }
