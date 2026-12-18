@@ -356,3 +356,121 @@ void RemindersBackend::addList(const QString& name, const QString& color) {
                            {QStringLiteral("name"), name.trimmed()},
                            {QStringLiteral("color"),
                             color.isEmpty() ? QStringLiteral("#0a84ff") : color}};
+    persist();
+}
+void RemindersBackend::editList(const QString& id, const QString& name,
+                                const QString& color) {
+    if (name.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Give the list a name first.");
+        emit changed();
+        return;
+    }
+    for (QVariant& v : m_lists) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            m[QStringLiteral("name")] = name.trimmed();
+            if (!color.isEmpty()) m[QStringLiteral("color")] = color;
+            v = m;
+            break;
+        }
+    }
+    persist();
+}
+void RemindersBackend::removeList(const QString& id) {
+    if (m_lists.size() <= 1) {
+        m_error = QStringLiteral("The last list cannot be deleted.");
+        emit changed();
+        return;
+    }
+    QString fallback;
+    for (const QVariant& lv : m_lists) {
+        const QString lid = lv.toMap().value(QStringLiteral("id")).toString();
+        if (lid != id) { fallback = lid; break; }
+    }
+    for (QVariant& v : m_items) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("listId")).toString() == id) {
+            m[QStringLiteral("listId")] = fallback;
+            v = m;
+        }
+    }
+    for (int i = 0; i < m_lists.size(); ++i)
+        if (m_lists[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            m_lists.removeAt(i);
+            break;
+        }
+    persist();
+}
+
+QVariantList RemindersBackend::filtered(const QString& mode,
+                                        const QString& listId,
+                                        const QString& query) const {
+    const QDateTime now = QDateTime::currentDateTime();
+    const QString today = QDate::currentDate().toString(Qt::ISODate);
+    const QString q = query.trimmed().toLower();
+    const QString wantList = listId.isEmpty() ? firstListId() : listId;
+    QVariantList out;
+    for (const QVariant& v : m_items) {
+        const QVariantMap m = v.toMap();
+        const bool done = m.value(QStringLiteral("done")).toBool();
+        const QString due = m.value(QStringLiteral("due")).toString();
+        const bool overdue = !done && !due.isEmpty() && dueMoment(due) < now;
+        QString listName, listColor = QStringLiteral("#0a84ff");
+        for (const QVariant& lv : m_lists) {
+            const QVariantMap lm = lv.toMap();
+            if (lm.value(QStringLiteral("id")).toString()
+                == m.value(QStringLiteral("listId")).toString()) {
+                listName = lm.value(QStringLiteral("name")).toString();
+                listColor = lm.value(QStringLiteral("color")).toString();
+                break;
+            }
+        }
+        if (!q.isEmpty()
+            && !m.value(QStringLiteral("title")).toString().toLower().contains(q)
+            && !m.value(QStringLiteral("notes")).toString().toLower().contains(q)
+            && !m.value(QStringLiteral("tags")).toString().toLower().contains(q)
+            && !m.value(QStringLiteral("location")).toString().toLower().contains(q)
+            && !listName.toLower().contains(q))
+            continue;
+        bool keep = false;
+        if (mode == QStringLiteral("today"))
+            keep = !done && !due.isEmpty()
+                && (due.left(10) == today || overdue);
+        else if (mode == QStringLiteral("scheduled"))
+            keep = !done && !due.isEmpty();
+        else if (mode == QStringLiteral("flagged"))
+            keep = !done && m.value(QStringLiteral("flagged")).toBool();
+        else if (mode == QStringLiteral("completed"))
+            keep = done;
+        else if (mode == QStringLiteral("overdue"))
+            keep = overdue;
+        else if (mode == QStringLiteral("list"))
+            keep = m.value(QStringLiteral("listId")).toString() == wantList;
+        else // all
+            keep = !done;
+        if (!keep) continue;
+        QVariantMap row = m;
+        row[QStringLiteral("overdue")] = overdue;
+        row[QStringLiteral("dueToday")] = !due.isEmpty() && due.left(10) == today;
+        row[QStringLiteral("dueLabel")] = dueLabel(due, overdue);
+        row[QStringLiteral("listName")] = listName;
+        row[QStringLiteral("listColor")] = listColor;
+        out << row;
+    }
+    return out;
+}
+
+QString RemindersBackend::dueToday() const {
+    QDateTime t(QDate::currentDate(), QTime(9, 0));
+    if (t <= QDateTime::currentDateTime())
+        t = QDateTime::currentDateTime().addSecs(3600);
+    return t.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+}
+QString RemindersBackend::dueTomorrow() const {
+    return QDateTime(QDate::currentDate().addDays(1), QTime(9, 0))
+        .toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+}
+QString RemindersBackend::dueNextWeek() const {
+    return QDateTime(QDate::currentDate().addDays(7), QTime(9, 0))
+        .toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+}
