@@ -164,13 +164,13 @@ Window {
             from: 0; to: 1; duration: 550; easing.type: Easing.Linear }
         NumberAnimation { id: holdReset; target: circ; property: "holdP"
             to: 0; duration: 160; easing.type: Easing.OutCubic }
-        Behavior on color { ColorAnimation { duration: 180 } }
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Accessible.role: circ.checkable ? Accessible.CheckBox
                                         : Accessible.Button
         Accessible.name: circ.name
         Accessible.description: circ.description
         Accessible.checked: circ.on
-        activeFocusOnTab: true
+        activeFocusOnTab: circ.available
         Keys.onSpacePressed: circ.clicked()
         Keys.onReturnPressed: circ.clicked()
         property color glyphColor: circ.on && circ.available ? "white"
@@ -242,7 +242,7 @@ Window {
         Accessible.name: tile.label
         Accessible.description: tile.subtitle
         Accessible.checked: tile.on
-        activeFocusOnTab: true
+        activeFocusOnTab: tile.available
         Keys.onSpacePressed: tile.clicked()
         Keys.onReturnPressed: tile.clicked()
         Rectangle { id: circle; width: 42; height: 42; radius: 21
@@ -253,7 +253,7 @@ Window {
             scale: tile.on && tile.available ? 1.0 : 0.92
             Behavior on scale { SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
-            Behavior on color { ColorAnimation { duration: 180 } }
+            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             SystemIcon { anchors.centerIn: parent; name: tile.icon
                    width: 21; height: 21
                    color: tile.on && tile.available ? "white"
@@ -310,6 +310,9 @@ Window {
         Item { id: viewport; anchors.fill: parent; clip: true
             // Main pane slides left out; detail slides in from the right.
             Item { id: mainPane; width: viewport.width; height: viewport.height
+                // Receded pane is scenery: without this its controls
+                // still took tab focus and clicks under the detail.
+                enabled: win.view === "main"
                 // Parallax recession, not a full-width exit: the
                 // main pane stays partly present under the detail.
                 x: win.view === "main" ? 0 : -viewport.width * 0.28
@@ -724,6 +727,7 @@ Window {
 
             // Detail pane: replaces panel content, slides in from right.
             Item { id: detailPane; width: viewport.width; height: viewport.height
+                enabled: win.view !== "main"
                 x: win.view === "main" ? viewport.width : 0
                 opacity: win.view === "main" ? 0.35 : 1
                 Behavior on x { enabled: !Theme.reduceMotion
@@ -738,13 +742,18 @@ Window {
                         transform: Translate { x: (1 - win.detailStage(0)) * 10 }
                         Rectangle { width: 30; height: 30; radius: 15
                             color: backHover.hovered ? Theme.cardHover : Theme.card
-                            border.color: Theme.hairline; border.width: 1
                             scale: backArea.pressed ? 0.9 : 1
                             Behavior on scale { SpringAnimation {
                                 spring: Theme.springSnap
                                 damping: Theme.springDamping; epsilon: 0.002 } }
                             Accessible.role: Accessible.Button
                             Accessible.name: "Back to Control Centre"
+                            activeFocusOnTab: true
+                            border.color: activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                            border.width: activeFocus ? 2 : 1
+                            Keys.onSpacePressed: win.view = "main"
+                            Keys.onReturnPressed: win.view = "main"
                             SystemIcon { anchors.centerIn: parent
                                 name: "chevron-left"; width: 16; height: 16
                                 color: Theme.text }
