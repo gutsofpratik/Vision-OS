@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Messages
+Comment=Local conversations, stored only on this device
+Exec=glass-messages
+Icon=org.glassos.Messages
+Terminal=false
+Categories=Network;Chat;
