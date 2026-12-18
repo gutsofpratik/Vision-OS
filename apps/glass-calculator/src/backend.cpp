@@ -147,6 +147,17 @@ struct Parser {
         if (name == QStringLiteral("round")) return std::round(a);
         fail(QStringLiteral("unknown function: %1").arg(name)); return 0; }
 };
+// Does expr mention the graph variable x? A digit may sit directly
+// before it ("2x" is implicit multiplication, as the parser reads
+// it), but a letter/underscore before or a letter/digit/underscore
+// after makes it part of a longer name ("ax", "xy", "x2" are names,
+// not x). Plain \bx\b is wrong here: it rejects "2x".
+bool mentionsGraphX(const QString& expr) {
+    static const QRegularExpression xRe(
+        QStringLiteral("(?<![A-Za-z_])x(?![A-Za-z0-9_])"),
+        QRegularExpression::CaseInsensitiveOption);
+    return xRe.match(expr).hasMatch();
+}
 // Math Notes graph lines: "y = <expr in x>" or "f(x) = <expr>".
 // Not a graph when x was assigned a value above (then it is plain
 // arithmetic), when the left side is a reserved function/constant
@@ -176,9 +187,7 @@ bool graphExprOf(const QString& line, const QHash<QString, double>& vars,
         {"in", true}, {"to", true}, {"into", true}, {"convert", true}};
     if (reserved.contains(name)) return false;
     expr = m.captured(3).trimmed();
-    static const QRegularExpression xRe(QStringLiteral("\\bx\\b"),
-        QRegularExpression::CaseInsensitiveOption);
-    if (!xRe.match(expr).hasMatch()) return false;
+    if (!mentionsGraphX(expr)) return false;
     label = fnForm ? name + QStringLiteral("(x)") : QStringLiteral("y");
     return true;
 }
@@ -1009,8 +1018,6 @@ int graphQuantityRewrite(const QString& exprIn, QString& rewritten,
     static const QRegularExpression connectorRe(
         QStringLiteral("\\s+(?:in|to|into)(?=\\s)|\\s*(?:->|\\x{2192})\\s*"),
         QRegularExpression::CaseInsensitiveOption);
-    static const QRegularExpression xRe(QStringLiteral("\\bx\\b"),
-        QRegularExpression::CaseInsensitiveOption);
     auto it = connectorRe.globalMatch(expr);
     bool sawConnector = false;
     while (it.hasNext()) {
@@ -1025,7 +1032,7 @@ int graphQuantityRewrite(const QString& exprIn, QString& rewritten,
         QString prefix;
         UnitRef lhsRef;
         const bool hasUnit = suffixUnitSplit(lhs, prefix, lhsRef);
-        if (hasUnit && xRe.match(prefix).hasMatch()) {
+        if (hasUnit && mentionsGraphX(prefix)) {
             if (!rhsKnown) {
                 error = isCurrencyWord(rhs)
                     ? QStringLiteral("no currency rates")
@@ -1044,7 +1051,7 @@ int graphQuantityRewrite(const QString& exprIn, QString& rewritten,
                      QString::number(offset, 'g', 17));
             return 1;
         }
-        if (rhsKnown && xRe.match(lhs).hasMatch()) {
+        if (rhsKnown && mentionsGraphX(lhs)) {
             error = QStringLiteral("missing source unit");
             return -1;
         }
@@ -1053,7 +1060,7 @@ int graphQuantityRewrite(const QString& exprIn, QString& rewritten,
         QString prefix;
         UnitRef ref;
         if (suffixUnitSplit(stripOuterParens(expr), prefix, ref)
-                && xRe.match(prefix).hasMatch()) {
+                && mentionsGraphX(prefix)) {
             rewritten = QStringLiteral("(%1)").arg(prefix);
             return 1;
         }
