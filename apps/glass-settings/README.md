@@ -742,3 +742,55 @@ tiles: MacTahoe icons not installed in the sandbox).
 Screenshot QA on a real KWin session (layer anchoring,
 exclusive zone on side edges) and kscreen mode switching on
 hardware remain the coordinator's step.
+
+## Dec 19, 2026 — General subpages pending pass (chunk A)
+Personal pending-mention rows 40 → 34 (pages/subpages JSON
+counter: detail/value mentions "pending"; Profiles/Enrolment
+also wired, they were static text and never counted). Newly
+wired, all re-read confirmed with verbatim tool errors:
+- **Set time zone automatically using location**: system
+  timer `glass-autotz` (boot + every 6h) running a root
+  script in `/etc/vision/` that asks ipapi.co for the
+  network (IP) location's zone, validates it against the
+  zoneinfo tree, and `timedatectl set-timezone`s it. The row
+  says the IP address is sent to ipapi.co; offline/lookup
+  failure changes nothing. One pkexec installs/removes
+  script+units, is-enabled re-read confirms.
+- **Set date and time manually…**: sheet (yyyy-MM-dd HH:mm),
+  one pkexec `timedatectl set-ntp false` + `set-time`,
+  confirmed by NTP re-reading off.
+- **Download dictionaries**: pkexec `pacman -S --needed`
+  hunspell-en_GB / mythes-en for whichever files are
+  missing, re-read from disk. Hindi/Marathi have no
+  official Arch package (AUR only) and are reported in the
+  status, not faked.
+- **Device Management**: Profiles/Enrolment/Managed-by read
+  `/etc/vision/profiles` (+ `/var/lib/vision/profiles`)
+  live, organisation parsed from PayloadOrganization;
+  Add profile… validates the file carries a
+  PayloadType/PayloadOrganization and installs it there
+  (one pkexec). No enrolment agent applies payloads yet —
+  rows and status say so.
+- **Restore…** (Backup): picker of snapper snapshots
+  (newest first) with a destructive confirm, then pkexec
+  `snapper -c root rollback N`, effective at next restart.
+  Exclude folders stays honestly pending: snapper
+  snapshots the whole root volume, per-folder exclusion
+  would need subvolumes.
+Verification: glass-settings builds clean in a fresh build
+dir (one pre-existing capture warning in
+settingsbackend.cpp); qmllint Team1PersonalPane 2 warnings,
+both pre-existing (callLater, importWallpaper toString),
+none on new rows/keys; pages/subpages JSON parse; C++
+harness against fake pkexec/systemctl/timedatectl/curl/
+pacman/snapper + temp etc/share/zoneinfo fixtures: 20/20
+checks pass, including the installed autotz script itself
+running under the fake service start and setting the zone
+to Asia/Kolkata, manual clock + NTP-off re-read, dictionary
+install + Indic gap report, profile reject/install/
+organisation read, and rollback of snapshot 3. Offscreen
+smoke stays running, only known missing-wallpaper-asset
+lines. Test hook (inert when unset):
+GLASS_SETTINGS_ZONEINFO_ROOT. Screenshot QA and hardware
+checks (autotz on a real network, snapper rollback,
+pacman dictionary install) remain the coordinator's step.
