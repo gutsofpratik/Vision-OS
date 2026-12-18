@@ -1,0 +1,40 @@
+# glass-ui — Vision OS design system
+
+Status: **skeleton code, compile+smoke verified 2026-12-17** (Ubuntu
+Qt 6.4.2, `../../scripts/check-compile.sh`: build + install + qmllint +
+offscreen smoke of every consumer app). Arch/VM session test still pending.
+
+One shared Qt6/QML design-system library so glass material, 13px
+density, springs, and control grammar exist exactly once (contract:
+`../../docs/GLASS_APPS_PACKAGING.md`). Original tokens/components,
+macOS-first feel, no Apple/Microsoft assets.
+
+Contents: `Theme` singleton (dark/light, accent, Clear/Tinted alpha,
+Reduce Transparency/Motion), GlassWindow (frameless first-party window:
+no KWin server-side titlebar above the app's own toolbar -- drag strip,
+resize edges/corners, double-click maximise; see its header comment and
+`profile/airootfs/etc/xdg/kwinrulesrc`), GlassPanel/Button/Toggle/
+Slider/TextField, TrafficLights, GroupedSection + SettingsRow (grouped
+inset lists), SidebarItem, EmptyState; C++ `GlassPreferences`
+(QSettings persistence). Every app's root is `GlassWindow`, never a
+plain `Window` (that reintroduces double chrome under KWin).
+
+Window/dialogs (Dec 18, 2026): green maximise fills the work area and
+restores the exact prior rect (never centre-only); a separate fullscreen
+disc after the traffic lights enters true fullscreen (menu bar + Dock
+covered), Esc/F11/disc exits to the exact prior state, top/bottom edge
+hover emits `GlassWindow.edgeRevealRequested(edge)` for the shell to
+slide its menu bar/Dock in (shell integration point). Rounded corners
+(12px, square when maximised/fullscreen) + hairline + inner-edge shade;
+true outer shadow still needs compositor support. Dialog family, all
+mac glass dark+light: `GlassDialog`/`GlassAlert` (centred, glyph disc,
+blue default / red destructive, Esc/Enter, Tab focus trap),
+`GlassSheet` (attached under titlebar, slides down), `GlassPopover`
+(anchored, arrow, flips/clamps), `GlassContextMenu` (model-driven:
+checkmarks, shortcuts, danger, separators, why-disabled, keyboard +
+type-select). `GlassButton` is keyboard-focusable with focus ring.
+
+Known gaps: shell still carries its own `shell/qml/Theme.qml` copy —
+migrate shell to `import GlassUI` after first compile, then delete the
+duplicate. No live cross-process theme propagation yet (D-Bus TODO in
+`glasspreferences.h`). Icon runtime (original icon set) not packaged yet.
