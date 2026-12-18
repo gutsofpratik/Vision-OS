@@ -1,4 +1,11 @@
 #include "backend.h"
+#include <QCamera>
+#include <QCameraDevice>
+#include <QCameraFormat>
+#include <QImageCapture>
+#include <QMediaCaptureSession>
+#include <QMediaDevices>
+#include <QVideoSink>
 #include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
@@ -106,9 +113,69 @@ QImage yuyvToImage(const uchar* data, int width, int height,
     }
     return img;
 }
+// Shared save rules for both capture routes (QImageCapture frame and
+// V4L2 frame): mirror, ~/Pictures, timestamped name that never
+// overwrites a same-second capture, real size in the status.
+struct SaveResult { QString path; QString status; };
+SaveResult saveCapturedImage(QImage image, bool mirror,
+                             const QString& format,
+                             const QString& picsDir) {
+    if (image.isNull())
+        return {QString(), QStringLiteral("No usable frame arrived — "
+                                          "nothing was saved.")};
+    if (mirror) image = image.mirrored(true, false);
+    QDir().mkpath(picsDir);
+    bool png = format.compare(QStringLiteral("png"),
+                              Qt::CaseInsensitive) == 0;
+    QString stamp = QDateTime::currentDateTime()
+                        .toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"));
+    QString dest = picsDir + QStringLiteral("/Glass Camera ") + stamp
+                 + (png ? QStringLiteral(".png") : QStringLiteral(".jpg"));
+    for (int n = 2; QFileInfo::exists(dest); n++)
+        dest = picsDir + QStringLiteral("/Glass Camera ") + stamp
+             + QStringLiteral(" ") + QString::number(n)
+             + (png ? QStringLiteral(".png") : QStringLiteral(".jpg"));
+    if (!image.save(dest, png ? "PNG" : "JPEG", 92))
+        return {QString(), QStringLiteral("Captured a frame but could "
+                                          "not write %1.").arg(dest)};
+    return {dest, QStringLiteral("Saved %1 (%2×%3).")
+                      .arg(QFileInfo(dest).fileName())
+                      .arg(image.width()).arg(image.height())};
+}
 } // namespace
 
-CameraBackend::CameraBackend(QObject* parent) : QObject(parent) { refresh(); }
+CameraBackend::CameraBackend(QObject* parent) : QObject(parent) {
+    // QtMultimedia session: camera is attached on selectDevice(), the
+    // QML VideoOutput sink via attachPreview(); stills land here.
+    m_session = new QMediaCaptureSession(this);
+    m_imageCapture = new QImageCapture(this);
+    m_imageCapture->setQuality(QImageCapture::VeryHighQuality);
+    m_session->setImageCapture(m_imageCapture);
+    connect(m_imageCapture, &QImageCapture::imageCaptured, this,
+            [this](int, const QImage& image) {
+        SaveResult saved = saveCapturedImage(image, m_pendingMirror,
+                                             m_pendingFormat,
+                                             picturesDir());
+        m_capturing = false;
+        m_status = saved.status;
+        if (!saved.path.isEmpty()) m_lastCapture = saved.path;
+        refresh(); // emits changed with the new recent + status
+    });
+    connect(m_imageCapture, &QImageCapture::errorOccurred, this,
+            [this](int, QImageCapture::Error, const QString& errorString) {
+        m_capturing = false;
+        m_status = errorString.isEmpty()
+            ? QStringLiteral("Capture failed — nothing was saved.")
+            : QStringLiteral("Capture failed: %1").arg(errorString);
+        emit changed();
+    });
+    // Hotplug: re-enumerate when cameras come and go. refresh() stops
+    // the preview if the selected camera vanished.
+    m_mediaDevices = new QMediaDevices(this);
+    connect(m_mediaDevices, &QMediaDevices::videoInputsChanged, this,
+            [this] { refresh(); });
+    refresh();
+}
 QString CameraBackend::picturesDir() const {
     return QStandardPaths::writableLocation(QStandardPaths::PicturesLocation);
 }
@@ -121,6 +188,70 @@ void CameraBackend::refresh() {
         QString path = QStringLiteral("/dev/") + name;
         m_devices << path;
         m_details << probeDevice(path);
+    }
+    // Merge QtMultimedia's view: tag each V4L2 node with its matching
+    // QCameraDevice id (by id == /dev path, else description vs the
+    // kernel name) and append Qt-only devices instead of hiding them.
+    for (const QCameraDevice& dev : QMediaDevices::videoInputs()) {
+        const QString id = QString::fromUtf8(dev.id());
+        bool matched = false;
+        for (int i = 0; i < m_details.size(); i++) {
+            QVariantMap d = m_details[i].toMap();
+            const QString path = d.value(QStringLiteral("path")).toString();
+            const QString name = d.value(QStringLiteral("name")).toString();
+            if (id == path
+                    || (!name.isEmpty()
+                        && (dev.description().contains(name,
+                                                       Qt::CaseInsensitive)
+                            || name.contains(dev.description(),
+                                             Qt::CaseInsensitive)))) {
+                d[QStringLiteral("qtId")] = id;
+                d[QStringLiteral("qtDescription")] = dev.description();
+                m_details[i] = d;
+                matched = true;
+                break;
+            }
+        }
+        if (!matched) {
+            QStringList formats;
+            for (const QCameraFormat& f : dev.videoFormats()) {
+                QString r = QStringLiteral("%1x%2")
+                                .arg(f.resolution().width())
+                                .arg(f.resolution().height());
+                if (!formats.contains(r)) formats << r;
+            }
+            m_devices << id;
+            m_details << QVariantMap{
+                {QStringLiteral("path"), QString()},
+                {QStringLiteral("name"), dev.description()},
+                {QStringLiteral("driver"), QStringLiteral("QtMultimedia")},
+                {QStringLiteral("bus"), QString()},
+                {QStringLiteral("formats"), formats},
+                {QStringLiteral("capture"), true},
+                {QStringLiteral("error"), QString()},
+                {QStringLiteral("qtId"), id},
+                {QStringLiteral("qtDescription"), dev.description()}};
+        }
+    }
+    for (int i = 0; i < m_details.size(); i++) {
+        QVariantMap d = m_details[i].toMap();
+        if (!d.contains(QStringLiteral("qtId")))
+            d[QStringLiteral("qtId")] = QString();
+        if (!d.contains(QStringLiteral("qtDescription")))
+            d[QStringLiteral("qtDescription")] = QString();
+        m_details[i] = d;
+    }
+    // Selected camera unplugged: stop previewing a ghost.
+    if (m_camera) {
+        bool stillThere = false;
+        for (const QCameraDevice& dev : QMediaDevices::videoInputs())
+            if (dev.id() == m_camera->cameraDevice().id())
+                stillThere = true;
+        if (!stillThere) {
+            stopCamera();
+            m_previewError = QStringLiteral(
+                "The selected camera was disconnected.");
+        }
     }
     m_photos.clear();
     QDir pics(picturesDir());
@@ -166,6 +297,31 @@ void CameraBackend::captureStill(const QString& devicePath, int width,
                                  const QString& format) {
     if (m_capturing) {
         m_status = QStringLiteral("A capture is already running.");
+        emit changed(); return;
+    }
+    // Live Qt camera: capture through QImageCapture (the device is
+    // already open for preview, so the V4L2 route would hit EBUSY).
+    if (m_camera && m_previewActive && m_imageCapture) {
+        if (!m_imageCapture->isReadyForCapture()) {
+            m_status = QStringLiteral("The camera is not ready to "
+                                      "capture yet — try again in a "
+                                      "moment.");
+            emit changed(); return;
+        }
+        m_capturing = true;
+        m_pendingMirror = mirror;
+        m_pendingFormat = format;
+        m_status = QStringLiteral("Capturing…");
+        emit changed();
+        m_imageCapture->capture(); // lands in imageCaptured/errorOccurred
+        return;
+    }
+    if (devicePath.isEmpty()) {
+        // Qt-only device with no live preview: no V4L2 node to fall
+        // back to, so say that instead of failing obscurely.
+        m_status = m_previewError.isEmpty()
+            ? QStringLiteral("No live camera to capture from.")
+            : m_previewError;
         emit changed(); return;
     }
     m_capturing = true;
@@ -309,20 +465,133 @@ CameraBackend::CaptureResult CameraBackend::doCapture(
         return fail(QStringLiteral("No usable frame arrived from %1 within "
                                    "the wait — nothing was saved.").arg(devicePath));
 
-    if (mirror) image = image.mirrored(true, false);
-    QDir().mkpath(picsDir);
-    bool png = format.compare(QStringLiteral("png"), Qt::CaseInsensitive) == 0;
-    QString stamp = QDateTime::currentDateTime()
-                        .toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"));
-    QString dest = picsDir + QStringLiteral("/Glass Camera ") + stamp
-                 + (png ? QStringLiteral(".png") : QStringLiteral(".jpg"));
-    for (int n = 2; QFileInfo::exists(dest); n++)
-        dest = picsDir + QStringLiteral("/Glass Camera ") + stamp
-             + QStringLiteral(" ") + QString::number(n)
-             + (png ? QStringLiteral(".png") : QStringLiteral(".jpg"));
-    if (!image.save(dest, png ? "PNG" : "JPEG", 92))
-        return fail(QStringLiteral("Captured a frame but could not write %1.").arg(dest));
-    return {dest, QStringLiteral("Saved %1 (%2×%3).")
-                      .arg(QFileInfo(dest).fileName())
-                      .arg(image.width()).arg(image.height())};
+    SaveResult saved = saveCapturedImage(image, mirror, format, picsDir);
+    return {saved.path, saved.status};
+}
+
+
+// ---- QtMultimedia preview + capture ---------------------------------
+// QCamera -> QMediaCaptureSession -> QML VideoOutput sink (preview)
+// and QImageCapture (shutter). Selection is by the deviceDetails entry
+// the user picked; matching to a QCameraDevice happened in refresh()
+// (qtId) with id/description fallbacks here.
+
+void CameraBackend::attachPreview(QObject* videoSink) {
+    m_sink = qobject_cast<QVideoSink*>(videoSink);
+    if (m_session) m_session->setVideoOutput(m_sink.data());
+}
+void CameraBackend::setRequestedResolution(int width, int height) {
+    m_reqWidth = qBound(160, width, 7680);
+    m_reqHeight = qBound(120, height, 4320);
+    applyCameraFormat();
+}
+void CameraBackend::applyCameraFormat() {
+    if (!m_camera) return;
+    const QList<QCameraFormat> formats =
+        m_camera->cameraDevice().videoFormats();
+    if (formats.isEmpty()) return; // driver decides; size reported later
+    QCameraFormat best;
+    qint64 bestScore = -1;
+    for (const QCameraFormat& f : formats) {
+        const QSize r = f.resolution();
+        if (!r.isValid()) continue;
+        // Closest resolution wins; frame rate breaks ties upward.
+        qint64 score = qint64(qAbs(r.width() - m_reqWidth)
+                              + qAbs(r.height() - m_reqHeight)) * 1000
+                     - qint64(f.maxFrameRate());
+        if (bestScore < 0 || score < bestScore) {
+            bestScore = score;
+            best = f;
+        }
+    }
+    if (!best.isNull() && best != m_camera->cameraFormat())
+        m_camera->setCameraFormat(best);
+}
+void CameraBackend::stopCamera() {
+    if (!m_camera) { m_previewActive = false; return; }
+    m_camera->stop();
+    if (m_session) m_session->setCamera(nullptr);
+    m_camera->deleteLater();
+    m_camera = nullptr;
+    m_previewActive = false;
+}
+void CameraBackend::selectDevice(const QString& devicePath,
+                                 const QString& qtId) {
+    m_selectedDevice = devicePath;
+    m_selectedQtId = qtId;
+    if (devicePath.isEmpty() && qtId.isEmpty()) {
+        stopCamera();
+        m_previewError.clear();
+        emit changed();
+        return;
+    }
+    // Resolve the Qt camera: explicit qtId, the qtId refresh() matched
+    // onto this entry, a raw id equal to the /dev path, then a
+    // description match against the kernel-reported name.
+    QString wantId = qtId;
+    QString wantName;
+    for (const QVariant& v : m_details) {
+        QVariantMap d = v.toMap();
+        if (d.value(QStringLiteral("path")).toString() == devicePath
+                && (qtId.isEmpty()
+                    || d.value(QStringLiteral("qtId")).toString() == qtId)) {
+            if (wantId.isEmpty())
+                wantId = d.value(QStringLiteral("qtId")).toString();
+            wantName = d.value(QStringLiteral("name")).toString();
+            break;
+        }
+    }
+    QCameraDevice chosen;
+    for (const QCameraDevice& dev : QMediaDevices::videoInputs()) {
+        const QString id = QString::fromUtf8(dev.id());
+        if ((!wantId.isEmpty() && id == wantId) || id == devicePath) {
+            chosen = dev;
+            break;
+        }
+        if (chosen.isNull() && !wantName.isEmpty()
+                && (dev.description().contains(wantName,
+                                               Qt::CaseInsensitive)
+                    || wantName.contains(dev.description(),
+                                         Qt::CaseInsensitive)))
+            chosen = dev;
+    }
+    if (chosen.isNull()) {
+        stopCamera();
+        m_previewError = devicePath.isEmpty()
+            ? QStringLiteral("That camera is no longer available.")
+            : QStringLiteral("QtMultimedia has no camera matching %1, "
+                             "so live preview is unavailable. The "
+                             "shutter still captures directly from "
+                             "the device.").arg(devicePath);
+        emit changed();
+        return;
+    }
+    if (m_camera && m_camera->cameraDevice().id() == chosen.id()
+            && m_camera->isActive())
+        return; // already previewing this device
+    stopCamera();
+    m_previewError.clear();
+    m_camera = new QCamera(chosen, this);
+    connect(m_camera, &QCamera::activeChanged, this, [this](bool active) {
+        m_previewActive = active;
+        if (active) m_previewError.clear();
+        emit changed();
+    });
+    connect(m_camera, &QCamera::errorOccurred, this,
+            [this](QCamera::Error error, const QString& errorString) {
+        if (error == QCamera::NoError) return;
+        m_previewActive = false;
+        m_previewError = errorString.isEmpty()
+            ? QStringLiteral("The camera reported an error; live "
+                             "preview is unavailable.")
+            : errorString;
+        emit changed();
+    });
+    if (m_session) {
+        m_session->setCamera(m_camera);
+        if (m_sink) m_session->setVideoOutput(m_sink.data());
+    }
+    applyCameraFormat();
+    m_camera->start();
+    emit changed();
 }
