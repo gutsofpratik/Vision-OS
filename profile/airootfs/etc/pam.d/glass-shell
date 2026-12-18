@@ -1,0 +1,4 @@
+# Vision OS lock screen PAM service
+#%PAM-1.0
+auth      include   system-auth
+account   include   system-auth
