@@ -1211,3 +1211,34 @@ GlassWindow {
                 var t = Calc.clipboardText()
                     .replace(/×/g, "*").replace(/÷/g, "/")
                     .replace(/−/g, "-").replace(/,/g, "")
+                    .replace(/[^0-9.+\-*/()^%!a-zA-Z π]/g, "")
+                if (t.length) win.insertText(t, true)
+                event.accepted = true; return }
+            if (ctrl && event.key === Qt.Key_1) { win.setMode("basic"); event.accepted = true; return }
+            if (ctrl && event.key === Qt.Key_2) { win.setMode("scientific"); event.accepted = true; return }
+            if (ctrl && event.key === Qt.Key_3) { win.setMode("programmer"); event.accepted = true; return }
+            if (ctrl && event.key === Qt.Key_4) { win.setMode("convert"); event.accepted = true; return }
+            if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                win.press(win.rpn && win.mode === "basic" ? "enter" : "eq")
+                event.accepted = true; return }
+            if (event.key === Qt.Key_Equal && !win.rpn) { win.press("eq"); event.accepted = true; return }
+            if (event.key === Qt.Key_Backspace) { win.press("back"); event.accepted = true; return }
+            if (event.key === Qt.Key_Escape) {
+                if (win.menuOpen) modeMenu.close(); else win.press("ac")
+                event.accepted = true; return }
+            var txt = event.text
+            if (win.mode === "programmer" && txt.length === 1
+                    && /[0-9a-fA-F]/.test(txt)) {
+                win.press(txt.toUpperCase()); event.accepted = true; return }
+            if (txt.length === 1 && "0123456789.+-*/()^%!".indexOf(txt) >= 0) {
+                win.press(txt === "*" ? "×" : txt === "/" ? "÷" : txt)
+                event.accepted = true; return }
+            if (txt.length === 1 && /[a-zA-Z]/.test(txt) && win.mode !== "programmer") {
+                win.insertText(txt.toLowerCase(), false); event.accepted = true; return }
+        }
+    }
+    Shortcut { sequence: "Ctrl+1"; onActivated: win.setMode("basic") }
+    Shortcut { sequence: "Ctrl+2"; onActivated: win.setMode("scientific") }
+    Shortcut { sequence: "Ctrl+3"; onActivated: win.setMode("programmer") }
+    Shortcut { sequence: "Ctrl+4"; onActivated: win.setMode("convert") }
+}
