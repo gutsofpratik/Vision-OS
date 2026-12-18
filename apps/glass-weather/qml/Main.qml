@@ -158,3 +158,168 @@ GlassWindow {
         if (!win.hasData) return Theme.dark ? "#1b1e28" : "#5d6a84"
         if (!win.place.isDay) return "#11162a"
         switch (win.place.kind) {
+        case "clear": return "#57b6e8"
+        case "partly": return "#7ba0c4"
+        case "rain": case "drizzle": case "thunder": return "#5d718f"
+        case "snow": return "#a9bfd6"
+        case "fog": return "#8b939e"
+        default: return "#7587a3"
+        }
+    }
+
+    // Drawn weather glyph (original shapes, no icon font / emoji).
+    component WeatherGlyph: Canvas {
+        id: glyph
+        property string kind: "cloud"
+        property bool isDay: true
+        width: 30; height: 30
+        onKindChanged: requestPaint()
+        onIsDayChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onPaint: {
+            var ctx = getContext("2d")
+            var s = Math.min(width, height) / 30
+            ctx.reset()
+            ctx.scale(s, s)
+            var cloud = Theme.dark ? "rgba(255,255,255,0.88)"
+                                   : "rgba(70,84,110,0.85)"
+            var cloudBack = Theme.dark ? "rgba(255,255,255,0.45)"
+                                       : "rgba(70,84,110,0.40)"
+            function sun(cx, cy, r) {
+                ctx.strokeStyle = "#f2b13d"; ctx.lineWidth = 2
+                ctx.lineCap = "round"
+                for (var i = 0; i < 8; ++i) {
+                    var a = i * Math.PI / 4
+                    ctx.beginPath()
+                    ctx.moveTo(cx + Math.cos(a) * (r + 2),
+                               cy + Math.sin(a) * (r + 2))
+                    ctx.lineTo(cx + Math.cos(a) * (r + 4.6),
+                               cy + Math.sin(a) * (r + 4.6))
+                    ctx.stroke()
+                }
+                ctx.fillStyle = "#f7c65c"
+                ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI * 2); ctx.fill()
+            }
+            function moon(cx, cy, r) {
+                ctx.fillStyle = "#e6e9ff"
+                ctx.beginPath()
+                ctx.arc(cx, cy, r, Math.PI * 0.35, Math.PI * 1.65)
+                ctx.arc(cx + r * 0.55, cy - r * 0.25, r * 0.82,
+                        Math.PI * 1.5, Math.PI * 0.5, true)
+                ctx.closePath(); ctx.fill()
+            }
+            function cloudShape(cx, cy, w, fill) {
+                ctx.fillStyle = fill
+                ctx.beginPath()
+                ctx.arc(cx - w * 0.28, cy + w * 0.06, w * 0.24, 0, Math.PI * 2)
+                ctx.arc(cx, cy - w * 0.10, w * 0.32, 0, Math.PI * 2)
+                ctx.arc(cx + w * 0.30, cy + w * 0.08, w * 0.22, 0, Math.PI * 2)
+                ctx.fill()
+                ctx.beginPath()
+                ctx.ellipse(cx, cy + w * 0.14, w * 0.48, w * 0.17,
+                            0, 0, Math.PI * 2)
+                ctx.fill()
+            }
+            function drops(isLong) {
+                ctx.strokeStyle = "#4da3ff"; ctx.lineWidth = 2
+                ctx.lineCap = "round"
+                for (var i = -1; i <= 1; ++i) {
+                    ctx.beginPath()
+                    ctx.moveTo(15 + i * 6 + 1.5, 23)
+                    ctx.lineTo(15 + i * 6 - 1, isLong ? 28.5 : 26)
+                    ctx.stroke()
+                }
+            }
+            switch (glyph.kind) {
+            case "clear":
+                if (glyph.isDay) sun(15, 15, 6.5); else moon(15, 15, 9)
+                break
+            case "partly":
+                if (glyph.isDay) sun(10.5, 10.5, 4.6); else moon(10, 10, 6)
+                cloudShape(16.5, 18.5, 21, cloud)
+                break
+            case "fog":
+                cloudShape(15, 12, 22, cloudBack)
+                ctx.strokeStyle = cloud; ctx.lineWidth = 2; ctx.lineCap = "round"
+                for (var f = 0; f < 3; ++f) {
+                    ctx.beginPath()
+                    ctx.moveTo(6 + (f % 2) * 3, 21 + f * 3.4)
+                    ctx.lineTo(24 - (f % 2) * 3, 21 + f * 3.4)
+                    ctx.stroke()
+                }
+                break
+            case "drizzle":
+                cloudShape(15, 12.5, 22, cloud); drops(false); break
+            case "rain":
+                cloudShape(15, 12.5, 22, cloud); drops(true); break
+            case "snow":
+                cloudShape(15, 12.5, 22, cloud)
+                ctx.fillStyle = Theme.dark ? "#ffffff" : "#7fa8d8"
+                for (var n = -1; n <= 1; ++n) {
+                    ctx.beginPath()
+                    ctx.arc(15 + n * 6, 25.5, 1.7, 0, Math.PI * 2); ctx.fill()
+                }
+                break
+            case "thunder":
+                cloudShape(15, 12.5, 22, cloud)
+                ctx.fillStyle = "#f2b13d"
+                ctx.beginPath()
+                ctx.moveTo(16.5, 20); ctx.lineTo(12, 26.5); ctx.lineTo(15, 26.5)
+                ctx.lineTo(13.5, 30); ctx.lineTo(19, 24); ctx.lineTo(15.8, 24)
+                ctx.closePath(); ctx.fill()
+                break
+            default:
+                cloudShape(17, 13, 20, cloudBack)
+                cloudShape(13.5, 17.5, 22, cloud)
+            }
+        }
+    }
+
+    component DetailCard: GlassPanel {
+        id: card
+        property string label: ""
+        property string value: "—"
+        property string sub: ""
+        height: 104; radius: 16
+        color: cardHover.containsMouse ? Qt.rgba(1, 1, 1, 0.22)
+                                       : Qt.rgba(1, 1, 1, 0.16)
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        scale: cardHover.containsMouse ? 1.015 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } }
+        border.width: 1
+        border.color: Qt.rgba(1, 1, 1, 0.22)
+        MouseArea { id: cardHover; anchors.fill: parent
+                    hoverEnabled: true; z: -1 }
+        Column { anchors.left: parent.left; anchors.leftMargin: 14
+                 anchors.right: parent.right; anchors.rightMargin: 14
+                 anchors.verticalCenter: parent.verticalCenter; spacing: 3
+            Text { text: card.label; color: Qt.rgba(1,1,1,0.65)
+                   font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
+            Text { text: card.value; color: "white"; elide: Text.ElideRight
+                   width: parent.width
+                   font.family: Theme.font; font.pixelSize: 24
+                   font.weight: Font.Light }
+            Text { text: card.sub; color: Qt.rgba(1,1,1,0.8); width: parent.width
+                   wrapMode: Text.Wrap; maximumLineCount: 2
+                   elide: Text.ElideRight
+                   font.family: Theme.font; font.pixelSize: 11 } }
+    }
+
+    // Pure content ground (white light / near-black dark); glass is
+    // chrome only — floating sidebar + toolbar capsules float over it.
+    Rectangle { anchors.fill: parent; radius: Theme.windowRadius; z: -2
+                gradient: Gradient {
+                    GradientStop { position: 0; color: win.heroTop()
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.springMs } } }
+                    GradientStop { position: 1; color: win.heroBottom()
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.springMs } } } } }
+
+    // ---- Toolbar: transparent, grouped icon capsules ----------------
+    GlassToolbar {
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.leftMargin: Theme.sidebarWidth + 16
+        anchors.right: parent.right; height: Theme.toolbarHeight; z: 20
+        Row { anchors.right: parent.right; anchors.rightMargin: 16
