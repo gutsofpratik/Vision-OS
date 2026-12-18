@@ -374,3 +374,119 @@ Window {
         Rectangle { visible: !System.authAvailable && win.revealed
             width: 292; height: 46; radius: 23; color: win.panelGlass
             border.color: win.glassEdge; border.width: 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            Text { anchors.centerIn: parent; text: "Unlock"; color: win.ink
+                   font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Medium }
+            MouseArea { anchors.fill: parent; onClicked: ShellState.locked = false } }
+        Text { visible: !System.authAvailable && win.revealed
+               text: "Password check isn't available in this build"
+               color: win.inkSoft; font.family: Theme.font; font.pixelSize: 12
+               anchors.horizontalCenter: parent.horizontalCenter }
+    }
+    Shortcut { sequence: "Escape"
+               enabled: win.visible && (win.revealed || win.moreOpen)
+               onActivated: {
+                   if (win.moreOpen) { win.moreOpen = false; win.a11yOpen = false
+                                       win.confirmAction = "" }
+                   else { win.revealed = false; password.text = ""
+                          password.echoMode = TextInput.Password } } }
+    // Notifications bottom-left, bodies hidden while locked.
+    Column { anchors.left: parent.left; anchors.leftMargin: 20
+             anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 8
+        Repeater { model: win.topNotifs
+            Rectangle { id: notifItem; required property var modelData
+                required property int index
+                property real entered: 0
+                opacity: entered
+                transform: Translate { x: (1 - notifItem.entered) * -24 }
+                SequentialAnimation {
+                    PauseAnimation { duration: win.reduceMotion ? 0 : notifItem.index * 60 }
+                    NumberAnimation { target: notifItem; property: "entered"
+                        from: 0; to: 1; duration: win.reduceMotion ? 0 : 420
+                        easing.type: Easing.OutQuint }
+                    running: true }
+                width: 330; height: 58; radius: 18
+                color: win.panelGlass; border.color: win.glassEdge; border.width: 1
+                Rectangle { anchors.left: parent.left; anchors.leftMargin: 12
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 34; height: 34; radius: 10; color: Theme.accent
+                    SystemIcon { anchors.centerIn: parent; name: "bell"
+                        width: 17; height: 17; color: "white" } }
+                Column { anchors.left: parent.left; anchors.leftMargin: 58
+                         anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                    Text { text: notifItem.modelData.app; color: win.inkSoft
+                           font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
+                    Text { text: notifItem.modelData.summary; color: win.ink; elide: Text.ElideRight
+                           width: 256; font.family: Theme.font; font.pixelSize: 13 } } } } }
+    // Bottom-right: accessibility + power glass circles (mac corners),
+    // expanding to Sleep / Restart / Shut Down / Accessibility pills.
+    Column { anchors.right: parent.right; anchors.rightMargin: 20
+             anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 8
+        Repeater { model: win.moreOpen ? ["Sleep", "Restart", "Shut Down", "Accessibility"] : []
+            Rectangle { id: moreItem; required property string modelData
+                required property int index
+                property real entered: 0
+                opacity: entered
+                transform: Translate { x: (1 - moreItem.entered) * 20 }
+                SequentialAnimation {
+                    PauseAnimation { duration: win.reduceMotion ? 0 : moreItem.index * 45 }
+                    NumberAnimation { target: moreItem; property: "entered"
+                        from: 0; to: 1; duration: win.reduceMotion ? 0 : 340
+                        easing.type: Easing.OutQuint }
+                    running: true }
+                width: win.confirmAction === moreItem.modelData ? 208 : 144
+                Behavior on width { SpringAnimation { spring: Theme.springPanel
+                    damping: Theme.springDamping; epsilon: 0.1 } }
+                scale: moreArea.pressed ? 0.96 : 1.0
+                Behavior on scale { SpringAnimation { spring: Theme.springSnap
+                    damping: Theme.springDamping; epsilon: 0.002 } }
+                height: 36; radius: 18; color: win.panelGlass
+                border.color: win.glassEdge; border.width: 1
+                anchors.right: parent.right
+                Text { anchors.centerIn: parent; color: win.ink
+                       text: win.confirmAction === moreItem.modelData
+                             ? "Confirm " + moreItem.modelData + "?" : moreItem.modelData
+                       font.family: Theme.font; font.pixelSize: 13 }
+                MouseArea { id: moreArea; anchors.fill: parent
+                    onClicked: {
+                        if (moreItem.modelData === "Accessibility") {
+                            win.a11yOpen = !win.a11yOpen
+                        } else if (moreItem.modelData === "Sleep") {
+                            Apps.launchExec("systemctl suspend")
+                        } else if (win.confirmAction !== moreItem.modelData) {
+                            win.confirmAction = moreItem.modelData
+                        } else {
+                            win.confirmAction = ""
+                            Apps.launchExec(moreItem.modelData === "Restart"
+                                ? "systemctl reboot" : "systemctl poweroff")
+                        } } } } }
+        Repeater { model: (win.moreOpen && win.a11yOpen)
+                          ? ["Reduce Motion", "Reduce Transparency"] : []
+            Rectangle { id: a11yItem; required property string modelData
+                required property int index
+                property real entered: 0
+                opacity: entered
+                transform: Translate { x: (1 - a11yItem.entered) * 16 }
+                SequentialAnimation {
+                    PauseAnimation { duration: win.reduceMotion ? 0 : a11yItem.index * 45 }
+                    NumberAnimation { target: a11yItem; property: "entered"
+                        from: 0; to: 1; duration: win.reduceMotion ? 0 : 320
+                        easing.type: Easing.OutQuint }
+                    running: true }
+                width: 208; height: 36; radius: 18; color: win.panelGlass
+                border.color: win.glassEdge; border.width: 1
+                anchors.right: parent.right
+                property bool on: ShellPrefs.getString(
+                    a11yItem.modelData === "Reduce Motion"
+                        ? "a11y/reduce-motion" : "a11y/reduce-transparency", "0") === "1"
+                Text { anchors.left: parent.left; anchors.leftMargin: 15
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: a11yItem.modelData; color: win.ink
+                       font.family: Theme.font; font.pixelSize: 12 }
+                Text { anchors.right: parent.right; anchors.rightMargin: 15
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: a11yItem.on ? "On" : "Off"
+                       color: a11yItem.on ? Theme.accent : win.inkSoft
+                       font.family: Theme.font; font.pixelSize: 12; font.bold: a11yItem.on }
+                MouseArea { anchors.fill: parent
+                    onClicked: {
