@@ -366,7 +366,32 @@ Window {
                 echoMode: TextInput.Password; color: win.ink; clip: true
                 font.family: Theme.font; font.pixelSize: 15
                 enabled: !System.authenticating
-                onAccepted: win.submit() }
+                onAccepted: win.submit()
+                // Caps Lock inference fallback (only used when no
+                // keyboard LED is readable -- System decides): a
+                // letter's case XOR Shift is the Caps state, and the
+                // CapsLock key flips a previously inferred state.
+                // Qt has no Caps Lock keyboard modifier to read.
+                // Events are never accepted here; typing proceeds.
+                Keys.onPressed: event => {
+                    if (event.key === Qt.Key_CapsLock) {
+                        win.revealed = true
+                        if (System.capsLockKnown
+                                && System.capsLockSource
+                                   === "inferred from typing")
+                            System.noteCapsLockInference(!System.capsLock)
+                        System.refreshCapsLock()
+                    } else if (event.text.length === 1) {
+                        var ch = event.text
+                        var upper = ch.toUpperCase(), lower = ch.toLowerCase()
+                        if (upper !== lower) {
+                            var shifted = (event.modifiers
+                                           & Qt.ShiftModifier) !== 0
+                            System.noteCapsLockInference(
+                                (ch === upper) !== shifted)
+                        }
+                    }
+                } }
             Text { anchors.centerIn: parent; visible: password.text === ""
                    text: System.authenticating ? "Verifying…" : "Enter Password"
                    color: win.inkSoft; font.family: Theme.font; font.pixelSize: 14 }
@@ -396,10 +421,38 @@ Window {
                Text { id: errText; anchors.centerIn: parent; text: win.error
                       color: win.light ? "#9a5a00" : "#ffb340"
                       font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium } }
-        Text { visible: win.revealed && win.attempts >= 3
-               text: "Check Caps Lock is off"
-               color: win.inkSoft; font.family: Theme.font; font.pixelSize: 12
-               anchors.horizontalCenter: parent.horizontalCenter }
+        // Caps Lock indicator: real LED state when readable, labelled
+        // typing inference otherwise, and an honest "couldn't detect"
+        // after repeated failures when neither source reports. Fixed
+        // height slot so it never shifts the login cluster.
+        Item { visible: System.authAvailable && win.revealed
+               width: 320; height: 24
+               anchors.horizontalCenter: parent.horizontalCenter
+            Rectangle { anchors.centerIn: parent
+                width: capsRow.implicitWidth + 24; height: 24; radius: 12
+                color: win.panelGlass; border.width: 1
+                border.color: Qt.rgba(1, 0.62, 0.04, 0.55)
+                opacity: (System.capsLockKnown && System.capsLock)
+                         || (!System.capsLockKnown && win.attempts >= 2)
+                         ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: win.reduceMotion ? 0 : 200
+                    easing.type: Easing.OutQuint } }
+                Row { id: capsRow; anchors.centerIn: parent; spacing: 6
+                    SystemIcon { name: "capslock"; width: 14; height: 14
+                        color: win.light ? "#9a5a00" : "#ffb340"
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: System.capsLockKnown && System.capsLock }
+                    Text { anchors.verticalCenter: parent.verticalCenter
+                        text: System.capsLockKnown && System.capsLock
+                              ? "Caps Lock is on"
+                                + (System.capsLockSource
+                                   === "inferred from typing"
+                                   ? " (from typing)" : "")
+                              : "Caps Lock state couldn't be detected"
+                        color: win.light ? "#9a5a00" : "#ffb340"
+                        font.family: Theme.font; font.pixelSize: 12
+                        font.weight: Font.Medium } } } }
         Rectangle { visible: !System.authAvailable && win.revealed
             width: 292; height: 46; radius: 23; color: win.panelGlass
             border.color: win.glassEdge; border.width: 1
@@ -570,6 +623,7 @@ Window {
                         if (!win.moreOpen) { win.a11yOpen = false; win.confirmAction = "" } } } } }
     }
     onVisibleChanged: if (visible) {
+        System.refreshCapsLock()
         heroIn.restart(); clockIn.restart(); authIn.restart()
         win.error = ""; win.revealed = false
         win.moreOpen = false; win.a11yOpen = false; win.confirmAction = ""
