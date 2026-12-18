@@ -26,6 +26,37 @@ systemctl enable bluetooth.service
 systemctl enable sddm.service
 systemctl set-default graphical.target
 
+# Snapper root config + timeline/pre-post.
+# The "root" config ships statically (airootfs/etc/snapper/configs/root,
+# registered in airootfs/etc/conf.d/snapper, pre/post via snap-pac +
+# airootfs/etc/snap-pac.ini). Do NOT run `snapper -c root create-config /`
+# unconditionally here: this chroot's "/" is the mkarchiso build tree,
+# not the installed Btrfs "@" subvolume, so create-config would fail the
+# build (set -e) or create a stray .snapshots subvolume in the tree.
+# Only create it if the shipped config is missing AND "/" really is
+# Btrfs (e.g. this script reused on an installed system).
+if command -v snapper >/dev/null 2>&1; then
+  mkdir -p /etc/snapper/configs /etc/conf.d
+  if [ ! -f /etc/snapper/configs/root ] \
+     && [ "$(stat -f -c %T / 2>/dev/null || true)" = "btrfs" ]; then
+    snapper --no-dbus -c root create-config /
+  fi
+  # Register "root" for snap-pac + timeline/cleanup if not already listed
+  # (create-config does this itself; the shipped conf.d already has it).
+  if ! grep -Eq '^SNAPPER_CONFIGS="[^"]*\broot\b' /etc/conf.d/snapper 2>/dev/null; then
+    printf 'SNAPPER_CONFIGS="root"\n' >> /etc/conf.d/snapper
+  fi
+  # Mountpoint for the installer's "@snapshots" subvolume; on the live
+  # ISO it stays an empty directory and the conditioned timeline/
+  # cleanup units skip (see etc/systemd/system/snapper-*.service.d/).
+  mkdir -p /.snapshots
+  chmod 750 /.snapshots
+  # Hourly timeline snapshots + retention cleanup. Enabled here so the
+  # installed system inherits them; harmless on live (conditioned off).
+  systemctl enable snapper-timeline.timer
+  systemctl enable snapper-cleanup.timer
+fi
+
 # Flathub remote pre-registered (apps install in-session, not baked in).
 if command -v flatpak >/dev/null 2>&1; then
   flatpak remote-add --system --if-not-exists flathub
