@@ -31,6 +31,8 @@ Window {
     property bool autoHide: false
     property bool indicators: true
     property bool animateOpening: true
+    // Settings > Appearance > Folder colour (Downloads stack).
+    property string folderColour: "Automatic"
     property bool revealed: false
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
@@ -55,6 +57,11 @@ Window {
             ""), true)
         if (!win.animateOpening) win.launchingName = ""
         if (!win.autoHide) win.revealed = false
+        win.folderColour = String(ShellPrefs.sharedGet(
+            "customize/appearance-folder-colour", "Automatic"))
+        // Recent-apps membership is read in Apps.dock(); re-read it
+        // when the shared store changes (toggle flips live).
+        Apps.refreshRunning()
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
@@ -286,7 +293,7 @@ Window {
         Behavior on anchors.bottomMargin { SpringAnimation {
             spring: Theme.springPanel; damping: Theme.springDamping
             epsilon: 0.25 } }
-        height: win.iconSize + 18; radius: 20; color: Theme.chrome
+        height: win.iconSize + 18; radius: 20; color: Theme.stylePlate
         HoverHandler { id: plateHover
             // Plate coords, same space as cellCentre()/stackCentre():
             // adding plate.x shifted the magnification peak 4px right.
@@ -302,6 +309,15 @@ Window {
                 delegate: Item { id: cell; required property var modelData
                     required property int index
                     width: win.iconSize + 6; height: win.iconSize + 2
+                    // Separator before the recent-apps group.
+                    Rectangle { width: 1; height: win.iconSize - 6
+                        color: Theme.hairline
+                        anchors.left: parent.left; anchors.leftMargin: -4
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: cell.modelData.recent === true
+                            && (cell.index === 0
+                                || win.entries[cell.index - 1].recent
+                                   !== true) }
                     z: Math.round(iconRect.scale * 100)
                     Rectangle { id: iconRect; anchors.centerIn: parent
                         width: win.iconSize; height: win.iconSize; radius: 12
@@ -358,13 +374,15 @@ Window {
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onEntered: { win.hoverLabel = cell.modelData.name
+                                + (cell.modelData.recent === true
+                                   ? " (Recent)" : "")
                                 win.hoverCentre = win.cellCentre(cell.index)
                                                   + plate.x }
                             // Clear in gaps/separator, not only on plate
                             // exit (tooltip stuck). Guarded so entering
                             // the next icon first is not undone.
-                            onExited: if (win.hoverLabel
-                                          === cell.modelData.name)
+                            onExited: if (win.hoverLabel.indexOf(
+                                              cell.modelData.name) === 0)
                                           win.hoverLabel = "" 
                             onClicked: mouse => {
                                 if (mouse.button === Qt.RightButton)
@@ -383,7 +401,11 @@ Window {
                                         Apps.launchExec(cell.modelData.exec) } } } }
                     }
                     // Running dot: fixed size/place, never magnified.
-                    Rectangle { width: 4; height: 4; radius: 2
+                    Rectangle {
+                        // Differentiate without colour: running is a
+                        // bar, not just a dot.
+                        width: Theme.differentiateWithoutColour ? 14 : 4
+                        height: 4; radius: 2
                         color: Theme.text; opacity: 0.85
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom
@@ -408,6 +430,17 @@ Window {
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIcon(stackCell.modelData)
                                 sourceSize.width: 184; sourceSize.height: 184 }
+                        // Folder colour: tint wash over the Downloads
+                        // folder (Accent / Graphite; Automatic = none).
+                        Rectangle { anchors.centerIn: parent
+                            width: win.iconSize; height: win.iconSize
+                            radius: 12
+                            visible: stackCell.modelData === "Downloads"
+                                && win.folderColour !== "Automatic"
+                            color: win.folderColour === "Accent"
+                                ? Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                          Theme.accent.b, 0.35)
+                                : Qt.rgba(0.45, 0.45, 0.48, 0.45) }
                         // Full state: full-trash icon when the theme
                         // ships one (see stackIconFull), count badge
                         // always -- empty vs full is never ambiguous.
