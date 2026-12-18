@@ -1,0 +1,47 @@
+# glass-weather — Weather
+
+Status: **written 2026-12-18 (native apps batch B, 27->57 parity);
+compile verified against `build/prefix` (glass-ui prebuilt);
+qmllint(0)+offscreen-smoke(3s, clean log) verified against a locally
+built glass-ui in `build/prefix-batchb` (the shared prefix's qmltypes
+are from a newer Qt and trip local qmllint 6.4 with import warnings
+unrelated to this app); NOT yet wired into
+`profile/packages.x86_64` or the `glass-apps` metapackage — parent
+wires shared files. ISO not rebuilt in this batch; Arch/VM session
+test still pending.**
+
+macOS-first: unified toolbar + traffic lights, 13px density, glass chrome
+via `glass-ui`, original icon. Scope: you add a place by name; it is geocoded and its forecast fetched live from Open-Meteo (no API key). Saved places persist as JSON in the app data folder. Offline or unknown places show an honest error — no weather is ever invented.
+
+Real data only; nothing seeded or faked. Honest stubs are labelled in
+the UI where a backend is missing.
+
+Build order: `glass-ui` first, then this package
+(`packaging/glass-weather/PKGBUILD`).
+
+Update 2026-12-18 (Apps A4): search-as-you-type place picker (6
+geocoding suggestions), condition-tinted hero with drawn glyphs,
+24-hour strip, 7-day temperature range bars, details grid (feels
+like, wind+gusts+compass, UV, humidity/dew point, precipitation,
+pressure, cloud cover, visibility, sunrise/sunset), °C/°F toggle
+(persisted), last-forecast snapshot persisted and shown marked
+stale when a refresh fails (incl. Open-Meteo 429 rate-limit, named
+as such). Compile + qmllint clean; full-data screenshot verified
+live (Pune/Mumbai) before the shared egress IP hit Open-Meteo's
+daily limit — screenshots/apps-a-weather.png currently shows the
+honest rate-limit state and should be retaken on a fresh quota.
+
+Polish (2026-12-18, apps8 team5): sidebar cards in reference layout
+(name / place-local time / condition / H:L, `utcOffset` now stored
+from Open-Meteo), hover lift + hover remove button, search-panel
+fade/scale, detail crossfade on place switch, hero gradient +
+AQI marker + 10-day range bars animated, detail-card hover.
+Fix: H:/L: row showed "—" with no forecast (undefined visible).
+Compile + qmllint 0; screenshots `apps8/team5/weather-{dark,light}.png`
+show Pune/Mumbai/Bengaluru saved with the honest Open-Meteo
+rate-limit error — the shared egress IP's daily quota was exhausted,
+so no live-data screenshot this round; retake on fresh quota.
+Team 3 audit (2026-12-18): places.json save is atomic; removing a
+place before the selected one keeps the same place selected;
+minimum window 860x560. Still missing: no location auto-detect,
+no notifications/severe-weather alerts, Open-Meteo only.
