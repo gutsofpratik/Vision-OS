@@ -10,11 +10,14 @@ Canvas {
     id: root
     property string name: "search"
     property color color: Theme.text
+    // Battery fill level 0-100; -1 = unknown (drawn ~70% as before).
+    property int level: -1
     property real strokeWidth: 2.0
     width: 16; height: 16
     antialiasing: true
     onNameChanged: requestPaint()
     onColorChanged: requestPaint()
+    onLevelChanged: requestPaint()
     onWidthChanged: requestPaint()
     onHeightChanged: requestPaint()
     onPaint: {
@@ -52,7 +55,10 @@ Canvas {
             A(12, 15.5, 6.2, Math.PI * 1.45, Math.PI * 1.78); D(12, 19.4, 1.15); L(4, 4, 20, 20) }
         else if (n === "bluetooth") { P([7, 8.5, 16.5, 17, 12, 21, 12, 3, 16.5, 7, 7, 15.5]) }
         else if (n === "battery" || n === "battery-charging") { RR(2.5, 8, 17, 8.5, 2.6); L(21.8, 11, 21.8, 13.5);
-            if (n === "battery") { ctx.beginPath(); ctx.rect(4.6, 10.1, 10.5, 4.3); ctx.fill() }
+            if (n === "battery") { ctx.beginPath()
+                var fw = root.level >= 0
+                    ? 12.8 * Math.max(0, Math.min(100, root.level)) / 100 : 10.5
+                if (fw > 0.4) { ctx.rect(4.6, 10.1, fw, 4.3); ctx.fill() } }
             else P([12.6, 9.6, 10, 12.7, 12.2, 12.7, 11.2, 15.4, 14.4, 12, 12.1, 12], true) }
         else if (n === "sound" || n === "sound-mute") { P([4, 9.5, 4, 14.5, 7.5, 14.5, 12.5, 19, 12.5, 5, 7.5, 9.5], true);
             if (n === "sound") { A(13.5, 12, 3.6, -0.9, 0.9); A(13.5, 12, 6.4, -0.9, 0.9) }
