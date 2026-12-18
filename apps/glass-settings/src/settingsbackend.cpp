@@ -133,3 +133,123 @@ QStringList SettingsBackend::search(const QString& query) const {
         {"Appearance › Dark mode", "dark light theme andhera roshni mode appearance"},
         {"Appearance › Accent colour", "accent color colour rang blue neela"},
         {"Appearance › Liquid Glass (Clear/Tinted)", "glass liquid clear tinted sheesha transparency pardarshita"},
+        {"Accessibility › Reduce Transparency", "accessibility transparency pardarshita reduce"},
+        {"Accessibility › Reduce Motion", "accessibility motion animation harkat reduce"},
+        {"Wi-Fi › Wi-Fi on/off", "wifi wi-fi internet net network jodna connect"},
+        {"Wi-Fi › Networks", "wifi networks ssid internet aas paas nearby"},
+        {"Wi-Fi › Join a network", "wifi join password connect jodna"},
+        {"Bluetooth › Bluetooth on/off", "bluetooth blue tooth wireless"},
+        {"Bluetooth › Devices", "bluetooth devices pair jodna earbuds headphones"},
+        {"Bluetooth › Scan for devices", "bluetooth scan search dhundho discover"},
+        {"Bluetooth › Discoverable", "bluetooth discoverable dikhai visible"},
+        {"Sound › Output volume (awaz)", "sound volume awaz aawaz awaaz speaker output आवाज़ आवाज"},
+        {"Sound › Input volume", "sound mic microphone input awaz आवाज़"},
+        {"Sound › Output device", "sound speaker headphones output device awaz"},
+        {"Sound › Input device", "sound microphone mic input device"},
+        {"Sound › Mute", "sound mute band chup silent awaz"},
+        {"Displays › Brightness", "display brightness roshni chamak screen light ujala रोशनी"},
+        {"Displays › Screens", "display screen monitor resolution hz refresh"},
+        {"Privacy › Permission Ledger", "privacy permission ledger gopniyata anumati"},
+        {"Users › Accounts", "users accounts user account login istemal"},
+        {"General › About this computer", "general about computer system jankari"},
+        {"General › Language", "general language bhasha hindi hinglish भाषा"},
+        {"Network › Ethernet", "network ethernet cable lan firewall"},
+        {"Energy › Battery", "energy battery power saver bijli"},
+        {"Wallpaper › Desktop picture", "wallpaper desktop picture background"},
+        {"Search › Results", "spotlight search dhundho"},
+        {"Desktop & Dock › Dock", "dock desktop magnification"},
+        {"VPN › Add VPN Configuration", "vpn wireguard openvpn ikev2 tunnel private"},
+        {"VPN › Kill switch", "vpn kill switch block traffic"},
+        {"Family › Add Member", "family members child kids purchase sharing parivar"},
+        {"Apps › Default apps", "apps default browser mail music photos terminal"},
+        {"Apps › Open at login", "apps startup login items background"},
+        {"Passwords & Keys › Passkeys", "passwords passkeys codes autofill vault chabi"},
+        {"Trackpad › Tap to click", "trackpad tap click gestures natural scrolling"},
+        {"Devices › Pair a device", "devices phone pair continuity clipboard cast camera"},
+        {"Security › Firewall", "security firewall stealth block incoming suraksha"},
+        {"Security › Disk encryption", "security encryption luks filevault recovery key"},
+        {"Advanced › Developer mode", "advanced developer diagnostics reset export settings"},
+        {"General › Sharing", "general sharing file screen remote login ssh"},
+        {"General › Backup", "general backup time machine snapshot restore"},
+        {"General › Date & Time", "general date time timezone clock samay"},
+        {"General › Language & Region", "general language region hindi marathi bhasha"},
+        {"General › Login Items", "general login items startup background extensions"},
+        {"General › Startup Disk", "general startup disk boot volume"},
+        {"Privacy › Camera", "privacy camera microphone location permissions anumati"},
+        {"Notifications › Per-app notifications", "notifications per app banner badge sound"},
+        {"Keyboard › Shortcuts", "keyboard shortcuts hotkeys dictation input sources"},
+        {"Printers & Scanners › Add printer", "printers scanners paper cups scan"},
+        {"Menu Bar › Clock", "menu bar clock status items ghadi"},
+        {"Desktop & Dock › Dock size", "desktop dock size magnification position"},
+        {"Focus › Do Not Disturb", "focus do not disturb dnd silent"},
+        {"Screen Time › App Limits", "screen time limits downtime restrictions"},
+        {"Lock Screen › Require password", "lock screen password sleep saver tala"},
+        {"Mouse › Tracking speed", "mouse tracking scrolling buttons pointer"},
+        {"Accessibility › Zoom", "accessibility zoom magnify screen reader captions"},
+        {"Wallpaper › Desktop picture", "wallpaper desktop picture background tasveer"},
+        {"Energy › Low Power Mode", "energy battery low power mode bijli"},
+        {"Sound › Alert sound", "sound alert chime effects awaz"},
+        {"General › Software Update", "general software update upgrade check"},
+        {"General › Storage", "general storage disk space trash"},
+    };
+    auto fold = [](QString t) {
+        t = t.trimmed().toLower();
+        t.replace(QStringLiteral("aa"), QStringLiteral("a"));
+        t.replace(QStringLiteral("ee"), QStringLiteral("i"));
+        t.replace(QStringLiteral("oo"), QStringLiteral("u"));
+        t.remove(QLatin1Char('-')); t.remove(QLatin1Char(' '));
+        return t;
+    };
+    const QString q = fold(query);
+    QStringList hits;
+    if (q.isEmpty()) return hits;
+    // Rank: label prefix, then label contains, then keyword contains.
+    QStringList first, second, third;
+    for (const Row& row : rows) {
+        const QString label = QString::fromUtf8(row.label);
+        const QString fl = fold(label), fk = fold(QString::fromUtf8(row.keys));
+        if (fl.startsWith(q)) first.append(label);
+        else if (fl.contains(q)) second.append(label);
+        else if (fk.contains(q)) third.append(label);
+    }
+    return first + second + third;
+}
+
+// --- command runner -------------------------------------------------------
+void SettingsBackend::run(const QString& program, const QStringList& args,
+                          int timeoutMs, const QString& missingHint,
+                          CmdCallback cb) {
+    const QString exe = QStandardPaths::findExecutable(program);
+    if (exe.isEmpty()) {
+        CmdResult r;
+        r.error = tr("%1 is not installed, so this pane cannot work yet. %2")
+                      .arg(program, missingHint);
+        cb(r);
+        return;
+    }
+    auto* proc = new QProcess(this);
+    auto done = std::make_shared<bool>(false);
+    auto finish = [this, proc, done, cb](CmdResult r) {
+        if (*done) return;
+        *done = true;
+        proc->deleteLater();
+        cb(r);
+    };
+    QTimer::singleShot(timeoutMs, proc, [proc, finish, program, timeoutMs] {
+        proc->kill();
+        CmdResult r;
+        r.out = QString::fromUtf8(proc->readAllStandardOutput());
+        r.err = QString::fromUtf8(proc->readAllStandardError());
+        r.error = tr("%1 did not answer within %2 seconds and was stopped.")
+                      .arg(program).arg(timeoutMs / 1000);
+        finish(r);
+    });
+    connect(proc, &QProcess::finished, this,
+            [proc, finish, program](int exitCode, QProcess::ExitStatus status) {
+        CmdResult r;
+        r.out = QString::fromUtf8(proc->readAllStandardOutput());
+        r.err = QString::fromUtf8(proc->readAllStandardError());
+        r.ok = (status == QProcess::NormalExit && exitCode == 0);
+        if (!r.ok) {
+            const QString detail = !r.err.trimmed().isEmpty() ? r.err.trimmed()
+                                                              : r.out.trimmed();
