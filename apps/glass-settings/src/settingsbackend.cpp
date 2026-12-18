@@ -11,6 +11,7 @@
 #include <QFileInfo>
 #include <QCryptographicHash>
 #include <QGuiApplication>
+#include <QHostAddress>
 #include <QImageReader>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -31,7 +32,12 @@
 #include <algorithm>
 #include <pwd.h>
 #include <unistd.h>
+#include <cmath>
 #include <memory>
+
+// Defined with the network section below; declared here so the
+// Bluetooth wake sysfs read (earlier in the file) can use it.
+static QString sysRootDir();
 
 SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     // Defaults + login items are cheap and shown on several panes;
@@ -493,6 +499,82 @@ void SettingsBackend::connectWifi(const QString& ssid, const QString& password) 
         refreshWifi(false);
     });
 }
+void SettingsBackend::connectWifiOptions(const QString& ssid,
+        const QString& password, const QString& security,
+        bool remember, bool hidden) {
+    if (m_wifiBusy || ssid.isEmpty()) return;
+    if (security == tr("WPA2 Enterprise")) {
+        m_wifiError = tr("WPA2 Enterprise needs an identity and "
+            "certificate — set those up on the 802.1X page first; "
+            "this form cannot join it yet.");
+        emit wifiChanged(); return;
+    }
+    if (security == tr("None") && !password.isEmpty()) {
+        m_wifiError = tr("Security is None (open network) but a "
+            "password was entered — clear the password or pick "
+            "WPA2/WPA3 Personal.");
+        emit wifiChanged(); return;
+    }
+    if (security != tr("None") && password.isEmpty()) {
+        m_wifiError = tr("Enter the password for this %1 network.")
+                          .arg(security);
+        emit wifiChanged(); return;
+    }
+    m_wifiBusy = true; m_wifiError.clear(); emit wifiChanged();
+    QStringList args{QStringLiteral("device"), QStringLiteral("wifi"),
+                     QStringLiteral("connect"), ssid};
+    if (!password.isEmpty())
+        args << QStringLiteral("password") << password;
+    if (hidden) args << QStringLiteral("hidden") << QStringLiteral("yes");
+    run(QStringLiteral("nmcli"), args, 45000, kNmHint,
+        [this, ssid, remember, hidden](const CmdResult& r) {
+        if (!r.ok) {
+            m_wifiBusy = false; m_wifiError = r.error;
+            emit wifiChanged(); refreshWifi(false); return;
+        }
+        // Joined. Now write remember/hidden onto the saved profile
+        // (nmcli names it after the SSID) so the toggles are the
+        // profile's real autoconnect/hidden flags, not a preference.
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("-t"), QStringLiteral("-f"),
+             QStringLiteral("NAME,UUID,TYPE"),
+             QStringLiteral("connection"), QStringLiteral("show")},
+            10000, kNmHint,
+            [this, ssid, remember, hidden](const CmdResult& r2) {
+            QString uuid;
+            if (r2.ok)
+                for (const QString& line :
+                     r2.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                    const QStringList f = splitTerse(line);
+                    if (f.size() >= 3 && f.at(0) == ssid
+                        && f.at(2) == QStringLiteral("802-11-wireless"))
+                        uuid = f.at(1);
+                }
+            if (uuid.isEmpty()) {
+                m_wifiBusy = false;
+                m_wifiError = tr("Joined %1, but its saved profile "
+                    "could not be found, so Remember/Hidden were "
+                    "not written.").arg(ssid);
+                emit wifiChanged(); refreshWifi(false); return;
+            }
+            nmModifyMany(
+                {{uuid, QStringLiteral("connection.autoconnect"),
+                  remember ? QStringLiteral("yes")
+                           : QStringLiteral("no")},
+                 {uuid, QStringLiteral("802-11-wireless.hidden"),
+                  hidden ? QStringLiteral("yes")
+                         : QStringLiteral("no")}},
+                [this](const QString& writeError) {
+                m_wifiBusy = false;
+                if (!writeError.isEmpty())
+                    m_wifiError = tr("Joined, but writing "
+                        "Remember/Hidden to the profile failed: %1")
+                        .arg(writeError);
+                emit wifiChanged(); refreshWifi(false);
+            });
+        });
+    });
+}
 void SettingsBackend::disconnectWifi() {
     if (m_wifiBusy) return;
     m_wifiBusy = true; m_wifiError.clear(); emit wifiChanged();
@@ -540,7 +622,28 @@ static QString btFailure(bool ok, const QString& out, const QString& err,
     }
     return {};
 }
+void SettingsBackend::readBluetoothWake() {
+    // /sys/class/bluetooth/hci*/device/power/wakeup: "enabled" lets
+    // a paired device wake the machine from suspend. No adapter
+    // exposing the file = unknown, never a guessed off.
+    m_btWakeKnown = false; m_btWake = false;
+    QDir bt(sysRootDir() + QStringLiteral("/class/bluetooth"));
+    for (const QString& e :
+         bt.entryList({QStringLiteral("hci*")},
+                      QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile f(bt.filePath(e)
+                + QStringLiteral("/device/power/wakeup"));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QString v = QString::fromUtf8(f.readAll()).trimmed();
+        if (v == QStringLiteral("enabled")
+            || v == QStringLiteral("disabled")) {
+            m_btWakeKnown = true;
+            if (v == QStringLiteral("enabled")) m_btWake = true;
+        }
+    }
+}
 void SettingsBackend::refreshBluetooth() {
+    readBluetoothWake();
     if (m_btBusy) return;
     m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
     run(QStringLiteral("bluetoothctl"), {QStringLiteral("show")}, 8000, kBtHint,
@@ -853,6 +956,51 @@ void SettingsBackend::setBluetoothAudioProfile(
         });
     });
 }
+void SettingsBackend::setBluetoothWake(bool on) {
+    if (m_btBusy) return;
+    QStringList paths;
+    QDir bt(sysRootDir() + QStringLiteral("/class/bluetooth"));
+    for (const QString& e :
+         bt.entryList({QStringLiteral("hci*")},
+                      QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString f = bt.filePath(e)
+            + QStringLiteral("/device/power/wakeup");
+        if (QFile::exists(f)) paths << f;
+    }
+    if (paths.isEmpty()) {
+        m_btError = tr("No Bluetooth adapter exposes a wakeup "
+            "switch (/sys/class/bluetooth/hci*/device/power/wakeup), "
+            "so wake-from-suspend cannot be set on this machine.");
+        emit bluetoothChanged(); return;
+    }
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    // One pkexec for every adapter; paths are enumerated from sysfs
+    // here and passed as arguments, never interpolated into the
+    // script text.
+    QStringList args{QStringLiteral("sh"), QStringLiteral("-c"),
+        QStringLiteral("v=$1; shift; for f; do printf %s \"$v\" "
+                       "> \"$f\" || exit 1; done"),
+        QStringLiteral("sh"),
+        on ? QStringLiteral("enabled") : QStringLiteral("disabled")};
+    args += paths;
+    run(QStringLiteral("pkexec"), args, 120000,
+        tr("Install polkit (it is in the Vision package list) so "
+           "Settings can ask for administrator approval."),
+        [this, on](const CmdResult& r) {
+        m_btBusy = false;
+        const QString setError = r.ok ? QString() : r.error;
+        readBluetoothWake();
+        if (!setError.isEmpty()) m_btError = setError;
+        else if (!m_btWakeKnown || m_btWake != on)
+            m_btError = tr("Bluetooth wake was turned %1, but the "
+                "adapter still reports %2.")
+                .arg(on ? tr("on") : tr("off"),
+                     m_btWakeKnown ? (m_btWake ? tr("enabled")
+                                               : tr("disabled"))
+                                   : tr("unknown"));
+        emit bluetoothChanged();
+    });
+}
 void SettingsBackend::scanBluetooth() {
     if (m_btBusy) return;
     m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
@@ -1047,7 +1195,7 @@ void SettingsBackend::refreshVolumes(bool fullStatus) {
             }
             if (!fullStatus) {
                 m_soundBusy = false; emit soundChanged();
-                readBalance({});
+                readBalance({}); readSpatial({});
                 if (m_pendingOutputVolume >= 0) {
                     const double v = m_pendingOutputVolume;
                     m_pendingOutputVolume = -1; applyVolume(true, v);
@@ -1086,7 +1234,7 @@ void SettingsBackend::refreshVolumes(bool fullStatus) {
                 }
                 m_sinks = sinks; m_sources = sources;
                 emit soundChanged();
-                readBalance({});
+                readBalance({}); readSpatial({});
                 // Drain a slider drag that landed during the refresh.
                 if (m_pendingOutputVolume >= 0) {
                     const double v = m_pendingOutputVolume;
@@ -1151,6 +1299,144 @@ void SettingsBackend::setDefaultSoundDevice(int id) {
         m_soundBusy = false;
         if (!r.ok) { m_soundError = r.error; emit soundChanged(); return; }
         refreshVolumes(true);
+    });
+}
+
+// Spatial audio: PipeWire's PulseAudio compat implements
+// module-virtual-surround-sink (HRIR virtual surround for
+// headphones). On = module loaded as sink glass-spatial and made
+// the default; off = previous default restored, module unloaded.
+// State is only ever what `pactl list short modules` re-reads.
+void SettingsBackend::readSpatial(std::function<void()> done) {
+    run(QStringLiteral("pactl"),
+        {QStringLiteral("list"), QStringLiteral("short"),
+         QStringLiteral("modules")},
+        8000, kPactlHint, [this, done](const CmdResult& r) {
+        m_spatialKnown = r.ok;
+        m_spatial = false; m_spatialModule.clear();
+        if (r.ok)
+            for (const QString& line :
+                 r.out.split(QLatin1Char('\n'))) {
+                const QStringList f = line.split(QLatin1Char('\t'));
+                if (f.size() >= 2 && f.at(1)
+                        == QStringLiteral("module-virtual-surround-sink")
+                    && f.at(2).contains(
+                           QStringLiteral("glass-spatial"))) {
+                    m_spatial = true; m_spatialModule = f.at(0);
+                }
+            }
+        emit soundChanged();
+        if (done) done();
+    });
+}
+void SettingsBackend::setSpatialAudio(bool on) {
+    if (m_soundBusy) return;
+    m_soundBusy = true; m_soundError.clear(); emit soundChanged();
+    auto settle = [this, on](const QString& setError) {
+        readSpatial([this, on, setError] {
+            m_soundBusy = false;
+            if (!setError.isEmpty()) m_soundError = setError;
+            else if (!m_spatialKnown || m_spatial != on)
+                m_soundError = tr("Spatial audio was turned %1, "
+                    "but pactl still reports the virtual-surround "
+                    "module %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_spatialKnown
+                             ? (m_spatial ? tr("loaded")
+                                          : tr("not loaded"))
+                             : tr("unknown"));
+            emit soundChanged();
+            refreshVolumes(true); // default sink list follows
+        });
+    };
+    if (!on) {
+        auto unload = [this, settle] {
+            if (m_spatialModule.isEmpty()) { settle(QString()); return; }
+            run(QStringLiteral("pactl"),
+                {QStringLiteral("unload-module"), m_spatialModule},
+                8000, kPactlHint,
+                [settle](const CmdResult& r) {
+                    settle(r.ok ? QString() : r.error); });
+        };
+        if (m_prevSink.isEmpty()
+            || m_prevSink == QStringLiteral("glass-spatial")) {
+            unload(); return;
+        }
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("set-default-sink"), m_prevSink},
+            8000, kPactlHint,
+            [unload](const CmdResult&) { unload(); });
+        return;
+    }
+    run(QStringLiteral("pactl"),
+        {QStringLiteral("get-default-sink")}, 8000, kPactlHint,
+        [this, settle](const CmdResult& r) {
+        if (r.ok && r.out.trimmed()
+                != QStringLiteral("glass-spatial"))
+            m_prevSink = r.out.trimmed();
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("load-module"),
+             QStringLiteral("module-virtual-surround-sink"),
+             QStringLiteral("sink_name=glass-spatial"),
+             QStringLiteral("sink_properties=device.description="
+                            "\"Vision Spatial\"")},
+            10000, kPactlHint,
+            [this, settle](const CmdResult& r2) {
+            if (!r2.ok) { settle(r2.error); return; }
+            run(QStringLiteral("pactl"),
+                {QStringLiteral("set-default-sink"),
+                 QStringLiteral("glass-spatial")},
+                8000, kPactlHint,
+                [settle](const CmdResult& r3) {
+                    settle(r3.ok ? QString() : r3.error); });
+        });
+    });
+}
+void SettingsBackend::sampleInputLevel() {
+    if (m_inputSampling) return;
+    const QString exe = QStandardPaths::findExecutable(
+        QStringLiteral("parecord"));
+    if (exe.isEmpty()) {
+        m_inputLevel = tr("parecord not installed");
+        emit soundChanged(); return;
+    }
+    m_inputSampling = true;
+    auto* proc = new QProcess(this);
+    proc->setStandardInputFile(QProcess::nullDevice());
+    // Raw s16le mono 8 kHz from the default source; killed after
+    // 700 ms and the peak of what arrived is the meter reading.
+    // Binary output, so this cannot go through run() (QString).
+    proc->start(exe, {QStringLiteral("--raw"),
+                      QStringLiteral("--format=s16le"),
+                      QStringLiteral("--rate=8000"),
+                      QStringLiteral("--channels=1"),
+                      QStringLiteral("--latency-msec=50")});
+    QTimer::singleShot(700, proc, [this, proc] {
+        proc->kill();
+        proc->waitForFinished(1000);
+        const QByteArray data = proc->readAllStandardOutput();
+        const QString err = QString::fromUtf8(
+            proc->readAllStandardError()).trimmed();
+        proc->deleteLater();
+        m_inputSampling = false;
+        int peak = 0;
+        for (int i = 0; i + 1 < data.size(); i += 2) {
+            const qint16 v = qint16(quint8(data.at(i))
+                | (quint16(quint8(data.at(i + 1))) << 8));
+            peak = qMax(peak, qAbs(int(v)));
+        }
+        if (data.size() < 1600) { // under ~0.1s of audio
+            m_inputLevel = err.isEmpty()
+                ? tr("No microphone signal")
+                : tr("Microphone unavailable: %1").arg(err);
+        } else if (peak == 0) {
+            m_inputLevel = tr("Silent");
+        } else {
+            const double db = 20.0 * std::log10(peak / 32768.0);
+            m_inputLevel = tr("%1 dB peak")
+                               .arg(QString::number(db, 'f', 0));
+        }
+        emit soundChanged();
     });
 }
 
@@ -3166,6 +3452,15 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                     if (v == QStringLiteral("yes"))
                         tmp->vpnNeverYes[pr.key.mid(9)]++;
                 }
+            } else if (pr.key == QStringLiteral("zone")) {
+                // Empty zone = firewalld's default (public).
+                m_networkInfo[QStringLiteral("zone")] =
+                    v == QStringLiteral("home") ? tr("Private")
+                    : v.isEmpty()
+                          || v == QStringLiteral("public")
+                        ? tr("Public") : v;
+            } else if (pr.key == QStringLiteral("manualDns")) {
+                m_networkInfo[QStringLiteral("manualDns")] = v;
             } else if (pr.key == QStringLiteral("hotspotMode")) {
                 if (v == QStringLiteral("ap")) {
                     m_hotspotActive = true;
@@ -3198,6 +3493,12 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             props->append({tmp->primaryUuid,
                            QStringLiteral("connection.dns-over-tls"),
                            QStringLiteral("dnsOverTls"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("connection.zone"),
+                           QStringLiteral("zone"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv4.dns"),
+                           QStringLiteral("manualDns"), false});
             // MTU lives on the device-type setting of the profile.
             const QString mtuField =
                 tmp->primaryType == QStringLiteral("802-11-wireless")
@@ -4161,6 +4462,271 @@ void SettingsBackend::setBluetoothSharing(bool on) {
     });
 }
 
+// Active-service actions + manual DNS + profile zone + add
+// service. All nmcli, all settled on the readNetwork re-read.
+void SettingsBackend::renewDhcpLease() {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("primaryUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active connection — there is no DHCP "
+                       "lease to renew."));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    // Re-activating the profile renegotiates DHCP (fresh address,
+    // gateway and DNS); the connection drops for a few seconds,
+    // which the row detail says plainly.
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("up"),
+         QStringLiteral("uuid"), uuid},
+        60000, kNmHint, [this, uuid](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, uuid, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (m_networkInfo.value(
+                         QStringLiteral("primaryUuid")).toString()
+                         != uuid
+                     || m_networkInfo.value(
+                            QStringLiteral("ipv4")).toString()
+                            .isEmpty())
+                m_networkError = tr("The connection was "
+                    "re-activated, but NetworkManager does not "
+                    "report it back up with an IPv4 address yet.");
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::deactivatePrimaryService() {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("primaryUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active service to make inactive."));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("down"),
+         QStringLiteral("uuid"), uuid},
+        30000, kNmHint, [this, uuid](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, uuid, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (m_networkInfo.value(
+                         QStringLiteral("primaryUuid")).toString()
+                     == uuid)
+                m_networkError = tr("The service was made "
+                    "inactive, but NetworkManager still reports "
+                    "it as the active connection.");
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::deletePrimaryService() {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("primaryUuid")).toString();
+    const QString name =
+        m_networkInfo.value(QStringLiteral("connection")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active service profile to delete. "
+            "Saved Wi-Fi profiles are deleted in Wi-Fi › Known "
+            "Networks."));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("delete"),
+         QStringLiteral("uuid"), uuid},
+        30000, kNmHint, [this, uuid, name](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        // Confirm the profile is really gone, not just inactive.
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("-t"), QStringLiteral("-f"),
+             QStringLiteral("UUID"), QStringLiteral("connection"),
+             QStringLiteral("show")},
+            10000, kNmHint,
+            [this, uuid, name, setError](const CmdResult& r2) {
+            const bool stillThere = r2.ok
+                && r2.out.split(QLatin1Char('\n')).contains(uuid);
+            readNetwork([this, name, setError, stillThere] {
+                m_networkBusy = false;
+                if (!setError.isEmpty()) m_networkError = setError;
+                else if (stillThere)
+                    m_networkError = tr("Delete was requested, but "
+                        "NetworkManager still lists the %1 "
+                        "profile.").arg(name);
+                emit networkChanged();
+            });
+        });
+    });
+}
+void SettingsBackend::setDnsServers(const QString& csv) {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("primaryUuid")).toString();
+    const QString device =
+        m_networkInfo.value(QStringLiteral("device")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active connection — manual DNS is set "
+                       "on the joined network's profile."));
+        return;
+    }
+    QStringList servers;
+    for (const QString& tok :
+         csv.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+        const QString t = tok.trimmed();
+        if (QHostAddress(t).isNull()) {
+            networkFail(tr("Not an IP address: %1 — DNS servers "
+                           "are addresses like 1.1.1.1.").arg(t));
+            return;
+        }
+        servers << t;
+    }
+    if (servers.size() > 4) {
+        networkFail(tr("At most 4 DNS servers; %1 were given.")
+                        .arg(servers.size()));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    const bool manual = !servers.isEmpty();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("modify"),
+         QStringLiteral("uuid"), uuid,
+         QStringLiteral("ipv4.dns"), servers.join(QLatin1Char(',')),
+         QStringLiteral("ipv4.ignore-auto-dns"),
+         manual ? QStringLiteral("yes") : QStringLiteral("no")},
+        15000, kNmHint,
+        [this, device, servers, manual](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        auto settle = [this, servers, manual, setError](
+                          const QString& reapplyError) {
+            readNetwork([this, servers, manual, setError,
+                         reapplyError] {
+                m_networkBusy = false;
+                const QString got = m_networkInfo.value(
+                    QStringLiteral("manualDns")).toString();
+                if (!setError.isEmpty())
+                    m_networkError = setError;
+                else if (manual && !got.contains(servers.first()))
+                    m_networkError = tr("Manual DNS was set to "
+                        "%1, but NetworkManager still reports %2.")
+                        .arg(servers.join(QStringLiteral(", ")),
+                             got.isEmpty() ? tr("automatic") : got);
+                else if (!manual && !got.isEmpty())
+                    m_networkError = tr("Manual DNS was cleared, "
+                        "but NetworkManager still reports %1.")
+                        .arg(got);
+                else if (!reapplyError.isEmpty())
+                    m_networkError = tr("Saved on the profile; "
+                        "applying it now failed (%1) — it takes "
+                        "effect on the next reconnect.")
+                        .arg(reapplyError);
+                emit networkChanged();
+            });
+        };
+        if (!setError.isEmpty() || device.isEmpty()) {
+            settle(QString()); return;
+        }
+        // Reapply pushes the new DNS to the live device without a
+        // full reconnect where NetworkManager allows it.
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("device"), QStringLiteral("reapply"),
+             device},
+            20000, kNmHint,
+            [settle](const CmdResult& r2) {
+                settle(r2.ok ? QString() : r2.error); });
+    });
+}
+void SettingsBackend::setNetworkProfile(const QString& label) {
+    const QString zone = label == tr("Private")
+            ? QStringLiteral("home")
+        : label == tr("Public") ? QStringLiteral("public")
+                                : QString();
+    if (zone.isEmpty()) {
+        networkFail(tr("Unknown network profile: %1").arg(label));
+        return;
+    }
+    setPrimaryProfileField(QStringLiteral("connection.zone"), zone,
+                           QStringLiteral("zone"), label,
+                           tr("Network profile"));
+}
+void SettingsBackend::addNetworkService(const QString& label) {
+    if (label == tr("VPN")) {
+        networkFail(tr("A VPN service needs a server and keys — "
+            "add it on the VPN page (or import a WireGuard/OpenVPN "
+            "file with nmcli connection import)."));
+        return;
+    }
+    QString type, name, ifname;
+    if (label == tr("Ethernet")) {
+        type = QStringLiteral("ethernet");
+        name = tr("Ethernet (Vision)");
+    } else if (label == tr("Wi-Fi")) {
+        type = QStringLiteral("wifi");
+        name = tr("Wi-Fi (Vision)");
+    } else if (label == tr("Bridge")) {
+        type = QStringLiteral("bridge");
+        name = tr("Bridge (Vision)");
+        ifname = QStringLiteral("br-vision");
+    } else if (label == tr("Bond")) {
+        type = QStringLiteral("bond");
+        name = tr("Bond (Vision)");
+        ifname = QStringLiteral("bond-vision");
+    } else if (label == tr("VLAN")) {
+        type = QStringLiteral("vlan");
+        name = tr("VLAN (Vision)");
+    } else {
+        networkFail(tr("Unknown service type: %1").arg(label));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    QStringList args{QStringLiteral("connection"),
+                     QStringLiteral("add"),
+                     QStringLiteral("type"), type,
+                     QStringLiteral("con-name"), name};
+    if (!ifname.isEmpty()) args << QStringLiteral("ifname") << ifname;
+    if (type == QStringLiteral("wifi"))
+        args << QStringLiteral("ssid") << QStringLiteral("Vision");
+    if (type == QStringLiteral("vlan")) {
+        const QString dev = m_networkInfo.value(
+            QStringLiteral("device")).toString();
+        if (dev.isEmpty()) {
+            networkFail(tr("A VLAN service needs a parent "
+                "interface — connect Ethernet or Wi-Fi first."));
+            return;
+        }
+        args << QStringLiteral("dev") << dev
+             << QStringLiteral("id") << QStringLiteral("1");
+    }
+    run(QStringLiteral("nmcli"), args, 20000, kNmHint,
+        [this, name](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("-t"), QStringLiteral("-f"),
+             QStringLiteral("NAME"), QStringLiteral("connection"),
+             QStringLiteral("show")},
+            10000, kNmHint,
+            [this, name, setError](const CmdResult& r2) {
+            const bool exists = r2.ok
+                && r2.out.split(QLatin1Char('\n')).contains(name);
+            readNetwork([this, name, setError, exists] {
+                m_networkBusy = false;
+                if (!setError.isEmpty()) m_networkError = setError;
+                else if (!exists)
+                    m_networkError = tr("Create was requested, "
+                        "but NetworkManager does not list a %1 "
+                        "profile.").arg(name);
+                emit networkChanged();
+            });
+        });
+    });
+}
+
 // --- Wired rows (timedatectl / pactl / units / config files) ---------------
 // Config-file backends (kcminputrc, kwinrc, kdeglobals) are the real
 // stores KWin/KDE read; writes are confirmed by re-reading the file
@@ -4416,6 +4982,63 @@ void SettingsBackend::readWired(std::function<void()> done) {
         };
         m_displayOffBattery = displayOff(QStringLiteral("Battery"));
         m_displayOffAc = displayOff(QStringLiteral("AC"));
+        // Dim on battery: PowerDevil dims after this many idle
+        // seconds on the Battery profile (-1/absent = never).
+        m_dimOnBattery = iniGet(
+            power, QStringLiteral("Battery][Display"),
+            QStringLiteral("DimDisplayIdleTimeoutSec"),
+            QStringLiteral("-1")).toInt() > 0;
+    }
+    // Auto-login (SDDM [Autologin] User; our drop-in wins over
+    // sddm.conf) and idle logout (logind IdleAction/IdleActionSec;
+    // drop-ins override logind.conf, later names win).
+    {
+        QString user = iniGet(
+            QStringLiteral("/etc/sddm.conf.d/"
+                           "99-vision-autologin.conf"),
+            QStringLiteral("Autologin"), QStringLiteral("User"),
+            QString());
+        if (user.isEmpty())
+            user = iniGet(QStringLiteral("/etc/sddm.conf"),
+                          QStringLiteral("Autologin"),
+                          QStringLiteral("User"), QString());
+        m_autoLogin = user.isEmpty() ? tr("Off")
+            : user == userName() ? tr("Current user") : user;
+        QString action = iniGet(
+            QStringLiteral("/etc/systemd/logind.conf"),
+            QStringLiteral("Login"), QStringLiteral("IdleAction"),
+            QString());
+        QString sec = iniGet(
+            QStringLiteral("/etc/systemd/logind.conf"),
+            QStringLiteral("Login"),
+            QStringLiteral("IdleActionSec"), QString());
+        QDir dropins(QStringLiteral("/etc/systemd/logind.conf.d"));
+        for (const QString& f :
+             dropins.entryList({QStringLiteral("*.conf")},
+                               QDir::Files, QDir::Name)) {
+            const QString path = dropins.filePath(f);
+            const QString a = iniGet(path, QStringLiteral("Login"),
+                QStringLiteral("IdleAction"), QString());
+            const QString t = iniGet(path, QStringLiteral("Login"),
+                QStringLiteral("IdleActionSec"), QString());
+            if (!a.isEmpty()) action = a;
+            if (!t.isEmpty()) sec = t;
+        }
+        // IdleActionSec accepts "30min", "1h", plain seconds.
+        int seconds = -1;
+        if (sec.endsWith(QStringLiteral("min")))
+            seconds = sec.chopped(3).toInt() * 60;
+        else if (sec.endsWith(QLatin1Char('h')))
+            seconds = sec.chopped(1).toInt() * 3600;
+        else if (!sec.isEmpty())
+            seconds = sec.toInt();
+        m_idleLogout = action != QStringLiteral("logout")
+                ? tr("Never")
+            : seconds == 1800 ? tr("30 minutes")
+            : seconds == 3600 ? tr("1 hour")
+            : seconds > 0
+                ? tr("%1 minutes").arg(seconds / 60)
+                : tr("Never");
     }
     // Charge limit (sysfs; absent on desktops/VMs).
     m_chargeKnown = false;
@@ -5500,6 +6123,136 @@ void SettingsBackend::setRequirePasswordAfter(const QString& label) {
     });
 }
 
+void SettingsBackend::setDimOnBattery(bool on) {
+    QString error;
+    if (!iniSet(configBaseDir() + QStringLiteral("/powerdevilrc"),
+                QStringLiteral("Battery][Display"),
+                QStringLiteral("DimDisplayIdleTimeoutSec"),
+                on ? QStringLiteral("120") : QStringLiteral("-1"),
+                error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, on] {
+        if (m_dimOnBattery != on)
+            m_wiredError = tr("Dim on battery was turned %1, but "
+                "powerdevilrc still reports %2.")
+                .arg(on ? tr("on") : tr("off"),
+                     m_dimOnBattery ? tr("on") : tr("off"));
+        emit wiredChanged();
+    });
+}
+void SettingsBackend::setAutoLogin(const QString& label) {
+    if (label != tr("Off") && label != tr("Current user")) {
+        wiredFail(tr("Automatic login can only be Off or the "
+                     "current user here: %1").arg(label));
+        return;
+    }
+    if (m_wiredBusy) return;
+    const QString path = QStringLiteral(
+        "/etc/sddm.conf.d/99-vision-autologin.conf");
+    QStringList args;
+    if (label == tr("Off")) {
+        args = {QStringLiteral("rm"), QStringLiteral("-f"), path};
+    } else {
+        // Session = first installed glass/vision/plasma Wayland
+        // session; no session file is an honest error, not a guess.
+        QString session;
+        QDir sessions(QStringLiteral("/usr/share/wayland-sessions"));
+        const QStringList files = sessions.entryList(
+            {QStringLiteral("*.desktop")}, QDir::Files, QDir::Name);
+        for (const QString& want :
+             {QStringLiteral("glass"), QStringLiteral("vision"),
+              QStringLiteral("plasma")}) {
+            for (const QString& f : files)
+                if (f.toLower().contains(want)) {
+                    session = f.chopped(8); break;
+                }
+            if (!session.isEmpty()) break;
+        }
+        if (session.isEmpty() && !files.isEmpty())
+            session = files.first().chopped(8);
+        static const QRegularExpression safe(
+            QStringLiteral("^[A-Za-z0-9._-]+$"));
+        if (session.isEmpty() || !safe.match(session).hasMatch()
+            || !safe.match(userName()).hasMatch()) {
+            wiredFail(tr("No Wayland session was found in "
+                "/usr/share/wayland-sessions, so automatic login "
+                "cannot be configured."));
+            return;
+        }
+        const QString content =
+            QStringLiteral("[Autologin]\nUser=%1\nSession=%2\n")
+                .arg(userName(), session);
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral("mkdir -p /etc/sddm.conf.d && "
+                           "printf %s \"$1\" > \"$2\""),
+            QStringLiteral("sh"), content, path};
+    }
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("pkexec"), args, 120000,
+        tr("Install polkit (it is in the Vision package list) so "
+           "Settings can ask for administrator approval."),
+        [this, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readWired([this, label, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty()) m_wiredError = setError;
+            else if (m_autoLogin != label)
+                m_wiredError = tr("Automatic login was set to "
+                    "%1, but SDDM still reports %2 (another "
+                    "config file may override it).")
+                    .arg(label, m_autoLogin);
+            emit wiredChanged();
+        });
+    });
+}
+void SettingsBackend::setIdleLogout(const QString& label) {
+    QString sec;
+    if (label == tr("30 minutes")) sec = QStringLiteral("30min");
+    else if (label == tr("1 hour")) sec = QStringLiteral("1h");
+    else if (label != tr("Never")) {
+        wiredFail(tr("Not an idle-logout time this pane offers: %1")
+                      .arg(label));
+        return;
+    }
+    if (m_wiredBusy) return;
+    const QString path = QStringLiteral(
+        "/etc/systemd/logind.conf.d/99-vision-idle-logout.conf");
+    QStringList args;
+    if (sec.isEmpty()) {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral("rm -f \"$1\" && systemctl kill -s HUP "
+                           "systemd-logind"),
+            QStringLiteral("sh"), path};
+    } else {
+        const QString content = QStringLiteral(
+            "[Login]\nIdleAction=logout\nIdleActionSec=%1\n")
+            .arg(sec);
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral("mkdir -p /etc/systemd/logind.conf.d "
+                           "&& printf %s \"$1\" > \"$2\" && "
+                           "systemctl kill -s HUP systemd-logind"),
+            QStringLiteral("sh"), content, path};
+    }
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("pkexec"), args, 120000,
+        tr("Install polkit (it is in the Vision package list) so "
+           "Settings can ask for administrator approval."),
+        [this, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readWired([this, label, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty()) m_wiredError = setError;
+            else if (m_idleLogout != label)
+                m_wiredError = tr("Idle logout was set to %1, "
+                    "but logind config still reports %2 (another "
+                    "drop-in may override it).")
+                    .arg(label, m_idleLogout);
+            emit wiredChanged();
+        });
+    });
+}
 QString SettingsBackend::diskEncryption() const {
     // Root on a device-mapper node = LUKS (or LVM-on-LUKS) in this
     // stack; a plain partition root is not encrypted. crypttab is
@@ -5896,6 +6649,15 @@ void SettingsBackend::readFirewall(std::function<void()> done) {
                                                     : installed;
         m_firewallKnown = !m_firewallTool.isEmpty();
         m_firewallEnabled = !tmp->activeTool.isEmpty();
+        // Stealth state is the live sysctl, whoever set it.
+        {
+            QFile f(QStringLiteral(
+                "/proc/sys/net/ipv4/icmp_echo_ignore_all"));
+            m_stealthKnown = f.open(QIODevice::ReadOnly);
+            m_stealth = m_stealthKnown
+                && QString::fromUtf8(f.readAll()).trimmed()
+                       == QStringLiteral("1");
+        }
         m_firewallStatus = !m_firewallKnown
             ? tr("No firewall tool found (ufw / firewalld / nftables)")
             : m_firewallEnabled
@@ -5979,6 +6741,46 @@ void SettingsBackend::setFirewallEnabled(bool on) {
                 m_firewallError = tr("The firewall did not turn %1 "
                     "(%2).").arg(on ? tr("on") : tr("off"),
                                  m_firewallStatus);
+            emit connectChanged();
+        });
+    });
+}
+
+void SettingsBackend::setStealthMode(bool on) {
+    if (m_firewallBusy) return;
+    m_firewallBusy = true; m_firewallError.clear();
+    emit connectChanged();
+    // Live sysctl now + sysctl.d drop-in so it survives reboot,
+    // one pkexec prompt for both.
+    const QString value = on ? QStringLiteral("1")
+                             : QStringLiteral("0");
+    const QString persist =
+        QStringLiteral("net.ipv4.icmp_echo_ignore_all = %1\n")
+            .arg(value);
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"),
+         QStringLiteral("printf %s \"$1\" > "
+                        "/proc/sys/net/ipv4/icmp_echo_ignore_all "
+                        "&& mkdir -p /etc/sysctl.d && printf %s "
+                        "\"$2\" > /etc/sysctl.d/"
+                        "99-vision-stealth.conf"),
+         QStringLiteral("sh"), value, persist},
+        120000,
+        tr("Install polkit (it is in the Vision package list) so "
+           "Settings can ask for administrator approval."),
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readFirewall([this, on, setError] {
+            m_firewallBusy = false;
+            if (!setError.isEmpty()) m_firewallError = setError;
+            else if (!m_stealthKnown || m_stealth != on)
+                m_firewallError = tr("Stealth mode was turned "
+                    "%1, but icmp_echo_ignore_all still reports "
+                    "%2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_stealthKnown
+                             ? (m_stealth ? tr("on") : tr("off"))
+                             : tr("unknown"));
             emit connectChanged();
         });
     });
