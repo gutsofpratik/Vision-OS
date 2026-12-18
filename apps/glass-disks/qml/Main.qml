@@ -538,14 +538,29 @@ GlassWindow {
                     anchors.leftMargin: 20; anchors.right: parent.right
                     anchors.rightMargin: 20; height: 1; color: Theme.separator }
         Text { anchors.left: parent.left; anchors.leftMargin: 20
-               anchors.right: parent.right; anchors.rightMargin: 20
+               anchors.right: statusAction.left; anchors.rightMargin: 12
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: Disks.status.length > 0 ? Disks.status
                      : qsTr("%1 volume(s) · system volumes are never modified here")
                            .arg(Disks.mounts.length)
                color: Disks.isError ? Theme.danger : Theme.muted
-               font.family: Theme.font; font.pixelSize: Theme.callout } }
+               font.family: Theme.font; font.pixelSize: Theme.callout }
+        // Cancel a running job, or a quiet refreshing note while
+        // lsblk merges in — the list itself never blocks on either.
+        Text { id: statusAction
+               anchors.right: parent.right; anchors.rightMargin: 20
+               anchors.verticalCenter: parent.verticalCenter
+               visible: Disks.busy || Disks.refreshing
+               text: Disks.busy ? qsTr("Cancel") : qsTr("Refreshing…")
+               color: Disks.busy ? Theme.accent : Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               font.weight: Disks.busy ? Font.DemiBold : Font.Normal
+               MouseArea { anchors.fill: parent
+                           anchors.margins: -6
+                           enabled: Disks.busy
+                           cursorShape: Qt.PointingHandCursor
+                           onClicked: Disks.cancelAction() } } }
 
     GlassDialog { id: confirmDialog; destructive: true; glyph: "!"
                   confirmLabel: win.pendingAction.length > 0
