@@ -1,0 +1,26 @@
+# Vision OS first-party apps metapackage. Depends only on packages that
+# exist, build, and are in the ISO (docs/GLASS_APPS_PACKAGING.md).
+# Dec 18 2026 elimination (Pratik 10:02 IST): 20 shipped apps only;
+# 17 eliminated apps removed from depends (source archived, not shipped).
+pkgname=glass-apps
+pkgver=0.1.0
+pkgrel=7
+pkgdesc="Vision OS first-party apps (metapackage)"
+arch=('any')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('glass-shell' 'glass-ui' 'kwin-effect-glass' 'glass-icon-theme'
+  'glass-files' 'glass-settings' 'glass-terminal' 'glass-text'
+  'glass-calculator' 'glass-screenshot' 'glass-monitor' 'glass-store'
+  'glass-photos' 'glass-archive'
+  'glass-calendar' 'glass-notes' 'glass-clock' 'glass-music'
+  'glass-camera' 'glass-reminders'
+  'glass-translate'
+  'glass-weather'
+  'glass-disks' 'glass-about')
+source=()
+sha256sums=()
+package() {
+  # Metapackage: no files. The dependency list is the product.
+  :
+}
