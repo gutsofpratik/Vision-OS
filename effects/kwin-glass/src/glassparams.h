@@ -1,0 +1,123 @@
+// Vision KWin effect — per-surface glass parameters. Original code.
+// Pure C++ (no Qt/KWin dependency) so the preset table can be syntax- and
+// logic-checked anywhere; the effect plugin is the only KWin-coupled part.
+//
+// Values are the study's per-surface recipe (GITHUB_LIQUID_GLASS_STUDY.md,
+// "Winning refraction recipe" table), translated from the browser lens to
+// compositor pixels. They are starting points for Pratik's eye on real
+// hardware, not measured truths.
+#pragma once
+
+#include <algorithm>
+#include <string_view>
+
+namespace Glass {
+
+enum class SurfaceKind {
+    Dock,
+    ToolbarCapsule, // glass buttons, segmented controls
+    Menu,           // menus / context menus / popovers
+    Search,         // universal search overlay
+    ControlCentre,
+    LockCapsule,    // lock clock capsule (hero moment)
+    GenericWindow,  // third-party / unknown: plain blur, no displacement
+};
+
+struct GlassParams {
+    float bezelPx;
+    float rimShiftPx;
+    float blurPx;        // Kawase-equivalent radius; LOW where displaced
+    float saturation;    // 1.0 = neutral
+    float tintStrength;  // 0..1, light theme; host raises for dark
+    float dispersionPx;  // <= 1, rim only
+    bool displaced;      // false = Tier A frosted fallback for this surface
+};
+
+inline GlassParams presetFor(SurfaceKind kind)
+{
+    switch (kind) {
+    case SurfaceKind::Dock:
+        return {18.0f, 12.0f, 2.0f, 1.65f, 0.14f, 0.8f, true};
+    case SurfaceKind::ToolbarCapsule:
+        return {11.0f, 7.5f, 1.5f, 1.60f, 0.16f, 0.6f, true};
+    case SurfaceKind::Menu:
+        // Legibility beats lens at 13px: higher tint, gentler shift.
+        return {14.0f, 8.5f, 3.0f, 1.55f, 0.42f, 0.5f, true};
+    case SurfaceKind::Search:
+    case SurfaceKind::ControlCentre:
+        // Exclusive surfaces: never both displaced at once (perf budget).
+        return {16.0f, 9.5f, 3.5f, 1.50f, 0.48f, 0.6f, true};
+    case SurfaceKind::LockCapsule:
+        return {16.0f, 10.0f, 2.0f, 1.60f, 0.10f, 0.8f, true};
+    case SurfaceKind::GenericWindow:
+        // ext-background-effect-v1 carries only an integer region — no
+        // radius/SDF/light metadata — so third parties get honest plain
+        // blur until/unless a private Glass protocol exists. Never fake
+        // refraction we cannot shape correctly.
+        return {0.0f, 0.0f, 12.0f, 1.40f, 0.30f, 0.0f, false};
+    }
+    return presetFor(SurfaceKind::GenericWindow);
+}
+
+// Accessibility / power overrides, applied after the preset. These mirror
+// the prototype's separate toggles; they are not quality settings.
+struct GlassOverrides {
+    bool reduceTransparency = false; // -> solid, no displacement
+    bool increaseContrast = false;   // -> stronger tint + rim
+    bool lowPower = false;           // -> Tier A frosted (blur only)
+};
+
+inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
+{
+    if (o.reduceTransparency) {
+        p.displaced = false;
+        p.rimShiftPx = 0.0f;
+        p.tintStrength = 1.0f; // solid surface, host picks the colour
+        p.saturation = 1.0f;
+    } else if (o.lowPower) {
+        // Automatic degradation target: finished frosted Tier A, never a
+        // broken half-lens.
+        p.displaced = false;
+        p.rimShiftPx = 0.0f;
+        p.blurPx = std::max(p.blurPx, 12.0f);
+    }
+    if (o.increaseContrast) {
+        p.tintStrength = std::min(1.0f, p.tintStrength + 0.25f);
+    }
+    // Hard caps from the study, whatever the caller asked for.
+    p.dispersionPx = std::clamp(p.dispersionPx, 0.0f, 1.0f);
+    p.rimShiftPx = std::clamp(p.rimShiftPx, 0.0f, 16.0f);
+    p.saturation = std::clamp(p.saturation, 1.0f, 1.80f);
+    return p;
+}
+
+// Map a shell surface role to a preset. glass-shell sets layer-shell
+// scope "glass-<objectName>" (dock/menubar/search/launcher/controlcentre/
+// lock), but KWin 6.8.4's public EffectWindow API does not expose the
+// layer-shell namespace/scope, so the effect matches these strings
+// against windowClass()/windowRole()/tag() and falls back to heuristics
+// for the plain "glass-shell" class. Unknown roles -> GenericWindow.
+inline SurfaceKind surfaceKindForRole(std::string_view role)
+{
+    if (role == "glass-dock")
+        return SurfaceKind::Dock;
+    if (role == "glass-menubar")
+        return SurfaceKind::ToolbarCapsule;
+    if (role == "glass-launcher")
+        return SurfaceKind::Search;
+    if (role == "glass-controlcentre")
+        return SurfaceKind::ControlCentre;
+    if (role == "glass-menu")
+        return SurfaceKind::Menu;
+    if (role == "glass-search")
+        return SurfaceKind::Search;
+    if (role == "glass-control-centre")
+        return SurfaceKind::ControlCentre;
+    if (role == "glass-lock")
+        return SurfaceKind::LockCapsule;
+    if (role == "glass-capsule")
+        return SurfaceKind::ToolbarCapsule;
+    return SurfaceKind::GenericWindow;
+}
+
+} // namespace Glass
