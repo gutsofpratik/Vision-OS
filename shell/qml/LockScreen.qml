@@ -259,3 +259,118 @@ Window {
                    color: Qt.rgba(1,1,1, win.light ? 0.22 : 0.10)
                    font.family: Theme.font; font.pixelSize: 172
                    font.weight: Font.Medium; font.letterSpacing: -7 }
+            Text { id: time; width: parent.width
+                   horizontalAlignment: Text.AlignHCenter
+                   color: win.reduceTransparency ? win.ink
+                        : win.light ? Qt.rgba(0.10,0.12,0.24,0.16)
+                                    : Qt.rgba(1,1,1,0.10)
+                   style: Text.Outline
+                   styleColor: Qt.rgba(1,1,1, win.light ? 0.72 : 0.58)
+                   font.family: Theme.font; font.pixelSize: 172
+                   font.weight: Font.Medium; font.letterSpacing: -7 } }
+        function tick() { var n = new Date()
+            date.text = Qt.formatDateTime(n, "ddd, MMM d")
+            time.text = Qt.formatDateTime(n, "h:mm") }
+        Component.onCompleted: { tick(); clockIn.restart() }
+        Timer { interval: 10000; running: true; repeat: true; onTriggered: parent.tick() }
+    }
+    // ---- Login cluster, bottom-centre.
+    Column { id: authBox
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 46
+        anchors.horizontalCenter: parent.horizontalCenter; spacing: 9
+        property real entered: 0
+        opacity: entered
+        transform: [ Translate { id: shakeOffset; x: 0 },
+                     Translate { y: (1 - authBox.entered) * 22 } ]
+        NumberAnimation { id: authIn; target: authBox; property: "entered"
+            from: 0; to: 1; duration: win.reduceMotion ? 0 : 700
+            easing.type: Easing.OutQuint }
+        SequentialAnimation {
+            id: shake
+            NumberAnimation { target: shakeOffset; property: "x"; to: -11; duration: 50 }
+            NumberAnimation { target: shakeOffset; property: "x"; to: 11; duration: 80 }
+            NumberAnimation { target: shakeOffset; property: "x"; to: -7; duration: 70 }
+            NumberAnimation { target: shakeOffset; property: "x"; to: 0; duration: 60 }
+        }
+        Item { width: 92; height: 92; anchors.horizontalCenter: parent.horizontalCenter
+            scale: win.revealed ? 1.0 : 0.97
+            Behavior on scale { SpringAnimation { spring: Theme.springGentle
+                damping: Theme.springDamping; epsilon: 0.002 } }
+            Rectangle { anchors.fill: parent; radius: 46
+                color: "transparent"; border.color: win.glassEdge; border.width: 1.5 }
+            Rectangle { anchors.fill: parent; anchors.margins: 4; radius: 42
+                gradient: Gradient { GradientStop { position: 0; color: "#4d8fe8" }
+                                     GradientStop { position: 0.55; color: "#6a4fd0" }
+                                     GradientStop { position: 1; color: "#b04fc0" } }
+                Rectangle { anchors.top: parent.top; anchors.topMargin: 5
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 56; height: 30; radius: 15; color: Qt.rgba(1,1,1,0.28) }
+                Text { anchors.centerIn: parent; color: "white"
+                       text: win.displayName !== "" ? win.displayName.charAt(0).toUpperCase() : "?"
+                       font.family: Theme.font; font.pixelSize: 34; font.weight: Font.DemiBold } }
+            MouseArea { anchors.fill: parent
+                onClicked: { win.revealed = true; password.forceActiveFocus() } } }
+        Text { text: win.displayName; color: win.ink
+               style: Text.Outline
+               styleColor: win.light ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.30)
+               font.family: Theme.font; font.pixelSize: 17; font.weight: Font.DemiBold
+               anchors.horizontalCenter: parent.horizontalCenter }
+        Rectangle { visible: System.authAvailable
+            opacity: win.revealed ? 1 : 0
+            height: win.revealed ? 46 : 0
+            Behavior on height { SpringAnimation { spring: Theme.springPanel
+                damping: Theme.springDamping; epsilon: 0.1 } }
+            Behavior on opacity { NumberAnimation {
+                duration: win.reduceMotion ? 0 : 280; easing.type: Easing.OutQuint } }
+            width: 292; radius: 23; color: win.panelGlass
+            border.color: password.activeFocus ? Theme.accent : win.glassEdge
+            border.width: password.activeFocus ? 1.5 : 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            SystemIcon { anchors.left: parent.left; anchors.leftMargin: 15
+                anchors.verticalCenter: parent.verticalCenter
+                name: "lock"; width: 15; height: 15; color: win.inkSoft }
+            TextInput { id: password; anchors.fill: parent
+                anchors.leftMargin: 42; anchors.rightMargin: 48
+                horizontalAlignment: TextInput.AlignHCenter
+                onTextChanged: if (text !== "") win.revealed = true
+                verticalAlignment: TextInput.AlignVCenter
+                echoMode: TextInput.Password; color: win.ink; clip: true
+                font.family: Theme.font; font.pixelSize: 15
+                enabled: !System.authenticating
+                onAccepted: win.submit() }
+            Text { anchors.centerIn: parent; visible: password.text === ""
+                   text: System.authenticating ? "Verifying…" : "Enter Password"
+                   color: win.inkSoft; font.family: Theme.font; font.pixelSize: 14 }
+            SystemIcon { anchors.right: parent.right; anchors.rightMargin: 44
+                anchors.verticalCenter: parent.verticalCenter
+                visible: password.text !== ""
+                name: "eye"; width: 17; height: 17
+                color: password.echoMode === TextInput.Password ? win.inkSoft : Theme.accent
+                MouseArea { anchors.fill: parent; anchors.margins: -7
+                    onClicked: password.echoMode = password.echoMode === TextInput.Password
+                               ? TextInput.Normal : TextInput.Password } }
+            Rectangle { visible: password.text !== "" && !System.authenticating
+                width: 32; height: 32; radius: 16; color: Theme.accent
+                anchors.right: parent.right; anchors.rightMargin: 7
+                anchors.verticalCenter: parent.verticalCenter
+                SystemIcon { anchors.centerIn: parent; name: "chevron-right"
+                    width: 16; height: 16; color: "white" }
+                MouseArea { anchors.fill: parent; onClicked: win.submit() } } }
+        Text { visible: !win.revealed
+               text: "Click or press any key to log in"
+               color: win.inkSoft; font.family: Theme.font; font.pixelSize: 13
+               anchors.horizontalCenter: parent.horizontalCenter }
+        Rectangle { visible: System.authAvailable && win.revealed && win.error !== ""
+               width: errText.implicitWidth + 28; height: 28; radius: 14
+               color: win.panelGlass; border.color: Qt.rgba(1,0.62,0.04,0.55); border.width: 1
+               anchors.horizontalCenter: parent.horizontalCenter
+               Text { id: errText; anchors.centerIn: parent; text: win.error
+                      color: win.light ? "#9a5a00" : "#ffb340"
+                      font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium } }
+        Text { visible: win.revealed && win.attempts >= 3
+               text: "Check Caps Lock is off"
+               color: win.inkSoft; font.family: Theme.font; font.pixelSize: 12
+               anchors.horizontalCenter: parent.horizontalCenter }
+        Rectangle { visible: !System.authAvailable && win.revealed
+            width: 292; height: 46; radius: 23; color: win.panelGlass
+            border.color: win.glassEdge; border.width: 1
