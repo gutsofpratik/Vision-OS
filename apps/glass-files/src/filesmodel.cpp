@@ -73,7 +73,7 @@ static bool caseInsensitiveFs(const QString& dirPath) {
 }
 static QString fatSafeName(QString name) {
     for (QChar& c : name)
-        if (c.unicode() < 0x20 || QStringLiteral("<>:"\\|?*").contains(c))
+        if (c.unicode() < 0x20 || QStringLiteral("<>:\"\\|?*").contains(c))
             c = QLatin1Char('-');
     while (name.endsWith(QLatin1Char('.')) || name.endsWith(QLatin1Char(' ')))
         name.chop(1);
