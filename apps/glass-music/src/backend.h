@@ -14,8 +14,10 @@ class MprisPublisher;
 // title/artist split from an "Artist - Title" filename when present
 // (otherwise the filename is the title and the artist is honestly
 // "Unknown Artist"), album = containing folder name, format/size/mtime
-// from the filesystem. Favourites and playlists persist as JSON in the
-// app data dir.
+// from the filesystem, and genre/composer from the embedded tags
+// (src/tracktags.*: ID3v2/ID3v1, FLAC Vorbis, MP4 ©gen/gnre/©wrt;
+// untagged tracks carry none). Favourites and playlists persist as
+// JSON in the app data dir.
 //
 // Playback is real, in-app, via QtMultimedia: a QMediaPlayer feeding a
 // QAudioOutput on the default output device. The backend owns the
