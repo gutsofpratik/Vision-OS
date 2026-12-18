@@ -65,3 +65,21 @@ places.json. Qt6::DBus added to CMake. NOT compile-verified in this
 batch (no-build instruction): qmllint parses clean apart from
 missing-import warnings; needs a build + a GeoClue2-agent session and
 a US place to verify live.
+
+GeoClue hardening pass (2026-12-18, Task A): one GeoClue2 client is
+kept and Stop()ed between sessions (DeleteClient+GetClient raced);
+each session carries a generation so watchers from a timed-out
+attempt cannot apply into or kill the next; DesktopId/accuracy
+property sets and the LocationUpdated subscription are checked, not
+assumed; AccessDenied is reported as not-authorised; a cached
+Client.Location fix is only accepted when its Timestamp is fresh
+(<=5 min), a signal fix older than that is applied marked
+last-known with its real fix time (locationUpdated is the fix time,
+not "now"); missing Longitude / NaN coordinates are rejected instead
+of becoming (lat, 0); coarse fixes (>10 km) are labelled; timeout is
+30 s and mentions the authorisation prompt. Still no IP fallback —
+GeoClue2 failure always falls back to manual search, and the QML
+footer now also discloses the BigDataCloud place-name lookup.
+Compile-verified standalone in this pass (Qt 6.4, moc + -Wall
+-Wextra, qmllint parse); still needs a live GeoClue2-agent session
+(authorisation prompt, cached vs signal fix, coarse source).
