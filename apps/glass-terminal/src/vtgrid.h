@@ -13,8 +13,15 @@
 // main-screen only and their line numbers are in plainText()
 // coordinates (scrollback + screen), kept correct as lines scroll
 // into scrollback and as the scrollback cap trims old lines.
-// Deliberately basic: no wide-char width table (CJK/emoji occupy
-// one cell), no mouse reporting, no sixel/kitty graphics, charset
+// Wide characters (East Asian Wide/Fullwidth, emoji presentation)
+// occupy two cells: a lead cell plus an empty spacer cell, so
+// cursor columns, wrapping and alignment match what applications
+// (which use wcwidth) expect. Combining marks, variation
+// selectors, emoji skin tones, ZWJ sequences and regional-
+// indicator flag pairs join the previous cell instead of taking
+// their own. Ambiguous-width characters are one cell (non-CJK
+// locale, as in macOS Terminal's default). Deliberately basic:
+// no mouse reporting, no sixel/kitty graphics, charset
 // switches are consumed and ignored. Scrollback (main screen only)
 // is capped; the alternate screen never enters it. Marks inside a
 // scroll region that later shifts (IL/DL) are not adjusted.
@@ -22,6 +29,7 @@ class VtGrid {
 public:
     struct Cell {
         QString ch = QStringLiteral(" ");
+        int width = 1; // 2 = wide lead, 0 = its spacer (ch empty)
         int fg = -1, bg = -1; // -1 default, else 0xRRGGBB
         bool bold = false, italic = false, underline = false;
         bool reverse = false, dim = false, strike = false;
@@ -69,6 +77,12 @@ private:
     using Line = QVector<Cell>;
     Line blankLine() const;
     void putChar(const QString& ch);
+    // Blank the other half of a wide pair touching (x, y), so an
+    // overwrite/erase never leaves half a glyph behind.
+    void blankPartner(int x, int y);
+    void eraseRange(int y, int from, int to);
+    static void repairLine(Line& line); // orphan lead/spacer -> blank
+    void invalidateLast() { m_lastValid = false; m_joinNext = false; }
     void lineFeed();
     void scrollUp(int n, int top, int bottom);
     void scrollDown(int n, int top, int bottom);
@@ -102,6 +116,11 @@ private:
     QByteArray m_csi;
     QString m_osc; // decoded text: titles/cwds may be non-Latin-1
     Events m_events;
+    // Last cell written by putChar: combining marks / ZWJ / skin
+    // tones / flag pairs attach there. Invalidated by cursor
+    // motion and erases (SGR and OSC do not break attachment).
+    int m_lastX = 0, m_lastY = 0;
+    bool m_lastValid = false, m_joinNext = false; // after ZWJ
     QVector<StoredMark> m_marks;
     qint64 m_scrolledTotal = 0; // lines ever pushed to scrollback
     qint64 m_trimmedTotal = 0;  // of those, lines since discarded
