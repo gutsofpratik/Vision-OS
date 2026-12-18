@@ -666,3 +666,139 @@ void StoreBackend::routeFile(const QString& rawPath) {
         emit changed(); return;
     }
     const QString tool = v.value(QStringLiteral("tool")).toString();
+    if (!tool.isEmpty() && QStandardPaths::findExecutable(tool).isEmpty()) {
+        m_status = QStringLiteral("%1 lane tool '%2' is not installed in this build — verdict only, nothing faked.")
+                       .arg(lane, tool);
+        emit changed(); return;
+    }
+    const QString ext = QFileInfo(path).suffix().toLower();
+    if (QFileInfo(path).fileName().toLower().contains(QStringLiteral(".pkg.tar."))) {
+        const QString pk = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
+        if (pk.isEmpty()) {
+            m_status = QStringLiteral("pkexec is not installed; Arch package installs need admin authorisation, nothing faked.");
+            emit changed(); return;
+        }
+        run({QStandardPaths::findExecutable(QStringLiteral("pacman")),
+             QStringLiteral("-U"), QStringLiteral("--noconfirm"), path},
+            QStringLiteral("Arch package install of %1").arg(QFileInfo(path).fileName()), pk);
+    } else if (lane == QStringLiteral("Linux") && (ext == QLatin1String("flatpakref") || ext == QLatin1String("flatpak"))) {
+        run({QStringLiteral("install"), QStringLiteral("--user"),
+             QStringLiteral("--noninteractive"), path},
+            QStringLiteral("install of %1").arg(QFileInfo(path).fileName()));
+    } else if (lane == QStringLiteral("Linux") && ext == QLatin1String("appimage")) {
+        QFile::setPermissions(path, QFile::permissions(path) | QFileDevice::ExeOwner);
+        const bool ok = QProcess::startDetached(path, {});
+        m_status = ok ? QStringLiteral("launched AppImage %1").arg(QFileInfo(path).fileName())
+                      : QStringLiteral("could not launch AppImage %1 (FUSE missing?)").arg(path);
+        emit changed();
+    } else if (lane == QStringLiteral("Windows")) {
+        // Per-app prefix under ~/.local/share/glass-compat/wine/<name>.
+        const QString prefix = QDir::homePath() + QStringLiteral("/.local/share/glass-compat/wine/")
+            + QFileInfo(path).completeBaseName();
+        QDir().mkpath(prefix);
+        run(ext == QLatin1String("msi")
+                ? QStringList{QStringLiteral("msiexec"), QStringLiteral("/i"), path}
+                : QStringList{path},
+            QStringLiteral("Windows install of %1 (prefix %2)").arg(QFileInfo(path).fileName(), prefix),
+            QStandardPaths::findExecutable(QStringLiteral("wine")),
+            {QStringLiteral("WINEPREFIX=") + prefix});
+    } else if (lane == QStringLiteral("Android")) {
+        run({QStringLiteral("app"), QStringLiteral("install"), path},
+            QStringLiteral("Android install of %1").arg(QFileInfo(path).fileName()),
+            QStandardPaths::findExecutable(QStringLiteral("waydroid")));
+    } else {
+        m_status = QStringLiteral("no automatic route for %1 (%2/100) — %3")
+                       .arg(lane).arg(score).arg(v.value(QStringLiteral("verdict")).toString());
+        emit changed();
+    }
+}
+
+QStringList StoreBackend::recentSearches() const {
+    return QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-store"))
+        .value(QStringLiteral("recentSearches")).toStringList();
+}
+void StoreBackend::clearRecentSearches() {
+    QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-store"))
+        .remove(QStringLiteral("recentSearches"));
+    emit changed();
+}
+void StoreBackend::refreshRemotes() {
+    run({QStringLiteral("remotes"), QStringLiteral("--user"),
+         QStringLiteral("--columns=name,url")}, QStringLiteral("sources list"));
+}
+void StoreBackend::addRemote(const QString& name, const QString& url) {
+    const QString n = name.trimmed(), u = url.trimmed();
+    const QUrl parsed(u);
+    if (!safeId(n) || (parsed.scheme() != QStringLiteral("https")
+                       && parsed.host() != QStringLiteral("localhost"))) {
+        m_status = QStringLiteral("refused: source name must be [A-Za-z0-9._+@-] and URL https (http only for localhost).");
+        emit changed(); return;
+    }
+    run({QStringLiteral("remote-add"), QStringLiteral("--user"),
+         QStringLiteral("--if-not-exists"), n, u},
+        QStringLiteral("add source %1").arg(n));
+}
+void StoreBackend::removeRemote(const QString& name) {
+    if (!safeId(name)) {
+        m_status = QStringLiteral("refused: unsafe source name"); emit changed(); return;
+    }
+    run({QStringLiteral("remote-delete"), QStringLiteral("--user"),
+         QStringLiteral("--force"), name},
+        QStringLiteral("remove source %1").arg(name));
+}
+void StoreBackend::launchApp(const QString& appId) {
+    if (!safeId(appId) || m_exe.isEmpty()) {
+        m_status = m_exe.isEmpty()
+            ? QStringLiteral("flatpak is not installed; cannot launch.")
+            : QStringLiteral("refused: unsafe app id");
+        emit changed(); return;
+    }
+    const bool ok = QProcess::startDetached(m_exe, {QStringLiteral("run"), appId});
+    m_status = ok ? QStringLiteral("Launched %1.").arg(appId)
+                  : QStringLiteral("Could not launch %1.").arg(appId);
+    emit changed();
+}
+void StoreBackend::updateOne(const QString& appId) {
+    if (!safeId(appId)) {
+        m_status = QStringLiteral("refused: unsafe app id"); emit changed(); return;
+    }
+    run({QStringLiteral("update"), QStringLiteral("--user"),
+         QStringLiteral("--noninteractive"), appId},
+        QStringLiteral("Flatpak update of %1").arg(appId));
+}
+void StoreBackend::showHistory() {
+    run({QStringLiteral("history"), QStringLiteral("--user")},
+        QStringLiteral("install history"));
+}
+
+// ---- Arch / AUR dispatch (source-labelled) ----
+static QString pkexecPath() { return QStandardPaths::findExecutable(QStringLiteral("pkexec")); }
+void StoreBackend::detailApp(const QString& source, const QString& remote, const QString& appId) {
+    if (source == QStringLiteral("Flatpak")) { detail(remote, appId); return; }
+    QString err;
+    if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (source == QStringLiteral("AUR")) {
+        if (m_aur.isEmpty()) { m_status = QStringLiteral("AUR helper not installed."); emit changed(); return; }
+        run({QStringLiteral("-Si"), appId}, QStringLiteral("AUR detail for %1").arg(appId),
+            QStandardPaths::findExecutable(m_aur));
+        return;
+    }
+    run({QStringLiteral("-Si"), remote + QLatin1Char('/') + appId},
+        QStringLiteral("Arch detail for %1/%2").arg(remote, appId), m_pacman);
+}
+void StoreBackend::dryRunApp(const QString& source, const QString& remote, const QString& appId) {
+    if (source == QStringLiteral("Flatpak")) { dryRun(remote, appId); return; }
+    QString err;
+    if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (source == QStringLiteral("AUR")) { detailApp(source, remote, appId); return; }
+    // -Sp resolves dependencies and prints name/version/download size
+    // without installing anything (verified against real pacman).
+    run({QStringLiteral("-Sp"), QStringLiteral("--print-format"),
+         QStringLiteral("%n %v %s"), remote + QLatin1Char('/') + appId},
+        QStringLiteral("dry run of %1/%2 (dependencies + download size, nothing installed)")
+            .arg(remote, appId), m_pacman);
+}
+void StoreBackend::installApp(const QString& source, const QString& remote, const QString& appId) {
+    if (source == QStringLiteral("Flatpak")) { install(remote, appId); return; }
+    QString err;
+    if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
