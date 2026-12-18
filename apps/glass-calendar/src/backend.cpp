@@ -169,3 +169,108 @@ QVariantList CalendarBackend::eventsInRange(const QString& from, const QString& 
 QVariantList CalendarBackend::upcoming(const QString& fromDate, int limit) const {
     QVariantList out;
     for (const QVariant& v : m_events) {
+        if (v.toMap().value(QStringLiteral("date")).toString() >= fromDate) out << v;
+        if (limit > 0 && out.size() >= limit) break;
+    }
+    return out;
+}
+QVariantList CalendarBackend::search(const QString& query) const {
+    const QString q = query.trimmed();
+    if (q.isEmpty()) return {};
+    QVariantList out;
+    for (const QVariant& v : m_events) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("title")).toString().contains(q, Qt::CaseInsensitive)
+         || m.value(QStringLiteral("location")).toString().contains(q, Qt::CaseInsensitive)
+         || m.value(QStringLiteral("notes")).toString().contains(q, Qt::CaseInsensitive))
+            out << v;
+        if (out.size() >= 30) break;
+    }
+    return out;
+}
+bool CalendarBackend::hasEvents(const QString& date) const { return !eventsOn(date).isEmpty(); }
+
+bool CalendarBackend::validate(const QString& title, const QString& date,
+                               const QString& time, const QString& endTime,
+                               QVariantMap& fields) {
+    if (title.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Give the event a title."); emit changed(); return false;
+    }
+    if (!QDate::fromString(date, Qt::ISODate).isValid()) {
+        m_error = QStringLiteral("That date is not valid (use YYYY-MM-DD).");
+        emit changed(); return false;
+    }
+    const QString t = time.trimmed(), e = endTime.trimmed();
+    QTime start, end;
+    if (!t.isEmpty()) {
+        start = QTime::fromString(t, QStringLiteral("HH:mm"));
+        if (!start.isValid()) {
+            m_error = QStringLiteral("Start time must look like 09:30.");
+            emit changed(); return false;
+        }
+    }
+    if (!e.isEmpty()) {
+        end = QTime::fromString(e, QStringLiteral("HH:mm"));
+        if (!end.isValid() || start.isValid() == false || end <= start) {
+            m_error = QStringLiteral("End time must be after the start (like 10:30).");
+            emit changed(); return false;
+        }
+    }
+    if (start.isValid() && !end.isValid())
+        end = start >= QTime(23, 0) ? QTime(23, 59) : start.addSecs(3600);
+    fields[QStringLiteral("title")] = title.trimmed();
+    fields[QStringLiteral("date")] = date;
+    fields[QStringLiteral("time")] = start.isValid()
+        ? start.toString(QStringLiteral("HH:mm")) : QString();
+    fields[QStringLiteral("endTime")] = end.isValid()
+        ? end.toString(QStringLiteral("HH:mm")) : QString();
+    fields[QStringLiteral("allDay")] = !start.isValid();
+    return true;
+}
+QString CalendarBackend::addEvent(const QString& title, const QString& date,
+                                  const QString& time, const QString& endTime,
+                                  const QString& location, const QString& notes,
+                                  const QString& color) {
+    QVariantMap m;
+    if (!validate(title, date, time, endTime, m)) return QString();
+    const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
+    m[QStringLiteral("id")] = newId();
+    m[QStringLiteral("location")] = location.trimmed();
+    m[QStringLiteral("notes")] = notes.trimmed();
+    m[QStringLiteral("color")] = colors().contains(color) ? color : QStringLiteral("blue");
+    m[QStringLiteral("created")] = now;
+    m[QStringLiteral("updated")] = now;
+    m_events << m;
+    persist();
+    return m_error.isEmpty() ? m.value(QStringLiteral("id")).toString() : QString();
+}
+bool CalendarBackend::updateEvent(const QString& id, const QString& title,
+                                  const QString& date, const QString& time,
+                                  const QString& endTime, const QString& location,
+                                  const QString& notes, const QString& color) {
+    QVariantMap fields;
+    if (!validate(title, date, time, endTime, fields)) return false;
+    for (QVariant& v : m_events) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() != id) continue;
+        for (auto it = fields.constBegin(); it != fields.constEnd(); ++it)
+            m[it.key()] = it.value();
+        m[QStringLiteral("location")] = location.trimmed();
+        m[QStringLiteral("notes")] = notes.trimmed();
+        m[QStringLiteral("color")] = colors().contains(color) ? color : QStringLiteral("blue");
+        m[QStringLiteral("updated")] =
+            QDateTime::currentDateTime().toString(Qt::ISODate);
+        v = m;
+        persist();
+        return m_error.isEmpty();
+    }
+    m_error = QStringLiteral("That event no longer exists."); emit changed();
+    return false;
+}
+void CalendarBackend::removeEvent(const QString& id) {
+    for (int i = 0; i < m_events.size(); ++i)
+        if (m_events[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            m_events.removeAt(i); break;
+        }
+    persist();
+}
