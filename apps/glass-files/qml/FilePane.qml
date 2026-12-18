@@ -16,6 +16,10 @@ Item {
     property bool dual: false
     property var dropHandler: null
     property var selectedRows: []
+    property var columnPaths: []
+    readonly property int selectedCount:
+        model.viewMode === "columns" ? columnPaths.length
+                                     : selectedRows.length
     readonly property int selected: selectedRows.length > 0
                                     ? selectedRows[0] : -1
     signal activated()
@@ -30,6 +34,7 @@ Item {
         gallery.selectedRows = rows
     }
     function selectedPaths() {
+        if (model.viewMode === "columns") return columnPaths.slice()
         let out = []
         for (let i = 0; i < selectedRows.length; ++i) {
             const m = model.infoMap(selectedRows[i])
@@ -38,6 +43,7 @@ Item {
         return out
     }
     function selectAll() {
+        if (model.viewMode === "columns") { columnView.selectAll(); return }
         let rows = []
         for (let i = 0; i < model.count; ++i) rows.push(i)
         setSelection(rows)
@@ -134,7 +140,8 @@ Item {
             visible: root.model.viewMode === "columns"
             model: root.model; paneId: root.paneId
             paneActive: root.active; dropHandler: root.dropHandler
-            onPaneActivated: root.activated() }
+            onPaneActivated: root.activated()
+            onSelectionChanged: paths => root.columnPaths = paths }
         GalleryView { id: gallery; anchors.fill: parent
             visible: root.model.viewMode === "gallery"
             opacity: visible ? 1 : 0
