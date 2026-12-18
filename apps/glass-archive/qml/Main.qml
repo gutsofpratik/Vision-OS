@@ -151,3 +151,117 @@ GlassWindow {
                     radius: 18; color: Theme.grouped
                     border.width: 1; border.color: Theme.separator }
         Column { visible: Arc.rows.length === 0
+                 anchors.centerIn: parent; width: 560; spacing: 18
+            EmptyState { anchors.horizontalCenter: parent.horizontalCenter
+                         icon: "archive"; title: qsTr("Drop an archive")
+                         detail: qsTr("Zip, tar, tar.gz, tar.xz, tar.bz2 and 7z. Contents are listed before anything is extracted, and unsafe paths are refused.") }
+            Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
+                GlassTextField { id: path; width: 400; height: 36
+                                 placeholder: qsTr("~/Downloads/example.zip")
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 onAccepted: Arc.list(path.text) }
+                GlassButton { label: qsTr("Open"); primary: true
+                              enabled: !Arc.busy && path.text.length > 0
+                              anchors.verticalCenter: parent.verticalCenter
+                              onClicked: Arc.list(path.text) } }
+        }
+        Column { visible: Arc.rows.length > 0
+                 anchors.fill: parent; spacing: 12
+            Item { width: 1; height: 2 }
+            GlassTitle { width: parent.width; size: Theme.title1
+                         title: Arc.archiveName
+                         subtitle: Arc.archiveInfo }
+            Row { id: extractRow; width: parent.width; spacing: 10
+                GlassSegmented { id: destSeg
+                                 anchors.verticalCenter: parent.verticalCenter
+                    value: win.extractNewFolder ? "new" : "beside"
+                    options: [ { label: qsTr("New folder"), value: "new" },
+                               { label: qsTr("Beside archive"), value: "beside" } ]
+                    onChanged: function(v) { win.extractNewFolder = v === "new" } }
+                Text { id: filterCount; visible: win.filter.length > 0
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("%1 of %2").arg(win.visibleRows().length)
+                             .arg(Arc.rows.length)
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.callout }
+                Item { height: 1
+                       width: Math.max(0, extractRow.width - destSeg.width
+                           - filterField.width - extractBtn.width
+                           - (filterCount.visible ? filterCount.width + 10 : 0)
+                           - 30) }
+                GlassTextField { id: filterField; width: 210; height: 36
+                                 placeholder: qsTr("Filter")
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 onTextChanged: win.filter = text }
+                GlassButton { id: extractBtn
+                              label: qsTr("Extract"); primary: true
+                              enabled: !Arc.busy && Arc.rows.length > 0
+                                       && Arc.unsafeCount === 0
+                              anchors.verticalCenter: parent.verticalCenter
+                              onClicked: win.requestExtract() } }
+            Text { width: parent.width; elide: Text.ElideMiddle
+                   color: Theme.muted; font.family: Theme.monoFont
+                   font.pixelSize: Theme.subhead
+                   text: qsTr("Extracts into  %1")
+                         .arg(Arc.extractDestination(path.text,
+                                                     win.extractNewFolder)) }
+            Text { visible: Arc.unsafeCount > 0
+                   width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.danger; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: qsTr("%1 entr(ies) point outside the destination and block extraction.")
+                         .arg(Arc.unsafeCount) }
+            Rectangle { width: parent.width; radius: 14; color: Theme.grouped
+                        height: parent.height - (Arc.unsafeCount > 0 ? 198 : 168)
+                Column { anchors.fill: parent; spacing: 0
+                    Row { width: parent.width; height: 32; spacing: 0
+                        Text { width: parent.width - 292; height: 32
+                               leftPadding: 42
+                               verticalAlignment: Text.AlignVCenter
+                               text: qsTr("Name"); color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               font.weight: Font.DemiBold }
+                        Text { width: 130; height: 32
+                               verticalAlignment: Text.AlignVCenter
+                               text: qsTr("Kind"); color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               font.weight: Font.DemiBold }
+                        Text { width: 110; height: 32; rightPadding: 14
+                               verticalAlignment: Text.AlignVCenter
+                               horizontalAlignment: Text.AlignRight
+                               text: qsTr("Size"); color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               font.weight: Font.DemiBold }
+                        Item { width: 52; height: 1 } }
+                    Rectangle { width: parent.width; height: 1
+                                color: Theme.separator }
+                    ListView { id: contents; width: parent.width
+                               height: parent.height - 33; clip: true
+                               boundsBehavior: Flickable.StopAtBounds
+                               model: win.visibleRows()
+                               add: Transition { NumberAnimation {
+                                   property: "opacity"; from: 0; to: 1
+                                   duration: Theme.fadeMs } }
+                               displaced: Transition { NumberAnimation {
+                                   property: "y"; duration: Theme.springMs
+                                   easing.type: Easing.OutCubic } }
+                        delegate: Item { id: row; required property var modelData
+                            width: contents.width; height: 30
+                            Rectangle { anchors.fill: parent
+                                color: row.modelData.unsafe
+                                       ? Qt.rgba(Theme.danger.r, Theme.danger.g,
+                                                 Theme.danger.b, 0.12)
+                                       : (rowHover.containsMouse
+                                          ? Theme.hover : "transparent")
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } } }
+                            MouseArea { id: rowHover; anchors.fill: parent
+                                        hoverEnabled: true; z: -1 }
+                            Row { anchors.fill: parent; spacing: 0
+                                Item { width: 42; height: 30
+                                    GlassIcon { anchors.centerIn: parent
+                                        name: row.modelData.folder
+                                              ? "folder" : "file"
