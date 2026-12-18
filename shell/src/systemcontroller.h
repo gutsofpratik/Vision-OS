@@ -119,6 +119,12 @@ public:
     // prefs read at play time. kind: alert|volume|startup.
     // Returns false when disabled, set to None, or no player/tone.
     Q_INVOKABLE bool playEarcon(const QString& kind); // loginctl lock-session (external lockers)
+    // Settings > Accessibility > Speak typing feedback: shell text
+    // fields call this with each completed word; gated here by the
+    // shared a11y pref, spoken with the shared voice/rate via
+    // spd-say/espeak. Returns false when the row is off, the word
+    // is empty/oversized, or no speech tool is installed.
+    Q_INVOKABLE bool speakTypingFeedback(const QString& word);
 signals:
     void changed();
     void authFinished(bool ok, const QString& message);
@@ -150,6 +156,7 @@ private:
     // with the shared a11y voice/rate (same store as Settings).
     void noteSelection();
     void speakSelection();
+    bool speakText(const QString& text); // shared voice/rate/tool
     bool m_wifi=false,m_wifiAvail=false,m_bt=false,m_btAvail=false,m_muted=false;
     bool m_authenticating=false;
     bool m_capsLock=false,m_capsKnown=false;
