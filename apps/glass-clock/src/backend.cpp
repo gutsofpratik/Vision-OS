@@ -168,3 +168,178 @@ QVariantList ClockBackend::searchZones(const QString& query) const {
     const QString q = query.trimmed().toLower();
     if (q.size() < 2) return {};
     const QDateTime utcNow = QDateTime::currentDateTimeUtc();
+    const QDateTime localNow = QDateTime::currentDateTime();
+    struct Hit { int rank; QString id; };
+    QList<Hit> hits;
+    for (const QByteArray& raw : QTimeZone::availableTimeZoneIds()) {
+        const QString id = QString::fromUtf8(raw);
+        // Hide tzdata plumbing (Etc/GMT+5, posix/, Factory, bare aliases
+        // like "EST5EDT"): World Clock offers real cities only. UTC stays.
+        if (!id.contains(QLatin1Char('/')) && id != QStringLiteral("UTC")) continue;
+        if (id.startsWith(QStringLiteral("Etc/")) || id.startsWith(QStringLiteral("posix/"))
+            || id.startsWith(QStringLiteral("right/"))) continue;
+        QString city, region;
+        splitZone(id, city, region);
+        const QString cityL = city.toLower(), idL = id.toLower();
+        int rank = -1;
+        if (cityL.startsWith(q)) rank = 0;
+        else if (cityL.contains(q)) rank = 1;
+        else if (idL.contains(q)) rank = 2;
+        if (rank >= 0) hits << Hit{rank, id};
+    }
+    std::stable_sort(hits.begin(), hits.end(), [](const Hit& a, const Hit& b) {
+        return a.rank != b.rank ? a.rank < b.rank : a.id < b.id;
+    });
+    QVariantList out;
+    for (const Hit& h : hits) {
+        if (out.size() >= 24) break;
+        out << zoneRow(h.id, utcNow, localNow, m_zones.contains(h.id));
+    }
+    return out;
+}
+void ClockBackend::addZone(const QString& zoneId) {
+    const QString id = zoneId.trimmed();
+    if (!QTimeZone(id.toUtf8()).isValid()) {
+        m_error = QStringLiteral("That is not a recognised city or time zone — pick one from the suggestions.");
+        emit changed();
+        return;
+    }
+    if (!m_zones.contains(id)) m_zones << id;
+    persist();
+}
+void ClockBackend::removeZone(const QString& zoneId) {
+    m_zones.removeAll(zoneId);
+    persist();
+}
+
+bool ClockBackend::validAlarmTime(const QString& time) {
+    if (QTime::fromString(time.trimmed(), QStringLiteral("HH:mm")).isValid())
+        return true;
+    m_error = QStringLiteral("Use 24-hour HH:mm for the alarm time, e.g. 07:30.");
+    emit changed();
+    return false;
+}
+void ClockBackend::addAlarm(const QString& time, const QString& label,
+                            const QString& daysCsv) {
+    if (!validAlarmTime(time)) return;
+    m_alarms << QVariantMap{{QStringLiteral("id"), newId()},
+                            {QStringLiteral("time"), time.trimmed()},
+                            {QStringLiteral("label"), label.trimmed()},
+                            {QStringLiteral("enabled"), true},
+                            {QStringLiteral("days"), daysCsv},
+                            {QStringLiteral("armedAt"), nowIso()}};
+    persist();
+}
+void ClockBackend::editAlarm(const QString& id, const QString& time,
+                             const QString& label, const QString& daysCsv) {
+    if (!validAlarmTime(time)) return;
+    for (QVariant& v : m_alarms) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            m[QStringLiteral("time")] = time.trimmed();
+            m[QStringLiteral("label")] = label.trimmed();
+            m[QStringLiteral("days")] = daysCsv;
+            m[QStringLiteral("enabled")] = true; // editing re-arms, like macOS
+            m[QStringLiteral("armedAt")] = nowIso();
+            v = m;
+            break;
+        }
+    }
+    persist();
+}
+void ClockBackend::toggleAlarm(const QString& id) {
+    for (QVariant& v : m_alarms) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            m[QStringLiteral("enabled")] =
+                !m.value(QStringLiteral("enabled")).toBool();
+            if (m.value(QStringLiteral("enabled")).toBool())
+                m[QStringLiteral("armedAt")] = nowIso();
+            v = m;
+            break;
+        }
+    }
+    persist();
+}
+void ClockBackend::removeAlarm(const QString& id) {
+    for (int i = 0; i < m_alarms.size(); ++i)
+        if (m_alarms[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            m_alarms.removeAt(i);
+            break;
+        }
+    persist();
+}
+QString ClockBackend::nextAlarm() const {
+    const QDateTime now = QDateTime::currentDateTime();
+    QDateTime best;
+    QString bestLabel;
+    for (const QVariant& v : m_alarms) {
+        const QVariantMap m = v.toMap();
+        if (!m.value(QStringLiteral("enabled")).toBool()) continue;
+        const QTime t = QTime::fromString(
+            m.value(QStringLiteral("time")).toString(), QStringLiteral("HH:mm"));
+        if (!t.isValid()) continue;
+        for (int add = 0; add < 8; ++add) {
+            const QDate date = now.date().addDays(add);
+            if (!alarmOnDay(m, date.dayOfWeek())) continue;
+            const QDateTime when(date, t);
+            if (when <= now) continue;
+            if (!best.isValid() || when < best) {
+                best = when;
+                bestLabel = m.value(QStringLiteral("label")).toString();
+            }
+            break;
+        }
+    }
+    if (!best.isValid()) return QString();
+    const int dayDiff = int(now.date().daysTo(best.date()));
+    const QString day = dayDiff == 0 ? QStringLiteral("today")
+                      : dayDiff == 1 ? QStringLiteral("tomorrow")
+                      : best.toString(QStringLiteral("ddd d MMM"));
+    QString out = best.toString(QStringLiteral("HH:mm")) + QLatin1Char(' ') + day;
+    if (!bestLabel.isEmpty()) out += QStringLiteral(" · ") + bestLabel;
+    return out;
+}
+QString ClockBackend::dueAlarm() {
+    if (m_daemonRunning) return QString(); // daemon notifies; no double ring
+    const QDateTime now = QDateTime::currentDateTime();
+    const QString stamp = now.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+    if (!m_snoozeAt.isEmpty() && m_snoozeAt == stamp) {
+        m_snoozeAt.clear();
+        m_lastFiredKey = QStringLiteral("snooze@") + stamp;
+        return m_snoozeLabel.isEmpty() ? QStringLiteral("Alarm (snoozed)")
+                                       : m_snoozeLabel + QStringLiteral(" (snoozed)");
+    }
+    const QString hhmm = now.toString(QStringLiteral("HH:mm"));
+    for (const QVariant& v : m_alarms) {
+        const QVariantMap m = v.toMap();
+        if (!m.value(QStringLiteral("enabled")).toBool()) continue;
+        if (m.value(QStringLiteral("time")).toString() != hhmm) continue;
+        if (!alarmOnDay(m, now.date().dayOfWeek())) continue;
+        const QString key = m.value(QStringLiteral("id")).toString()
+                          + QLatin1Char('@') + stamp;
+        if (m_lastFiredKey == key) return QString();
+        m_lastFiredKey = key;
+        m_lastFiredId = m.value(QStringLiteral("id")).toString();
+        if (m.value(QStringLiteral("days")).toString()
+                == QStringLiteral("never")) {
+            // One-time alarm: disable after firing (Repeat: Never).
+            for (QVariant& av : m_alarms) {
+                QVariantMap am = av.toMap();
+                if (am.value(QStringLiteral("id")).toString()
+                        == m_lastFiredId) {
+                    am[QStringLiteral("enabled")] = false;
+                    av = am;
+                    break;
+                }
+            }
+            persist();
+        }
+        const QString label = m.value(QStringLiteral("label")).toString();
+        m_snoozeLabel = label;
+        return label.isEmpty() ? QStringLiteral("Alarm · ") + hhmm
+                               : label + QStringLiteral(" · ") + hhmm;
+    }
+    return QString();
+}
+void ClockBackend::snoozeLastAlarm() {
