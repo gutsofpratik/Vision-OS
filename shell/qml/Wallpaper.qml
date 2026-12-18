@@ -24,17 +24,42 @@ Window {
     // A click on the empty desktop asks KWin to show the desktop
     // (System.showDesktop); Never and Stage-off clicks do nothing.
     property string revealMode: "Always"
+    // Settings > Desktop & Dock > Stage + Show recent apps /
+    // items / widgets in Stage (shared customize/*, live): the
+    // Stage strip on the desktop's left edge (below). It lives
+    // on the background surface, so app windows cover it like
+    // desktop widgets -- it is a recent-apps strip, not window
+    // grouping, and the Settings rows say exactly that.
     property bool stageOn: false
+    property bool stageRecent: true
+    property bool stageItems: false
+    property bool stageWidgets: false
+    readonly property var stageRecents: {
+        var out = [], list = Apps.dock
+        for (var i = 0; i < list.length; ++i)
+            if (list[i].recent === true) out.push(list[i])
+        return out }
+    property string stageClock: ""
+    function stageBool(key, fallback) {
+        var v = ShellPrefs.sharedGet("customize/" + key, "")
+        if (v === "" || v === undefined || v === null) return fallback
+        return v === true || v === "true" || v === 1 || v === "1"
+    }
     function refresh() {
         win.source = ShellPrefs.wallpaperSource(false, Theme.light, win.qaDir)
         win.fill = ShellPrefs.wallpaperFill(false)
         win.revealMode = String(ShellPrefs.sharedGet(
             "customize/desktop-dock-click-wallpaper-to-reveal-desktop",
             "Always"))
-        var st = ShellPrefs.sharedGet(
-            "customize/desktop-dock-stage-manager", "")
-        win.stageOn = st === true || st === "true" || st === 1
-                      || st === "1"
+        win.stageOn = win.stageBool(
+            "desktop-dock-stage-manager", false)
+        win.stageRecent = win.stageBool(
+            "desktop-dock-show-recent-apps-in-stage-manager", true)
+        win.stageItems = win.stageBool(
+            "desktop-dock-show-items-in-stage-manager", false)
+        win.stageWidgets = win.stageBool(
+            "desktop-dock-show-widgets-in-stage-manager", false)
+        if (win.stageOn) Apps.refreshRunning()
         win.refreshShuffle()
     }
     MouseArea { anchors.fill: parent
@@ -143,5 +168,154 @@ Window {
                 : win.fill === "stretch" ? Image.Stretch
                 : win.fill === "centre" ? Image.Pad
                 : Image.PreserveAspectCrop
+    }
+    // Stage strip (see stageOn above): recent apps launch on
+    // click, items open Downloads/Trash, the widget card shows
+    // the real clock/battery and opens the Widgets panel.
+    // Sections appear only while their Settings check is on;
+    // with every section off the strip says so instead of
+    // vanishing while Stage itself is on.
+    Timer { interval: 20000; repeat: true
+            running: win.stageOn && win.stageWidgets
+            triggeredOnStart: true
+            onTriggered: win.stageClock = Qt.formatDateTime(
+                new Date(), "hh:mm") }
+    Rectangle { id: stageStrip
+        visible: win.stageOn
+        anchors.left: parent.left; anchors.leftMargin: 12
+        anchors.verticalCenter: parent.verticalCenter
+        width: 84; radius: 20
+        height: stageCol.implicitHeight + 24
+        color: Theme.glassStrong
+        border.color: Theme.hairline; border.width: 1
+        opacity: win.stageOn ? 1 : 0
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+        Column { id: stageCol
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.top: parent.top; anchors.margins: 12
+            spacing: 10
+            Text { width: parent.width; text: qsTr("Stage")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption; font.bold: true
+                   horizontalAlignment: Text.AlignHCenter }
+            Text { width: parent.width
+                   visible: !win.stageRecent && !win.stageItems
+                            && !win.stageWidgets
+                   text: qsTr("Nothing shown — turn on recent apps, items or widgets in Settings.")
+                   wrapMode: Text.WordWrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption
+                   horizontalAlignment: Text.AlignHCenter }
+            Column { width: parent.width; spacing: 8
+                visible: win.stageRecent
+                Text { width: parent.width
+                       visible: win.stageRecents.length === 0
+                       text: qsTr("No recent apps yet")
+                       wrapMode: Text.WordWrap
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.caption
+                       horizontalAlignment: Text.AlignHCenter }
+                Repeater { model: win.stageRecents
+                    delegate: Item { id: stageApp
+                        required property var modelData
+                        width: stageCol.width
+                        height: stageAppCol.implicitHeight
+                        Column { id: stageAppCol
+                            anchors.fill: parent; spacing: 2
+                            Image { anchors.horizontalCenter:
+                                        parent.horizontalCenter
+                                width: 40; height: 40
+                                source: stageApp.modelData.icon
+                                    ? "file://"
+                                      + stageApp.modelData.icon : ""
+                                sourceSize.width: 80
+                                sourceSize.height: 80 }
+                            Text { width: parent.width
+                                   text: stageApp.modelData.name
+                                   elide: Text.ElideRight
+                                   color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.caption
+                                   horizontalAlignment:
+                                       Text.AlignHCenter } }
+                        MouseArea { anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: Apps.launchExec(
+                                stageApp.modelData.exec) }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: stageApp.modelData.name
+                        Accessible.onPressAction: Apps.launchExec(
+                            stageApp.modelData.exec) } } }
+            Column { width: parent.width; spacing: 8
+                visible: win.stageItems
+                Repeater { model: ["Downloads", "Trash"]
+                    delegate: Item { id: stageItem
+                        required property string modelData
+                        width: stageCol.width
+                        height: stageItemCol.implicitHeight
+                        Column { id: stageItemCol
+                            anchors.fill: parent; spacing: 2
+                            SystemIcon {
+                                anchors.horizontalCenter:
+                                    parent.horizontalCenter
+                                name: stageItem.modelData === "Trash"
+                                      ? "trash" : "download"
+                                width: 28; height: 28
+                                color: Theme.text }
+                            Text { width: parent.width
+                                   text: stageItem.modelData
+                                         === "Trash"
+                                         && !Apps.trashEmpty
+                                       ? qsTr("Trash (%1)").arg(
+                                             Apps.trashCount)
+                                       : stageItem.modelData
+                                   elide: Text.ElideRight
+                                   color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.caption
+                                   horizontalAlignment:
+                                       Text.AlignHCenter } }
+                        MouseArea { anchors.fill: parent
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: stageItem.modelData
+                                       === "Trash"
+                                ? Apps.openTrash()
+                                : Apps.openDownloads() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: stageItem.modelData
+                        Accessible.onPressAction:
+                            stageItem.modelData === "Trash"
+                            ? Apps.openTrash()
+                            : Apps.openDownloads() } } }
+            Item { width: parent.width
+                height: stageWidgetCol.implicitHeight
+                visible: win.stageWidgets
+                Column { id: stageWidgetCol
+                    anchors.fill: parent; spacing: 2
+                    Text { width: parent.width
+                           text: win.stageClock
+                           color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.title3
+                           font.bold: true
+                           horizontalAlignment: Text.AlignHCenter }
+                    Text { width: parent.width
+                           text: System.battery >= 0
+                               ? qsTr("Battery %1%").arg(
+                                     System.battery)
+                               : qsTr("Mains power")
+                           color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.caption
+                           horizontalAlignment: Text.AlignHCenter } }
+                MouseArea { anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: ShellState.toggleWidgets() }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Widgets")
+                Accessible.onPressAction:
+                    ShellState.toggleWidgets() }
+        }
     }
 }
