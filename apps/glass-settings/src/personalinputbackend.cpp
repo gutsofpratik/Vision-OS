@@ -314,6 +314,34 @@ static QString localeOf(const QString& key) {
                   QStringLiteral("Formats"), key, QString());
 }
 
+// Baloo exclude list: baloofilerc [General] "exclude folders"
+// (KConfig may store it as "exclude folders[$e]" with $HOME
+// expansion). Returns the raw entries; keyName reports which
+// spelling the file uses so writes preserve it.
+static QStringList balooExcludeList(QString* keyName = nullptr) {
+    const QMap<QString, QString> general = iniSection(
+        configDir() + QStringLiteral("/baloofilerc"),
+        QStringLiteral("General"));
+    for (auto it = general.constBegin(); it != general.constEnd();
+         ++it) {
+        if (!it.key().startsWith(QStringLiteral("exclude folders")))
+            continue;
+        if (keyName) *keyName = it.key();
+        return it.value().split(QLatin1Char(','), Qt::SkipEmptyParts);
+    }
+    if (keyName) *keyName = QStringLiteral("exclude folders");
+    return {};
+}
+static QString expandHome(QString path) {
+    if (path == QStringLiteral("$HOME"))
+        return QDir::homePath();
+    if (path.startsWith(QStringLiteral("$HOME/")))
+        path.replace(0, 5, QDir::homePath());
+    while (path.size() > 1 && path.endsWith(QLatin1Char('/')))
+        path.chop(1);
+    return path;
+}
+
 void PersonalInputBackend::readAll() {
     const QString kwin = kwinPath();
     const bool lamp = asBool(iniGet(kwin, QStringLiteral("Plugins"),
@@ -602,6 +630,11 @@ void PersonalInputBackend::readAll() {
     m_tiledMargins = iniGet(kwin, QStringLiteral("Tiling"),
                             QStringLiteral("padding"),
                             QStringLiteral("0")).toInt() > 0;
+
+    const int privateCount = balooExcludeList().size();
+    m_privateFolders = privateCount > 0
+        ? tr("%1 folder(s) excluded").arg(privateCount)
+        : tr("None excluded");
 
     // Secret service owner (read-only; no secret is ever read).
     if (QStandardPaths::findExecutable(QStringLiteral("busctl")).isEmpty()) {
@@ -1634,4 +1667,81 @@ void PersonalInputBackend::setTiledMargins(bool on) {
         fail(tr("Tiled-window margins did not re-read as written "
                 "in kwinrc."));
     else emit changed();
+}
+
+void PersonalInputBackend::togglePrivateFolder(const QString& path) {
+    m_error.clear(); m_status.clear();
+    const QString folder = expandHome(path.trimmed());
+    if (folder.isEmpty() || !QFileInfo(folder).isDir()) {
+        fail(tr("%1 is not a folder on this computer.").arg(path));
+        return;
+    }
+    QString keyName;
+    QStringList entries = balooExcludeList(&keyName);
+    bool present = false;
+    for (const QString& e : entries)
+        if (expandHome(e.trimmed()) == folder) present = true;
+    if (present) {
+        QStringList kept;
+        for (const QString& e : entries)
+            if (expandHome(e.trimmed()) != folder) kept << e;
+        entries = kept;
+    } else {
+        entries << folder;
+    }
+    QString error;
+    if (!iniSet(configDir() + QStringLiteral("/baloofilerc"),
+                QStringLiteral("General"), keyName,
+                entries.join(QLatin1Char(',')), error)) {
+        fail(error); return;
+    }
+    readAll();
+    bool nowPresent = false;
+    for (const QString& e : balooExcludeList())
+        if (expandHome(e.trimmed()) == folder) nowPresent = true;
+    if (nowPresent == present)
+        fail(tr("Private folders did not re-read as written in "
+                "baloofilerc."));
+    else {
+        m_status = present
+            ? tr("%1 is no longer excluded from Baloo/Dolphin "
+                 "file search. %2.").arg(folder, m_privateFolders)
+            : tr("%1 is now excluded from Baloo/Dolphin file "
+                 "search. %2.").arg(folder, m_privateFolders);
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::rebuildSearchIndex() {
+    m_error.clear(); m_status.clear();
+    QString tool =
+        QStandardPaths::findExecutable(QStringLiteral("balooctl6"));
+    if (tool.isEmpty())
+        tool = QStandardPaths::findExecutable(
+            QStringLiteral("balooctl"));
+    if (tool.isEmpty()) {
+        fail(tr("balooctl6 is not installed, so there is no Baloo "
+                "file index to rebuild. Vision Search does not "
+                "use that index."));
+        return;
+    }
+    QString out, err;
+    if (!runCapture(tool, {QStringLiteral("purge")}, out, err,
+                    30000)) {
+        fail(tr("Baloo index purge failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    QString statusOut, statusErr;
+    const bool statusOk = runCapture(
+        tool, {QStringLiteral("status")}, statusOut, statusErr,
+        10000);
+    readAll();
+    m_status = statusOk && !statusOut.isEmpty()
+        ? tr("Baloo index purged — Dolphin file search "
+             "re-indexes in the background. %1")
+              .arg(statusOut.section(QLatin1Char('\n'), 0, 0))
+        : tr("Baloo index purged — Dolphin file search "
+             "re-indexes in the background.");
+    emit changed();
 }

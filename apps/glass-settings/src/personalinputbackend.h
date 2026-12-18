@@ -66,6 +66,10 @@
 //   Added extensions             -> Dolphin/Files service menus in
 //     ~/.local/share/kio/servicemenus, read-only count.
 //   Tiled window margins         -> kwinrc [Tiling] padding.
+//   Search private folders       -> baloofilerc [General] exclude
+//     folders (Baloo/Dolphin file search; Vision Search walks the
+//     filesystem and does not use the Baloo index, rows say so).
+//   Rebuild search index         -> balooctl6 purge + status.
 //   Import settings              -> applies the file Export settings
 //     writes (~/Documents/vision-settings-export.txt) back into
 //     the two QSettings stores it was dumped from.
@@ -153,6 +157,8 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(QString addedExtensions READ addedExtensions
                NOTIFY changed)
     Q_PROPERTY(bool tiledMargins READ tiledMargins NOTIFY changed)
+    Q_PROPERTY(QString privateFolders READ privateFolders
+               NOTIFY changed)
     Q_PROPERTY(QString secretService READ secretService NOTIFY changed)
     Q_PROPERTY(QString wifiProfiles READ wifiProfiles NOTIFY changed)
     Q_PROPERTY(QString dragStyle READ dragStyle NOTIFY changed)
@@ -206,6 +212,7 @@ public:
     QString searchShortcut() const { return m_searchShortcut; }
     QString addedExtensions() const { return m_addedExtensions; }
     bool tiledMargins() const { return m_tiledMargins; }
+    QString privateFolders() const { return m_privateFolders; }
     QString secretService() const { return m_secretService; }
     QString wifiProfiles() const { return m_wifiProfiles; }
     QString dragStyle() const { return m_dragStyle; }
@@ -257,6 +264,10 @@ public:
     Q_INVOKABLE void setFirewallBlockAll(bool on);
     Q_INVOKABLE void setCalendarSystem(const QString& label);
     Q_INVOKABLE void setTiledMargins(bool on);
+    // Add the folder to Baloo's exclude list, or remove it when
+    // it is already excluded (folder-dialog toggle).
+    Q_INVOKABLE void togglePrivateFolder(const QString& path);
+    Q_INVOKABLE void rebuildSearchIndex();
     // Apply ~/Documents/vision-settings-export.txt (see header).
     Q_INVOKABLE void importSettings();
 signals:
@@ -284,5 +295,6 @@ private:
     bool m_firewallBlockAll = false;
     QString m_secretService, m_wifiProfiles;
     QString m_calendarSystem, m_searchShortcut, m_addedExtensions;
+    QString m_privateFolders;
     bool m_tiledMargins = false;
 };
