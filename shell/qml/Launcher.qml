@@ -12,6 +12,11 @@ Window {
     flags: Qt.FramelessWindowHint; width: 896; height: 648
     property var appEntries: []
     property string status: ""
+    // Entry cascade plays on open only; filtering/scrolling after
+    // that must not replay it (delegates are recreated per keystroke).
+    property bool primed: true
+    Timer { id: primeTimer; interval: 850
+            onTriggered: win.primed = true }
     function filtered(t) {
         var q = t.trim().toLowerCase(), out = []
         for (var i = 0; i < win.appEntries.length; ++i) {
@@ -79,6 +84,7 @@ Window {
         grid.positionViewAtIndex(grid.currentIndex, GridView.Contain)
     }
     function prepare() {
+        win.primed = false; primeTimer.restart()
         Apps.reload()
         win.appEntries = win.qaEntries() || Apps.entries()
         win.status = ""
@@ -95,12 +101,14 @@ Window {
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.Center
         transform: Translate { y: win.open ? 0 : -14
-            Behavior on y { SpringAnimation { spring: Theme.springPanel
+            Behavior on y { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
         Behavior on opacity { NumberAnimation {
             duration: win.open ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutQuint } }
-        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8
         // Clicking panel chrome must not strand keyboard focus:
@@ -112,7 +120,8 @@ Window {
                 anchors.horizontalCenter: parent.horizontalCenter
                 placeholder: "Search"
                 gridArrows: true
-                onTextChanged: grid.currentIndex = grid.count > 0 ? 0 : -1
+                onTextChanged: { if (field.text !== "") win.primed = true
+                                 grid.currentIndex = grid.count > 0 ? 0 : -1 }
                 onAccepted: win.launchSelected()
                 onArrowPressed: (dx, dy) => win.moveSelection(dx, dy)
                 onEscapePressed: ShellState.closeOverlays() }
@@ -137,20 +146,22 @@ Window {
                     delegate: Item { id: cell; required property var modelData
                         required property int index
                         width: 120; height: 122
-                        property real entered: 0
+                        property real entered: win.primed ? 1 : 0
                         opacity: entered
                         transform: Translate { y: (1 - cell.entered) * 14 }
                         SequentialAnimation {
                             PauseAnimation {
-                                duration: Math.min(cell.index, 13) * 24 }
+                                duration: Theme.reduceMotion ? 0
+                                    : Math.min(cell.index, 13) * 24 }
                             NumberAnimation { target: cell
                                 property: "entered"; from: 0; to: 1
-                                duration: 380; easing.type: Easing.OutQuint }
-                            running: true }
+                                duration: Theme.reduceMotion ? 0 : 380
+                                easing.type: Easing.OutQuint }
+                            running: !win.primed }
                         Rectangle { anchors.fill: parent; anchors.margins: 4
                             radius: 20
                             color: cell.index === grid.currentIndex
-                                   ? Theme.card : "transparent"
+                                   ? Theme.off : "transparent"
                             border.color: cell.index === grid.currentIndex
                                           ? Theme.hairline : "transparent"
                             border.width: 1
@@ -194,6 +205,8 @@ Window {
                             onClicked: win.launchEntry(cell.modelData) } }
                 }
                 Text { anchors.centerIn: parent; visible: grid.count === 0
+                    width: parent.width - 48; elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
                     text: field.text.trim() === "" ? "No applications yet"
                           : "No apps match “" + field.text.trim() + "”"
                     color: Theme.muted; font.family: Theme.font
