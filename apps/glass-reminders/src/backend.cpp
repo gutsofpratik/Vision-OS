@@ -8,6 +8,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <QStandardPaths>
 #include <QUuid>
 namespace {
@@ -66,6 +67,352 @@ QString dueLabel(const QString& due, bool overdue) {
     if (due.size() > 10) out += QLatin1Char(' ') + due.mid(11, 5);
     if (overdue) out = QStringLiteral("Overdue · ") + out;
     return out;
+}
+
+// ---- Natural-language quick add ------------------------------------
+// Phrases are stripped only from the ends of the text (a chain like
+// "tomorrow 9am flagged #food" peels one phrase at a time), so a
+// date word inside a title is never eaten. First phrase found for a
+// field wins; a second one stops the peel and stays in the title.
+struct QuickParse {
+    QString title;
+    QDate date;          // invalid = no date phrase
+    QTime time;          // invalid = date-only
+    bool timeOnly = false;   // bare time: roll to tomorrow once past
+    bool repeatWeekday = false; // "every Friday": roll a week if past
+    QString repeat;      // Daily|Weekly|Monthly|Yearly|""
+    bool flagged = false;
+    int priority = -1;   // -1 = not said
+    QStringList tags;
+    bool matched = false;
+};
+
+int weekdayNumber(const QString& w) { // Qt: Mon=1..Sun=7, 0 = no
+    static const QHash<QString, int> map = {
+        {"monday", 1}, {"mon", 1}, {"tuesday", 2}, {"tue", 2},
+        {"tues", 2}, {"wednesday", 3}, {"wed", 3}, {"thursday", 4},
+        {"thu", 4}, {"thur", 4}, {"thurs", 4}, {"friday", 5},
+        {"fri", 5}, {"saturday", 6}, {"sat", 6}, {"sunday", 7},
+        {"sun", 7}};
+    return map.value(w.toLower(), 0);
+}
+int monthNumber(const QString& w) {
+    static const QHash<QString, int> map = {
+        {"january", 1}, {"jan", 1}, {"february", 2}, {"feb", 2},
+        {"march", 3}, {"mar", 3}, {"april", 4}, {"apr", 4},
+        {"may", 5}, {"june", 6}, {"jun", 6}, {"july", 7}, {"jul", 7},
+        {"august", 8}, {"aug", 8}, {"september", 9}, {"sep", 9},
+        {"sept", 9}, {"october", 10}, {"oct", 10}, {"november", 11},
+        {"nov", 11}, {"december", 12}, {"dec", 12}};
+    return map.value(w.toLower(), 0);
+}
+const QString& weekdayPat() {
+    static const QString p = QStringLiteral(
+        "monday|tuesday|wednesday|thursday|friday|saturday|sunday|"
+        "mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun");
+    return p;
+}
+const QString& monthPat() {
+    static const QString p = QStringLiteral(
+        "january|february|march|april|may|june|july|august|"
+        "september|october|november|december|jan|feb|mar|apr|jun|"
+        "jul|aug|sept|sep|oct|nov|dec");
+    return p;
+}
+// Upcoming `weekday` (Qt numbering); strictlyFuture skips today.
+QDate nextWeekday(QDate from, int weekday, bool strictlyFuture) {
+    int delta = (weekday - from.dayOfWeek() + 7) % 7;
+    if (delta == 0 && strictlyFuture) delta = 7;
+    return from.addDays(delta);
+}
+
+// Try to peel ONE phrase off the end of `work` into `qp`.
+// Returns 1 = peeled, 0 = no phrase, -1 = phrase-shaped but invalid
+// or conflicting (stop peeling; leave the text as the title).
+int peelSuffix(QString& work, QuickParse& qp, const QDateTime& now) {
+    const QDate today = now.date();
+    auto tryPat = [&](const QString& body) {
+        // Optional separator/preposition before the phrase, optional
+        // trailing full stop. The phrase must not be glued to a word.
+        QRegularExpression re(
+            QStringLiteral("(?:^|[\\s,]+)(?:on\\s+|at\\s+|by\\s+|due\\s+)?(?:")
+            + body + QStringLiteral(")\\s*\\.?\\s*$"),
+            QRegularExpression::CaseInsensitiveOption);
+        return re.match(work);
+    };
+    auto cut = [&](const QRegularExpressionMatch& m) {
+        work = work.left(m.capturedStart()).trimmed();
+        qp.matched = true;
+        return 1;
+    };
+
+    // #tag (accumulates)
+    if (auto m = tryPat(QStringLiteral("#([\\p{L}0-9][\\p{L}0-9_-]*)"));
+        m.hasMatch()) {
+        qp.tags.prepend(m.captured(1));
+        return cut(m);
+    }
+    // " !!": spaced bangs = priority (a title's own "!" is untouched)
+    {
+        QRegularExpression re(QStringLiteral("\\s(!{1,3})\\s*$"));
+        if (auto m = re.match(work); m.hasMatch()) {
+            if (qp.priority >= 0) return -1;
+            qp.priority = int(m.captured(1).size());
+            return cut(m);
+        }
+    }
+    if (auto m = tryPat(QStringLiteral(
+            "(?:(high|medium|med|low)\\s+priority|priority\\s*:?\\s*"
+            "(high|medium|med|low)|urgent)"));
+        m.hasMatch()) {
+        if (qp.priority >= 0) return -1;
+        const QString w = (m.captured(1) + m.captured(2)).toLower();
+        qp.priority = w == QLatin1String("high") ? 3
+                    : w.startsWith(QLatin1String("med")) ? 2
+                    : w == QLatin1String("low") ? 1 : 3; // urgent
+        if (w.isEmpty()) qp.flagged = true;               // urgent
+        return cut(m);
+    }
+    if (auto m = tryPat(QStringLiteral("flagged|starred")); m.hasMatch())
+        { qp.flagged = true; return cut(m); }
+
+    // Repeat. "every other ..." cannot be represented -> not peeled.
+    if (auto m = tryPat(QStringLiteral(
+            "every\\s+(day|week|month|year)|daily|weekly|monthly|"
+            "yearly|annually"));
+        m.hasMatch()) {
+        if (!qp.repeat.isEmpty()) return -1;
+        const QString w = m.captured(0).toLower();
+        qp.repeat = w.contains(QLatin1String("daily"))
+                        || w.contains(QLatin1String("day"))
+                        ? QStringLiteral("Daily")
+                  : w.contains(QLatin1String("week")) ? QStringLiteral("Weekly")
+                  : w.contains(QLatin1String("month")) ? QStringLiteral("Monthly")
+                  : QStringLiteral("Yearly");
+        return cut(m);
+    }
+    if (auto m = tryPat(QStringLiteral("every\\s+(") + weekdayPat()
+                        + QStringLiteral(")"));
+        m.hasMatch()) {
+        if (!qp.repeat.isEmpty() || qp.date.isValid()) return -1;
+        qp.repeat = QStringLiteral("Weekly");
+        qp.repeatWeekday = true;
+        qp.date = nextWeekday(today, weekdayNumber(m.captured(1)), false);
+        return cut(m);
+    }
+
+    // Relative: in N minutes/hours (datetime) or days/weeks/months/
+    // years (date-only).
+    if (auto m = tryPat(QStringLiteral(
+            "in\\s+(\\d+|an?)\\s+(minute|hour|day|week|month|year)s?"));
+        m.hasMatch()) {
+        if (qp.date.isValid()) return -1;
+        const QString n = m.captured(1).toLower();
+        const qint64 num = (n == QLatin1String("a")
+                            || n == QLatin1String("an")) ? 1 : n.toLongLong();
+        if (num <= 0 || num > 100000) return -1;
+        if ((m.captured(2).toLower() == QLatin1String("month") && num > 1200)
+            || (m.captured(2).toLower() == QLatin1String("year") && num > 100))
+            return -1;
+        const QString unit = m.captured(2).toLower();
+        if (unit == QLatin1String("minute") || unit == QLatin1String("hour")) {
+            if (qp.time.isValid()) return -1;
+            const QDateTime when = now.addSecs(
+                num * (unit == QLatin1String("hour") ? 3600 : 60));
+            qp.date = when.date();
+            qp.time = when.time();
+        } else if (unit == QLatin1String("day")) qp.date = today.addDays(num);
+        else if (unit == QLatin1String("week")) qp.date = today.addDays(7 * num);
+        else if (unit == QLatin1String("month")) qp.date = today.addMonths(int(num));
+        else qp.date = today.addYears(int(num));
+        return cut(m);
+    }
+
+    // Named days.
+    if (auto m = tryPat(QStringLiteral(
+            "day\\s+after\\s+tomorrow|tomorrow|today|tonight|"
+            "next\\s+(week|month|year)|this\\s+weekend"));
+        m.hasMatch()) {
+        if (qp.date.isValid()) return -1;
+        const QString w = m.captured(0).toLower().simplified();
+        if (w.contains(QLatin1String("after"))) qp.date = today.addDays(2);
+        else if (w.contains(QLatin1String("tomorrow"))) qp.date = today.addDays(1);
+        else if (w.contains(QLatin1String("tonight"))) {
+            if (qp.time.isValid()) return -1;
+            qp.date = today;
+            qp.time = QTime(20, 0);
+        } else if (w.contains(QLatin1String("today"))) qp.date = today;
+        else if (w.contains(QLatin1String("weekend")))
+            qp.date = nextWeekday(today, 6, false); // Saturday
+        else if (m.captured(1).toLower() == QLatin1String("week"))
+            qp.date = today.addDays(7);
+        else if (m.captured(1).toLower() == QLatin1String("month"))
+            qp.date = today.addMonths(1);
+        else qp.date = today.addYears(1);
+        return cut(m);
+    }
+    // Weekday, bare (includes today) or "next" (strictly future).
+    if (auto m = tryPat(QStringLiteral("(next\\s+)?(") + weekdayPat()
+                        + QStringLiteral(")"));
+        m.hasMatch()) {
+        if (qp.date.isValid()) return -1;
+        qp.date = nextWeekday(today, weekdayNumber(m.captured(2)),
+                              !m.captured(1).isEmpty());
+        return cut(m);
+    }
+    // Month-name dates, either order, optional year (no year: the
+    // next occurrence). Invalid day-of-month is never peeled.
+    if (auto m = tryPat(QStringLiteral("(") + monthPat()
+                        + QStringLiteral(
+            ")\\s+(\\d{1,2})(?:st|nd|rd|th)?(?:,?\\s+(\\d{4}))?"));
+        m.hasMatch()) {
+        if (qp.date.isValid()) return -1;
+        const int mon = monthNumber(m.captured(1));
+        const int day = m.captured(2).toInt();
+        const int year = m.captured(3).isEmpty() ? today.year()
+                                                 : m.captured(3).toInt();
+        QDate d(year, mon, day);
+        if (!d.isValid()) return -1;
+        if (m.captured(3).isEmpty() && d < today) d = d.addYears(1);
+        qp.date = d;
+        return cut(m);
+    }
+    if (auto m = tryPat(QStringLiteral(
+            "(\\d{1,2})(?:st|nd|rd|th)?\\s+(") + monthPat()
+            + QStringLiteral(")(?:,?\\s+(\\d{4}))?"));
+        m.hasMatch()) {
+        if (qp.date.isValid()) return -1;
+        const int day = m.captured(1).toInt();
+        const int mon = monthNumber(m.captured(2));
+        const int year = m.captured(3).isEmpty() ? today.year()
+                                                 : m.captured(3).toInt();
+        QDate d(year, mon, day);
+        if (!d.isValid()) return -1;
+        if (m.captured(3).isEmpty() && d < today) d = d.addYears(1);
+        qp.date = d;
+        return cut(m);
+    }
+    if (auto m = tryPat(QStringLiteral("(\\d{4})-(\\d{2})-(\\d{2})"));
+        m.hasMatch()) {
+        if (qp.date.isValid()) return -1;
+        const QDate d(m.captured(1).toInt(), m.captured(2).toInt(),
+                      m.captured(3).toInt());
+        if (!d.isValid()) return -1;
+        qp.date = d;
+        return cut(m);
+    }
+
+    // Times: 9am / 9:30 pm / at 17:45 / at 9 / noon / morning...
+    if (auto m = tryPat(QStringLiteral(
+            "(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)"));
+        m.hasMatch()) {
+        if (qp.time.isValid()) return -1;
+        int hour = m.captured(1).toInt();
+        const int min = m.captured(2).isEmpty() ? 0 : m.captured(2).toInt();
+        if (hour < 1 || hour > 12 || min > 59) return -1;
+        const bool pm = m.captured(3).toLower() == QLatin1String("pm");
+        if (pm && hour != 12) hour += 12;
+        if (!pm && hour == 12) hour = 0;
+        qp.time = QTime(hour, min);
+        return cut(m);
+    }
+    {
+        // 24h / bare hour need the explicit "at" (a trailing number
+        // alone is far more likely part of the title).
+        QRegularExpression re(
+            QStringLiteral("(?:^|[\\s,]+)at\\s+(\\d{1,2})"
+                           "(?::(\\d{2}))?\\s*\\.?\\s*$"),
+            QRegularExpression::CaseInsensitiveOption);
+        if (auto m = re.match(work); m.hasMatch()) {
+            if (qp.time.isValid()) return -1;
+            const int hour = m.captured(1).toInt();
+            const int min = m.captured(2).isEmpty()
+                                ? 0 : m.captured(2).toInt();
+            if (hour > 23 || min > 59) return -1;
+            qp.time = QTime(hour, min);
+            return cut(m);
+        }
+    }
+    if (auto m = tryPat(QStringLiteral(
+            "(?:in\\s+the\\s+)?(morning|afternoon|evening|night)|"
+            "noon|midnight"));
+        m.hasMatch()) {
+        if (qp.time.isValid()) return -1;
+        const QString w = m.captured(0).toLower();
+        qp.time = w.contains(QLatin1String("morning")) ? QTime(9, 0)
+                : w.contains(QLatin1String("afternoon")) ? QTime(15, 0)
+                : w.contains(QLatin1String("evening")) ? QTime(18, 0)
+                : w.contains(QLatin1String("night"))
+                      && !w.contains(QLatin1String("midnight"))
+                    ? QTime(21, 0)
+                : w.contains(QLatin1String("noon")) ? QTime(12, 0)
+                : QTime(0, 0); // midnight
+        return cut(m);
+    }
+    return 0;
+}
+
+QuickParse parseQuick(const QString& text, const QDateTime& now) {
+    QuickParse qp;
+    QString work = text.trimmed();
+    // "Remind me to ..." is an instruction, not part of the title.
+    {
+        QRegularExpression re(QStringLiteral("^remind\\s+me\\s+(?:to\\s+)?"),
+                              QRegularExpression::CaseInsensitiveOption);
+        if (auto m = re.match(work); m.hasMatch() && m.capturedEnd() < work.size()) {
+            work = work.mid(m.capturedEnd()).trimmed();
+            qp.matched = true;
+        }
+    }
+    // Leading date phrase: "Tomorrow: buy milk", "Next Friday call mom".
+    {
+        QRegularExpression re(
+            QStringLiteral("^(day\\s+after\\s+tomorrow|tomorrow|today|"
+                           "tonight|next\\s+(?:week|month|year|")
+            + weekdayPat() + QStringLiteral(")|")
+            + weekdayPat()
+            + QStringLiteral(")(?:\\s*[:,\\-]\\s*|\\s+)"),
+            QRegularExpression::CaseInsensitiveOption);
+        if (auto m = re.match(work);
+            m.hasMatch() && m.capturedEnd() < work.size()) {
+            // Reuse the suffix peeler on the phrase alone.
+            QString phrase = m.captured(1);
+            QuickParse probe;
+            if (peelSuffix(phrase, probe, now) == 1 && phrase.isEmpty()
+                && probe.date.isValid()) {
+                qp.date = probe.date;
+                qp.time = probe.time;
+                qp.matched = true;
+                work = work.mid(m.capturedEnd()).trimmed();
+            }
+        }
+    }
+    for (int guard = 0; guard < 10 && !work.isEmpty(); ++guard)
+        if (peelSuffix(work, qp, now) != 1) break;
+    // A trailing separator left by peeling ("Buy milk, tomorrow").
+    while (work.endsWith(QLatin1Char(',')) || work.endsWith(QLatin1Char(':')))
+        work.chop(1);
+    qp.title = work.trimmed();
+
+    // Resolve date/time into the stored due string.
+    if (!qp.date.isValid() && qp.time.isValid()) {
+        qp.date = now.date();
+        qp.timeOnly = true;
+        if (QDateTime(qp.date, qp.time) <= now) qp.date = qp.date.addDays(1);
+    }
+    if (!qp.date.isValid() && !qp.repeat.isEmpty())
+        qp.date = now.date(); // first occurrence today (date-only)
+    if (qp.repeatWeekday && qp.time.isValid()
+        && QDateTime(qp.date, qp.time) <= now)
+        qp.date = qp.date.addDays(7); // this week's slot already passed
+    return qp;
+}
+QString quickDue(const QuickParse& qp) {
+    if (!qp.date.isValid()) return QString();
+    return qp.time.isValid()
+        ? QDateTime(qp.date, qp.time).toString(
+              QStringLiteral("yyyy-MM-dd HH:mm"))
+        : qp.date.toString(Qt::ISODate);
 }
 } // namespace
 
@@ -785,4 +1132,63 @@ QString RemindersBackend::dueTomorrow() const {
 QString RemindersBackend::dueNextWeek() const {
     return QDateTime(QDate::currentDate().addDays(7), QTime(9, 0))
         .toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+}
+
+QVariantMap RemindersBackend::parseQuickAddAt(const QString& text,
+                                              const QString& nowIso) const {
+    QDateTime now = QDateTime::fromString(nowIso, Qt::ISODate);
+    if (!now.isValid()) now = QDateTime::currentDateTime();
+    const QuickParse qp = parseQuick(text, now);
+    const QString due = quickDue(qp);
+    QStringList bits;
+    if (!due.isEmpty()) bits << dueLabel(due, false);
+    if (!qp.repeat.isEmpty())
+        bits << QStringLiteral("↻ ") + qp.repeat;
+    if (qp.flagged) bits << QStringLiteral("★ Flagged");
+    if (qp.priority > 0)
+        bits << (qp.priority == 3 ? QStringLiteral("High priority")
+               : qp.priority == 2 ? QStringLiteral("Medium priority")
+                                  : QStringLiteral("Low priority"));
+    for (const QString& t : qp.tags) bits << QLatin1Char('#') + t;
+    return {{QStringLiteral("title"), qp.title},
+            {QStringLiteral("due"), due},
+            {QStringLiteral("repeat"), qp.repeat},
+            {QStringLiteral("flagged"), qp.flagged},
+            {QStringLiteral("priority"), qMax(0, qp.priority)},
+            {QStringLiteral("tags"), qp.tags.join(QLatin1Char(','))},
+            {QStringLiteral("matched"), qp.matched},
+            {QStringLiteral("summary"), bits.join(QStringLiteral(" · "))}};
+}
+QVariantMap RemindersBackend::parseQuickAdd(const QString& text) const {
+    return parseQuickAddAt(text, QString());
+}
+QString RemindersBackend::addQuickItem(const QString& text,
+                                       const QString& defaultDue,
+                                       const QString& defaultListId,
+                                       bool defaultFlagged) {
+    const QVariantMap p = parseQuickAdd(text);
+    const QString title = p.value(QStringLiteral("title")).toString();
+    if (title.isEmpty()) {
+        const QString summary = p.value(QStringLiteral("summary")).toString();
+        m_error = summary.isEmpty()
+            ? QStringLiteral("Give the reminder a title first.")
+            : QStringLiteral("That was only a date (%1) — add a title.")
+                  .arg(summary);
+        emit changed();
+        return QString();
+    }
+    const QString due = p.value(QStringLiteral("due")).toString();
+    const QString id = addItem(
+        title, due.isEmpty() ? defaultDue : due,
+        p.value(QStringLiteral("priority")).toInt(), defaultListId,
+        p.value(QStringLiteral("flagged")).toBool() || defaultFlagged,
+        QString());
+    if (id.isEmpty()) return id;
+    const QString repeat = p.value(QStringLiteral("repeat")).toString();
+    const QString tags = p.value(QStringLiteral("tags")).toString();
+    if (!repeat.isEmpty() || !tags.isEmpty())
+        setItemExtras(id,
+                      repeat.isEmpty() ? QStringLiteral("Never") : repeat,
+                      QStringLiteral("None"), QString(), tags, QString());
+    return m_error.isEmpty() ? id : QString();
 }
