@@ -1,0 +1,28 @@
+#pragma once
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+
+// Contacts persisted as JSON. No CardDAV sync yet (stated in UI).
+class ContactsBackend : public QObject {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Contacts)
+    QML_SINGLETON
+    Q_PROPERTY(QVariantList contacts READ contacts NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+public:
+    explicit ContactsBackend(QObject* parent = nullptr);
+    QVariantList contacts() const { return m_contacts; }
+    QString error() const { return m_error; }
+    Q_INVOKABLE QVariantList search(const QString& query) const;
+    Q_INVOKABLE QString saveContact(const QString& id, const QString& name,
+        const QString& email, const QString& phone, const QString& org,
+        const QString& notes);
+    Q_INVOKABLE void removeContact(const QString& id);
+signals: void changed();
+private:
+    void persist();
+    QVariantList m_contacts; QString m_error;
+};
