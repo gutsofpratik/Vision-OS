@@ -32,7 +32,8 @@ Window {
     property real displayHeight: 52
     height: displayHeight
     Behavior on displayHeight { id: heightBehavior
-        NumberAnimation { duration: 320; easing.type: Easing.OutQuint } }
+        NumberAnimation { duration: Theme.reduceMotion ? 0 : 320
+                          easing.type: Easing.OutQuint } }
 
     ListModel { id: bannerModel }
 
@@ -101,17 +102,25 @@ Window {
         clip: false
         keyNavigationEnabled: false
         highlightFollowsCurrentItem: false
+        // Slide distance stays inside the surface (384 wide, card
+        // right margin 12): 56 clipped the card at the window edge.
         add: Transition {
             NumberAnimation { property: "opacity"; from: 0; to: 1
-                              duration: 200; easing.type: Easing.OutQuint }
-            NumberAnimation { property: "x"; from: 56; to: 0
-                              duration: 340; easing.type: Easing.OutQuint }
+                              duration: Theme.reduceMotion ? 0 : 200
+                              easing.type: Easing.OutQuint }
+            NumberAnimation { property: "x"
+                              from: Theme.reduceMotion ? 0 : 28; to: 0
+                              duration: Theme.reduceMotion ? 0 : 340
+                              easing.type: Easing.OutQuint }
         }
         remove: Transition {
             NumberAnimation { property: "opacity"; to: 0
-                              duration: 220; easing.type: Easing.OutQuint }
-            NumberAnimation { property: "x"; to: 56
-                              duration: 220; easing.type: Easing.OutQuint }
+                              duration: Theme.reduceMotion ? 0 : 220
+                              easing.type: Easing.OutQuint }
+            NumberAnimation { property: "x"
+                              to: Theme.reduceMotion ? 0 : 28
+                              duration: Theme.reduceMotion ? 0 : 220
+                              easing.type: Easing.OutQuint }
         }
         displaced: Transition {
             SpringAnimation { property: "y"; spring: Theme.springPanel
