@@ -64,8 +64,19 @@
 //                a missing binary surfaces as an exact error.
 //   Privacy   -> flatpak permission ledger (portal PermissionStore)
 //   Display   -> kscreen-doctor -j (modes/scale/rotation/HDR/mirror)
-// Users/Energy/Printers read real state; their privileged writes
-// (account create/password, logind policy, CUPS admin) stay labelled.
+// Users/Energy/Printers read real state; account create/password
+// go through one pkexec (useradd/chpasswd, secret in a 0600 temp
+// file, never argv) and settle on a getent re-read. Connect/System
+// extras below: known-Wi-Fi password copy (nmcli -s -> clipboard,
+// status only, never the secret), Samba shared-folder list
+// (testparm), hotspot idle-off + energy power schedule (systemd
+// user timers), RTC wake alarm (pkexec rtcwake, wakealarm re-read),
+// rotational-disk runtime sleep (sysfs power/control), per-app
+// firewall ports (ss listeners x firewalld zone ports), VPN kill
+// switch (nftables output table + boot unit, endpoints baked in),
+// background updates (system timer: snapper + pacman), admin
+// polkit rules (49-vision-admin.rules), USB accessory default
+// (authorized_default sysfs). Every write settles on a re-read.
 class SettingsBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Backend)
@@ -381,6 +392,31 @@ class SettingsBackend : public QObject {
     // posX,posY}] from kscreen-doctor -j; empty + displayError when
     // kscreen-doctor is absent (never invented outputs).
     Q_PROPERTY(QVariantList kscreenOutputs READ kscreenOutputs NOTIFY displayChanged)
+    // Connect/System extras (see top comment). Known=false means
+    // the state could not be read — never a guessed off.
+    Q_PROPERTY(QString knownWifiPasswordStatus READ knownWifiPasswordStatus NOTIFY knownWifiChanged)
+    Q_PROPERTY(QString sharedFolders READ sharedFolders NOTIFY networkChanged)
+    Q_PROPERTY(bool hotspotPowerSaving READ hotspotPowerSaving NOTIFY networkChanged)
+    Q_PROPERTY(bool hotspotPowerSavingKnown READ hotspotPowerSavingKnown NOTIFY networkChanged)
+    Q_PROPERTY(bool vpnKillSwitch READ vpnKillSwitch NOTIFY networkChanged)
+    Q_PROPERTY(bool vpnKillSwitchKnown READ vpnKillSwitchKnown NOTIFY networkChanged)
+    Q_PROPERTY(bool diskSleep READ diskSleep NOTIFY wiredChanged)
+    Q_PROPERTY(bool diskSleepKnown READ diskSleepKnown NOTIFY wiredChanged)
+    Q_PROPERTY(QString wakeSchedule READ wakeSchedule NOTIFY wiredChanged)
+    Q_PROPERTY(bool wakeScheduleOn READ wakeScheduleOn NOTIFY wiredChanged)
+    Q_PROPERTY(QString wakeScheduleDays READ wakeScheduleDays NOTIFY wiredChanged)
+    Q_PROPERTY(QString wakeScheduleTime READ wakeScheduleTime NOTIFY wiredChanged)
+    Q_PROPERTY(QString powerScheduleAction READ powerScheduleAction NOTIFY wiredChanged)
+    Q_PROPERTY(QString powerScheduleTime READ powerScheduleTime NOTIFY wiredChanged)
+    // [{app, port, proto, allowed}] listening sockets x firewalld
+    // default-zone open ports; empty + firewallError when unreadable.
+    Q_PROPERTY(QVariantList firewallAppRules READ firewallAppRules NOTIFY connectChanged)
+    Q_PROPERTY(bool backgroundUpdates READ backgroundUpdates NOTIFY wiredChanged)
+    Q_PROPERTY(bool backgroundUpdatesKnown READ backgroundUpdatesKnown NOTIFY wiredChanged)
+    // {known, prefs, updates} from 49-vision-admin.rules markers.
+    Q_PROPERTY(QVariantMap adminChecks READ adminChecks NOTIFY wiredChanged)
+    Q_PROPERTY(QString usbAccessories READ usbAccessories NOTIFY wiredChanged)
+    Q_PROPERTY(QString usersStatus READ usersStatus NOTIFY usersChanged)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -904,6 +940,98 @@ public:
     //        "" / on|off / target output name ("" = unmirror)
     Q_INVOKABLE void setKScreen(const QString& output, const QString& verb,
                                 const QString& value);
+    // --- Connect/System extras -------------------------------------
+    QString knownWifiPasswordStatus() const { return m_knownWifiPwStatus; }
+    // nmcli -s reads the saved secret (NetworkManager/polkit may
+    // ask); it goes straight to the clipboard and is confirmed by
+    // reading the clipboard back. The secret itself is never put
+    // in a property, log or error — only the status line is.
+    Q_INVOKABLE void copyKnownWifiPassword(const QString& uuid,
+                                           const QString& name);
+    QString sharedFolders() const { return m_sharedFolders; }
+    bool hotspotPowerSaving() const { return m_hotspotPowerSaving; }
+    bool hotspotPowerSavingKnown() const { return m_hotspotPowerSavingKnown; }
+    bool vpnKillSwitch() const { return m_vpnKillSwitch; }
+    bool vpnKillSwitchKnown() const { return m_vpnKillSwitchKnown; }
+    // Samba share list (testparm) + hotspot idle-off timer +
+    // kill-switch unit state. Unknowns stay unknown, no banner.
+    Q_INVOKABLE void refreshSharingExtras();
+    // User timer (5 min) that downs the Hotspot profile when its
+    // neighbour table is empty; is-enabled re-read confirms.
+    Q_INVOKABLE void setHotspotPowerSaving(bool on);
+    // nftables inet vision_killswitch output chain: loopback,
+    // DHCP and the VPN server endpoints (read from the saved
+    // profiles, resolved at enable time) may leave on physical
+    // interfaces; everything else must use a tunnel interface
+    // (tun*/wg*/ppp*/tailscale*) or is dropped. Installed as a
+    // boot unit + rules file with one pkexec; the unit state is
+    // the re-read. No endpoint found = honest refusal, because
+    // enabling would lock the VPN itself out.
+    Q_INVOKABLE void setVpnKillSwitch(bool on);
+    bool diskSleep() const { return m_diskSleep; }
+    bool diskSleepKnown() const { return m_diskSleepKnown; }
+    // Rotational disks: device/power/control auto (on) / on (off)
+    // + autosuspend delay, one pkexec; sysfs re-read confirms.
+    // No rotational disk = honest error, never a fake toggle.
+    Q_INVOKABLE void setDiskSleep(bool on);
+    QString wakeSchedule() const { return m_wakeSchedule; }
+    bool wakeScheduleOn() const { return m_wakeOn; }
+    QString wakeScheduleDays() const { return m_wakeDays; }
+    QString wakeScheduleTime() const { return m_wakeTime; }
+    QString powerScheduleAction() const { return m_powerAction; }
+    QString powerScheduleTime() const { return m_powerTime; }
+    Q_INVOKABLE void refreshEnergySchedule();
+    // Days/time are the pane labels; stored as the schedule spec,
+    // and when the wake toggle is on the RTC alarm is re-armed to
+    // the next matching day/time (one-shot hardware alarm).
+    Q_INVOKABLE void setWakeScheduleDays(const QString& label);
+    Q_INVOKABLE void setWakeScheduleTime(const QString& label);
+    // pkexec rtcwake -m no -t <epoch> (or clears wakealarm);
+    // /sys/class/rtc/rtc0/wakealarm re-read confirms.
+    Q_INVOKABLE void setWakeSchedule(bool on);
+    // action: Off|Sleep|Restart|Shut Down at a daily time, via a
+    // systemd user timer calling systemctl suspend/reboot/poweroff
+    // (logind/polkit may refuse at fire time; the journal says so).
+    Q_INVOKABLE void setPowerScheduleAction(const QString& label);
+    Q_INVOKABLE void setPowerScheduleTime(const QString& label);
+    QVariantList firewallAppRules() const { return m_fwAppRules; }
+    Q_INVOKABLE void refreshFirewallApps();
+    // firewalld default zone: --add-port/--remove-port runtime +
+    // permanent (polkit may ask); the port list re-read confirms.
+    // The rule is per listening port, labelled with the app ss
+    // reports for it — Linux has no per-app incoming ACL here.
+    Q_INVOKABLE void setFirewallAppAllowed(int port,
+                                           const QString& proto,
+                                           bool on);
+    bool backgroundUpdates() const { return m_bgUpdates; }
+    bool backgroundUpdatesKnown() const { return m_bgUpdatesKnown; }
+    QVariantMap adminChecks() const { return m_adminChecks; }
+    QString usbAccessories() const { return m_usbAccessories; }
+    Q_INVOKABLE void refreshSecurityExtras();
+    // System timer (weekly): snapper snapshot, then pacman -Syu
+    // --noconfirm. Arch has no security-only channel, so this is
+    // a full update — the pane detail says so. One pkexec installs
+    // or removes the units; is-enabled re-read confirms.
+    Q_INVOKABLE void setBackgroundUpdates(bool on);
+    // key: prefs|updates. Polkit rules requiring AUTH_ADMIN_KEEP
+    // for system-preference actions / pkexec pacman; off removes
+    // the rule and restores the system default (which may still
+    // ask). Re-read of the rules file confirms.
+    Q_INVOKABLE void setAdminCheck(const QString& key, bool on);
+    // label: Allow|Deny -> usb*/authorized_default 1|0 (new USB
+    // devices only; already-connected devices are untouched).
+    Q_INVOKABLE void setUsbAccessories(const QString& label);
+    QString usersStatus() const { return m_usersStatus; }
+    // One pkexec: useradd -m -c <full name> <account>, then
+    // chpasswd from a 0600 temp file (deleted either way).
+    // Confirmed by the account appearing in the getent re-read.
+    Q_INVOKABLE void addUser(const QString& fullName,
+                             const QString& account,
+                             const QString& password);
+    // One pkexec chpasswd for the signed-in user (administrator
+    // approval replaces the current-password check; the sheet
+    // says so). chpasswd exit + getent re-read confirm.
+    Q_INVOKABLE void changePassword(const QString& password);
 signals:
     void connectChanged();
     void focusChanged();
@@ -1104,4 +1232,41 @@ private:
     bool m_stealthKnown = false, m_stealth = false;
     bool m_blockAllKnown = false, m_blockAll = false;
     QString m_firewallZone; // firewalld default zone, when read
+    QString m_knownWifiPwStatus;
+    QString m_sharedFolders = QStringLiteral("Not read yet");
+    bool m_hotspotPowerSaving = false, m_hotspotPowerSavingKnown = false;
+    bool m_vpnKillSwitch = false, m_vpnKillSwitchKnown = false;
+    bool m_diskSleep = false, m_diskSleepKnown = false;
+    QString m_wakeSchedule = QStringLiteral("Not read yet");
+    bool m_wakeOn = false;
+    QString m_wakeDays = QStringLiteral("Weekdays");
+    QString m_wakeTime = QStringLiteral("07:00");
+    QString m_powerAction = QStringLiteral("Off");
+    QString m_powerTime = QStringLiteral("23:00");
+    QVariantList m_fwAppRules;
+    bool m_bgUpdates = false, m_bgUpdatesKnown = false;
+    QVariantMap m_adminChecks{
+        {QStringLiteral("known"), false},
+        {QStringLiteral("prefs"), false},
+        {QStringLiteral("updates"), false}};
+    QString m_usbAccessories = QStringLiteral("Unknown");
+    QString m_usersStatus;
+    void readSharingExtras(std::function<void()> done);
+    // systemctl is-enabled: done(known, on); a missing unit is
+    // known-off, systemctl missing is unknown.
+    void readUnitEnabled(const QString& unit, bool user,
+                         std::function<void(bool, bool)> done);
+    void readFirewallApps(std::function<void()> done);
+    // Write service+timer units, daemon-reload, enable/disable
+    // --now the timer; done("") or the exact systemctl error.
+    void setUserUnitTimer(const QString& timerUnit,
+                          const QString& service,
+                          const QString& timer, bool on,
+                          std::function<void(const QString&)> done);
+    void armWakeSchedule(); // pkexec rtcwake to next matching slot
+    void readDiskSleepState(); // sync sysfs rotational-disk state
+    void readSecurityExtras(std::function<void()> done);
+    void readEnergySchedule(); // sync sysfs + pref spec
+    void applyPowerSchedule(const QString& action,
+                            const QString& time);
 };
