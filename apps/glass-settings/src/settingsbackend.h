@@ -283,6 +283,15 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(double nightShiftTemp READ nightShiftTemp NOTIFY wiredChanged)
     Q_PROPERTY(bool nightShiftUntilTomorrow READ nightShiftUntilTomorrow NOTIFY wiredChanged)
     Q_PROPERTY(double pointerSize READ pointerSize NOTIFY wiredChanged)
+    // Lock/display idle (kscreenlockerrc [Daemon] + powerdevilrc
+    // [AC|Battery][Display], the stores the KDE locker and
+    // PowerDevil read). Labels: "Never" | "5 minutes" | ... ;
+    // requirePasswordAfter: "Immediately" | "5 seconds" |
+    // "1 minute" | "5 minutes" | "Never" (LockGrace/LockOnResume).
+    Q_PROPERTY(QString screenSaverIdle READ screenSaverIdle NOTIFY wiredChanged)
+    Q_PROPERTY(QString displayOffBattery READ displayOffBattery NOTIFY wiredChanged)
+    Q_PROPERTY(QString displayOffAc READ displayOffAc NOTIFY wiredChanged)
+    Q_PROPERTY(QString requirePasswordAfter READ requirePasswordAfter NOTIFY wiredChanged)
     // Focus: modes + active mode from the shared focus/* store the
     // shell enforces. focusModes: [{id,name,active,custom}]
     Q_PROPERTY(QString focusActiveMode READ focusActiveMode NOTIFY focusChanged)
@@ -655,6 +664,16 @@ public:
     Q_INVOKABLE void setNightShiftUntilTomorrow(bool on);
     double pointerSize() const { return m_pointerSize; }
     Q_INVOKABLE void setPointerSize(double v);
+    QString screenSaverIdle() const { return m_screenSaverIdle; }
+    QString displayOffBattery() const { return m_displayOffBattery; }
+    QString displayOffAc() const { return m_displayOffAc; }
+    QString requirePasswordAfter() const { return m_requirePassword; }
+    // Each writes its config store and settles on the re-read
+    // label; a mismatch surfaces in wiredError, never a fake set.
+    Q_INVOKABLE void setScreenSaverIdle(const QString& label);
+    Q_INVOKABLE void setDisplayOffBattery(const QString& label);
+    Q_INVOKABLE void setDisplayOffAc(const QString& label);
+    Q_INVOKABLE void setRequirePasswordAfter(const QString& label);
     QString focusActiveMode() const;
     QVariantList focusModes() const;
     QString focusError() const { return m_focusError; }
@@ -844,6 +863,10 @@ private:
     double m_dblClick = 0.75;
     bool m_precision = true, m_nightUntil = false;
     double m_nightTemp = 0.5, m_pointerSize = 0.17;
+    QString m_screenSaverIdle = QStringLiteral("Never");
+    QString m_displayOffBattery = QStringLiteral("Never");
+    QString m_displayOffAc = QStringLiteral("Never");
+    QString m_requirePassword = QStringLiteral("Immediately");
     QString m_focusError;
     bool m_privacyBusy = false;
     QString m_privacyError;
