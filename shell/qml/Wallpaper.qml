@@ -40,7 +40,7 @@ Window {
             if (list[i].recent === true) out.push(list[i])
         return out }
     property string stageClock: ""
-    function stageBool(key, fallback) {
+    function prefBool(key, fallback) {
         var v = ShellPrefs.sharedGet("customize/" + key, "")
         if (v === "" || v === undefined || v === null) return fallback
         return v === true || v === "true" || v === 1 || v === "1"
@@ -51,13 +51,13 @@ Window {
         win.revealMode = String(ShellPrefs.sharedGet(
             "customize/desktop-dock-click-wallpaper-to-reveal-desktop",
             "Always"))
-        win.stageOn = win.stageBool(
+        win.stageOn = win.prefBool(
             "desktop-dock-stage-manager", false)
-        win.stageRecent = win.stageBool(
+        win.stageRecent = win.prefBool(
             "desktop-dock-show-recent-apps-in-stage-manager", true)
-        win.stageItems = win.stageBool(
+        win.stageItems = win.prefBool(
             "desktop-dock-show-items-in-stage-manager", false)
-        win.stageWidgets = win.stageBool(
+        win.stageWidgets = win.prefBool(
             "desktop-dock-show-widgets-in-stage-manager", false)
         if (win.stageOn) Apps.refreshRunning()
         // Settings > Trackpad/Mouse gestures (shared customize/*):
@@ -83,12 +83,43 @@ Window {
             && String(ShellPrefs.sharedGet(
                 "customize/mouse-swipe-between-full-screen-apps",
                 "Swipe with two fingers")) !== "Off"
+        // Settings > Mouse/Trackpad > Smart zoom + Trackpad >
+        // Rotate (shared customize/*, live): a double-click /
+        // two-finger double-tap on the desktop zooms the picture
+        // to that point (again to return), and a two-finger
+        // rotate turns the picture with the gesture, springing
+        // back on release. Qt does not say whether a double-tap
+        // came from mouse or trackpad, so -- like swipeSpaces
+        // above -- Off on either Smart zoom row disables it.
+        win.smartZoom = win.prefBool("mouse-smart-zoom", true)
+            && win.prefBool(
+                "trackpad-smart-zoom-double-tap-with-two-fingers",
+                true)
+        if (!win.smartZoom && win.zoomed) win.setZoom(false, 0, 0)
+        win.rotateGesture = win.prefBool("trackpad-rotate", true)
+        if (!win.rotateGesture) win.artRotation = 0
         win.refreshShuffle()
     }
     property bool ncGesture: true
     property bool launcherGesture: true
     property bool showDesktopGesture: true
     property bool swipeSpaces: true
+    property bool smartZoom: true
+    property bool rotateGesture: true
+    property bool zoomed: false
+    property real artRotation: 0
+    property bool pinchActive: false
+    // Smart zoom (above): scale the picture about the tapped
+    // point, clamped so its edges never leave the screen.
+    function setZoom(on, px, py) {
+        win.zoomed = on
+        var s = on ? 1.6 : 1
+        artWrap.scale = s
+        artWrap.x = Math.max(win.width * (1 - s),
+                             Math.min(0, px * (1 - s)))
+        artWrap.y = Math.max(win.height * (1 - s),
+                              Math.min(0, py * (1 - s)))
+    }
     property real gestureAccum: 0
     property double gestureCooldownUntil: 0
     function noteDesktopScroll(deltaX, atRightEdge) {
@@ -139,8 +170,30 @@ Window {
             event.accepted = true
         } }
     PinchHandler {
-        onActiveChanged: if (!active) win.pinchFired = false
-        onScaleChanged: win.notePinch(scale)
+        id: pinch
+        // PinchHandler scale/rotation are cumulative across
+        // gestures, so judge each gesture by its delta from the
+        // value at grab time -- absolute thresholds would fire
+        // instantly on every gesture after the first.
+        property real startScale: 1
+        property real startRotation: 0
+        onActiveChanged: {
+            win.pinchActive = active
+            if (active) {
+                pinch.startScale = scale
+                pinch.startRotation = rotation
+            } else {
+                win.pinchFired = false
+                win.artRotation = 0
+            }
+        }
+        onScaleChanged: if (pinch.startScale > 0)
+            win.notePinch(scale / pinch.startScale)
+        onRotationChanged: {
+            if (!win.rotateGesture || ShellState.locked) return
+            win.artRotation = Math.max(-24, Math.min(24,
+                rotation - pinch.startRotation))
+        }
     }
     MouseArea { anchors.fill: parent
         onClicked: {
@@ -148,6 +201,13 @@ Window {
                     || (win.revealMode === "Only in Stage"
                         && win.stageOn))
                 System.showDesktop()
+        }
+        // Smart zoom (see refresh): the two single clicks above
+        // still reveal the desktop first, as on macOS; the
+        // double-tap then zooms the picture to the tap point.
+        onDoubleClicked: mouse => {
+            if (win.smartZoom && !ShellState.locked)
+                win.setZoom(!win.zoomed, mouse.x, mouse.y)
         } }
     // Settings > Wallpaper > Shuffle wallpapers + Change picture
     // (shared customize/wallpaper-col-*): rotates the built-in
@@ -199,9 +259,10 @@ Window {
                   function onLightChanged() { win.refresh() } }
     // Procedural fallback: broad architectural folds, luminous shoulder,
     // calm centre — same geometry the shipped art was rendered from.
+    // The gradient field stays unrotated/unzoomed behind the
+    // picture, so a Rotate gesture reveals it at the corners
+    // instead of the bare window colour.
     Rectangle { anchors.fill: parent
-        visible: art.status !== Image.Ready
-                 || win.fill === "fit" || win.fill === "centre"
         gradient: Gradient {
             GradientStop { position: 0.0
                 color: Theme.light ? "#f2e9dd" : "#232a44" }
@@ -210,6 +271,29 @@ Window {
             GradientStop { position: 1.0
                 color: Theme.light ? "#cfc4d4" : "#10131f" }
         } }
+    // Smart zoom scales/translates this wrapper about the tap
+    // point (setZoom); Rotate turns the inner item with the
+    // gesture and springs back on release. The Stage strip
+    // below is outside both -- UI never zooms or rotates.
+    Item { id: artWrap
+        width: win.width; height: win.height
+        transformOrigin: Item.TopLeft
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : 320
+            easing.type: Easing.OutCubic } }
+        Behavior on x { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : 320
+            easing.type: Easing.OutCubic } }
+        Behavior on y { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : 320
+            easing.type: Easing.OutCubic } }
+        Item { id: artRotate
+            anchors.fill: parent
+            rotation: win.artRotation
+            Behavior on rotation { enabled: !win.pinchActive
+                NumberAnimation {
+                    duration: Theme.reduceMotion ? 0 : 380
+                    easing.type: Easing.OutBack } }
     Canvas { anchors.fill: parent
         visible: art.status !== Image.Ready
                  || win.fill === "fit" || win.fill === "centre"
@@ -248,6 +332,8 @@ Window {
                 : win.fill === "stretch" ? Image.Stretch
                 : win.fill === "centre" ? Image.Pad
                 : Image.PreserveAspectCrop
+    }
+        }
     }
     // Stage strip (see stageOn above): recent apps launch on
     // click, items open Downloads/Trash, the widget card shows
