@@ -115,3 +115,46 @@ chrome must not). Full per-app notes: DESIGN_ALIGNMENT_ALL §6.
 | glass-translate | 1 | 5 [14, 20] | [10.0] | 27 | 0 | [] |
 | glass-weather | 1 | 25 [10, 11, 12, 13, 14, 15, 24, 28, 30, 84] | [2.5, 4.5, 10.0] | 30 | 37 | [] |
 | shell | 31 | 114 [10, 11, 12, 13, 14, 16, 17, 18, 22, 24, 26, 96] | [2.0, 3.0, 3.5, 4.0, 5.0, 8.0, 9.5, 10.0, 11.0, 13.0, 17.0, 19.0, 21.0, 22.0, 23.0, 24.0, 32.0] | 175 | 37 | [50, 60, 70, 80, 90, 110, 140, 160, 180, 200, 240, 320, 360, 380, 400, 550] |
+| glass-ui | 27 | 5 [9, 16, 20, 24] | [1.0, 2.0, 3.0, 10.0, 11.0, 13.0, 17.0, 19.0, 32.0] | 63 | 12 | [120] |
+
+Reading: shell is least tokenised (114 literal font sizes, 17 off-set
+radii, 16 literal durations); Calendar/Clock/Weather/Music carry the
+most literal type; Settings is best aligned but has 128 hardcoded hex
+(mostly pane artwork/swatches — verify chrome vs content). Archive/
+Text already token-clean on type. No shipped app is zero-motion now
+(other teams landed motion during polish8); quality of that motion
+(spring vs OutCubic literal) is per-app owner work against §1 tokens.
+
+## 3. Verification (2026-12-18, Qt 6.4.2 offscreen, no ISO)
+- **Compile:** `cmake -S apps/glass-ui` + build rc 0 (incl.
+  Team8Motion/GlassSpring/GlassChevron registration).
+- **qmllint 0:** `glass-ui_qmllint` target rc 0, 0 warnings;
+  consumer demo `qmllint -I <build> Demo.qml` rc 0.
+- **Interrupt:** GlassSpring probe reverse mid-flight:
+  `interruptJump=0.000 settled=0.000`.
+- **Screenshots** `screenshots/polish8/team8/` dark+light ×
+  main/dialog/sheet (6 PNG, visually checked): sidebar accent
+  selection, grouped header aligned to label column, detail row 48,
+  toggle/slider/segmented, dialog r18, sheet. Segmented crash
+  found+fixed during this pass (see above) — retest on target Qt.
+
+## 4. Honest missing / not done
+- **App files not fixed** (by design — other owners): literal font
+  sizes, off-set radii, hardcoded hex, sidebar widths ≠232,
+  literal durations in §2 table remain until each app owner
+  tokenises against Theme. Tokens now exist for all of them.
+- Shell components still hand-roll slide+fade with one duration
+  token (RM therefore 0 = instant, no fade) and literal
+  type/radius/durations; needs PanelTransition adoption + split
+  spatial/opacity tokens by shell owner. Shell Theme duplicate
+  still exists (mirror, not yet `import GlassUI`).
+- Pane/tab transitions: `Team8Motion` host + `SelectionPill` are
+  registered and ready, but no app was rewired in this pass
+  (Settings sidebar 242→232, pane host, pill = Settings owner).
+- Sub-dialog adoption per app deliberately **not** forced
+  (Pratik correction); only shared component motion/tokens fixed.
+- Frame pacing on real hardware (60/120/185 Hz), trackpad flick
+  velocity, screen-reader announcements, Devanagari clipping:
+  not measured — offscreen Qt only, KVM/PC gate.
+- `docs/team8/` originals left in place (other teams may reference);
+  coordinator can delete once nothing imports them.
