@@ -237,6 +237,7 @@ Window {
                          anchors.verticalCenter: parent.verticalCenter
                          color: win.ink; visible: System.wifiAvailable }
             SystemIcon { name: "battery"; width: 21; height: 16; color: win.ink
+                         level: System.battery
                          anchors.verticalCenter: parent.verticalCenter
                          visible: System.battery >= 0 }
             Text { text: System.battery >= 0 ? System.battery + "%" : ""
@@ -247,7 +248,10 @@ Window {
     MouseArea { anchors.fill: parent
         onClicked: { win.revealed = true; password.forceActiveFocus() } }
     // ---- Clock: date over huge glyph-glass time, top-centre.
-    Column { id: clockCol; anchors.top: parent.top; anchors.topMargin: 52
+    Column { id: clockCol; anchors.top: parent.top
+        anchors.topMargin: Math.max(28, win.height * 0.055)
+        readonly property int clockSize: Math.max(72, Math.min(172,
+            win.width * 0.13, win.height * 0.23))
         anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
         property real entered: 0
         opacity: entered
@@ -256,7 +260,8 @@ Window {
             from: 0; to: 1; duration: win.reduceMotion ? 0 : 650
             easing.type: Easing.OutQuint }
         Item { anchors.horizontalCenter: parent.horizontalCenter
-               width: 520; height: date.implicitHeight + 4
+               width: Math.min(520, win.width - 32)
+               height: date.implicitHeight + 4
             Text { text: date.text; x: 1; y: 2; width: parent.width
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
@@ -273,21 +278,22 @@ Window {
                    font.family: Theme.font; font.pixelSize: 23
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 } }
         Item { anchors.horizontalCenter: parent.horizontalCenter
-               width: 640; height: time.implicitHeight
+               width: Math.min(640, win.width - 32)
+               height: time.implicitHeight
             // Refraction ghost: displaced tinted copy under translucent fill.
             Text { text: time.text; x: 3; y: 3; width: parent.width
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
                    color: win.light ? Qt.rgba(0.85,0.45,0.55,0.22)
                                     : Qt.rgba(0.35,0.65,1,0.28)
-                   font.family: Theme.font; font.pixelSize: 172
-                   font.weight: Font.Medium; font.letterSpacing: -7 }
+                   font.family: Theme.font; font.pixelSize: clockCol.clockSize
+                   font.weight: Font.Medium; font.letterSpacing: -clockCol.clockSize * 0.04 }
             Text { text: time.text; x: -2; y: -2; width: parent.width
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
                    color: Qt.rgba(1,1,1, win.light ? 0.22 : 0.10)
-                   font.family: Theme.font; font.pixelSize: 172
-                   font.weight: Font.Medium; font.letterSpacing: -7 }
+                   font.family: Theme.font; font.pixelSize: clockCol.clockSize
+                   font.weight: Font.Medium; font.letterSpacing: -clockCol.clockSize * 0.04 }
             Text { id: time; width: parent.width
                    horizontalAlignment: Text.AlignHCenter
                    color: win.reduceTransparency ? win.ink
@@ -295,8 +301,8 @@ Window {
                                     : Qt.rgba(1,1,1,0.10)
                    style: Text.Outline
                    styleColor: Qt.rgba(1,1,1, win.light ? 0.72 : 0.58)
-                   font.family: Theme.font; font.pixelSize: 172
-                   font.weight: Font.Medium; font.letterSpacing: -7 } }
+                   font.family: Theme.font; font.pixelSize: clockCol.clockSize
+                   font.weight: Font.Medium; font.letterSpacing: -clockCol.clockSize * 0.04 } }
         function tick() { var n = new Date()
             date.text = Qt.formatDateTime(n, "ddd, MMM d")
             time.text = Qt.formatDateTime(n, "h:mm") }
@@ -331,9 +337,10 @@ Window {
                 gradient: Gradient { GradientStop { position: 0; color: "#4d8fe8" }
                                      GradientStop { position: 0.55; color: "#6a4fd0" }
                                      GradientStop { position: 1; color: "#b04fc0" } }
-                Rectangle { anchors.top: parent.top; anchors.topMargin: 5
+                Rectangle { anchors.top: parent.top; anchors.topMargin: 9
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: 56; height: 30; radius: 15; color: Qt.rgba(1,1,1,0.28) }
+                    width: 40; height: 21; radius: 10
+                    color: Qt.rgba(1,1,1,0.22) }
                 Text { anchors.centerIn: parent; color: "white"
                        text: win.displayName !== "" ? win.displayName.charAt(0).toUpperCase() : "?"
                        font.family: Theme.font; font.pixelSize: 34; font.weight: Font.DemiBold } }
@@ -405,17 +412,39 @@ Window {
                                ? TextInput.Normal : TextInput.Password } }
             Rectangle { visible: password.text !== "" && !System.authenticating
                 width: 32; height: 32; radius: 16; color: Theme.accent
+                scale: submitArea.pressed ? 0.9 : 1
+                Behavior on scale { enabled: !win.reduceMotion
+                    SpringAnimation { spring: Theme.springSnap
+                    damping: Theme.springDamping; epsilon: 0.002 } }
                 anchors.right: parent.right; anchors.rightMargin: 7
                 anchors.verticalCenter: parent.verticalCenter
                 SystemIcon { anchors.centerIn: parent; name: "chevron-right"
                     width: 16; height: 16; color: "white" }
-                MouseArea { anchors.fill: parent; onClicked: win.submit() } } }
-        Text { visible: !win.revealed
+                MouseArea { id: submitArea; anchors.fill: parent
+                            onClicked: win.submit() } } }
+        Text { opacity: win.revealed ? 0 : 1
+               height: win.revealed ? 0 : implicitHeight
+               Behavior on height { enabled: !win.reduceMotion
+                   SpringAnimation { spring: Theme.springPanel
+                   damping: Theme.springDamping; epsilon: 0.1 } }
+               Behavior on opacity { NumberAnimation {
+                   duration: win.reduceMotion ? 0 : 200
+                   easing.type: Easing.OutQuint } }
                text: "Click or press any key to log in"
                color: win.inkSoft; font.family: Theme.font; font.pixelSize: 13
                anchors.horizontalCenter: parent.horizontalCenter }
-        Rectangle { visible: System.authAvailable && win.revealed && win.error !== ""
-               width: errText.implicitWidth + 28; height: 28; radius: 14
+        Rectangle { visible: opacity > 0.01
+               opacity: System.authAvailable && win.revealed
+                        && win.error !== "" ? 1 : 0
+               Behavior on opacity { NumberAnimation {
+                   duration: win.reduceMotion ? 0 : 200
+                   easing.type: Easing.OutQuint } }
+               width: errText.implicitWidth + 28
+               height: opacity > 0.01 ? 28 : 0
+               Behavior on height { enabled: !win.reduceMotion
+                   SpringAnimation { spring: Theme.springPanel
+                   damping: Theme.springDamping; epsilon: 0.1 } }
+               radius: 14
                color: win.panelGlass; border.color: Qt.rgba(1,0.62,0.04,0.55); border.width: 1
                anchors.horizontalCenter: parent.horizontalCenter
                Text { id: errText; anchors.centerIn: parent; text: win.error
@@ -425,8 +454,12 @@ Window {
         // typing inference otherwise, and an honest "couldn't detect"
         // after repeated failures when neither source reports. Fixed
         // height slot so it never shifts the login cluster.
-        Item { visible: System.authAvailable && win.revealed
-               width: 320; height: 24
+        Item { visible: height > 0.5
+               width: 320
+               height: System.authAvailable && win.revealed ? 24 : 0
+               Behavior on height { enabled: !win.reduceMotion
+                   SpringAnimation { spring: Theme.springPanel
+                   damping: Theme.springDamping; epsilon: 0.1 } }
                anchors.horizontalCenter: parent.horizontalCenter
             Rectangle { anchors.centerIn: parent
                 width: capsRow.implicitWidth + 24; height: 24; radius: 12
@@ -497,6 +530,7 @@ Window {
                 Column { anchors.left: parent.left; anchors.leftMargin: 58
                          anchors.verticalCenter: parent.verticalCenter; spacing: 1
                     Text { text: notifItem.modelData.app; color: win.inkSoft
+                           width: 256; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
                     Text { text: notifItem.modelData.summary; color: win.ink; elide: Text.ElideRight
                            width: 256; font.family: Theme.font; font.pixelSize: 13 } } } } }
@@ -571,20 +605,20 @@ Window {
                        font.family: Theme.font; font.pixelSize: 12; font.bold: a11yItem.on }
                 MouseArea { anchors.fill: parent
                     onClicked: {
-                        a11yItem.on = !a11yItem.on
+                        var next = !a11yItem.on
                         ShellPrefs.sharedSet(
                             a11yItem.modelData === "Reduce Motion"
                                 ? "a11y/reduceMotion" : "a11y/reduceTransparency",
-                            a11yItem.on)
+                            next)
                         ShellPrefs.setString(
                             a11yItem.modelData === "Reduce Motion"
                                 ? "a11y/reduce-motion" : "a11y/reduce-transparency",
-                            a11yItem.on ? "1" : "0")
+                            next ? "1" : "0")
                         // Via Theme, not win.*: win mirrors Theme by
                         // binding and assigning would break it.
                         if (a11yItem.modelData === "Reduce Motion")
-                            Theme.reduceMotion = a11yItem.on
-                        else Theme.reduceTransparency = a11yItem.on } } } }
+                            Theme.reduceMotion = next
+                        else Theme.reduceTransparency = next } } } }
         Row { anchors.right: parent.right; spacing: 10
             Rectangle { width: 42; height: 42; radius: 21; color: win.panelGlass
                 border.color: win.glassEdge; border.width: 1
