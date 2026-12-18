@@ -11,7 +11,16 @@
 #include <QUrl>
 #include <algorithm>
 #include <functional>
-AppsModel::AppsModel(QObject* p):QAbstractListModel(p){reload();}
+AppsModel::AppsModel(QObject* p):QAbstractListModel(p){
+    reload();
+    // Watch Trash so the Dock empty/full state tracks trashing done in
+    // Files (or anywhere else) without waiting for the Dock's poll.
+    // The dirs may not exist before the first trashing; refreshTrash()
+    // re-arms the watch whenever they appear.
+    connect(&m_trashWatcher,&QFileSystemWatcher::directoryChanged,
+            this,[this](const QString&){ refreshTrash(); });
+    refreshTrash();
+}
 QHash<int,QByteArray> AppsModel::roleNames() const {
     return {{NameRole,"name"},{ExecRole,"exec"},{IconRole,"icon"},{CommentRole,"comment"},
             {TerminalRole,"terminal"},{KeywordsRole,"keywords"},{CategoriesRole,"categories"}};
@@ -154,6 +163,10 @@ bool AppsModel::openPath(const QString& path) const {
     if(path.isEmpty()||!QFileInfo::exists(path)) return false;
     return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
 }
+bool AppsModel::launchProgram(const QString& program,const QStringList& args) const {
+    if(program.isEmpty()) return false;
+    return QProcess::startDetached(program,args);
+}
 bool AppsModel::launchExec(const QString& exec,bool terminal) const {
     QString cmd=exec;
     // Strip freedesktop field codes (%f %F %u %U %i %c %k ...).
@@ -161,7 +174,80 @@ bool AppsModel::launchExec(const QString& exec,bool terminal) const {
     QStringList parts=QProcess::splitCommand(cmd.trimmed());
     if(parts.isEmpty()) return false;
     if(terminal){ parts.prepend(QStringLiteral("-e")); parts.prepend(QStringLiteral("konsole")); }
-    return QProcess::startDetached(parts.takeFirst(),parts);
+    return launchProgram(parts.takeFirst(),parts);
+}
+// --- Trash / Downloads stacks -------------------------------------------
+// Freedesktop trash home: $XDG_DATA_HOME/Trash (usually
+// ~/.local/share/Trash), items in files/, metadata in info/.
+// QStandardPaths has no TrashLocation; GenericDataLocation is
+// $XDG_DATA_HOME. Files uses the same derivation, so both agree.
+QString AppsModel::trashPath() const {
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+           + QStringLiteral("/Trash");
+}
+QString AppsModel::trashFilesDir() const { return trashPath()+QStringLiteral("/files"); }
+QString AppsModel::trashInfoDir() const { return trashPath()+QStringLiteral("/info"); }
+void AppsModel::refreshTrash(){
+    const QString files=trashFilesDir();
+    // (Re-)arm the watcher: QFileSystemWatcher drops paths that are
+    // deleted, and Trash/files only appears at the first trashing.
+    for(const QString& dir:{trashPath(),files,trashInfoDir()})
+        if(QFileInfo(dir).isDir() && !m_trashWatcher.directories().contains(dir))
+            m_trashWatcher.addPath(dir);
+    int count=0;
+    if(QFileInfo(files).isDir())
+        count=int(QDir(files).entryList(QDir::AllEntries|QDir::Hidden
+                                        |QDir::NoDotAndDotDot).size());
+    if(count!=m_trashCount){ m_trashCount=count; emit trashChanged(); }
+}
+bool AppsModel::openTrash() const {
+    // Create the dirs so Files opens an empty Trash instead of an
+    // error on a profile that has never trashed anything.
+    QDir().mkpath(trashFilesDir());
+    QDir().mkpath(trashInfoDir());
+    if(launchProgram(QStringLiteral("glass-files"),{QStringLiteral("trash://")}))
+        return true;
+    // No first-party Files installed: hand trash:/// to whatever file
+    // manager the system registered, rather than doing nothing.
+    return QDesktopServices::openUrl(QUrl(QStringLiteral("trash:///")));
+}
+bool AppsModel::openDownloads() const {
+    const QString dir=QStandardPaths::writableLocation(
+        QStandardPaths::DownloadLocation);
+    if(!dir.isEmpty() && launchProgram(QStringLiteral("glass-files"),{dir}))
+        return true;
+    return !dir.isEmpty() && openPath(dir);
+}
+bool AppsModel::emptyTrash(){
+    const QString files=trashFilesDir(), info=trashInfoDir();
+    // Safety: refuse unless both targets are exactly the derived
+    // Trash subdirectories (never a bare home/root-ish path).
+    if(!files.endsWith(QStringLiteral("/Trash/files"))
+       || !info.endsWith(QStringLiteral("/Trash/info"))
+       || trashPath().size()<8)
+        return false;
+    bool ok=true;
+    const auto clearDir=[&](const QString& dir,bool infoOnly){
+        if(!QFileInfo(dir).isDir()) return;
+        const QFileInfoList entries=QDir(dir).entryInfoList(
+            QDir::AllEntries|QDir::Hidden|QDir::NoDotAndDotDot);
+        for(const QFileInfo& e:entries){
+            if(infoOnly && !e.fileName().endsWith(QStringLiteral(".trashinfo")))
+                continue;
+            // Symlinks (incl. to directories) are unlinked, never
+            // followed into removeRecursively().
+            const bool gone=(e.isDir() && !e.isSymLink())
+                ? QDir(e.absoluteFilePath()).removeRecursively()
+                : QFile::remove(e.absoluteFilePath());
+            if(!gone) ok=false;
+        }
+    };
+    clearDir(files,false);
+    clearDir(info,true);
+    // Cached per-directory sizes are stale once emptied (spec file).
+    QFile::remove(trashPath()+QStringLiteral("/directorysizes"));
+    refreshTrash();
+    return ok && m_trashCount==0;
 }
 bool AppsModel::launch(int row) const {
     if(row<0||row>=m_apps.size()) return false;
