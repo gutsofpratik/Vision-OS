@@ -92,8 +92,9 @@ username, invitation email, password; discovered calendars with the
 ticked one receiving new events; sync status/errors verbatim.
 Password storage: QtKeychain when the build finds Qt6Keychain
 (CMake optional, `GLASS_HAVE_QTKEYCHAIN`), else
-`GLASS_CALDAV_PASSWORD`, else a 0600 file in the app data folder —
-the sheet labels which. Account config (never the password) is
+`GLASS_CALDAV_PASSWORD`, else memory-only for the session (typed
+again next launch) — the password is never persisted in plaintext,
+and the sheet labels which source is in use. Account config (never the password) is
 `caldav.json` beside `events.json`. Auth is HTTP Basic/Digest via
 the Qt challenge (app passwords where providers require them);
 OAuth-only providers (e.g. Google) will refuse honestly with 401.
@@ -106,3 +107,38 @@ local); RSVP writes PARTSTAT to the resource (no RFC 6638 iTIP
 outbox scheduling); a VTODO shows on its DUE date. NOT yet verified
 against a live server — static syntax/qmllint sanity only in this
 pass; first real-server sync is the test.
+
+Sync hardening pass (2026-12-18, Task A): transient failures
+(429/502/503/504, offline-class) retry with backoff+jitter honouring
+Retry-After, only for read-only verbs or precondition-guarded
+PUT/DELETE; 401 (incl. OAuth/Bearer-only servers), 403, 407 and TLS
+failures are named distinctly and stop the sync chain instead of
+hammering every calendar/item. A redirect answer to PUT/DELETE is a
+failure, never a silent success. An unparseable 207 listing is not
+trusted for deletion detection. No unguarded overwrite: PUT/DELETE
+without a known etag become a conflict/queued item (412s learn the
+server etag via PROPFIND so Keep Mine pushes guarded; only an
+explicit Keep Mine with no learnable etag pushes unguarded).
+Override-only edits now push (group-dirty), edits during an in-flight
+PUT stay dirty (content fingerprint), SEQUENCE bumps per revision,
+tombstoned items are not resurrected by the pull, duplicate-UID and
+override-only resources are skipped loudly, syncNow/connect during a
+run queue a rerun, remove/switch account mid-sync invalidates the run
+(generation) and detaches the old account's events/tombstones, and
+`lastSync` only advances on a fully clean sync. Plain-http servers
+are refused except loopback, and credentials embedded in the server
+URL are rejected (they would persist in caldav.json). A plaintext
+password file from older builds is read into memory once and deleted.
+Redirects are followed manually (read-only verbs, or 307/308 for
+PUT/DELETE; credentials stripped cross-host, https downgrade
+refused) because Qt's automatic policy converts a redirected PUT to
+GET, letting a login-page 200 masquerade as a stored event.
+Verified in this pass: standalone compile (Qt 6.4, -Wall -Wextra,
+both QtKeychain and no-keychain branches), qmllint parse, and a
+functional smoke test against a local CalDAV stub (discovery/pull,
+If-Match push + SEQUENCE bump, both-sides-changed conflict with
+learned etag, Keep Mine guarded push, garbage-207 listing not
+deleting locals, 503+Retry-After retry reported in status, redirect
+PUT failing with the edit staying dirty, userinfo/http refusals).
+Still needs a real CalDAV server (Radicale/Nextcloud/iCloud) session:
+auth challenges, discovery shapes, and server etag behaviour vary.
