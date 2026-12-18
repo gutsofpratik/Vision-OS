@@ -184,3 +184,182 @@ QString NotesBackend::duplicateNote(const QString& id) {
             ? QStringLiteral("Untitled copy") : title + QStringLiteral(" copy");
         m[QStringLiteral("deleted")] = false;
         m[QStringLiteral("created")] = nowIso();
+        m[QStringLiteral("updated")] = nowIso();
+        m_notes.prepend(m);
+        persist();
+        return m.value(QStringLiteral("id")).toString();
+    }
+    return QString();
+}
+void NotesBackend::removeNote(const QString& id) {
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            m[QStringLiteral("deleted")] = true;
+            m[QStringLiteral("updated")] = nowIso();
+            v = m; break;
+        }
+    }
+    persist();
+}
+void NotesBackend::restoreNote(const QString& id) {
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            m[QStringLiteral("deleted")] = false;
+            if (!m_folders.contains(m.value(QStringLiteral("folder")).toString()))
+                m[QStringLiteral("folder")] = kHome;
+            v = m; break;
+        }
+    }
+    persist();
+}
+void NotesBackend::purgeNote(const QString& id) {
+    for (int i = 0; i < m_notes.size(); ++i)
+        if (m_notes[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            m_notes.removeAt(i); break;
+        }
+    persist();
+}
+void NotesBackend::emptyTrash() {
+    m_notes.erase(std::remove_if(m_notes.begin(), m_notes.end(),
+        [](const QVariant& v) {
+            return v.toMap().value(QStringLiteral("deleted")).toBool();
+        }), m_notes.end());
+    persist();
+}
+bool NotesBackend::createFolder(const QString& name) {
+    const QString clean = name.trimmed().left(40);
+    if (clean.isEmpty() || isPseudo(clean)) {
+        m_error = QStringLiteral("That folder name cannot be used."); emit changed();
+        return false;
+    }
+    for (const QString& f : m_folders)
+        if (f.compare(clean, Qt::CaseInsensitive) == 0) {
+            m_error = QStringLiteral("A folder with that name already exists.");
+            emit changed(); return false;
+        }
+    m_folders << clean;
+    persistFolders();
+    return m_error.isEmpty();
+}
+bool NotesBackend::renameFolder(const QString& oldName, const QString& newName) {
+    const QString clean = newName.trimmed().left(40);
+    if (oldName == kHome || !m_folders.contains(oldName) || clean.isEmpty()
+        || isPseudo(clean)) {
+        m_error = QStringLiteral("That folder cannot be renamed to that name.");
+        emit changed(); return false;
+    }
+    for (const QString& f : m_folders)
+        if (f != oldName && f.compare(clean, Qt::CaseInsensitive) == 0) {
+            m_error = QStringLiteral("A folder with that name already exists.");
+            emit changed(); return false;
+        }
+    m_folders[m_folders.indexOf(oldName)] = clean;
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("folder")).toString() == oldName) {
+            m[QStringLiteral("folder")] = clean; v = m;
+        }
+    }
+    persistFolders();
+    const QString folderError = m_error;
+    persist();
+    if (!folderError.isEmpty()) m_error = folderError;
+    return m_error.isEmpty();
+}
+void NotesBackend::removeFolder(const QString& name) {
+    if (name == kHome || !m_folders.contains(name)) return;
+    m_folders.removeAll(name);
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("folder")).toString() == name) {
+            m[QStringLiteral("folder")] = kHome; v = m;
+        }
+    }
+    persistFolders();
+    const QString folderError = m_error;
+    persist();
+    if (!folderError.isEmpty()) { m_error = folderError; emit changed(); }
+}
+int NotesBackend::folderCount(const QString& folder) const {
+    int n = 0;
+    for (const QVariant& v : m_notes) {
+        const QVariantMap m = v.toMap();
+        const bool deleted = m.value(QStringLiteral("deleted")).toBool();
+        if (folder == QStringLiteral("Recently Deleted")) { if (deleted) ++n; }
+        else if (deleted) continue;
+        else if (folder == QStringLiteral("All Notes")) ++n;
+        else if (folder == QStringLiteral("Pinned")) {
+            if (m.value(QStringLiteral("pinned")).toBool()) ++n;
+        } else if (m.value(QStringLiteral("folder")).toString() == folder) ++n;
+    }
+    return n;
+}
+QVariantList NotesBackend::search(const QString& query, const QString& folder) const {
+    const QString q = query.trimmed();
+    QVariantList out;
+    for (const QVariant& v : m_notes) {
+        const QVariantMap m = v.toMap();
+        const bool deleted = m.value(QStringLiteral("deleted")).toBool();
+        if (folder == QStringLiteral("Recently Deleted")) { if (!deleted) continue; }
+        else if (deleted) continue;
+        else if (folder == QStringLiteral("Pinned")) {
+            if (!m.value(QStringLiteral("pinned")).toBool()) continue;
+        } else if (folder != QStringLiteral("All Notes")
+                   && m.value(QStringLiteral("folder")).toString() != folder) continue;
+        if (!q.isEmpty()
+            && !m.value(QStringLiteral("title")).toString().contains(q, Qt::CaseInsensitive)
+            && !plainText(m.value(QStringLiteral("body")).toString())
+                    .contains(q, Qt::CaseInsensitive))
+            continue;
+        out << enriched(m);
+    }
+    return out;
+}
+QVariantMap NotesBackend::noteById(const QString& id) const {
+    for (const QVariant& v : m_notes)
+        if (v.toMap().value(QStringLiteral("id")).toString() == id)
+            return enriched(v.toMap());
+    return {};
+}
+
+void NotesBackend::formatSelection(QObject* document, int selStart,
+                                   int selEnd, const QString& kind) {
+    auto* quickDoc = qobject_cast<QQuickTextDocument*>(document);
+    if (!quickDoc || !quickDoc->textDocument()) return;
+    QTextDocument* doc = quickDoc->textDocument();
+    QTextCursor cursor(doc);
+    const int lo = qBound(0, qMin(selStart, selEnd), doc->characterCount());
+    const int hi = qBound(0, qMax(selStart, selEnd), doc->characterCount());
+    cursor.setPosition(lo);
+    cursor.setPosition(hi, QTextCursor::KeepAnchor);
+    const QTextCharFormat current = cursor.charFormat();
+
+    if (kind == QStringLiteral("bold") || kind == QStringLiteral("italic")
+        || kind == QStringLiteral("underline") || kind == QStringLiteral("strike")
+        || kind == QStringLiteral("code")) {
+        QTextCharFormat fmt;
+        if (kind == QStringLiteral("bold"))
+            fmt.setFontWeight(current.fontWeight() >= QFont::Bold
+                              ? QFont::Normal : QFont::Bold);
+        else if (kind == QStringLiteral("italic"))
+            fmt.setFontItalic(!current.fontItalic());
+        else if (kind == QStringLiteral("underline"))
+            fmt.setFontUnderline(!current.fontUnderline());
+        else if (kind == QStringLiteral("strike"))
+            fmt.setFontStrikeOut(!current.fontStrikeOut());
+        else
+            fmt.setFontFamilies(QStringList{
+                current.fontFamilies().toStringList().contains(QStringLiteral("JetBrains Mono"))
+                    ? QStringLiteral("Inter")
+                    : QStringLiteral("JetBrains Mono")});
+        cursor.mergeCharFormat(fmt);
+    } else if (kind == QStringLiteral("title")
+               || kind == QStringLiteral("heading")
+               || kind == QStringLiteral("body")) {
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        QTextCharFormat fmt;
+        if (kind == QStringLiteral("title")) {
+            fmt.setFontPointSize(20);
