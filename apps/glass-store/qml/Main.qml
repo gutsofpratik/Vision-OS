@@ -393,3 +393,105 @@ GlassWindow {
                                 running: !Theme.reduceMotion && win.page === "discover"
                                 loops: Animation.Infinite
                                 NumberAnimation { to: -6; duration: 2600; easing.type: Easing.InOutSine }
+                                NumberAnimation { to: 0; duration: 2600; easing.type: Easing.InOutSine } } } }
+                    HeroTile { icon: "play"; from: "#30d158"; to: "#64d2ff"
+                               width: 88; height: 88; radius: 22
+                               x: parent.width - 196; y: 96; rotation: 6 }
+                    HeroTile { icon: "terminal"; from: "#0a84ff"; to: "#5e5ce6"
+                               width: 60; height: 60; radius: 15
+                               x: parent.width - 318; y: 168; rotation: 10 }
+                    HeroTile { icon: "globe"; from: "#bf5af2"; to: "#ff6482"
+                               width: 54; height: 54; radius: 14
+                               x: parent.width - 110; y: 36; rotation: -12 }
+                    HeroTile { icon: "store"; from: "#64d2ff"; to: "#30d158"
+                               width: 48; height: 48; radius: 12
+                               x: parent.width - 92; y: 206; rotation: 8 }
+                    Column { x: 32; anchors.verticalCenter: parent.verticalCenter
+                             width: Math.min(460, parent.width - 400); spacing: 8
+                        Text { text: qsTr("GLASS STORE")
+                               color: Qt.rgba(1, 1, 1, 0.65); font.family: Theme.font
+                               font.pixelSize: Theme.subhead; font.weight: Font.Bold
+                               font.letterSpacing: 1.6 }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               text: qsTr("Every app your computer can run.")
+                               color: "white"; font.family: Theme.font
+                               font.pixelSize: 30; font.weight: Font.Bold
+                               lineHeight: 1.12 }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               text: qsTr("Linux native, plus Windows, Android and macOS through compatibility lanes — checked before anything installs.")
+                               color: Qt.rgba(1, 1, 1, 0.78); font.family: Theme.font
+                               font.pixelSize: Theme.title3; lineHeight: 1.35 }
+                        Item { width: 1; height: 6 }
+                        Rectangle { width: heroBtn.implicitWidth + 32; height: 32
+                                    radius: 16; color: "white"
+                            Text { id: heroBtn; anchors.centerIn: parent
+                                   text: qsTr("Browse categories"); color: "#1b1b4d"
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   font.weight: Font.DemiBold }
+                            MouseArea { anchors.fill: parent
+                                        onClicked: win.page = "categories" }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: heroBtn.text } } }
+
+                // ---------- Editorial cards ----------
+                Row { visible: win.page === "discover"
+                      width: parent.width; spacing: 20
+                    Rectangle { width: (parent.width - 20) / 2; height: 196
+                                radius: 18; clip: true
+                                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.06)
+                                                  : Qt.rgba(0, 0, 0, 0.035)
+                        Rectangle { width: 190; height: 190; radius: 95
+                                    x: parent.width - 130; y: 58
+                            gradient: Gradient { orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: "#ff6482" }
+                                GradientStop { position: 1; color: "#ff9f0a" } }
+                            GlassIcon { name: "edit"; width: 40; height: 40
+                                        color: "white"
+                                        anchors.centerIn: parent
+                                        anchors.horizontalCenterOffset: -14
+                                        anchors.verticalCenterOffset: -14 } }
+                        Column { x: 24; y: 24; width: parent.width - 150; spacing: 6
+                            Text { text: qsTr("CREATE"); color: Theme.accent
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead
+                                   font.weight: Font.Bold; font.letterSpacing: 1.4 }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                   text: qsTr("Make something")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.title1
+                                   font.weight: Font.Bold; lineHeight: 1.15 }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                   text: qsTr("Photo, design and media tools, straight from your remotes.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35 } }
+                        MouseArea { anchors.fill: parent
+                                    onClicked: win.openCategory("create", "Create") }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Create") }
+                    Rectangle { width: (parent.width - 20) / 2; height: 196
+                                radius: 18; clip: true
+                                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.06)
+                                                  : Qt.rgba(0, 0, 0, 0.035)
+                        Rectangle { width: 190; height: 190; radius: 95
+                                    x: parent.width - 130; y: 58
+                            gradient: Gradient { orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: "#0a84ff" }
+                                GradientStop { position: 1; color: "#30d158" } }
+                            GlassIcon { name: "info"; width: 40; height: 40
+                                        color: "white"
+                                        anchors.centerIn: parent
+                                        anchors.horizontalCenterOffset: -14
+                                        anchors.verticalCenterOffset: -14 } }
+                        Column { x: 24; y: 24; width: parent.width - 150; spacing: 6
+                            Text { text: qsTr("COMPATIBILITY"); color: Theme.accent
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead
+                                   font.weight: Font.Bold; font.letterSpacing: 1.4 }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                   text: qsTr("Will it run?")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.title1
+                                   font.weight: Font.Bold; lineHeight: 1.15 }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                   text: qsTr("Check a Windows, Android or macOS file before you open it.")
