@@ -418,3 +418,157 @@ void SettingsBackend::disconnectWifi() {
                                : r.error;
             emit wifiChanged(); return;
         }
+        run(QStringLiteral("nmcli"), {QStringLiteral("device"),
+            QStringLiteral("disconnect"), device}, 15000, kNmHint,
+            [this](const CmdResult& r2) {
+            m_wifiBusy = false;
+            if (!r2.ok) m_wifiError = r2.error;
+            emit wifiChanged();
+            refreshWifi(false);
+        });
+    });
+}
+
+// --- Bluetooth (bluetoothctl) ---------------------------------------------
+// bluetoothctl often exits 0 on failure and prints "Failed to ...";
+// treat that line as the error, verbatim.
+static QString btFailure(bool ok, const QString& out, const QString& err,
+                         const QString& error) {
+    if (!ok) return error;
+    for (const QString& line : (out + err).split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.startsWith(QStringLiteral("Failed")) ||
+            t.contains(QStringLiteral("No default controller")))
+            return t;
+    }
+    return {};
+}
+void SettingsBackend::refreshBluetooth() {
+    if (m_btBusy) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    run(QStringLiteral("bluetoothctl"), {QStringLiteral("show")}, 8000, kBtHint,
+        [this](const CmdResult& r) {
+        const QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        if (!fail.isEmpty()) {
+            m_btBusy = false; m_btPowerKnown = false; m_btDevices.clear();
+            m_btError = fail; emit bluetoothChanged(); return;
+        }
+        m_btPowerKnown = true;
+        m_btPowered = r.out.contains(QStringLiteral("Powered: yes"));
+        m_btDiscoverable = r.out.contains(QStringLiteral("Discoverable: yes"));
+        for (const QString& line : r.out.split(QLatin1Char('\n'))) {
+            const QString t = line.trimmed();
+            if (t.startsWith(QStringLiteral("Name:")))
+                m_btController = t.mid(5).trimmed();
+        }
+        // Three listings merged by address: all / paired / connected.
+        auto sets = std::make_shared<QMap<QString, QSet<QString>>>();
+        auto names = std::make_shared<QMap<QString, QString>>();
+        auto step = std::make_shared<std::function<void(int)>>();
+        *step = [this, sets, names, step](int i) {
+            static const QStringList kinds = {QStringLiteral(""),
+                QStringLiteral("Paired"), QStringLiteral("Connected")};
+            if (i >= kinds.size()) {
+                QVariantList rows;
+                for (auto it = names->constBegin(); it != names->constEnd(); ++it) {
+                    QVariantMap m;
+                    m[QStringLiteral("address")] = it.key();
+                    m[QStringLiteral("name")] = it.value();
+                    m[QStringLiteral("paired")] =
+                        sets->value(QStringLiteral("Paired")).contains(it.key());
+                    m[QStringLiteral("connected")] =
+                        sets->value(QStringLiteral("Connected")).contains(it.key());
+                    rows.append(m);
+                }
+                std::sort(rows.begin(), rows.end(),
+                          [](const QVariant& a, const QVariant& b) {
+                    const QVariantMap ma = a.toMap(), mb = b.toMap();
+                    if (ma[QStringLiteral("connected")].toBool() !=
+                        mb[QStringLiteral("connected")].toBool())
+                        return ma[QStringLiteral("connected")].toBool();
+                    if (ma[QStringLiteral("paired")].toBool() !=
+                        mb[QStringLiteral("paired")].toBool())
+                        return ma[QStringLiteral("paired")].toBool();
+                    return ma[QStringLiteral("name")].toString().toLower() <
+                           mb[QStringLiteral("name")].toString().toLower();
+                });
+                m_btBusy = false; m_btDevices = rows;
+                emit bluetoothChanged();
+                return;
+            }
+            QStringList args{QStringLiteral("devices")};
+            if (!kinds.at(i).isEmpty()) args << kinds.at(i);
+            run(QStringLiteral("bluetoothctl"), args, 8000, kBtHint,
+                [this, sets, names, step, i, kinds](const CmdResult& r2) {
+                const QString fail2 = btFailure(r2.ok, r2.out, r2.err, r2.error);
+                if (!fail2.isEmpty()) m_btError = fail2;
+                static const QRegularExpression re(
+                    QStringLiteral("^Device\\s+([0-9A-Fa-f:]{17})\\s*(.*)$"));
+                for (const QString& line : r2.out.split(QLatin1Char('\n'))) {
+                    const auto match = re.match(line.trimmed());
+                    if (!match.hasMatch()) continue;
+                    const QString addr = match.captured(1).toUpper();
+                    QString name = match.captured(2).trimmed();
+                    if (name.isEmpty()) name = addr;
+                    if (!kinds.at(i).isEmpty()) (*sets)[kinds.at(i)].insert(addr);
+                    if (!names->contains(addr) ||
+                        names->value(addr) == addr)
+                        (*names)[addr] = name;
+                }
+                (*step)(i + 1);
+            });
+        };
+        (*step)(0);
+    });
+}
+void SettingsBackend::setBluetoothPowered(bool on) {
+    if (m_btBusy) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    run(QStringLiteral("bluetoothctl"), {QStringLiteral("power"),
+        on ? QStringLiteral("on") : QStringLiteral("off")}, 10000, kBtHint,
+        [this](const CmdResult& r) {
+        m_btBusy = false;
+        const QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        if (!fail.isEmpty()) m_btError = fail;
+        emit bluetoothChanged();
+        refreshBluetooth();
+    });
+}
+void SettingsBackend::setBluetoothDiscoverable(bool on) {
+    if (m_btBusy) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    run(QStringLiteral("bluetoothctl"), {QStringLiteral("discoverable"),
+        on ? QStringLiteral("on") : QStringLiteral("off")}, 10000, kBtHint,
+        [this](const CmdResult& r) {
+        m_btBusy = false;
+        const QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        if (!fail.isEmpty()) m_btError = fail;
+        emit bluetoothChanged();
+        refreshBluetooth(); // toggle settles on re-read state
+    });
+}
+void SettingsBackend::scanBluetooth() {
+    if (m_btBusy) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    run(QStringLiteral("bluetoothctl"),
+        {QStringLiteral("--timeout"), QStringLiteral("10"),
+         QStringLiteral("scan"), QStringLiteral("on")}, 16000, kBtHint,
+        [this](const CmdResult& r) {
+        m_btBusy = false;
+        const QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        if (!fail.isEmpty()) m_btError = fail;
+        emit bluetoothChanged();
+        refreshBluetooth();
+    });
+}
+void SettingsBackend::bluetoothDeviceAction(const QString& verb,
+                                            const QString& address) {
+    static const QStringList allowed = {QStringLiteral("connect"),
+        QStringLiteral("disconnect"), QStringLiteral("pair"),
+        QStringLiteral("remove")};
+    if (m_btBusy || !allowed.contains(verb) || address.isEmpty()) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    // Pairing may wait on the other device confirming; give it longer.
+    // There is no pairing agent UI yet, so a confirmation-code pairing
+    // will time out here and say so exactly (see README gap).
+    run(QStringLiteral("bluetoothctl"), {verb, address},
