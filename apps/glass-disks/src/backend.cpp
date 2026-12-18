@@ -10,6 +10,7 @@
 #include <QStringList>
 #include <QVariantMap>
 #include <algorithm>
+#include <functional>
 #include <sys/statvfs.h>
 
 namespace {
@@ -40,66 +41,111 @@ bool isSystemMount(const QString& mountPoint) {
             return true;
     return false;
 }
-struct BlockInfo {
-    QString label, fstype, model, transport, type, uuid, parentPath, parentName;
-    qint64 size = 0;
-    bool removable = false, readOnly = false;
-    QString mountPoint;
-};
-void collectBlocks(const QJsonArray& arr, QMap<QString, BlockInfo>& out,
-                   const QString& parentPath = QString(),
-                   const QString& parentName = QString()) {
-    for (const QJsonValue& v : arr) {
-        QJsonObject o = v.toObject();
-        BlockInfo info;
-        info.label = o.value(QStringLiteral("label")).toString();
-        info.fstype = o.value(QStringLiteral("fstype")).toString();
-        info.model = o.value(QStringLiteral("model")).toString().trimmed();
-        info.transport = o.value(QStringLiteral("tran")).toString();
-        info.type = o.value(QStringLiteral("type")).toString();
-        info.size = o.value(QStringLiteral("size")).toVariant().toLongLong();
-        info.removable = o.value(QStringLiteral("rm")).toBool();
-        info.readOnly = o.value(QStringLiteral("ro")).toBool();
-        info.mountPoint = o.value(QStringLiteral("mountpoint")).toString();
-        info.uuid = o.value(QStringLiteral("uuid")).toString();
-        info.parentPath = parentPath;
-        info.parentName = parentName;
-        QString path = o.value(QStringLiteral("path")).toString();
-        if (!path.isEmpty()) out.insert(path, info);
-        QString display = !info.model.isEmpty() ? info.model
-                        : !info.label.isEmpty() ? info.label : path;
-        collectBlocks(o.value(QStringLiteral("children")).toArray(), out,
-                      path, display);
-    }
-}
-QMap<QString, BlockInfo> lsblkInfo() {
-    QMap<QString, BlockInfo> out;
-    QString exe = QStandardPaths::findExecutable(QStringLiteral("lsblk"));
-    if (exe.isEmpty()) return out;
-    QProcess p;
-    p.start(exe, {QStringLiteral("-J"), QStringLiteral("-b"),
-                  QStringLiteral("-o"),
-                  QStringLiteral("NAME,PATH,TYPE,SIZE,FSTYPE,LABEL,"
-                                 "MOUNTPOINT,RM,RO,TRAN,MODEL,UUID")});
-    if (!p.waitForFinished(5000) || p.exitCode() != 0) return out;
-    QJsonDocument doc = QJsonDocument::fromJson(p.readAllStandardOutput());
-    collectBlocks(doc.object().value(QStringLiteral("blockdevices")).toArray(), out);
-    return out;
-}
 } // namespace
 
 DisksBackend::DisksBackend(QObject* parent) : QObject(parent) {
+    m_lsblkTimer.setSingleShot(true);
+    m_jobTimer.setSingleShot(true);
     connect(&m_proc, &QProcess::errorOccurred, this,
             [this](QProcess::ProcessError e) {
         if (e == QProcess::FailedToStart && m_busy) {
             disconnect(m_finishedConn);
-            m_busy = false; m_smartJob = false;
+            m_jobTimer.stop();
+            m_busy = false; m_thenEject.clear();
+            if (m_smartJob) {
+                m_smartJob = false;
+                m_smartStatus = QStringLiteral("Not available — smartctl could not start");
+                m_smartDetail = m_proc.errorString();
+            }
             setStatus(QStringLiteral("Could not start disk tool: ")
                           + m_proc.errorString(), true);
             emit changed();
         }
     });
+    // lsblk landing: merge into the cache and rebuild. A failed or
+    // timed-out run keeps the last good data — /proc/mounts volumes
+    // stay listed either way, just without fresh labels.
+    connect(&m_lsblkProc, &QProcess::finished, this,
+            [this](int code, QProcess::ExitStatus es) {
+        m_lsblkTimer.stop();
+        m_lsblkRunning = false;
+        if (es == QProcess::NormalExit && code == 0) {
+            QJsonDocument doc = QJsonDocument::fromJson(
+                m_lsblkProc.readAllStandardOutput());
+            QMap<QString, BlockInfo> fresh;
+            std::function<void(const QJsonArray&, const QString&,
+                               const QString&)> collect =
+                [&collect, &fresh](const QJsonArray& arr,
+                                   const QString& parentPath,
+                                   const QString& parentName) {
+                for (const QJsonValue& v : arr) {
+                    QJsonObject o = v.toObject();
+                    BlockInfo info;
+                    info.label = o.value(QStringLiteral("label")).toString();
+                    info.fstype = o.value(QStringLiteral("fstype")).toString();
+                    info.model = o.value(QStringLiteral("model")).toString().trimmed();
+                    info.transport = o.value(QStringLiteral("tran")).toString();
+                    info.type = o.value(QStringLiteral("type")).toString();
+                    info.size = o.value(QStringLiteral("size")).toVariant().toLongLong();
+                    info.removable = o.value(QStringLiteral("rm")).toBool();
+                    info.readOnly = o.value(QStringLiteral("ro")).toBool();
+                    info.mountPoint = o.value(QStringLiteral("mountpoint")).toString();
+                    info.uuid = o.value(QStringLiteral("uuid")).toString();
+                    info.parentPath = parentPath;
+                    info.parentName = parentName;
+                    QString path = o.value(QStringLiteral("path")).toString();
+                    if (!path.isEmpty()) fresh.insert(path, info);
+                    QString display = !info.model.isEmpty() ? info.model
+                                    : !info.label.isEmpty() ? info.label
+                                                            : path;
+                    collect(o.value(QStringLiteral("children")).toArray(),
+                            path, display);
+                }
+            };
+            collect(doc.object().value(QStringLiteral("blockdevices"))
+                        .toArray(),
+                    QString(), QString());
+            if (!fresh.isEmpty()) m_blocks = fresh;
+        }
+        rebuildMounts();
+        if (m_lsblkPending) { m_lsblkPending = false; startLsblk(); }
+    });
+    connect(&m_lsblkProc, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart && m_lsblkRunning) {
+            m_lsblkTimer.stop();
+            m_lsblkRunning = false;
+            emit changed();
+        }
+    });
+    connect(&m_lsblkTimer, &QTimer::timeout, this, [this] {
+        // Hung lsblk (stuck device probe): kill it; the finished
+        // handler keeps the cached data and clears `refreshing`.
+        if (m_lsblkRunning) m_lsblkProc.kill();
+    });
+    connect(&m_jobTimer, &QTimer::timeout, this, [this] {
+        if (m_busy) { m_jobTimedOut = true; m_proc.kill(); }
+    });
     refresh();
+}
+void DisksBackend::startLsblk() {
+    if (m_lsblkRunning) { m_lsblkPending = true; return; }
+    QString exe = QStandardPaths::findExecutable(QStringLiteral("lsblk"));
+    if (exe.isEmpty()) return; // mounts still list from /proc/mounts
+    m_lsblkRunning = true;
+    emit changed();
+    m_lsblkProc.setStandardInputFile(QProcess::nullDevice());
+    m_lsblkProc.start(exe, {QStringLiteral("-J"), QStringLiteral("-b"),
+                            QStringLiteral("-o"),
+                            QStringLiteral("NAME,PATH,TYPE,SIZE,FSTYPE,"
+                                           "LABEL,MOUNTPOINT,RM,RO,TRAN,"
+                                           "MODEL,UUID")});
+    m_lsblkTimer.start(5000);
+}
+void DisksBackend::cancelAction() {
+    if (!m_busy) return;
+    m_jobCancelled = true;
+    m_proc.kill();
 }
 
 void DisksBackend::setStatus(const QString& text, bool error) {
@@ -113,9 +159,15 @@ QVariantMap DisksBackend::findVolume(const QString& device) const {
     return QVariantMap();
 }
 void DisksBackend::refresh() {
+    // Instant rebuild from /proc/mounts + cached lsblk, then fresh
+    // lsblk merges in asynchronously — never a UI-thread wait.
+    rebuildMounts();
+    startLsblk();
+}
+void DisksBackend::rebuildMounts() {
     m_mounts.clear();
     m_error.clear();
-    QMap<QString, BlockInfo> blocks = lsblkInfo();
+    const QMap<QString, BlockInfo>& blocks = m_blocks;
     QFile f(QStringLiteral("/proc/mounts"));
     if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
         m_error = QStringLiteral("Could not read /proc/mounts, so mounted "
@@ -343,16 +395,38 @@ bool DisksBackend::guardRemovable(const QVariantMap& vol, const QString& action)
 void DisksBackend::runAction(const QString& exe, const QStringList& args,
                              const QString& what, const QString& success,
                              const QString& thenEjectDevice) {
-    if (!m_smartJob) { /* action jobs share the one process */ }
     m_job = what; m_success = success; m_thenEject = thenEjectDevice;
-    m_busy = true;
+    m_busy = true; m_jobCancelled = false; m_jobTimedOut = false;
+    // SMART reads answer in seconds; mount/unmount can legitimately
+    // wait on a slow device or an auth prompt, so they get longer.
+    m_jobTimeoutSecs = m_smartJob ? 30 : 120;
     setStatus(what + QStringLiteral("…"), false);
     emit changed();
     disconnect(m_finishedConn);
     m_finishedConn = connect(&m_proc, &QProcess::finished, this,
                     [this](int code, QProcess::ExitStatus es) {
         disconnect(m_finishedConn);
+        m_jobTimer.stop();
         m_busy = false;
+        if (m_jobCancelled || m_jobTimedOut) {
+            // The tool was killed mid-flight: it may or may not have
+            // acted. Say exactly that and show refreshed state.
+            QString why = m_jobTimedOut
+                ? QStringLiteral("%1 timed out after %2 s and was stopped")
+                      .arg(m_job).arg(m_jobTimeoutSecs)
+                : QStringLiteral("%1 was cancelled").arg(m_job);
+            m_jobCancelled = false; m_jobTimedOut = false;
+            m_thenEject.clear();
+            if (m_smartJob) {
+                m_smartJob = false;
+                m_smartStatus = QStringLiteral("Not available — SMART read did not finish");
+                m_smartDetail = why + QStringLiteral(".");
+            }
+            setStatus(why + QStringLiteral(" — volume state refreshed; check before retrying."),
+                      true);
+            refresh();
+            return;
+        }
         QString out = QString::fromUtf8(m_proc.readAllStandardOutput()).trimmed();
         QString err = QString::fromUtf8(m_proc.readAllStandardError()).trimmed();
         if (m_smartJob) {
@@ -392,6 +466,7 @@ void DisksBackend::runAction(const QString& exe, const QStringList& args,
     });
     m_proc.setStandardInputFile(QProcess::nullDevice());
     m_proc.start(exe, args);
+    m_jobTimer.start(m_jobTimeoutSecs * 1000);
 }
 void DisksBackend::mountVolume(const QString& device) {
     QVariantMap vol = findVolume(device);
