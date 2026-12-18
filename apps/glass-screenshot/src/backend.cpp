@@ -11,6 +11,7 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <QImage>
+#include <QSettings>
 
 namespace {
 bool copyImageToClipboard(const QString& path);
@@ -25,10 +26,12 @@ QString formatBytes(qint64 bytes) {
 } // namespace
 
 ShotBackend::ShotBackend(QObject* parent) : QObject(parent) {
+    { QSettings settings; m_options = shotoptions::load(settings); }
     m_available = !QStandardPaths::findExecutable(
         QStringLiteral("spectacle")).isEmpty();
     m_status = m_available
-        ? QStringLiteral("Pick a capture mode, then Capture. Saves land in ~/Pictures with a timestamp, never overwriting.")
+        ? QStringLiteral("Pick a capture mode, then Capture. Saves land in %1 with a timestamp, never overwriting.")
+              .arg(saveDir())
         : QStringLiteral("Capture is unavailable on this system. You can still open an existing image or a recent capture and annotate it.");
     m_isError = !m_available;
     connect(&m_proc, &QProcess::finished, this,
@@ -95,9 +98,63 @@ QString ShotBackend::expand(const QString& p) const {
         t = QUrl(t).toLocalFile();
     return t.startsWith(QStringLiteral("~/")) ? QDir::homePath() + t.mid(1) : t;
 }
+QString ShotBackend::saveLocationLabel() const {
+    return shotoptions::locationLabel(m_options.saveLocation);
+}
+QString ShotBackend::saveDir() const {
+    return shotoptions::locationDir(m_options.saveLocation, QDir::homePath());
+}
+QVariantList ShotBackend::locations() const {
+    QVariantList list;
+    for (const QString& key : shotoptions::locationKeys())
+        list << QVariantMap{
+            {QStringLiteral("key"), key},
+            {QStringLiteral("label"), shotoptions::locationLabel(key)},
+            {QStringLiteral("dir"),
+             shotoptions::locationDir(key, QDir::homePath())},
+            {QStringLiteral("checked"), key == m_options.saveLocation}};
+    return list;
+}
+void ShotBackend::persistOptions() {
+    QSettings settings;
+    shotoptions::save(settings, m_options);
+    settings.sync();
+}
+void ShotBackend::setSaveLocation(const QString& key) {
+    if (!shotoptions::isKnownLocation(key)) {
+        setStatus(QStringLiteral("Unknown save location: ") + key, true);
+        emit changed(); return;
+    }
+    if (key == m_options.saveLocation) return;
+    m_options.saveLocation = key;
+    persistOptions();
+    // Recents follow the save folder, so the strip always shows
+    // where the next capture will land.
+    setStatus(QStringLiteral("Captures will save to %1. Recent Captures now shows that folder.")
+                  .arg(saveDir()), false);
+    refreshRecents(); // emits changed()
+}
+void ShotBackend::setIncludePointer(bool on) {
+    if (on == m_options.includePointer) return;
+    m_options.includePointer = on;
+    persistOptions();
+    setStatus(on ? QStringLiteral("The mouse pointer will be included in captures.")
+                 : QStringLiteral("The mouse pointer will not be included in captures."),
+              false);
+    emit changed();
+}
+void ShotBackend::setCopyAfter(bool on) {
+    if (on == m_options.copyAfter) return;
+    m_options.copyAfter = on;
+    persistOptions();
+    setStatus(on ? QStringLiteral("Captures will also be copied to the clipboard.")
+                 : QStringLiteral("Captures will no longer be copied to the clipboard."),
+              false);
+    emit changed();
+}
 void ShotBackend::refreshRecents() {
     m_recents.clear();
-    QDir dir(QDir::homePath() + QStringLiteral("/Pictures"));
+    QDir dir(saveDir());
     const QFileInfoList files = dir.entryInfoList(
         {QStringLiteral("Glass Screenshot*.png"),
          QStringLiteral("*-annotated*.png"),
@@ -160,35 +217,22 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
         setStatus(QStringLiteral("Capture is unavailable on this system, so nothing was captured. Open an existing image to annotate."), true);
         emit changed(); return;
     }
-    QString dir = QDir::homePath() + QStringLiteral("/Pictures");
+    const QString dir = saveDir();
     if (!QDir().mkpath(dir)) {
         setStatus(QStringLiteral("Could not create ") + dir, true);
         emit changed(); return;
     }
-    QString stamp = QDateTime::currentDateTime()
+    const QString stamp = QDateTime::currentDateTime()
                         .toString(QStringLiteral("yyyy-MM-dd HH.mm.ss"));
-    QString file = dir + QStringLiteral("/Glass Screenshot ") + stamp
-                 + QStringLiteral(".png");
-    for (int n = 2; QFileInfo::exists(file); ++n)
-        file = dir + QStringLiteral("/Glass Screenshot ") + stamp
-             + QStringLiteral(" ") + QString::number(n)
-             + QStringLiteral(".png");
-    QStringList args;
-    QString label;
-    if (mode == QStringLiteral("window")) {
-        args << QStringLiteral("-a"); label = QStringLiteral("window");
-    } else if (mode == QStringLiteral("region")) {
-        args << QStringLiteral("-r"); label = QStringLiteral("region");
-    } else if (mode == QStringLiteral("full")) {
-        args << QStringLiteral("-f"); label = QStringLiteral("full screen");
-    } else {
+    const QString file = shotoptions::uniqueCapturePath(dir, stamp);
+    const QString label = shotoptions::modeLabel(mode);
+    const QStringList args = shotoptions::captureArgs(
+        mode, delaySeconds, m_options.includePointer, file);
+    if (args.isEmpty()) {
         setStatus(QStringLiteral("Unknown capture mode: ") + mode, true);
         emit changed(); return;
     }
-    int delay = qBound(0, delaySeconds, 60);
-    // spectacle's -d delay is in milliseconds, not seconds.
-    if (delay > 0) args << QStringLiteral("-d") << QString::number(delay * 1000);
-    args << QStringLiteral("-b") << QStringLiteral("-o") << file;
+    const int delay = qBound(0, delaySeconds, 60);
     m_pendingFile = file;
     m_busy = true; m_cancelled = false;
     setStatus(delay > 0
@@ -285,8 +329,9 @@ void ShotBackend::noteCropped(const QString& path, bool ok) {
     }
     emit changed();
 }
-void ShotBackend::openPictures() {
-    QString dir = QDir::homePath() + QStringLiteral("/Pictures");
+void ShotBackend::openPictures() { openSaveFolder(); }
+void ShotBackend::openSaveFolder() {
+    const QString dir = saveDir();
     QDir().mkpath(dir);
     if (!QDesktopServices::openUrl(QUrl::fromLocalFile(dir))) {
         setStatus(QStringLiteral("Could not open %1 — no file manager answered.").arg(dir), true);
