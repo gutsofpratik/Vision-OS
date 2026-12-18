@@ -1,0 +1,43 @@
+# Vision OS system-wide KWin defaults (XDG config cascade: /etc/xdg).
+# A user's ~/.config/kwinrc overrides these per-key.
+#
+# Enable the first-party glass effect (kwin-effect-glass, metadata
+# EnabledByDefault=false so a broken build can never take a session down;
+# the live ISO opts in explicitly here). Plugin id is "glass", so the
+# enable key is glassEnabled, same pattern as blurEnabled.
+[Plugins]
+glassEnabled=true
+
+# Window chrome, macOS-first. First-party org.glassos.* apps get NO
+# server-side decoration at all (frameless GlassWindow + the force rule
+# in /etc/xdg/kwinrulesrc); their own toolbar is the titlebar. This
+# section only governs everything else (third-party / placeholder KDE
+# apps): Breeze decoration, but window controls on the LEFT in
+# close/minimise/maximise order (X/I/A) and nothing on the right --
+# never the Windows/KDE min/max/close top-right arrangement.
+# Keys/group per archroot kwindecorationsettings.kcfg (KWin 6.8.4);
+# defaults there are ButtonsOnLeft=MSE, ButtonsOnRight=HIAX.
+[org.kde.kdecoration2]
+library=org.kde.breeze
+theme=Breeze
+ButtonsOnLeft=XIA
+ButtonsOnRight=
+
+# Maximised windows lose the titlebar frame entirely (the shell menu
+# bar + app toolbar remain), like macOS full-height windows.
+[Windows]
+BorderlessMaximizedWindows=true
+
+# Effect parameters read by GlassEffect::loadConfig (group Effect-glass).
+# Defaults are the study recipe; listed explicitly so the live session is
+# reproducible and VM A/B tests have a known starting point.
+[Effect-glass]
+ReduceTransparency=false
+IncreaseContrast=false
+LowPower=false
+TintScale=1.0
+DarkTint=true
+LightAngleDeg=-135
+CornerRadiusPx=0
+MaxDisplacedSurfaces=3
+FlipBackdropY=true
