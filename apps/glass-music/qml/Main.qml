@@ -323,3 +323,136 @@ GlassWindow {
             } else if (k === "x") {
                 c.beginPath(); c.moveTo(5, 5); c.lineTo(13, 13)
                 c.moveTo(13, 5); c.lineTo(5, 13); c.stroke()
+            } else if (k === "home") {
+                c.beginPath(); c.moveTo(3, 9); c.lineTo(9, 3); c.lineTo(15, 9)
+                c.moveTo(5, 7.5); c.lineTo(5, 15); c.lineTo(13, 15); c.lineTo(13, 7.5)
+                c.stroke()
+            } else if (k === "radio") {
+                c.beginPath(); c.arc(9, 9, 1.6, 0, Math.PI * 2); c.fill()
+                c.beginPath(); c.arc(9, 9, 4.4, -0.8, 0.8); c.stroke()
+                c.beginPath(); c.arc(9, 9, 4.4, Math.PI - 0.8, Math.PI + 0.8); c.stroke()
+                c.beginPath(); c.arc(9, 9, 7.2, -0.8, 0.8); c.stroke()
+                c.beginPath(); c.arc(9, 9, 7.2, Math.PI - 0.8, Math.PI + 0.8); c.stroke()
+            } else if (k === "store") {
+                c.beginPath(); c.moveTo(4, 6); c.lineTo(5, 15); c.lineTo(13, 15)
+                c.lineTo(14, 6); c.closePath(); c.stroke()
+                c.beginPath(); c.arc(9, 6, 2.6, Math.PI, Math.PI * 2); c.stroke()
+            } else if (k === "search") {
+                c.beginPath(); c.arc(8, 8, 5, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(11.8, 11.8); c.lineTo(15.5, 15.5); c.stroke()
+            } else if (k === "shuffle") {
+                c.beginPath(); c.moveTo(2.5, 5); c.bezierCurveTo(7, 5, 11, 13, 15.5, 13)
+                c.moveTo(2.5, 13); c.bezierCurveTo(7, 13, 11, 5, 15.5, 5); c.stroke()
+                c.beginPath(); c.moveTo(13, 2.8); c.lineTo(15.8, 5); c.lineTo(13, 7.2)
+                c.moveTo(13, 10.8); c.lineTo(15.8, 13); c.lineTo(13, 15.2); c.stroke()
+            } else if (k === "repeat") {
+                c.beginPath(); c.moveTo(4, 7); c.lineTo(13, 7); c.lineTo(11, 4.8)
+                c.moveTo(14, 11); c.lineTo(5, 11); c.lineTo(7, 13.2); c.stroke()
+                c.beginPath(); c.moveTo(13, 7); c.lineTo(13, 9.5)
+                c.moveTo(5, 11); c.lineTo(5, 8.5); c.stroke()
+            } else if (k === "lyrics") {
+                c.beginPath(); c.strokeRect(3, 4, 12, 9)
+                c.moveTo(6, 7.5); c.lineTo(12, 7.5); c.moveTo(6, 10.5); c.lineTo(10, 10.5)
+                c.moveTo(7, 13); c.lineTo(5.5, 15.5); c.lineTo(10, 13); c.stroke()
+            } else if (k === "volume") {
+                c.beginPath(); c.moveTo(3, 7.5); c.lineTo(6, 7.5); c.lineTo(10.5, 4)
+                c.lineTo(10.5, 14); c.lineTo(6, 10.5); c.lineTo(3, 10.5); c.closePath(); c.stroke()
+                c.beginPath(); c.arc(11, 9, 3.4, -0.9, 0.9); c.stroke()
+                c.beginPath(); c.arc(11, 9, 6, -0.9, 0.9); c.stroke()
+            } else if (k === "person") {
+                c.beginPath(); c.arc(9, 6.5, 3, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(3.5, 15.5)
+                c.bezierCurveTo(4.5, 11.5, 13.5, 11.5, 14.5, 15.5); c.stroke()
+            } else if (k === "grid") {
+                c.strokeRect(3, 3, 5, 5); c.strokeRect(10, 3, 5, 5)
+                c.strokeRect(3, 10, 5, 5); c.strokeRect(10, 10, 5, 5)
+            } else if (k === "folder") {
+                c.beginPath(); c.moveTo(2.5, 5); c.lineTo(7, 5)
+                c.lineTo(8.6, 7); c.lineTo(15.5, 7); c.lineTo(15.5, 14)
+                c.lineTo(2.5, 14); c.closePath(); c.stroke()
+            }
+        }
+    }
+    component IconBtn: Rectangle {
+        id: btn
+        property string kind: ""
+        property string label: ""
+        property bool active: false
+        property bool btnEnabled: true
+        property bool tipBelow: true
+        signal clicked()
+        width: 34; height: 28; radius: 14
+        opacity: btn.btnEnabled ? 1 : 0.4
+        scale: btnArea.pressed && btn.btnEnabled && !Theme.reduceMotion ? 0.92 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80
+                                              easing.type: Easing.OutCubic } }
+        color: btn.active && btn.kind !== "heart" ? Theme.selection
+             : (btnArea.containsMouse ? Theme.hover : "transparent")
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Icon { anchors.centerIn: parent; kind: btn.kind
+               stroke: btn.active && btn.kind === "heart" ? "#ff5a6e"
+                     : btn.active ? Theme.accent : Theme.text
+               filled: btn.active && btn.kind === "heart" }
+        Rectangle {
+            visible: opacity > 0.01
+            opacity: btnArea.containsMouse && btn.label.length > 0 ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+            anchors.top: btn.tipBelow ? parent.bottom : undefined
+            anchors.topMargin: 6
+            anchors.bottom: btn.tipBelow ? undefined : parent.top
+            anchors.bottomMargin: 6
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: tipText.implicitWidth + 16; height: 22; radius: 6; z: 60
+            color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
+            Text { id: tipText; anchors.centerIn: parent; text: btn.label
+                   color: Theme.text; font.family: Theme.font; font.pixelSize: 11 }
+        }
+        MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
+                    enabled: btn.btnEnabled
+                    onClicked: btn.clicked() }
+        Accessible.role: Accessible.Button; Accessible.name: btn.label
+    }
+    component SideRow: Rectangle {
+        id: sideRow
+        property string label: ""
+        property string iconKind: ""
+        property int count: -1
+        property bool active: false
+        signal clicked()
+        signal rightClicked(real mx, real my)
+        width: parent ? parent.width : 184; height: 28; radius: 8
+        color: sideRow.active ? Theme.sidebarSelection
+             : (sideArea.containsMouse ? Theme.hover : "transparent")
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Icon { anchors.left: parent.left; anchors.leftMargin: 10
+               anchors.verticalCenter: parent.verticalCenter
+               kind: sideRow.iconKind
+               stroke: sideRow.active ? win.musicRed : Theme.text }
+        Text { anchors.left: parent.left; anchors.leftMargin: 38
+               anchors.right: countText.left; anchors.rightMargin: 6
+               anchors.verticalCenter: parent.verticalCenter
+               text: sideRow.label; elide: Text.ElideRight
+               color: sideRow.active ? win.musicRed : Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize
+               font.weight: sideRow.active ? Font.DemiBold : Font.Normal }
+        Text { id: countText
+               anchors.right: parent.right; anchors.rightMargin: 10
+               anchors.verticalCenter: parent.verticalCenter
+               visible: sideRow.count >= 0
+               text: sideRow.count; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: 11 }
+        MouseArea { id: sideArea; anchors.fill: parent; hoverEnabled: true
+                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                    onClicked: mouse => {
+                        if (mouse.button === Qt.RightButton)
+                            sideRow.rightClicked(mouse.x, mouse.y)
+                        else sideRow.clicked()
+                    } }
+        Accessible.role: Accessible.ListItem; Accessible.name: sideRow.label
+    }
+    component Artwork: Rectangle {
+        id: art
+        property string seed: ""
+        property real corner: 8
+        radius: art.corner; clip: true
+        gradient: Gradient {
