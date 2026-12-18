@@ -1,0 +1,16 @@
+pkgbase = glass-recorder
+	pkgdesc = Vision OS Voice Memos: Record voice memos with PipeWire or ALSA
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://trykrafto.xyz
+	arch = x86_64
+	license = GPL-3.0-or-later
+	makedepends = cmake
+	makedepends = ninja
+	depends = glass-ui
+	depends = qt6-base
+	depends = qt6-declarative
+	depends = alsa-utils
+	depends = pipewire
+
+pkgname = glass-recorder
