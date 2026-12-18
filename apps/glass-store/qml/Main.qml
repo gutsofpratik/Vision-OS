@@ -886,3 +886,92 @@ GlassWindow {
                                    font.pixelSize: Theme.subhead; lineHeight: 1.4 } } } }
 
                 // ---------- Sources ----------
+                Column { visible: win.page === "sources"
+                         width: parent.width; spacing: 16
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize; lineHeight: 1.35
+                           text: qsTr("Apps install per-user from these Flatpak sources. Removing a source does not uninstall its apps; it only stops new installs and updates from there.") }
+                    GroupedSection { width: parent.width; title: qsTr("Configured sources")
+                        Repeater { model: Store.remotes
+                            delegate: Item { id: srcRow; required property var modelData
+                                required property int index
+                                width: pageCol.width; implicitHeight: 52
+                                Column { anchors.left: parent.left; anchors.leftMargin: 14
+                                         anchors.right: removeBtn.left; anchors.rightMargin: 12
+                                         anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                                    Text { text: srcRow.modelData.name; color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.weight: Font.DemiBold }
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: srcRow.modelData.url; color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout } }
+                                GlassButton { id: removeBtn; label: qsTr("Remove")
+                                              danger: true; enabled: !Store.busy
+                                              anchors.right: parent.right
+                                              anchors.rightMargin: 14
+                                              anchors.verticalCenter: parent.verticalCenter
+                                              onClicked: Store.removeRemote(srcRow.modelData.name) }
+                                Rectangle { visible: srcRow.index < Store.remotes.length - 1
+                                            anchors.bottom: parent.bottom
+                                            anchors.left: parent.left; anchors.leftMargin: 14
+                                            anchors.right: parent.right; height: 1
+                                            color: Theme.separator } } }
+                        Item { width: parent.width
+                               height: Store.remotes.length === 0 ? 64 : 0
+                               visible: Store.remotes.length === 0
+                            EmptyState { anchors.centerIn: parent; icon: "globe"
+                                title: qsTr("No sources yet")
+                                detail: qsTr("Add one below, or check that flatpak is installed.") } } }
+                    GroupedSection { width: parent.width; title: qsTr("Arch repositories (system packages)")
+                        Column { width: parent.width; spacing: 4
+                                 topPadding: 12; bottomPadding: 12
+                                 leftPadding: 14; rightPadding: 14
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   text: Store.pacmanAvailable
+                                       ? (Store.archRepos.length > 0
+                                          ? Store.archReposText
+                                          : qsTr("Reading /etc/pacman.conf…"))
+                                       : qsTr("pacman is not installed on this system.") }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: qsTr("Read-only here — edit /etc/pacman.conf to change repositories. Arch installs ask for admin authorisation and are never a partial upgrade.") } } }
+                    GroupedSection { width: parent.width; title: qsTr("AUR (community, unsupported)")
+                        Column { width: parent.width; spacing: 4
+                                 topPadding: 12; bottomPadding: 12
+                                 leftPadding: 14; rightPadding: 14
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize; lineHeight: 1.35
+                                   text: Store.aurHelper
+                                       ? qsTr("Search with the aur: prefix (via %1). AUR packages build from source — always review the PKGBUILD; they are not supported by Arch or Vision.").arg(Store.aurHelper)
+                                       : qsTr("No AUR helper (yay/paru) installed — AUR search is unavailable, nothing is faked.") } } }
+                    GroupedSection { width: parent.width; title: qsTr("Add a Flatpak source")
+                        Column { width: parent.width; spacing: 10
+                                 topPadding: 12; bottomPadding: 12
+                                 leftPadding: 14; rightPadding: 14
+                            Row { width: parent.width - 28; spacing: 8
+                                GlassTextField { id: srcName; width: 180; height: 36
+                                                 placeholder: qsTr("Name (e.g. flathub)") }
+                                GlassTextField { id: srcUrl; height: 36
+                                                 width: parent.width - 300
+                                                 placeholder: qsTr("https://…/repo.flatpakrepo") }
+                                GlassButton { label: qsTr("Add Source"); primary: true
+                                              enabled: !Store.busy
+                                              anchors.verticalCenter: parent.verticalCenter
+                                              onClicked: Store.addRemote(srcName.text, srcUrl.text) } }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   text: qsTr("Only add sources you trust — apps from a source run with the permissions shown at install time.") } } } }
+                // ---------- Compatibility ----------
+                Column { visible: win.page === "compat"
+                         width: parent.width; spacing: 16
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize; lineHeight: 1.35
