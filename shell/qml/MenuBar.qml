@@ -59,6 +59,9 @@ Window {
     property bool clockDate: true
     property bool clockDay: true
     property bool showWifi: true
+    // Settings > VPN > Show VPN status in menu bar (default off,
+    // macOS grammar): pill appears only while a VPN is active.
+    property bool showVpn: false
     property bool showBluetooth: true
     property bool showSound: true
     property bool showBattery: true
@@ -109,6 +112,8 @@ Window {
         win.clockDate = win.pref("menu-bar-show-date", true)
         win.clockDay = win.pref("menu-bar-show-day-of-the-week", true)
         win.showWifi = win.pref("menu-bar-wi-fi", true)
+        win.showVpn = win.pref("vpn-show-vpn-status-in-menu-bar",
+                               false)
         win.showBluetooth = win.pref("menu-bar-bluetooth", true)
         win.showSound = win.pref("menu-bar-sound", true)
         win.showBattery = win.pref("menu-bar-battery", true)
@@ -473,6 +478,18 @@ Window {
         }
     }
         Row { anchors.right: parent.right; anchors.rightMargin: 14; anchors.top: parent.top; height: 28; spacing: 8
+            Rectangle { width: vpnText.implicitWidth + 14; height: 20; radius: 10
+                anchors.verticalCenter: parent.verticalCenter
+                visible: win.showVpn && System.vpnActive
+                color: Theme.card; border.color: Theme.hairline; border.width: 1
+                Text { id: vpnText; anchors.centerIn: parent
+                    text: "VPN"; color: Theme.text
+                    font.family: Theme.font; font.pixelSize: Theme.caption
+                    font.weight: Font.DemiBold }
+                Accessible.role: Accessible.StaticText
+                Accessible.name: qsTr("VPN connected: %1").arg(System.vpnName)
+                MouseArea { anchors.fill: parent; anchors.margins: -4
+                            onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: 16; height: 16
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.wifiOn ? Theme.text : Theme.muted
