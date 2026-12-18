@@ -820,3 +820,122 @@ GlassWindow {
                                     duration: Theme.fadeMs } }
                                 MouseArea { id: allPlArea; anchors.fill: parent
                                     hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onClicked: mouse => {
+                                        if (mouse.button === Qt.RightButton) {
+                                            var p = allPlRow.mapToItem(win, mouse.x, mouse.y)
+                                            playlistMenu.name = allPlRow.modelData.name
+                                            playlistMenu.openAt(p.x, p.y)
+                                        } else { win.setView("playlist")
+                                            win.playlistName = allPlRow.modelData.name } } } } } } }
+
+                Column { anchors.centerIn: parent; spacing: 14
+                    visible: Music.tracks.length === 0 && win.view !== "home"
+                             && win.view !== "radio" && win.view !== "store"
+                             && win.view !== "allplaylists"
+                    EmptyState { icon: "music"; title: qsTr("No music found")
+                        detail: qsTr("Put audio files in your Music folder, then rescan.") }
+                    GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                        label: qsTr("Rescan"); primary: true
+                        onClicked: Music.rescan() } }
+                EmptyState {
+                    anchors.centerIn: parent
+                    visible: Music.tracks.length > 0
+                             && win.view !== "albums" && win.view !== "artists"
+                             && win.view !== "home" && win.view !== "radio"
+                             && win.view !== "store" && win.view !== "allplaylists"
+                             && win.currentTracks.length === 0
+                    icon: win.view === "favourites" ? "star"
+                        : win.view === "playlist" ? "list" : "search"
+                    title: win.view === "favourites" ? qsTr("No favourites yet")
+                         : win.view === "playlist" ? qsTr("This playlist is empty")
+                         : qsTr("No matches")
+                    detail: win.view === "favourites"
+                        ? qsTr("Tap the heart on a track to keep it here.")
+                        : win.view === "playlist"
+                        ? qsTr("Right-click any track and choose Add to Playlist.")
+                        : qsTr("Nothing matches “%1”.").arg(win.query)
+                }
+
+                EmptyState {
+                    anchors.centerIn: parent
+                    visible: Music.tracks.length > 0
+                             && ((win.view === "albums" && win.albumsCache.length === 0)
+                                 || (win.view === "artists" && win.artistsCache.length === 0))
+                    icon: "search"; title: qsTr("No matches")
+                    detail: qsTr("Nothing matches \u201c%1\u201d.").arg(win.query)
+                }
+
+                // Track table
+                Column {
+                    visible: win.view !== "albums" && win.view !== "artists"
+                             && win.view !== "home" && win.view !== "radio"
+                             && win.view !== "store" && win.view !== "allplaylists"
+                             && win.currentTracks.length > 0
+                    anchors.fill: parent; anchors.topMargin: 78; spacing: 0
+                    Item {
+                        width: parent.width; height: 34
+                        Row {
+                            anchors.fill: parent
+                            anchors.leftMargin: 20; anchors.rightMargin: 20
+                            spacing: 12
+                            HeaderCell { width: (parent.width - 232) * 0.47
+                                anchors.verticalCenter: parent.verticalCenter
+                                label: qsTr("Title"); sortKeyName: "title" }
+                            HeaderCell { width: (parent.width - 232) * 0.29
+                                anchors.verticalCenter: parent.verticalCenter
+                                label: qsTr("Artist"); sortKeyName: "artist" }
+                            HeaderCell { width: (parent.width - 232) * 0.24
+                                anchors.verticalCenter: parent.verticalCenter
+                                label: qsTr("Album"); sortKeyName: "album" }
+                            HeaderCell { width: 52
+                                anchors.verticalCenter: parent.verticalCenter
+                                label: qsTr("Time") }
+                            HeaderCell { width: 56
+                                anchors.verticalCenter: parent.verticalCenter
+                                label: qsTr("Format"); sortKeyName: "format" }
+                            HeaderCell { width: 64
+                                anchors.verticalCenter: parent.verticalCenter
+                                label: qsTr("Size"); sortKeyName: "size" }
+                        }
+                        Rectangle { anchors.bottom: parent.bottom
+                                    anchors.left: parent.left; anchors.leftMargin: 20
+                                    anchors.right: parent.right; anchors.rightMargin: 20
+                                    height: 1; color: Theme.separator }
+                    }
+                    Flickable {
+                        width: parent.width; height: parent.height - 34
+                        clip: true
+                        contentHeight: trackCol.implicitHeight + 16
+                        Column {
+                            id: trackCol
+                            width: parent.width; spacing: 0
+                            Repeater {
+                                model: win.currentTracks
+                                delegate: Rectangle {
+                                    id: trackRow
+                                    required property var modelData
+                                    required property int index
+                                    x: 12; width: trackCol.width - 24; height: 50
+                                    radius: 10
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.fadeMs } }
+                                    color: win.selected === trackRow.modelData.path
+                                           ? Theme.selection
+                                           : (rowArea.containsMouse ? Theme.hover
+                                              : "transparent")
+                                    Row {
+                                        anchors.fill: parent
+                                        anchors.leftMargin: 8
+                                        anchors.rightMargin: 8
+                                        spacing: 12
+                                        Item {
+                                            width: (parent.width - 232) * 0.47
+                                            height: parent.height
+                                            Artwork {
+                                                id: rowArt
+                                                width: 34; height: 34; corner: 7
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                seed: trackRow.modelData.album
+                                            }
+                                            Column {
