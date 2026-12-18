@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Text Editor
+Comment=Write plain text and Markdown, quietly
+Exec=glass-text %f
+MimeType=text/plain;text/markdown;text/x-qml;text/x-python;application/json;
+Icon=org.glassos.TextEditor
+Terminal=false
+Categories=Utility;TextEditor;
