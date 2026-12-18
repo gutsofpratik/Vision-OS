@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Glass Shell
+Comment=Vision menu bar, Dock, search, control centre and lock
+Exec=glass-shell
+Icon=glass-shell
+Terminal=false
+NoDisplay=true
