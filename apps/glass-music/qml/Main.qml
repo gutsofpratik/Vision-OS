@@ -5,11 +5,13 @@ import GlassUI
 import GlassMusic
 // Music — macOS-first local library: sidebar (Songs / Albums / Artists /
 // Favourites / Recently Added / real persisted Playlists), track table,
-// album grid, Up Next queue and a now-playing bar. Honest limit, stated
-// in the bar itself: QtMultimedia is not in this build, so Play opens
-// the track in the system default player — there is no in-app progress,
-// duration or volume to fake. Artist/title come from "Artist - Title"
-// filenames, album from the folder; no tag reader, so no tags claimed.
+// album grid, Up Next queue and a now-playing bar. Playback is real
+// and in-app (QtMultimedia QMediaPlayer/QAudioOutput in the backend,
+// which also publishes MPRIS): queue/context advance, seek, volume.
+// Artist/title come from "Artist - Title" filenames and album from
+// the folder, overridden for the playing track by embedded tags when
+// the file has them. No audio device / undecodable file is stated in
+// the bar, with Open in Default Player as the explicit fallback.
 GlassWindow {
     id: win
     width: 1120; height: 740; minimumWidth: 900; minimumHeight: 600; visible: true; title: qsTr("Music")
@@ -27,14 +29,14 @@ GlassWindow {
     property string artistFilter: ""
     property string query: ""
     property string selected: ""
-    property string nowPath: ""     // last track opened in default player
-    property var queue: []          // Up Next paths
+    readonly property string nowPath: Music.currentPath
+    readonly property var queue: Music.queue   // Up Next paths (backend)
     property bool showQueue: false
-    property bool shuffle: false
-    property bool repeat: false
+    readonly property bool shuffle: Music.shuffle
+    readonly property bool repeat: Music.repeatOne
+    property real seekDrag: -1      // 0..1 while dragging, else -1
     property string sortKey: ""      // "" = view order; title|artist|album|format|size
     property bool sortAscending: true
-    property var history: []         // previously opened paths (Previous)
     // Cached derivations: bindings read these instead of recomputing
     // the lists in every sidebar row / title / grid binding.
     readonly property var currentTracks: win.viewTracks()
@@ -166,45 +168,25 @@ GlassWindow {
             h = (h * 31 + text.charCodeAt(i)) % 360
         return h / 360
     }
-    function play(path, fromHistory) {
+    function play(path) {
         if (!path) return
-        if (Music.openExternally(path)) {
-            if (!fromHistory && win.nowPath && win.nowPath !== path) {
-                var h = win.history.slice(); h.push(win.nowPath)
-                if (h.length > 100) h = h.slice(h.length - 100)
-                win.history = h
-            }
-            win.nowPath = path
-            win.selected = path
-        }
+        win.selected = path
+        // Context = the visible list, so Next/end-of-track walk it
+        // once Up Next is empty (backend owns queue/shuffle/repeat).
+        Music.playTrack(path, win.currentTracks.map(
+                            function(t) { return t.path }))
     }
-    function step(dir) {
-        if (dir < 0 && win.history.length > 0) {
-            var h = win.history.slice()
-            var prev = h.pop(); win.history = h
-            win.play(prev, true)
-            return
-        }
-        var list = win.queue.length > 0 && dir > 0
-            ? win.queue.map(function(p) { return win.trackByPath(p) })
-                       .filter(function(t) { return t !== null })
-            : win.currentTracks
-        if (list.length === 0) return
-        var at = -1
-        for (var i = 0; i < list.length; i++)
-            if (list[i].path === win.nowPath) at = i
-        var next
-        if (win.repeat && at >= 0) next = list[at]
-        else if (win.shuffle && list.length > 1) {
-            do { next = list[Math.floor(Math.random() * list.length)] }
-            while (next.path === win.nowPath)
-        } else next = list[(at + dir + list.length) % list.length]
-        if (win.queue.length > 0 && dir > 0 && !win.repeat) {
-            var q = win.queue.slice()
-            q.splice(q.indexOf(next.path), 1)
-            win.queue = q
-        }
-        win.play(next.path)
+    function togglePlay() {
+        if (win.selected && win.selected !== win.nowPath)
+            win.play(win.selected)
+        else
+            Music.togglePlayPause()
+    }
+    function fmtTime(ms) {
+        if (!ms || ms <= 0) return "\u2014:\u2014"
+        var total = Math.floor(ms / 1000)
+        var m = Math.floor(total / 60), sec = total % 60
+        return m + ":" + (sec < 10 ? "0" : "") + sec
     }
     function setView(v) {
         if (win.view !== v) viewFade.restart()
@@ -299,6 +281,8 @@ GlassWindow {
             } else if (k === "play") {
                 c.beginPath(); c.moveTo(6, 3.5); c.lineTo(14.5, 9)
                 c.lineTo(6, 14.5); c.closePath(); c.fill()
+            } else if (k === "pause") {
+                c.fillRect(4.5, 3.5, 3.2, 11); c.fillRect(10.3, 3.5, 3.2, 11)
             } else if (k === "next" || k === "prev") {
                 var d = k === "next" ? 1 : -1
                 c.beginPath()
@@ -359,6 +343,11 @@ GlassWindow {
                 c.lineTo(10.5, 14); c.lineTo(6, 10.5); c.lineTo(3, 10.5); c.closePath(); c.stroke()
                 c.beginPath(); c.arc(11, 9, 3.4, -0.9, 0.9); c.stroke()
                 c.beginPath(); c.arc(11, 9, 6, -0.9, 0.9); c.stroke()
+            } else if (k === "mute") {
+                c.beginPath(); c.moveTo(3, 7.5); c.lineTo(6, 7.5); c.lineTo(10.5, 4)
+                c.lineTo(10.5, 14); c.lineTo(6, 10.5); c.lineTo(3, 10.5); c.closePath(); c.stroke()
+                c.beginPath(); c.moveTo(12.5, 7); c.lineTo(15.5, 11)
+                c.moveTo(15.5, 7); c.lineTo(12.5, 11); c.stroke()
             } else if (k === "person") {
                 c.beginPath(); c.arc(9, 6.5, 3, 0, Math.PI * 2); c.stroke()
                 c.beginPath(); c.moveTo(3.5, 15.5)
@@ -956,7 +945,7 @@ GlassWindow {
                                                 }
                                                 Text {
                                                     visible: trackRow.modelData.path === win.nowPath
-                                                    text: qsTr("Opened in default player")
+                                                    text: Music.playing ? qsTr("Playing") : qsTr("Paused")
                                                     color: Theme.accent
                                                     font.family: Theme.font
                                                     font.pixelSize: 11
@@ -979,7 +968,10 @@ GlassWindow {
                                                font.pixelSize: Theme.fontSize }
                                         Text { width: 52
                                                anchors.verticalCenter: parent.verticalCenter
-                                               text: "\u2014:\u2014"
+                                               text: trackRow.modelData.path === win.nowPath
+                                                     && Music.durationMs > 0
+                                                     ? win.fmtTime(Music.durationMs)
+                                                     : "\u2014:\u2014"
                                                color: Theme.muted
                                                font.family: Theme.font
                                                font.pixelSize: 12 }
@@ -1018,7 +1010,7 @@ GlassWindow {
                                         anchors.rightMargin: 8
                                         anchors.verticalCenter: parent.verticalCenter
                                         kind: "play"
-                                        label: qsTr("Play in default player")
+                                        label: qsTr("Play")
                                         visible: opacity > 0.01
                                         opacity: rowArea.containsMouse ? 1 : 0
                                         Behavior on opacity { NumberAnimation {
@@ -1193,7 +1185,7 @@ GlassWindow {
                                       anchors.right: parent.right
                                       anchors.verticalCenter: parent.verticalCenter
                                       enabled: win.queue.length > 0
-                                      onClicked: win.queue = [] }
+                                      onClicked: Music.clearQueue() }
                     }
                     Text {
                         visible: win.queue.length === 0
@@ -1255,11 +1247,7 @@ GlassWindow {
                                         anchors.verticalCenter: parent.verticalCenter
                                         kind: "x"; label: qsTr("Remove")
                                         width: 26; height: 24
-                                        onClicked: {
-                                            var q = win.queue.slice()
-                                            q.splice(queueRow.index, 1)
-                                            win.queue = q
-                                        }
+                                        onClicked: Music.removeFromQueue(queueRow.index)
                                     }
                                     MouseArea {
                                         id: queueArea
@@ -1287,27 +1275,28 @@ GlassWindow {
         width: Math.min(880, parent.width - sidebar.width - 32)
         Behavior on width { NumberAnimation { duration: Theme.springMs
                                               easing.type: Easing.OutCubic } }
-        height: 64; radius: 32; color: Theme.glassStrong; z: 10
+        height: 72; radius: 36; color: Theme.glassStrong; z: 10
         Row { id: transportRow
               anchors.left: parent.left; anchors.leftMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4
             IconBtn { kind: "shuffle"; label: qsTr("Shuffle"); tipBelow: false
                       active: win.shuffle
-                      onClicked: win.shuffle = !win.shuffle }
+                      onClicked: Music.setShuffle(!win.shuffle) }
             IconBtn { kind: "prev"; label: qsTr("Previous track"); tipBelow: false
-                      btnEnabled: win.currentTracks.length > 0
-                                  || win.history.length > 0
-                      onClicked: win.step(-1) }
-            IconBtn { kind: "play"; label: qsTr("Play in default player")
+                      btnEnabled: !!win.nowPath
+                      onClicked: Music.previous() }
+            IconBtn { kind: Music.playing ? "pause" : "play"
+                      label: Music.playing ? qsTr("Pause") : qsTr("Play")
                       tipBelow: false; width: 40
-                      btnEnabled: !!(win.selected || win.nowPath)
-                      onClicked: win.play(win.selected || win.nowPath) }
+                      btnEnabled: !!(win.selected || win.nowPath
+                                     || win.queue.length > 0)
+                      onClicked: win.togglePlay() }
             IconBtn { kind: "next"; label: qsTr("Next track"); tipBelow: false
                       btnEnabled: win.currentTracks.length > 0 || win.queue.length > 0
-                      onClicked: win.step(1) }
+                      onClicked: Music.next() }
             IconBtn { kind: "repeat"; label: qsTr("Repeat"); tipBelow: false
                       active: win.repeat
-                      onClicked: win.repeat = !win.repeat } }
+                      onClicked: Music.setRepeatOne(!win.repeat) } }
         Row { anchors.centerIn: parent; spacing: 12
             Artwork { width: 44; height: 44; corner: 8
                 anchors.verticalCenter: parent.verticalCenter
@@ -1315,24 +1304,86 @@ GlassWindow {
                       ? win.trackByPath(win.nowPath).album : "Music"
                 opacity: win.nowPath ? 1 : 0.45 }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                     width: Math.max(130, Math.min(240, nowBar.width
+                     width: Math.max(130, Math.min(360, nowBar.width
                          - transportRow.width - nowActions.width - 110))
                 Text { width: parent.width; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
-                    text: win.trackByPath(win.nowPath)
+                    text: Music.metaTitle ? Music.metaTitle
+                          : win.trackByPath(win.nowPath)
                           ? win.trackByPath(win.nowPath).title
                           : qsTr("Glass Music")
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: 14; font.weight: Font.DemiBold }
                 Text { width: parent.width; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
-                    text: win.trackByPath(win.nowPath)
-                          ? qsTr("%1 — %2 · opens in default player")
-                                .arg(win.trackByPath(win.nowPath).artist)
-                                .arg(win.trackByPath(win.nowPath).album)
+                    text: Music.playbackError ? Music.playbackError
+                          : win.trackByPath(win.nowPath)
+                          ? qsTr("%1 — %2")
+                                .arg(Music.metaArtist
+                                     || win.trackByPath(win.nowPath).artist)
+                                .arg(Music.metaAlbum
+                                     || win.trackByPath(win.nowPath).album)
                           : qsTr("Double-click a track to play it")
-                    color: Theme.muted; font.family: Theme.font
-                    font.pixelSize: 11 } } }
+                    color: Music.playbackError ? Theme.danger : Theme.muted
+                    font.family: Theme.font
+                    font.pixelSize: 11 }
+                // Seek: real position/duration; dim and inert until
+                // the player reports a seekable stream.
+                Row { width: parent.width; spacing: 6
+                    Text { width: 34; anchors.verticalCenter: parent.verticalCenter
+                           horizontalAlignment: Text.AlignRight
+                           text: win.fmtTime(win.seekDrag >= 0
+                                             ? win.seekDrag * Music.durationMs
+                                             : Music.positionMs)
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: 10 }
+                    Item { id: seekTrack
+                           width: parent.width - 80; height: 14
+                           anchors.verticalCenter: parent.verticalCenter
+                           opacity: Music.seekable ? 1 : 0.4
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter
+                                    width: parent.width; height: 4; radius: 2
+                                    color: Theme.separator }
+                        Rectangle { anchors.verticalCenter: parent.verticalCenter
+                                    height: 4; radius: 2; color: win.musicRed
+                                    width: parent.width * (win.seekDrag >= 0
+                                        ? win.seekDrag
+                                        : Music.durationMs > 0
+                                          ? Music.positionMs / Music.durationMs
+                                          : 0) }
+                        Rectangle { width: 10; height: 10; radius: 5
+                                    color: "white"
+                                    border.color: Theme.hairline; border.width: 1
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    x: Math.max(0, Math.min(parent.width - 10,
+                                        parent.width * (win.seekDrag >= 0
+                                            ? win.seekDrag
+                                            : Music.durationMs > 0
+                                              ? Music.positionMs / Music.durationMs
+                                              : 0) - 5)) }
+                        MouseArea { anchors.fill: parent
+                                    enabled: Music.seekable
+                                    onPressed: mouse => {
+                                        win.seekDrag = Math.max(0, Math.min(1,
+                                            mouse.x / seekTrack.width)) }
+                                    onPositionChanged: mouse => {
+                                        if (pressed)
+                                            win.seekDrag = Math.max(0, Math.min(1,
+                                                mouse.x / seekTrack.width)) }
+                                    onReleased: {
+                                        if (win.seekDrag >= 0)
+                                            Music.seek(win.seekDrag
+                                                       * Music.durationMs)
+                                        win.seekDrag = -1 } } }
+                    Text { width: 34; anchors.verticalCenter: parent.verticalCenter
+                           text: Music.durationMs > 0
+                                 ? "-" + win.fmtTime(Music.durationMs
+                                     - (win.seekDrag >= 0
+                                        ? win.seekDrag * Music.durationMs
+                                        : Music.positionMs))
+                                 : "\u2014:\u2014"
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: 10 } } } }
         Row { id: nowActions
               anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4
@@ -1347,10 +1398,37 @@ GlassWindow {
             IconBtn { kind: "queue"; label: qsTr("Up Next"); tipBelow: false
                       active: win.showQueue
                       onClicked: win.showQueue = !win.showQueue }
-            IconBtn { kind: "volume"
-                      label: qsTr("Volume is in your default player")
-                      tipBelow: false; btnEnabled: false
-                      visible: nowBar.width >= 760 } }
+            IconBtn { kind: Music.muted || Music.volume === 0
+                            ? "mute" : "volume"
+                      label: Music.muted ? qsTr("Unmute") : qsTr("Mute")
+                      tipBelow: false
+                      visible: nowBar.width >= 760
+                      onClicked: Music.setMuted(!Music.muted) }
+            Item { id: volumeTrack; width: 72; height: 28
+                   anchors.verticalCenter: parent.verticalCenter
+                   visible: nowBar.width >= 760
+                Rectangle { anchors.verticalCenter: parent.verticalCenter
+                            width: parent.width; height: 4; radius: 2
+                            color: Theme.separator }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter
+                            height: 4; radius: 2; color: Theme.text
+                            width: parent.width
+                                   * (Music.muted ? 0 : Music.volume) }
+                Rectangle { width: 12; height: 12; radius: 6; color: "white"
+                            border.color: Theme.hairline; border.width: 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            x: Math.max(0, Math.min(parent.width - 12,
+                                parent.width
+                                * (Music.muted ? 0 : Music.volume) - 6)) }
+                MouseArea { anchors.fill: parent
+                            function apply(mx) {
+                                Music.setVolume(Math.max(0, Math.min(1,
+                                    mx / volumeTrack.width)))
+                                if (Music.volume > 0) Music.setMuted(false)
+                            }
+                            onPressed: mouse => apply(mouse.x)
+                            onPositionChanged: mouse => {
+                                if (pressed) apply(mouse.x) } } } }
     }
 
     // ---- menus + sheet ----------------------------------------------
@@ -1359,7 +1437,7 @@ GlassWindow {
         property string path: ""
         function rebuild() {
             var items = [
-                { label: qsTr("Play in Default Player"), id: "play" },
+                { label: qsTr("Play"), id: "play" },
                 { label: qsTr("Add to Up Next"), id: "queue" },
                 { label: qsTr("Favourite"), id: "fav" },
                 { separator: true }
@@ -1372,14 +1450,16 @@ GlassWindow {
                 items.push({ label: qsTr("Remove from This Playlist"),
                              id: "unpl" })
             items.push({ separator: true })
+            items.push({ label: qsTr("Open in Default Player"),
+                         id: "external" })
             items.push({ label: qsTr("Show in Folder"), id: "reveal" })
             trackMenu.model = items
         }
         onTriggered: (index, id) => {
             if (id === "play") win.play(trackMenu.path)
+            else if (id === "external") Music.openExternally(trackMenu.path)
             else if (id === "queue") {
-                var q = win.queue.slice(); q.push(trackMenu.path)
-                win.queue = q; win.showQueue = true
+                Music.enqueue(trackMenu.path); win.showQueue = true
             }
             else if (id === "fav") Music.toggleFavourite(trackMenu.path)
             else if (id === "unpl")
@@ -1498,16 +1578,22 @@ GlassWindow {
             }
         }
     }
+    Connections { target: Music
+        function onRaiseRequested() { win.show(); win.raise()
+                                      win.requestActivate() }
+        function onCurrentPathChanged() {
+            if (Music.currentPath) win.selected = Music.currentPath } }
     Shortcut { sequence: "Ctrl+R"; onActivated: Music.rescan() }
     Shortcut { sequence: "Up"; enabled: !searchPill.focused
                onActivated: win.moveSelection(-1) }
     Shortcut { sequence: "Down"; enabled: !searchPill.focused
                onActivated: win.moveSelection(1) }
     Shortcut { sequence: "Space"
-               enabled: win.selected.length > 0 && !searchPill.focused
+               enabled: (win.selected.length > 0 || win.nowPath.length > 0)
+                        && !searchPill.focused
                         && !newPlaylistSheet.visible && !renameSheet.visible
                         && !deletePlaylistDialog.visible
-               onActivated: win.play(win.selected) }
+               onActivated: win.togglePlay() }
     Shortcut { sequence: "Ctrl+F"
                onActivated: { win.setView("songs"); searchPill.focusInput() } }
     Shortcut { sequence: "Return"
