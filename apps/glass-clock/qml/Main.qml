@@ -41,6 +41,7 @@ GlassWindow {
         else if (st === "addcity") { win.mode = "world"; win.addCityOpen = true }
         else if (st === "timer-sound") { win.mode = "timer"
             soundPop.openAt(soundBtn) }
+        else if (st === "sleep") win.mode = "alarms"
         else if (st === "world" || st === "alarms"
                  || st === "stopwatch" || st === "timer")
             win.mode = st
@@ -65,6 +66,42 @@ GlassWindow {
              : name === "glass-pulse" ? qsTr("Glass Pulse")
              : name === "none" ? qsTr("None")
              : qsTr("Glass Dawn (Default)")
+    }
+
+    // Sleep Schedule helpers. Days are wake-up days; "" = every day.
+    function sleepDayOn(index) { // 0=Mon .. 6=Sun
+        if (!Clock.sleepDays || Clock.sleepDays.length === 0) return true
+        return Clock.sleepDays.split(",").indexOf(String(index + 1)) >= 0
+    }
+    function saveSleep(enabled) {
+        Clock.saveSleepSchedule(enabled, bedtimeField.text,
+                                wakeField.text, Clock.sleepDays)
+        if (Clock.error) { // rejected: show the stored values again
+            bedtimeField.text = Clock.bedtime
+            wakeField.text = Clock.wakeTime
+        }
+    }
+    // Live commit once both fields hold a complete HH:mm (GlassTextField
+    // has no editing-finished signal, and its root never holds focus --
+    // the inner input does). No reset on rejection here: the error line
+    // explains, and the next keystroke can still fix the pair.
+    function saveSleepLive() {
+        var hhmm = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
+        if (hhmm.test(bedtimeField.text) && hhmm.test(wakeField.text))
+            Clock.saveSleepSchedule(Clock.sleepEnabled, bedtimeField.text,
+                                    wakeField.text, Clock.sleepDays)
+    }
+    function toggleSleepDay(index) {
+        var days = ""
+        for (var i = 0; i < 7; ++i)
+            if (win.sleepDayOn(i) !== (i === index))
+                days += (days.length > 0 ? "," : "") + (i + 1)
+        Clock.saveSleepSchedule(Clock.sleepEnabled, bedtimeField.text,
+                                wakeField.text, days)
+        if (Clock.error) {
+            bedtimeField.text = Clock.bedtime
+            wakeField.text = Clock.wakeTime
+        }
     }
 
     // Stopwatch state (session only, like a real stopwatch).
@@ -513,6 +550,96 @@ GlassWindow {
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout }
 
+            // Sleep Schedule: bedtime + Wake Up alarm + wake days.
+            // The wake side is a managed alarm row below (daemon
+            // rings it in the background); this card edits it.
+            GlassPanel {
+                id: sleepCard
+                width: parent.width; radius: 16
+                color: Theme.grouped; border.width: 0
+                height: sleepCol.implicitHeight + 24
+                Column { id: sleepCol
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.top: parent.top; anchors.margins: 12
+                    spacing: 8
+                    Item { width: parent.width
+                           height: Math.max(sleepTitleCol.implicitHeight, 26)
+                        Column { id: sleepTitleCol; spacing: 1
+                            anchors.left: parent.left
+                            anchors.right: sleepToggle.left
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            Text { text: qsTr("Sleep Schedule")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: 14
+                                   font.weight: Font.DemiBold }
+                            Text { width: parent.width
+                                   elide: Text.ElideRight
+                                   text: { win.minTick
+                                           return Clock.sleepSummary }
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: 11 } }
+                        GlassToggle { id: sleepToggle; on: Clock.sleepEnabled
+                            label: qsTr("Sleep Schedule")
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            onToggled: function(v) { win.saveSleep(v) } } }
+                    Row { spacing: 8
+                        Text { text: qsTr("Bedtime"); color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassTextField { id: bedtimeField; width: 76
+                            placeholder: qsTr("23:00")
+                            Component.onCompleted: text = Clock.bedtime
+                            property string stored: Clock.bedtime
+                            onStoredChanged: if (!activeFocus) text = stored
+                            onAccepted: win.saveSleep(Clock.sleepEnabled)
+                            onTextChanged: win.saveSleepLive() }
+                        Text { text: qsTr("Wake Up"); color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassTextField { id: wakeField; width: 76
+                            placeholder: qsTr("07:00")
+                            Component.onCompleted: text = Clock.wakeTime
+                            property string stored: Clock.wakeTime
+                            onStoredChanged: if (!activeFocus) text = stored
+                            onAccepted: win.saveSleep(Clock.sleepEnabled)
+                            onTextChanged: win.saveSleepLive() }
+                        Item { width: 8; height: 1 }
+                        Repeater { model: 7
+                            Rectangle {
+                                required property int index
+                                width: 32; height: 28; radius: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: win.sleepDayOn(index) ? Theme.accent
+                                     : sleepDayArea.containsMouse
+                                       ? Theme.selection : Theme.off
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
+                                border.color: Theme.hairline; border.width: 1
+                                Text { anchors.centerIn: parent
+                                       text: win.dayNames[parent.index].charAt(0)
+                                       color: win.sleepDayOn(parent.index)
+                                           ? "white" : Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.bold: win.sleepDayOn(parent.index) }
+                                MouseArea { id: sleepDayArea
+                                    anchors.fill: parent; hoverEnabled: true
+                                    onClicked: win.toggleSleepDay(parent.index) }
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.name: qsTr("Wake up on %1")
+                                    .arg(win.dayNames[index])
+                                Accessible.checked: win.sleepDayOn(index)
+                            } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: qsTr("Days are wake-up days — a 23:00 bedtime for Monday starts Sunday night. Wake Up rings like an alarm, in the background when the daemon is running.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 11 } }
+            }
+
             GlassPanel {
                 id: alarmEditor
                 parent: win.contentItem; z: 70
@@ -621,7 +748,8 @@ GlassWindow {
 
             Item { visible: Clock.alarms.length === 0
                    width: parent.width
-                   height: Math.max(120, parent.height - alarmFooter.height - 70)
+                   height: Math.max(96, parent.height - alarmFooter.height
+                             - sleepCard.height - 84)
                 Column { anchors.centerIn: parent; spacing: 10
                     Canvas { anchors.horizontalCenter: parent.horizontalCenter
                              width: 54; height: 54
@@ -644,7 +772,8 @@ GlassWindow {
                 visible: Clock.alarms.length > 0
                 width: parent.width; radius: 16
                 color: Theme.grouped; border.width: 0
-                height: Math.max(120, parent.height - alarmFooter.height - 70)
+                height: Math.max(96, parent.height - alarmFooter.height
+                             - sleepCard.height - 84)
                 Flickable { anchors.fill: parent; clip: true
                             visible: Clock.alarms.length > 0
                             contentHeight: alarmCol.implicitHeight
@@ -686,7 +815,10 @@ GlassWindow {
                                            font.weight: Font.DemiBold
                                            width: parent.width
                                            elide: Text.ElideRight }
-                                    Text { text: win.repeatLabel(alarmRow.modelData.days)
+                                    Text { text: alarmRow.modelData.id === "sleep-wake"
+                                               ? qsTr("Sleep Schedule · %1")
+                                                     .arg(win.repeatLabel(alarmRow.modelData.days))
+                                               : win.repeatLabel(alarmRow.modelData.days)
                                            color: Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: 11 } }
