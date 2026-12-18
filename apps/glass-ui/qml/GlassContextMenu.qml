@@ -1,0 +1,167 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Window
+// Glass context / pull-down menu, macOS-first: translucent glass panel,
+// hairline, 13px rows, accent hover, danger rows red, checkmarks and
+// shortcut hints right-aligned, separators, disabled rows dimmed with
+// optional why-disabled tooltip text. Keyboard: Up/Down/Home/End,
+// Enter/Space activate, Esc dismisses; type-select jumps by first letter.
+// Usage:
+//   GlassContextMenu { id: menu; model: [
+//       { label: "Open", id: "open", shortcut: "Return" },
+//       { separator: true },
+//       { label: "Move to Trash", id: "trash", danger: true } ]
+//       onTriggered: (index, id) => ... }
+//   menu.openAt(x, y)   // window coordinates; clamped inside the window
+// Motion: `shown` drives fade+scale from the clamped corner nearest the
+// anchor point (fadeMs OutCubic); `visible` outlives the exit fade so
+// closing animates too, and open/close interrupt each other cleanly.
+// Original component, no Apple/Microsoft assets.
+Item {
+    id: root
+    // Each entry: { label, id?, glyph?, shortcut?, danger?, enabled?,
+    //               checked?, separator?, why? }
+    // (glyph = small muted symbol column; why = why-disabled explanation)
+    property var model: []
+    property int currentIndex: -1
+    readonly property color panelColor: Qt.rgba(Theme.glassStrong.r,
+        Theme.glassStrong.g, Theme.glassStrong.b,
+        Math.max(0.96, Theme.glassStrong.a))
+    readonly property bool shown: _shown
+    property bool _shown: false
+    signal triggered(int index, string id)
+    signal dismissed()
+    visible: root._shown || panel.opacity > 0.01
+    anchors.fill: parent
+    z: 20000
+
+    readonly property int rowHeight: 26
+    readonly property bool hasGlyph: {
+        for (let i = 0; i < model.length; ++i)
+            if (model[i] && model[i].glyph) return true
+        return false
+    }
+    readonly property int menuWidth: {
+        // Check column (26) + optional glyph column (28) + label +
+        // optional shortcut/why column + right padding. The old
+        // 190+glyph floor made a 6-item mode menu 218px wide in a
+        // 268px Calculator window (reference menu is ~60% of it).
+        let w = 150
+        for (let i = 0; i < model.length; ++i) {
+            const e = model[i]
+            if (!e || !e.label) continue
+            let need = 26 + (hasGlyph ? 28 : 0) + e.label.length * 7.2 + 16
+            const tail = e.shortcut !== undefined ? String(e.shortcut)
+                       : (e.enabled === false && e.why !== undefined
+                          ? String(e.why) : "")
+            if (tail.length) need += tail.length * 6.8 + 20
+            w = Math.max(w, need)
+        }
+        return Math.min(Math.ceil(w), 368)
+    }
+    readonly property int menuHeight: {
+        let h = 12
+        for (let i = 0; i < model.length; ++i)
+            h += (model[i] && model[i].separator) ? 9 : rowHeight
+        return h
+    }
+
+    function openAt(x, y) {
+        // root may not be laid out yet when opened from
+        // Component.onCompleted (width 0 clamps every menu to x=4);
+        // fall back to the window size, which is already known.
+        const rw = root.width > 0 ? root.width
+                 : (Window.window ? Window.window.width : 0)
+        const rh = root.height > 0 ? root.height
+                 : (Window.window ? Window.window.height : 0)
+        panel.x = Math.max(4, Math.min(x, rw - menuWidth - 4))
+        panel.y = Math.max(4, Math.min(y, rh - menuHeight - 4))
+        // Scale out of the corner nearest the requested anchor point.
+        const right = x > panel.x + menuWidth / 2
+        const bottom = y > panel.y + menuHeight / 2
+        panel.transformOrigin = bottom
+            ? (right ? Item.BottomRight : Item.BottomLeft)
+            : (right ? Item.TopRight : Item.TopLeft)
+        root.currentIndex = -1
+        root._shown = true
+        root.forceActiveFocus()
+    }
+    function close() {
+        if (root._shown) { root._shown = false; root.dismissed() }
+    }
+    function entryEnabled(i) {
+        const e = root.model[i]
+        return !!e && !e.separator && e.enabled !== false
+    }
+    function move(dir) {
+        let i = root.currentIndex
+        for (let n = 0; n < root.model.length; ++n) {
+            i = (i + dir + root.model.length) % root.model.length
+            if (root.entryEnabled(i)) { root.currentIndex = i; return }
+        }
+    }
+    function activate(i) {
+        if (!root.entryEnabled(i)) return
+        const e = root.model[i]
+        root._shown = false
+        root.triggered(i, e.id !== undefined ? String(e.id) : String(e.label))
+    }
+
+    focus: root._shown
+    Keys.onEscapePressed: root.close()
+    Keys.onUpPressed: root.move(-1)
+    Keys.onDownPressed: root.move(1)
+    Keys.onReturnPressed: root.activate(root.currentIndex)
+    Keys.onEnterPressed: root.activate(root.currentIndex)
+    Keys.onSpacePressed: root.activate(root.currentIndex)
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Home) {
+            root.currentIndex = -1; root.move(1); event.accepted = true
+        } else if (event.key === Qt.Key_End) {
+            root.currentIndex = 0; root.move(-1); event.accepted = true
+        } else if (event.text.length === 1) { // type-select
+            const ch = event.text.toLowerCase()
+            for (let n = 1; n <= root.model.length; ++n) {
+                const i = (root.currentIndex + n) % root.model.length
+                const e = root.model[i]
+                if (root.entryEnabled(i) && e.label
+                        && e.label.charAt(0).toLowerCase() === ch) {
+                    root.currentIndex = i; break
+                }
+            }
+            event.accepted = true
+        }
+    }
+
+    // Click-away dismiss (transparent catcher, no dim for menus).
+    MouseArea { anchors.fill: parent; enabled: root._shown
+                onClicked: root.close()
+                onWheel: root.close() }
+
+    // Soft shadow: two offset translucent rounded rects under the panel
+    // (compositor shadow is KWin's job for windows; menus draw their own).
+    Rectangle { x: panel.x; y: panel.y + 5; width: panel.width
+                height: panel.height; radius: Theme.radiusMenu
+                color: Theme.shadowSoft; opacity: panel.opacity }
+    Rectangle { x: panel.x; y: panel.y + 2; width: panel.width
+                height: panel.height; radius: Theme.radiusMenu
+                color: Theme.shadowSoft; opacity: panel.opacity * 0.7 }
+
+    Rectangle {
+        id: panel
+        width: root.menuWidth; height: root.menuHeight; radius: Theme.radiusMenu
+        color: root.panelColor
+        border.color: Theme.hairline; border.width: 1
+        opacity: root._shown ? 1 : 0
+        scale: root._shown || Theme.reduceMotion ? 1 : 0.97
+        transformOrigin: Item.TopLeft
+        Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : root._shown ? Theme.menuInMs : Theme.menuOutMs
+                                               easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : root._shown ? Theme.menuInMs : Theme.menuOutMs
+                                             easing.type: Easing.OutCubic } }
+        Column {
+            anchors.fill: parent; anchors.topMargin: 6; anchors.bottomMargin: 6
+            Repeater {
+                model: root.model
+                delegate: Item {
+                    id: row
