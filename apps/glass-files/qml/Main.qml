@@ -55,6 +55,8 @@ GlassWindow {
     readonly property var selectedRows: activePaneItem.selectedRows
     readonly property int selected: activePaneItem.selected
     property bool inspectorOn: true
+    property string lastDropSig: ""
+    property double lastDropAt: 0
     property string errorText: ""
     property string noticeText: ""
     property var checksum: null
@@ -121,6 +123,16 @@ GlassWindow {
         const action = destModel.dropActionFor(paths, destDir,
                                                forceCopy, forceMove)
         if (action.length === 0 || mode === "probe") return action
+        // Overlapping DropAreas (folder row inside pane/column)
+        // can both deliver the same drop; the identical payload
+        // landing again within a beat is that echo, not a second
+        // user drop. First delivery wins (deepest area probes
+        // first), the echo is refused.
+        const sig = paths.join("\n") + "->" + destDir
+        const now = Date.now()
+        if (sig === win.lastDropSig && now - win.lastDropAt < 400)
+            return ""
+        win.lastDropSig = sig; win.lastDropAt = now
         const ok = destModel.dropUrls(paths, destDir,
                                       forceCopy ? "copy"
                                       : forceMove ? "move" : "auto")
