@@ -32,6 +32,26 @@ Item {
         Theme.reduceTransparency = asBool(
             ShellPrefs.sharedGet("a11y/reduceTransparency", ""),
             ShellPrefs.getString("a11y/reduce-transparency", "0") === "1")
+        // Settings > Accessibility > Display (a11y/*) and
+        // Appearance (customize/appearance-*): shell-wide, live.
+        Theme.increaseContrast = asBool(ShellPrefs.sharedGet(
+            "a11y/a11y-display-increase-contrast", ""), false)
+        Theme.differentiateWithoutColour = asBool(
+            ShellPrefs.sharedGet(
+                "a11y/a11y-display-differentiate-without-colour", ""),
+            false)
+        Theme.reduceFlashing = asBool(ShellPrefs.sharedGet(
+            "a11y/a11y-display-reduce-flashing-lights", ""), false)
+        var style = String(ShellPrefs.sharedGet(
+            "customize/appearance-icon-widget-style", "Default"))
+        Theme.iconWidgetStyle = ["Dark", "Clear", "Tinted"]
+                .indexOf(style) >= 0 ? style : "Default"
+        Theme.tintWithWallpaper = asBool(ShellPrefs.sharedGet(
+            "customize/appearance-tint-windows-with-wallpaper-colour",
+            ""), true)
+        Theme.tintColour = Theme.tintWithWallpaper
+            ? ShellPrefs.wallpaperAverageColour(Theme.light)
+            : "transparent"
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { applyShared() } }
