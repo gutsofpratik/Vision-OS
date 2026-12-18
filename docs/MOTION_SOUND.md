@@ -113,3 +113,88 @@ Interruptibility rules (acceptance-testable):
   0.98→1 with icon stagger 12 ms/item capped 120 ms total.
 - Exit is faster than enter (table §2), same path reversed, interruptible.
 - Scrim: wallpaper dim 0→18% with panel, click-outside/Esc closes.
+- Hold-for-settings inside Control Centre slides content left→right
+  240 ms (existing spec), everything else hidden — not a dialog.
+
+### Windows
+- Open: morph from Dock icon rect → window rect (shared-element), 300 ms,
+  content fades in last 40%; if launched not from Dock, scale 0.96→1 +
+  opacity from centre.
+- Close: shrink to 0.94 + fade 180 ms in place (restrained; no genie).
+- Minimise: morph into Dock icon (minimiseMs), restore reverses exact
+  rect; Alt+Tab / Dock click mid-minimise retargets.
+- Maximise (green): rect animates to work area 280 ms ζ=1.0; restore exact
+  prior rect. Fullscreen icon: rect to full screen, menu bar + Dock slide
+  out 240 ms, edge-hover reveals.
+- Tile/snap: preview ghost first, commit on release, rect spring 240 ms;
+  untile restores exact prior rect. Focus change: inactive windows grey
+  chrome crossfade 160 ms, no geometry change.
+- KWin side: implement as KWin effect or shell-driven geometry; must not
+  fight compositor (no double animation). Frame pacing: p95 frame time
+  ≤ 1.5× refresh interval during any animation on RTX 5070.
+
+### Lock / unlock
+- Lock engage: desktop scales 1→0.98 + blur/dim 300 ms into lock surface.
+- Picture click → name+password reveal: y +8→0, opacity, 220 ms (exists,
+  keep). Wrong password shake: x 0→−10→10→−6→0 in 50/80/70/60 ms
+  (exists, keep) + `error.wav`.
+- Unlock success: password capsule scales 1→1.04 fades, lock surface
+  fades/scales 1→1.02 revealing desktop already composed underneath,
+  450 ms total, input live from frame 1 of desktop. No hard cut (A5).
+- Clock/date glyph glass: no idle animation (calm); minute change crossfade
+  digits 300 ms.
+
+### Notifications / banners
+- Banner in: x +32→0 spring (current, keep), opacity 180 ms; stack pushes
+  older banners down 240 ms; auto-dismiss 6 s, exit x→+32 fade 200 ms;
+  hover pauses timer; swipe/close button exits from current frame.
+- Centre open per panel spec; grouping expand/collapse 220 ms height spring.
+
+---
+
+## 4. Sound design
+
+Assets: `assets/sounds/*.wav` (14, original synthesis, see its README).
+Struck-glass partials (1, 2.76, 5.40, 8.93, 13.34), fast attack,
+exponential decay, peaks −8…−16 dBFS. Motif: rising open interval for
+positive (unlock/complete/notification), falling for negative
+(lock/trash/close), single tap for toggles/volume/drop.
+
+Policy:
+- Scarce: only events in README table. Window breaths **off by default**.
+- Settings > Sound: master alert volume, per-class toggles, preview buttons.
+- Focus/Do Not Disturb silences notification + complete; error still plays
+  at −6 dB. Muted system = silent, no exceptions.
+- Rate cap: same earcon ≤4/s coalesced (volume tick while dragging slider:
+  one per 90 ms max, pitch follows level ±15%).
+- Latency: trigger→audible ≤30 ms; preload in shell, play via PipeWire
+  stream `media.role=event`, never block UI thread, never steal focus.
+- No sound on hover, scroll, typing, menu open (macOS-like restraint).
+
+## 5. Integration checklist (shell/glass-ui teams)
+
+1. Add tokens §2 to both Theme.qml; shell gains `fadeMs` + `reduceMotion`.
+2. Animate the five hard-cut surfaces (A1) per §3; keep `visible` true
+   during exit, hide on animation end.
+3. Menu tracking (A2) per §3.
+4. Dock warped ruler + tooltip + launch bounce (A3).
+5. Unlock transition (A5); window animations (A8) with KWin owner agreed.
+6. Sound player singleton: preload `assets/sounds`, `play(name)` with
+   rate-cap + Focus/mute checks; wire events per README; package sounds to
+   `/usr/share/glass-os/sounds/` in glass-shell PKGBUILD.
+7. Settings > Sound + Accessibility > Reduce Motion wiring/persistence.
+
+## 6. Acceptance tests
+
+- `scripts/motion-audit.sh` exits 0 (no CUT, no WARN with `--strict`).
+- Reverse-at-25/50/75% test per surface: ≤1 px jump (screen-record or
+  frame-step in VM).
+- Dock sweep at constant speed: icon scale continuous, plate height
+  constant to the pixel, neighbours swell (screenshot series).
+- Menu diagonal-corridor test; press-drag-release test.
+- Unlock: no frame where desktop is black/empty between lock and desktop.
+- Frame HUD during panel+dock+window animations: p95 ≤1.5× refresh,
+  zero hitches >50 ms on target GPU (VM numbers are not proof).
+- Sounds: each event once, Focus silences notification, volume drag
+  coalesces, wrong password = shake + error.wav together.
+- Reduce Motion on: no scale/translate anywhere, crossfades only.
