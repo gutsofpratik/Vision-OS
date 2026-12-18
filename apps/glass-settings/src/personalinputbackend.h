@@ -84,6 +84,11 @@
 //   Standard function keys       -> hid_apple fnmode sysfs +
 //     /etc/modprobe.d persistence (Apple keyboards only; absent
 //     driver fails honestly).
+//   Reset all settings           -> clears the two QSettings stores
+//     Export/Import use (Settings-local + shared personalisation);
+//     KDE/system config and files are untouched, row says so.
+//   Network reset                -> nmcli connection delete for
+//     every saved profile, confirmed by re-listing.
 //   Import settings              -> applies the file Export settings
 //     writes (~/Documents/vision-settings-export.txt) back into
 //     the two QSettings stores it was dumped from.
@@ -312,6 +317,8 @@ public:
     Q_INVOKABLE void setEfiBootNext(const QString& label);
     Q_INVOKABLE void setArchiveUnused(bool on);
     Q_INVOKABLE void setFnStandardKeys(bool on);
+    Q_INVOKABLE void resetAllSettings();
+    Q_INVOKABLE void resetNetwork();
     // Apply ~/Documents/vision-settings-export.txt (see header).
     Q_INVOKABLE void importSettings();
 signals:

@@ -2277,3 +2277,105 @@ void PersonalInputBackend::setFnStandardKeys(bool on) {
                  .arg(value, m_fnStandardKeys ? tr("on") : tr("off")));
     else emit changed();
 }
+
+void PersonalInputBackend::resetAllSettings() {
+    m_error.clear(); m_status.clear();
+    // The two stores Export/Import already round-trip: Settings-
+    // local preferences and the shared personalisation store the
+    // shell watches (defaults apply live). KDE/system config
+    // files (kwinrc, kcminputrc, ...) are not touched.
+    QSettings local(QStringLiteral("GlassOS"),
+                    QStringLiteral("glass-settings"));
+    QSettings shared(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-ui"));
+    const int before = local.allKeys().size()
+        + shared.allKeys().size();
+    local.clear();
+    shared.clear();
+    local.sync();
+    shared.sync();
+    QSettings localCheck(QStringLiteral("GlassOS"),
+                         QStringLiteral("glass-settings"));
+    QSettings sharedCheck(QStringLiteral("GlassOS"),
+                          QStringLiteral("glass-ui"));
+    const int after = localCheck.allKeys().size()
+        + sharedCheck.allKeys().size();
+    readAll();
+    if (after != 0)
+        fail(tr("Settings were reset, but %1 stored value(s) "
+                "still re-read.").arg(after));
+    else {
+        m_status = before > 0
+            ? tr("Reset %1 stored setting(s) to defaults. "
+                 "KDE/system configuration was not touched.")
+                  .arg(before)
+            : tr("No stored Vision settings — defaults already "
+                 "apply.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::resetNetwork() {
+    m_error.clear(); m_status.clear();
+    if (QStandardPaths::findExecutable(QStringLiteral("nmcli"))
+            .isEmpty()) {
+        fail(tr("nmcli is not installed, so network profiles "
+                "cannot be forgotten here."));
+        return;
+    }
+    auto listUuids = [](QStringList& uuids, QString& error) {
+        QString out, err;
+        if (!runCapture(QStringLiteral("nmcli"),
+                        {QStringLiteral("-t"), QStringLiteral("-f"),
+                         QStringLiteral("UUID"),
+                         QStringLiteral("connection"),
+                         QStringLiteral("show")},
+                        out, err, 10000)) {
+            error = err.isEmpty() ? out : err;
+            return false;
+        }
+        uuids = out.split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        for (QString& uuid : uuids) uuid = uuid.trimmed();
+        uuids.removeAll(QString());
+        return true;
+    };
+    QStringList uuids;
+    QString error;
+    if (!listUuids(uuids, error)) {
+        fail(tr("NetworkManager could not list profiles: %1")
+                 .arg(error));
+        return;
+    }
+    int deleted = 0;
+    for (const QString& uuid : uuids) {
+        QString out, err;
+        if (!runCapture(QStringLiteral("nmcli"),
+                        {QStringLiteral("connection"),
+                         QStringLiteral("delete"), uuid},
+                        out, err, 15000)) {
+            readAll();
+            fail(tr("Deleted %1 of %2 profile(s), then "
+                    "NetworkManager refused %3: %4")
+                     .arg(deleted).arg(uuids.size()).arg(uuid)
+                     .arg(err.isEmpty() ? out : err));
+            return;
+        }
+        ++deleted;
+    }
+    QStringList remaining;
+    if (!listUuids(remaining, error)) {
+        fail(tr("Profiles were deleted, but re-listing failed: %1")
+                 .arg(error));
+        return;
+    }
+    readAll();
+    if (!remaining.isEmpty())
+        fail(tr("Network reset deleted %1 profile(s), but %2 "
+                "still re-read.").arg(deleted).arg(remaining.size()));
+    else {
+        m_status = deleted > 0
+            ? tr("Forgot %1 network profile(s).").arg(deleted)
+            : tr("No saved network profiles to forget.");
+        emit changed();
+    }
+}
