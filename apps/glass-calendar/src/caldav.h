@@ -12,9 +12,13 @@
 // semantics live here; CalendarBackend owns reconciliation.
 //
 // Auth: HTTP Basic/Digest via the authenticationRequired challenge
-// (credentials are supplied once per request; a second challenge is a
-// hard 401, never a retry loop). TLS errors abort the request — they
-// are reported, never ignored.
+// (credentials are snapshotted per request and supplied once; a
+// second challenge is a hard 401, never a retry loop). TLS errors
+// abort the request — they are reported, never ignored. Transient
+// failures (429/502/503/504, offline-class network errors) retry
+// with backoff + jitter, honouring Retry-After, but only when the
+// request is safe to repeat: read-only verbs, or PUT/DELETE carrying
+// an If-Match / If-None-Match precondition. 401/403/412 never retry.
 class CalDavClient : public QObject {
     Q_OBJECT
 public:
@@ -23,14 +27,18 @@ public:
     void setCredentials(const QString& user, const QString& password) {
         m_user = user; m_password = password;
     }
+    void clearCredentials() { m_user.clear(); m_password.clear(); }
     bool busy() const { return m_inFlight > 0; }
 
     struct Response {
         int status = 0;        // HTTP status, 0 = never reached server
         QByteArray body;
         QString etag;          // ETag response header, unquoted-normalised
-        QString error;         // human, honest; empty on 2xx/207
+        QString error;         // human, honest; empty only on 2xx
         bool offline = false;  // DNS/connect/timeout class of failure
+        bool authFailed = false; // 401/403: stop, do not hammer on
+        int attempts = 1;      // >1 when backoff retries happened
+        QString finalUrl;      // after redirects, when it moved
     };
     using Callback = std::function<void(const Response&)>;
 
@@ -55,13 +63,19 @@ public:
         int status = 0;              // per-resource propstat status
     };
     // Parses a 207 multistatus body; hrefs resolved against `base`.
+    // When `ok` is given it reports whether the body really was a
+    // well-formed DAV multistatus — callers must not treat an
+    // unparseable 207 (proxy error page, truncated body) as an
+    // empty collection, or deletion detection would wipe locals.
     static QList<DavResource> parseMultistatus(const QByteArray& body,
-                                               const QUrl& base);
+                                               const QUrl& base,
+                                               bool* ok = nullptr);
 
     struct Discovery {
         bool ok = false;
         QString error;
         bool offline = false;
+        bool authFailed = false;
         QString principalHref;
         QString calendarHomeHref;
         QList<DavResource> calendars; // collections holding VEVENT/VTODO
@@ -80,8 +94,18 @@ public:
                        Callback cb);
     // PROPFIND Depth:1 getetag listing (deletion detection).
     void listEtags(const QUrl& collection, Callback cb);
+    // PROPFIND Depth:0 getetag for one resource (conflict repair:
+    // learn the server's current etag after a 412). Response.etag
+    // carries it; status 404 means the resource is gone.
+    void fetchEtag(const QUrl& url, Callback cb);
 
 private:
+    void requestAttempt(const QByteArray& method, const QUrl& url,
+                        const QByteArray& body,
+                        const QByteArray& contentType, int depth,
+                        const QMap<QByteArray, QByteArray>& headers,
+                        int attempt, int redirects, bool stripAuth,
+                        Callback cb);
     void propfind(const QUrl& url, int depth, const QByteArray& propsXml,
                   std::function<void(const Response&,
                                      const QList<DavResource>&)> cb);
