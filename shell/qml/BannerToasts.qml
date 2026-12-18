@@ -115,8 +115,13 @@ Window {
                               duration: Theme.reduceMotion ? 0 : 200
                               easing.type: Easing.OutQuint }
             NumberAnimation { property: "x"
-                              from: Theme.reduceMotion ? 0 : 28; to: 0
-                              duration: Theme.reduceMotion ? 0 : 340
+                              // Reduce flashing: fade only, no slide.
+                              from: Theme.reduceMotion
+                                    || Theme.reduceFlashing ? 0 : 28
+                              to: 0
+                              duration: Theme.reduceMotion
+                                        || Theme.reduceFlashing
+                                        ? 0 : 340
                               easing.type: Easing.OutQuint }
         }
         remove: Transition {
@@ -124,8 +129,11 @@ Window {
                               duration: Theme.reduceMotion ? 0 : 220
                               easing.type: Easing.OutQuint }
             NumberAnimation { property: "x"
-                              to: Theme.reduceMotion ? 0 : 28
-                              duration: Theme.reduceMotion ? 0 : 220
+                              to: Theme.reduceMotion
+                                  || Theme.reduceFlashing ? 0 : 28
+                              duration: Theme.reduceMotion
+                                        || Theme.reduceFlashing
+                                        ? 0 : 220
                               easing.type: Easing.OutQuint }
         }
         displaced: Transition {
