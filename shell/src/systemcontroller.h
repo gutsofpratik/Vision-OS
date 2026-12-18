@@ -91,6 +91,13 @@ public:
     // while the pref is on and a sensor exists. Returns true when
     // a brightness was applied. Timer-driven; invokable for QA.
     Q_INVOKABLE bool applyAutoBrightness();
+    // Settings > Displays > True Tone: ambient-light sensor
+    // (same IIO source) drives the display white point through
+    // KWin NightColor (Constant mode, temperature from lux).
+    // While on it overrides the Night Shift schedule; turning
+    // it off restores the NightColor state from before it first
+    // applied. No sensor = no change. Timer-driven; QA-invokable.
+    Q_INVOKABLE bool applyTrueTone();
     // Clipboard history for Search (Settings > Search): captured on
     // clipboard change only while both clipboard-history prefs are
     // on, capped/deduped, stored shell-local. Turning either pref
@@ -210,6 +217,9 @@ private:
     QTimer m_speakTimer;
     QTimer m_autoBrightTimer;
     int m_lastAutoBright = -1; // last pct we set; -1 = none yet
+    int m_lastTrueToneTemp = -1; // K we set; -1 = not applied
+    QString m_trueTonePriorActive, m_trueTonePriorMode,
+        m_trueTonePriorTemp; // NightColor before True Tone
     QStringList m_usbSeen, m_mountSeen;
     bool m_devicesSeeded = false;
     QString m_pendingSpeech, m_lastSpoken;

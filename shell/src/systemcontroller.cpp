@@ -65,7 +65,7 @@ SystemController::SystemController(QObject* p):QObject(p){
     // trivial; 20s tracks room light without visible stepping.
     // Inert while the pref is off or no sensor exists.
     connect(&m_autoBrightTimer,&QTimer::timeout,this,
-            [this]{ applyAutoBrightness(); });
+            [this]{ applyAutoBrightness(); applyTrueTone(); });
     m_autoBrightTimer.start(20000);
 }
 SystemController::~SystemController(){
@@ -827,18 +827,13 @@ bool SystemController::switchDesktop(int dir){
               : QStringLiteral("Switch to Previous Desktop"));
     return reply.type()!=QDBusMessage::ErrorMessage;
 }
-bool SystemController::applyAutoBrightness(){
-    if(!sharedPrefOn("displays-automatically-adjust-brightness",true)){
-        m_lastAutoBright=-1;
-        return false;
-    }
-    // IIO ambient-light sensor: in_illuminance_input (lux) on
-    // some drivers, in_intensity_both_raw on others.
-    // GLASS_SHELL_IIO_ROOT is the harness fixture hook.
+// IIO ambient-light sensor: in_illuminance_input (lux) on some
+// drivers, in_intensity_both_raw on others. -1 = no sensor.
+// GLASS_SHELL_IIO_ROOT is the harness fixture hook.
+static double ambientLux(){
     QString root=qEnvironmentVariable("GLASS_SHELL_IIO_ROOT");
     if(root.isEmpty())
         root=QStringLiteral("/sys/bus/iio/devices");
-    double lux=-1;
     for(const QString& dev:QDir(root).entryList(
             {QStringLiteral("iio:device*")},
             QDir::Dirs|QDir::NoDotAndDotDot)){
@@ -850,11 +845,18 @@ bool SystemController::applyAutoBrightness(){
                 bool ok=false;
                 const double v=QString::fromUtf8(f.readAll())
                     .trimmed().toDouble(&ok);
-                if(ok){ lux=v; break; }
+                if(ok) return v;
             }
         }
-        if(lux>=0) break;
     }
+    return -1;
+}
+bool SystemController::applyAutoBrightness(){
+    if(!sharedPrefOn("displays-automatically-adjust-brightness",true)){
+        m_lastAutoBright=-1;
+        return false;
+    }
+    const double lux=ambientLux();
     if(lux<0) return false; // no sensor: nothing honest to apply
     // Log curve: dark room ~20%, office ~70%, daylight 100%.
     const int pct=qBound(20,
@@ -871,6 +873,57 @@ bool SystemController::applyAutoBrightness(){
         return false;
     if(!setBrightness(pct)) return false;
     m_lastAutoBright=pct;
+    return true;
+}
+bool SystemController::applyTrueTone(){
+    const QString kwin=a11yConfigRoot()+QStringLiteral("/kwinrc");
+    if(!sharedPrefOn("displays-true-tone",true)){
+        if(m_lastTrueToneTemp<0) return false;
+        // Restore the NightColor state from before True Tone
+        // first applied (Night Shift schedule included).
+        iniSet(kwin,QStringLiteral("NightColor"),
+               QStringLiteral("Active"),
+               m_trueTonePriorActive.isEmpty()
+                   ? QStringLiteral("false") : m_trueTonePriorActive);
+        if(!m_trueTonePriorMode.isEmpty())
+            iniSet(kwin,QStringLiteral("NightColor"),
+                   QStringLiteral("Mode"),m_trueTonePriorMode);
+        if(!m_trueTonePriorTemp.isEmpty())
+            iniSet(kwin,QStringLiteral("NightColor"),
+                   QStringLiteral("NightTemperature"),
+                   m_trueTonePriorTemp);
+        m_lastTrueToneTemp=-1;
+        kwinReconfigure();
+        return true;
+    }
+    const double lux=ambientLux();
+    if(lux<0) return false; // no sensor: nothing honest to apply
+    // Warm in a dim room, neutral in daylight.
+    const int temp=qBound(3800,
+        int(3800+900*std::log10(lux+1.0)),6500);
+    if(m_lastTrueToneTemp>=0 && qAbs(temp-m_lastTrueToneTemp)<150)
+        return false; // hysteresis: no visible stepping
+    if(m_lastTrueToneTemp<0){
+        m_trueTonePriorActive=iniGet(kwin,QStringLiteral("NightColor"),
+                                     QStringLiteral("Active"));
+        m_trueTonePriorMode=iniGet(kwin,QStringLiteral("NightColor"),
+                                   QStringLiteral("Mode"));
+        m_trueTonePriorTemp=iniGet(kwin,QStringLiteral("NightColor"),
+                                   QStringLiteral("NightTemperature"));
+    }
+    if(!iniSet(kwin,QStringLiteral("NightColor"),
+               QStringLiteral("Active"),QStringLiteral("true"))
+       || !iniSet(kwin,QStringLiteral("NightColor"),
+                  QStringLiteral("Mode"),QStringLiteral("Constant"))
+       || !iniSet(kwin,QStringLiteral("NightColor"),
+                  QStringLiteral("NightTemperature"),
+                  QString::number(temp)))
+        return false;
+    kwinReconfigure();
+    if(iniGet(kwin,QStringLiteral("NightColor"),
+              QStringLiteral("NightTemperature")).toInt()!=temp)
+        return false; // re-read disagrees: never claim applied
+    m_lastTrueToneTemp=temp;
     return true;
 }
 static bool clipboardHistoryEnabled(){
