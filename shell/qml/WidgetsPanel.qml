@@ -236,12 +236,14 @@ Window {
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
         transform: Translate { y: win.open ? 0 : -14
-            Behavior on y { SpringAnimation { spring: Theme.springPanel
+            Behavior on y { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
         Behavior on opacity { NumberAnimation {
             duration: win.open ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutQuint } }
-        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } } anchors.fill: parent; anchors.margins: 12
         anchors.topMargin: 40 // clear the 28px menu bar
         Column { anchors.fill: parent; anchors.margins: 16; spacing: 10
@@ -254,15 +256,17 @@ Window {
                              onClicked: win.editing = !win.editing } }
             Item { width: parent.width; height: parent.height - 44
                 Flickable { id: flick; anchors.fill: parent; clip: true
+                    boundsBehavior: Flickable.StopAtBounds
                     contentHeight: widgetCol.implicitHeight
                     interactive: win.dragId === ""
                     Column { id: widgetCol; width: flick.width; spacing: 10
+                        leftPadding: 6; rightPadding: 6; topPadding: 6
                         Repeater { model: win.shown()
                             // Slot stays in the Column; the card inside
                             // offsets for drag/preview (see beginDrag).
                             Item { id: slot; required property var modelData
                                 required property int index
-                                width: widgetCol.width
+                                width: widgetCol.width - 12
                                 height: win.slotHeight(slot.modelData)
                                 Behavior on height { SpringAnimation {
                                     spring: Theme.springPanel
@@ -298,10 +302,11 @@ Window {
                                     y: (1 - card.entered) * 12 }
                                 SequentialAnimation {
                                     PauseAnimation {
-                                        duration: Math.min(card.index, 6) * 45 }
+                                        duration: Theme.reduceMotion ? 0
+                                            : Math.min(card.index, 6) * 45 }
                                     NumberAnimation { target: card
                                         property: "entered"; from: 0; to: 1
-                                        duration: 400
+                                        duration: Theme.reduceMotion ? 0 : 400
                                         easing.type: Easing.OutQuint }
                                     running: card.entered < 1 }
                                 Component.onCompleted:
@@ -337,13 +342,13 @@ Window {
                                            columns: 7; spacing: 2
                                            Repeater { model: ["S","M","T","W","T","F","S"]
                                                Text { required property string modelData
-                                                   width: 40; horizontalAlignment: Text.AlignHCenter
+                                                   width: 38; horizontalAlignment: Text.AlignHCenter
                                                    text: modelData; color: Theme.muted
                                                    font.family: Theme.font; font.pixelSize: 11 } }
                                            Repeater { model: win.calendarCells
                                                Rectangle { id: cell
                                                    required property var modelData
-                                                   width: 40; height: 26; radius: 13
+                                                   width: 38; height: 22; radius: 11
                                                    color: cell.modelData.today ? Theme.accent
                                                                           : "transparent"
                                                    Text { anchors.centerIn: parent
@@ -353,6 +358,9 @@ Window {
                                                        font.family: Theme.font; font.pixelSize: 12
                                                        font.bold: cell.modelData.today } } } }
                                     // Weather: honest placeholder, no fake data.
+                                    SystemIcon { visible: card.modelData.id === "weather"
+                                           name: "sun"; width: 30; height: 30
+                                           color: Theme.muted }
                                     Text { visible: card.modelData.id === "weather"
                                            width: parent.width; wrapMode: Text.Wrap
                                            text: "Open Weather to add a place."
@@ -369,8 +377,11 @@ Window {
                                                            && System.battery >= 0
                                                 width: parent.width; height: 8; radius: 4
                                                 color: Theme.off
-                                        Rectangle { height: parent.height; radius: 4
-                                                    color: Theme.accent
+                                        Rectangle { height: parent.height
+                                                    radius: Math.min(4, width / 2)
+                                                    color: System.battery <= 20
+                                                           ? Theme.danger
+                                                           : Theme.accent
                                                     width: parent.width
                                                            * Math.max(0, System.battery) / 100
                                                     Behavior on width {
@@ -469,7 +480,7 @@ Window {
                                font.bold: true }
                         Repeater { model: win.editing ? win.hidden() : []
                             Row { id: hiddenRow; required property var modelData
-                                width: widgetCol.width; spacing: 8
+                                width: widgetCol.width - 12; spacing: 8
                                 Text { text: hiddenRow.modelData.title; color: Theme.text
                                        width: parent.width - 70
                                        font.family: Theme.font; font.pixelSize: 13 }
@@ -480,7 +491,7 @@ Window {
                                text: "All widgets are removed. Tap Edit to add them back."
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: 12; wrapMode: Text.Wrap
-                               width: widgetCol.width }
+                               width: widgetCol.width - 12 }
                     }
                 }
             }
@@ -491,7 +502,8 @@ Window {
                    if (win.dragId !== "") win.endDrag(false)
                    else ShellState.widgetsOpen = false } }
     onVisibleChanged: {
-        if (visible) { win.refreshClock(); System.refresh() }
+        if (visible) { win.enteredIds = ({})
+                       win.refreshClock(); System.refresh() }
         else { win.editing = false; win.endDrag(false) }
     }
 }
