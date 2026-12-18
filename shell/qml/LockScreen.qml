@@ -256,8 +256,9 @@ Window {
             }
         }
         // Chosen picture over the ribbons (see header comment).
-        Image { id: wpImage; anchors.fill: parent
+        AnimatedImage { id: wpImage; anchors.fill: parent
             asynchronous: true; cache: false
+            playing: Theme.autoPlayAnimated
             source: win.wpSource
             visible: status === Image.Ready
                      && win.saverStyle !== "Glass Drift"

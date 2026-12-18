@@ -19,11 +19,31 @@ Window {
     property string fill: "fill"
     // QA only: point at the tree's wallpaper art in the sandbox.
     readonly property string qaDir: ShellPrefs.getString("qa/wallpaper-dir", "")
+    // Settings > Desktop & Dock > Click wallpaper to reveal
+    // desktop (customize/*, live): Always / Only in Stage / Never.
+    // A click on the empty desktop asks KWin to show the desktop
+    // (System.showDesktop); Never and Stage-off clicks do nothing.
+    property string revealMode: "Always"
+    property bool stageOn: false
     function refresh() {
         win.source = ShellPrefs.wallpaperSource(false, Theme.light, win.qaDir)
         win.fill = ShellPrefs.wallpaperFill(false)
+        win.revealMode = String(ShellPrefs.sharedGet(
+            "customize/desktop-dock-click-wallpaper-to-reveal-desktop",
+            "Always"))
+        var st = ShellPrefs.sharedGet(
+            "customize/desktop-dock-stage-manager", "")
+        win.stageOn = st === true || st === "true" || st === 1
+                      || st === "1"
         win.refreshShuffle()
     }
+    MouseArea { anchors.fill: parent
+        onClicked: {
+            if (win.revealMode === "Always"
+                    || (win.revealMode === "Only in Stage"
+                        && win.stageOn))
+                System.showDesktop()
+        } }
     // Settings > Wallpaper > Shuffle wallpapers + Change picture
     // (shared customize/wallpaper-col-*): rotates the built-in
     // desktop picture on the chosen cadence. A custom picture is
@@ -112,8 +132,12 @@ Window {
             }
         }
     }
-    Image { id: art; anchors.fill: parent
+    // AnimatedImage so a GIF/WebP picture actually animates;
+    // Accessibility > Auto-play animated images gates playback
+    // (off = first frame, still shown).
+    AnimatedImage { id: art; anchors.fill: parent
         asynchronous: true; cache: false
+        playing: Theme.autoPlayAnimated
         source: win.source
         fillMode: win.fill === "fit" ? Image.PreserveAspectFit
                 : win.fill === "stretch" ? Image.Stretch
