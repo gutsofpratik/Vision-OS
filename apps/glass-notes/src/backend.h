@@ -12,7 +12,7 @@
 // until restored or purged.
 //
 // Note map fields: id, title, body, preview (plain, computed), folder,
-// pinned, deleted, created, updated.
+// pinned, deleted, created, updated, attachments[{id,name,mime,size,path}].
 class NotesBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Notes)
@@ -38,6 +38,9 @@ public:
     Q_INVOKABLE void restoreNote(const QString& id);
     Q_INVOKABLE void purgeNote(const QString& id);    // permanent
     Q_INVOKABLE void emptyTrash();
+    // Copies file into AppDataLocation/attachments/<noteId>/ (25 MB cap).
+    Q_INVOKABLE QVariantMap addAttachment(const QString& id, const QString& url);
+    Q_INVOKABLE void removeAttachment(const QString& id, const QString& attachmentId);
 
     Q_INVOKABLE bool createFolder(const QString& name);
     Q_INVOKABLE bool renameFolder(const QString& oldName, const QString& newName);
