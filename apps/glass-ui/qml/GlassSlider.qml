@@ -227,3 +227,43 @@ Item {
             if (Math.abs(v - slider._detentHeld) * pxPerUnit > 6)
                 slider._detentHeld = NaN
             else
+                v = slider._detentHeld
+        }
+        if (isNaN(slider._detentHeld)) {
+            for (var i = 0; i < slider.detents.length; ++i) {
+                if (Math.abs(v - slider.detents[i]) * pxPerUnit <= 3) {
+                    slider._detentHeld = slider.detents[i]
+                    v = slider.detents[i]
+                    break
+                }
+            }
+        }
+        slider._setValue(v, true)
+    }
+    Keys.onLeftPressed: slider._setValue(slider.value - slider._step, false)
+    Keys.onRightPressed: slider._setValue(slider.value + slider._step, false)
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_PageUp)
+            slider._setValue(slider.value + slider._step * 10, false)
+        else if (event.key === Qt.Key_PageDown)
+            slider._setValue(slider.value - slider._step * 10, false)
+        else if (event.key === Qt.Key_Home)
+            slider._setValue(slider.from, false)
+        else if (event.key === Qt.Key_End)
+            slider._setValue(slider.to, false)
+        else
+            return
+        event.accepted = true
+    }
+    function stepForTest(dtMs) {
+        slider._spring.stepForTest(dtMs)
+        slider._thumbScale.stepForTest(dtMs)
+        slider._bubbleO.stepForTest(dtMs)
+    }
+    // QA hook: show bubble without a pointer (screenshots).
+    function showBubbleForTest() {
+        slider._bubbleO.jumpTo(1)
+        bubble.opacity = 1
+    }
+
+}
