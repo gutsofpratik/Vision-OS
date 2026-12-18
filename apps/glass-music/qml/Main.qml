@@ -4,7 +4,8 @@ import QtQuick.Window
 import GlassUI
 import GlassMusic
 // Music — macOS-first local library: sidebar (Songs / Albums / Artists /
-// Favourites / Recently Added / real persisted Playlists), track table,
+// Genres / Composers / Favourites / Recently Added / real persisted
+// Playlists), track table,
 // album grid, Up Next queue and a now-playing bar. Playback is real
 // and in-app (QtMultimedia QMediaPlayer/QAudioOutput in the backend,
 // which also publishes MPRIS): queue/context advance, seek, volume.
@@ -15,6 +16,9 @@ import GlassMusic
 // Lyrics (button / Ctrl+L): sidecar .lrc or embedded ID3/FLAC/MP4
 // tags from the backend, synced lines highlight and auto-scroll,
 // click a synced line to seek; no lyrics is stated, never invented.
+// Genres / Composers group the embedded genre/composer tags the
+// backend reads at scan time (ID3/FLAC/MP4); untagged tracks stay
+// out of those views and the empty state says where tags come from.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -37,10 +41,12 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
     }
 
-    property string view: "home"    // home|radio|store|allplaylists|songs|albums|artists|favourites|recent|playlist
+    property string view: "home"    // home|radio|store|allplaylists|songs|albums|artists|genres|composers|favourites|recent|playlist
     property string playlistName: ""
     property string albumFilter: ""
     property string artistFilter: ""
+    property string genreFilter: ""
+    property string composerFilter: ""
     property string query: ""
     property string selected: ""
     readonly property string nowPath: Music.currentPath
@@ -60,6 +66,8 @@ GlassWindow {
     readonly property var currentTracks: win.viewTracks()
     readonly property var albumsCache: win.albumsList()
     readonly property var artistsCache: win.artistsList()
+    readonly property var genresCache: win.facetsList("genres")
+    readonly property var composersCache: win.facetsList("composers")
     readonly property var recentAlbums: win.recentAlbumsList()
     readonly property color musicRed: Theme.dark ? "#fa2d48" : "#d7002e"
 
@@ -70,11 +78,15 @@ GlassWindow {
         if (win.view === "allplaylists") return qsTr("All Playlists")
         if (win.view === "albums") return qsTr("Albums")
         if (win.view === "artists") return qsTr("Artists")
+        if (win.view === "genres") return qsTr("Genres")
+        if (win.view === "composers") return qsTr("Composers")
         if (win.view === "favourites") return qsTr("Favourites")
         if (win.view === "recent") return qsTr("Recently Added")
         if (win.view === "playlist") return win.playlistName
         if (win.albumFilter) return win.albumFilter
         if (win.artistFilter) return win.artistFilter
+        if (win.genreFilter) return win.genreFilter
+        if (win.composerFilter) return win.composerFilter
         return qsTr("Songs")
     }
     function trackByPath(path) {
@@ -95,7 +107,9 @@ GlassWindow {
             for (var i = 0; i < out.length; i++)
                 if (out[i].title.toLowerCase().indexOf(q) >= 0
                         || out[i].artist.toLowerCase().indexOf(q) >= 0
-                        || out[i].album.toLowerCase().indexOf(q) >= 0)
+                        || out[i].album.toLowerCase().indexOf(q) >= 0
+                        || (out[i].genre || "").toLowerCase().indexOf(q) >= 0
+                        || (out[i].composer || "").toLowerCase().indexOf(q) >= 0)
                     kept.push(out[i])
             out = kept
         }
@@ -103,6 +117,14 @@ GlassWindow {
             out = out.filter(function(t) { return t.album === win.albumFilter })
         if (win.artistFilter)
             out = out.filter(function(t) { return t.artist === win.artistFilter })
+        // Case-insensitive: facetsList merges casing variants onto
+        // the first-seen casing, so the filter must match them all.
+        if (win.genreFilter)
+            out = out.filter(function(t) {
+                return win.hasValue(t.genres, win.genreFilter) })
+        if (win.composerFilter)
+            out = out.filter(function(t) {
+                return win.hasValue(t.composers, win.composerFilter) })
         if (win.view === "recent") {
             out = out.slice()
             out.sort(function(a, b) { return b.modifiedEpoch - a.modifiedEpoch })
@@ -123,6 +145,12 @@ GlassWindow {
             })
         }
         return out
+    }
+    function hasValue(values, wanted) {
+        var list = values || [], w = wanted.toLowerCase()
+        for (var i = 0; i < list.length; i++)
+            if (list[i].toLowerCase() === w) return true
+        return false
     }
     function albumsList() {
         var dep = Music.tracks.length
@@ -180,6 +208,34 @@ GlassWindow {
                      hue: win.hueFor(n) }
         })
     }
+    // Genres / Composers: one row per embedded-tag value (a track
+    // with two genres counts in both). Untagged tracks never appear;
+    // casing variants merge onto the first-seen casing.
+    function facetsList(field) {
+        var dep = Music.tracks.length
+        var map = {}, order = []
+        var t = Music.search(win.query, false)
+        for (var i = 0; i < t.length; i++) {
+            var values = t[i][field] || []
+            for (var j = 0; j < values.length; j++) {
+                var key = values[j].toLowerCase()
+                if (!map[key]) {
+                    map[key] = { name: values[j], count: 0, albums: {} }
+                    order.push(key)
+                }
+                map[key].count++
+                map[key].albums[t[i].album] = true
+            }
+        }
+        order.sort(function(a, b) {
+            return map[a].name.toLowerCase() < map[b].name.toLowerCase()
+                   ? -1 : 1 })
+        return order.map(function(k) {
+            return { name: map[k].name, count: map[k].count,
+                     albumCount: Object.keys(map[k].albums).length,
+                     hue: win.hueFor(map[k].name) }
+        })
+    }
     function hueFor(text) {
         var h = 0
         for (var i = 0; i < text.length; i++)
@@ -211,6 +267,8 @@ GlassWindow {
         win.view = v
         win.albumFilter = ""
         win.artistFilter = ""
+        win.genreFilter = ""
+        win.composerFilter = ""
         if (v !== "playlist") win.playlistName = ""
     }
 
@@ -377,6 +435,18 @@ GlassWindow {
                 c.beginPath(); c.moveTo(2.5, 5); c.lineTo(7, 5)
                 c.lineTo(8.6, 7); c.lineTo(15.5, 7); c.lineTo(15.5, 14)
                 c.lineTo(2.5, 14); c.closePath(); c.stroke()
+            } else if (k === "tag") {
+                c.beginPath(); c.moveTo(3, 3); c.lineTo(9.5, 3)
+                c.lineTo(15.5, 9); c.lineTo(9, 15.5); c.lineTo(3, 9)
+                c.closePath(); c.stroke()
+                c.beginPath(); c.arc(6.2, 6.2, 1.3, 0, Math.PI * 2)
+                c.fill()
+            } else if (k === "pen") {
+                c.beginPath(); c.moveTo(12.5, 2.8); c.lineTo(15.2, 5.5)
+                c.lineTo(7, 13.7); c.lineTo(3.6, 14.4); c.lineTo(4.3, 11)
+                c.closePath(); c.stroke()
+                c.beginPath(); c.moveTo(10.8, 4.5); c.lineTo(13.5, 7.2)
+                c.stroke()
             }
         }
     }
@@ -625,7 +695,16 @@ GlassWindow {
                     SideRow { label: qsTr("Songs"); iconKind: "note"
                               count: Music.tracks.length
                               active: win.view === "songs" && !win.albumFilter && !win.artistFilter
+                                      && !win.genreFilter && !win.composerFilter
                               onClicked: win.setView("songs") }
+                    SideRow { label: qsTr("Genres"); iconKind: "tag"
+                              count: win.genresCache.length
+                              active: win.view === "genres"
+                              onClicked: win.setView("genres") }
+                    SideRow { label: qsTr("Composers"); iconKind: "pen"
+                              count: win.composersCache.length
+                              active: win.view === "composers"
+                              onClicked: win.setView("composers") }
                     SideRow { label: qsTr("Favourites"); iconKind: "heart"
                               count: Music.favouriteCount
                               active: win.view === "favourites"
@@ -722,6 +801,10 @@ GlassWindow {
                         ? qsTr("%1 albums").arg(win.albumsCache.length)
                         : win.view === "artists"
                         ? qsTr("%1 artists").arg(win.artistsCache.length)
+                        : win.view === "genres"
+                        ? qsTr("%1 genres").arg(win.genresCache.length)
+                        : win.view === "composers"
+                        ? qsTr("%1 composers").arg(win.composersCache.length)
                         : qsTr("%1 songs").arg(win.currentTracks.length)
                     size: Theme.largeTitle }
                 Rectangle { anchors.top: mainTitle.bottom; anchors.topMargin: 10
@@ -880,6 +963,7 @@ GlassWindow {
                     anchors.centerIn: parent
                     visible: Music.tracks.length > 0
                              && win.view !== "albums" && win.view !== "artists"
+                             && win.view !== "genres" && win.view !== "composers"
                              && win.view !== "home" && win.view !== "radio"
                              && win.view !== "store" && win.view !== "allplaylists"
                              && win.currentTracks.length === 0
@@ -899,14 +983,29 @@ GlassWindow {
                     anchors.centerIn: parent
                     visible: Music.tracks.length > 0
                              && ((win.view === "albums" && win.albumsCache.length === 0)
-                                 || (win.view === "artists" && win.artistsCache.length === 0))
-                    icon: "search"; title: qsTr("No matches")
-                    detail: qsTr("Nothing matches \u201c%1\u201d.").arg(win.query)
+                                 || (win.view === "artists" && win.artistsCache.length === 0)
+                                 || (win.view === "genres" && win.genresCache.length === 0)
+                                 || (win.view === "composers" && win.composersCache.length === 0))
+                    icon: win.query.length > 0 ? "search"
+                        : win.view === "genres" ? "tag"
+                        : win.view === "composers" ? "edit" : "search"
+                    title: win.query.length > 0 ? qsTr("No matches")
+                         : win.view === "genres" ? qsTr("No genres yet")
+                         : win.view === "composers" ? qsTr("No composers yet")
+                         : qsTr("No matches")
+                    detail: win.query.length > 0
+                        ? qsTr("Nothing matches \u201c%1\u201d.").arg(win.query)
+                        : win.view === "genres"
+                        ? qsTr("Genres come from the embedded tags in your files. None of your tracks carry one yet.")
+                        : win.view === "composers"
+                        ? qsTr("Composers come from the embedded tags in your files. None of your tracks carry one yet.")
+                        : qsTr("Nothing matches \u201c%1\u201d.").arg(win.query)
                 }
 
                 // Track table
                 Column {
                     visible: win.view !== "albums" && win.view !== "artists"
+                             && win.view !== "genres" && win.view !== "composers"
                              && win.view !== "home" && win.view !== "radio"
                              && win.view !== "store" && win.view !== "allplaylists"
                              && win.currentTracks.length > 0
@@ -1150,16 +1249,20 @@ GlassWindow {
                     }
                 }
 
-                // Artists list
+                // Artists / Genres / Composers list (one grouped list;
+                // the row click filters Songs by that group)
                 Flickable {
-                    visible: win.view === "artists"
+                    visible: win.view === "artists" || win.view === "genres"
+                             || win.view === "composers"
                     anchors.fill: parent; anchors.topMargin: 78; clip: true
                     contentHeight: artistCol.implicitHeight + 24
                     Column {
                         id: artistCol
                         width: parent.width; spacing: 0
                         Repeater {
-                            model: win.artistsCache
+                            model: win.view === "genres" ? win.genresCache
+                                 : win.view === "composers"
+                                   ? win.composersCache : win.artistsCache
                             delegate: Rectangle {
                                 id: artistRow
                                 required property var modelData
@@ -1202,8 +1305,14 @@ GlassWindow {
                                     id: artistArea
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: {
+                                        var group = win.view
                                         win.setView("songs")
-                                        win.artistFilter = artistRow.modelData.name
+                                        if (group === "genres")
+                                            win.genreFilter = artistRow.modelData.name
+                                        else if (group === "composers")
+                                            win.composerFilter = artistRow.modelData.name
+                                        else
+                                            win.artistFilter = artistRow.modelData.name
                                     }
                                 }
                                 Rectangle { anchors.bottom: parent.bottom
