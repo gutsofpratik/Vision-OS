@@ -38,6 +38,16 @@
 // the tool's exact stderr (or "tool not installed") in the pane.
 //   Focus     -> shared focus/* store, enforced by the shell
 //                notification server (banners, schedule, allowed apps)
+//   Firewall  -> firewalld (firewall-cmd --state) / ufw / nftables
+//                service state; toggle via pkexec systemctl/ufw,
+//                confirmed by re-read. No tool installed is an
+//                honest error, never a fake on/off.
+//   Proxies   -> KDE kioslaverc [Proxy Settings] (ProxyType +
+//                per-protocol servers + PAC + bypass) mirrored to
+//                ~/.config/environment.d for non-KDE apps at next
+//                sign-in; re-read confirms every write.
+//   Help      -> launches the offline Vision Help app (glass-help);
+//                a missing binary surfaces as an exact error.
 //   Privacy   -> flatpak permission ledger (portal PermissionStore)
 //   Display   -> kscreen-doctor -j (modes/scale/rotation/HDR/mirror)
 // Users/Energy/Printers read real state; their privileged writes
@@ -109,7 +119,20 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString timeZone READ timeZone CONSTANT)
     Q_PROPERTY(QString language READ language CONSTANT)
     Q_PROPERTY(QVariantList networkInterfaces READ networkInterfaces CONSTANT)
-    Q_PROPERTY(QString firewallStatus READ firewallStatus CONSTANT)
+    Q_PROPERTY(QString firewallStatus READ firewallStatus NOTIFY connectChanged)
+    // Detected tool: "firewalld"|"ufw"|"nftables"|"" (none installed).
+    // Known=false until a read lands or when no tool exists — the
+    // toggle is never shown as a guessed off.
+    Q_PROPERTY(bool firewallEnabled READ firewallEnabled NOTIFY connectChanged)
+    Q_PROPERTY(bool firewallKnown READ firewallKnown NOTIFY connectChanged)
+    Q_PROPERTY(bool firewallBusy READ firewallBusy NOTIFY connectChanged)
+    Q_PROPERTY(QString firewallTool READ firewallTool NOTIFY connectChanged)
+    Q_PROPERTY(QString firewallError READ firewallError NOTIFY connectChanged)
+    // {mode, http, https, socks, pacUrl, noProxy} read live from
+    // kioslaverc; servers display as host:port ("" = unset).
+    Q_PROPERTY(QVariantMap proxySettings READ proxySettings NOTIFY connectChanged)
+    Q_PROPERTY(QString proxyError READ proxyError NOTIFY connectChanged)
+    Q_PROPERTY(QString helpError READ helpError NOTIFY connectChanged)
     Q_PROPERTY(QString energyStatus READ energyStatus CONSTANT)
     Q_PROPERTY(QString cpuGovernor READ cpuGovernor CONSTANT)
     Q_PROPERTY(double storageUsedFraction READ storageUsedFraction NOTIFY wiredChanged)
@@ -437,6 +460,34 @@ public:
     QString language() const;
     QVariantList networkInterfaces() const;
     QString firewallStatus() const;
+    bool firewallEnabled() const { return m_firewallEnabled; }
+    bool firewallKnown() const { return m_firewallKnown; }
+    bool firewallBusy() const { return m_firewallBusy; }
+    QString firewallTool() const { return m_firewallTool; }
+    QString firewallError() const { return m_firewallError; }
+    Q_INVOKABLE void refreshFirewall();
+    // pkexec systemctl enable/disable --now (firewalld/nftables) or
+    // pkexec ufw --force enable/disable; administrator approval may
+    // be asked and a dismissed prompt surfaces verbatim. Settles on
+    // the re-read state, never on the command's word alone.
+    Q_INVOKABLE void setFirewallEnabled(bool on);
+    QVariantMap proxySettings() const;
+    QString proxyError() const { return m_proxyError; }
+    Q_INVOKABLE void refreshProxy();
+    // label: Off|Manual|Automatic (PAC)|Auto-discovery (WPAD)|
+    // Environment variables -> kioslaverc ProxyType 0..4.
+    Q_INVOKABLE void setProxyMode(const QString& label);
+    // Servers are host:port ("" clears). Writing manual servers
+    // selects Manual mode; a PAC URL alone selects Automatic.
+    // Mirrors manual values into environment.d (next sign-in for
+    // non-KDE apps) and removes that file in every other mode.
+    Q_INVOKABLE void applyProxy(const QString& http, const QString& https,
+                                const QString& socks, const QString& pacUrl,
+                                const QString& noProxy);
+    QString helpError() const { return m_helpError; }
+    // Launch Vision Help (glass-help, offline handbook). The app
+    // takes no topic argument today, so this opens its home page.
+    Q_INVOKABLE void openHelp();
     QString energyStatus() const;
     QString cpuGovernor() const;
     double storageUsedFraction() const;
@@ -638,6 +689,7 @@ public:
     Q_INVOKABLE void setKScreen(const QString& output, const QString& verb,
                                 const QString& value);
 signals:
+    void connectChanged();
     void focusChanged();
     void privacyChanged();
     void wifiChanged();
@@ -685,6 +737,7 @@ private:
     void nmModifyMany(const QVector<QStringList>& jobs,
                       std::function<void(const QString&)> done);
     void networkFail(const QString& error);
+    void readFirewall(std::function<void()> done);
     // One nmModify on the active profile + readNetwork settle check
     // against networkInfo[infoKey] == label. Shared by the
     // addressing pickers so their honesty rules cannot drift.
@@ -796,4 +849,8 @@ private:
     QString m_privacyError;
     QVariantList m_privacyPerms;
     QVariantList m_kscreen;
+    bool m_firewallEnabled = false, m_firewallKnown = false;
+    bool m_firewallBusy = false;
+    QString m_firewallTool, m_firewallStatus, m_firewallError;
+    QString m_proxyError, m_helpError;
 };
