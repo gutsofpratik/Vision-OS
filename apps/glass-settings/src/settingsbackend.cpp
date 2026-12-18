@@ -3735,20 +3735,35 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             8000,
             QStringLiteral("Install systemd-resolved for DNSSEC."),
             [this, finish](const CmdResult& r) {
-            bool known = false, on = false;
-            if (r.ok)
-                for (const QString& line :
-                     r.out.split(QLatin1Char('\n'))) {
-                    const QString t = line.trimmed();
-                    if (!t.startsWith(
-                            QStringLiteral("DNSSEC setting:")))
-                        continue;
-                    const QString v = t.mid(15).trimmed();
-                    known = true;
-                    on = v == QStringLiteral("yes");
-                }
-            m_networkInfo[QStringLiteral("dnssecKnown")] = known;
-            m_networkInfo[QStringLiteral("dnssec")] = on;
+            // "DNSSEC setting: yes" / "MulticastDNS setting: no"
+            // / "LLMNR setting: resolve" — the setting lines only,
+            // never the "Current Scopes" summary above them.
+            // "resolve" (answer queries, do not announce) counts
+            // as on for mDNS/LLMNR; the toggle writes yes/no.
+            const QVector<QPair<QString, QString>> wanted{
+                {QStringLiteral("DNSSEC setting:"),
+                 QStringLiteral("dnssec")},
+                {QStringLiteral("MulticastDNS setting:"),
+                 QStringLiteral("mdns")},
+                {QStringLiteral("LLMNR setting:"),
+                 QStringLiteral("llmnr")}};
+            for (const auto& w : wanted) {
+                bool known = false, on = false;
+                if (r.ok)
+                    for (const QString& line :
+                         r.out.split(QLatin1Char('\n'))) {
+                        const QString t = line.trimmed();
+                        if (!t.startsWith(w.first)) continue;
+                        const QString v =
+                            t.mid(w.first.size()).trimmed();
+                        known = true;
+                        on = v == QStringLiteral("yes")
+                            || v == QStringLiteral("resolve");
+                    }
+                m_networkInfo[w.second + QStringLiteral("Known")] =
+                    known;
+                m_networkInfo[w.second] = on;
+            }
             finish();
         });
     };
@@ -3803,6 +3818,7 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             QStringLiteral("Install CUPS (cups) for printer sharing."),
             [this, readHotspotClients](const CmdResult& r) {
             m_printerSharingKnown = false;
+            m_cupsRemoteAdminKnown = false;
             if (r.ok)
                 for (const QString& line :
                      r.out.split(QLatin1Char('\n'))) {
@@ -3811,6 +3827,11 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                         m_printerSharingKnown = true;
                         m_printerSharing =
                             t.mid(16).trimmed() == QStringLiteral("1");
+                    } else if (t.startsWith(
+                                   QStringLiteral("_remote_admin="))) {
+                        m_cupsRemoteAdminKnown = true;
+                        m_cupsRemoteAdmin =
+                            t.mid(14).trimmed() == QStringLiteral("1");
                     }
                 }
             run(QStringLiteral("systemctl"),
@@ -4002,6 +4023,59 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                         ? tr("5 GHz")
                     : v == QStringLiteral("bg") ? tr("2.4 GHz")
                                                 : tr("Automatic");
+            } else if (pr.key == QStringLiteral("ignoreAutoDns")) {
+                // Stored as the settle label, like the pickers.
+                m_networkInfo[QStringLiteral("ignoreAutoDns")] =
+                    v == QStringLiteral("yes") ? tr("On") : tr("Off");
+                m_networkInfo[QStringLiteral("ignoreAutoDnsKnown")] =
+                    v == QStringLiteral("yes")
+                    || v == QStringLiteral("no");
+            } else if (pr.key == QStringLiteral("ipv6Privacy")) {
+                // NMSettingIP6ConfigPrivacy; nmcli prints the
+                // number, anything unrecognised stays verbatim.
+                m_networkInfo[QStringLiteral("ipv6Privacy")] =
+                    v.isEmpty() || v == QStringLiteral("-1")
+                        ? tr("Default")
+                    : v == QStringLiteral("0") ? tr("Off")
+                    : v == QStringLiteral("1")
+                        ? tr("Prefer public address")
+                    : v == QStringLiteral("2")
+                        ? tr("Prefer temporary address") : v;
+            } else if (pr.key == QStringLiteral("autoPriority")) {
+                bool ok = false;
+                const int prio = v.toInt(&ok);
+                m_networkInfo[QStringLiteral("autoPriority")] =
+                    !ok || prio == 0 ? tr("Normal")
+                    : prio == 10 ? tr("High")
+                    : prio == -10 ? tr("Low") : v;
+            } else if (pr.key
+                       == QStringLiteral("reconnectRetries")) {
+                // -1 = NetworkManager default; other counts the
+                // picker does not offer (0 = retry forever) stay
+                // verbatim rather than snapping to an entry.
+                m_networkInfo[QStringLiteral("reconnectRetries")] =
+                    v.isEmpty() || v == QStringLiteral("-1")
+                        ? tr("Default")
+                    : v == QStringLiteral("1") ? tr("1 try")
+                    : v == QStringLiteral("4") ? tr("4 tries")
+                    : v == QStringLiteral("10") ? tr("10 tries")
+                                                : v;
+            } else if (pr.key == QStringLiteral("wifiBand")) {
+                m_networkInfo[QStringLiteral("wifiBand")] =
+                    v.isEmpty() ? tr("Automatic")
+                    : v == QStringLiteral("a") ? tr("5 GHz")
+                    : v == QStringLiteral("bg") ? tr("2.4 GHz")
+                                                : v;
+            } else if (pr.key == QStringLiteral("wifiPowersave")) {
+                // NMSettingWirelessPowersave: 0 default, 1 ignore
+                // (driver decides), 2 disable, 3 enable.
+                m_networkInfo[QStringLiteral("wifiPowersave")] =
+                    v.isEmpty() || v == QStringLiteral("0")
+                        ? tr("Default")
+                    : v == QStringLiteral("3") ? tr("On")
+                    : v == QStringLiteral("2") ? tr("Off")
+                    : v == QStringLiteral("1")
+                        ? tr("Driver default") : v;
             }
             (*readProps)(i + 1);
         });
@@ -4026,6 +4100,21 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             props->append({tmp->primaryUuid,
                            QStringLiteral("ipv4.dns"),
                            QStringLiteral("manualDns"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv4.ignore-auto-dns"),
+                           QStringLiteral("ignoreAutoDns"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv6.ip6-privacy"),
+                           QStringLiteral("ipv6Privacy"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("connection."
+                                          "autoconnect-priority"),
+                           QStringLiteral("autoPriority"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("connection."
+                                          "autoconnect-retries"),
+                           QStringLiteral("reconnectRetries"),
+                           false});
             // MTU lives on the device-type setting of the profile.
             const QString mtuField =
                 tmp->primaryType == QStringLiteral("802-11-wireless")
@@ -4072,6 +4161,13 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             props->append({tmp->wifiUuid,
                            QStringLiteral("connection.autoconnect"),
                            QStringLiteral("dot1xAuto"), false});
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-11-wireless.band"),
+                           QStringLiteral("wifiBand"), false});
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-11-wireless."
+                                          "powersave"),
+                           QStringLiteral("wifiPowersave"), false});
         }
         if (!tmp->ethUuid.isEmpty())
             props->append({tmp->ethUuid,
@@ -4765,9 +4861,12 @@ void SettingsBackend::setSshActive(bool on) {
 }
 void SettingsBackend::setPrimaryProfileField(const QString& field,
         const QString& value, const QString& infoKey,
-        const QString& label, const QString& what) {
-    const QString uuid =
-        m_networkInfo.value(QStringLiteral("primaryUuid")).toString();
+        const QString& label, const QString& what,
+        const QString& uuidKey) {
+    const QString uuid = m_networkInfo
+        .value(uuidKey.isEmpty() ? QStringLiteral("primaryUuid")
+                                : uuidKey)
+        .toString();
     if (uuid.isEmpty()) {
         networkFail(tr("No active connection — %1 is set on the "
                        "joined network's profile.").arg(what));
@@ -4855,40 +4954,139 @@ void SettingsBackend::setDnsOverTls(const QString& label) {
                            value, QStringLiteral("dnsOverTls"), label,
                            tr("Encrypted DNS"));
 }
-void SettingsBackend::setDnssec(bool on) {
+void SettingsBackend::setResolvedToggle(const QString& setting,
+                                        bool on,
+                                        const QString& what) {
     const QString device =
         m_networkInfo.value(QStringLiteral("device")).toString();
     if (device.isEmpty()) {
-        networkFail(tr("No active connection — DNSSEC is set per "
-                       "interface."));
+        networkFail(tr("No active connection — %1 is set per "
+                       "interface.").arg(what));
         return;
     }
     if (m_networkBusy) return;
     m_networkBusy = true; m_networkError.clear(); emit networkChanged();
     run(QStringLiteral("resolvectl"),
-        {QStringLiteral("dnssec"), device,
+        {setting, device,
          on ? QStringLiteral("yes") : QStringLiteral("no")},
         10000,
-        QStringLiteral("Install systemd-resolved for DNSSEC."),
-        [this, on](const CmdResult& r) {
+        QStringLiteral("Install systemd-resolved for %1.")
+            .arg(what),
+        [this, setting, on, what](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
-        readNetwork([this, on, setError] {
+        readNetwork([this, setting, on, what, setError] {
             m_networkBusy = false;
             const bool known = m_networkInfo
-                .value(QStringLiteral("dnssecKnown")).toBool();
-            const bool got = m_networkInfo
-                .value(QStringLiteral("dnssec")).toBool();
+                .value(setting + QStringLiteral("Known")).toBool();
+            const bool got = m_networkInfo.value(setting).toBool();
             if (!setError.isEmpty()) m_networkError = setError;
             else if (!known || got != on)
                 m_networkError = tr(
-                    "DNSSEC was turned %1, but systemd-resolved "
-                    "still reports %2.")
-                    .arg(on ? tr("on") : tr("off"),
+                    "%1 was turned %2, but systemd-resolved "
+                    "still reports %3.")
+                    .arg(what, on ? tr("on") : tr("off"),
                          known ? (got ? tr("on") : tr("off"))
                                : tr("unknown"));
             emit networkChanged();
         });
     });
+}
+void SettingsBackend::setDnssec(bool on) {
+    setResolvedToggle(QStringLiteral("dnssec"), on, tr("DNSSEC"));
+}
+void SettingsBackend::setMdns(bool on) {
+    setResolvedToggle(QStringLiteral("mdns"), on,
+                      tr("Multicast DNS"));
+}
+void SettingsBackend::setLlmnr(bool on) {
+    setResolvedToggle(QStringLiteral("llmnr"), on, tr("LLMNR"));
+}
+void SettingsBackend::setIgnoreAutoDns(bool on) {
+    setPrimaryProfileField(
+        QStringLiteral("ipv4.ignore-auto-dns"),
+        on ? QStringLiteral("yes") : QStringLiteral("no"),
+        QStringLiteral("ignoreAutoDns"),
+        on ? tr("On") : tr("Off"), tr("Ignore automatic DNS"));
+}
+void SettingsBackend::setIpv6Privacy(const QString& label) {
+    const QString value = label == tr("Default")
+            ? QStringLiteral("-1")
+        : label == tr("Off") ? QStringLiteral("0")
+        : label == tr("Prefer public address")
+            ? QStringLiteral("1")
+        : label == tr("Prefer temporary address")
+            ? QStringLiteral("2") : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown IPv6 privacy mode: %1").arg(label));
+        return;
+    }
+    setPrimaryProfileField(QStringLiteral("ipv6.ip6-privacy"),
+                           value, QStringLiteral("ipv6Privacy"),
+                           label, tr("IPv6 privacy"));
+}
+void SettingsBackend::setAutoConnectPriority(const QString& label) {
+    const QString value = label == tr("Low")
+            ? QStringLiteral("-10")
+        : label == tr("Normal") ? QStringLiteral("0")
+        : label == tr("High") ? QStringLiteral("10") : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown auto-connect priority: %1")
+                        .arg(label));
+        return;
+    }
+    setPrimaryProfileField(
+        QStringLiteral("connection.autoconnect-priority"), value,
+        QStringLiteral("autoPriority"), label,
+        tr("Auto-connect priority"));
+}
+void SettingsBackend::setReconnectRetries(const QString& label) {
+    const QString value = label == tr("Default")
+            ? QStringLiteral("-1")
+        : label == tr("1 try") ? QStringLiteral("1")
+        : label == tr("4 tries") ? QStringLiteral("4")
+        : label == tr("10 tries") ? QStringLiteral("10")
+                                  : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown reconnect retries: %1").arg(label));
+        return;
+    }
+    setPrimaryProfileField(
+        QStringLiteral("connection.autoconnect-retries"), value,
+        QStringLiteral("reconnectRetries"), label,
+        tr("Reconnect retries"));
+}
+void SettingsBackend::setWifiBand(const QString& label) {
+    // Empty band = either band; applies on next reconnect.
+    const QString value = label == tr("Automatic")
+            ? QStringLiteral("")
+        : label == tr("5 GHz") ? QStringLiteral("a")
+        : label == tr("2.4 GHz") ? QStringLiteral("bg")
+                                 : QStringLiteral("?");
+    if (value == QStringLiteral("?")) {
+        networkFail(tr("Unknown Wi-Fi band: %1").arg(label));
+        return;
+    }
+    setPrimaryProfileField(QStringLiteral("802-11-wireless.band"),
+                           value, QStringLiteral("wifiBand"),
+                           label, tr("Preferred band"),
+                           QStringLiteral("wifiUuid"));
+}
+void SettingsBackend::setWifiPowersave(const QString& label) {
+    const QString value = label == tr("Default")
+            ? QStringLiteral("0")
+        : label == tr("On") ? QStringLiteral("3")
+        : label == tr("Off") ? QStringLiteral("2")
+        : label == tr("Driver default") ? QStringLiteral("1")
+                                        : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown Wi-Fi power saving mode: %1")
+                        .arg(label));
+        return;
+    }
+    setPrimaryProfileField(
+        QStringLiteral("802-11-wireless.powersave"), value,
+        QStringLiteral("wifiPowersave"), label,
+        tr("Wi-Fi power saving"), QStringLiteral("wifiUuid"));
 }
 void SettingsBackend::vpnAggregateWrite(bool on, const QString& what,
         const std::function<QVector<QStringList>(const QString&)>&
@@ -4981,34 +5179,46 @@ void SettingsBackend::setVpnSendAllTraffic(bool on) {
                 .arg(m_vpnAllTrafficCount).arg(m_vpnAutoJoinTotal);
         });
 }
-void SettingsBackend::setPrinterSharing(bool on) {
+void SettingsBackend::setCupsToggle(
+        const QString& onFlag, const QString& offFlag, bool on,
+        const QString& what, bool SettingsBackend::*known,
+        bool SettingsBackend::*value) {
     if (m_networkBusy) return;
     m_networkBusy = true; m_networkError.clear(); emit networkChanged();
-    run(QStringLiteral("cupsctl"),
-        {on ? QStringLiteral("--share-printers")
-            : QStringLiteral("--no-share-printers")},
-        20000,
+    run(QStringLiteral("cupsctl"), {on ? onFlag : offFlag}, 20000,
         QStringLiteral("Install CUPS (cups) and make sure "
-                       "cups.service is running for printer "
-                       "sharing."),
-        [this, on](const CmdResult& r) {
+                       "cups.service is running for %1.")
+            .arg(what.toLower()),
+        [this, on, what, known, value](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
-        readNetwork([this, on, setError] {
+        readNetwork([this, on, what, known, value, setError] {
             m_networkBusy = false;
             if (!setError.isEmpty()) m_networkError = setError;
-            else if (!m_printerSharingKnown
-                     || m_printerSharing != on)
+            else if (!(this->*known) || (this->*value) != on)
                 m_networkError = tr(
-                    "Printer sharing was turned %1, but CUPS "
-                    "still reports %2.")
-                    .arg(on ? tr("on") : tr("off"),
-                         m_printerSharingKnown
-                             ? (m_printerSharing ? tr("on")
-                                                 : tr("off"))
+                    "%1 was turned %2, but CUPS still reports %3.")
+                    .arg(what, on ? tr("on") : tr("off"),
+                         (this->*known)
+                             ? ((this->*value) ? tr("on")
+                                                : tr("off"))
                              : tr("unknown"));
             emit networkChanged();
         });
     });
+}
+void SettingsBackend::setPrinterSharing(bool on) {
+    setCupsToggle(QStringLiteral("--share-printers"),
+                  QStringLiteral("--no-share-printers"), on,
+                  tr("Printer sharing"),
+                  &SettingsBackend::m_printerSharingKnown,
+                  &SettingsBackend::m_printerSharing);
+}
+void SettingsBackend::setCupsRemoteAdmin(bool on) {
+    setCupsToggle(QStringLiteral("--remote-admin"),
+                  QStringLiteral("--no-remote-admin"), on,
+                  tr("Remote administration"),
+                  &SettingsBackend::m_cupsRemoteAdminKnown,
+                  &SettingsBackend::m_cupsRemoteAdmin);
 }
 void SettingsBackend::setBluetoothSharing(bool on) {
     if (m_networkBusy) return;
