@@ -783,6 +783,7 @@ void SettingsBackend::readBluetoothWake() {
 }
 void SettingsBackend::refreshBluetooth() {
     readBluetoothWake();
+    readBtPairingAgent();
     if (m_btBusy) return;
     m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
     run(QStringLiteral("bluetoothctl"), {QStringLiteral("show")}, 8000, kBtHint,
@@ -795,6 +796,11 @@ void SettingsBackend::refreshBluetooth() {
         m_btPowerKnown = true;
         m_btPowered = r.out.contains(QStringLiteral("Powered: yes"));
         m_btDiscoverable = r.out.contains(QStringLiteral("Discoverable: yes"));
+        m_btPairable = r.out.contains(QStringLiteral("Pairable: yes"))
+                ? QStringLiteral("yes")
+            : r.out.contains(QStringLiteral("Pairable: no"))
+                ? QStringLiteral("no") : QString();
+        readBtPairingAgent();
         // "DiscoverableTimeout: 0x000000b4 (180)" — seconds in parens.
         m_btDiscTimeout = -1;
         static const QRegularExpression discRe(
@@ -4261,6 +4267,31 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                                        : tr("Manual order");
             }
             m_vpns = vpns;
+            {
+                QStringList activeVpn;
+                for (const QVariant& v : vpns) {
+                    const QVariantMap m = v.toMap();
+                    if (!m.value(QStringLiteral("active")).toBool())
+                        continue;
+                    const QString dev =
+                        m.value(QStringLiteral("device")).toString();
+                    activeVpn.append(
+                        m.value(QStringLiteral("name")).toString()
+                        + (dev.isEmpty() ? QString()
+                                         : QStringLiteral(" (%1)")
+                                               .arg(dev)));
+                }
+                m_vpnAppsStatus = !activeVpn.isEmpty()
+                    ? tr("All apps via %1 · per-app selection "
+                         "needs a cgroup tunnel backend")
+                          .arg(activeVpn.join(QStringLiteral(", ")))
+                    : vpns.isEmpty()
+                    ? tr("No VPN configured · per-app selection "
+                         "needs a cgroup tunnel backend")
+                    : tr("%1 configured, none active · per-app "
+                         "selection needs a cgroup tunnel backend")
+                          .arg(vpns.size());
+            }
             m_networkInfo[QStringLiteral("primaryUuid")] =
                 tmp->primaryUuid;
             m_networkInfo[QStringLiteral("wifiUuid")] = tmp->wifiUuid;
@@ -7689,6 +7720,7 @@ QStringList SettingsBackend::privacyTableFor(const QString& title) const {
 void SettingsBackend::refreshPrivacy() {
     if (m_privacyBusy) return;
     m_privacyBusy = true; m_privacyError.clear(); emit privacyChanged();
+    readPrivacySystemServices();
     run(QStringLiteral("flatpak"),
         {QStringLiteral("permission-list")}, 10000,
         tr("Install flatpak (it is in the Vision ISO package list)."),
@@ -11096,6 +11128,7 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
                     == QStringLiteral("1"))
                 ++allow;
         }
+        m_usbBusCount = buses;
         m_usbAccessories = buses == 0 ? tr("Unknown")
             : allow == buses ? tr("Allow")
             : allow == 0 ? tr("Deny")
@@ -11103,6 +11136,12 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
     }
     readRestrictions();
     readDowntimeSpec();
+    readAppSource();
+    readStoreContent();
+    readAppLimitSpec();
+    readLoginAccessibility();
+    readDeviceProfiles();
+    readLockdownState();
     readTrackerBlock();
     readScreenTimeLock();
     readEnergyByApp();
@@ -11110,6 +11149,11 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
                     [this, done](bool known, bool on) {
         m_downtime[QStringLiteral("known")] = known;
         m_downtime[QStringLiteral("on")] = on;
+        readUnitEnabled(QStringLiteral("glass-app-limit.timer"),
+                        true,
+                        [this, done](bool knownA, bool onA) {
+            m_appLimit[QStringLiteral("known")] = knownA;
+            m_appLimit[QStringLiteral("on")] = onA;
         readGuestSharedFolders([this, done] {
             readUnitEnabled(
                 QStringLiteral("glass-background-updates.timer"),
@@ -11131,6 +11175,7 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
                     });
                 });
             });
+        });
         });
     });
 }
@@ -12996,4 +13041,611 @@ void SettingsBackend::readLuksRecovery(
         }
         if (done) done();
     });
+}
+
+// --- Connect/System pending pass 2 -------------------------------------
+// App source (pacman SigLevel), lockdown composite (USB default +
+// stealth + Bluetooth discoverable), store content (Flatpak
+// install polkit deny), daily app/screen limit (user timer
+// counting non-idle minutes), login-window accessibility and
+// device-profile live reads, Bluetooth pairing-agent read, and
+// privacy mediating-service states. Same honesty rules: writes
+// settle on a re-read, refusals are exact, unknowns never read
+// as off, and rows with no consumer keep saying so in the pane.
+
+void SettingsBackend::readAppSource() {
+    QFile f(etcRootDir() + QStringLiteral("/pacman.conf"));
+    if (!f.open(QIODevice::ReadOnly)) {
+        m_appSource = tr("Unknown");
+        return;
+    }
+    bool inOptions = false;
+    QString sigLevel;
+    for (const QString& line :
+         QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.startsWith(QLatin1Char('['))) {
+            inOptions = t == QStringLiteral("[options]");
+            continue;
+        }
+        if (!inOptions || t.startsWith(QLatin1Char('#')))
+            continue;
+        static const QRegularExpression re(QStringLiteral(
+            "^SigLevel\\s*=\\s*(.+)$"));
+        const auto m = re.match(t);
+        if (m.hasMatch()) { sigLevel = m.captured(1).trimmed(); break; }
+    }
+    if (sigLevel.isEmpty()) {
+        // pacman has a compiled default, but Settings will not
+        // guess which policy a hand-edited file means.
+        m_appSource = tr("Custom (no SigLevel set)");
+        return;
+    }
+    const QStringList tokens =
+        sigLevel.split(QRegularExpression(QStringLiteral("\\s+")),
+                       Qt::SkipEmptyParts);
+    if (tokens.contains(QStringLiteral("Never")))
+        m_appSource = tr("Anywhere");
+    else if (tokens.contains(QStringLiteral("Required"))
+             && tokens.contains(QStringLiteral("TrustedOnly")))
+        m_appSource = tr("Store only");
+    else if (tokens.contains(QStringLiteral("Required")))
+        m_appSource = tr("Store & known developers");
+    else
+        m_appSource = tr("Custom (SigLevel %1)").arg(sigLevel);
+}
+void SettingsBackend::setAppSource(const QString& label) {
+    QString sigLevel;
+    if (label == tr("Store only"))
+        sigLevel = QStringLiteral("Required TrustedOnly");
+    else if (label == tr("Store & known developers"))
+        sigLevel = QStringLiteral("Required DatabaseOptional");
+    else if (label == tr("Anywhere"))
+        sigLevel = QStringLiteral("Never");
+    else {
+        wiredFail(tr("Not an app source this pane offers: %1")
+                      .arg(label));
+        return;
+    }
+    if (m_wiredBusy) return;
+    const QString conf = etcRootDir()
+        + QStringLiteral("/pacman.conf");
+    if (!QFile::exists(conf)) {
+        wiredFail(tr("No pacman.conf at %1, so package signature "
+                     "checking cannot be set here.").arg(conf));
+        return;
+    }
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    // Replace the first SigLevel in [options], insert one at the
+    // end of [options] when absent, or append an [options]
+    // section when the file has none. Other sections untouched.
+    const QString script = QStringLiteral(
+        "awk -v sig=\"$2\" '"
+        "BEGIN { inOpt=0; seenOpt=0; done=0 } "
+        "/^\\[options\\]/ { inOpt=1; seenOpt=1; print; next } "
+        "/^\\[/ { if (inOpt && !done) "
+        "{ print \"SigLevel = \" sig; done=1 } inOpt=0 } "
+        "{ if (inOpt && !done && "
+        "$0 ~ /^[ \\t]*SigLevel[ \\t]*=/) "
+        "{ $0 = \"SigLevel = \" sig; done=1 } print } "
+        "END { if (!done && inOpt) print \"SigLevel = \" sig; "
+        "else if (!seenOpt) "
+        "{ print \"[options]\"; print \"SigLevel = \" sig } }' "
+        "\"$1\" > \"$1.vision-tmp\" && mv \"$1.vision-tmp\" \"$1\"");
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"), script,
+         QStringLiteral("sh"), conf, sigLevel},
+        120000, kPkexecHint,
+        [this, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, label, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (m_appSource != label)
+                m_wiredError = tr(
+                    "Applications were set to %1, but "
+                    "pacman.conf still reports %2.")
+                    .arg(label, m_appSource);
+            emit wiredChanged();
+        });
+    });
+}
+
+void SettingsBackend::readLockdownState() {
+    // Stealth half is the live sysctl, whoever set it (same read
+    // as readFirewall, so the composite never waits on it).
+    QFile f(QStringLiteral(
+        "/proc/sys/net/ipv4/icmp_echo_ignore_all"));
+    m_stealthKnown = f.open(QIODevice::ReadOnly);
+    m_stealth = m_stealthKnown
+        && QString::fromUtf8(f.readAll()).trimmed()
+               == QStringLiteral("1");
+    const bool usbKnown = m_usbBusCount == 0
+        || m_usbAccessories == tr("Allow")
+        || m_usbAccessories == tr("Deny");
+    m_lockdownKnown = m_stealthKnown && usbKnown;
+    m_lockdown = m_lockdownKnown && m_stealth
+        && (m_usbBusCount == 0
+            || m_usbAccessories == tr("Deny"));
+}
+void SettingsBackend::setLockdown(bool on) {
+    if (m_wiredBusy) return;
+    QDir usb(sysRootDir() + QStringLiteral("/bus/usb/devices"));
+    QStringList paths;
+    for (const QString& e :
+         usb.entryList({QStringLiteral("usb*")},
+                       QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString path = usb.filePath(e)
+            + QStringLiteral("/authorized_default");
+        if (QFile::exists(path)) paths.append(path);
+    }
+    const QString persist = QStringLiteral(
+        "net.ipv4.icmp_echo_ignore_all = %1\n")
+        .arg(on ? QStringLiteral("1") : QStringLiteral("0"));
+    const QString conf = etcRootDir()
+        + QStringLiteral("/sysctl.d/99-vision-stealth.conf");
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    QStringList args = {QStringLiteral("sh"),
+        QStringLiteral("-c"),
+        QStringLiteral(
+            "v=\"$1\"; s=\"$2\"; persist=\"$3\"; conf=\"$4\"; "
+            "shift 4; for p in \"$@\"; do "
+            "echo \"$v\" > \"$p\" || exit 1; done; "
+            "printf %s \"$s\" > "
+            "/proc/sys/net/ipv4/icmp_echo_ignore_all && "
+            "mkdir -p \"$(dirname \"$conf\")\" && "
+            "printf %s \"$persist\" > \"$conf\""),
+        QStringLiteral("sh"),
+        on ? QStringLiteral("0") : QStringLiteral("1"),
+        on ? QStringLiteral("1") : QStringLiteral("0"),
+        persist, conf};
+    args += paths;
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        auto settle = [this, on, setError](const QString& btError) {
+            readSecurityExtras([this, on, setError, btError] {
+                m_wiredBusy = false;
+                if (!setError.isEmpty())
+                    m_wiredError = setError;
+                else if (!m_lockdownKnown || m_lockdown != on)
+                    m_wiredError = tr(
+                        "Lockdown mode was turned %1, but its "
+                        "USB/stealth halves still report %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             m_lockdownKnown
+                                 ? (m_lockdown ? tr("on")
+                                               : tr("off"))
+                                 : tr("unknown"));
+                else if (!btError.isEmpty())
+                    m_wiredError = tr(
+                        "Lockdown is on, but Bluetooth "
+                        "discoverable could not be turned "
+                        "off: %1").arg(btError);
+                emit wiredChanged();
+                emit connectChanged();
+            });
+        };
+        // Discoverable off is a user-session BlueZ call, no
+        // pkexec; only attempted when the adapter is powered.
+        if (on && setError.isEmpty() && m_btPowered)
+            run(QStringLiteral("bluetoothctl"),
+                {QStringLiteral("discoverable"),
+                 QStringLiteral("off")},
+                10000, kBtHint,
+                [settle](const CmdResult& r2) {
+                settle(r2.ok
+                           && r2.out.contains(
+                                  QStringLiteral("succeeded"))
+                       ? QString() : r2.error);
+            });
+        else
+            settle(QString());
+    });
+}
+
+void SettingsBackend::readStoreContent() {
+    QFile f(etcRootDir() + QStringLiteral(
+        "/polkit-1/rules.d/47-vision-store.rules"));
+    if (!f.exists()) {
+        m_storeContent = tr("All");
+        return;
+    }
+    if (!f.open(QIODevice::ReadOnly)) {
+        m_storeContent = tr("Unknown");
+        return;
+    }
+    const QString text = QString::fromUtf8(f.readAll());
+    m_storeContent = text.contains(QStringLiteral(
+            "// vision-store-content: none"))
+        ? tr("None") : tr("Unknown");
+}
+void SettingsBackend::setStoreContent(const QString& label) {
+    if (screenTimeWriteRefused(tr("Allowed store content")))
+        return;
+    if (label == tr("Age-appropriate")) {
+        wiredFail(tr("Age-appropriate store content cannot be "
+                     "enforced here: Flatpak and pacman carry no "
+                     "age-rating gate Settings can switch on, so "
+                     "nothing was changed."));
+        return;
+    }
+    if (label != tr("All") && label != tr("None")) {
+        wiredFail(tr("Not a store-content choice this pane "
+                     "offers: %1").arg(label));
+        return;
+    }
+    if (m_wiredBusy) return;
+    const QString dest = etcRootDir() + QStringLiteral(
+        "/polkit-1/rules.d/47-vision-store.rules");
+    QStringList args;
+    if (label == tr("None")) {
+        const QString content = QStringLiteral(
+            "// Managed by Vision Settings — Allowed store\n"
+            "// content: None. Flatpak installs are denied by\n"
+            "// polkit; pacman in a terminal is not gated.\n"
+            "// vision-store-content: none\n"
+            "polkit.addRule(function(action, subject) {\n"
+            "    if (action.id == "
+            "\"org.freedesktop.Flatpak.app-install\" ||\n"
+            "        action.id == "
+            "\"org.freedesktop.Flatpak.runtime-install\")\n"
+            "        return polkit.Result.NO;\n"
+            "});\n");
+        const QString dir = QStandardPaths::writableLocation(
+            QStandardPaths::CacheLocation);
+        QDir().mkpath(dir);
+        const QString tmp = dir
+            + QStringLiteral("/vision-store.rules");
+        QString error;
+        if (!writeTextFile(tmp, content, error)) {
+            wiredFail(error);
+            return;
+        }
+        args = {QStringLiteral("install"), QStringLiteral("-D"),
+                QStringLiteral("-m"), QStringLiteral("0644"),
+                tmp, dest};
+    } else {
+        args = {QStringLiteral("rm"), QStringLiteral("-f"), dest};
+    }
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, label, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (m_storeContent != label)
+                m_wiredError = tr(
+                    "Allowed store content was set to %1, but "
+                    "the polkit rules file still reports %2.")
+                    .arg(label, m_storeContent);
+            emit wiredChanged();
+        });
+    });
+}
+
+static int appLimitMinutes(const QString& label) {
+    if (label == QStringLiteral("2 hours")) return 120;
+    if (label == QStringLiteral("4 hours")) return 240;
+    if (label == QStringLiteral("6 hours")) return 360;
+    if (label == QStringLiteral("8 hours")) return 480;
+    return 0;
+}
+static QString appLimitUsageText(int minutes) {
+    if (minutes <= 0)
+        return QObject::tr("Not counted yet today");
+    if (minutes < 60)
+        return QObject::tr("%1 min today").arg(minutes);
+    return QObject::tr("%1 h %2 min today")
+        .arg(minutes / 60).arg(minutes % 60);
+}
+void SettingsBackend::readAppLimitSpec() {
+    const QString timerPath = configBaseDir()
+        + QStringLiteral("/systemd/user/glass-app-limit.timer");
+    QFile f(timerPath);
+    if (f.open(QIODevice::ReadOnly)) {
+        static const QRegularExpression marker(QStringLiteral(
+            "# vision-app-limit: limit=(.+) block=([01])"));
+        const auto m = marker.match(
+            QString::fromUtf8(f.readAll()));
+        if (m.hasMatch()) {
+            m_appLimit[QStringLiteral("limit")] =
+                m.captured(1).trimmed();
+            m_appLimit[QStringLiteral("block")] =
+                m.captured(2) == QStringLiteral("1");
+        }
+    }
+    // Usage state written by the watcher: "YYYY-MM-DD minutes
+    // notified". A stale date means today has not counted yet.
+    const QString stateHome =
+        qEnvironmentVariable("XDG_STATE_HOME");
+    const QString statePath = (stateHome.isEmpty()
+            ? QDir::homePath() + QStringLiteral("/.local/state")
+            : stateHome)
+        + QStringLiteral("/vision/app-limit/usage");
+    int minutes = 0;
+    QFile state(statePath);
+    if (state.open(QIODevice::ReadOnly)) {
+        const QStringList fields =
+            QString::fromUtf8(state.readAll()).trimmed()
+                .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (fields.size() >= 2
+            && fields.at(0) == QDate::currentDate().toString(
+                   Qt::ISODate))
+            minutes = fields.at(1).toInt();
+    }
+    m_appLimit[QStringLiteral("usageToday")] =
+        appLimitUsageText(minutes);
+}
+void SettingsBackend::applyAppLimit() {
+    if (screenTimeWriteRefused(tr("App Limits"))) return;
+    if (m_wiredBusy) {
+        // Latest spec is already in m_appLimit; retry once the
+        // in-flight write settles instead of dropping the edit.
+        QTimer::singleShot(600, this,
+                           [this] { applyAppLimit(); });
+        return;
+    }
+    const QString limit =
+        m_appLimit.value(QStringLiteral("limit")).toString();
+    const bool block =
+        m_appLimit.value(QStringLiteral("block")).toBool();
+    const bool on = appLimitMinutes(limit) > 0;
+    const QString marker = QStringLiteral(
+        "# vision-app-limit: limit=%1 block=%2\n")
+        .arg(limit, block ? QStringLiteral("1")
+                          : QStringLiteral("0"));
+    // The watcher script is user-owned; the timer runs it every
+    // minute. Idle minutes (loginctl IdleHint) do not count.
+    const QString scriptDir = QStandardPaths::writableLocation(
+            QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/vision");
+    QDir().mkpath(scriptDir);
+    const QString scriptPath = scriptDir
+        + QStringLiteral("/app-limit.sh");
+    const QString script = QStringLiteral(
+        "#!/bin/sh\n"
+        "# Vision daily screen limit: count non-idle minutes,\n"
+        "# notify at the limit, optionally lock the session.\n"
+        "limit=%1\nblock=%2\n"
+        "state_dir=\"${XDG_STATE_HOME:-$HOME/.local/state}"
+        "/vision/app-limit\"\n"
+        "mkdir -p \"$state_dir\"\n"
+        "file=\"$state_dir/usage\"\n"
+        "today=$(date +%F)\n"
+        "saved=\"\"; minutes=0; notified=0\n"
+        "if [ -f \"$file\" ]; then\n"
+        "  read saved minutes notified < \"$file\"\n"
+        "fi\n"
+        "if [ \"$saved\" != \"$today\" ]; then\n"
+        "  minutes=0; notified=0\n"
+        "fi\n"
+        "idle=$(\"%4\" show-user \"$USER\" -p IdleHint "
+        "--value 2>/dev/null)\n"
+        "if [ \"$idle\" != \"yes\" ]; then\n"
+        "  minutes=$((minutes + 1))\n"
+        "fi\n"
+        "printf '%%s %%s %%s\\n' \"$today\" \"$minutes\" "
+        "\"$notified\" > \"$file\"\n"
+        "if [ \"$limit\" -gt 0 ] && "
+        "[ \"$minutes\" -ge \"$limit\" ]; then\n"
+        "  if [ \"$notified\" != \"1\" ]; then\n"
+        "    \"%3\" 'Screen Time limit' "
+        "'You have reached your daily screen limit.'\n"
+        "    notified=1\n"
+        "    printf '%%s %%s %%s\\n' \"$today\" \"$minutes\" "
+        "\"$notified\" > \"$file\"\n"
+        "  fi\n"
+        "  if [ \"$block\" = \"1\" ]; then\n"
+        "    \"%4\" lock-session\n"
+        "  fi\n"
+        "fi\n")
+        .arg(appLimitMinutes(limit))
+        .arg(block ? QStringLiteral("1") : QStringLiteral("0"),
+             exeOr(QStringLiteral("notify-send")),
+             exeOr(QStringLiteral("loginctl")));
+    QString error;
+    if (!writeTextFile(scriptPath, script, error)) {
+        wiredFail(error);
+        return;
+    }
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision daily screen limit\n\n"
+        "[Service]\nType=oneshot\nExecStart=/bin/sh %1\n")
+        .arg(scriptPath);
+    const QString timer = marker + QStringLiteral(
+        "[Unit]\nDescription=Vision daily screen limit\n\n"
+        "[Timer]\nOnBootSec=1min\nOnUnitActiveSec=1min\n"
+        "Persistent=false\n\n"
+        "[Install]\nWantedBy=timers.target\n");
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    setUserUnitTimer(QStringLiteral("glass-app-limit.timer"),
+                     service, timer, on,
+                     [this, on, limit](const QString& setError) {
+        readSecurityExtras([this, on, limit, setError] {
+            m_wiredBusy = false;
+            const bool known = m_appLimit
+                .value(QStringLiteral("known")).toBool();
+            const bool nowOn = m_appLimit
+                .value(QStringLiteral("on")).toBool();
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (!known || nowOn != on
+                     || m_appLimit.value(
+                            QStringLiteral("limit")).toString()
+                            != limit)
+                m_wiredError = tr(
+                    "The daily screen limit was set to %1, "
+                    "but its timer still reports %2.")
+                    .arg(limit,
+                         known ? (nowOn ? tr("enabled")
+                                        : tr("disabled"))
+                               : tr("unknown"));
+            emit wiredChanged();
+        });
+    });
+}
+void SettingsBackend::setAppLimit(const QString& label) {
+    if (screenTimeWriteRefused(tr("App Limits"))) return;
+    if (label != tr("Off") && appLimitMinutes(label) == 0) {
+        wiredFail(tr("Not a daily limit this pane offers: %1")
+                      .arg(label));
+        return;
+    }
+    m_appLimit[QStringLiteral("limit")] = label;
+    applyAppLimit();
+}
+void SettingsBackend::setAppLimitBlock(bool on) {
+    if (screenTimeWriteRefused(tr("App Limits"))) return;
+    m_appLimit[QStringLiteral("block")] = on;
+    applyAppLimit();
+}
+
+void SettingsBackend::readLoginAccessibility() {
+    // Stock SDDM greeter: no accessibility menu to switch on.
+    // What can be read honestly is whether a screen reader is
+    // installed and whether the greeter config already names it.
+    const bool orca = !QStandardPaths::findExecutable(
+        QStringLiteral("orca")).isEmpty();
+    bool configured = false;
+    QStringList confs{etcRootDir()
+                      + QStringLiteral("/sddm.conf")};
+    QDir dropIns(etcRootDir()
+                 + QStringLiteral("/sddm.conf.d"));
+    for (const QString& name : dropIns.entryList(
+             {QStringLiteral("*.conf")}, QDir::Files))
+        confs.append(dropIns.filePath(name));
+    for (const QString& path : confs) {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly)
+            && QString::fromUtf8(f.readAll()).contains(
+                   QStringLiteral("orca"),
+                   Qt::CaseInsensitive))
+            configured = true;
+    }
+    m_loginAccessibility = configured
+        ? tr("Screen reader configured for the greeter")
+        : orca
+        ? tr("Orca installed · greeter has no accessibility menu")
+        : tr("Orca not installed · greeter has no "
+             "accessibility menu");
+}
+void SettingsBackend::readDeviceProfiles() {
+    // Profile files an organisation would drop in; nothing on
+    // Vision enrols or applies them yet, and the pane says so.
+    int count = 0;
+    for (const QString& dir :
+         {etcRootDir() + QStringLiteral("/vision/profiles"),
+          QStringLiteral("/var/lib/vision/profiles")})
+        count += QDir(dir).entryList(QDir::Files).size();
+    m_deviceProfiles = count == 0
+        ? tr("None installed")
+        : tr("%1 profile file(s) present").arg(count);
+    m_enrolmentStatus = count == 0
+        ? tr("Not managed")
+        : tr("Profile files present · no enrolment agent "
+             "applies them yet");
+}
+void SettingsBackend::readBtPairingAgent() {
+    // Known pairing-agent processes in this session, from /proc
+    // cmdlines. Absence is reported as absence: code pairing
+    // then times out, it is never shown as working.
+    static const QStringList agents = {
+        QStringLiteral("blueman-applet"),
+        QStringLiteral("blueberry-tray"),
+        QStringLiteral("mate-bluetooth-applet"),
+        QStringLiteral("kbluetooth"),
+        QStringLiteral("bt-agent"),
+        QStringLiteral("bluetooth-agent"),
+        QStringLiteral("xfce4-bluetooth"),
+    };
+    QString found;
+    QDir proc(QStringLiteral("/proc"));
+    for (const QString& entry : proc.entryList(
+             QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool numeric = false;
+        entry.toInt(&numeric);
+        if (!numeric) continue;
+        QFile f(proc.filePath(entry)
+                + QStringLiteral("/cmdline"));
+        if (!f.open(QIODevice::ReadOnly)) continue;
+        const QString exe = QFileInfo(QString::fromUtf8(
+            f.readAll().split('\0').first())).fileName();
+        if (agents.contains(exe)) { found = exe; break; }
+    }
+    const QString pairable = m_btPairable == QStringLiteral("yes")
+            ? tr("adapter pairable")
+        : m_btPairable == QStringLiteral("no")
+            ? tr("adapter not pairable")
+            : tr("pairable state not read yet");
+    m_btPairingAgent = !found.isEmpty()
+        ? tr("Agent running: %1 · %2").arg(found, pairable)
+        : tr("No pairing agent running · %1 · code pairing "
+             "will time out").arg(pairable);
+}
+void SettingsBackend::readPrivacySystemServices() {
+    // Capability -> mediating service on Vision. Capabilities
+    // with no mediator say so instead of inventing a service.
+    struct Svc { const char* title; const char* unit; bool user;
+                 const char* label; };
+    static const Svc svcs[] = {
+        {"Location Services", "geoclue.service", false, "GeoClue"},
+        {"Bluetooth", "bluetooth.service", false, "BlueZ"},
+        {"Microphone", "pipewire.service", true, "PipeWire"},
+        {"Camera", "pipewire.service", true, "PipeWire"},
+        {"Screen & System Audio Recording",
+         "xdg-desktop-portal.service", true,
+         "xdg-desktop-portal"},
+        {"Files and Folders", "xdg-document-portal.service",
+         true, "xdg-document-portal"},
+        {"Contacts", "evolution-source-registry.service", true,
+         "Evolution data server"},
+        {"Calendars", "evolution-source-registry.service", true,
+         "Evolution data server"},
+        {"Reminders", "evolution-source-registry.service", true,
+         "Evolution data server"},
+        {"Accessibility (control)", "at-spi-dbus-bus.service",
+         true, "AT-SPI"},
+        {"Full Disk Access", "udisks2.service", false, "UDisks"},
+        {"Local Network", "NetworkManager.service", false,
+         "NetworkManager"},
+    };
+    QVariantMap out;
+    for (const PrivacyCap& c : kPrivacyCaps)
+        out.insert(QLatin1String(c.title),
+                   tr("No system service mediates this"));
+    for (const Svc& s : svcs)
+        out.insert(QLatin1String(s.title), tr("Reading…"));
+    m_privacyServices = out;
+    emit privacyChanged();
+    auto step = std::make_shared<std::function<void(int)>>();
+    *step = [this, step](int i) {
+        const int count = int(sizeof(svcs) / sizeof(svcs[0]));
+        if (i >= count) { emit privacyChanged(); return; }
+        const Svc& s = svcs[i];
+        readUnitState(QLatin1String(s.unit), s.user,
+                      [this, step, i, s](bool known, bool active) {
+            m_privacyServices.insert(
+                QLatin1String(s.title),
+                !known ? tr("%1 not installed")
+                             .arg(QLatin1String(s.label))
+                : active ? tr("%1 active")
+                               .arg(QLatin1String(s.label))
+                         : tr("%1 not running")
+                               .arg(QLatin1String(s.label)));
+            (*step)(i + 1);
+        });
+    };
+    (*step)(0);
 }
