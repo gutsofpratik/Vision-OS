@@ -85,13 +85,10 @@ GlassWindow {
         Calc.prefSet("progUnicode", win.progUnicode)
     }
     property string pendingClear: "" // tape | notes
-    function notesAnswer(line) {
-        var t = line.trim()
-        if (!t.length || !/[0-9]/.test(t)) return ""
-        var eq = t.lastIndexOf("=")
-        var src = eq > 0 ? t.substring(0, eq) : t
-        var r = Calc.evaluateEx(src, win.degrees, false)
-        return r.ok ? "= " + r.text : ""
+    // Document-scope: "name = expr" assigns a variable for the
+    // lines below it (backend evaluateNotes, pure preview).
+    function notesAnswers(text) {
+        return Calc.evaluateNotes(text, win.degrees)
     }
     function setMode(m) {
         if (m !== win.mode && !Theme.reduceMotion) modeFade.restart()
@@ -1150,7 +1147,7 @@ GlassWindow {
                 Column { anchors.fill: parent; spacing: 10
                     Text { id: notesIntro; width: parent.width
                            wrapMode: Text.Wrap
-                           text: qsTr("Type one calculation per line — answers appear on the right. Lines that are not calculations stay as notes.")
+                           text: qsTr("Type one calculation per line — answers appear on the right. “rent = 12400” names a variable for the lines below. Other lines stay as notes.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     Rectangle { width: parent.width
@@ -1179,14 +1176,14 @@ GlassWindow {
                                    clip: true
                                 Column { width: 150; spacing: 0
                                          y: -notesFlick.contentY
-                                    Repeater { model: notesEdit.text.split("\n")
+                                    Repeater { model: win.notesAnswers(notesEdit.text)
                                         Text { required property string modelData
                                                width: 150
                                                height: notesMetrics.height
                                                horizontalAlignment: Text.AlignRight
                                                elide: Text.ElideLeft
                                                verticalAlignment: Text.AlignVCenter
-                                               text: win.notesAnswer(modelData)
+                                               text: modelData
                                                color: Theme.dark ? "#ff9f0a"
                                                                  : "#b25e00"
                                                font.family: Theme.font
@@ -1195,16 +1192,17 @@ GlassWindow {
                     Row { id: notesFooter; width: parent.width; spacing: 10
                         Text { anchors.verticalCenter: parent.verticalCenter
                                width: parent.width - 210; elide: Text.ElideRight
-                               text: qsTr("Same parser as the keypad: π, sqrt( ), %, DEG/RAD.")
+                               text: qsTr("Same parser as the keypad: π, sqrt( ), %, variables, DEG/RAD.")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead }
                         CapsuleBtn { label: qsTr("Copy answers")
                                      anchors.verticalCenter: parent.verticalCenter
                             onTapped: {
                                 var lines = notesEdit.text.split("\n")
+                                var answers = win.notesAnswers(notesEdit.text)
                                 var out = new Array()
                                 for (var i = 0; i < lines.length; i++) {
-                                    var a = win.notesAnswer(lines[i])
+                                    var a = answers[i] || ""
                                     out[out.length] = a
                                         ? lines[i].trim() + " " + a : lines[i]
                                 }
