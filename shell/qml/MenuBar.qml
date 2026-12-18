@@ -47,6 +47,43 @@ Window {
         return t
     }
     property string confirmAction: ""
+    // Settings ▸ Menu Bar (shared customize/*, live via watcher).
+    property bool showBackground: true
+    property bool clockSeconds: false
+    property bool clockDate: true
+    property bool clockDay: true
+    property bool showWifi: true
+    property bool showBluetooth: true
+    property bool showSound: true
+    property bool showBattery: true
+    property bool showBatteryPct: true
+    property bool showSearch: true
+    function asBool(v, fallback) {
+        if (v === undefined || v === null || v === "") return fallback
+        return v === true || v === "true" || v === 1 || v === "1"
+    }
+    function pref(key, fallback) {
+        return win.asBool(ShellPrefs.sharedGet("customize/" + key, ""),
+                          fallback)
+    }
+    function refreshPrefs() {
+        win.showBackground = win.pref(
+            "menu-bar-show-menu-bar-background", true)
+        win.clockSeconds = win.pref("menu-bar-show-seconds", false)
+        win.clockDate = win.pref("menu-bar-show-date", true)
+        win.clockDay = win.pref("menu-bar-show-day-of-the-week", true)
+        win.showWifi = win.pref("menu-bar-wi-fi", true)
+        win.showBluetooth = win.pref("menu-bar-bluetooth", true)
+        win.showSound = win.pref("menu-bar-sound", true)
+        win.showBattery = win.pref("menu-bar-battery", true)
+        win.showBatteryPct = win.pref("menu-bar-show-battery-percentage",
+                                      true)
+        win.showSearch = win.pref("menu-bar-search", true)
+        clock.tick()
+    }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() { win.refreshPrefs() } }
+    Component.onCompleted: win.refreshPrefs()
     // Submenu (mac grammar: only where a real choice group exists --
     // Appearance, Panels). Hover/Right opens, Left/Esc closes first.
     property var submenu: []
@@ -192,7 +229,7 @@ Window {
                  || action === "appearance-dark") {
             Theme.light = action === "appearance" ? !Theme.light
                         : action === "appearance-light"
-            ShellPrefs.setString("appearance/light", Theme.light ? "1" : "0")
+            ShellPrefs.setAppearanceLight(Theme.light)
         }
     }
     function moveHighlight(dir) {
@@ -241,8 +278,10 @@ Window {
                } }
 
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
-                anchors.top: parent.top; height: 28; color: Theme.chrome
+                anchors.top: parent.top; height: 28
+                color: win.showBackground ? Theme.chrome : "transparent"
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
+                    visible: win.showBackground
                     color: Theme.hairline } }
     MouseArea { anchors.fill: parent; visible: win.openMenu !== ""
                 onClicked: win.closeAll() }
@@ -302,27 +341,30 @@ Window {
             SystemIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: 16; height: 16
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.wifiOn ? Theme.text : Theme.muted
-                visible: System.wifiAvailable
+                visible: System.wifiAvailable && win.showWifi
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: "bluetooth"; width: 15; height: 15
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.bluetoothOn ? Theme.text : Theme.muted
-                visible: System.bluetoothAvailable
+                visible: System.bluetoothAvailable && win.showBluetooth
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: System.volumeMuted ? "sound-mute" : "sound"
                 width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter
-                color: Theme.text; visible: System.volume >= 0
+                color: Theme.text; visible: System.volume >= 0 && win.showSound
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: "battery"; width: 20; height: 16
                 anchors.verticalCenter: parent.verticalCenter
-                color: Theme.text; visible: System.battery >= 0 }
-            Text { text: System.battery >= 0 ? System.battery + "%" : ""; visible: System.battery >= 0
+                color: Theme.text; visible: System.battery >= 0 && win.showBattery }
+            Text { text: System.battery >= 0 ? System.battery + "%" : ""
+                   visible: System.battery >= 0 && win.showBattery
+                            && win.showBatteryPct
                    anchors.verticalCenter: parent.verticalCenter
                    color: Theme.text; font.family: Theme.font; font.pixelSize: 13 }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                visible: win.showSearch
                 color: hoverSearch.hovered ? Theme.off : "transparent"
                 SystemIcon { anchors.centerIn: parent; name: "search"
                        width: 16; height: 16; color: Theme.text }
@@ -357,9 +399,16 @@ Window {
                            font.family: Theme.font; font.pixelSize: 10; font.bold: true } }
                 Text { id: clock; color: Theme.text; font.family: Theme.font; font.pixelSize: 13
                        anchors.verticalCenter: parent.verticalCenter
-                       function tick() { text = Qt.formatDateTime(new Date(), "ddd d MMM  h:mm AP") }
+                       function tick() {
+                           var fmt = (win.clockDay ? "ddd " : "")
+                               + (win.clockDate ? "d MMM  " : "")
+                               + "h:mm" + (win.clockSeconds ? ":ss" : "")
+                               + " AP"
+                           text = Qt.formatDateTime(new Date(), fmt) }
                        Component.onCompleted: tick()
-                       Timer { interval: 10000; running: true; repeat: true; onTriggered: clock.tick() }
+                       Timer { interval: win.clockSeconds ? 1000 : 10000
+                               running: true; repeat: true
+                               onTriggered: clock.tick() }
                        MouseArea { anchors.fill: parent
                                    onClicked: ShellState.toggleNotifications() } } }
         }
