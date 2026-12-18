@@ -24,10 +24,12 @@ Item {
     property bool dragging: false
     property bool dragForceCopy: false
     function dragMimeFor(path) {
+        // Payload line is a file URL (see FileList.dragMime).
         return { "text/uri-list": model.fileUrl(path),
                  "text/plain": path,
                  "application/x-vision-files": paneId + "\n"
-                     + (dragForceCopy ? "copy" : "auto") + "\n" + path }
+                     + (dragForceCopy ? "copy" : "auto") + "\n"
+                     + model.fileUrl(path) }
     }
     function reset() {
         rootPath = root.model.path
@@ -80,8 +82,8 @@ Item {
                                                    column.colPath, root.model)
                                 : ""
                             if (a.length > 0)
-                                drag.accept(a === "copy" ? Qt.CopyAction
-                                                          : Qt.MoveAction)
+                                drag.accept(a === "move" ? Qt.MoveAction
+                                                          : Qt.CopyAction)
                             else drag.accepted = false }
                         onDropped: drop => {
                             const a = root.dropHandler
@@ -89,8 +91,8 @@ Item {
                                                    column.colPath, root.model)
                                 : ""
                             if (a.length > 0)
-                                drop.accept(a === "copy" ? Qt.CopyAction
-                                                          : Qt.MoveAction)
+                                drop.accept(a === "move" ? Qt.MoveAction
+                                                          : Qt.CopyAction)
                             else drop.accepted = false } }
                     ListView { id: list; anchors.fill: parent
                         anchors.margins: 8; clip: true
@@ -170,8 +172,8 @@ Item {
                                               entryRow.modelData.path,
                                               root.model) : ""
                                     if (a.length > 0)
-                                        drag.accept(a === "copy"
-                                            ? Qt.CopyAction : Qt.MoveAction)
+                                        drag.accept(a === "move"
+                                            ? Qt.MoveAction : Qt.CopyAction)
                                     else drag.accepted = false }
                                 onDropped: drop => {
                                     const a = root.dropHandler
@@ -179,8 +181,8 @@ Item {
                                               entryRow.modelData.path,
                                               root.model) : ""
                                     if (a.length > 0)
-                                        drop.accept(a === "copy"
-                                            ? Qt.CopyAction : Qt.MoveAction)
+                                        drop.accept(a === "move"
+                                            ? Qt.MoveAction : Qt.CopyAction)
                                     else drop.accepted = false } } } }
                     Text { anchors.centerIn: parent; visible: list.count === 0
                            text: qsTr("Empty"); color: Theme.muted
