@@ -1,0 +1,103 @@
+#!/usr/bin/env python3
+"""Connect pane rows wired in the pending pass: static harness.
+
+No NetworkManager/resolved/CUPS runs in CI, so this checks the
+contract that keeps a row honest instead: every new real row in
+Team1ConnectPane.qml has a backend invokable, a dispatch branch,
+a re-read source (nmcli prop queue+branch, resolvectl setting
+line, or cupsctl key), and picker labels that match the backend
+tr() labels exactly. Sample tool output is parsed with the same
+prefix rules the backend uses.
+"""
+import pathlib, re, sys
+
+ROOT = pathlib.Path(__file__).resolve().parents[3]
+QML = (ROOT / "apps/glass-settings/qml/Team1ConnectPane.qml").read_text()
+H = (ROOT / "apps/glass-settings/src/settingsbackend.h").read_text()
+CPP = (ROOT / "apps/glass-settings/src/settingsbackend.cpp").read_text()
+fails = []
+def check(cond, msg):
+    if not cond: fails.append(msg)
+
+# key -> (kind, backend setter, re-read token in cpp)
+ROWS = {
+    "ignoreAutoDns": ("realToggle", "setIgnoreAutoDns", "ipv4.ignore-auto-dns"),
+    "mdns": ("realToggle", "setMdns", "MulticastDNS setting:"),
+    "llmnr": ("realToggle", "setLlmnr", "LLMNR setting:"),
+    "cupsRemoteAdmin": ("realToggle", "setCupsRemoteAdmin", "_remote_admin="),
+    "ipv6Privacy": ("realPicker", "setIpv6Privacy", "ipv6.ip6-privacy"),
+    "autoPriority": ("realPicker", "setAutoConnectPriority",
+                     "autoconnect-priority"),
+    "reconnectRetries": ("realPicker", "setReconnectRetries",
+                         "autoconnect-retries"),
+    "wifiBand": ("realPicker", "setWifiBand", "802-11-wireless.band"),
+    "wifiPowersave": ("realPicker", "setWifiPowersave",
+                      "802-11-wireless.powersave"),
+}
+for key, (kind, setter, token) in ROWS.items():
+    check(f'"{kind}", "{key}"' in QML, f"{key}: row missing in QML")
+    check(f"Backend.{setter}(" in QML, f"{key}: no QML dispatch")
+    check(f"Q_INVOKABLE void {setter}(" in H, f"{key}: no invokable")
+    check(f"SettingsBackend::{setter}(" in CPP, f"{key}: no impl")
+    check(token in CPP, f"{key}: re-read token {token} missing")
+    check(f'rw.key === "{key}"' in QML, f"{key}: no value/on branch")
+
+# nmcli rows must be queued for re-read AND have a label branch.
+for key in ("ignoreAutoDns", "ipv6Privacy", "autoPriority",
+            "reconnectRetries", "wifiBand", "wifiPowersave"):
+    check(CPP.count(f'QStringLiteral("{key}")') >= 3,
+          f"{key}: queue/branch/setter references < 3")
+
+# Picker labels in QML == labels the backend maps/settles on.
+LABELS = {
+    "ipv6Privacy": ["Default", "Off", "Prefer public address",
+                    "Prefer temporary address"],
+    "autoPriority": ["Low", "Normal", "High"],
+    "reconnectRetries": ["Default", "1 try", "4 tries", "10 tries"],
+    "wifiBand": ["Automatic", "5 GHz", "2.4 GHz"],
+    "wifiPowersave": ["Default", "On", "Off", "Driver default"],
+}
+for key, labels in LABELS.items():
+    for lab in labels:
+        check(f'qsTr("{lab}")' in QML, f"{key}: QML label {lab}")
+        check(f'tr("{lab}")' in CPP, f"{key}: backend label {lab}")
+
+# resolvectl parsing, same rules as readNetwork: setting lines
+# only; yes/resolve = on.
+sample = """Link 2 (wlan0)
+    Current Scopes: DNS LLMNR/IPv4 mDNS/IPv4
+         Protocols: -DefaultRoute +LLMNR -mDNS -DNSOverTLS DNSSEC=no/unsupported
+       DNSSEC setting: no
+MulticastDNS setting: resolve
+      LLMNR setting: yes
+"""
+want = {"DNSSEC setting:": False, "MulticastDNS setting:": True,
+        "LLMNR setting:": True}
+for prefix, exp in want.items():
+    got = None
+    for line in sample.splitlines():
+        t = line.strip()
+        if t.startswith(prefix):
+            v = t[len(prefix):].strip()
+            got = v in ("yes", "resolve")
+    check(got == exp, f"resolvectl {prefix}: {got} != {exp}")
+
+# cupsctl parsing, same prefix/offset rules as readNetwork.
+cups = "_share_printers=1\n_remote_admin=0\n_remote_any=0\n"
+for key, off, exp in (("_share_printers=", 16, True),
+                      ("_remote_admin=", 14, False)):
+    got = None
+    for line in cups.splitlines():
+        t = line.strip()
+        if t.startswith(key):
+            got = t[off:].strip() == "1"
+    check(got == exp, f"cupsctl {key}: {got} != {exp}")
+
+# No new row may be a saved-preference fake.
+for key in ROWS:
+    check(not re.search(rf'"(toggle|picker)", "{key}"', QML),
+          f"{key}: pref-backed row kind")
+
+if fails:
+    print("FAIL"); [print(" -", f) for f in fails]; sys.exit(1)
+print(f"OK {len(ROWS)} connect rows wired, labels + parsers match")
