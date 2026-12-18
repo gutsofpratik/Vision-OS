@@ -795,3 +795,94 @@ GlassWindow {
                         EmptyState { id: emptyUpdates; anchors.horizontalCenter: parent.horizontalCenter
                                          visible: Store.updates.length === 0 && !Store.busy
                                          icon: "check"; title: qsTr("You're up to date")
+                                         detail: qsTr("No Arch or Flatpak app updates are available. Arch system updates also appear under System Update.") }
+                        } } }
+
+
+                // ---------- System Update (all Arch-related updates) ----------
+                Column { visible: win.page === "system"
+                         width: parent.width; spacing: 14
+                    GroupedSection { width: parent.width; title: qsTr("Vision system software")
+                        Column { width: parent.width; spacing: 6
+                                 topPadding: 12; bottomPadding: 12
+                                 leftPadding: 14; rightPadding: 14
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize; lineHeight: 1.35
+                                   text: Store.pacmanAvailable
+                                       ? (Store.systemUpdates.length > 0
+                                          ? qsTr("%1 update(s) available from the Arch repositories%2.").arg(Store.systemUpdates.length).arg(Store.aurHelper ? qsTr(" and AUR") : "")
+                                          : qsTr("No system updates found at the last check."))
+                                       : qsTr("pacman is not installed on this system — system updates are unavailable, nothing invented.") }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: Store.snapshotStatus }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   visible: Store.rebootRecommended && Store.systemUpdates.length > 0
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: qsTr("A restart will be recommended after this update (kernel or core libraries). It is never forced — restart when convenient.") }
+                            Row { spacing: 8
+                                GlassButton { label: qsTr("Check for Updates")
+                                              enabled: !Store.busy && Store.pacmanAvailable
+                                              onClicked: Store.checkSystemUpdates() }
+                                GlassButton { primary: true
+                                              enabled: !Store.busy && Store.systemUpdates.length > 0
+                                              label: win.pendingSystemUpdate
+                                                  ? (Store.snapshotAvailable ? qsTr("Confirm Update") : qsTr("Confirm Without Snapshot"))
+                                                  : qsTr("Update Now…")
+                                              onClicked: {
+                                                  if (win.pendingSystemUpdate) {
+                                                      win.pendingSystemUpdate = false
+                                                      Store.applySystemUpdate(!Store.snapshotAvailable)
+                                                  } else win.pendingSystemUpdate = true
+                                              } } }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   visible: win.pendingSystemUpdate
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: Store.snapshotAvailable
+                                       ? qsTr("A snapshot is taken first; if it fails, the update does not run. Then one full pacman -Syu — never a partial upgrade. Do not power off during the update.")
+                                       : qsTr("No snapshot tool is available, so there is no rollback point. Confirm only if you accept that.") } } }
+                    Column { width: parent.width; spacing: 6
+                        Repeater { model: Store.systemUpdates
+                            delegate: Item { id: sysRow; required property var modelData
+                                width: pageCol.width; height: 56
+                                Column { anchors.left: parent.left; anchors.leftMargin: 6
+                                         anchors.right: parent.right; anchors.rightMargin: 110
+                                         anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                                    Text { text: sysRow.modelData.name
+                                           color: Theme.text; font.family: Theme.font
+                                           font.pixelSize: Theme.title3
+                                           font.weight: Font.DemiBold }
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: (sysRow.modelData.source || "Arch") + " · "
+                                                 + sysRow.modelData.version
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.callout } }
+                                LaneBadge { lane: "Linux"
+                                            anchors.right: parent.right
+                                            anchors.verticalCenter: parent.verticalCenter }
+                                Rectangle { anchors.bottom: parent.bottom
+                                            anchors.left: parent.left; anchors.leftMargin: 6
+                                            anchors.right: parent.right; height: 1
+                                            color: Theme.separator } } }
+                        Item { width: parent.width
+                               height: emptySystem.visible ? emptySystem.implicitHeight : 0
+                            EmptyState { id: emptySystem; anchors.horizontalCenter: parent.horizontalCenter
+                                         visible: Store.systemUpdates.length === 0
+                                         icon: "check"; title: qsTr("You're up to date")
+                                         detail: qsTr("Arch system packages are checked read-only (checkupdates). App updates are under Updates.") } } }
+                    Rectangle { visible: Store.jobOutput.length > 0
+                                width: parent.width; radius: 12; color: Theme.grouped
+                                height: Math.min(220, sysOutText.implicitHeight + 28)
+                        Flickable { anchors.fill: parent; anchors.margins: 14
+                                    clip: true; contentWidth: width
+                                    contentHeight: sysOutText.implicitHeight
+                            Text { id: sysOutText; width: parent.width
+                                   wrapMode: Text.Wrap; text: Store.jobOutput
+                                   color: Theme.text; font.family: Theme.monoFont
+                                   font.pixelSize: Theme.subhead; lineHeight: 1.4 } } } }
+
+                // ---------- Sources ----------
