@@ -874,8 +874,7 @@ GlassWindow {
             }
 
             // 5 Summary
-            Column { visible: win.step === 5; anchors.fill: parent; spacing: win.gap
-                Item { width: 1; height: 0 }
+            Column { visible: win.step === 5; anchors.fill: parent; spacing: 12
                 GroupCard { width: parent.width; height: win.rowH * 4
                     Column { anchors.fill: parent
                         Repeater { model: [
@@ -907,7 +906,7 @@ GlassWindow {
                                             width: win.contentW - win.inset
                                             height: 1
                                             color: Theme.separator } } } } }
-                Column { spacing: 8; x: win.inset; visible: win.dryRun
+                Column { spacing: 6; x: win.inset; visible: win.dryRun
                     Repeater { model: Installer.planFor(win.diskPath,
                                                         win.username)
                         Row { required property string modelData; spacing: 12
@@ -979,11 +978,13 @@ GlassWindow {
                                  .arg(Math.min(Installer.stepIndex + 1,
                                                Installer.totalSteps))
                                  .arg(Installer.totalSteps) }
-                Column { anchors.horizontalCenter: parent.horizontalCenter
-                         spacing: 6; visible: !win.showLog
+                Grid { anchors.horizontalCenter: parent.horizontalCenter
+                       columns: 2; columnSpacing: 32; rowSpacing: 6
+                       visible: !win.showLog
                     Repeater { model: Installer.stepLabels
                         Row { required property string modelData
                               required property int index; spacing: 10
+                              width: 348
                             Text { width: 20
                                    horizontalAlignment: Text.AlignHCenter
                                    color: index < Installer.stepIndex
@@ -999,6 +1000,7 @@ GlassWindow {
                                          : index === Installer.stepIndex
                                            && Installer.running ? "◐" : "○" }
                             Text { text: modelData; font.family: Theme.font
+                                   width: 318; elide: Text.ElideRight
                                    font.pixelSize: 13
                                    color: index === Installer.stepIndex
                                           ? Theme.text : Theme.muted
