@@ -27,6 +27,8 @@ GlassWindow {
         if (st === "all") win.folder = "All Notes"
         else if (st === "pinned") win.folder = "Pinned"
         else if (st === "deleted") win.folder = "Recently Deleted"
+        else if (st === "tags" && Notes.tags.length > 0)
+            win.folder = "tag:" + Notes.tags[0].name
         else if (st === "gallery") win.viewMode = "gallery"
         else if (st === "style" || st === "table" || st === "note"
                  || st === "list" || st === "share") win.menuOpen = st
@@ -62,6 +64,8 @@ GlassWindow {
     property string saveStatus: ""
     property string renamingFolder: ""
     property string pendingFolderDelete: ""
+    property string renamingTag: ""
+    property string pendingTagDelete: ""
     property bool pendingPurge: false
     property string toast: ""
     property string pwMode: "set"   // set | unlock | remove | change
@@ -146,8 +150,21 @@ GlassWindow {
         list = arr
         return list
     }
+    // Tag views ride in `folder` as "tag:<name>" (backend grammar).
+    function tagName() {
+        return win.folder.indexOf("tag:") === 0 ? win.folder.slice(4) : ""
+    }
     function folderTitle() {
-        return win.query.trim().length > 0 ? qsTr("Search") : qsTr(win.folder)
+        if (win.query.trim().length > 0) return qsTr("Search")
+        var t = win.tagName()
+        return t.length > 0 ? "#" + t : qsTr(win.folder)
+    }
+    function addTagFromField(raw) {
+        if (win.selectedId.length === 0 || raw.trim().length === 0)
+            return false
+        var r = Notes.addTag(win.selectedId, raw)
+        if (!r.ok) win.showToast(r.error)
+        return r.ok
     }
     function countLabel() {
         var n = win.listFor(win.rev).length
@@ -380,6 +397,93 @@ GlassWindow {
         elide: Text.ElideRight
         color: Theme.muted; font.family: Theme.font
         font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
+    }
+
+    // Tag chips for the selected note + add field with suggestions
+    // from tags already in use. Clicking a chip opens its tag view;
+    // the × removes the tag from this note only. Tags are metadata,
+    // so this also shows on a locked-and-shut note (like its title).
+    component TagChips: Column {
+        id: tagChips
+        spacing: 6
+        Flow { width: parent.width; spacing: 6
+            Repeater { model: win.selectedNote(win.rev).tags || []
+                Rectangle { id: tChip; required property string modelData
+                    height: 26; radius: 13
+                    width: Math.min(tChipText.implicitWidth + 42,
+                                    tagChips.width)
+                    color: tChipArea.containsMouse ? Theme.capsuleHover
+                                                   : Theme.hover
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
+                    Text { id: tChipText; anchors.left: parent.left
+                           anchors.leftMargin: 11
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: "#" + tChip.modelData; color: Theme.accent
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           font.weight: Font.DemiBold
+                           width: Math.min(implicitWidth,
+                                           tagChips.width - 42)
+                           elide: Text.ElideRight }
+                    MouseArea { id: tChipArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: win.folder = "tag:" + tChip.modelData }
+                    Text { anchors.right: parent.right
+                           anchors.rightMargin: 9
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: "×"; color: Theme.muted; font.pixelSize: 15
+                           MouseArea { anchors.fill: parent
+                                       anchors.margins: -6
+                               onClicked: {
+                                   var r = Notes.removeTag(win.selectedId,
+                                                           tChip.modelData)
+                                   if (!r.ok) win.showToast(r.error) } } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Tag %1").arg(tChip.modelData) } }
+            Rectangle { width: 122; height: 26; radius: 13
+                color: Theme.capsule
+                border.width: 1
+                border.color: tagInput.activeFocus ? Theme.accent
+                                                   : Theme.hairline
+                TextInput { id: tagInput; anchors.fill: parent
+                    anchors.leftMargin: 11; anchors.rightMargin: 8
+                    verticalAlignment: TextInput.AlignVCenter; clip: true
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.callout
+                    onAccepted: if (win.addTagFromField(text)) text = "" }
+                Text { visible: tagInput.text.length === 0
+                       anchors.left: parent.left; anchors.leftMargin: 11
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Add tag…"); color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout } } }
+        // Suggestions: existing tags matching what's typed, minus the
+        // ones already on this note. Real tags only, never invented.
+        Flow { width: parent.width; spacing: 6
+            visible: tagInput.activeFocus && tagInput.text.trim().length > 0
+            Repeater { model: {
+                    var t = win.rev
+                    var q = tagInput.text.trim().replace(/^#+/, "")
+                                .toLowerCase()
+                    var mine = (win.selectedNote(win.rev).tags || [])
+                        .map(function(x) { return x.toLowerCase() })
+                    return Notes.tags.filter(function(e) {
+                        return e.name.toLowerCase().indexOf(q) >= 0
+                            && mine.indexOf(e.name.toLowerCase()) < 0 })
+                        .slice(0, 6) }
+                Rectangle { id: sChip; required property var modelData
+                    height: 24; radius: 12; color: "transparent"
+                    border.width: 1; border.color: Theme.hairline
+                    width: sChipText.implicitWidth + 22
+                    Text { id: sChipText; anchors.centerIn: parent
+                           text: "#" + sChip.modelData.name
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout }
+                    MouseArea { anchors.fill: parent
+                        onClicked: if (win.addTagFromField(
+                                           sChip.modelData.name))
+                                       tagInput.text = "" } } } }
     }
 
     // Pure content ground (white light / near-black dark); glass is
@@ -894,6 +998,102 @@ GlassWindow {
                                                     anchors.fill: parent; z: -1
                                                     hoverEnabled: true
                                                     onClicked: win.folder = fRow.modelData } } } } }
+                        Column { width: parent.width; spacing: 4
+                            SectionLabel { text: qsTr("Tags")
+                                           leftPadding: 8 }
+                            Text { visible: Notes.tags.length === 0
+                                   width: parent.width; wrapMode: Text.Wrap
+                                   leftPadding: 8; rightPadding: 8
+                                   text: qsTr("No tags yet. Add one under a note's title and it appears here.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.caption
+                                   lineHeight: Theme.lineHeightBody }
+                            Column { width: parent.width; spacing: 2
+                                Repeater { model: Notes.tags
+                                    Rectangle { id: tagRow
+                                        required property var modelData
+                                        width: parent.width
+                                        height: Theme.sidebarRow; radius: 8
+                                        color: win.folder === "tag:" + tagRow.modelData.name
+                                               ? Theme.sidebarSelection
+                                               : (tagArea.containsMouse
+                                                  ? Theme.hover
+                                                  : "transparent")
+                                        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                        GlassIcon { name: "tag"
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 8
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 16; height: 16
+                                            color: Theme.accent }
+                                        Text { anchors.left: parent.left
+                                               anchors.leftMargin: 32
+                                               anchors.right: parent.right
+                                               anchors.rightMargin: 52
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               text: "#" + tagRow.modelData.name
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize
+                                               font.weight: win.folder === "tag:" + tagRow.modelData.name
+                                                            ? Font.DemiBold
+                                                            : Font.Normal
+                                               elide: Text.ElideRight }
+                                        Row { anchors.right: parent.right
+                                              anchors.rightMargin: 4
+                                              anchors.verticalCenter: parent.verticalCenter
+                                              spacing: 0
+                                              visible: tagArea.containsMouse
+                                            GlassIconButton {
+                                                icon: "edit"
+                                                label: qsTr("Rename tag")
+                                                implicitWidth: 26
+                                                onClicked: {
+                                                    win.renamingTag = tagRow.modelData.name
+                                                    tagField.text = tagRow.modelData.name
+                                                    tagField.forceFocus() } }
+                                            GlassIconButton {
+                                                icon: "trash"
+                                                label: qsTr("Delete tag")
+                                                implicitWidth: 26
+                                                onClicked: {
+                                                    win.pendingTagDelete = tagRow.modelData.name
+                                                    tagDialog.open() } } }
+                                        Text { anchors.right: parent.right
+                                               anchors.rightMargin: 10
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               visible: !tagArea.containsMouse
+                                               text: tagRow.modelData.count
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.subhead }
+                                        MouseArea { id: tagArea
+                                                    anchors.fill: parent; z: -1
+                                                    hoverEnabled: true
+                                                    onClicked: win.folder = "tag:" + tagRow.modelData.name } } } }
+                            Row { width: parent.width; spacing: 6
+                                  visible: win.renamingTag.length > 0
+                                Field { id: tagField
+                                        width: parent.width - 42; icon: "tag"
+                                        placeholder: qsTr("Rename tag")
+                                        onAccepted: tagSave.clicked() }
+                                GlassGroup {
+                                    GlassIconButton { id: tagSave
+                                        icon: "check"
+                                        label: qsTr("Save tag")
+                                        onClicked: {
+                                            if (tagField.text.trim().length === 0) return
+                                            var r = Notes.renameTag(
+                                                win.renamingTag, tagField.text)
+                                            if (r.ok) {
+                                                if (win.folder === "tag:" + win.renamingTag)
+                                                    win.folder = "tag:" + r.tag
+                                                win.showToast(qsTr("Tag renamed to #%1 on %2 note%3")
+                                                    .arg(r.tag).arg(r.count)
+                                                    .arg(r.count === 1 ? "" : "s"))
+                                                win.renamingTag = ""
+                                                tagField.text = "" }
+                                            else win.showToast(r.error) } } } } }
                         SideRow { label: qsTr("Recently Deleted")
                                       icon: "trash"
                                       selected: win.folder === "Recently Deleted"
@@ -1015,7 +1215,9 @@ GlassWindow {
                                                ? qsTr("Nothing deleted")
                                                : win.folder === "Pinned"
                                                  ? qsTr("No pinned notes")
-                                                 : qsTr("No Notes")
+                                                 : win.tagName().length > 0
+                                                   ? qsTr("No notes tagged #%1").arg(win.tagName())
+                                                   : qsTr("No Notes")
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.title3 }
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
@@ -1023,9 +1225,12 @@ GlassWindow {
                                        horizontalAlignment: Text.AlignHCenter
                                        visible: win.query.trim().length > 0
                                                 || win.folder === "Recently Deleted"
+                                                || win.tagName().length > 0
                                        text: win.query.trim().length > 0
                                              ? qsTr("Nothing matches “%1”.").arg(win.query)
-                                             : qsTr("Deleted notes wait here until restored or erased.")
+                                             : win.tagName().length > 0
+                                               ? qsTr("Compose here and the new note carries this tag, or add it under an existing note's title.")
+                                               : qsTr("Deleted notes wait here until restored or erased.")
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout
                                        lineHeight: Theme.lineHeightBody } } }
@@ -1086,9 +1291,19 @@ GlassWindow {
                                            lineHeight: Theme.lineHeightBody }
                                     Text { visible: win.folder === "All Notes"
                                                   || win.folder === "Pinned"
+                                                  || win.tagName().length > 0
                                                   || win.query.trim().length > 0
                                            text: card.modelData.folder
                                            color: Theme.muted; font.family: Theme.font
+                                           width: parent.width
+                                           elide: Text.ElideRight
+                                           font.pixelSize: Theme.caption
+                                           font.weight: Font.DemiBold }
+                                    Text { visible: (card.modelData.tags || []).length > 0
+                                           text: (card.modelData.tags || [])
+                                               .map(function(t) { return "#" + t })
+                                               .join("  ")
+                                           color: Theme.accent; font.family: Theme.font
                                            width: parent.width
                                            elide: Text.ElideRight
                                            font.pixelSize: Theme.caption
@@ -1140,7 +1355,9 @@ GlassWindow {
                     font.pixelSize: Theme.fontSize }
                 GlassButton { anchors.horizontalCenter: parent.horizontalCenter
                     label: qsTr("Unlock Note"); primary: true
-                    onClicked: win.openPassword("unlock") } }
+                    onClicked: win.openPassword("unlock") }
+                TagChips { anchors.horizontalCenter: parent.horizontalCenter
+                           width: Math.min(420, editorPane.width - 80) } }
             Column { anchors.fill: parent; anchors.margins: Theme.margin
                      anchors.topMargin: Theme.toolbarHeight + 14; spacing: 12
                      visible: win.selectedId.length > 0 && !win.selectedShut()
@@ -1179,6 +1396,7 @@ GlassWindow {
                                    .arg(win.saveStatus.length > 0
                                         ? "  ·  " + win.saveStatus
                                         : "  ·  " + qsTr("Autosaves as you type")) }
+                        TagChips { width: parent.width }
                         Rectangle { width: parent.width; height: 1
                                     color: Theme.separator }
                         Flow { width: parent.width; spacing: 6
@@ -1245,6 +1463,19 @@ GlassWindow {
         onConfirmed: {
             if (win.folder === win.pendingFolderDelete) win.folder = "All Notes"
             Notes.removeFolder(win.pendingFolderDelete) } }
+    GlassDialog { id: tagDialog; destructive: true
+        title: qsTr("Delete tag #%1?").arg(win.pendingTagDelete)
+        message: qsTr("The tag is removed from every note that has it. No note is deleted.")
+        confirmLabel: qsTr("Delete tag"); cancelLabel: qsTr("Cancel")
+        onConfirmed: {
+            if (win.folder === "tag:" + win.pendingTagDelete)
+                win.folder = "All Notes"
+            var r = Notes.deleteTag(win.pendingTagDelete)
+            win.showToast(r.ok
+                ? qsTr("Tag #%1 removed from %2 note%3")
+                      .arg(win.pendingTagDelete).arg(r.count)
+                      .arg(r.count === 1 ? "" : "s")
+                : r.error) } }
     GlassDialog { id: purgeDialog; destructive: true
         title: qsTr("Delete this note forever?")
         message: qsTr("This cannot be undone.")
