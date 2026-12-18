@@ -699,3 +699,99 @@ GlassWindow {
                                     label: win.pendingUninstall === (instRow.modelData.source || "Flatpak") + ":" + instRow.modelData.appId
                                            ? qsTr("Confirm") : qsTr("Remove")
                                     onClicked: {
+                                        if (win.pendingUninstall === (instRow.modelData.source || "Flatpak") + ":" + instRow.modelData.appId) {
+                                            win.pendingUninstall = ""
+                                            Store.removeApp(instRow.modelData.source || "Flatpak",
+                                                            instRow.modelData.appId)
+                                        } else {
+                                            win.pendingUninstall = (instRow.modelData.source || "Flatpak") + ":" + instRow.modelData.appId
+                                            win.leftoverText =
+                                                (instRow.modelData.source || "Flatpak") === "Flatpak"
+                                                ? Store.leftoverScan(instRow.modelData.appId).text
+                                                : qsTr("Arch package — removal asks for admin authorisation and does not cascade-remove dependencies.")
+                                        } } } }
+                            Rectangle { anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 62
+                                        anchors.right: parent.right; height: 1
+                                        color: Theme.separator } } }
+                    Item { width: parent.width
+                           height: emptyInstalled.visible ? emptyInstalled.implicitHeight : 0
+                        EmptyState { id: emptyInstalled; anchors.horizontalCenter: parent.horizontalCenter
+                                     visible: Store.installed.length === 0 && !Store.busy
+                                     icon: "check"; title: qsTr("Nothing installed yet")
+                                     detail: qsTr("Apps you install from Discover appear here.") }
+                    }
+                    Row { spacing: 8
+                        GlassButton { label: qsTr("Install History")
+                                      enabled: !Store.busy
+                                      onClicked: Store.showHistory() }
+                        Text { anchors.verticalCenter: parent.verticalCenter
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               text: qsTr("Verbatim flatpak history, below.") } }
+                    Rectangle { visible: Store.jobOutput.length > 0
+                                width: parent.width; radius: 12; color: Theme.grouped
+                                height: Math.min(200, histText.implicitHeight + 28)
+                        Flickable { anchors.fill: parent; anchors.margins: 14
+                                    clip: true; contentWidth: width
+                                    contentHeight: histText.implicitHeight
+                            Text { id: histText; width: parent.width
+                                   wrapMode: Text.Wrap; text: Store.jobOutput
+                                   color: Theme.text; font.family: Theme.monoFont
+                                   font.pixelSize: Theme.subhead; lineHeight: 1.4 } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.callout
+                           text: win.leftoverText
+                                 || qsTr("Removing an app also deletes its data, after a leftover check.") } }
+
+                // ---------- Updates ----------
+                Column { visible: win.page === "updates"
+                         width: parent.width; spacing: 14
+                    Row { spacing: 8
+                        GlassButton { label: qsTr("Check for Updates")
+                                      enabled: !Store.busy
+                                      onClicked: Store.checkUpdates() }
+                        GlassButton { label: qsTr("Update All Flatpak"); primary: true
+                                      enabled: !Store.busy && Store.updates.length > 0
+                                      onClicked: Store.applyUpdates() } }
+                    Column { width: parent.width; spacing: 6
+                        Repeater { model: Store.updates
+                            delegate: Item { id: updRow; required property var modelData
+                                width: pageCol.width; height: 68
+                                AppTile { x: 6; anchors.verticalCenter: parent.verticalCenter
+                                          name: updRow.modelData.name }
+                                Column { anchors.left: parent.left; anchors.leftMargin: 62
+                                         anchors.verticalCenter: parent.verticalCenter
+                                         spacing: 2
+                                    Text { text: updRow.modelData.name
+                                           color: Theme.text; font.family: Theme.font
+                                           font.pixelSize: Theme.title3
+                                           font.weight: Font.DemiBold }
+                                    Text { text: (updRow.modelData.source || "Flatpak")
+                                                 + " · " + updRow.modelData.version
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.callout } }
+                                Row { anchors.right: parent.right; spacing: 8
+                                      anchors.verticalCenter: parent.verticalCenter
+                                    LaneBadge { lane: "Linux"
+                                                anchors.verticalCenter: parent.verticalCenter }
+                                    GetPill { enabled: !Store.busy
+                                        label: (updRow.modelData.source || "Flatpak") === "Flatpak"
+                                               ? qsTr("Update") : qsTr("System Update")
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        onClicked: {
+                                            if ((updRow.modelData.source || "Flatpak") === "Flatpak")
+                                                Store.updateApp("Flatpak", updRow.modelData.appId)
+                                            else { win.page = "system"; Store.checkSystemUpdates() }
+                                        } } }
+                                Rectangle { anchors.bottom: parent.bottom
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 62
+                                            anchors.right: parent.right; height: 1
+                                            color: Theme.separator } } }
+                        Item { width: parent.width
+                               height: emptyUpdates.visible ? emptyUpdates.implicitHeight : 0
+                        EmptyState { id: emptyUpdates; anchors.horizontalCenter: parent.horizontalCenter
+                                         visible: Store.updates.length === 0 && !Store.busy
+                                         icon: "check"; title: qsTr("You're up to date")
