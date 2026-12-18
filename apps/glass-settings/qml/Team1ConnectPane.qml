@@ -121,3 +121,142 @@ Flickable {
                 label: String(o), id: String(o),
                 checked: String(o) === pk.value }))
             var p = pk.mapToItem(pk.Window.contentItem, 0, pk.height + 4)
+            menu.openAt(p.x, p.y)
+        }
+        GlassContextMenu { id: menu
+            onTriggered: (index, id) => pk.picked(id)
+            // Overlay must cover the window, not this 28px capsule:
+            // reparent to the window content item once laid out.
+            Component.onCompleted: {
+                menu.parent = pk.Window.contentItem
+                menu.anchors.fill = menu.parent } }
+        MouseArea { id: pkArea; anchors.fill: parent; hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: pk.openMenu() }
+        activeFocusOnTab: true
+        Keys.onSpacePressed: pk.openMenu()
+        Keys.onReturnPressed: pk.openMenu()
+        Keys.onDownPressed: pk.picked(pk.options[
+            (pk.options.indexOf(pk.value) + 1) % pk.options.length])
+        Keys.onUpPressed: pk.picked(pk.options[
+            (pk.options.indexOf(pk.value) - 1 + pk.options.length)
+            % pk.options.length])
+        Accessible.role: Accessible.ComboBox; Accessible.name: pk.value
+        Accessible.onPressAction: pk.openMenu()
+    }
+
+    component T1Row: Item {
+        id: rw
+        property var row: []
+        property bool last: false
+        property string ctx: ""
+        signal navClicked(string title, string target)
+        readonly property string label: (rw.row[0] || "").replace("{app}", rw.ctx)
+        readonly property string detail: (rw.row[1] || "").replace("{app}", rw.ctx)
+        readonly property string kind: rw.row[2] || "info"
+        readonly property string key: (rw.row[3] || "").replace("{app}",
+            rw.ctx.toLowerCase().replace(/[^a-z0-9]+/g, "-"))
+        readonly property var def: rw.row[4]
+        readonly property string target: rw.row[5] || ""
+        width: parent ? parent.width : 520
+        implicitHeight: Math.max(44, rwText.implicitHeight + 16)
+        function realValue(k) {
+            if (k === "firewall") return Backend.firewallStatus
+            if (k === "energy") return Backend.energyStatus
+            if (k === "governor") return Backend.cpuGovernor
+            if (k === "hostname") return Backend.hostName
+            if (k === "os") return Backend.osName
+            if (k === "kernel") return Backend.kernel
+            if (k === "arch") return Backend.cpuArch
+            if (k === "qt") return Backend.qtVersion
+            if (k === "user") return Backend.userName
+            if (k === "home") return Backend.homePath
+            if (k === "uptime") return Backend.uptime
+            if (k === "memory") return Backend.memory
+            if (k === "processor") return Backend.processor
+            if (k === "graphics") return Backend.graphics
+            if (k === "displaySummary") return Backend.displaySummary
+            if (k === "storageSummary") return Backend.storageSummary
+            if (k === "dateTime") return Backend.dateTime
+            if (k === "language") return Backend.language
+            if (k === "trash") return Backend.trashSize
+            if (k === "browser") return Backend.defaultBrowser
+            if (k === "btController")
+                return Backend.bluetoothController.length > 0
+                    ? Backend.bluetoothController : qsTr("No controller found")
+            if (k === "wifiState")
+                return !Backend.wifiStateKnown ? qsTr("State unknown")
+                    : Backend.wifiBusy ? qsTr("Working…")
+                    : Backend.wifiEnabled
+                      ? qsTr("%1 network(s) found").arg(Backend.wifiNetworks.length)
+                      : qsTr("Wi-Fi is off")
+            return ""
+        }
+        Rectangle { id: rwHover; z: -1
+            anchors.fill: parent; anchors.margins: 3; radius: 9
+            color: rwArea.pressed ? Theme.capsuleHover
+                   : rwArea.containsMouse ? Theme.hover : "transparent"
+            Behavior on color { ColorAnimation {
+                duration: Theme.fadeMs } } }
+        Column { id: rwText
+            anchors.left: parent.left; anchors.leftMargin: 14
+            anchors.right: rwControl.left; anchors.rightMargin: 12
+            anchors.verticalCenter: parent.verticalCenter; spacing: 1
+            Text { width: parent.width; text: rw.label; color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   elide: Text.ElideRight }
+            Text { visible: rw.detail.length > 0; width: parent.width
+                   text: rw.detail; color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   wrapMode: Text.WordWrap; maximumLineCount: 3
+                   lineHeight: 1.18
+                   elide: Text.ElideRight } }
+        Row { id: rwControl
+            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            GlassToggle { visible: rw.kind === "toggle"
+                property bool val: { var rev = root.prefRev
+                    return rw.kind === "toggle"
+                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def) : false }
+                on: val
+                onToggled: v => {
+                    Backend.prefSet("glass-settings-team1", rw.key, v)
+                    root.prefRev++ } }
+            GlassToggle { visible: rw.kind === "realToggle"
+                on: rw.key === "wifi" ? Backend.wifiEnabled
+                  : rw.key === "bt" ? Backend.bluetoothPowered
+                  : rw.key === "btdisc" ? Backend.bluetoothDiscoverable
+                  : rw.key === "soundOutMute" ? Backend.outputMuted
+                  : rw.key === "reduceMotion" ? Prefs.reduceMotion
+                  : rw.key === "reduceTransparency" ? Prefs.reduceTransparency
+                  : Backend.inputMuted
+                onToggled: v => {
+                    if (rw.key === "wifi") Backend.setWifiEnabled(v)
+                    else if (rw.key === "bt") Backend.setBluetoothPowered(v)
+                    else if (rw.key === "btdisc") Backend.setBluetoothDiscoverable(v)
+                    else if (rw.key === "soundOutMute") Backend.setOutputMuted(v)
+                    else if (rw.key === "reduceMotion") {
+                        Prefs.reduceMotion = v; Theme.reduceMotion = v }
+                    else if (rw.key === "reduceTransparency") {
+                        Prefs.reduceTransparency = v
+                        Theme.reduceTransparency = v }
+                    else Backend.setInputMuted(v) } }
+            Picker { visible: rw.kind === "picker"
+                options: rw.kind === "picker" ? rw.def : []
+                property string val: { var rev = root.prefRev
+                    return rw.kind === "picker"
+                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def[0]) : "" }
+                value: val
+                onPicked: v => {
+                    Backend.prefSet("glass-settings-team1", rw.key, v)
+                    root.prefRev++ } }
+            GlassSlider { visible: rw.kind === "slider"; width: 150
+                from: 0; to: 1
+                property real val: { var rev = root.prefRev
+                    return rw.kind === "slider"
+                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def) : 0 }
+                Component.onCompleted: value = val
+                onValChanged: value = val
+                onMoved: v => {
+                    Backend.prefSet("glass-settings-team1", rw.key, v)
+                    root.prefRev++ } }
