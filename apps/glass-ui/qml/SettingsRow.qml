@@ -5,6 +5,34 @@ Item {
     id: root
     property string label: ""; property string detail: ""; property bool last: false
     default property alias control: controlSlot.children
+    readonly property bool isSettingsRow: true
+    // Arrow nav: Up/Down from a focused control (keys the control
+    // does not consume propagate here) moves to the same control
+    // slot of the neighbouring row. Rows are not Tab stops.
+    function _firstFocusable(item) {
+        if (!item) return null
+        if (item.activeFocusOnTab && item.visible && item.enabled !== false)
+            return item
+        for (var i = 0; i < item.children.length; ++i) {
+            var hit = root._firstFocusable(item.children[i])
+            if (hit) return hit
+        }
+        return null
+    }
+    function _moveRow(dir) {
+        if (!root.parent) return
+        var rows = []
+        for (var i = 0; i < root.parent.children.length; ++i) {
+            var c = root.parent.children[i]
+            if (c.isSettingsRow && c.visible) rows.push(c)
+        }
+        var next = rows[rows.indexOf(root) + dir]
+        if (!next) return
+        var target = next._firstFocusable(next)
+        if (target) target.forceActiveFocus()
+    }
+    Keys.onUpPressed: root._moveRow(-1)
+    Keys.onDownPressed: root._moveRow(1)
     width: parent ? parent.width : 520
     implicitHeight: root.detail.length > 0 ? Theme.rowHeightDetail : Theme.rowHeight
     Column { anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
