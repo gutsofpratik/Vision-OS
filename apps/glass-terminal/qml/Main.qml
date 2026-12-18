@@ -163,10 +163,12 @@ GlassWindow {
             parseInt(Term.setting("fontSize", "13")) || 13))
         win.fontFamily = Term.setting("fontFamily", "")
         win.cursorStyle = Term.setting("cursorStyle", "block")
+        Term.setProfileColors(win.profile.fg, win.profile.bg)
         win.newTab()
     }
     function setProfile(id) {
-        win.profileId = id; Term.setSetting("profile", id) }
+        win.profileId = id; Term.setSetting("profile", id)
+        Term.setProfileColors(win.profile.fg, win.profile.bg) }
     function setFontSize(n) {
         win.fontSize = Math.max(11, Math.min(18, n))
         Term.setSetting("fontSize", String(win.fontSize)); win.resizeAll() }
@@ -318,7 +320,9 @@ GlassWindow {
                       : Math.max(0, Math.min(p.history.length - 1, idx + dir))
         win.patchPane(sid, function(t) { t.histIdx = idx })
         return idx >= 0 ? p.history[idx] : "" }
-    function clearPane(sid) { win.patchPane(sid, function(t) { t.log = "" }) }
+    function clearPane(sid) {
+        Term.clearSession(sid)
+        win.patchPane(sid, function(t) { t.log = ""; t.rich = "" }) }
     function findStep(dir) {
         if (!win.pane) return
         var needle = findField.text
@@ -419,7 +423,8 @@ GlassWindow {
                             // modelData is a QVariantMap snapshot copy;
                             // read the live pane object by index.
                             var live = win.tab ? win.tab.panes[paneItem.index] : null
-                            if (live) out.text = live.log } }
+                            if (live) { out.text = live.log
+                                        out.richText = live.rich || "" } } }
                     // Split dividers + active-pane hairline (no cards).
                     Rectangle { visible: paneItem.split && win.gridCols() > 1
                                    && paneItem.index < win.tab.panes.length - 1
@@ -451,9 +456,16 @@ GlassWindow {
                     // Input inline right after the shell prompt — the
                     // small prompt top-left, no command bar, no button.
                     TextInput { id: cmd
-                        x: Math.min(13 + out.endRect.x,
+                        // Inline input sits at the VT cursor cell
+                        // (grid render), else after the transcript.
+                        x: Math.min(13 + (out.richText.length > 0
+                                ? (win.revision, paneItem.modelData.cursorCol || 0)
+                                  * out.charWidth : out.endRect.x),
                                     Math.max(13, paneItem.width - 92))
-                        y: 10 + out.endRect.y
+                        y: 10 + (out.richText.length > 0
+                                ? (win.revision, paneItem.modelData.cursorLine || 0)
+                                  * out.lineHeight - out.contentY
+                                : out.endRect.y)
                         width: Math.max(40, paneItem.width - cmd.x - 12)
                         height: Math.round(win.fontSize * 1.35)
                         verticalAlignment: TextInput.AlignVCenter
@@ -895,9 +907,11 @@ GlassWindow {
                               to: 0; duration: 220; easing.type: Easing.OutCubic } } }
     Connections { target: Term
         function onBell(id) { if (!Theme.reduceMotion) bellAnim.restart() }
-        function onOutput(id, t) { win.patchPane(id, function(p) {
-            p.log += t
-            if (p.log.length > 240000) p.log = p.log.slice(p.log.length - 200000) }) }
+        function onScreenChanged(id, rich, plain, cursorLine, cursorCol, alt) {
+            win.patchPane(id, function(p) {
+                p.rich = rich; p.log = plain
+                p.cursorLine = cursorLine; p.cursorCol = cursorCol
+                p.alternate = alt }) }
         function onTitleChanged(id, title) {
             win.patchTabOf(id, function(t) { t.title = title }) }
         function onCwdChanged(id, cwd) {
