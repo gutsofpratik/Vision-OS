@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Contacts
+Comment=Address book with search
+Exec=glass-contacts
+Icon=org.glassos.Contacts
+Terminal=false
+Categories=Office;
