@@ -1,0 +1,165 @@
+// Vision KWin effect — SDF liquid-glass refraction. Original code,
+// GPL-3.0-or-later. No copied KWin blur-effect code; built only on the
+// public headers KWin 6.8.4 installs (effect/, opengl/, core/, scene/).
+//
+// STATUS (Dec 18 2026, 0.1.0-10): loads in VM, shaders compile, surfaces
+// tracked, isActive() true — but paintWindow was never called for the
+// Dock and dock pixels were identical on/off. Root-cause study against
+// the installed libkwin 6.8.4 binary (call-graph disassembly, see
+// glasseffect.cpp header) found the scene-registration defects fixed
+// here; visual proof still needs the next VM boot (diag counters in
+// debug() + one-shot logs per paint stage prove which stage runs).
+//
+// Architecture (one original effect owning corners+blur+rim, per study):
+//   for each tracked glass-shell surface window, in drawWindow (the
+//   final-draw hook, same stage blur-class effects use) BEFORE the
+//   window's own content is drawn (renderTarget then holds exactly
+//   the windows below it — paint order is bottom-up):
+//     1. capture backdrop with expanded margin via
+//        GLFramebuffer::blitFromRenderTarget (public, glframebuffer.h)
+//     2. dual-Kawase down/up chain -> blurred backdrop texture
+//     3. glass_composite.frag: SDF bezel displacement, saturation, tint,
+//        specular, dither, AA mask, clipped to the repaint region
+//     4. chain continues: window content paints over the composite
+//   Non-glass windows: untouched.
+//
+// Scene registration (all three, blur-pattern API usage):
+//   - BackgroundEffectItem with WINDOW-LOCAL effect bounds
+//     (0,0,w,h) — updateGeometry() intersects the bounds with
+//     windowContainer()->rect(), which is local; passing global
+//     frameGeometry made the item empty for any surface not at the
+//     screen origin (the Dock), so no repaint expansion ever happened.
+//   - ItemEffect on the WindowItem itself, marking it hasEffects so
+//     layer/direct-scanout candidacy and damage logic treat it as
+//     effect-bearing (BackgroundEffectItem's addEffect is on itself).
+//   - blocksDirectScanout() == true while loaded, so the compositor
+//     cannot put the whole scene on hardware layers and skip the
+//     effect chain (ItemView::paint renders items directly and never
+//     calls Effect::paintWindow/drawWindow).
+#pragma once
+
+#include "glassparams.h"
+
+#include <QHash>
+#include <QObject>
+#include <QString>
+
+#include <memory>
+#include <vector>
+
+#include <core/rect.h>
+#include <effect/effect.h>
+
+namespace KWin {
+class BackgroundEffectItem;
+class GLFramebuffer;
+class GLShader;
+class GLTexture;
+class ItemEffect;
+}
+
+namespace Glass {
+
+class GlassEffect : public KWin::Effect
+{
+    Q_OBJECT
+public:
+    GlassEffect();
+    ~GlassEffect() override;
+
+    bool isActive() const override;
+    bool blocksDirectScanout() const override;
+    void prePaintScreen(KWin::ScreenPrePaintData &data) override;
+    void prePaintWindow(KWin::RenderView *view, KWin::EffectWindow *window,
+                        KWin::WindowPrePaintData &data) override;
+    bool paintWindow(const KWin::RenderTarget &renderTarget,
+                     const KWin::RenderViewport &viewport,
+                     KWin::EffectWindow *window, int mask,
+                     const KWin::Region &deviceRegion,
+                     KWin::WindowPaintData &data) override;
+    bool drawWindow(const KWin::RenderTarget &renderTarget,
+                    const KWin::RenderViewport &viewport,
+                    KWin::EffectWindow *window, int mask,
+                    const KWin::Region &deviceRegion,
+                    KWin::WindowPaintData &data) override;
+    void postPaintScreen() override;
+    void reconfigure(KWin::Effect::ReconfigureFlags flags) override;
+    QString debug(const QString &parameter) const override;
+
+private:
+    struct SurfaceState {
+        SurfaceKind kind = SurfaceKind::GenericWindow;
+        // shared_ptr: QHash values must be copyable. Destruction order
+        // on erase: sceneItem first, then windowEffect (reverse decl).
+        std::shared_ptr<KWin::BackgroundEffectItem> sceneItem;
+        std::shared_ptr<KWin::ItemEffect> windowEffect;
+        KWin::RectF localBounds; // last bounds given to sceneItem
+        bool loggedNoWindowItem = false;
+    };
+
+    // One render-target-sized texture + its FBO, reused across frames
+    // and reallocated only when the needed size changes.
+    struct Target {
+        std::unique_ptr<KWin::GLTexture> texture;
+        std::unique_ptr<KWin::GLFramebuffer> fbo;
+        QSize size;
+        bool ensure(const QSize &wanted);
+    };
+
+    bool isGlassWindow(KWin::EffectWindow *window) const;
+    bool isFullscreenShellSurface(KWin::EffectWindow *window) const;
+    SurfaceKind kindForWindow(KWin::EffectWindow *window) const;
+    void trackWindow(KWin::EffectWindow *window);
+    // Create/refresh BackgroundEffectItem + ItemEffect for a tracked
+    // surface. Safe to call every frame; no-op when already correct.
+    void ensureSceneRegistration(KWin::EffectWindow *window,
+                                 SurfaceState &state);
+    void loadConfig();
+    bool ensureShaders(); // lazy: needs a current GL context
+    bool renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
+                             const KWin::RenderViewport &viewport,
+                             KWin::EffectWindow *window, SurfaceKind kind,
+                             const KWin::Region &deviceRegion,
+                             float opacity);
+
+    QHash<KWin::EffectWindow *, SurfaceState> m_surfaces;
+
+    std::unique_ptr<KWin::GLShader> m_kawaseDown;
+    std::unique_ptr<KWin::GLShader> m_kawaseUp;
+    std::unique_ptr<KWin::GLShader> m_composite;
+    bool m_shadersLoaded = false;
+    bool m_shadersFailed = false; // latched: log once, stay inactive
+
+    Target m_capture;              // full-size backdrop copy
+    Target m_blurred;              // full-size Kawase result
+    std::vector<Target> m_levels;  // downsample chain (halving sizes)
+
+    GlassOverrides m_overrides;    // config: a11y + low-power state
+    float m_tintScale = 1.0f;      // Clear/Tinted strength multiplier
+    bool m_darkTint = false;
+    float m_lightAngleRad = -2.356f; // global top-left light
+    float m_cornerRadiusPx = 0.0f;   // 0 = per-kind default
+    int m_maxDisplaced = 3;          // perf budget (study)
+    int m_maxCapturePixels = 2000000; // perf cap: above -> Tier A
+    bool m_flipBackdropY = true;
+    bool m_debugSolid = false; // config DebugSolid: magenta composite (VM diag)     // VM-VERIFY: blit orientation
+    int m_displacedThisFrame = 0;
+    bool m_loggedRender = false;   // one-shot diagnostics (VM evidence)
+    bool m_loggedCoverageFail = false;
+
+    // Diag counters (0.1.0-10): prove in the next VM boot exactly
+    // which paint stages the scene routes through this effect.
+    // Read via debug() (org.kde.KWin /Effects debug glass "") and the
+    // one-shot qCInfo lines at each stage's first call.
+    quint64 m_prePaintScreenCount = 0;
+    quint64 m_prePaintWindowTrackedCount = 0;
+    quint64 m_paintWindowCount = 0;
+    quint64 m_paintWindowTrackedCount = 0;
+    quint64 m_drawWindowCount = 0;
+    quint64 m_drawWindowTrackedCount = 0;
+    quint64 m_renderCount = 0;
+    quint64 m_renderByKind[7] = {};
+    quint64 m_bailByKind[7] = {};
+};
+
+} // namespace Glass
