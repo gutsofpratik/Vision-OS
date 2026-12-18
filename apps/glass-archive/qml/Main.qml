@@ -194,12 +194,18 @@ GlassWindow {
                 Item { height: 1
                        width: Math.max(0, extractRow.width - destSeg.width
                            - filterField.width - extractBtn.width
+                           - verifyBtn.width - 10
                            - (filterCount.visible ? filterCount.width + 10 : 0)
                            - 30) }
                 GlassTextField { id: filterField; width: 210; height: 36
                                  placeholder: qsTr("Filter")
                                  anchors.verticalCenter: parent.verticalCenter
                                  onTextChanged: win.filter = text }
+                GlassButton { id: verifyBtn
+                              label: qsTr("Verify")
+                              enabled: !Arc.busy && Arc.rows.length > 0
+                              anchors.verticalCenter: parent.verticalCenter
+                              onClicked: Arc.verify(path.text) }
                 GlassButton { id: extractBtn
                               label: qsTr("Extract"); primary: true
                               enabled: !Arc.busy && Arc.rows.length > 0
