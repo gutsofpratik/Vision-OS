@@ -1191,3 +1191,117 @@ GlassWindow {
                                     anchors.centerIn: parent; width: parent.width - 32
                                     visible: !win.current && !win.selected
                                     wrapMode: Text.Wrap
+                                    horizontalAlignment: Text.AlignHCenter
+                                    text: qsTr("Select a photo to see its details.")
+                                    color: Theme.muted; font.family: Theme.font
+                                    font.pixelSize: 12
+                                }
+                            }
+                            GlassPanel {
+                                width: parent.width; radius: 14
+                                color: Theme.capsule; border.width: 0
+                                implicitHeight: infoCol.implicitHeight
+                                Column { id: infoCol; width: parent.width
+                                    InfoRow { label: qsTr("Name")
+                                              value: win.meta.name || "—" }
+                                    InfoRow { label: qsTr("Dimensions")
+                                              value: win.meta.width
+                                                  ? qsTr("%1 × %2 px").arg(win.meta.width).arg(win.meta.height)
+                                                  : "—" }
+                                    InfoRow { label: qsTr("Megapixels")
+                                              value: win.meta.megapixels || "—" }
+                                    InfoRow { label: qsTr("Format")
+                                              value: win.meta.format || "—" }
+                                    InfoRow { label: qsTr("Size")
+                                              value: win.meta.sizeKb !== undefined
+                                                  ? qsTr("%1 KB").arg(win.meta.sizeKb) : "—" }
+                                    InfoRow { label: qsTr("Modified")
+                                              value: win.meta.modified || "—" }
+                                    InfoRow { label: qsTr("Folder")
+                                              value: win.meta.folder || "—" }
+                                }
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: qsTr("Camera details aren't shown.")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead; lineHeight: 1.3
+                            }
+                        }
+                        // Edit
+                        Column {
+                            visible: win.panel === "edit" && !!win.current
+                            width: parent.width; spacing: 14
+                            Repeater {
+                                model: [
+                                    { label: qsTr("Brightness"), key: "bright" },
+                                    { label: qsTr("Contrast"), key: "contrast" },
+                                    { label: qsTr("Saturation"), key: "sat" }
+                                ]
+                                delegate: Column {
+                                    id: adjRow
+                                    required property var modelData
+                                    width: panelCol.width; spacing: 2
+                                    Item { width: parent.width; height: 18
+                                        Text { text: adjRow.modelData.label
+                                               anchors.left: parent.left
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize }
+                                        Text {
+                                               anchors.right: parent.right
+                                               anchors.verticalCenter: parent.verticalCenter
+                                            text: Math.round((adjRow.modelData.key === "bright" ? win.adjBright
+                                                : adjRow.modelData.key === "contrast" ? win.adjContrast
+                                                : win.adjSaturation) * 100)
+                                            color: Theme.muted
+                                            font.family: Theme.font
+                                            font.pixelSize: 12
+                                        }
+                                    }
+                                    GlassSlider {
+                                        width: parent.width; from: -1; to: 1
+                                        value: adjRow.modelData.key === "bright" ? win.adjBright
+                                             : adjRow.modelData.key === "contrast" ? win.adjContrast
+                                             : win.adjSaturation
+                                        onMoved: value => {
+                                            if (adjRow.modelData.key === "bright") win.adjBright = value
+                                            else if (adjRow.modelData.key === "contrast") win.adjContrast = value
+                                            else win.adjSaturation = value
+                                        }
+                                    }
+                                }
+                            }
+                            Row { spacing: 8
+                                GlassButton {
+                                    label: qsTr("Apply adjustments")
+                                    primary: true
+                                    enabled: win.adjBright !== 0
+                                             || win.adjContrast !== 0
+                                             || win.adjSaturation !== 0
+                                    onClicked: {
+                                        var dest = Photos.adjustCopy(
+                                            win.current,
+                                            Math.round(win.adjBright * 100),
+                                            Math.round(win.adjContrast * 100),
+                                            Math.round(win.adjSaturation * 100))
+                                        if (dest) win.openPhoto(dest)
+                                    }
+                                }
+                                GlassButton {
+                                    label: qsTr("Reset")
+                                    enabled: win.adjBright !== 0
+                                             || win.adjContrast !== 0
+                                             || win.adjSaturation !== 0
+                                    onClicked: { win.adjBright = 0
+                                                 win.adjContrast = 0
+                                                 win.adjSaturation = 0 }
+                                } }
+                            Rectangle { width: parent.width; height: 1
+                                        color: Theme.separator }
+                            Text { text: qsTr("Rotate and Flip"); color: Theme.muted
+                                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                                   font.weight: Font.DemiBold }
+                            Row { spacing: 6
+                                GlassButton { label: qsTr("Left")
