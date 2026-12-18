@@ -183,3 +183,97 @@ void NotificationServer::dismissGroup(const QString& app) {
 }
 void NotificationServer::clearAll() {
     QVector<uint> ids;
+    for (const Item& it : m_items) ids.append(it.id);
+    for (uint id : ids) removeItem(id, 2);
+}
+void NotificationServer::snooze(uint id, int minutes) {
+    Item* it = find(id);
+    if (!it) return;
+    it->snoozedUntilMs = QDateTime::currentMSecsSinceEpoch()
+                         + qint64(qMax(1, minutes)) * 60000;
+    removeBanner(id);
+    emit itemsChanged();
+}
+void NotificationServer::dismissBanner(uint id) { removeBanner(id); }
+void NotificationServer::invokeAction(uint id, const QString& key) {
+    Item* it = find(id);
+    if (!it) return;
+    emit actionInvoked(id, key);
+    if (it->resident) removeBanner(id);
+    else removeItem(id, 2);
+}
+void NotificationServer::setFocusMode(bool on) {
+    if (m_focus == on) return;
+    m_focus = on;
+    QSettings settings;
+    settings.setValue(QStringLiteral("notifications/focusMode"), on);
+    emit focusModeChanged();
+    if (on) { // quiet starts now: pull non-critical banners down
+        QVector<uint> keep;
+        for (uint id : m_bannerIds) {
+            Item* it = find(id);
+            if (it && it->urgency >= 2) keep.append(id);
+        }
+        if (keep != m_bannerIds) { m_bannerIds = keep; emit bannersChanged(); }
+    }
+}
+void NotificationServer::sendTestNotification() {
+    notify(QStringLiteral("Vision"), 0, QString(),
+           QStringLiteral("Test notification"),
+           QStringLiteral("Sent from Notification Centre to verify banners work."),
+           {QStringLiteral("default"), QStringLiteral("Open")}, {}, -1);
+}
+void NotificationServer::tick() {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    bool bannersDirty = false, itemsDirty = false;
+    for (int i = m_bannerIds.size() - 1; i >= 0; --i) {
+        Item* it = find(m_bannerIds[i]);
+        if (!it || (it->bannerDeadlineMs != 0 && it->bannerDeadlineMs <= now)) {
+            m_bannerIds.removeAt(i); // toast expires; item stays in centre
+            bannersDirty = true;
+        }
+    }
+    for (Item& it : m_items) {
+        if (it.snoozedUntilMs != 0 && it.snoozedUntilMs <= now) {
+            it.snoozedUntilMs = 0;
+            it.createdMs = now;
+            it.bannerDeadlineMs = now + 6000;
+            itemsDirty = true;
+            if (!m_focus || it.urgency >= 2) {
+                m_bannerIds.prepend(it.id);
+                bannersDirty = true;
+            }
+        }
+    }
+    if (itemsDirty) emit itemsChanged();
+    if (bannersDirty) emit bannersChanged();
+}
+void NotificationServer::seedDemoIfRequested() {
+    // Screenshot/QA only, opt-in via env, every item labelled "(demo)" so
+    // seeded content can never pass as real notifications.
+    if (!qEnvironmentVariableIsSet("GLASS_DEMO_NOTIFICATIONS")) return;
+    const QVariantMap normal{{QStringLiteral("urgency"), 1}};
+    const QVariantMap critical{{QStringLiteral("urgency"), 2}};
+    notify(QStringLiteral("Glass Mail (demo)"), 0, QString(),
+           QStringLiteral("Demo: design review moved"),
+           QStringLiteral("Demo content — not a real message."),
+           {QStringLiteral("default"), QStringLiteral("Open"),
+            QStringLiteral("archive"), QStringLiteral("Archive")}, normal, 0);
+    notify(QStringLiteral("Glass Mail (demo)"), 0, QString(),
+           QStringLiteral("Demo: weekly digest is ready"),
+           QStringLiteral("Demo content for screenshot QA."),
+           {QStringLiteral("default"), QStringLiteral("Open")}, normal, 0);
+    notify(QStringLiteral("Glass Calendar (demo)"), 0, QString(),
+           QStringLiteral("Demo: starts in 15 minutes"),
+           QStringLiteral("Demo event reminder for screenshot QA."),
+           {QStringLiteral("default"), QStringLiteral("Open"),
+            QStringLiteral("snooze"), QStringLiteral("Snooze")}, normal, 0);
+    notify(QStringLiteral("System (demo)"), 0, QString(),
+           QStringLiteral("Demo: critical example"),
+           QStringLiteral("Critical notifications banner even in Focus mode."),
+           {QStringLiteral("default"), QStringLiteral("Open")}, critical, 0);
+    // Keep the toast stack readable in screenshots: newest two only.
+    while (m_bannerIds.size() > 2) m_bannerIds.removeLast();
+    emit bannersChanged();
+}
+#include "notificationserver.moc"
