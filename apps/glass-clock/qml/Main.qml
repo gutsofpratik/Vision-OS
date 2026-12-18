@@ -736,3 +736,117 @@ GlassWindow {
                                        ? "#30d158"
                                        : parent.modelData.n === win.lapExtreme("slow")
                                          ? Theme.danger : Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { anchors.centerIn: parent
+                                   text: win.fmtSw(parent.modelData.lap)
+                                   color: parent.modelData.n === win.lapExtreme("fast")
+                                       ? "#30d158"
+                                       : parent.modelData.n === win.lapExtreme("slow")
+                                         ? Theme.danger : Theme.text
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.fontSize }
+                            Text { anchors.right: parent.right
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: win.fmtSw(parent.modelData.total)
+                                   color: Theme.muted; font.family: Theme.monoFont
+                                   font.pixelSize: Theme.fontSize }
+                            Rectangle { visible: parent.index < win.laps.length - 1
+                                        anchors.bottom: parent.bottom
+                                        width: parent.width; height: 1
+                                        color: Theme.separator } } } } }
+            Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 18
+                  height: 56; bottomPadding: 8
+                Rectangle { width: 150; height: 40; radius: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.off
+                            opacity: (win.swRunning || win.swElapsed > 0) ? 1 : 0.4
+                            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+                    Text { anchors.centerIn: parent
+                           text: win.swRunning || win.swElapsed === 0 ? qsTr("Lap") : qsTr("Reset")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    MouseArea { anchors.fill: parent
+                        enabled: win.swRunning || win.swElapsed > 0
+                        onClicked: {
+                            if (win.swRunning) {
+                                var lap = win.swElapsed - win.swLapStart
+                                win.swLapStart = win.swElapsed
+                                win.laps = [{ n: win.laps.length + 1,
+                                              lap: lap,
+                                              total: win.swElapsed }].concat(win.laps)
+                            } else {
+                                win.swElapsed = 0; win.swLapStart = 0
+                                win.laps = [] } } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.swRunning || win.swElapsed === 0 ? qsTr("Lap") : qsTr("Reset") }
+                Rectangle { width: 150; height: 40; radius: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: win.swRunning ? Theme.danger : "#2fbf4f"
+                            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Text { anchors.centerIn: parent
+                           text: win.swRunning ? qsTr("Stop") : qsTr("Start")
+                           color: "white"; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           font.weight: Font.DemiBold }
+                    MouseArea { anchors.fill: parent
+                        onClicked: {
+                            if (win.swRunning) win.swRunning = false
+                            else { win.swStart = Date.now() - win.swElapsed
+                                   win.swRunning = true } } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.swRunning ? qsTr("Stop") : qsTr("Start") } }
+        }
+
+        // ================= Timer =================
+        // Ref: hr/min/sec labels over huge thin 00:15:00, Timer label +
+        // sound popup, Cancel + solid-green Start at the bottom.
+        Column {
+            anchors.fill: parent; spacing: 12
+            visible: win.mode === "timer"
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+            Item { width: parent.width; height: Math.max(40, parent.height - 470) }
+            Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
+                Repeater { model: [qsTr("hr"), qsTr("min"), qsTr("sec")]
+                    Text { required property string modelData
+                           width: 118; horizontalAlignment: Text.AlignHCenter
+                           text: modelData; color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: 11 } } }
+            Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
+                TextInput { id: timerH; width: 100; height: 84
+                    horizontalAlignment: TextInput.AlignRight
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: 76; font.weight: Font.Light; clip: true
+                    text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 3600))
+                    enabled: !win.timerRunning
+                    onEditingFinished: win.applyTimerFields() }
+                Text { width: 36; height: 84; text: ":"
+                       horizontalAlignment: TextInput.AlignHCenter
+                       verticalAlignment: TextInput.AlignVCenter
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: 76; font.weight: Font.Light }
+                TextInput { id: timerM; width: 100; height: 84
+                    horizontalAlignment: TextInput.AlignHCenter
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: 76; font.weight: Font.Light; clip: true
+                    text: win.pad2(Math.floor(Math.ceil(win.timerRemainingMs / 1000) / 60) % 60)
+                    enabled: !win.timerRunning
+                    onEditingFinished: win.applyTimerFields() }
+                Text { width: 36; height: 84; text: ":"
+                       horizontalAlignment: TextInput.AlignHCenter
+                       verticalAlignment: TextInput.AlignVCenter
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: 76; font.weight: Font.Light }
+                TextInput { id: timerS; width: 100; height: 84
+                    horizontalAlignment: TextInput.AlignLeft
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: 76; font.weight: Font.Light; clip: true
+                    text: win.pad2(Math.ceil(win.timerRemainingMs / 1000) % 60)
+                    enabled: !win.timerRunning
+                    onEditingFinished: win.applyTimerFields() } }
+            Column { anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
+                Text { anchors.horizontalCenter: parent.horizontalCenter
