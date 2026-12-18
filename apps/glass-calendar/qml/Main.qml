@@ -320,3 +320,128 @@ GlassWindow {
 
     // ---- small components --------------------------------------------
     component Field: Rectangle {
+        id: field
+        property alias text: input.text
+        property string placeholder: ""
+        property bool focused: input.activeFocus
+        signal accepted()
+        function forceFocus() { input.forceActiveFocus() }
+        implicitHeight: 32; radius: 16
+        color: Theme.capsule
+        border.color: input.activeFocus ? Theme.accent : Theme.hairline
+        border.width: 1
+        TextInput { id: input; anchors.fill: parent
+                    anchors.leftMargin: 10; anchors.rightMargin: 10
+                    verticalAlignment: TextInput.AlignVCenter; clip: true
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.fontSize
+                    onAccepted: field.accepted() }
+        Text { visible: input.text.length === 0
+               anchors.left: parent.left; anchors.leftMargin: 10
+               anchors.verticalCenter: parent.verticalCenter
+               text: field.placeholder; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.fontSize }
+    }
+    component SectionLabel: Text {
+        color: Theme.muted; font.family: Theme.font
+        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
+    }
+    component SearchPill: Rectangle {
+        id: searchPill
+        property alias text: pillInput.text
+        function forceFocus() { pillInput.forceActiveFocus() }
+        implicitWidth: 180; implicitHeight: 32; radius: 16
+        color: Theme.capsule
+        border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
+        border.width: 1
+        GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            name: "search"; width: 14; height: 14; color: Theme.muted }
+        TextInput { id: pillInput; anchors.fill: parent
+            anchors.leftMargin: 30; anchors.rightMargin: 12
+            verticalAlignment: TextInput.AlignVCenter; clip: true
+            color: Theme.text; font.family: Theme.font
+            font.pixelSize: Theme.fontSize
+            }
+        Text { visible: pillInput.text.length === 0
+            anchors.left: parent.left; anchors.leftMargin: 30
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("Search"); color: Theme.muted
+            font.family: Theme.font; font.pixelSize: Theme.fontSize }
+    }
+
+    Rectangle { anchors.fill: parent; radius: Theme.windowRadius
+                color: Theme.content; z: -2 }
+    // ---- floating sidebar (8px inset, lights inside) ------------------
+    // Width animates (interruptible Behavior) so the switch states
+    // slide instead of popping; content clips inside.
+    GlassSidebar { id: sidebar
+        anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
+        anchors.left: parent.left; anchors.margins: 8; z: 5; clip: true
+        width: win.sidebarMode === "hidden" ? 0 : 216
+        opacity: win.sidebarMode === "hidden" ? 0 : 1
+        Behavior on width { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } } }
+    // ---- toolbar: icon capsules + segmented, no slab -------------------
+    GlassToolbar {
+        id: toolbar
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right
+        height: Theme.toolbarHeight; z: 60
+        Row { anchors.left: parent.left; anchors.leftMargin: 16
+              anchors.verticalCenter: parent.verticalCenter; spacing: 12
+            TrafficLights { anchors.verticalCenter: parent.verticalCenter
+                    onCloseClicked: win.close()
+                    onMinimiseClicked: win.showMinimized()
+                    onZoomClicked: win.toggleMaximised() }
+            GlassGroup { pad: 3
+                Rectangle { width: 36; height: 28; radius: 14
+                    color: win.sidebarMode === "calendars" ? Theme.sidebarSelection
+                        : (swArea_calendars.containsMouse ? Theme.hover : "transparent")
+                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Canvas { anchors.centerIn: parent; width: 17; height: 17
+                        onPaint: { const c=getContext("2d"); c.strokeStyle=Theme.text; c.lineWidth=1.4
+                            c.strokeRect(1.5,3,14,12.5); c.beginPath(); c.moveTo(1.5,7); c.lineTo(15.5,7)
+                            c.moveTo(5,1.5); c.lineTo(5,4.5); c.moveTo(12,1.5); c.lineTo(12,4.5); c.stroke() } }
+                    MouseArea { id: swArea_calendars; anchors.fill: parent; hoverEnabled: true
+                        onClicked: win.sidebarMode = win.sidebarMode === "calendars" ? "hidden" : "calendars" }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Calendars") }
+                Rectangle { width: 36; height: 28; radius: 14
+                    color: win.sidebarMode === "invitations" ? Theme.sidebarSelection
+                        : (swArea_invitations.containsMouse ? Theme.hover : "transparent")
+                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Canvas { anchors.centerIn: parent; width: 18; height: 17
+                        onPaint: { const c=getContext("2d"); c.strokeStyle=Theme.text; c.lineWidth=1.4
+                            c.beginPath(); c.moveTo(1,5); c.lineTo(4,2); c.lineTo(14,2); c.lineTo(17,5)
+                            c.lineTo(17,14); c.lineTo(12,14); c.lineTo(10.5,11); c.lineTo(7.5,11)
+                            c.lineTo(6,14); c.lineTo(1,14); c.closePath(); c.stroke() } }
+                    MouseArea { id: swArea_invitations; anchors.fill: parent; hoverEnabled: true
+                        onClicked: win.sidebarMode = win.sidebarMode === "invitations" ? "hidden" : "invitations" }
+                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Invitations") } }
+            GlassGroup { pad: 3
+                GlassIconButton { icon: "plus"; label: qsTr("New Event")
+                    implicitWidth: 30; implicitHeight: 28
+                    onClicked: { win.editorType = "event"; win.openNew(win.selected, "") } } } }
+        GlassSegmented { id: viewSeg; anchors.horizontalCenter: parent.horizontalCenter
+            anchors.verticalCenter: parent.verticalCenter
+            options: [{ label: qsTr("Day"), value: "day" },
+                      { label: qsTr("Week"), value: "week" },
+                      { label: qsTr("Month"), value: "month" },
+                      { label: qsTr("Year"), value: "year" }]
+            value: win.viewMode
+            onChanged: v => win.viewMode = v }
+        Row { anchors.right: parent.right; anchors.rightMargin: 14
+              anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            SearchPill { id: searchField; width: win.searchOpen ? 190 : 0
+                visible: width > 4; clip: true
+                Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                      easing.type: Easing.OutCubic } }
+                onTextChanged: win.query = text }
+            GlassGroup { pad: 3; visible: !win.searchOpen
+                GlassIconButton { icon: "search"; label: qsTr("Search")
+                    implicitWidth: 30; implicitHeight: 28
+                    onClicked: { win.searchOpen = true; searchField.forceFocus() } } } }
+    }
+
+    // Search results popover
