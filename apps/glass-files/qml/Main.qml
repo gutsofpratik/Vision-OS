@@ -399,3 +399,137 @@ GlassWindow {
         property string original: ""
         property string meta: ""
         onVisibleChanged: if (visible && win.selected >= 0) {
+            const m = Files.infoMap(win.selected)
+            renameSheet.original = m.name ? String(m.name) : ""
+            renameSheet.meta = (m.kind || "") + " · " + (m.size || "")
+            renameField.text = renameSheet.original
+            renameField.focusBaseName() }
+        Column { spacing: 14; width: parent.width
+            Row { width: parent.width; spacing: 12
+                FileIcon { width: 44; height: 44
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: renameSheet.original
+                    suffix: renameSheet.original.includes(".")
+                        ? renameSheet.original.split(".").pop() : ""
+                    kind: ""; isDir: false }
+                Column { width: parent.width - 56; spacing: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    Text { width: parent.width; elide: Text.ElideMiddle
+                        text: renameSheet.original; color: Theme.text
+                        font.family: Theme.font; font.pixelSize: Theme.title3
+                        font.weight: Font.DemiBold }
+                    Text { text: renameSheet.meta; color: Theme.muted
+                        font.family: Theme.font
+                        font.pixelSize: Theme.subhead } } }
+            SheetField { id: renameField; width: parent.width
+                placeholder: qsTr("Name")
+                onAccepted: renameBtn.confirmed() }
+            SheetButtons { id: renameBtn; anchors.right: parent.right
+                primaryLabel: qsTr("Rename")
+                primaryEnabled: renameField.text.trim().length > 0
+                    && renameField.text.trim() !== renameSheet.original
+                    && !renameField.text.includes("/")
+                onCancelled: renameSheet.close()
+                onConfirmed: {
+                    Files.renameIndex(win.selected,
+                                      renameField.text.trim())
+                    renameSheet.close() } } } }
+    GlassSheet { id: goToSheet; title: qsTr("Go to Folder")
+        sheetWidth: 460; sheetHeight: 216
+        onVisibleChanged: if (visible) goToField.focusField()
+        Column { spacing: 14; width: parent.width
+            Text { width: parent.width; wrapMode: Text.Wrap
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.callout; lineHeight: 1.35
+                text: qsTr("Type a path. A file opens its containing folder.") }
+            SheetField { id: goToField; width: parent.width
+                placeholder: qsTr("~/Documents or /home/…")
+                onAccepted: goToBtn.confirmed() }
+            SheetButtons { id: goToBtn; anchors.right: parent.right
+                primaryLabel: qsTr("Go")
+                primaryEnabled: goToField.text.trim().length > 0
+                onCancelled: goToSheet.close()
+                onConfirmed: { if (Files.goToPath(goToField.text))
+                                   goToSheet.close() } } } }
+    GlassSheet { id: batchSheet; title: qsTr("Rename Items")
+        sheetWidth: 480; sheetHeight: 336
+        property int startAt: 1
+        onVisibleChanged: if (visible) { batchSheet.startAt = 1
+                                         batchField.focusField() }
+        function preview() {
+            const base = batchField.text.trim() || qsTr("Name")
+            let lines = []
+            const n = Math.min(3, win.selectedRows.length)
+            for (let i = 0; i < n; ++i) {
+                const m = Files.infoMap(win.selectedRows[i])
+                const ext = (!m.isDir && m.suffix) ? "." + m.suffix : ""
+                lines.push((m.name || "") + "  →  " + base + " "
+                           + (batchSheet.startAt + i) + ext)
+            }
+            if (win.selectedRows.length > 3)
+                lines.push(qsTr("…and %1 more")
+                           .arg(win.selectedRows.length - 3))
+            return lines.join("\n")
+        }
+        Column { spacing: 12; width: parent.width
+            Text { width: parent.width; wrapMode: Text.Wrap
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.callout; lineHeight: 1.35
+                text: win.selectedRows.length === 1
+                    ? qsTr("Renames 1 selected item, keeping its extension. Undo works.")
+                    : qsTr("Renames %1 selected items, keeping extensions. Undo works.")
+                      .arg(win.selectedRows.length) }
+            SheetField { id: batchField; width: parent.width
+                placeholder: qsTr("New name")
+                onAccepted: batchBtn.confirmed() }
+            Row { spacing: 8
+                Text { text: qsTr("Start numbering at")
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.fontSize }
+                GlassButton { label: "−"; enabled: batchSheet.startAt > 1
+                    onClicked: batchSheet.startAt-- }
+                Text { text: batchSheet.startAt
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 28; horizontalAlignment: Text.AlignHCenter
+                    color: Theme.text; font.family: Theme.monoFont
+                    font.pixelSize: Theme.fontSize }
+                GlassButton { label: "+"
+                    onClicked: batchSheet.startAt++ } }
+            Rectangle { width: parent.width; radius: 12
+                color: Theme.grouped
+                height: batchPreview.implicitHeight + 24
+                Text { id: batchPreview
+                    anchors.left: parent.left; anchors.leftMargin: 14
+                    anchors.right: parent.right; anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: batchSheet.preview(); color: Theme.text
+                    font.family: Theme.monoFont
+                    font.pixelSize: Theme.callout; lineHeight: 1.45
+                    elide: Text.ElideMiddle } }
+            SheetButtons { id: batchBtn; anchors.right: parent.right
+                primaryLabel: qsTr("Rename")
+                primaryEnabled: batchField.text.trim().length > 0
+                    && !batchField.text.includes("/")
+                onCancelled: batchSheet.close()
+                onConfirmed: {
+                    Files.batchRename(win.selectedPaths(),
+                                      batchField.text.trim(),
+                                      batchSheet.startAt)
+                    batchSheet.close() } } } }
+    GlassSheet { id: compressSheet; title: qsTr("Compress")
+        sheetWidth: 460; sheetHeight: 284
+        onVisibleChanged: if (visible) {
+            if (win.selectedRows.length === 1) {
+                const m = Files.infoMap(win.selected)
+                const nm = String(m.name || qsTr("Archive"))
+                const dot = nm.lastIndexOf(".")
+                archiveField.text = (!m.isDir && dot > 0)
+                    ? nm.substring(0, dot) : nm
+            } else archiveField.text = qsTr("Archive")
+            archiveField.focusBaseName() }
+        Column { spacing: 12; width: parent.width
+            Text { width: parent.width; wrapMode: Text.Wrap
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.callout; lineHeight: 1.35
+                text: (win.selectedRows.length === 1
