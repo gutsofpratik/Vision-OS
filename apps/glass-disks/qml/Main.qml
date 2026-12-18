@@ -275,3 +275,114 @@ GlassWindow {
                                               : "")
                                          : ""
                                    color: srow.modelData.kind === "volume"
+                                          && win.selected() !== null
+                                          && win.keyOf(srow.modelData.vol)
+                                             === win.keyOf(win.selected())
+                                          ? "white" : Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize } }
+                        MouseArea { id: sideArea; anchors.fill: parent
+                                    hoverEnabled: true
+                                    enabled: srow.modelData.kind === "volume"
+                                    onClicked: win.selectedKey
+                                               = win.keyOf(srow.modelData.vol) } } } }
+        }
+
+        // ---- Detail ----
+        Flickable { x: sidebarPane.x + sidebarPane.width + 12
+                    width: parent.width - x - 20
+                    anchors.top: parent.top; anchors.bottom: parent.bottom
+                    clip: true; contentHeight: detailCol.implicitHeight + 48
+            Column { id: detailCol; y: 22; width: parent.width; spacing: 20
+                // Gentle crossfade when the selection changes.
+                SequentialAnimation { id: detailFade
+                    NumberAnimation { target: detailCol; property: "opacity"
+                                      to: 0.35; duration: Theme.fadeMs / 2 }
+                    NumberAnimation { target: detailCol; property: "opacity"
+                                      to: 1; duration: Theme.fadeMs } }
+                Connections { target: win
+                    function onSelectedKeyChanged() {
+                        if (!Theme.reduceMotion) detailFade.restart() } }
+                Text { visible: Disks.error.length > 0
+                       width: parent.width; wrapMode: Text.Wrap
+                       color: Theme.danger; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize; text: Disks.error }
+                EmptyState { visible: win.selected() === null
+                             anchors.horizontalCenter: parent.horizontalCenter
+                             icon: "disk"; title: qsTr("No volumes")
+                             detail: qsTr("No storage volumes were found on this machine.") }
+                Column { visible: win.selected() !== null
+                         width: parent.width; spacing: 20
+                    // Header: drive icon, bold name, subtitle, capacity box
+                    Item { width: parent.width; height: 76
+                        Rectangle { id: driveIcon; width: 58; height: 58
+                                    radius: 12; color: Theme.grouped
+                                    border.color: Theme.hairline
+                                    border.width: 1
+                            Rectangle { x: 10; y: 12; width: 38; height: 26
+                                        radius: 5; color: Theme.capsule
+                                        border.color: Theme.hairline
+                                        border.width: 1
+                                Rectangle { x: 6; y: 6; width: 26; height: 3
+                                            radius: 1.5; color: Theme.muted }
+                                Rectangle { x: 6; y: 13; width: 18; height: 3
+                                            radius: 1.5; color: Theme.off } }
+                            Rectangle { x: 34; y: 34; width: 18; height: 18
+                                        radius: 9; color: Theme.accent
+                                GlassIcon { anchors.centerIn: parent
+                                            name: "disk"; width: 11
+                                            height: 11; color: "white" } } }
+                        Column { anchors.left: driveIcon.right
+                                 anchors.leftMargin: 16
+                                 anchors.right: capBox.left
+                                 anchors.rightMargin: 16
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 3
+                            Text { width: parent.width; elide: Text.ElideRight
+                                   text: win.selected() ? win.selected().name : ""
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: 24; font.weight: Font.Bold }
+                            Text { width: parent.width; elide: Text.ElideRight
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   text: win.selected()
+                                       ? win.selected().fsType.toUpperCase()
+                                         + (win.selected().role
+                                            ? " " + win.selected().role : "")
+                                         + qsTr(" volume")
+                                         + (win.selected().model
+                                            ? " · " + win.selected().model : "")
+                                         + (win.selected().readOnly
+                                            ? qsTr(" · read-only") : "")
+                                       : "" }
+                            Text { width: parent.width; elide: Text.ElideMiddle
+                                   color: Theme.muted; font.family: Theme.monoFont
+                                   font.pixelSize: Theme.subhead
+                                   text: win.selected() ? win.selected().device : "" } }
+                        Column { id: capBox; anchors.right: parent.right
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 4
+                            Rectangle { width: 118; height: 38; radius: 8
+                                        color: Theme.grouped
+                                        border.color: Theme.hairline
+                                        border.width: 1
+                                Text { anchors.centerIn: parent
+                                       text: win.selected()
+                                             ? win.selected().totalText : ""
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.title3
+                                       font.weight: Font.DemiBold } }
+                            Text { width: 118; horizontalAlignment: Text.AlignHCenter
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: 9
+                                   text: qsTr("SHARED BY %1 VOLUME(S)")
+                                             .arg(win.siblingCount(win.selected())) } } }
+                    // Usage bar + legend
+                    Column { width: parent.width; spacing: 10
+                        Rectangle { width: parent.width; height: 18; radius: 5
+                                    color: Theme.off; clip: true
+                                    border.color: Theme.hairline; border.width: 1
+                            Rectangle { height: parent.height; color: Theme.accent
+                                width: win.selected()
+                                       && win.selected().usedFraction > 0
