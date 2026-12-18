@@ -9,6 +9,17 @@
 // Store backend: real Flatpak remote search / remote-info / dry-run /
 // per-user install / uninstall (with leftover scan) / update, streamed
 // progress and exact stderr. No fake catalogue, no fake installs.
+// Permissions: read-only display of `flatpak info --show-permissions`
+// plus the user's own overrides (`flatpak override --user --show`),
+// or the remote metadata's declared sandbox for not-yet-installed
+// apps; Arch packages are labelled unsandboxed, never dressed up
+// with a Flatpak-style list. No permissions editor yet.
+// Offline: connectivity from QNetworkInformation (unknown when no
+// backend answers — never guessed), last search/update results
+// cached in QSettings and labelled with their age, installs/updates
+// requested offline (or failed on a network error) queued on disk
+// and retried when connectivity returns. A queued item is never
+// reported as installed; pacman/Flatpak errors stay verbatim.
 // Compatibility: local verdict (lane/score/blockers) from file type, then
 // universal routing to the real lane tool when present (flatpak, Wine,
 // Waydroid, Darling-experimental); missing tools are named, never faked.
@@ -38,6 +49,19 @@ class StoreBackend : public QObject {
     Q_PROPERTY(bool rebootRecommended READ rebootRecommended NOTIFY changed)
     Q_PROPERTY(QString appStreamStatus READ appStreamStatus NOTIFY changed)
     Q_PROPERTY(int appStreamCount READ appStreamCount NOTIFY changed)
+    // Offline / cache / queue / permissions (see header comment).
+    Q_PROPERTY(bool online READ online NOTIFY changed)
+    Q_PROPERTY(bool connectivityKnown READ connectivityKnown NOTIFY changed)
+    Q_PROPERTY(QString connectivityText READ connectivityText NOTIFY changed)
+    Q_PROPERTY(bool resultsFromCache READ resultsFromCache NOTIFY changed)
+    Q_PROPERTY(QString resultsCacheText READ resultsCacheText NOTIFY changed)
+    Q_PROPERTY(bool updatesFromCache READ updatesFromCache NOTIFY changed)
+    Q_PROPERTY(bool systemFromCache READ systemFromCache NOTIFY changed)
+    Q_PROPERTY(bool updatesPartial READ updatesPartial NOTIFY changed)
+    Q_PROPERTY(QString updatesCheckedText READ updatesCheckedText NOTIFY changed)
+    Q_PROPERTY(QVariantList queuedActions READ queuedActions NOTIFY changed)
+    Q_PROPERTY(QVariant permissions READ permissions NOTIFY changed)
+    Q_PROPERTY(bool permissionsBusy READ permissionsBusy NOTIFY changed)
 public:
     explicit StoreBackend(QObject* parent = nullptr);
     QString status() const { return m_status; }
@@ -62,6 +86,18 @@ public:
     bool rebootRecommended() const { return m_rebootRecommended; }
     QString appStreamStatus() const { return m_appStream.status(); }
     int appStreamCount() const { return m_appStream.componentCount(); }
+    bool online() const { return m_online; }
+    bool connectivityKnown() const { return m_connectivityKnown; }
+    QString connectivityText() const;
+    bool resultsFromCache() const { return m_resultsFromCache; }
+    QString resultsCacheText() const;
+    bool updatesFromCache() const { return m_updatesFromCache; }
+    bool systemFromCache() const { return m_systemFromCache; }
+    bool updatesPartial() const { return m_updatesPartial; }
+    QString updatesCheckedText() const;
+    QVariantList queuedActions() const { return m_queue; }
+    QVariant permissions() const { return QVariant(m_permissions); }
+    bool permissionsBusy() const { return m_permBusy; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void search(const QString& query);
     Q_INVOKABLE void browseCategory(const QString& category);
@@ -101,6 +137,19 @@ public:
                                      const QString& appId);
     Q_INVOKABLE void checkSystemUpdates();
     Q_INVOKABLE void applySystemUpdate(bool allowNoSnapshot);
+    // Permissions sheet: installed Flatpak -> info --show-permissions
+    // + user overrides; remote Flatpak -> remote-info --show-metadata
+    // sandbox sections; Arch/AUR -> honest unsandboxed note.
+    Q_INVOKABLE void showPermissions(const QString& source,
+                                     const QString& remote,
+                                     const QString& appId,
+                                     bool installed);
+    // Offline queue: manual retry (required for Arch/system items,
+    // which need admin authorisation) and removal. Flatpak items
+    // also retry automatically when connectivity returns.
+    Q_INVOKABLE void retryQueued(const QString& id);
+    Q_INVOKABLE void removeQueued(const QString& id);
+    Q_INVOKABLE void clearCache();
 signals: void changed();
 private:
     void run(const QStringList& args, const QString& what,
@@ -118,7 +167,7 @@ private:
     QVariantList enrichRows(const QVariantList& rows);
     // After a search/category chain finishes: category-matching rows
     // first (when browsing) + honest metadata coverage in the status.
-    void finishResults();
+    void finishResults(bool cache = true);
     AppStreamIndex m_appStream;
     QStringList m_pendingCategoryCats; // AppStream cats being browsed
     void noteReboot(const QVariantList& rows);
@@ -126,4 +175,49 @@ private:
     bool m_busy = false;
     int m_progress = -1;
     QProcess m_proc;
+    // --- offline / cache / queue state ---
+    bool m_online = true;            // meaningful only when known
+    bool m_connectivityKnown = false;
+    bool m_offlineForced = false;    // GLASS_STORE_OFFLINE QA override
+    QVariantList m_queue;            // persisted queued actions
+    QString m_activeQueueId;         // queue item the running job serves
+    // The install/update currently running, so a network failure can
+    // queue it for retry with its real source/remote/id.
+    QString m_pendingJobKind, m_pendingJobSource, m_pendingJobRemote, m_pendingJobAppId;
+    bool m_cancelledJob = false;
+    bool m_resultsFromCache = false;
+    QString m_resultsCacheKey, m_resultsCacheLabel, m_resultsCachedAt;
+    QString m_currentSearchKey, m_currentSearchLabel;
+    QVariantList m_cachedResults, m_cachedUpdates, m_cachedSystemUpdates;
+    bool m_updatesFromCache = false, m_systemFromCache = false;
+    QString m_updatesCheckedAt, m_systemCheckedAt;
+    bool m_triedLocalUpdateCheck = false;
+    bool m_archUpdateCheckFailed = false;
+    bool m_updatesPartial = false; // last check covered only one source
+    bool knownOffline() const { return m_connectivityKnown && !m_online; }
+    void initConnectivity();
+    void setOnline(bool online, bool known);
+    void loadCache();
+    void saveResultsCache();
+    void saveUpdatesCache();
+    void saveSystemCache();
+    void loadQueue();
+    void saveQueue();
+    // Queue an install/update; returns the item id (deduped).
+    QString enqueue(const QString& kind, const QString& source,
+                    const QString& remote, const QString& appId,
+                    const QString& label, const QString& lastError = QString(),
+                    bool countAttempt = false);
+    void processQueue();
+    bool startQueued(const QVariantMap& item);
+    // --- permissions state (separate process: never blocks installs) ---
+    QProcess m_permProc;
+    bool m_permBusy = false;
+    QVariantMap m_permissions;
+    QList<QStringList> m_permSteps;  // remaining flatpak arg lists
+    QStringList m_permStepLabels;
+    QString m_permRaw, m_permTitle, m_permNote;
+    QVariantList m_permRows;
+    bool m_permMainOk = false;
+    void runNextPermissionStep();
 };
