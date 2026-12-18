@@ -8,6 +8,9 @@ Rectangle {
     property bool showIcon: true
     signal accepted()
     signal navigate(int dir)
+    // PageUp/PageDown jump a page of results (list surfaces);
+    // grid surfaces simply don't connect it.
+    signal pageNavigate(int dir)
     // Grid surfaces (Launcher): all four arrows move the selection.
     // Left/Right then no longer move the text cursor (Home/End still
     // do) -- Launchpad grammar, and only when gridArrows is set, so
@@ -49,6 +52,23 @@ Rectangle {
             if (root.gridArrows) {
                 root.arrowPressed(1, 0); event.accepted = true } }
         // Return/Enter: TextInput.accepted above covers both keys.
+        Keys.onPressed: event => {
+            // Ctrl+N/P: mac text-field next/previous (Spotlight
+            // grammar), same path as Down/Up.
+            if (event.modifiers & Qt.ControlModifier) {
+                if (event.key === Qt.Key_N) {
+                    root.navigate(1); root.arrowPressed(0, 1)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_P) {
+                    root.navigate(-1); root.arrowPressed(0, -1)
+                    event.accepted = true
+                }
+            } else if (event.key === Qt.Key_PageDown) {
+                root.pageNavigate(1); event.accepted = true
+            } else if (event.key === Qt.Key_PageUp) {
+                root.pageNavigate(-1); event.accepted = true
+            }
+        }
         Keys.onEscapePressed: event => {
             root.escapePressed(); event.accepted = true } }
     Text { anchors.left: input.left; anchors.right: parent.right
