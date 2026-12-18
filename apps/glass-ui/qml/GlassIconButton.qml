@@ -12,20 +12,26 @@ Rectangle {
     signal clicked()
     implicitWidth: Theme.iconButtonW; implicitHeight: Theme.iconButtonH
     radius: Theme.radiusCard
-    opacity: enabled ? 1 : 0.35
+    // Disabled: glyph drops to Theme.disabledText, selection fill to
+    // the grey capsule — no blanket opacity (0.35 put the glyph at
+    // ~3.2:1 dark / ~2.2:1 light against the body).
     scale: area.pressed && root.enabled && !Theme.reduceMotion ? Theme.pressScale : 1
-    color: selected ? Theme.selection : (area.containsMouse ? Theme.hover : "transparent")
-    border.color: root.activeFocus ? Theme.accent : "transparent"
-    border.width: root.activeFocus ? 2 : 0
+    color: !root.enabled ? (root.selected ? Theme.disabledCapsule : "transparent")
+         : root.selected ? Theme.selection
+         : (area.containsMouse ? Theme.hover : "transparent")
+    border.color: root.activeFocus && root.enabled ? Theme.accent : "transparent"
+    border.width: root.activeFocus && root.enabled ? 2 : 0
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.pressMs
                                           easing.type: Easing.OutCubic } }
     activeFocusOnTab: root.enabled
     Keys.onSpacePressed: if (root.enabled) root.clicked()
     Keys.onReturnPressed: if (root.enabled) root.clicked()
+    Keys.onEnterPressed: if (root.enabled) root.clicked()
     GlassIcon { anchors.centerIn: parent; name: root.icon
                 width: Theme.iconGlyph; height: Theme.iconGlyph
-                color: root.selected ? Theme.accent : Theme.text }
+                color: !root.enabled ? Theme.disabledText
+                     : root.selected ? Theme.accent : Theme.text }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 enabled: root.enabled
                 onClicked: { root.forceActiveFocus(); root.clicked() } }
