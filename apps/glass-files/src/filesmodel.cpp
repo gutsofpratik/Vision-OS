@@ -671,3 +671,148 @@ bool FilesModel::undoLast() {
     if (m_undo.isEmpty()) return false;
     const UndoEntry e = m_undo.takeLast();
     emit undoChanged();
+    bool ok = true;
+    for (int i = e.to.size() - 1; i >= 0; --i) {
+        const QString cur = e.to.at(i), orig = e.from.value(i);
+        if (!QFileInfo::exists(cur)) { ok = false; continue; }
+        if (orig.isEmpty()) { // created item: trash it, never hard-delete
+            if (!QFile::moveToTrash(cur)) ok = false;
+        } else {
+            QDir().mkpath(QFileInfo(orig).absolutePath());
+            const QString dst = QFileInfo::exists(orig)
+                ? uniquePathIn(QFileInfo(orig).absolutePath(),
+                               QFileInfo(orig).fileName()) : orig;
+            if (!QFile::rename(cur, dst)) ok = false;
+        }
+    }
+    if (!ok) emit error(tr("Undo %1 could not restore everything.").arg(e.label));
+    else emit notice(tr("Undid %1.").arg(e.label));
+    reload(); return ok;
+}
+bool FilesModel::inTrash() const {
+    return m_tagFilter.isEmpty() && m_special.isEmpty()
+        && m_dir.absolutePath() == standardPath(QStringLiteral("trash"));
+}
+QVariantList FilesModel::volumes() const {
+    QVariantList out;
+    QSet<QString> seenDevices;
+    for (const QStorageInfo& v : QStorageInfo::mountedVolumes()) {
+        if (!v.isValid() || !v.isReady()) continue;
+        const QString root = v.rootPath();
+        if (!QFileInfo(root).isDir()) continue; // bind-mounted files
+        const bool removableArea = root.startsWith(QStringLiteral("/media/"))
+            || root.startsWith(QStringLiteral("/mnt/"))
+            || root.startsWith(QStringLiteral("/run/media/"));
+        if (!v.isRoot() && !removableArea
+            && (root.startsWith(QStringLiteral("/proc")) || root.startsWith(QStringLiteral("/sys"))
+                || root.startsWith(QStringLiteral("/dev")) || root.startsWith(QStringLiteral("/run"))
+                || root.startsWith(QStringLiteral("/etc/")) || root.contains(QStringLiteral("/."))))
+            continue;
+        const QString device = QString::fromLocal8Bit(v.device());
+        if (!v.isRoot() && !removableArea && seenDevices.contains(device))
+            continue; // bind mounts of an already-listed volume
+        seenDevices.insert(device);
+        QVariantMap m;
+        m[QStringLiteral("name")] = v.displayName().isEmpty() ? root : v.displayName();
+        m[QStringLiteral("mount")] = root;
+        m[QStringLiteral("device")] = device;
+        m[QStringLiteral("total")] = QLocale().formattedDataSize(v.bytesTotal());
+        m[QStringLiteral("avail")] = QLocale().formattedDataSize(v.bytesAvailable());
+        m[QStringLiteral("ejectable")] = !v.isRoot();
+        out.append(m);
+    }
+    return out;
+}
+bool FilesModel::ejectVolume(const QString& device) {
+    const QString exe = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
+    if (exe.isEmpty()) {
+        emit error(tr("Eject needs udisksctl, which is not installed.")); return false;
+    }
+    QProcess proc;
+    proc.start(exe, {QStringLiteral("unmount"), QStringLiteral("--block-device"), device});
+    if (!proc.waitForFinished(15000)) {
+        emit error(tr("Eject timed out for %1.").arg(device)); return false;
+    }
+    if (proc.exitCode() != 0) {
+        emit error(tr("Could not eject %1: %2").arg(device,
+            QString::fromUtf8(proc.readAllStandardError()).trimmed()));
+        return false;
+    }
+    emit notice(tr("Ejected %1.").arg(device)); reload(); return true;
+}
+static quint32 crc32Of(const QByteArray& data) {
+    static quint32 table[256]; static bool ready = false;
+    if (!ready) { for (quint32 i = 0; i < 256; ++i) { quint32 c = i;
+        for (int k = 0; k < 8; ++k) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+        table[i] = c; } ready = true; }
+    quint32 crc = 0xFFFFFFFFu;
+    for (char ch : data) crc = table[(crc ^ uchar(ch)) & 0xFF] ^ (crc >> 8);
+    return crc ^ 0xFFFFFFFFu;
+}
+bool FilesModel::compressPaths(const QStringList& paths) {
+    return compressPathsAs(paths, QString());
+}
+bool FilesModel::compressPathsAs(const QStringList& paths,
+                                 const QString& archiveName) {
+    if (paths.isEmpty()) return false;
+    struct Entry { QString arc; QByteArray data; bool dir = false; };
+    QList<Entry> entries;
+    for (const QString& pth : paths) {
+        const QFileInfo fi(pth);
+        if (!fi.exists()) continue;
+        if (!fi.isDir()) {
+            QFile f(pth);
+            if (!f.open(QIODevice::ReadOnly)) {
+                emit error(tr("Could not read %1.").arg(fi.fileName())); return false;
+            }
+            entries.append({fi.fileName(), f.readAll(), false});
+        } else {
+            entries.append({fi.fileName() + QLatin1Char('/'), {}, true});
+            QDirIterator it(pth, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
+                            QDirIterator::Subdirectories);
+            while (it.hasNext()) {
+                it.next(); const QFileInfo k = it.fileInfo();
+                const QString rel = fi.fileName() + QLatin1Char('/')
+                    + QDir(pth).relativeFilePath(k.absoluteFilePath());
+                if (k.isDir()) entries.append({rel + QLatin1Char('/'), {}, true});
+                else { QFile f(k.absoluteFilePath());
+                    if (!f.open(QIODevice::ReadOnly)) {
+                        emit error(tr("Could not read %1.").arg(k.fileName())); return false; }
+                    entries.append({rel, f.readAll(), false}); }
+            }
+        }
+    }
+    if (entries.isEmpty()) { emit error(tr("Nothing to compress.")); return false; }
+    QString base = archiveName.trimmed();
+    if (base.endsWith(QStringLiteral(".zip"), Qt::CaseInsensitive))
+        base.chop(4);
+    if (base.contains(QLatin1Char('/'))) {
+        emit error(tr("A name cannot contain \u201c/\u201d.")); return false;
+    }
+    if (base.isEmpty())
+        base = paths.size() == 1
+            ? QFileInfo(paths.first()).completeBaseName() : tr("Archive");
+    const QString dst = uniquePathIn(m_dir.absolutePath(), base + QStringLiteral(".zip"));
+    QFile out(dst);
+    if (!out.open(QIODevice::WriteOnly)) {
+        emit error(tr("Could not create %1.").arg(QFileInfo(dst).fileName())); return false;
+    }
+    auto w16 = [&out](quint16 v) { quint16 le = qToLittleEndian(v); out.write(reinterpret_cast<const char*>(&le), 2); };
+    auto w32 = [&out](quint32 v) { quint32 le = qToLittleEndian(v); out.write(reinterpret_cast<const char*>(&le), 4); };
+    const QDateTime now = QDateTime::currentDateTime();
+    const quint16 dosTime = quint16((now.time().hour() << 11) | (now.time().minute() << 5) | (now.time().second() / 2));
+    const quint16 dosDate = quint16(((now.date().year() - 1980) << 9) | (now.date().month() << 5) | now.date().day());
+    struct Central { QByteArray name; quint32 crc; quint32 size; quint32 offset; bool dir; };
+    QList<Central> centrals;
+    for (const Entry& e : entries) {
+        const QByteArray name = e.arc.toUtf8();
+        const quint32 crc = e.dir ? 0 : crc32Of(e.data);
+        const quint32 offset = quint32(out.pos());
+        w32(0x04034b50); w16(20); w16(0x0800); w16(0); w16(dosTime); w16(dosDate);
+        w32(crc); w32(quint32(e.data.size())); w32(quint32(e.data.size()));
+        w16(quint16(name.size())); w16(0); out.write(name); out.write(e.data);
+        centrals.append({name, crc, quint32(e.data.size()), offset, e.dir});
+    }
+    const quint32 cdStart = quint32(out.pos());
+    for (const Central& c : centrals) {
+        w32(0x02014b50); w16(20); w16(20); w16(0x0800); w16(0);
