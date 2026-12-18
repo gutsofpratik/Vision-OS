@@ -1,6 +1,9 @@
 #pragma once
 #include <QObject>
 #include <QPointer>
+#include <atomic>
+#include <functional>
+#include <memory>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QVariantList>
@@ -33,6 +36,13 @@ class QVideoSink;
 //    device for the selected node. Either way failures land in
 //    `status` verbatim instead of a fake success, and the status
 //    reports the size actually saved.
+//  * Burst mode captures 2..30 stills in a row (rules in burst.h):
+//    chained QImageCapture shots on the live Qt camera, or one V4L2
+//    stream saving consecutive frames on the fallback route. Frames
+//    save as "… Burst 03" so they sort in capture order; progress
+//    (burstDone/burstTotal/burstSaved) is live, cancelBurst() stops
+//    after the frame in flight, and the final status always says
+//    how many of the requested frames actually saved.
 //  * Video recording is not wired yet; the UI labels that plainly.
 class CameraBackend : public QObject {
     Q_OBJECT
@@ -49,6 +59,11 @@ class CameraBackend : public QObject {
     Q_PROPERTY(bool previewActive READ previewActive NOTIFY changed)
     Q_PROPERTY(QString previewError READ previewError NOTIFY changed)
     Q_PROPERTY(QString selectedDevice READ selectedDevice NOTIFY changed)
+    Q_PROPERTY(bool burstActive READ burstActive NOTIFY changed)
+    Q_PROPERTY(int burstDone READ burstDone NOTIFY changed)
+    Q_PROPERTY(int burstTotal READ burstTotal NOTIFY changed)
+    Q_PROPERTY(int burstSaved READ burstSaved NOTIFY changed)
+    Q_PROPERTY(QStringList burstPaths READ burstPaths NOTIFY changed)
 public:
     explicit CameraBackend(QObject* parent = nullptr);
     QStringList devices() const { return m_devices; }
@@ -62,6 +77,11 @@ public:
     bool previewActive() const { return m_previewActive; }
     QString previewError() const { return m_previewError; }
     QString selectedDevice() const { return m_selectedDevice; }
+    bool burstActive() const { return m_burstActive; }
+    int burstDone() const { return m_burstDone; }
+    int burstTotal() const { return m_burstTotal; }
+    int burstSaved() const { return int(m_burstPaths.size()); }
+    QStringList burstPaths() const { return m_burstPaths; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPictures();
     Q_INVOKABLE bool openPhoto(const QString& path);
@@ -85,6 +105,18 @@ public:
                                   int width = 1280, int height = 720,
                                   bool mirror = false,
                                   const QString& format = QStringLiteral("jpg"));
+    // Capture `count` stills in a row (clamped to 2..30) with the
+    // same device/mirror/format rules as captureStill(). burstActive
+    // stays true (and `capturing` with it) until the burst finishes,
+    // is cancelled, or stops after repeated failures; the filmstrip
+    // refreshes once at the end, not per frame.
+    Q_INVOKABLE void captureBurst(const QString& devicePath, int count,
+                                  int width = 1280, int height = 720,
+                                  bool mirror = false,
+                                  const QString& format = QStringLiteral("jpg"));
+    // Stop the running burst after the frame in flight; frames
+    // already saved stay in Pictures. No-op when no burst runs.
+    Q_INVOKABLE void cancelBurst();
     // Move a recent photo to the system trash. True only if it moved.
     Q_INVOKABLE bool moveToTrash(const QString& path);
 signals: void changed();
@@ -93,6 +125,21 @@ private:
     static CaptureResult doCapture(const QString& devicePath, int width, int height,
                             bool mirror, const QString& format,
                             const QString& picturesDir);
+    // V4L2 burst: one stream, consecutive frames. Runs on a worker
+    // thread; reports each landed frame through `onFrame` (called on
+    // that thread — the caller queues it to the UI thread) and polls
+    // `cancel` between frames. Returns the saved paths in order.
+    struct BurstResult { QStringList paths; QString status; };
+    static BurstResult doCaptureBurst(
+        const QString& devicePath, int width, int height, bool mirror,
+        const QString& format, const QString& picturesDir, int count,
+        const std::shared_ptr<std::atomic<bool>>& cancel,
+        const std::function<void(const QString& savedPath, int attempted)>& onFrame);
+    // Qt-route burst chaining: fire the next frame, or close the
+    // burst out with its honest summary.
+    void burstNextQtFrame();
+    void finishBurst(int ended); // BurstPlan::Next, as int for the header
+    void beginBurstState(int count);
     void applyCameraFormat();
     void stopCamera();
     QStringList m_devices;
@@ -112,4 +159,14 @@ private:
     // Pending QImageCapture save settings (one capture at a time).
     bool m_pendingMirror = false;
     QString m_pendingFormat = QStringLiteral("jpg");
+    QString m_pendingSuffix; // burst frame suffix, "" for a still
+    // Burst state (both routes). m_burstCancel is shared with the
+    // V4L2 worker thread; the Qt route reads it between frames.
+    bool m_burstActive = false;
+    int m_burstDone = 0;   // frames attempted
+    int m_burstTotal = 0;  // frames requested (clamped)
+    int m_burstFailures = 0; // consecutive failures
+    QStringList m_burstPaths;
+    std::shared_ptr<std::atomic<bool>> m_burstCancel;
+    int m_burstReadyRetries = 0; // Qt route: waiting for readyForCapture
 };
