@@ -131,3 +131,29 @@ GlassWindow {
             Item { width: 1; height: 8 }
             Text { x: 16; width: parent.width - 32; wrapMode: Text.Wrap
                    color: Theme.danger; font.family: Theme.font; font.pixelSize: 12
+                   text: qsTr("Not encrypted yet — plain-text local file, screen lock only. Do not store real secrets.") }
+            GlassTextField { id: fTitle; x: 16; width: parent.width - 32
+                             placeholder: qsTr("Title (e.g. Example site)") }
+            GlassTextField { id: fUser; x: 16; width: parent.width - 32
+                             placeholder: qsTr("Username") }
+            GlassTextField { id: fSecret; x: 16; width: parent.width - 32
+                             placeholder: qsTr("Password / secret") }
+            GlassTextField { id: fNotes; x: 16; width: parent.width - 32
+                             placeholder: qsTr("Notes (optional)") }
+            Row { x: 16; spacing: 8
+                GlassButton { label: qsTr("＋ Add entry"); primary: true
+                    onClicked: { Passwords.addEntry(fTitle.text, fUser.text, fSecret.text, fNotes.text)
+                                 fTitle.text = ""; fUser.text = ""; fSecret.text = ""; fNotes.text = "" } }
+                GlassButton { label: win.reveal ? qsTr("Hide secret") : qsTr("Reveal secret")
+                              enabled: win.selectedId.length > 0
+                              onClicked: win.reveal = !win.reveal }
+                GlassButton { label: qsTr("Delete entry")
+                              enabled: win.selectedId.length > 0
+                              onClicked: deleteAlert.open() } }
+            Text { x: 16; width: parent.width - 32; wrapMode: Text.Wrap
+                   color: Theme.text; font.family: Theme.monoFont; font.pixelSize: Theme.fontSize
+                   text: win.detailText() }
+            Text { x: 16; text: Passwords.error; color: Theme.danger
+                   font.family: Theme.font; font.pixelSize: 12 } } }
+
+}
