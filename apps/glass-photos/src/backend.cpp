@@ -1,5 +1,16 @@
 #include "backend.h"
 #include "exif.h"
+#include "livetext.h"
+#include <QClipboard>
+#include <QFileSystemWatcher>
+#include <QGuiApplication>
+#include <QLocale>
+#include <QPointer>
+#include <QProcess>
+#include <QSettings>
+#include <QTemporaryFile>
+#include <QThread>
+#include <QTimer>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -18,7 +29,25 @@
 #include <algorithm>
 #include <cmath>
 
-PhotosBackend::PhotosBackend(QObject* parent) : QObject(parent) { loadFavourites(); }
+PhotosBackend::PhotosBackend(QObject* parent) : QObject(parent) {
+    loadFavourites();
+    m_liveTextEnabled = readLiveTextEnabled();
+    m_liveTextTimeout = new QTimer(this);
+    m_liveTextTimeout->setSingleShot(true);
+    connect(m_liveTextTimeout, &QTimer::timeout, this, [this] {
+        // The generation captured when the stage started is the
+        // current one: superseding/cancelling stops this timer.
+        const int generation = m_liveTextGeneration;
+        const QString stage = m_liveTextStage;
+        if (m_liveTextProc) m_liveTextProc->kill();
+        liveTextFail(generation,
+                     QStringLiteral("%1 timed out — recognition was "
+                                    "stopped. Try again, or use a "
+                                    "smaller photo.")
+                         .arg(stage));
+    });
+    watchLiveTextPref();
+}
 static QString favouritesFile() {
     return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
         + QStringLiteral("/favourites.json");
@@ -401,4 +430,327 @@ QString PhotosBackend::copyToAlbum(const QString& path, const QString& albumPath
 bool PhotosBackend::revealInFolder(const QString& path) {
     return QDesktopServices::openUrl(
         QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+}
+
+// --- Live Text -------------------------------------------------------
+// Settings > Language & Region > Live Text writes the shared
+// customize/language-live-text key (glass-ui.conf); read it exactly
+// as Settings does, including the migration fallback to the
+// Settings-local store, default ON. The config files are watched
+// so toggling in Settings hides/shows Live Text here live, and
+// turning it off cancels a running job and drops its result.
+bool PhotosBackend::readLiveTextEnabled() const {
+    const QVariant shared =
+        QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"))
+            .value(GlassLiveText::sharedKey());
+    if (shared.isValid())
+        return GlassLiveText::enabledFromValue(shared, true);
+    const QVariant local =
+        QSettings(QStringLiteral("GlassOS"),
+                  QStringLiteral("glass-settings"))
+            .value(GlassLiveText::localCategory() + QLatin1Char('/')
+                   + GlassLiveText::localKey());
+    return GlassLiveText::enabledFromValue(local, true);
+}
+void PhotosBackend::watchLiveTextPref() {
+    if (!m_prefWatcher) {
+        m_prefWatcher = new QFileSystemWatcher(this);
+        connect(m_prefWatcher, &QFileSystemWatcher::fileChanged, this,
+                [this](const QString&) {
+                    watchLiveTextPref(); // atomic writes drop watches
+                    refreshLiveTextEnabled();
+                });
+        connect(m_prefWatcher, &QFileSystemWatcher::directoryChanged,
+                this, [this](const QString&) {
+                    watchLiveTextPref();
+                    refreshLiveTextEnabled();
+                });
+    }
+    const QString dir = QStandardPaths::writableLocation(
+                            QStandardPaths::ConfigLocation)
+                        + QStringLiteral("/GlassOS");
+    const QStringList paths{
+        dir + QStringLiteral("/glass-ui.conf"),
+        dir + QStringLiteral("/glass-settings.conf"), dir};
+    for (const QString& p : paths)
+        if (QFileInfo::exists(p) && !m_prefWatcher->files().contains(p)
+                && !m_prefWatcher->directories().contains(p))
+            m_prefWatcher->addPath(p);
+}
+void PhotosBackend::refreshLiveTextEnabled() {
+    const bool enabled = readLiveTextEnabled();
+    if (enabled == m_liveTextEnabled) return;
+    m_liveTextEnabled = enabled;
+    if (!enabled) {
+        // Off means off: kill any job, drop any recognised text.
+        ++m_liveTextGeneration;
+        m_liveTextTimeout->stop();
+        liveTextCleanupProcess();
+        if (!m_liveTextTempPath.isEmpty())
+            QFile::remove(m_liveTextTempPath);
+        m_liveTextTempPath.clear();
+        m_liveTextState = QStringLiteral("idle");
+        m_liveTextText.clear();
+        m_liveTextError.clear();
+        m_liveTextDetail.clear();
+        m_liveTextPath.clear();
+    }
+    emit liveTextChanged();
+}
+void PhotosBackend::liveTextCleanupProcess() {
+    if (!m_liveTextProc) return;
+    QProcess* proc = m_liveTextProc;
+    m_liveTextProc = nullptr;
+    proc->disconnect(this);
+    if (proc->state() != QProcess::NotRunning) {
+        // Delete only once it has really exited (kill is async;
+        // deleteLater here warned "Destroyed while still running").
+        connect(proc, &QProcess::finished, proc, &QObject::deleteLater);
+        proc->kill();
+    } else {
+        proc->deleteLater();
+    }
+}
+void PhotosBackend::liveTextFail(int generation, const QString& message) {
+    if (generation != m_liveTextGeneration) return;
+    m_liveTextTimeout->stop();
+    liveTextCleanupProcess();
+    if (!m_liveTextTempPath.isEmpty()) QFile::remove(m_liveTextTempPath);
+    m_liveTextTempPath.clear();
+    m_liveTextState = QStringLiteral("error");
+    m_liveTextError = message;
+    m_liveTextText.clear();
+    emit liveTextChanged();
+}
+void PhotosBackend::cancelLiveText() {
+    if (!liveTextBusy()) return;
+    ++m_liveTextGeneration; // stale stage callbacks drop out
+    m_liveTextTimeout->stop();
+    liveTextCleanupProcess();
+    if (!m_liveTextTempPath.isEmpty()) QFile::remove(m_liveTextTempPath);
+    m_liveTextTempPath.clear();
+    m_liveTextState = QStringLiteral("idle");
+    m_liveTextError.clear();
+    m_liveTextDetail.clear();
+    emit liveTextChanged();
+}
+bool PhotosBackend::copyText(const QString& text) {
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (!clip || text.isEmpty()) return false;
+    clip->setText(text);
+    return true;
+}
+// OCR timeout: 60 s for recognition, 10 s for --list-langs.
+// GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS overrides both (test harness /
+// very slow machines); it never changes what is recognised.
+static int liveTextTimeoutMs(int fallback) {
+    bool ok = false;
+    const int v = qEnvironmentVariableIntValue(
+        "GLASS_PHOTOS_LIVETEXT_TIMEOUT_MS", &ok);
+    return ok && v > 0 ? v : fallback;
+}
+void PhotosBackend::recogniseLiveText(const QString& path) {
+    refreshLiveTextEnabled(); // gate on the pref as it is right now
+    const int generation = ++m_liveTextGeneration;
+    m_liveTextTimeout->stop();
+    liveTextCleanupProcess();
+    if (!m_liveTextTempPath.isEmpty()) QFile::remove(m_liveTextTempPath);
+    m_liveTextTempPath.clear();
+    m_liveTextPath = path;
+    m_liveTextText.clear();
+    m_liveTextError.clear();
+    m_liveTextDetail.clear();
+    if (!m_liveTextEnabled) {
+        m_liveTextState = QStringLiteral("error");
+        m_liveTextError = QStringLiteral(
+            "Live Text is off. Turn it on in Settings › Language "
+            "& Region › Live Text.");
+        emit liveTextChanged();
+        return;
+    }
+    if (!QFileInfo(path).isFile()) {
+        m_liveTextState = QStringLiteral("error");
+        m_liveTextError =
+            QStringLiteral("Cannot recognise text: %1 is not a file.")
+                .arg(path);
+        emit liveTextChanged();
+        return;
+    }
+    m_liveTextExe = QStandardPaths::findExecutable(
+        QStringLiteral("tesseract"));
+    if (m_liveTextExe.isEmpty()) {
+        m_liveTextState = QStringLiteral("error");
+        m_liveTextError = GlassLiveText::notInstalledMessage();
+        emit liveTextChanged();
+        return;
+    }
+    m_liveTextState = QStringLiteral("running");
+    emit liveTextChanged();
+    // Stage 1: which languages are really installed?
+    m_liveTextStage = QStringLiteral("tesseract --list-langs");
+    QProcess* proc = new QProcess(this);
+    m_liveTextProc = proc;
+    connect(proc, &QProcess::finished, this,
+            [this, generation, proc, path](int exitCode,
+                                           QProcess::ExitStatus status) {
+        if (generation != m_liveTextGeneration) return;
+        const QString out = QString::fromUtf8(proc->readAllStandardOutput())
+                            + QString::fromUtf8(proc->readAllStandardError());
+        if (status != QProcess::NormalExit || exitCode != 0) {
+            liveTextFail(generation,
+                         QStringLiteral("tesseract --list-langs failed "
+                                        "(exit %1): %2")
+                             .arg(exitCode)
+                             .arg(out.trimmed()));
+            return;
+        }
+        const QStringList installed = GlassLiveText::parseListLangs(out);
+        const QString locale = QLocale::system().name();
+        m_liveTextLangs = GlassLiveText::chooseLanguages(installed, locale);
+        if (m_liveTextLangs.isEmpty()) {
+            liveTextFail(generation,
+                         GlassLiveText::noLanguageMessage(installed));
+            return;
+        }
+        QString note;
+        const QString wanted = GlassLiveText::localeTesseractCode(locale);
+        if (!wanted.isEmpty() && !installed.contains(wanted))
+            note = QStringLiteral(
+                       "The %1 language data for your locale is not "
+                       "installed (tesseract-data-%1), so recognition "
+                       "used %2 only.")
+                       .arg(wanted, m_liveTextLangs.join(QLatin1Char('+')));
+        liveTextCleanupProcess();
+        // Stage 2: decode off the UI thread. Transcoding to PNG
+        // applies EXIF orientation and covers formats leptonica
+        // may not read (WebP/GIF); the longest side is capped so
+        // a huge photo cannot stall recognition.
+        QPointer<PhotosBackend> self(this);
+        QThread* worker =
+            QThread::create([self, generation, path, note] {
+            QImageReader reader(path);
+            reader.setAutoTransform(true);
+            const bool animated = reader.supportsAnimation()
+                                  && reader.imageCount() > 1;
+            QImage img = reader.read();
+            QString error;
+            QString tempPath;
+            if (img.isNull()) {
+                error = QStringLiteral("Could not decode %1: %2")
+                            .arg(QFileInfo(path).fileName(),
+                                 reader.errorString());
+            } else {
+                const int longest = qMax(img.width(), img.height());
+                if (longest > 4000)
+                    img = img.scaled(4000, 4000, Qt::KeepAspectRatio,
+                                     Qt::SmoothTransformation);
+                QTemporaryFile temp(
+                    QStandardPaths::writableLocation(
+                        QStandardPaths::TempLocation)
+                    + QStringLiteral("/glass-photos-livetext-XXXXXX.png"));
+                temp.setAutoRemove(false);
+                if (!temp.open() || !img.save(&temp, "PNG")) {
+                    error = QStringLiteral(
+                                "Could not prepare %1 for recognition: %2")
+                                .arg(QFileInfo(path).fileName(),
+                                     temp.errorString());
+                    if (!temp.fileName().isEmpty())
+                        QFile::remove(temp.fileName());
+                } else {
+                    tempPath = temp.fileName();
+                }
+            }
+            const QString fullNote =
+                animated ? (note.isEmpty()
+                                ? QStringLiteral("Animated image — "
+                                                 "first frame only.")
+                                : note + QStringLiteral(" Animated image "
+                                                        "— first frame "
+                                                        "only."))
+                         : note;
+            if (!self) { // backend gone while decoding
+                if (!tempPath.isEmpty()) QFile::remove(tempPath);
+                return;
+            }
+            QMetaObject::invokeMethod(
+                self,
+                [self, generation, error, tempPath, fullNote] {
+                    if (!self
+                            || generation != self->m_liveTextGeneration) {
+                        if (!tempPath.isEmpty()) QFile::remove(tempPath);
+                        return;
+                    }
+                    if (!error.isEmpty()) {
+                        self->liveTextFail(generation, error);
+                        return;
+                    }
+                    self->liveTextStartOcr(generation, tempPath, fullNote);
+                },
+                Qt::QueuedConnection);
+            });
+        connect(worker, &QThread::finished, worker, &QObject::deleteLater);
+        worker->start();
+    });
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, generation, proc](QProcess::ProcessError) {
+                if (generation != m_liveTextGeneration) return;
+                liveTextFail(generation,
+                             QStringLiteral("Could not run tesseract: %1")
+                                 .arg(proc->errorString()));
+            });
+    m_liveTextTimeout->start(liveTextTimeoutMs(10000));
+    proc->start(m_liveTextExe, {QStringLiteral("--list-langs")});
+}
+void PhotosBackend::liveTextStartOcr(int generation,
+                                     const QString& imagePath,
+                                     const QString& note) {
+    m_liveTextTempPath = imagePath;
+    m_liveTextStage = QStringLiteral("Live Text recognition");
+    QProcess* proc = new QProcess(this);
+    m_liveTextProc = proc;
+    connect(proc, &QProcess::finished, this,
+            [this, generation, proc, note](int exitCode,
+                                           QProcess::ExitStatus status) {
+        if (generation != m_liveTextGeneration) return;
+        const QString out =
+            QString::fromUtf8(proc->readAllStandardOutput());
+        const QString err =
+            QString::fromUtf8(proc->readAllStandardError()).trimmed();
+        if (status != QProcess::NormalExit || exitCode != 0) {
+            liveTextFail(generation,
+                         QStringLiteral("tesseract failed (exit %1)%2")
+                             .arg(exitCode)
+                             .arg(err.isEmpty()
+                                      ? QString()
+                                      : QStringLiteral(": ") + err));
+            return;
+        }
+        m_liveTextTimeout->stop();
+        liveTextCleanupProcess();
+        if (!m_liveTextTempPath.isEmpty())
+            QFile::remove(m_liveTextTempPath);
+        m_liveTextTempPath.clear();
+        m_liveTextState = QStringLiteral("done");
+        m_liveTextText = out.trimmed();
+        m_liveTextDetail =
+            QStringLiteral("Recognised on this computer with "
+                           "tesseract · %1")
+                .arg(m_liveTextLangs.join(QLatin1Char('+')))
+            + (note.isEmpty() ? QString()
+                              : QStringLiteral(" ") + note);
+        emit liveTextChanged();
+    });
+    connect(proc, &QProcess::errorOccurred, this,
+            [this, generation, proc](QProcess::ProcessError) {
+                if (generation != m_liveTextGeneration) return;
+                liveTextFail(generation,
+                             QStringLiteral("Could not run tesseract: %1")
+                                 .arg(proc->errorString()));
+            });
+    m_liveTextTimeout->start(liveTextTimeoutMs(60000));
+    proc->start(m_liveTextExe,
+                {imagePath, QStringLiteral("stdout"),
+                 QStringLiteral("-l"),
+                 m_liveTextLangs.join(QLatin1Char('+')),
+                 QStringLiteral("--psm"), QStringLiteral("3")});
 }
