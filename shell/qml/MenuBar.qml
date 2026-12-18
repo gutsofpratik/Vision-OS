@@ -553,20 +553,20 @@ Window {
                 Accessible.name: qsTr("VPN connected: %1").arg(System.vpnName)
                 MouseArea { anchors.fill: parent; anchors.margins: -4
                             onClicked: ShellState.toggleControlCentre() } }
-            SystemIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: 16; height: 16
+            SystemIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: Theme.sidebarIconSize; height: Theme.sidebarIconSize
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.wifiOn ? Theme.text : Theme.muted
                 visible: System.wifiAvailable && win.showWifi
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
-            SystemIcon { name: "bluetooth"; width: 15; height: 15
+            SystemIcon { name: "bluetooth"; width: Theme.sidebarIconSize - 1; height: Theme.sidebarIconSize - 1
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.bluetoothOn ? Theme.text : Theme.muted
                 visible: System.bluetoothAvailable && win.showBluetooth
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: System.volumeMuted ? "sound-mute" : "sound"
-                width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter
+                width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; anchors.verticalCenter: parent.verticalCenter
                 color: Theme.text; visible: System.volume >= 0 && win.showSound
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
@@ -594,21 +594,21 @@ Window {
                 color: hoverSearch.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "search"
-                       width: 16; height: 16; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverSearch }
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleSearch() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 color: hoverControlCentre.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "control-centre"
-                       width: 16; height: 16; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverControlCentre }
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 color: hoverWidgets.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "widgets"
-                       width: 16; height: 16; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverWidgets }
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleWidgets() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
@@ -616,7 +616,7 @@ Window {
                 color: hoverDisplay.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "brightness"
-                       width: 16; height: 16; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverDisplay }
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
@@ -625,7 +625,7 @@ Window {
                 color: hoverNowPlaying.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "music"
-                       width: 16; height: 16
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize
                        color: Mpris.playbackStatus === "Playing"
                               ? Theme.accent : Theme.muted }
                 HoverHandler { id: hoverNowPlaying }
@@ -637,7 +637,7 @@ Window {
                 color: hoverA11y.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "accessibility"
-                       width: 16; height: 16; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverA11y }
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
@@ -648,7 +648,7 @@ Window {
                 color: hoverNearby.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "share"
-                       width: 16; height: 16; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverNearby }
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
@@ -659,7 +659,7 @@ Window {
                 color: hoverStage.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "stage"
-                       width: 16; height: 16; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverStage }
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
@@ -670,7 +670,7 @@ Window {
                 color: hoverMirror.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "mirror"
-                       width: 16; height: 16; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverMirror }
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
@@ -681,7 +681,7 @@ Window {
                 color: hoverBackup.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "backup"
-                       width: 16; height: 16; color: Theme.text }
+                       width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverBackup }
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
