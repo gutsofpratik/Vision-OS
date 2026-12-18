@@ -135,3 +135,36 @@ Window {
                                     visible: !cell.modelData.icon
                                               || iconImg.status === Image.Error
                                     font.family: Theme.font
+                                    font.pixelSize: 26; font.bold: true } }
+                            Text { text: cell.modelData.name; color: Theme.text
+                                   font.family: Theme.font; font.pixelSize: 12
+                                   width: 108
+                                   horizontalAlignment: Text.AlignHCenter
+                                   elide: Text.ElideRight } }
+                        MouseArea { id: cellMouse; anchors.fill: parent
+                            hoverEnabled: true
+                            onEntered: grid.currentIndex = cell.index
+                            onClicked: win.launchEntry(cell.modelData) } }
+                }
+                Text { anchors.centerIn: parent; visible: grid.count === 0
+                    text: field.text.trim() === "" ? "No applications yet"
+                          : "No apps match “" + field.text.trim() + "”"
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: 13 }
+            }
+            Text { text: win.status; visible: win.status !== ""
+                   color: Theme.muted; height: 16
+                   anchors.horizontalCenter: parent.horizontalCenter
+                   font.family: Theme.font; font.pixelSize: 12 }
+        }
+    }
+    Shortcut { sequence: "Escape"; onActivated: ShellState.closeOverlays() }
+    onVisibleChanged: if (visible) {
+        Apps.reload()
+        win.appEntries = win.qaEntries() || Apps.entries()
+        win.status = ""
+        field.clear()
+        grid.currentIndex = grid.count > 0 ? 0 : -1
+        field.forceActiveFocus()
+    }
+}
