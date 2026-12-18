@@ -708,3 +708,123 @@ GlassWindow {
                         for (var i = 0; i < drop.urls.length; i++)
                             urls.push(String(drop.urls[i]))
                         Photos.importFiles(urls)
+                        drop.accept()
+                    }
+                    Rectangle {
+                        anchors.fill: parent; radius: 14
+                        visible: parent.containsDrag
+                        color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                       Theme.accent.b, 0.14)
+                        border.color: Theme.accent; border.width: 2
+                        Text { anchors.centerIn: parent
+                               text: qsTr("Drop to import into Pictures")
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.title3
+                               font.weight: Font.DemiBold }
+                    }
+                }
+
+                // Grid header: count + sort + zoom
+                Item {
+                    id: gridHeader
+                    visible: !win.current && Photos.totalCount > 0
+                    anchors.top: parent.top; anchors.left: parent.left
+                    anchors.right: parent.right; height: 70
+                    GlassTitle {
+                        anchors.left: parent.left; anchors.leftMargin: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        title: win.section === "library" ? qsTr("Library")
+                             : win.section === "collections" ? qsTr("Collections")
+                             : win.section === "favourites" ? qsTr("Favorites")
+                             : win.section === "recent" ? qsTr("Recently Saved")
+                             : win.section === "imports" ? qsTr("Imports")
+                             : win.section === "screenshots" ? qsTr("Screenshots")
+                             : win.section === "map" ? qsTr("Map")
+                             : win.section === "videos" ? qsTr("Videos")
+                             : win.section === "people" ? qsTr("People & Pets")
+                             : win.section === "deleted" ? qsTr("Recently Deleted")
+                             : win.albumName
+                        subtitle: win.query
+                            ? qsTr("%1 results for “%2”")
+                                  .arg(win.visibleCache.length).arg(win.query)
+                            : qsTr("%1 photos").arg(win.visibleCache.length)
+                        size: Theme.title1 }
+                    Row {
+                        visible: !win.honestSection
+                                 && win.section !== "collections"
+                        anchors.right: parent.right; anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: 8
+                        GlassSegmented {
+                            visible: win.browseMode === "all"
+                            options: [{ label: qsTr("Name"), value: "name" },
+                                      { label: qsTr("Date"), value: "date" },
+                                      { label: qsTr("Size"), value: "size" }]
+                            value: win.sortMode
+                            onChanged: v => win.sortMode = v }
+                        GlassGroup { pad: 2
+                            GlassSlider {
+                                width: 104; from: 0.55; to: 1.6
+                                value: win.rowTarget / 200
+                                onMoved: value => win.rowTarget = value * 200
+                            } }
+                    }
+                }
+
+                // Welcome to Photos (ref empty state, honest Glass sync)
+                Column { anchors.centerIn: parent; spacing: 10
+                    visible: !win.current && Photos.totalCount === 0
+                             && win.section === "library"
+                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                        text: qsTr("Welcome to Photos"); color: Theme.text
+                        font.family: Theme.font; font.pixelSize: 30
+                        font.weight: Font.Bold }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                        text: qsTr("To get started with Photos, do any of the following:")
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.title3 }
+                    Item { width: 1; height: 26 }
+                    Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 34
+                        Repeater { model: [
+                            { icon: "camera", label: qsTr("Connect a camera or\nmemory card.") },
+                            { icon: "drag", label: qsTr("Drag pictures directly\ninto Photos.") },
+                            { icon: "import", label: qsTr("Copy pictures into your\nPictures folder.") },
+                            { icon: "cloud", label: qsTr("Glass sync isn't\navailable yet.") } ]
+                            delegate: Item { id: welcomeOpt
+                                required property var modelData
+                                width: 138; height: 112
+                              Column { anchors.fill: parent; spacing: 10
+                                Icon { anchors.horizontalCenter: parent.horizontalCenter
+                                    kind: welcomeOpt.modelData.icon
+                                    width: 44; height: 44; stroke: Theme.muted }
+                                Item { width: 1; height: 14 }
+                                Text { width: parent.width
+                                    horizontalAlignment: Text.AlignHCenter
+                                    wrapMode: Text.Wrap
+                                    text: welcomeOpt.modelData.label
+                                    color: Theme.text; font.family: Theme.font
+                                    font.pixelSize: Theme.callout; lineHeight: 1.3 }
+                              }
+                              } } }
+                    Item { width: 1; height: 10 }
+                    GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                        label: qsTr("Refresh"); primary: true
+                        onClicked: Photos.refresh() } }
+                // Honest pinned sections with no backend yet
+                EmptyState { anchors.centerIn: parent
+                    visible: !win.current && win.honestSection
+                    icon: win.section === "map" ? "map"
+                        : win.section === "videos" ? "video"
+                        : win.section === "people" ? "people" : "trash"
+                    title: win.section === "map" ? qsTr("No places yet")
+                         : win.section === "videos" ? qsTr("No videos")
+                         : win.section === "people" ? qsTr("People & Pets")
+                         : qsTr("Recently Deleted")
+                    detail: win.section === "map"
+                        ? qsTr("Photos here don't carry location data, so there's nothing to place on a map.")
+                        : win.section === "videos"
+                        ? qsTr("Videos in Pictures aren't shown in Photos yet.")
+                        : win.section === "people"
+                        ? qsTr("Face and pet recognition isn't available yet. Nothing is scanned or uploaded.")
+                        : qsTr("Deleted photos go to the system trash. Restore them from Files.") }
+                Column { anchors.centerIn: parent; spacing: 14
