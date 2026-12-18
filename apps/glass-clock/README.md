@@ -67,3 +67,23 @@ tests/run-timer-sound-test.sh (22 checks). Still app-only: closing
 Clock stops a running timer (no timer daemon yet), and there is no
 separate timer volume — the alarm volume applies. Bedtime/Sleep and
 stopwatch/timer in menu bar remain missing.
+
+Sleep Schedule (Dec 19, 2026): the Alarms pane gains a Sleep
+Schedule card — Bedtime + Wake Up (HH:mm, live-committed once both
+fields are complete), wake-day chips (Mon–Sun; days are wake-up
+days, so a 23:00 bedtime for Monday starts Sunday night), in-bed
+duration and next bedtime/wake summary ("8 hr in bed · Bedtime
+23:00 Sun · Wake Up 07:00 Mon", "In sleep window now" inside the
+window). The wake side is a managed alarm record (id/kind
+"sleep-wake", label "Wake Up") in alarms.json, so glass-alarmd
+rings it in the background with snooze/missed/RTC-wake unchanged —
+no second firing path. Toggling/editing/deleting that row drives
+the schedule (Repeat: Never refused); load-time reconciliation
+adopts a row toggled/edited while Clock was closed and re-arms a
+deleted row. Schedules outside 1–16 h in bed are refused with the
+reason shown. Settings persist as sleepEnabled/sleepBedtime/
+sleepWakeTime/sleepDays. Harness: tests/run-sleep-schedule-test.sh
+(44 checks: midnight-crossing math, weekday/weekend edges,
+backend sync/persistence/reconciliation). Still missing: a
+bedtime reminder notification (only the wake alarm rings),
+per-day different schedules, and Sleep Focus integration.
