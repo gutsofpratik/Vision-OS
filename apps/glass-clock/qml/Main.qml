@@ -850,3 +850,117 @@ GlassWindow {
                     onEditingFinished: win.applyTimerFields() } }
             Column { anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
                 Text { anchors.horizontalCenter: parent.horizontalCenter
+                       text: win.timerLabel.length > 0 ? win.timerLabel
+                             : qsTr("Timer")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: 11 }
+                Rectangle { id: soundBtn; width: 190; height: 28; radius: 7
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            color: soundArea.containsMouse ? Theme.hover : Theme.off
+                            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Row { anchors.centerIn: parent; spacing: 6
+                        Text { text: win.timerSound; color: Theme.text
+                               font.family: Theme.font; font.pixelSize: 12
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                    color: Theme.muted
+                                    anchors.verticalCenter: parent.verticalCenter } }
+                    MouseArea { id: soundArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: soundPop.openAt(soundBtn) }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Timer sound") }
+                GlassTextField { id: timerLabelField; width: 190
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    placeholder: qsTr("Label (optional)")
+                    onTextChanged: win.timerLabel = text.trim() }
+                Text { anchors.horizontalCenter: parent.horizontalCenter
+                       text: qsTr("Sound choice is saved; playback needs a sound daemon — not built yet.")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.caption } }
+            Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
+                Repeater { model: [1, 5, 10, 15, 30, 60]
+                    Rectangle { id: presetChip; required property int modelData
+                        width: 64; height: 28; radius: 14
+                        color: win.timerTotal === presetChip.modelData * 60
+                               ? Theme.selection : Theme.capsule
+                        border.color: Theme.hairline; border.width: 1
+                        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                        Text { anchors.centerIn: parent
+                               text: presetChip.modelData < 60 ? qsTr("%1 min").arg(presetChip.modelData)
+                                                    : qsTr("1 hr")
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 12 }
+                        MouseArea { anchors.fill: parent
+                            enabled: !win.timerRunning
+                            onClicked: {
+                                win.timerTotal = presetChip.modelData * 60
+                                win.timerRemainingMs = win.timerTotal * 1000 } } } } }
+            Item { width: parent.width; height: 24 }
+            Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 18
+                  height: 56; bottomPadding: 8
+                Rectangle { width: 150; height: 40; radius: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.off
+                            opacity: win.timerRemainingMs < win.timerTotal * 1000
+                                     || win.timerRunning ? 1 : 0.4
+                    Text { anchors.centerIn: parent; text: qsTr("Cancel")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    MouseArea { anchors.fill: parent
+                        enabled: win.timerRemainingMs < win.timerTotal * 1000
+                                 || win.timerRunning
+                        onClicked: { win.timerRunning = false
+                                     win.timerRemainingMs = win.timerTotal * 1000 } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Cancel") }
+                Rectangle { width: 150; height: 40; radius: 20
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: win.timerRunning ? "#ff9f0a" : "#2fbf4f"
+                            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Text { anchors.centerIn: parent
+                           text: win.timerRunning ? qsTr("Pause")
+                               : win.timerRemainingMs < win.timerTotal * 1000
+                                 && win.timerRemainingMs > 0 ? qsTr("Resume")
+                                 : qsTr("Start")
+                           color: "white"; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           font.weight: Font.DemiBold }
+                    MouseArea { anchors.fill: parent
+                        onClicked: {
+                            if (win.timerRunning) {
+                                win.timerRemainingMs =
+                                    Math.max(0, win.timerEndAt - Date.now())
+                                win.timerRunning = false
+                            } else {
+                                win.applyTimerFields()
+                                if (win.timerRemainingMs <= 0)
+                                    win.timerRemainingMs = win.timerTotal * 1000
+                                win.timerEndAt = Date.now() + win.timerRemainingMs
+                                win.timerRunning = true
+                                Clock.saveTimerSeconds(win.timerTotal) } } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.timerRunning ? qsTr("Pause") : qsTr("Start") } }
+        }
+    }
+
+    GlassPopover { id: soundPop; panelWidth: 230; panelHeight: 152
+        Column { anchors.fill: parent; spacing: 2
+            Repeater { model: ["Radial (Default)", "Chime", "Bell", "None"]
+                Rectangle { id: sndOpt; required property string modelData
+                    width: parent.width; height: 30; radius: 8
+                    color: sndArea.containsMouse ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: sndOpt.modelData; color: Theme.text
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    GlassIcon { visible: win.timerSound === sndOpt.modelData
+                        name: "check"; width: 13; height: 13; color: Theme.accent
+                        anchors.right: parent.right; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter }
+                    MouseArea { id: sndArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            win.timerSound = sndOpt.modelData
+                            Clock.saveTimerSound(win.timerSound)
