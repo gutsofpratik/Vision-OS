@@ -27,6 +27,12 @@ class InstallerBackend : public QObject {
     Q_PROPERTY(QString logText READ logText NOTIFY stateChanged)
     Q_PROPERTY(QStringList timezones READ timezones CONSTANT)
     Q_PROPERTY(QStringList languages READ languages CONSTANT)
+    Q_PROPERTY(QStringList keyboards READ keyboards CONSTANT)
+    Q_PROPERTY(int percent READ percent NOTIFY stateChanged)
+    Q_PROPERTY(QString remainingText READ remainingText NOTIFY stateChanged)
+    Q_PROPERTY(int stepIndex READ stepIndex NOTIFY stateChanged)
+    Q_PROPERTY(int totalSteps READ totalSteps NOTIFY stateChanged)
+    Q_PROPERTY(QStringList stepLabels READ stepLabels NOTIFY stateChanged)
 public:
     explicit InstallerBackend(QObject* parent = nullptr);
     QVariantList disks() const { return m_disks; }
@@ -39,6 +45,12 @@ public:
     QString logText() const { return m_log; }
     QStringList timezones() const;
     QStringList languages() const;
+    QStringList keyboards() const;
+    int percent() const { return int(m_progress * 100 + 0.5); }
+    QString remainingText() const;
+    int stepIndex() const { return m_stepIndex; }
+    int totalSteps() const { return m_steps.size(); }
+    QStringList stepLabels() const;
     Q_INVOKABLE void refreshDisks();
     // Human-readable plan for the summary screen (also the dry-run log).
     Q_INVOKABLE QStringList planFor(const QString& diskPath,
@@ -53,16 +65,39 @@ public:
                                   const QString& language,
                                   bool dryRun,
                                   const QString& confirmToken);
+    // Disk Utility operations. op: erase|add|delete|resize|merge.
+    // Guarded exactly like install: dry-run default; real needs root +
+    // typed ERASE + fresh protected-disk re-check. Merge deletes the
+    // selected partition and grows the previous one into its space.
+    Q_INVOKABLE bool diskOp(const QString& op, const QString& diskPath,
+                            const QString& partPath, double sizeGiB,
+                            const QString& name, bool dryRun,
+                            const QString& confirmToken);
+    Q_INVOKABLE bool startInstall2(const QString& diskPath,
+                                  const QString& fullName,
+                                  const QString& username,
+                                  const QString& password,
+                                  const QString& hint,
+                                  const QString& avatarColor,
+                                  const QString& timezone,
+                                  const QString& language,
+                                  const QString& keyboard,
+                                  bool dryRun,
+                                  const QString& confirmToken);
     Q_INVOKABLE void cancel();
     Q_INVOKABLE void restartNow();
 signals:
     void disksChanged();
     void stateChanged();
 private:
-    struct Step { QString label; QStringList argv; QString stdinData; };
+    struct Step { QString label; QStringList argv; QString stdinData;
+                  double weight = 1; };
     QList<Step> buildSteps(const QString& disk, const QString& fullName,
                            const QString& username, const QString& password,
-                           const QString& timezone, const QString& language) const;
+                           const QString& timezone, const QString& language,
+                           const QString& hint = {},
+                           const QString& avatarColor = {},
+                           const QString& keyboard = {}) const;
     QString diskRefusal(const QString& diskPath) const; // "" = allowed
     void appendLog(const QString& line);
     void runNextStep();
@@ -74,5 +109,6 @@ private:
     bool m_running = false, m_finished = false, m_failed = false;
     double m_progress = 0;
     QString m_status, m_log;
+    qint64 m_startedMs = 0;
     QProcess* m_proc = nullptr;
 };
