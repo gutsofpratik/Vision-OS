@@ -4,13 +4,18 @@
 #include <QProcess>
 #include <QString>
 #include <QVariantList>
+#include "captureoptions.h"
 // Capture via spectacle when installed (portal capture is the planned
 // native path, labelled as such — never faked). Capture is async so
 // the delay countdown stays live and can be cancelled; a cancelled or
 // failed capture removes any partial file. Annotation is native QML
 // Canvas over the captured file and saves a separate "-annotated" PNG
 // — the capture itself is never modified. Recent captures are the
-// real files in ~/Pictures, newest first.
+// real files in the chosen save folder, newest first. Capture
+// Options (Save to / Include Mouse Pointer / Copy after capture,
+// macOS Options-menu grammar) live in captureoptions.* and persist
+// in QSettings; annotated/cropped copies always land beside their
+// source image, wherever that is.
 class ShotBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Shot)
@@ -23,6 +28,13 @@ class ShotBackend : public QObject {
     Q_PROPERTY(bool busy READ busy NOTIFY changed)
     Q_PROPERTY(bool available READ available NOTIFY changed)
     Q_PROPERTY(QVariantList recents READ recents NOTIFY changed)
+    // Capture Options (persisted; see captureoptions.h).
+    Q_PROPERTY(QString saveLocation READ saveLocation NOTIFY changed)
+    Q_PROPERTY(QString saveLocationLabel READ saveLocationLabel NOTIFY changed)
+    Q_PROPERTY(QString saveDir READ saveDir NOTIFY changed)
+    Q_PROPERTY(bool includePointer READ includePointer NOTIFY changed)
+    Q_PROPERTY(bool copyAfter READ copyAfter NOTIFY changed)
+    Q_PROPERTY(QVariantList locations READ locations NOTIFY changed)
 public:
     explicit ShotBackend(QObject* parent = nullptr);
     QString status() const { return m_status; }
@@ -33,6 +45,15 @@ public:
     bool busy() const { return m_busy; }
     bool available() const { return m_available; }
     QVariantList recents() const { return m_recents; }
+    QString saveLocation() const { return m_options.saveLocation; }
+    QString saveLocationLabel() const;
+    QString saveDir() const;
+    bool includePointer() const { return m_options.includePointer; }
+    bool copyAfter() const { return m_options.copyAfter; }
+    QVariantList locations() const; // [{key,label,dir,checked}] menu order
+    Q_INVOKABLE void setSaveLocation(const QString& key);
+    Q_INVOKABLE void setIncludePointer(bool on);
+    Q_INVOKABLE void setCopyAfter(bool on);
     Q_INVOKABLE void capture(const QString& mode, int delaySeconds,
                              bool copyAfter = false);
     Q_INVOKABLE void cancelCapture();
@@ -51,7 +72,8 @@ public:
                                 bool deleteSource = false);
     Q_INVOKABLE void noteCropped(const QString& path, bool ok);
     Q_INVOKABLE void refreshRecents();
-    Q_INVOKABLE void openPictures();
+    Q_INVOKABLE void openSaveFolder();
+    Q_INVOKABLE void openPictures(); // alias of openSaveFolder (old QML)
     // Copy an image file to the system clipboard (real QClipboard).
     Q_INVOKABLE bool copyToClipboard(const QString& path);
     Q_INVOKABLE bool revealInFolder(const QString& path);
@@ -65,6 +87,8 @@ private:
     QVariantList m_recents;
     bool m_busy = false, m_isError = false, m_available = false;
     bool m_cancelled = false;
-    bool m_copyAfter = false;
+    bool m_copyAfter = false; // snapshot for the in-flight capture
+    shotoptions::Options m_options;
+    void persistOptions();
     QProcess m_proc;
 };
