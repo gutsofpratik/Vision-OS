@@ -120,3 +120,108 @@ public:
     QVariantList bluetoothDevices() const { return m_btDevices; }
     Q_INVOKABLE void refreshBluetooth();
     Q_INVOKABLE void setBluetoothPowered(bool on);
+    Q_INVOKABLE void setBluetoothDiscoverable(bool on);
+    Q_INVOKABLE void scanBluetooth(); // 10s discovery, then re-list
+    Q_INVOKABLE void bluetoothDeviceAction(const QString& verb, const QString& address);
+
+    bool soundBusy() const { return m_soundBusy; }
+    QString soundError() const { return m_soundError; }
+    double outputVolume() const { return m_outputVolume; }
+    bool outputMuted() const { return m_outputMuted; }
+    double inputVolume() const { return m_inputVolume; }
+    bool inputMuted() const { return m_inputMuted; }
+    QVariantList soundSinks() const { return m_sinks; }
+    QVariantList soundSources() const { return m_sources; }
+    Q_INVOKABLE void refreshSound();
+    Q_INVOKABLE void setOutputVolume(double v); // coalesced while busy
+    Q_INVOKABLE void setInputVolume(double v);
+    Q_INVOKABLE void setOutputMuted(bool muted);
+    Q_INVOKABLE void setInputMuted(bool muted);
+    Q_INVOKABLE void setDefaultSoundDevice(int id);
+
+    bool displayBusy() const { return m_displayBusy; }
+    QString displayError() const { return m_displayError; }
+    QVariantList backlights() const { return m_backlights; }
+    QVariantList screens() const { return m_screens; }
+    Q_INVOKABLE void refreshDisplay();
+    Q_INVOKABLE void setBrightness(const QString& name, int percent);
+
+    QString hostName() const;
+    QString osName() const;
+    QString kernel() const;
+    QString cpuArch() const;
+    QString qtVersion() const;
+    QString userName() const;
+    QString homePath() const;
+    QString initialPane() const;
+    QString initialSub() const;
+    QString initialSheet() const;
+    QString initialSubTitle() const;
+    QString uptime() const;
+    QString memory() const;
+    QString processor() const;
+    QString graphics() const;
+    QString displaySummary() const;
+    QString storageSummary() const;
+    QString dateTime() const;
+    QString timeZone() const;
+    QString language() const;
+    QVariantList networkInterfaces() const;
+    QString firewallStatus() const;
+    QString energyStatus() const;
+    QString cpuGovernor() const;
+    double storageUsedFraction() const;
+    QVariantList storageCategories() const;
+    QString trashSize() const;
+    QString defaultBrowser() const;
+    bool systemUpdateBusy() const { return m_sysBusy; }
+    bool systemUpdateChecked() const { return m_sysChecked; }
+    QString systemUpdateStatus() const { return m_sysStatus; }
+    QVariantList systemUpdates() const { return m_sysUpdates; }
+    QString snapshotStatus() const;
+    Q_INVOKABLE void checkSystemUpdates();
+    Q_INVOKABLE void applySystemUpdates(); // snapshot first, then -Syu
+signals:
+    void wifiChanged();
+    void bluetoothChanged();
+    void soundChanged();
+    void displayChanged();
+    void systemUpdateChanged();
+private:
+    struct CmdResult {
+        bool ok = false; // exit 0, no timeout, tool present
+        QString out, err;
+        QString error;   // exact failure text, empty when ok
+    };
+    using CmdCallback = std::function<void(const CmdResult&)>;
+    // Async, timeout-guarded, never through a shell (args stay args, so
+    // SSIDs/device names cannot inject). missingHint names the package
+    // to install when the tool is absent.
+    void run(const QString& program, const QStringList& args, int timeoutMs,
+             const QString& missingHint, CmdCallback cb);
+    void listWifiNetworks();
+    void refreshVolumes(bool fullStatus);
+    void applyVolume(bool output, double v);
+
+    bool m_wifiBusy = false, m_wifiStateKnown = false, m_wifiEnabled = false;
+    QString m_wifiError;
+    QVariantList m_wifiNetworks;
+
+    bool m_btBusy = false, m_btPowerKnown = false, m_btPowered = false, m_btDiscoverable = false;
+    QString m_btController, m_btError;
+    QVariantList m_btDevices;
+
+    bool m_soundBusy = false;
+    QString m_soundError;
+    double m_outputVolume = -1, m_inputVolume = -1;
+    bool m_outputMuted = false, m_inputMuted = false;
+    QVariantList m_sinks, m_sources;
+    double m_pendingOutputVolume = -1, m_pendingInputVolume = -1;
+
+    bool m_displayBusy = false;
+    QString m_displayError;
+    QVariantList m_backlights, m_screens;
+    bool m_sysBusy = false, m_sysChecked = false;
+    QString m_sysStatus;
+    QVariantList m_sysUpdates;
+};
