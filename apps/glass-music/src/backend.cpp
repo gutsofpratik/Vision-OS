@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "lyrics.h"
 #include "mpris.h"
 #include <QAudioDevice>
 #include <QAudioOutput>
@@ -391,6 +392,7 @@ void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
         // default-player fallback for exactly this track.
         if (m_currentPath != path) {
             m_currentPath = path;
+            loadLyrics(path);
             emit currentPathChanged();
         }
         setPlaybackError(QStringLiteral(
@@ -409,6 +411,7 @@ void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
     m_metaTitle.clear(); m_metaArtist.clear(); m_metaAlbum.clear();
     if (m_currentPath != path) {
         m_currentPath = path;
+        loadLyrics(path);
         emit currentPathChanged();
     }
     // Follow the current default output (headphones plugged in since
@@ -554,4 +557,39 @@ void MusicBackend::clearQueue() {
     m_queue.clear();
     emit queueChanged();
     publishMpris();
+}
+
+// ---- lyrics -----------------------------------------------------------
+// Sidecar .lrc / embedded ID3-FLAC-MP4 tags via src/lyrics.* (Qt has
+// no lyrics metadata key). Loaded on track change and re-read when
+// the lyrics panel opens; a track with none stays honestly empty.
+void MusicBackend::loadLyrics(const QString& path) {
+    QString source, sourceName;
+    const Lyrics::Document doc =
+        Lyrics::loadForTrack(path, &source, &sourceName);
+    m_lyricsLines.clear();
+    m_lyricsTimes.clear();
+    for (const Lyrics::Line& line : doc.lines) {
+        m_lyricsLines << QVariantMap{
+            {QStringLiteral("timeMs"), line.timeMs},
+            {QStringLiteral("text"), line.text}};
+        m_lyricsTimes.append(line.timeMs);
+    }
+    m_lyricsSynced = doc.synced;
+    m_lyricsSource = source;
+    m_lyricsSourceName = sourceName;
+    emit lyricsChanged();
+}
+void MusicBackend::reloadLyrics() {
+    if (!m_currentPath.isEmpty()) loadLyrics(m_currentPath);
+}
+int MusicBackend::lyricsIndexAt(qint64 positionMs) const {
+    if (!m_lyricsSynced || m_lyricsTimes.isEmpty()) return -1;
+    int lo = 0, hi = m_lyricsTimes.size();
+    while (lo < hi) { // first line starting after positionMs
+        const int mid = lo + (hi - lo) / 2;
+        if (m_lyricsTimes[mid] <= positionMs) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo - 1;
 }

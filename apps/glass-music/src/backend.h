@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QVector>
 
 class QAudioOutput;
 class QMediaPlayer;
@@ -55,6 +56,14 @@ class MusicBackend : public QObject {
     Q_PROPERTY(QString metaTitle READ metaTitle NOTIFY playbackChanged)
     Q_PROPERTY(QString metaArtist READ metaArtist NOTIFY playbackChanged)
     Q_PROPERTY(QString metaAlbum READ metaAlbum NOTIFY playbackChanged)
+    // Lyrics for the current track (src/lyrics.*): sidecar .lrc or
+    // embedded ID3/FLAC/MP4 tags; synced beats unsynced. Lines are
+    // [{timeMs, text}] with timeMs -1 when unsynced. lyricsSource is
+    // "sidecar", "embedded" or "" (none — stated, never invented).
+    Q_PROPERTY(QVariantList lyricsLines READ lyricsLines NOTIFY lyricsChanged)
+    Q_PROPERTY(bool lyricsSynced READ lyricsSynced NOTIFY lyricsChanged)
+    Q_PROPERTY(QString lyricsSource READ lyricsSource NOTIFY lyricsChanged)
+    Q_PROPERTY(QString lyricsSourceName READ lyricsSourceName NOTIFY lyricsChanged)
 public:
     explicit MusicBackend(QObject* parent = nullptr);
     QVariantList tracks() const { return m_tracks; }
@@ -94,6 +103,16 @@ public:
     QString metaTitle() const { return m_metaTitle; }
     QString metaArtist() const { return m_metaArtist; }
     QString metaAlbum() const { return m_metaAlbum; }
+    QVariantList lyricsLines() const { return m_lyricsLines; }
+    bool lyricsSynced() const { return m_lyricsSynced; }
+    QString lyricsSource() const { return m_lyricsSource; }
+    QString lyricsSourceName() const { return m_lyricsSourceName; }
+    // Line being sung at positionMs, or -1 (unsynced / before the
+    // first line). QML binds this to positionMs for the highlight.
+    Q_INVOKABLE int lyricsIndexAt(qint64 positionMs) const;
+    // Re-read sidecar/embedded lyrics for the current track (the
+    // panel calls this on open, so a .lrc added mid-playback shows).
+    Q_INVOKABLE void reloadLyrics();
     // Filename-derived facts for a library path (title/artist/album),
     // for the MPRIS metadata when the file carries no tags.
     QVariantMap trackFacts(const QString& path) const;
@@ -121,6 +140,7 @@ signals:
     void queueChanged();
     void volumeChanged();
     void currentPathChanged();
+    void lyricsChanged();
     // MPRIS Raise: the window lives in QML, so it listens for this.
     void raiseRequested();
 private:
@@ -129,6 +149,7 @@ private:
     void advance(bool manual); // end-of-track (manual=false) or Next
     void setPlaybackError(const QString& error);
     void publishMpris(); // PropertiesChanged for the player interface
+    void loadLyrics(const QString& path); // sidecar/embedded, on track change
     QVariantList m_tracks, m_playlists;
     QStringList m_favourites;
     QString m_error;
@@ -141,6 +162,10 @@ private:
     QStringList m_history;  // previously played paths (Previous)
     QString m_playbackError;
     QString m_metaTitle, m_metaArtist, m_metaAlbum;
+    QVariantList m_lyricsLines;
+    QVector<qint64> m_lyricsTimes; // parallel to m_lyricsLines, synced only
+    bool m_lyricsSynced = false;
+    QString m_lyricsSource, m_lyricsSourceName;
     double m_volume = 0.8;
     bool m_muted = false;
     bool m_shuffle = false;
