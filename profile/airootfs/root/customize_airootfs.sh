@@ -32,6 +32,11 @@ systemctl enable NetworkManager.service
 systemctl enable bluetooth.service
 systemctl enable sddm.service
 systemctl set-default graphical.target
+# Firmware metadata refresh (LVFS); applying updates stays a
+# deliberate user action in Settings/Store, never silent.
+if command -v fwupdmgr >/dev/null 2>&1; then
+  systemctl enable fwupd-refresh.timer
+fi
 
 # Snapper root config + timeline/pre-post.
 # The "root" config ships statically (airootfs/etc/snapper/configs/root,
