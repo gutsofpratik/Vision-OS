@@ -1,0 +1,120 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import GlassUI
+import GlassFiles
+// Inspector: preview, name/kind, metadata rows, real tag editing
+// (xattr on the file; refusal surfaces the exact OS error).
+GlassPanel {
+    id: root
+    property int row: -1; radius: 14; color: Theme.grouped
+    border.width: 0
+    property var currentTags: []
+    property var info: ({})
+    signal quickLookRequested()
+    function refresh() {
+        currentTags = row >= 0 ? Files.tagsForRow(row) : []
+        info = row >= 0 ? Files.infoMap(row) : ({})
+    }
+    onRowChanged: refresh()
+    Component.onCompleted: refresh()
+    Connections { target: Files as QtObject
+        function onTagsChanged() { root.refresh() }
+        function onPathChanged() { root.refresh() } }
+    component MetaRow: Row {
+        property string label: ""; property string value: ""
+        width: parent ? parent.width : 232; spacing: 8
+        Text { width: 74; text: parent.label; color: Theme.muted
+            font.family: Theme.font; font.pixelSize: 11
+            horizontalAlignment: Text.AlignRight }
+        Text { width: parent.width - 82; text: parent.value; color: Theme.text
+            font.family: Theme.font; font.pixelSize: 11; wrapMode: Text.Wrap }
+    }
+    Flickable { anchors.fill: parent; clip: true
+        contentHeight: col.implicitHeight + 28
+        Column { id: col; anchors.left: parent.left; anchors.right: parent.right
+            anchors.margins: 16; y: 16; spacing: 10
+            Item { width: parent.width; height: 128
+                Rectangle { anchors.fill: parent; radius: 12; color: Theme.capsule }
+                Image { anchors.fill: parent; anchors.margins: 6
+                    visible: root.info.isImage === true
+                    source: visible ? Files.fileUrl(root.info.path) : ""
+                    asynchronous: true; cache: true
+                    fillMode: Image.PreserveAspectFit
+                    sourceSize.width: 464; sourceSize.height: 256 }
+                FileIcon { anchors.centerIn: parent
+                    visible: root.info.isImage !== true
+                    width: 88; height: 88
+                    name: root.info.name || ""; suffix: root.info.suffix || ""
+                    kind: root.info.kind || ""; isDir: root.info.isDir === true } }
+            Text { width: parent.width; text: root.info.name || ""
+                color: Theme.text; font.family: Theme.font
+                font.pixelSize: Theme.title3; font.weight: Font.DemiBold
+                wrapMode: Text.Wrap }
+            Text { width: parent.width
+                text: (root.info.kind || "") + " · " + (root.info.size || "")
+                color: Theme.muted; font.family: Theme.font; font.pixelSize: 11 }
+            Rectangle { width: parent.width; height: 1; color: Theme.separator }
+            MetaRow { label: qsTr("Modified"); value: root.info.modified || "—" }
+            MetaRow { label: qsTr("Created"); value: root.info.created || "—" }
+            MetaRow { label: qsTr("Where"); value: root.info.where || "—" }
+            MetaRow { visible: root.info.isDir === true
+                label: qsTr("Items"); value: String(root.info.items || 0) }
+            MetaRow { label: qsTr("Access")
+                value: (root.info.readable ? qsTr("Read") : qsTr("No read"))
+                       + (root.info.writable ? qsTr(" & Write") : "") }
+            Rectangle { width: parent.width; height: 1; color: Theme.separator }
+            Text { text: qsTr("Tags"); color: Theme.muted
+                font.family: Theme.font; font.pixelSize: Theme.subhead
+                font.weight: Font.DemiBold }
+            Flow { width: parent.width; spacing: 6
+                Repeater { model: root.currentTags
+                    delegate: Rectangle { id: chip
+                        required property string modelData
+                        width: chipText.implicitWidth + 30; height: 24; radius: 12
+                        color: Theme.capsule; border.color: Theme.hairline; border.width: 1
+                        Text { id: chipText; anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: chip.modelData; color: Theme.text
+                            font.family: Theme.font; font.pixelSize: Theme.subhead }
+                        GlassIcon { anchors.right: parent.right
+                            anchors.rightMargin: 7
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "x"; width: 10; height: 10; color: Theme.muted }
+                        MouseArea { anchors.fill: parent
+                            onClicked: Files.setTagsForRow(root.row,
+                                root.currentTags.filter(
+                                    function(t) { return t !== chip.modelData })) } } } }
+            Row { spacing: 6
+                Repeater { model: ["Red", "Orange", "Yellow", "Green", "Blue", "Purple", "Grey"]
+                    delegate: Rectangle { id: preset
+                        required property string modelData
+                        width: 18; height: 18; radius: 9
+                        color: dots.tagColor(preset.modelData)
+                        border.color: root.currentTags.indexOf(preset.modelData) >= 0
+                                      ? Theme.text : Theme.hairline
+                        border.width: root.currentTags.indexOf(preset.modelData) >= 0 ? 2 : 1
+                        MouseArea { anchors.fill: parent; onClicked: {
+                            if (root.currentTags.indexOf(preset.modelData) >= 0)
+                                Files.setTagsForRow(root.row, root.currentTags.filter(
+                                    function(t) { return t !== preset.modelData }))
+                            else Files.setTagsForRow(root.row,
+                                root.currentTags.concat([preset.modelData])) } } } }
+                TagDots { id: dots; visible: false; tags: [] } }
+            Row { spacing: 8
+                GlassTextField { id: newTag; width: 140
+                    placeholder: qsTr("Custom tag"); onAccepted: addButton.clicked() }
+                GlassButton { id: addButton; label: qsTr("Add"); onClicked: {
+                    if (newTag.text.trim().length === 0) return
+                    Files.setTagsForRow(root.row, root.currentTags.concat([newTag.text.trim()]))
+                    newTag.text = "" } } }
+            Row { spacing: 8
+                GlassButton { label: qsTr("Open"); primary: true
+                    onClicked: Files.openIndex(root.row) }
+                GlassButton { label: qsTr("Quick Look")
+                    onClicked: root.quickLookRequested() } }
+            GlassButton { label: qsTr("Move to Trash"); danger: true
+                onClicked: Files.trashIndex(root.row) }
+        }
+    }
+}
