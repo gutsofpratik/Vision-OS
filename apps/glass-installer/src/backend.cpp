@@ -261,7 +261,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         "echo vision > /etc/hostname && "
         "printf \"HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)\\n\" > /etc/mkinitcpio.conf.d/vision.conf && "
         "mkinitcpio -P && "
-        "systemctl enable sddm NetworkManager systemd-timesyncd fstrim.timer && "
+        "systemctl enable sddm NetworkManager systemd-timesyncd fstrim.timer fwupd-refresh.timer && "
         "sed -i \"s/^# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/\" /etc/sudoers'"), {}};
     s << Step{tr("Creating your account"), sh(
         "arch-chroot /mnt useradd -m -G wheel -c \"" + fullName + "\" " + username),
