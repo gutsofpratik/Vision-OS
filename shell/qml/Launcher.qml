@@ -126,6 +126,32 @@ Window {
                 onArrowPressed: (dx, dy) => win.moveSelection(dx, dy)
                 onEscapePressed: ShellState.closeOverlays() }
             Item { width: parent.width; height: parent.height - 110
+                // One selection plate glides between cells (arrow
+                // keys + hover) instead of per-cell colour swaps.
+                Rectangle { id: selPlate; radius: 20; color: Theme.off
+                    border.color: Theme.hairline; border.width: 1
+                    width: 112; height: 114
+                    readonly property int cols: Math.max(1,
+                        Math.floor(grid.width / grid.cellWidth))
+                    x: grid.currentIndex >= 0
+                       ? (grid.currentIndex % cols) * grid.cellWidth + 4
+                         - grid.contentX : -200
+                    y: grid.currentIndex >= 0
+                       ? Math.floor(grid.currentIndex / cols)
+                         * grid.cellHeight + 4 - grid.contentY : -200
+                    opacity: grid.currentIndex >= 0 && win.open ? 1 : 0
+                    Behavior on x { enabled: !grid.moving
+                                    && selPlate.opacity > 0.5
+                                    && !Theme.reduceMotion
+                        SpringAnimation { spring: Theme.springSnap
+                        damping: Theme.springDamping; epsilon: 0.1 } }
+                    Behavior on y { enabled: !grid.moving
+                                    && selPlate.opacity > 0.5
+                                    && !Theme.reduceMotion
+                        SpringAnimation { spring: Theme.springSnap
+                        damping: Theme.springDamping; epsilon: 0.1 } }
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0 : 120 } } }
                 GridView { id: grid; anchors.fill: parent
                     cellWidth: 120; cellHeight: 122; clip: true
                     // Focus stays in the search field; the grid only
@@ -158,15 +184,8 @@ Window {
                                 duration: Theme.reduceMotion ? 0 : 380
                                 easing.type: Easing.OutQuint }
                             running: !win.primed }
-                        Rectangle { anchors.fill: parent; anchors.margins: 4
-                            radius: 20
-                            color: cell.index === grid.currentIndex
-                                   ? Theme.off : "transparent"
-                            border.color: cell.index === grid.currentIndex
-                                          ? Theme.hairline : "transparent"
-                            border.width: 1
-                            Behavior on color { ColorAnimation {
-                                duration: Theme.fadeMs } } }
+                        // Selection plate lives outside the grid
+                        // (selPlate above) so it can glide.
                         Column { anchors.centerIn: parent; spacing: 8
                             scale: cellMouse.pressed ? 0.92 : 1.0
                             Behavior on scale { SpringAnimation {
