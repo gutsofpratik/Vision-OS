@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
+<component type="desktop-application">
+  <id>org.glassos.Weather</id>
+  <name>Weather</name>
+  <summary>Live weather for your saved places, from Open-Meteo</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description><p>Vision Weather (skeleton, not yet released).</p></description>
+  <launchable type="desktop-id">org.glassos.Weather.desktop</launchable>
+</component>
