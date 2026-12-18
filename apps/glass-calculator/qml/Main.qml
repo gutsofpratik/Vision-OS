@@ -873,3 +873,115 @@ GlassWindow {
                 readonly property real keyH: win.mode === "basic" ? keyW : 44
 
                 // Right-aligned display, no slab.
+                Item { width: parent.width
+                       height: win.mode === "programmer" ? 78 : 86
+                    Text { anchors.right: parent.right; anchors.top: parent.top
+                           width: parent.width; horizontalAlignment: Text.AlignRight
+                           elide: Text.ElideLeft
+                           text: win.errorText.length ? win.errorText
+                                                      : win.displaySub()
+                           color: win.errorText.length ? Theme.danger
+                                                       : Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.callout }
+                    Text { id: mainDisplay
+                           anchors.right: parent.right; anchors.bottom: parent.bottom
+                           width: parent.width; horizontalAlignment: Text.AlignRight
+                           elide: Text.ElideLeft
+                           text: win.displayMain(); color: Theme.text
+                           font.family: Theme.font; font.weight: Font.Light
+                           font.pixelSize: text.length <= 8 ? 52
+                               : text.length <= 11 ? 42
+                               : text.length <= 15 ? 34
+                               : text.length <= 20 ? 27 : 21 }
+                }
+
+                // Programmer strip: ASCII/Unicode · Hide Binary · base
+                Row { visible: win.mode === "programmer"; spacing: 8
+                    CapsuleBtn { id: asciiBtn; label: qsTr("ASCII")
+                                 selected: !win.progUnicode
+                                 onTapped: { win.progUnicode = false
+                                             win.savePrefs() } }
+                    CapsuleBtn { id: unicodeBtn; label: qsTr("Unicode")
+                                 selected: win.progUnicode
+                                 onTapped: { win.progUnicode = true
+                                             win.savePrefs() } }
+                    Item { height: 1
+                           width: Math.max(4, calcCol.width - asciiBtn.width
+                               - unicodeBtn.width - binaryBtn.width
+                               - baseRow.width - 32) }
+                    CapsuleBtn { id: binaryBtn
+                                 label: win.showBinary ? qsTr("Hide Binary")
+                                                       : qsTr("Show Binary")
+                                 onTapped: { win.showBinary = !win.showBinary
+                                             win.applySize(); win.savePrefs() } }
+                    Row { id: baseRow; spacing: 2
+                        Repeater { model: [8, 10, 16]
+                            CapsuleBtn { required property int modelData
+                                         label: String(modelData)
+                                         selected: win.progBase === modelData
+                                         onTapped: win.progSetBase(modelData) } } }
+                }
+                // Binary strip: 64 bits, groups of four, click a bit.
+                Column { visible: win.mode === "programmer" && win.showBinary
+                         width: parent.width; spacing: 3
+                    Repeater { model: [32, 0]
+                        Column { id: bitBlock; required property int modelData
+                                 width: calcCol.width; spacing: 1
+                            Row { spacing: 10
+                                Repeater { model: 8
+                                    Row { id: bitGroup; required property int index
+                                          spacing: 0
+                                        Repeater { model: 4
+                                            Item { id: bitCell
+                                                   required property int index
+                                                   readonly property int bit:
+                                                       bitBlock.modelData + 31
+                                                       - (bitGroup.index * 4
+                                                          + index)
+                                                   width: (calcCol.width - 70) / 32
+                                                   height: 17
+                                                Text { anchors.centerIn: parent
+                                                       text: bitCell.bit < 32
+                                                           && ((win.progValue >>> bitCell.bit) & 1) ? "1" : "0"
+                                                       color: text === "1" ? Theme.text : Theme.muted
+                                                       opacity: bitCell.bit >= 32 ? 0.32
+                                                              : text === "1" ? 1 : 0.55
+                                                       font.family: Theme.monoFont; font.pixelSize: 11 }
+                                                MouseArea { anchors.fill: parent
+                                                            enabled: bitCell.bit < 32
+                                                            onClicked: win.progToggleBit(bitCell.bit) } } } } }
+                            }
+                            Item { width: parent.width; height: 11
+                                Text { x: 0; text: String(bitBlock.modelData + 31)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: 9 }
+                                Text { x: parent.width / 2 - 6
+                                       text: String(bitBlock.modelData + 15)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: 9 }
+                                Text { anchors.right: parent.right
+                                       visible: bitBlock.modelData === 0
+                                       text: String(bitBlock.modelData)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: 9 } } } }
+                }
+
+                // Keypad
+                Column { spacing: calcCol.gap
+                    Repeater {
+                        model: win.mode === "scientific" ? win.sciRows()
+                             : win.mode === "programmer" ? win.progRows()
+                             : win.basicRows()
+                        Row { id: keyRow; required property var modelData
+                              spacing: calcCol.gap
+                            Repeater { model: keyRow.modelData
+                                Key { required property var modelData
+                                      label: modelData.l; act: modelData.a
+                                      kind: modelData.k
+                                      keyW: calcCol.keyW * (modelData.s || 1)
+                                            + calcCol.gap * ((modelData.s || 1) - 1)
+                                      keyH: calcCol.keyH
+                                      active: (modelData.k === "op"
+                                               && (win.pendingOp === modelData.a
+                                                   || win.progPending === modelData.a))
+                                              || (modelData.a === "second" && win.second)
