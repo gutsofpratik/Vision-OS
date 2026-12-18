@@ -135,3 +135,150 @@ GlassWindow {
     readonly property bool chromeShown: win.chromeHover
         || win.profileOpen || win.findOpen
     function pokeChrome() { win.chromeHover = true; chromeTimer.restart() }
+    Timer { id: chromeTimer; interval: 800
+            onTriggered: win.chromeHover = false }
+
+    // tabs: [{tid,title,cwd,split:"none|right|below",active,panes:[{sid,log,history,histIdx,alive}]}]
+    property var tabs: []
+    property int current: -1
+    property int nextTid: 1
+    property var paneViews: ({}) // sid -> delegate item (find/focus)
+    // Pane/tab objects are mutated in place and revision bumped, so output
+    // chunks never recreate pane delegates (which would eat typed input).
+    property int revision: 0
+    readonly property var tab: (current >= 0 && current < tabs.length) ? tabs[current] : null
+    readonly property var pane: (tab && tab.active >= 0 && tab.active < tab.panes.length)
+                                ? tab.panes[tab.active] : null
+
+    Component.onCompleted: {
+        Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
+        Theme.glassAlpha = Prefs.glassAlpha
+        Theme.reduceTransparency = Prefs.reduceTransparency
+        Theme.reduceMotion = Prefs.reduceMotion
+        var saved = Term.setting("profile", "")
+        if (saved) win.profileId = saved
+        win.fontSize = Math.max(11, Math.min(18,
+            parseInt(Term.setting("fontSize", "13")) || 13))
+        win.fontFamily = Term.setting("fontFamily", "")
+        win.cursorStyle = Term.setting("cursorStyle", "block")
+        win.newTab()
+    }
+    function setProfile(id) {
+        win.profileId = id; Term.setSetting("profile", id) }
+    function setFontSize(n) {
+        win.fontSize = Math.max(11, Math.min(18, n))
+        Term.setSetting("fontSize", String(win.fontSize)); win.resizeAll() }
+    function gridCols() {
+        return win.tab && win.tab.split === "right" ? win.tab.panes.length : 1 }
+    function gridRows() {
+        return win.tab && win.tab.split === "below" ? win.tab.panes.length : 1 }
+    function paneCols() {
+        var w = win.width / win.gridCols() - 24
+        return Math.max(20, Math.floor(w / (win.fontSize * 0.62))) }
+    function paneRows() {
+        var h = (win.height - win.titlebarH) / win.gridRows() - 20
+        return Math.max(5, Math.floor(h / (win.fontSize * 1.35))) }
+    function resizeAll() {
+        for (var i = 0; i < win.tabs.length; i++)
+            for (var j = 0; j < win.tabs[i].panes.length; j++)
+                if (win.tabs[i].panes[j].alive)
+                    Term.resize(win.tabs[i].panes[j].sid, win.paneCols(), win.paneRows()) }
+    onWidthChanged: win.resizeAll()
+    onHeightChanged: win.resizeAll()
+
+    // Title: real user / shell / PTY size. User only when the shell
+    // has actually told us (OSC 7 cwd under /home/<user>, /Users/<user>
+    // or /root, or an OSC title "user@host…"); otherwise the segment
+    // is omitted rather than invented.
+    function shellName() {
+        var parts = String(Term.shell || "").split("/")
+        return parts[parts.length - 1] || "shell" }
+    function userName() {
+        if (Term.userName) return Term.userName
+        var cwd = (win.tab && win.tab.cwd) ? win.tab.cwd : ""
+        var m = cwd.match(/^\/(?:home|Users)\/([^\/]+)/)
+        if (m) return m[1]
+        if (/^\/root(\/|$)/.test(cwd)) return "root"
+        var t = (win.tab && win.tab.title) ? win.tab.title : ""
+        m = t.match(/^([A-Za-z0-9._-]+)@/)
+        return m ? m[1] : "" }
+    function titleText() {
+        var parts = new Array()
+        var u = win.userName()
+        if (u) parts.push(u)
+        parts.push(win.shellName())
+        parts.push(win.paneCols() + "×" + win.paneRows())
+        return parts.join(" — ") }
+
+    function makePane(cwd) {
+        var sid = Term.createSessionIn(win.paneCols(), win.paneRows(),
+                                       cwd || (win.tab && win.tab.cwd) || "")
+        return { sid: sid, alive: sid > 0, history: [], histIdx: -1,
+                 log: sid > 0 ? "" : qsTr("Could not start %1 — see error below.\n").arg(Term.shell) } }
+    function newTab(cwd) {
+        var p = win.makePane(cwd)
+        var t = { tid: win.nextTid++, title: qsTr("Shell %1").arg(win.tabs.length + 1),
+                  cwd: "", split: "none", active: 0, panes: [p] }
+        win.tabs = win.tabs.concat([t]); win.current = win.tabs.length - 1
+        win.focusActive() }
+    function cycleTab(dir) {
+        if (win.tabs.length < 2) return
+        win.current = ((win.current + dir) % win.tabs.length
+                       + win.tabs.length) % win.tabs.length
+        win.focusActive() }
+    function splitPane(dir) {
+        if (!win.tab || win.tab.panes.length >= 4) return
+        var p = win.makePane()
+        var copy = win.tabs.slice()
+        var t = Object.assign({}, copy[win.current])
+        t.panes = t.panes.concat([p]); t.split = dir; t.active = t.panes.length - 1
+        copy[win.current] = t; win.tabs = copy
+        win.resizeAll(); win.focusActive() }
+    function closePaneAt(tabIdx, paneIdx) {
+        if (tabIdx < 0 || tabIdx >= win.tabs.length) return
+        var t = win.tabs[tabIdx]
+        if (paneIdx < 0 || paneIdx >= t.panes.length) return
+        if (t.panes[paneIdx].alive) Term.closeSession(t.panes[paneIdx].sid)
+        if (t.panes.length === 1) { // last pane closes the tab
+            var rest = win.tabs.slice(); rest.splice(tabIdx, 1); win.tabs = rest
+            win.current = Math.min(win.current, win.tabs.length - 1)
+            if (win.tabs.length === 0) win.newTab(); else win.focusActive()
+            return }
+        var copy = win.tabs.slice()
+        var nt = Object.assign({}, copy[tabIdx])
+        nt.panes = nt.panes.slice(); nt.panes.splice(paneIdx, 1)
+        if (nt.panes.length === 1) nt.split = "none"
+        nt.active = Math.min(nt.active, nt.panes.length - 1)
+        copy[tabIdx] = nt; win.tabs = copy
+        win.resizeAll(); win.focusActive() }
+    function closeTab(idx) {
+        if (idx < 0 || idx >= win.tabs.length) return
+        for (var i = 0; i < win.tabs[idx].panes.length; i++)
+            if (win.tabs[idx].panes[i].alive)
+                Term.closeSession(win.tabs[idx].panes[i].sid)
+        if (win.tabs[idx].cwd) win.closedCwds = win.closedCwds.concat([win.tabs[idx].cwd])
+        var rest = win.tabs.slice(); rest.splice(idx, 1); win.tabs = rest
+        win.current = Math.min(win.current, win.tabs.length - 1)
+        if (win.tabs.length === 0) win.newTab(); else win.focusActive() }
+    function reopenTab() {
+        if (win.closedCwds.length === 0) { win.newTab(); return }
+        var cwd = win.closedCwds[win.closedCwds.length - 1]
+        win.closedCwds = win.closedCwds.slice(0, -1)
+        win.newTab(cwd) }
+    function exportTranscript() {
+        if (!win.pane) return
+        var path = Term.saveTranscript(win.pane.log,
+                                       (win.tab ? win.tab.title : "terminal"))
+        win.statusText = path ? qsTr("Saved %1").arg(path)
+                              : qsTr("Could not save transcript")
+        statusTimer.restart() }
+    Timer { id: statusTimer; interval: 4000; onTriggered: win.statusText = "" }
+    function patchPane(sid, fn) {
+        for (var i = 0; i < win.tabs.length; i++)
+            for (var j = 0; j < win.tabs[i].panes.length; j++)
+                if (win.tabs[i].panes[j].sid === sid) {
+                    fn(win.tabs[i].panes[j]); win.revision++; return } }
+    function patchTabOf(sid, fn) {
+        for (var i = 0; i < win.tabs.length; i++)
+            for (var j = 0; j < win.tabs[i].panes.length; j++)
+                if (win.tabs[i].panes[j].sid === sid) {
