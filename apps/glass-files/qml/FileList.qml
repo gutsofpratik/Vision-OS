@@ -37,11 +37,13 @@ Item {
         const paths = dragPaths(row)
         let urls = []
         for (let i = 0; i < paths.length; ++i) urls.push(model.fileUrl(paths[i]))
+        // Payload lines are file URLs, not raw paths: percent-encoding
+        // keeps a newline in a filename from splitting the payload.
         return { "text/uri-list": urls.join("\r\n"),
                  "text/plain": paths.join("\n"),
                  "application/x-vision-files": paneId + "\n"
                      + (dragForceCopy ? "copy" : "auto") + "\n"
-                     + paths.join("\n") }
+                     + urls.join("\n") }
     }
     // Selection settles on press (Finder grammar) so the drag mime
     // data is final before the drag threshold; pressing a selected
@@ -192,16 +194,16 @@ Item {
                         ? root.dropHandler("probe", drag, row.path, root.model)
                         : ""
                     if (a.length > 0)
-                        drag.accept(a === "copy" ? Qt.CopyAction
-                                                  : Qt.MoveAction)
+                        drag.accept(a === "move" ? Qt.MoveAction
+                                                  : Qt.CopyAction)
                     else drag.accepted = false }
                 onDropped: drop => {
                     const a = root.dropHandler
                         ? root.dropHandler("drop", drop, row.path, root.model)
                         : ""
                     if (a.length > 0)
-                        drop.accept(a === "copy" ? Qt.CopyAction
-                                                  : Qt.MoveAction)
+                        drop.accept(a === "move" ? Qt.MoveAction
+                                                  : Qt.CopyAction)
                     else drop.accepted = false } }
         }
     }
