@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Archive
+Comment=Open, extract and create archives
+Exec=glass-archive %f
+Icon=org.glassos.Archive
+Terminal=false
+Categories=Utility;Archiving;
+MimeType=application/zip;application/x-tar;application/gzip;application/x-xz;application/x-bzip2;application/x-7z-compressed;
