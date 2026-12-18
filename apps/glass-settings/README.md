@@ -174,3 +174,58 @@ fake nmcli/xdg tools + temp XDG dirs: 35/35 checks pass (defaults
 read/set/confirm + invalid candidate, login list/disable/enable/
 system-read-only/add/duplicate/remove, known list/auto-join
 off/on/forget/bad-uuid).
+
+## Dec 18, 2026 — Tier-B wiring (Bluetooth/brightness/audio/power/users/printers/accessibility)
+- **Bluetooth** (already power/scan/pair/connect/disconnect/forget):
+  discoverable timeout is a real picker (`bluetoothctl
+  discoverable-timeout`, re-read from `show`, mismatch named);
+  device Details reads `bluetoothctl info` for the selected device
+  (name/address/paired/connected/trusted/battery — absent battery
+  is "Not reported", never 0%); Trust/Untrust are real verbs; every
+  device verb is confirmed by re-reading `info`, and power/
+  discoverable require bluetoothctl's "succeeded" line, else its
+  exact output is the error. Pairing-agent UI and device rename
+  remain labelled gaps.
+- **Brightness**: sysfs/brightnessctl writes now verify by re-read
+  and name a mismatch ("Brightness is X%, not the Y% requested").
+  Resolution/arrangement/Night Shift/True Tone stay labelled.
+- **Audio**: volume/mute/devices stay wpctl; left–right **balance**
+  is real via `pactl get/set-sink-volume @DEFAULT_SINK@`
+  (total channel volume preserved, re-read confirmed, separate
+  error so missing pactl never masks wpctl). Wired in Sound and
+  Accessibility. Mono audio, alert sounds, input meter stay
+  labelled (mono needs a remap-module lifecycle).
+- **Energy**: power profile picker via `powerprofilesctl list/set`
+  (only profiles the daemon reports, re-read confirmed); battery
+  health/cycles/condition from `/sys/class/power_supply` refined
+  by `upower -i` when present (absent = "Not reported"); sleep
+  policy (IdleAction/IdleActionSec, lid, power key) read from
+  logind.conf + drop-ins with documented defaults — changing it is
+  privileged and labelled as such. Charge limit/optimised
+  charging/schedule/usage history stay labelled.
+- **Users**: real account list via `getent passwd` (human uids +
+  signed-in user), administrator from wheel/sudo/admin membership
+  (`getent group` + `id` groups). Add User / Change Password
+  sheets stay disabled and labelled — privileged, no secret
+  collected. Guest/automatic-login/login-window rows stay labelled.
+- **Printers & Scanners**: real CUPS list via `lpstat -p/-a/-d`
+  (state, accepting, default; "No destinations" is an empty list,
+  not an error); clicking a printer sets the per-user default via
+  `lpoptions -d`, confirmed by re-reading `lpstat -d`. Adding a
+  printer (CUPS admin/discovery) and sharing stay labelled.
+- **Accessibility**: all `accessibility-*`/`a11y-*` rows now
+  persist to the shared `a11y/<key>` store (glass-ui.conf, same
+  store the shell/lock read for reduce motion/transparency, which
+  remain live) with fallback to the old Settings-local value;
+  detail text says "shell integration pending" where nothing
+  consumes the key yet — persisted, not faked. Balance is the live
+  audio balance above.
+Verification: glass-settings compiled clean and qmllint was at the
+pre-existing 11 warnings + 2 new QVariantMap-access warnings
+(fixed by untyped-var access) before a VM reboot wiped Qt6 dev
+mid-pass; after the reboot only structural lint could rerun
+(16 QML, 9 pre-existing superseded-file errors, no balance
+errors). Coordinator must rerun compile+qmllint and screenshot
+Energy/Users/Printers/Bluetooth-device/Accessibility. No fake-tool
+harness this pass (Qt wiped before it could build) — parsers are
+written against documented tool output formats above.
