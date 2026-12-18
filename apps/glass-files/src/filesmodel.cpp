@@ -1,5 +1,7 @@
 #include "filesmodel.h"
+#include "openwith.h"
 #include <QClipboard>
+#include <QMimeDatabase>
 #include <QDesktopServices>
 #include <QDirIterator>
 #include <QFile>
@@ -302,20 +304,162 @@ void FilesModel::openIndex(int row) {
     if (row < 0 || row >= m_entries.size()) return;
     openPath(m_entries.at(row).absoluteFilePath());
 }
+static void recordRecent(const QString& absPath) {
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    QStringList rec = s.value(QStringLiteral("recentPaths")).toStringList();
+    rec.removeAll(absPath);
+    rec.prepend(absPath);
+    while (rec.size() > 40) rec.removeLast();
+    s.setValue(QStringLiteral("recentPaths"), rec);
+}
 void FilesModel::openPath(const QString& path) {
     const QFileInfo fi(path);
     if (!fi.exists()) { emit error(tr("That item no longer exists: %1").arg(path)); return; }
     if (fi.isDir()) navigate(fi.absoluteFilePath());
     else {
-        QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
-        QStringList rec = s.value(QStringLiteral("recentPaths")).toStringList();
-        rec.removeAll(fi.absoluteFilePath());
-        rec.prepend(fi.absoluteFilePath());
-        while (rec.size() > 40) rec.removeLast();
-        s.setValue(QStringLiteral("recentPaths"), rec);
+        recordRecent(fi.absoluteFilePath());
         if (!QDesktopServices::openUrl(QUrl::fromLocalFile(fi.absoluteFilePath())))
             emit error(tr("No default app could open %1.").arg(fi.fileName()));
     }
+}
+// ---- Open With ----
+static QString mimeOf(const QFileInfo& fi) {
+    if (fi.isDir()) return QStringLiteral("inode/directory");
+    return QMimeDatabase().mimeTypeForFile(fi).name();
+}
+static QStringList mimeChain(const QString& mime) {
+    QStringList chain{mime};
+    // Breadth-first over parent types (text/x-c -> text/plain ->
+    // application/octet-stream), cycle-safe.
+    for (int i = 0; i < chain.size(); ++i)
+        for (const QString& parent :
+             QMimeDatabase().mimeTypeForName(chain.at(i)).parentMimeTypes())
+            if (!chain.contains(parent)) chain.append(parent);
+    return chain;
+}
+static QVariantMap appMap(const OpenWith::App& app) {
+    QVariantMap m;
+    m[QStringLiteral("id")] = app.id;
+    m[QStringLiteral("name")] = app.name;
+    m[QStringLiteral("comment")] = app.comment;
+    m[QStringLiteral("icon")] = app.icon;
+    m[QStringLiteral("terminal")] = app.terminal;
+    m[QStringLiteral("isDefault")] = app.isDefault;
+    return m;
+}
+QVariantList FilesModel::openWithApps(const QString& path) const {
+    const QFileInfo fi(path);
+    if (!fi.exists()) return {};
+    const QString mime = mimeOf(fi);
+    QVariantList out;
+    for (const OpenWith::App& app : OpenWith::appsFor(mime, mimeChain(mime)))
+        out.append(appMap(app));
+    return out;
+}
+QVariantList FilesModel::allOpenWithApps(const QString& path) const {
+    const QFileInfo fi(path);
+    if (!fi.exists()) return {};
+    const QString mime = mimeOf(fi);
+    QSet<QString> recommended;
+    QString defaultId;
+    for (const OpenWith::App& app : OpenWith::appsFor(mime, mimeChain(mime))) {
+        recommended.insert(app.id);
+        if (app.isDefault) defaultId = app.id;
+    }
+    QVariantList out;
+    for (OpenWith::App app : OpenWith::allApps()) {
+        app.isDefault = app.id == defaultId;
+        QVariantMap m = appMap(app);
+        m[QStringLiteral("recommended")] = recommended.contains(app.id);
+        out.append(m);
+    }
+    return out;
+}
+QString FilesModel::defaultAppName(const QString& path) const {
+    const QFileInfo fi(path);
+    if (!fi.exists() || fi.isDir()) return {};
+    const QString mime = mimeOf(fi);
+    for (const OpenWith::App& app : OpenWith::appsFor(mime, mimeChain(mime)))
+        if (app.isDefault) return app.name;
+    return {};
+}
+bool FilesModel::openWithPaths(const QStringList& paths,
+                               const QString& appId, bool always) {
+    QStringList abs;
+    for (const QString& p : paths) {
+        const QFileInfo fi(p);
+        if (!fi.exists()) {
+            emit error(tr("That item no longer exists: %1").arg(p));
+            return false;
+        }
+        abs.append(fi.absoluteFilePath());
+    }
+    if (abs.isEmpty()) return false;
+    const OpenWith::App app = OpenWith::findApp(appId);
+    if (app.id.isEmpty()) {
+        emit error(tr("That application is no longer installed: %1").arg(appId));
+        return false;
+    }
+    // Terminal apps need a real terminal to run in. Prefer the
+    // freedesktop launcher, then $TERMINAL -e; refuse exactly
+    // rather than starting an invisible process that hangs.
+    QStringList terminalPrefix;
+    if (app.terminal) {
+        const QString xdgTerm =
+            QStandardPaths::findExecutable(QStringLiteral("xdg-terminal-exec"));
+        const QString envTerm = qEnvironmentVariable("TERMINAL");
+        if (!xdgTerm.isEmpty()) terminalPrefix = {xdgTerm, QStringLiteral("--")};
+        else if (!envTerm.isEmpty()) {
+            const QString exe = QStandardPaths::findExecutable(envTerm);
+            if (!exe.isEmpty()) terminalPrefix = {exe, QStringLiteral("-e")};
+        }
+        if (terminalPrefix.isEmpty()) {
+            emit error(tr("%1 runs in a terminal, and no terminal "
+                          "launcher (xdg-terminal-exec or $TERMINAL) "
+                          "is available.").arg(app.name));
+            return false;
+        }
+    }
+    const QList<QStringList> invocations =
+        OpenWith::execIsMulti(app)
+            ? QList<QStringList>{abs}
+            : [&] {
+                  QList<QStringList> one;
+                  for (const QString& f : abs) one.append({f});
+                  return one;
+              }();
+    for (const QStringList& files : invocations) {
+        QStringList argv = OpenWith::expandExec(app, files);
+        if (argv.isEmpty()) {
+            emit error(tr("%1 has no command to run.").arg(app.name));
+            return false;
+        }
+        if (!terminalPrefix.isEmpty()) argv = terminalPrefix + argv;
+        QProcess proc;
+        proc.setProgram(argv.takeFirst());
+        proc.setArguments(argv);
+        if (!app.workingDir.isEmpty() && QFileInfo(app.workingDir).isDir())
+            proc.setWorkingDirectory(app.workingDir);
+        if (!proc.startDetached()) {
+            emit error(tr("Could not start %1: %2")
+                           .arg(app.name, proc.errorString()));
+            return false;
+        }
+    }
+    for (const QString& f : abs)
+        if (!QFileInfo(f).isDir()) recordRecent(f);
+    if (always) {
+        const QString mime = mimeOf(QFileInfo(abs.first()));
+        QString err;
+        if (OpenWith::setDefault(mime, app.id, OpenWith::systemRoots(), &err))
+            emit notice(tr("%1 will now open in %2.")
+                            .arg(QMimeDatabase().mimeTypeForName(mime).comment(),
+                                 app.name));
+        else
+            emit error(tr("Opened in %1, but the default could not be "
+                          "saved: %2").arg(app.name, err));
+    }
+    return true;
 }
 void FilesModel::goUp() {
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
@@ -777,6 +921,11 @@ QVariantMap FilesModel::infoMap(int row) const {
         const int n = int(QDir(fi.absoluteFilePath()).entryList(
             QDir::AllEntries | QDir::NoDotAndDotDot).size());
         m[QStringLiteral("items")] = n;
+    } else {
+        // Inspector "Open with:" row (Finder Get Info grammar).
+        m[QStringLiteral("mime")] = mimeOf(fi);
+        m[QStringLiteral("defaultApp")] =
+            defaultAppName(fi.absoluteFilePath());
     }
     return m;
 }
