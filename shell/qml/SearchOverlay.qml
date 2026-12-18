@@ -48,6 +48,7 @@ Window {
     // its store (privacy), not just hides the rows.
     property bool showHistory: true
     property bool showClipboard: true
+    property bool showCalendar: true
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
         return v === true || v === "true" || v === 1 || v === "1"
@@ -59,7 +60,7 @@ Window {
     function refreshPrefs() {
         var before = [win.showApps, win.showFiles, win.showSettings,
                       win.showCalc, win.showHistory,
-                      win.showClipboard].join(",")
+                      win.showClipboard, win.showCalendar].join(",")
         win.showApps = win.pref("search-applications", true)
         win.showFiles = win.pref("search-files-and-folders", true)
         win.showSettings = win.pref("search-system-settings", true)
@@ -69,6 +70,7 @@ Window {
         win.showClipboard = win.pref("search-clipboard-history-in-search",
                                      true)
             && win.pref("search-clipboard-history", true)
+        win.showCalendar = win.pref("search-calendar-events", true)
         if (!win.showHistory)
             ShellPrefs.setString("search/history", "[]")
         if (!win.showClipboard) System.clearClipboardHistory()
@@ -77,7 +79,7 @@ Window {
         // so an unrelated write never resets the selection.
         if (win.open && before !== [win.showApps, win.showFiles,
                 win.showSettings, win.showCalc, win.showHistory,
-                win.showClipboard].join(","))
+                win.showClipboard, win.showCalendar].join(","))
             win.rebuild()
     }
     Connections { target: ShellPrefs
@@ -205,6 +207,19 @@ Window {
                            label: hist[i].split("\n")[0].substring(0, 80),
                            detail: "Clipboard", icon: "",
                            value: hist[i] })
+        return out
+    }
+    function calendarResults(t, limit) {
+        if (!win.showCalendar || t.length < 2) return []
+        var evs = System.calendarEvents(t, limit), out = []
+        for (var i = 0; i < evs.length; ++i) {
+            var e = evs[i]
+            var when = e.date + (e.time ? " " + e.time : "")
+            out.push({ kind: "calendar", label: e.title,
+                       detail: "Calendar \u00b7 " + when
+                           + (e.location ? " \u00b7 " + e.location : ""),
+                       icon: "" })
+        }
         return out
     }
     function settingsResults(t, limit) {
@@ -415,6 +430,7 @@ Window {
                      .concat(win.appResults(t, 6))
                      .concat(win.actionResults(t, 3, false))
             if (t.length >= 2) out = out.concat(win.fileResults(t, 4))
+                .concat(win.calendarResults(t, 3))
                 .concat(win.clipboardResults(t, 3))
                 .concat(win.historyResults(t, 2))
         }
@@ -428,7 +444,8 @@ Window {
              : kind === "settings" ? "Settings" : kind === "action" ? "Action"
              : kind === "calc" ? "Calculator"
              : kind === "history" ? "Recent"
-             : kind === "clipboard" ? "Clipboard" : ""
+             : kind === "clipboard" ? "Clipboard"
+             : kind === "calendar" ? "Calendar" : ""
     }
     function emptyText() {
         if (win.mode === "apps" && !win.showApps)
@@ -498,6 +515,12 @@ Window {
         } else if (r.kind === "file") {
             if (Apps.openPath(r.path)) ShellState.closeOverlays()
             else win.status = "Could not open " + r.label
+        } else if (r.kind === "calendar") {
+            var entry = win.hasApp("glass-calendar")
+            if ((entry && Apps.launch(entry.index))
+                    || Apps.launchExec("glass-calendar"))
+                ShellState.closeOverlays()
+            else win.status = "Calendar isn't available"
         } else if (r.kind === "settings") win.launchSettings()
         else if (r.kind === "action") win.doAction(r.action)
         else if (r.kind === "calc")
