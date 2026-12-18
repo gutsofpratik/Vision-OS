@@ -20,9 +20,11 @@ Window {
     height: Math.min(Screen.height - 16,
                 251 + Math.min(380, Math.max(54,
                     win.results.length * 54 - 2)))
-    Behavior on height { NumberAnimation {
-        duration: Theme.reduceMotion ? 0 : 180
-        easing.type: Easing.OutQuint } }
+    // Spring, not timed: typing retargets mid-flight and the glass
+    // keeps its velocity instead of restarting an easing curve.
+    Behavior on height { enabled: !Theme.reduceMotion
+        SpringAnimation { spring: Theme.springPanel
+        damping: Theme.springDamping; epsilon: 0.25 } }
     property bool primed: true
     property bool rebuilding: false
     Timer { id: primeTimer; interval: 700
@@ -443,7 +445,8 @@ Window {
                                : chipHover.hovered ? Theme.cardHover
                                                    : Theme.card
                         border.color: Theme.hairline; border.width: 1
-                        scale: chipArea.pressed ? 0.94 : 1.0
+                        scale: chipArea.pressed ? 0.94
+                               : win.mode === chip.modelData.mode ? 1.04 : 1.0
                         Behavior on scale { SpringAnimation {
                             spring: Theme.springSnap
                             damping: Theme.springDamping; epsilon: 0.002 } }
