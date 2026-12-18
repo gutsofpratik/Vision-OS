@@ -67,6 +67,12 @@ public:
     // Legacy one-shot: geocode `name`, add the first match.
     Q_INVOKABLE void addPlace(const QString& name);
     Q_INVOKABLE void removePlace(int index);
+    // Reorder saved places (sidebar order, persisted in places.json).
+    // The selection keeps pointing at the same place. In-flight
+    // fetches are keyed by coordinates, so moving a place mid-refresh
+    // is safe. Returns false for an out-of-range or no-op move.
+    Q_INVOKABLE bool movePlace(int from, int to);
+    Q_INVOKABLE bool movePlaceBy(int index, int delta);
     Q_INVOKABLE void refreshAll();
     Q_INVOKABLE void refreshPlace(int index);
     // Ask GeoClue2 for the current location and select (creating or
