@@ -17,9 +17,12 @@
 //   Users     -> getent passwd/group + id (read-only; creating or
 //                changing accounts is privileged, stays labelled)
 //   Printers  -> lpstat (list/default) + lpoptions -d/-o media
-//   Network   -> nmcli (airplane, addressing, metered, private MAC,
-//                VPN list, hotspot, Wake-on-LAN, global auto-join,
-//                service order) + systemctl (SSH)
+//   Network   -> nmcli (airplane, addressing incl. IPv4/IPv6 method,
+//                MTU, DNS-over-TLS, metered, private MAC, VPN list +
+//                autoconnect/all-traffic aggregates, hotspot,
+//                Wake-on-LAN, global auto-join, service order)
+//                + systemctl (SSH, Bluetooth OBEX user service)
+//                + cupsctl (printer sharing) + resolvectl (DNSSEC)
 //   Wired     -> timedatectl (NTP/time zone), pactl (mono remap),
 //                systemd user units (sleep inhibitor, trash/update
 //                timers), sysfs charge limit, kcminputrc/kwinrc
@@ -60,6 +63,10 @@ class SettingsBackend : public QObject {
     // Last bluetoothctl info read: {address,name,paired,bonded,trusted,
     // connected,batteryPercent (-1 = not reported)}; empty until read.
     Q_PROPERTY(QVariantMap bluetoothDeviceDetails READ bluetoothDeviceDetails NOTIFY bluetoothChanged)
+    // PipeWire card profile of the last-read device, as a display
+    // label ("High quality (A2DP)" / "Calls (HFP)"), "" = no audio
+    // card for that device (not connected, or not an audio device).
+    Q_PROPERTY(QString bluetoothAudioProfile READ bluetoothAudioProfile NOTIFY bluetoothChanged)
     // Volumes are 0..1, -1 = unknown / not read yet.
     Q_PROPERTY(bool soundBusy READ soundBusy NOTIFY soundChanged)
     Q_PROPERTY(QString soundError READ soundError NOTIFY soundChanged)
@@ -158,6 +165,10 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QStringList powerProfiles READ powerProfiles NOTIFY powerChanged)
     Q_PROPERTY(QVariantMap batteryInfo READ batteryInfo NOTIFY powerChanged)
     Q_PROPERTY(QVariantMap sleepSettings READ sleepSettings NOTIFY powerChanged)
+    // UPower charge-history summary ("N readings · latest <date>"),
+    // read from /var/lib/upower/history-charge-*.dat; honest empty
+    // state when UPower has recorded nothing.
+    Q_PROPERTY(QString batteryHistory READ batteryHistory NOTIFY powerChanged)
     // Users: human accounts from getent, admin via wheel/sudo/admin.
     Q_PROPERTY(bool usersBusy READ usersBusy NOTIFY usersChanged)
     Q_PROPERTY(QString usersError READ usersError NOTIFY usersChanged)
@@ -195,6 +206,24 @@ class SettingsBackend : public QObject {
     // saved Ethernet/Wi-Fi profiles: "Ethernet first" | "Wi-Fi
     // first" | "Manual order", "" when not read / nmcli absent.
     Q_PROPERTY(QString serviceOrder READ serviceOrder NOTIFY networkChanged)
+    // VPN aggregates over saved VPN/WireGuard profiles, same honesty
+    // rules as wifiAutoJoin: All is true only when every profile
+    // matches; counts expose a mixed state instead of a bare off.
+    Q_PROPERTY(bool vpnAutoJoinAll READ vpnAutoJoinAll NOTIFY networkChanged)
+    Q_PROPERTY(bool vpnAutoJoinKnown READ vpnAutoJoinKnown NOTIFY networkChanged)
+    Q_PROPERTY(int vpnAutoJoinCount READ vpnAutoJoinCount NOTIFY networkChanged)
+    Q_PROPERTY(int vpnAutoJoinTotal READ vpnAutoJoinTotal NOTIFY networkChanged)
+    // Send-all-traffic: ipv4+ipv6 never-default=no on every profile.
+    Q_PROPERTY(bool vpnAllTraffic READ vpnAllTraffic NOTIFY networkChanged)
+    Q_PROPERTY(bool vpnAllTrafficKnown READ vpnAllTrafficKnown NOTIFY networkChanged)
+    Q_PROPERTY(int vpnAllTrafficCount READ vpnAllTrafficCount NOTIFY networkChanged)
+    // Sharing: CUPS _share_printers via cupsctl; Bluetooth file
+    // receiving via the obex user service. Known=false when the
+    // tool/service cannot be read — never shown as a bare off.
+    Q_PROPERTY(bool printerSharing READ printerSharing NOTIFY networkChanged)
+    Q_PROPERTY(bool printerSharingKnown READ printerSharingKnown NOTIFY networkChanged)
+    Q_PROPERTY(bool bluetoothSharing READ bluetoothSharing NOTIFY networkChanged)
+    Q_PROPERTY(bool bluetoothSharingKnown READ bluetoothSharingKnown NOTIFY networkChanged)
     // Wired rows: timedatectl / pactl mono / lpoptions paper / sysfs
     // charge limit / systemd user units / kcminputrc / kwinrc.
     Q_PROPERTY(bool wiredBusy READ wiredBusy NOTIFY wiredChanged)
@@ -354,6 +383,11 @@ public:
     QVariantMap bluetoothDeviceDetails() const { return m_btDetails; }
     Q_INVOKABLE void setBluetoothDiscoverableTimeout(int seconds);
     Q_INVOKABLE void refreshBluetoothDevice(const QString& address);
+    QString bluetoothAudioProfile() const { return m_btAudioProfile; }
+    // label: High quality (A2DP) | Calls (HFP) -> pactl card profile
+    // a2dp-sink | headset-head-unit; confirmed by pactl re-read.
+    Q_INVOKABLE void setBluetoothAudioProfile(const QString& address,
+                                              const QString& label);
 
     bool soundBusy() const { return m_soundBusy; }
     QString soundError() const { return m_soundError; }
@@ -423,6 +457,7 @@ public:
     QStringList powerProfiles() const { return m_powerProfiles; }
     QVariantMap batteryInfo() const { return m_battery; }
     QVariantMap sleepSettings() const { return m_sleep; }
+    QString batteryHistory() const { return m_batteryHistory; }
     Q_INVOKABLE void refreshPower();
     // name must be one powerProfiles() reported; re-read confirms.
     Q_INVOKABLE void setPowerProfile(const QString& name);
@@ -477,6 +512,36 @@ public:
     Q_INVOKABLE void setHotspotBand(const QString& label);
     // systemctl start/stop sshd (polkit may ask); is-active confirms.
     Q_INVOKABLE void setSshActive(bool on);
+    bool vpnAutoJoinAll() const { return m_vpnAutoJoinAll; }
+    bool vpnAutoJoinKnown() const { return m_vpnAutoJoinKnown; }
+    int vpnAutoJoinCount() const { return m_vpnAutoJoinCount; }
+    int vpnAutoJoinTotal() const { return m_vpnAutoJoinTotal; }
+    bool vpnAllTraffic() const { return m_vpnAllTraffic; }
+    bool vpnAllTrafficKnown() const { return m_vpnAllTrafficKnown; }
+    int vpnAllTrafficCount() const { return m_vpnAllTrafficCount; }
+    bool printerSharing() const { return m_printerSharing; }
+    bool printerSharingKnown() const { return m_printerSharingKnown; }
+    bool bluetoothSharing() const { return m_bluetoothSharing; }
+    bool bluetoothSharingKnown() const { return m_bluetoothSharingKnown; }
+    // Addressing on the active connection profile (networkInfo keys
+    // ipv4Method/ipv6Method/mtu/dnsOverTls carry the re-read labels;
+    // dnssec/dnssecKnown come from resolvectl on the primary device).
+    // Labels are the pane's picker text; unknown raw NM values are
+    // shown verbatim rather than snapped to a picker entry.
+    Q_INVOKABLE void setIpv4Method(const QString& label);
+    Q_INVOKABLE void setIpv6Method(const QString& label);
+    Q_INVOKABLE void setMtu(const QString& label);
+    Q_INVOKABLE void setDnsOverTls(const QString& label);
+    Q_INVOKABLE void setDnssec(bool on);
+    // Aggregates over every saved VPN/WireGuard profile; no saved
+    // profile is an honest error, never a silent no-op.
+    Q_INVOKABLE void setVpnAutoJoin(bool on);
+    Q_INVOKABLE void setVpnSendAllTraffic(bool on);
+    // cupsctl --share-printers / --no-share-printers (CUPS admin
+    // approval may be asked); _share_printers re-read confirms.
+    Q_INVOKABLE void setPrinterSharing(bool on);
+    // systemctl --user start/stop obex; is-active confirms.
+    Q_INVOKABLE void setBluetoothSharing(bool on);
 
     bool wiredBusy() const { return m_wiredBusy; }
     QString wiredError() const { return m_wiredError; }
@@ -620,6 +685,21 @@ private:
     void nmModifyMany(const QVector<QStringList>& jobs,
                       std::function<void(const QString&)> done);
     void networkFail(const QString& error);
+    // One nmModify on the active profile + readNetwork settle check
+    // against networkInfo[infoKey] == label. Shared by the
+    // addressing pickers so their honesty rules cannot drift.
+    // Shared VPN aggregate write: fresh profile list, nmModify per
+    // profile/field, settle on the re-read aggregate.
+    void vpnAggregateWrite(bool on, const QString& what,
+        const std::function<QVector<QStringList>(const QString&)>&
+            makeJobs,
+        const std::function<bool()>& settled,
+        const std::function<QString()>& report);
+    void setPrimaryProfileField(const QString& field,
+                                const QString& value,
+                                const QString& infoKey,
+                                const QString& label,
+                                const QString& what);
     void applyVolume(bool output, double v);
 
     bool m_wifiBusy = false, m_wifiStateKnown = false, m_wifiEnabled = false;
@@ -648,6 +728,7 @@ private:
     QVariantList m_btDevices;
     int m_btDiscTimeout = -1;
     QVariantMap m_btDetails;
+    QString m_btAudioProfile;
 
     bool m_soundBusy = false;
     QString m_soundError;
@@ -668,6 +749,7 @@ private:
     QString m_powerError, m_powerProfile;
     QStringList m_powerProfiles;
     QVariantMap m_battery, m_sleep;
+    QString m_batteryHistory;
     bool m_usersBusy = false;
     QString m_usersError;
     QVariantList m_users;
@@ -688,6 +770,12 @@ private:
     bool m_wifiAutoJoinAll = false, m_wifiAutoJoinKnown = false;
     int m_wifiAutoJoinCount = 0, m_wifiAutoJoinTotal = 0;
     QString m_serviceOrder;
+    bool m_vpnAutoJoinAll = false, m_vpnAutoJoinKnown = false;
+    int m_vpnAutoJoinCount = 0, m_vpnAutoJoinTotal = 0;
+    bool m_vpnAllTraffic = false, m_vpnAllTrafficKnown = false;
+    int m_vpnAllTrafficCount = 0;
+    bool m_printerSharing = false, m_printerSharingKnown = false;
+    bool m_bluetoothSharing = false, m_bluetoothSharingKnown = false;
     bool m_wiredBusy = false;
     QString m_wiredError, m_timeSource, m_tzName, m_paperSize;
     QString m_exportStatus, m_capsAction = QStringLiteral("Caps Lock");

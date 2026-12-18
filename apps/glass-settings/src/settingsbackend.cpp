@@ -741,6 +741,41 @@ static QVariantMap parseBtInfo(const QString& address, const QString& out) {
         m[QStringLiteral("name")] = address.toUpper();
     return m;
 }
+// PipeWire card for a Bluetooth device: bluez_card.<ADDR with
+// underscores>. `pactl list cards` blocks carry Name:/Active
+// Profile: lines; the label is "" when no such card exists (device
+// disconnected or not audio) — never a guessed profile.
+static QString btCardName(const QString& address) {
+    QString a = address.toUpper();
+    a.replace(QLatin1Char(':'), QLatin1Char('_'));
+    return QStringLiteral("bluez_card.") + a;
+}
+static QString parseBtAudioProfile(const QString& out,
+                                   const QString& address) {
+    const QString card = btCardName(address);
+    bool inCard = false;
+    for (const QString& raw : out.split(QLatin1Char('\n'))) {
+        const QString t = raw.trimmed();
+        if (t.startsWith(QStringLiteral("Name:")))
+            inCard = t.mid(5).trimmed() == card;
+        else if (inCard
+                 && t.startsWith(QStringLiteral("Active Profile:"))) {
+            const QString profile = t.mid(15).trimmed();
+            if (profile.startsWith(QStringLiteral("a2dp")))
+                return QStringLiteral("High quality (A2DP)");
+            if (profile.startsWith(QStringLiteral("headset"))
+                || profile.startsWith(QStringLiteral("handsfree"))
+                || profile.startsWith(QStringLiteral("hfp"))
+                || profile.startsWith(QStringLiteral("hsp")))
+                return QStringLiteral("Calls (HFP)");
+            return profile; // off/other shown verbatim
+        }
+    }
+    return QString();
+}
+static const QString kPactlHint = QStringLiteral(
+    "Install pipewire-pulse (it is in the Vision package list) "
+    "for Bluetooth audio profiles.");
 void SettingsBackend::refreshBluetoothDevice(const QString& address) {
     static const QRegularExpression addrRe(
         QStringLiteral("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"));
@@ -760,7 +795,60 @@ void SettingsBackend::refreshBluetoothDevice(const QString& address) {
         } else {
             m_btDetails = parseBtInfo(address, r.out);
         }
+        // Audio profile rides along: a missing pactl/card clears
+        // the label without masking the BlueZ read above.
+        m_btAudioProfile.clear();
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("list"), QStringLiteral("cards")},
+            8000, kPactlHint, [this, address](const CmdResult& r2) {
+            if (r2.ok)
+                m_btAudioProfile =
+                    parseBtAudioProfile(r2.out, address);
+            emit bluetoothChanged();
+        });
         emit bluetoothChanged();
+    });
+}
+void SettingsBackend::setBluetoothAudioProfile(
+        const QString& address, const QString& label) {
+    static const QRegularExpression addrRe(
+        QStringLiteral("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"));
+    const QString profile = label == tr("High quality (A2DP)")
+            ? QStringLiteral("a2dp-sink")
+        : label == tr("Calls (HFP)")
+            ? QStringLiteral("headset-head-unit") : QString();
+    if (!addrRe.match(address).hasMatch() || profile.isEmpty()) {
+        m_btError = tr("Unknown Bluetooth audio profile: %1")
+                        .arg(label);
+        emit bluetoothChanged();
+        return;
+    }
+    if (m_btBusy) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    run(QStringLiteral("pactl"),
+        {QStringLiteral("set-card-profile"), btCardName(address),
+         profile},
+        10000, kPactlHint,
+        [this, address, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("list"), QStringLiteral("cards")},
+            8000, kPactlHint,
+            [this, address, label, setError](const CmdResult& r2) {
+            m_btBusy = false;
+            m_btAudioProfile = r2.ok
+                ? parseBtAudioProfile(r2.out, address) : QString();
+            if (!setError.isEmpty()) m_btError = setError;
+            else if (m_btAudioProfile != label)
+                m_btError = tr(
+                    "Audio profile was set to %1, but PipeWire "
+                    "still reports %2.")
+                    .arg(label, m_btAudioProfile.isEmpty()
+                                    ? tr("no audio card for this "
+                                         "device")
+                                    : m_btAudioProfile);
+            emit bluetoothChanged();
+        });
     });
 }
 void SettingsBackend::scanBluetooth() {
@@ -2447,7 +2535,43 @@ static QVariantMap readBatterySysfs() {
     }
     return m;
 }
+// UPower charge history: /var/lib/upower/history-charge-*.dat,
+// one "timestamp percent state" line per reading. Summary only —
+// the pane shows how much history exists and how fresh it is, not
+// an invented graph. GLASS_SETTINGS_UPOWER_HISTORY_DIR is the
+// fake-tool harness hook (inert when unset, like the sys root).
+static QString readBatteryHistory() {
+    QString dir = qEnvironmentVariable(
+        "GLASS_SETTINGS_UPOWER_HISTORY_DIR");
+    if (dir.isEmpty()) dir = QStringLiteral("/var/lib/upower");
+    qint64 readings = 0;
+    qint64 latest = 0;
+    const QDir d(dir);
+    for (const QString& name : d.entryList(
+             {QStringLiteral("history-charge-*.dat")}, QDir::Files)) {
+        QFile f(d.filePath(name));
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) continue;
+        while (!f.atEnd()) {
+            const QString line =
+                QString::fromUtf8(f.readLine()).trimmed();
+            if (line.isEmpty()) continue;
+            bool ok = false;
+            const qint64 ts =
+                line.section(QLatin1Char(' '), 0, 0).toLongLong(&ok);
+            if (!ok) continue;
+            ++readings;
+            if (ts > latest) latest = ts;
+        }
+    }
+    if (readings == 0)
+        return QStringLiteral("No history recorded yet");
+    return QStringLiteral("%1 reading(s) · latest %2")
+        .arg(readings)
+        .arg(QDateTime::fromSecsSinceEpoch(latest)
+                 .toString(QStringLiteral("d MMM yyyy hh:mm")));
+}
 void SettingsBackend::readBattery(std::function<void()> done) {
+    m_batteryHistory = readBatteryHistory();
     // Kernel state first (always available), then upower refines it
     // when installed: upower's capacity is the same health figure
     // GNOME shows, and it knows the display-device aggregate.
@@ -2849,24 +2973,104 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
     // step records the exact error and later steps still run, so one
     // missing tool never blanks the rest of the pane.
     struct Tmp {
-        QString primaryUuid, primaryDevice, wifiUuid, ethUuid;
+        QString primaryUuid, primaryDevice, primaryType, wifiUuid, ethUuid;
         QString hotspotProfileUuid;
+        QStringList vpnUuids;
+        // Per-VPN count of never-default=yes answers (0, 1 or 2);
+        // all-traffic needs both families at "no" on every profile.
+        QMap<QString, int> vpnNeverYes;
+        int vpnNeverRead = 0;
         QStringList errors;
     };
     auto tmp = std::make_shared<Tmp>();
     auto finish = [this, tmp, done] {
+        // VPN all-traffic aggregate settles here, after every
+        // never-default prop read has landed (or failed: a profile
+        // whose props could not be read makes the aggregate unknown,
+        // never a guessed off).
+        if (m_vpnAutoJoinKnown) {
+            m_vpnAllTrafficKnown =
+                tmp->vpnNeverRead == tmp->vpnUuids.size() * 2;
+            m_vpnAllTrafficCount = 0;
+            for (const QString& uuid : tmp->vpnUuids)
+                if (tmp->vpnNeverYes.value(uuid, 0) == 0)
+                    ++m_vpnAllTrafficCount;
+            m_vpnAllTraffic = m_vpnAllTrafficKnown
+                && !tmp->vpnUuids.isEmpty()
+                && m_vpnAllTrafficCount == tmp->vpnUuids.size();
+        }
         tmp->errors.removeDuplicates(); // e.g. nmcli absent fails
                                         // every step identically
         m_networkError = tmp->errors.join(QLatin1Char('\n'));
         emit networkChanged();
         if (done) done();
     };
-    auto readSsh = [this, finish] {
+    // Sharing + DNSSEC reads follow the SSH rule: a tool that
+    // cannot answer marks the row unknown, it does not banner the
+    // whole pane (CUPS stopped / resolved inactive are normal).
+    auto readSharing = [this, tmp, finish] {
+        run(QStringLiteral("cupsctl"), {}, 8000,
+            QStringLiteral("Install CUPS (cups) for printer sharing."),
+            [this, tmp, finish](const CmdResult& r) {
+            m_printerSharingKnown = false;
+            if (r.ok)
+                for (const QString& line :
+                     r.out.split(QLatin1Char('\n'))) {
+                    const QString t = line.trimmed();
+                    if (t.startsWith(QStringLiteral("_share_printers="))) {
+                        m_printerSharingKnown = true;
+                        m_printerSharing =
+                            t.mid(16).trimmed() == QStringLiteral("1");
+                    }
+                }
+            run(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"), QStringLiteral("is-active"),
+                 QStringLiteral("obex")},
+                8000, QStringLiteral("Install systemd (it is in the "
+                                     "base system) to read service "
+                                     "state."),
+                [this, tmp, finish](const CmdResult& r2) {
+                const QString state = r2.out.trimmed();
+                m_bluetoothSharingKnown =
+                    state == QStringLiteral("active")
+                    || state == QStringLiteral("inactive")
+                    || state == QStringLiteral("failed")
+                    || state == QStringLiteral("activating")
+                    || state == QStringLiteral("deactivating");
+                m_bluetoothSharing =
+                    state == QStringLiteral("active");
+                if (tmp->primaryDevice.isEmpty()) { finish(); return; }
+                run(QStringLiteral("resolvectl"),
+                    {QStringLiteral("status"), tmp->primaryDevice},
+                    8000,
+                    QStringLiteral("Install systemd-resolved for "
+                                   "DNSSEC."),
+                    [this, finish](const CmdResult& r3) {
+                    bool known = false, on = false;
+                    if (r3.ok)
+                        for (const QString& line :
+                             r3.out.split(QLatin1Char('\n'))) {
+                            const QString t = line.trimmed();
+                            if (!t.startsWith(
+                                    QStringLiteral("DNSSEC setting:")))
+                                continue;
+                            const QString v = t.mid(15).trimmed();
+                            known = true;
+                            on = v == QStringLiteral("yes");
+                        }
+                    m_networkInfo[QStringLiteral("dnssecKnown")] = known;
+                    m_networkInfo[QStringLiteral("dnssec")] = on;
+                    finish();
+                });
+            });
+        });
+    };
+    auto readSsh = [this, readSharing] {
         run(QStringLiteral("systemctl"),
             {QStringLiteral("is-active"), QStringLiteral("sshd")},
             8000, QStringLiteral("Install systemd (it is in the base "
                                  "system) to read service state."),
-            [this, finish](const CmdResult& r) {
+            [this, readSharing](const CmdResult& r) {
             // is-active exits non-zero for inactive: the word on
             // stdout is the state either way.
             const QString state = r.out.trimmed();
@@ -2876,7 +3080,7 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                 || state == QStringLiteral("activating")
                 || state == QStringLiteral("deactivating");
             m_sshActive = state == QStringLiteral("active");
-            finish();
+            readSharing();
         });
     };
     // Profile properties, one -g read each (order-safe).
@@ -2913,6 +3117,50 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                     v.contains(QStringLiteral("magic"))
                         ? tr("Magic packet") : tr("Never");
                 m_networkInfo[QStringLiteral("wakeKnown")] = r.ok;
+            } else if (pr.key == QStringLiteral("ipv4Method")) {
+                m_networkInfo[QStringLiteral("ipv4Method")] =
+                    v == QStringLiteral("auto") ? tr("Using DHCP")
+                    : v == QStringLiteral("manual") ? tr("Manually")
+                    : v == QStringLiteral("disabled") ? tr("Off")
+                    : v; // shared/link-local/... shown verbatim
+            } else if (pr.key == QStringLiteral("ipv6Method")) {
+                m_networkInfo[QStringLiteral("ipv6Method")] =
+                    v == QStringLiteral("auto") ? tr("Automatically")
+                    : v == QStringLiteral("manual") ? tr("Manually")
+                    : v == QStringLiteral("link-local")
+                        ? tr("Link-local only")
+                    : v == QStringLiteral("disabled") ? tr("Off")
+                    : v; // ignore/dhcp/shared shown verbatim
+            } else if (pr.key == QStringLiteral("mtu")) {
+                bool ok = false;
+                const int mtu = v.toInt(&ok);
+                m_networkInfo[QStringLiteral("mtu")] =
+                    !ok || mtu <= 0 ? tr("Automatic (1500)")
+                    : mtu == 9000 ? tr("9000 (Jumbo)")
+                    : QString::number(mtu);
+            } else if (pr.key == QStringLiteral("dnsOverTls")) {
+                // nmcli prints the enum as a number on some builds
+                // and as a word on others; accept both, verbatim
+                // anything else.
+                m_networkInfo[QStringLiteral("dnsOverTls")] =
+                    v == QStringLiteral("0")
+                        || v == QStringLiteral("default")
+                        ? tr("Default")
+                    : v == QStringLiteral("1")
+                        || v == QStringLiteral("no") ? tr("Off")
+                    : v == QStringLiteral("2")
+                        || v == QStringLiteral("opportunistic")
+                        ? tr("Opportunistic (DoT)")
+                    : v == QStringLiteral("3")
+                        || v == QStringLiteral("yes")
+                        ? tr("Strict (DoT)") : v;
+            } else if (pr.key.startsWith(
+                           QStringLiteral("vpnNever:"))) {
+                if (r.ok) {
+                    ++tmp->vpnNeverRead;
+                    if (v == QStringLiteral("yes"))
+                        tmp->vpnNeverYes[pr.key.mid(9)]++;
+                }
             } else if (pr.key == QStringLiteral("hotspotMode")) {
                 if (v == QStringLiteral("ap")) {
                     m_hotspotActive = true;
@@ -2932,10 +3180,36 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
         });
     };
     auto queueProps = [this, tmp, props, readProps] {
-        if (!tmp->primaryUuid.isEmpty())
+        if (!tmp->primaryUuid.isEmpty()) {
             props->append({tmp->primaryUuid,
                            QStringLiteral("connection.metered"),
                            QStringLiteral("metered"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv4.method"),
+                           QStringLiteral("ipv4Method"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv6.method"),
+                           QStringLiteral("ipv6Method"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("connection.dns-over-tls"),
+                           QStringLiteral("dnsOverTls"), false});
+            // MTU lives on the device-type setting of the profile.
+            const QString mtuField =
+                tmp->primaryType == QStringLiteral("802-11-wireless")
+                    ? QStringLiteral("802-11-wireless.mtu")
+                    : QStringLiteral("802-3-ethernet.mtu");
+            m_networkInfo[QStringLiteral("mtuField")] = mtuField;
+            props->append({tmp->primaryUuid, mtuField,
+                           QStringLiteral("mtu"), false});
+        }
+        for (const QString& uuid : tmp->vpnUuids) {
+            props->append({uuid,
+                           QStringLiteral("ipv4.never-default"),
+                           QStringLiteral("vpnNever:") + uuid, false});
+            props->append({uuid,
+                           QStringLiteral("ipv6.never-default"),
+                           QStringLiteral("vpnNever:") + uuid, false});
+        }
         if (!tmp->wifiUuid.isEmpty()) {
             props->append({tmp->wifiUuid,
                            QStringLiteral("802-11-wireless."
@@ -3034,11 +3308,19 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                 m_wifiAutoJoinAll = false;
                 m_wifiAutoJoinCount = 0;
                 m_wifiAutoJoinTotal = 0;
+                m_vpnAutoJoinKnown = false;
+                m_vpnAutoJoinAll = false;
+                m_vpnAutoJoinCount = 0;
+                m_vpnAutoJoinTotal = 0;
+                m_vpnAllTrafficKnown = false;
+                m_vpnAllTraffic = false;
+                m_vpnAllTrafficCount = 0;
                 m_serviceOrder.clear();
                 readDevice(); return;
             }
             QVariantList vpns;
             int wifiAutoTotal = 0, wifiAutoOn = 0;
+            int vpnAutoOn = 0;
             QVector<int> ethPrio, wifiPrio;
             m_hotspotActive = false;
             m_hotspotProfile = false;
@@ -3056,6 +3338,10 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                 const QString device = f.at(4).trimmed();
                 if (type == QStringLiteral("vpn")
                     || type == QStringLiteral("wireguard")) {
+                    tmp->vpnUuids.append(uuid);
+                    if (f.size() >= 6
+                        && f.at(5).trimmed() == QStringLiteral("yes"))
+                        ++vpnAutoOn;
                     vpns.append(QVariantMap{
                         {QStringLiteral("name"), name},
                         {QStringLiteral("uuid"), uuid},
@@ -3106,6 +3392,7 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                         || type == QStringLiteral("802-11-wireless"))) {
                     tmp->primaryUuid = uuid;
                     tmp->primaryDevice = device;
+                    tmp->primaryType = type;
                     m_networkInfo[QStringLiteral("connection")] = name;
                     m_networkInfo[QStringLiteral("device")] = device;
                     m_networkInfo[QStringLiteral("type")] = type;
@@ -3118,6 +3405,11 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             m_wifiAutoJoinKnown = true;
             m_wifiAutoJoinAll =
                 wifiAutoTotal > 0 && wifiAutoOn == wifiAutoTotal;
+            m_vpnAutoJoinTotal = tmp->vpnUuids.size();
+            m_vpnAutoJoinCount = vpnAutoOn;
+            m_vpnAutoJoinKnown = true;
+            m_vpnAutoJoinAll = m_vpnAutoJoinTotal > 0
+                && vpnAutoOn == m_vpnAutoJoinTotal;
             // A missing service type counts as priority 0 (the
             // NetworkManager default), so writing +10/-10 settles
             // on re-read even on a Wi-Fi-only or Ethernet-only
@@ -3583,6 +3875,282 @@ void SettingsBackend::setSshActive(bool on) {
                                                    : tr("inactive"))
                                     : tr("unknown"));
             }
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::setPrimaryProfileField(const QString& field,
+        const QString& value, const QString& infoKey,
+        const QString& label, const QString& what) {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("primaryUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active connection — %1 is set on the "
+                       "joined network's profile.").arg(what));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    nmModify(uuid, field, value,
+             [this, infoKey, label, what](const QString& setError) {
+        readNetwork([this, infoKey, label, what, setError] {
+            m_networkBusy = false;
+            const QString got =
+                m_networkInfo.value(infoKey).toString();
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (got != label)
+                m_networkError = tr(
+                    "%1 was set to %2, but NetworkManager still "
+                    "reports %3.")
+                    .arg(what, label,
+                         got.isEmpty() ? tr("unknown") : got);
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::setIpv4Method(const QString& label) {
+    const QString value = label == tr("Using DHCP")
+            ? QStringLiteral("auto")
+        : label == tr("Manually") ? QStringLiteral("manual")
+        : label == tr("Off") ? QStringLiteral("disabled") : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown IPv4 configuration: %1").arg(label));
+        return;
+    }
+    setPrimaryProfileField(QStringLiteral("ipv4.method"), value,
+                           QStringLiteral("ipv4Method"), label,
+                           tr("Configure IPv4"));
+}
+void SettingsBackend::setIpv6Method(const QString& label) {
+    const QString value = label == tr("Automatically")
+            ? QStringLiteral("auto")
+        : label == tr("Manually") ? QStringLiteral("manual")
+        : label == tr("Link-local only")
+            ? QStringLiteral("link-local")
+        : label == tr("Off") ? QStringLiteral("disabled") : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown IPv6 configuration: %1").arg(label));
+        return;
+    }
+    setPrimaryProfileField(QStringLiteral("ipv6.method"), value,
+                           QStringLiteral("ipv6Method"), label,
+                           tr("Configure IPv6"));
+}
+void SettingsBackend::setMtu(const QString& label) {
+    // 0 is NetworkManager's "use the device default" MTU.
+    const QString value = label == tr("Automatic (1500)")
+            ? QStringLiteral("0")
+        : label == tr("9000 (Jumbo)") ? QStringLiteral("9000")
+        : label == QStringLiteral("1492") ? label : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown MTU: %1").arg(label));
+        return;
+    }
+    const QString field =
+        m_networkInfo.value(QStringLiteral("mtuField")).toString();
+    if (field.isEmpty()) {
+        networkFail(tr("No active connection — MTU is set on the "
+                       "joined network's profile."));
+        return;
+    }
+    setPrimaryProfileField(field, value, QStringLiteral("mtu"),
+                           label, tr("MTU"));
+}
+void SettingsBackend::setDnsOverTls(const QString& label) {
+    const QString value = label == tr("Default")
+            ? QStringLiteral("0")
+        : label == tr("Off") ? QStringLiteral("1")
+        : label == tr("Opportunistic (DoT)") ? QStringLiteral("2")
+        : label == tr("Strict (DoT)") ? QStringLiteral("3")
+                                      : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown encrypted DNS mode: %1").arg(label));
+        return;
+    }
+    setPrimaryProfileField(QStringLiteral("connection.dns-over-tls"),
+                           value, QStringLiteral("dnsOverTls"), label,
+                           tr("Encrypted DNS"));
+}
+void SettingsBackend::setDnssec(bool on) {
+    const QString device =
+        m_networkInfo.value(QStringLiteral("device")).toString();
+    if (device.isEmpty()) {
+        networkFail(tr("No active connection — DNSSEC is set per "
+                       "interface."));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("resolvectl"),
+        {QStringLiteral("dnssec"), device,
+         on ? QStringLiteral("yes") : QStringLiteral("no")},
+        10000,
+        QStringLiteral("Install systemd-resolved for DNSSEC."),
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, on, setError] {
+            m_networkBusy = false;
+            const bool known = m_networkInfo
+                .value(QStringLiteral("dnssecKnown")).toBool();
+            const bool got = m_networkInfo
+                .value(QStringLiteral("dnssec")).toBool();
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (!known || got != on)
+                m_networkError = tr(
+                    "DNSSEC was turned %1, but systemd-resolved "
+                    "still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         known ? (got ? tr("on") : tr("off"))
+                               : tr("unknown"));
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::vpnAggregateWrite(bool on, const QString& what,
+        const std::function<QVector<QStringList>(const QString&)>&
+            makeJobs,
+        const std::function<bool()>& settled,
+        const std::function<QString()>& report) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    // Fresh profile list, like the Wi-Fi auto-join aggregate: apply
+    // to the profiles NetworkManager holds now, not a stale snapshot.
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("NAME,UUID,TYPE"),
+         QStringLiteral("connection"), QStringLiteral("show")},
+        10000, kNmHint,
+        [this, on, what, makeJobs, settled, report](
+            const CmdResult& r) {
+        if (!r.ok) { networkFail(r.error); return; }
+        QVector<QStringList> jobs;
+        int profiles = 0;
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = splitTerse(line);
+            if (f.size() < 3
+                || (f.at(2) != QStringLiteral("vpn")
+                    && f.at(2) != QStringLiteral("wireguard")))
+                continue;
+            ++profiles;
+            jobs += makeJobs(f.at(1));
+        }
+        if (profiles == 0) {
+            networkFail(tr("No VPN configurations exist yet — add "
+                           "one first, then %1 applies to it.")
+                            .arg(what));
+            return;
+        }
+        nmModifyMany(jobs,
+            [this, on, what, settled, report](
+                const QString& writeError) {
+            readNetwork([this, on, what, settled, report,
+                         writeError] {
+                m_networkBusy = false;
+                if (!writeError.isEmpty())
+                    m_networkError = writeError;
+                else if (!settled())
+                    m_networkError = tr(
+                        "%1 was turned %2 for every VPN "
+                        "configuration, but NetworkManager still "
+                        "reports %3.")
+                        .arg(what, on ? tr("on") : tr("off"),
+                             report());
+                emit networkChanged();
+            });
+        });
+    });
+}
+void SettingsBackend::setVpnAutoJoin(bool on) {
+    vpnAggregateWrite(on, tr("Connect on demand"),
+        [on](const QString& uuid) {
+            return QVector<QStringList>{{uuid,
+                QStringLiteral("connection.autoconnect"),
+                on ? QStringLiteral("yes") : QStringLiteral("no")}};
+        },
+        [this, on] {
+            return m_vpnAutoJoinKnown && m_vpnAutoJoinTotal > 0
+                && (on ? m_vpnAutoJoinCount == m_vpnAutoJoinTotal
+                       : m_vpnAutoJoinCount == 0);
+        },
+        [this] {
+            return tr("%1 of %2 VPN configurations auto-connect")
+                .arg(m_vpnAutoJoinCount).arg(m_vpnAutoJoinTotal);
+        });
+}
+void SettingsBackend::setVpnSendAllTraffic(bool on) {
+    vpnAggregateWrite(on, tr("Send all traffic over VPN"),
+        [on](const QString& uuid) {
+            const QString v = on ? QStringLiteral("no")
+                                 : QStringLiteral("yes");
+            return QVector<QStringList>{
+                {uuid, QStringLiteral("ipv4.never-default"), v},
+                {uuid, QStringLiteral("ipv6.never-default"), v}};
+        },
+        [this, on] {
+            return m_vpnAllTrafficKnown && m_vpnAutoJoinTotal > 0
+                && (on ? m_vpnAllTrafficCount == m_vpnAutoJoinTotal
+                       : m_vpnAllTrafficCount == 0);
+        },
+        [this] {
+            return tr("%1 of %2 VPN configurations send all traffic")
+                .arg(m_vpnAllTrafficCount).arg(m_vpnAutoJoinTotal);
+        });
+}
+void SettingsBackend::setPrinterSharing(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("cupsctl"),
+        {on ? QStringLiteral("--share-printers")
+            : QStringLiteral("--no-share-printers")},
+        20000,
+        QStringLiteral("Install CUPS (cups) and make sure "
+                       "cups.service is running for printer "
+                       "sharing."),
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (!m_printerSharingKnown
+                     || m_printerSharing != on)
+                m_networkError = tr(
+                    "Printer sharing was turned %1, but CUPS "
+                    "still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_printerSharingKnown
+                             ? (m_printerSharing ? tr("on")
+                                                 : tr("off"))
+                             : tr("unknown"));
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::setBluetoothSharing(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("systemctl"),
+        {QStringLiteral("--user"),
+         on ? QStringLiteral("start") : QStringLiteral("stop"),
+         QStringLiteral("obex")},
+        20000,
+        QStringLiteral("Install bluez (it is in the Vision package "
+                       "list) for Bluetooth file receiving."),
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (!m_bluetoothSharingKnown
+                     || m_bluetoothSharing != on)
+                m_networkError = tr(
+                    "Bluetooth sharing was turned %1, but the "
+                    "obex service still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_bluetoothSharingKnown
+                             ? (m_bluetoothSharing ? tr("active")
+                                                   : tr("inactive"))
+                             : tr("unknown"));
             emit networkChanged();
         });
     });
