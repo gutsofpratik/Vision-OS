@@ -20,18 +20,38 @@
 //    not fire for that past occurrence (armedAt guard).
 //  * Snooze: notification action (and the app's Snooze button) write
 //    snooze.json {alarmId,label,fireAt}; the daemon fires it 9 min later.
-//  * Sound: settings.json "alarmSoundFile", else $GLASS_ALARM_SOUND, else
-//    the freedesktop alarm sound if installed; played via paplay/pw-play/
-//    ffplay/aplay, whichever exists. No file or no player = logged no-op,
-//    never faked.
+//    Snooze and Dismiss both stop the ringing sound at once.
+//  * Missed alarms recorded as too-late-to-fire also raise a one-time
+//    "Missed alarm" notification and are listed in Clock until cleared
+//    (clearing tombstones the occurrence key, it never re-records).
+//  * Sound: bundled original tones (glass-dawn/chime/pulse, synthesised
+//    in ../sounds) selected by settings.json "alarmSound", custom
+//    "alarmSoundFile" wins, $GLASS_ALARM_SOUND overrides for tests;
+//    "alarmVolume" 0..100 applied per player. The tone repeats until
+//    Snooze/Dismiss, capped at GLASS_ALARMD_RING_SECONDS (default 300).
+//    No file or no player = logged no-op, never faked.
+//  * RTC wake: for the next alarm (minus 60 s) the daemon tries, in
+//    order, writing /sys/class/rtc/rtc0/wakealarm directly (never
+//    stomping an earlier/foreign wake alarm), `rtcwake -m no`, and a
+//    transient systemd user timer with WakeSystem=true whose service
+//    runs `glass-alarmd --wake-ping` (restarts the daemon if it died).
+//    Privilege limit, honestly: wakealarm and /dev/rtc are root-owned
+//    on a stock system and a user-manager WakeSystem timer needs the
+//    same write, so without packaging help (udev rule / polkit system
+//    helper -- see README) every route can fail with EPERM. Failures
+//    are logged, kept in alarmd-state.json "rtc" and shown in Clock;
+//    the fallback remains firing on resume within the missed window.
+//    A programmed wakealarm is left in place on daemon shutdown (that
+//    is the point); disabling the alarm or wakeFromSuspend clears it.
 //  * No session bus: scheduling continues and every fire is logged with
 //    the honest delivery failure; nothing claims a notification was seen.
 //  * Owns org.glassos.AlarmDaemon on the session bus (single instance;
 //    the Clock UI checks ListNames -- no activation side effect -- to
 //    show running/not-running). D-Bus activation + systemd user unit are
 //    shipped alongside; packaging wires them at ISO time.
-//  * Honest gaps: no RTC/suspend wake (the machine must be awake; a
-//    suspended machine fires on resume within the missed window), no
+//  * Honest gaps: RTC wake depends on the permissions above and on
+//    firmware honouring wakealarm (suspend-to-RAM/disk; a fully powered
+//    off machine only wakes if firmware RTC wake is enabled). No
 //    timer/stopwatch handling (Clock-app only, still labelled there).
 #include <QCoreApplication>
 #include <QDBusConnection>
@@ -84,6 +104,38 @@ int missedWindowMinutes() {
         qgetenv("GLASS_ALARMD_MISSED_WINDOW_MIN")).toInt(&ok);
     return ok && v >= 0 ? v : 15;
 }
+int ringCapSeconds() {
+    bool ok = false;
+    const int v = QString::fromLocal8Bit(
+        qgetenv("GLASS_ALARMD_RING_SECONDS")).toInt(&ok);
+    return ok && v > 0 ? v : 300;
+}
+// Env override for a helper binary: "" = find on PATH, "off" = disabled.
+QString helperBinary(const char* envName, const QString& fallbackName) {
+    const QString env = QString::fromLocal8Bit(qgetenv(envName));
+    if (env == QStringLiteral("off")) return {};
+    if (!env.isEmpty()) return env;
+    return QStandardPaths::findExecutable(fallbackName);
+}
+struct HelperResult { bool ok = false; QString detail; };
+HelperResult runHelper(const QString& program, const QStringList& args,
+                       int timeoutMs = 5000) {
+    QProcess p;
+    p.start(program, args);
+    if (!p.waitForStarted(timeoutMs))
+        return {false, QStringLiteral("could not start %1").arg(program)};
+    if (!p.waitForFinished(timeoutMs)) {
+        p.kill();
+        return {false, QStringLiteral("%1 timed out").arg(program)};
+    }
+    const QString err = QString::fromUtf8(p.readAllStandardError()).trimmed();
+    if (p.exitStatus() != QProcess::NormalExit || p.exitCode() != 0)
+        return {false, QStringLiteral("%1 exited %2%3")
+                           .arg(program).arg(p.exitCode())
+                           .arg(err.isEmpty() ? QString()
+                                              : QStringLiteral(": ") + err.left(200))};
+    return {true, {}};
+}
 } // namespace
 
 class AlarmDaemon : public QObject {
@@ -124,6 +176,14 @@ public:
                           m_nextWhat);
         else
             s += QStringLiteral("; no upcoming alarm");
+        if (m_rtcProgrammedFor.isValid())
+            s += QStringLiteral("; wake-from-suspend programmed for %1 via %2")
+                     .arg(m_rtcProgrammedFor.toString(
+                              QStringLiteral("yyyy-MM-dd HH:mm")),
+                          m_rtcRoutes.join(QStringLiteral("+")));
+        else if (m_nextAt.isValid() && !m_rtcError.isEmpty())
+            s += QStringLiteral("; wake-from-suspend NOT programmed (%1)")
+                     .arg(m_rtcError);
         return s;
     }
     Q_SCRIPTABLE bool Ping() const { return true; }
@@ -169,19 +229,59 @@ private:
         for (const QJsonValue& v : s.value(QStringLiteral("fired")).toArray())
             m_fired << v.toString();
         m_missed = s.value(QStringLiteral("missed")).toArray();
+        for (const QJsonValue& v :
+             s.value(QStringLiteral("missedDismissed")).toArray())
+            m_missedDismissed << v.toString();
+        // Remember a wakealarm we programmed before a restart so the
+        // no-stomp rule still recognises it as ours.
+        const QJsonObject rtc = s.value(QStringLiteral("rtc")).toObject();
+        m_ourWakealarm = qint64(rtc.value(QStringLiteral("wakealarmEpoch"))
+                                    .toDouble());
     }
     void saveState() {
+        // Clock may have cleared the missed list since our last save:
+        // adopt its tombstones and drop cleared entries instead of
+        // resurrecting them from memory.
+        const QJsonObject disk = loadJsonObject(statePath());
+        for (const QJsonValue& v :
+             disk.value(QStringLiteral("missedDismissed")).toArray())
+            if (!m_missedDismissed.contains(v.toString()))
+                m_missedDismissed << v.toString();
+        if (!m_missedDismissed.isEmpty()) {
+            QJsonArray kept;
+            for (const QJsonValue& v : m_missed)
+                if (!m_missedDismissed.contains(
+                        v.toObject().value(QStringLiteral("key")).toString()))
+                    kept << v;
+            m_missed = kept;
+        }
         while (m_fired.size() > 200) m_fired.removeFirst();
         while (m_missed.size() > 100) m_missed.removeAt(0);
-        QJsonArray fired;
+        while (m_missedDismissed.size() > 200) m_missedDismissed.removeFirst();
+        QJsonArray fired, dismissed;
         for (const QString& k : m_fired) fired << k;
+        for (const QString& k : m_missedDismissed) dismissed << k;
+        QJsonObject rtc{
+            {QStringLiteral("programmed"), m_rtcProgrammedFor.isValid()},
+            {QStringLiteral("routes"),
+             QJsonArray::fromStringList(m_rtcRoutes)},
+            {QStringLiteral("error"), m_rtcError},
+            {QStringLiteral("wakealarmEpoch"), double(m_ourWakealarm)},
+            {QStringLiteral("updatedAt"),
+             QDateTime::currentDateTime().toString(Qt::ISODate)}};
+        if (m_rtcProgrammedFor.isValid())
+            rtc[QStringLiteral("for")] =
+                m_rtcProgrammedFor.toString(Qt::ISODate);
         saveJsonObject(statePath(),
                        {{QStringLiteral("lastRun"),
                          QDateTime::currentDateTime().toString(Qt::ISODate)},
                         {QStringLiteral("fired"), fired},
-                        {QStringLiteral("missed"), m_missed}});
+                        {QStringLiteral("missed"), m_missed},
+                        {QStringLiteral("missedDismissed"), dismissed},
+                        {QStringLiteral("rtc"), rtc}});
     }
     bool alreadyMissed(const QString& key) const {
+        if (m_missedDismissed.contains(key)) return true;
         for (const QJsonValue& v : m_missed)
             if (v.toObject().value(QStringLiteral("key")).toString() == key)
                 return true;
@@ -212,6 +312,7 @@ private:
                         .arg(why, err).arg(m_alarms.size()));
         }
         m_snooze = loadJsonObject(snoozePath());
+        m_settings = loadAlarmSettings();
         watchPaths();
         logLine(QStringLiteral("reload (%1): %2 alarm(s), %3 enabled, file %4")
                     .arg(why).arg(m_alarms.size()).arg(enabledCount())
@@ -225,7 +326,11 @@ private:
     // are re-evaluated promptly even if the target is far away.
     void evaluate(bool startup) {
         const QDateTime now = QDateTime::currentDateTime();
+        const bool firstRun = startup && m_firstRun;
         bool stateDirty = false;
+        // Misses recorded in this pass get a one-time notification
+        // (suppressed on the very first run: baselining, not news).
+        QList<QPair<QString, QDateTime>> newlyMissed; // label, occurrence
 
         // --- snooze ---
         const QDateTime snoozeAt = QDateTime::fromString(
@@ -243,9 +348,17 @@ private:
                 fire(alarmId, label.isEmpty() ? QStringLiteral("Alarm (snoozed)")
                                               : label + QStringLiteral(" (snoozed)"),
                      snoozeAt, snoozeAt < now.addSecs(-90));
-            } else {
+            } else if (!m_fired.contains(key) && !alreadyMissed(key)) {
                 logLine(QStringLiteral("snooze for %1 expired unfired (missed window passed)")
                             .arg(snoozeAt.toString(Qt::ISODate)));
+                m_missed << QJsonObject{
+                    {QStringLiteral("key"), key},
+                    {QStringLiteral("label"),
+                     label.isEmpty() ? QStringLiteral("Alarm (snoozed)") : label},
+                    {QStringLiteral("at"), snoozeAt.toString(Qt::ISODate)},
+                    {QStringLiteral("noticedAt"), now.toString(Qt::ISODate)}};
+                stateDirty = true;
+                newlyMissed << qMakePair(label, snoozeAt);
             }
         }
 
@@ -279,6 +392,7 @@ private:
                     {QStringLiteral("at"), prev.toString(Qt::ISODate)},
                     {QStringLiteral("noticedAt"), now.toString(Qt::ISODate)}};
                 stateDirty = true;
+                newlyMissed << qMakePair(a.label, prev);
                 logLine(QStringLiteral("missed alarm recorded (not fired, %1 min late): %2 %3")
                             .arg(lateSecs / 60)
                             .arg(prev.toString(QStringLiteral("yyyy-MM-dd HH:mm")),
@@ -289,6 +403,9 @@ private:
         for (const QString& id : spentOneTime) disableAlarm(id);
         if (stateDirty || startup) saveState();
         m_firstRun = false;
+        if (!firstRun)
+            for (const auto& miss : newlyMissed)
+                notifyMissed(miss.first, miss.second);
 
         // --- schedule next ---
         m_nextAt = QDateTime();
@@ -317,6 +434,7 @@ private:
             logLine(QStringLiteral("no upcoming alarm"));
         }
         m_timer.start(int(ms));
+        programRtcWake(now);
     }
 
     void disableAlarm(const QString& id) {
@@ -358,11 +476,23 @@ private:
                          occurrence.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
                          missed ? QStringLiteral(" (missed, firing late)")
                                 : QString()));
-        notify(alarmId, summary, body);
-        playSound();
+        notify(alarmId, summary, body, true);
+        startRinging();
     }
 
-    void notify(const QString& alarmId, const QString& summary, const QString& body) {
+    // One-time heads-up for an alarm recorded missed (too late to ring).
+    void notifyMissed(const QString& label, const QDateTime& occurrence) {
+        const QString summary = QStringLiteral("Missed alarm")
+            + (label.isEmpty() ? QString() : QStringLiteral(": ") + label);
+        const QString body = occurrence.toString(
+            QStringLiteral("HH:mm · ddd d MMM"));
+        logLine(QStringLiteral("missed alarm notification: %1 (%2)")
+                    .arg(summary, body));
+        notify(QString(), summary, body, false);
+    }
+
+    void notify(const QString& alarmId, const QString& summary,
+                const QString& body, bool snoozeAction) {
         QDBusConnection bus = QDBusConnection::sessionBus();
         if (!bus.isConnected()) {
             logLine(QStringLiteral(
@@ -379,10 +509,13 @@ private:
         hints[QStringLiteral("urgency")] = QVariant::fromValue<uchar>(2); // critical
         hints[QStringLiteral("category")] = QStringLiteral("alarm");
         hints[QStringLiteral("desktop-entry")] = QStringLiteral("org.glassos.Clock");
+        QStringList actions{QStringLiteral("dismiss"), QStringLiteral("Dismiss")};
+        if (snoozeAction)
+            actions = {QStringLiteral("snooze"), QStringLiteral("Snooze 9 min"),
+                       QStringLiteral("dismiss"), QStringLiteral("Dismiss")};
         msg << QStringLiteral("Clock") << uint(0)
             << QStringLiteral("org.glassos.Clock") << summary << body
-            << QStringList{QStringLiteral("snooze"), QStringLiteral("Snooze 9 min"),
-                           QStringLiteral("dismiss"), QStringLiteral("Dismiss")}
+            << actions
             << hints << int(0); // 0 = never expire; an alarm waits for the user
         auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
         connect(watcher, &QDBusPendingCallWatcher::finished, this,
@@ -401,58 +534,269 @@ private:
                 });
     }
 
-    QString resolveSoundFile() const {
-        const QString env = QString::fromLocal8Bit(qgetenv("GLASS_ALARM_SOUND"));
-        if (!env.isEmpty() && QFileInfo::exists(env)) return env;
-        QFile f(settingsPath());
-        if (f.open(QIODevice::ReadOnly)) {
-            const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
-            if (doc.isArray() && !doc.array().isEmpty()) {
-                const QString configured = doc.array().first().toObject()
-                    .value(QStringLiteral("alarmSoundFile")).toString();
-                if (!configured.isEmpty() && QFileInfo::exists(configured))
-                    return configured;
-            }
+    // --- ringing sound -------------------------------------------------
+    // Repeats the selected tone until Snooze/Dismiss, capped so an
+    // unattended alarm does not ring forever.
+    void startRinging() {
+        stopRinging(QStringLiteral("replaced by new alarm"));
+        bool silent = false;
+        const QString file = resolveAlarmSoundFile(m_settings, &silent);
+        if (silent) {
+            logLine(QStringLiteral("sound: silent (alarmSound=none)"));
+            return;
         }
-        for (const QString& candidate : {
-                 QStringLiteral("/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"),
-                 QStringLiteral("/usr/share/sounds/freedesktop/stereo/bell.oga")})
-            if (QFileInfo::exists(candidate)) return candidate;
-        return {};
-    }
-
-    void playSound() {
-        const QString file = resolveSoundFile();
+        if (m_settings.volume <= 0) {
+            logLine(QStringLiteral("sound: silent (alarmVolume=0)"));
+            return;
+        }
         if (file.isEmpty()) {
             logLine(QStringLiteral(
-                "sound: no-op (no alarm sound file/setting found -- set "
-                "alarmSoundFile in settings.json or GLASS_ALARM_SOUND)"));
+                "sound: no-op (no alarm sound file found -- bundled tones "
+                "not installed and no alarmSoundFile/GLASS_ALARM_SOUND)"));
             return;
         }
-        struct Player { QString name; QStringList args; };
-        const QList<Player> players{
-            {QStringLiteral("paplay"), {file}},
-            {QStringLiteral("pw-play"), {file}},
-            {QStringLiteral("ffplay"),
-             {QStringLiteral("-nodisp"), QStringLiteral("-autoexit"),
-              QStringLiteral("-loglevel"), QStringLiteral("quiet"), file}},
-            {QStringLiteral("aplay"), {QStringLiteral("-q"), file}}};
-        for (const Player& p : players) {
-            const QString exe = QStandardPaths::findExecutable(p.name);
-            if (exe.isEmpty()) continue;
-            auto* proc = new QProcess(this);
-            connect(proc, &QProcess::finished, this,
-                    [proc, name = p.name](int code, QProcess::ExitStatus) {
-                        logLine(QStringLiteral("sound: %1 exited %2").arg(name).arg(code));
-                        proc->deleteLater();
-                    });
-            proc->start(exe, p.args);
-            logLine(QStringLiteral("sound: playing %1 via %2").arg(file, p.name));
+        m_ringCommand = soundPlayerCommand(file, m_settings.volume);
+        if (m_ringCommand.program.isEmpty()) {
+            logLine(QStringLiteral(
+                "sound: no-op (sound file %1 exists but no player found: "
+                "paplay/pw-play/ffplay/aplay)").arg(file));
             return;
         }
-        logLine(QStringLiteral(
-            "sound: no-op (sound file %1 exists but no player found: "
-            "paplay/pw-play/ffplay/aplay)").arg(file));
+        m_ringUntil = QDateTime::currentDateTime().addSecs(ringCapSeconds());
+        logLine(QStringLiteral("sound: ringing %1 via %2 at volume %3%4")
+                    .arg(file, m_ringCommand.name).arg(m_settings.volume)
+                    .arg(m_ringCommand.volumeApplied
+                             ? QString()
+                             : QStringLiteral(" (player has no volume flag; "
+                                              "system volume applies)")));
+        playRingOnce();
+    }
+    void playRingOnce() {
+        auto* proc = new QProcess(this);
+        m_ringProc = proc;
+        connect(proc, &QProcess::finished, this,
+                [this, proc](int code, QProcess::ExitStatus) {
+                    if (m_ringProc == proc) m_ringProc = nullptr;
+                    proc->deleteLater();
+                    if (!m_ringUntil.isValid()) return; // stopped on purpose
+                    if (QDateTime::currentDateTime() >= m_ringUntil) {
+                        logLine(QStringLiteral(
+                            "sound: ring cap reached, stopping "
+                            "(notification still waiting)"));
+                        m_ringUntil = QDateTime();
+                        return;
+                    }
+                    if (code != 0) {
+                        // A failing player would spin; ring once, log, stop.
+                        logLine(QStringLiteral(
+                            "sound: player exited %1, not repeating").arg(code));
+                        m_ringUntil = QDateTime();
+                        return;
+                    }
+                    playRingOnce();
+                });
+        proc->start(m_ringCommand.program, m_ringCommand.args);
+    }
+    void stopRinging(const QString& why) {
+        if (!m_ringUntil.isValid() && !m_ringProc) return;
+        m_ringUntil = QDateTime();
+        if (m_ringProc) {
+            QProcess* proc = m_ringProc;
+            m_ringProc = nullptr;
+            proc->kill();
+            proc->deleteLater();
+        }
+        logLine(QStringLiteral("sound: ringing stopped (%1)").arg(why));
+    }
+
+    // --- RTC wake-from-suspend -----------------------------------------
+    QString wakealarmPath() const {
+        const QString env = QString::fromLocal8Bit(
+            qgetenv("GLASS_ALARMD_WAKEALARM"));
+        return env.isEmpty()
+            ? QStringLiteral("/sys/class/rtc/rtc0/wakealarm") : env;
+    }
+    qint64 readWakealarm() const {
+        QFile f(wakealarmPath());
+        if (!f.open(QIODevice::ReadOnly)) return -1;
+        bool ok = false;
+        const qint64 v = QString::fromUtf8(f.readAll()).trimmed()
+                             .toLongLong(&ok);
+        return ok ? v : -1;
+    }
+    bool writeWakealarm(qint64 epoch, QString* error) {
+        // RTC drivers require clear-then-set.
+        for (const qint64 value : {qint64(0), epoch}) {
+            QFile f(wakealarmPath());
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+                *error = QStringLiteral("cannot write %1: %2")
+                             .arg(wakealarmPath(), f.errorString());
+                return false;
+            }
+            f.write(QByteArray::number(value));
+            f.close();
+        }
+        if (readWakealarm() != epoch) {
+            *error = QStringLiteral("wakealarm readback mismatch on %1")
+                         .arg(wakealarmPath());
+            return false;
+        }
+        return true;
+    }
+    void clearOurWake(const QString& why) {
+        if (m_ourWakealarm > 0
+            && readWakealarm() == m_ourWakealarm) {
+            QString err;
+            if (writeWakealarm(0, &err))
+                logLine(QStringLiteral("rtc: cleared our wakealarm (%1)").arg(why));
+            else
+                logLine(QStringLiteral("rtc: could not clear wakealarm: %1").arg(err));
+        }
+        m_ourWakealarm = 0;
+        const QString systemctl = helperBinary("GLASS_ALARMD_SYSTEMCTL",
+                                               QStringLiteral("systemctl"));
+        if (!systemctl.isEmpty() && m_timerProgrammed) {
+            runHelper(systemctl, {QStringLiteral("--user"),
+                                  QStringLiteral("stop"),
+                                  QStringLiteral("glass-alarm-wake.timer")});
+            m_timerProgrammed = false;
+        }
+        if (m_rtcProgrammedFor.isValid()) {
+            m_rtcProgrammedFor = QDateTime();
+            m_rtcRoutes.clear();
+            saveState();
+        }
+    }
+
+    // Program a wake 60 s before the next alarm so the daemon is up and
+    // evaluating when the alarm minute arrives. Only re-attempts when
+    // the target/settings change (or every 15 min after a failure), so
+    // the 30 s evaluate tick never spams helpers or the journal.
+    void programRtcWake(const QDateTime& now) {
+        const bool rtcOff = QString::fromLocal8Bit(qgetenv("GLASS_ALARMD_RTC"))
+                            == QStringLiteral("off");
+        if (!m_nextAt.isValid() || !m_settings.wakeFromSuspend || rtcOff) {
+            clearOurWake(!m_nextAt.isValid()
+                             ? QStringLiteral("no upcoming alarm")
+                             : QStringLiteral("wake-from-suspend disabled"));
+            m_rtcAttemptedFor = QDateTime();
+            return;
+        }
+        if (m_nextAt <= now.addSecs(90)) return; // imminent; already awake
+        if (m_rtcProgrammedFor == m_nextAt) return;
+        if (m_rtcAttemptedFor == m_nextAt
+            && m_rtcAttemptedAt.isValid()
+            && m_rtcAttemptedAt.secsTo(now) < 900)
+            return;
+        m_rtcAttemptedFor = m_nextAt;
+        m_rtcAttemptedAt = now;
+
+        const QDateTime wakeAt = m_nextAt.addSecs(-60);
+        const qint64 wakeEpoch = wakeAt.toSecsSinceEpoch();
+        QStringList routes, errors;
+
+        // Route 1: direct wakealarm write (deterministic, verifiable).
+        const qint64 existing = readWakealarm();
+        if (existing > now.toSecsSinceEpoch() && existing <= wakeEpoch) {
+            routes << QStringLiteral("existing-wakealarm");
+            logLine(QStringLiteral(
+                "rtc: existing wakealarm %1 is at/before needed %2, "
+                "leaving it untouched")
+                        .arg(QDateTime::fromSecsSinceEpoch(existing)
+                                 .toString(Qt::ISODate),
+                             wakeAt.toString(Qt::ISODate)));
+        } else if (existing > wakeEpoch && existing != m_ourWakealarm) {
+            errors << QStringLiteral(
+                "wakealarm already set later (%1) by something else; "
+                "not stomping it")
+                          .arg(QDateTime::fromSecsSinceEpoch(existing)
+                                   .toString(Qt::ISODate));
+        } else {
+            QString err;
+            if (writeWakealarm(wakeEpoch, &err)) {
+                m_ourWakealarm = wakeEpoch;
+                routes << QStringLiteral("wakealarm");
+            } else {
+                errors << err;
+            }
+        }
+
+        // Route 2: rtcwake -m no (sets the alarm without suspending),
+        // only if the direct write did not land.
+        if (!routes.contains(QStringLiteral("wakealarm"))
+            && !routes.contains(QStringLiteral("existing-wakealarm"))) {
+            const QString rtcwake = helperBinary("GLASS_ALARMD_RTCWAKE",
+                                                 QStringLiteral("rtcwake"));
+            if (!rtcwake.isEmpty()) {
+                const HelperResult r = runHelper(
+                    rtcwake, {QStringLiteral("-m"), QStringLiteral("no"),
+                              QStringLiteral("-t"), QString::number(wakeEpoch)});
+                if (r.ok) {
+                    m_ourWakealarm = wakeEpoch;
+                    routes << QStringLiteral("rtcwake");
+                } else {
+                    errors << r.detail;
+                }
+            }
+        }
+
+        // Route 3: transient systemd user timer, WakeSystem=true. The
+        // service runs --wake-ping, which also restarts the daemon if
+        // it died before suspend. Honest limit: the user manager needs
+        // wakealarm write permission for WakeSystem to actually wake.
+        const QString systemdRun = helperBinary("GLASS_ALARMD_SYSTEMD_RUN",
+                                                QStringLiteral("systemd-run"));
+        if (!systemdRun.isEmpty()) {
+            const QString systemctl = helperBinary(
+                "GLASS_ALARMD_SYSTEMCTL", QStringLiteral("systemctl"));
+            if (!systemctl.isEmpty() && m_timerProgrammed)
+                runHelper(systemctl, {QStringLiteral("--user"),
+                                      QStringLiteral("stop"),
+                                      QStringLiteral("glass-alarm-wake.timer")});
+            const HelperResult r = runHelper(systemdRun, {
+                QStringLiteral("--user"), QStringLiteral("--collect"),
+                QStringLiteral("--unit=glass-alarm-wake"),
+                QStringLiteral("--description=Glass Clock wake for next alarm"),
+                QStringLiteral("--on-calendar=%1")
+                    .arg(wakeAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"))),
+                QStringLiteral("--timer-property=WakeSystem=true"),
+                QStringLiteral("--timer-property=AccuracySec=1s"),
+                QCoreApplication::applicationFilePath(),
+                QStringLiteral("--wake-ping")});
+            if (r.ok) {
+                routes << QStringLiteral("systemd-timer(WakeSystem)");
+                m_timerProgrammed = true;
+            } else {
+                errors << r.detail;
+            }
+        }
+
+        if (!routes.isEmpty()) {
+            m_rtcProgrammedFor = m_nextAt;
+            m_rtcRoutes = routes;
+            // Keep partial failures visible in state: e.g. timer-only
+            // success still needs wakealarm permission at suspend time.
+            m_rtcError = errors.join(QStringLiteral("; "));
+            logLine(QStringLiteral("rtc: wake programmed for %1 (alarm %2) via %3%4")
+                        .arg(wakeAt.toString(Qt::ISODate),
+                             m_nextAt.toString(Qt::ISODate),
+                             routes.join(QStringLiteral("+")),
+                             errors.isEmpty()
+                                 ? QString()
+                                 : QStringLiteral("; other routes failed: ")
+                                       + errors.join(QStringLiteral("; "))));
+        } else {
+            m_rtcProgrammedFor = QDateTime();
+            m_rtcRoutes.clear();
+            m_rtcError = errors.isEmpty()
+                ? QStringLiteral("no RTC route available")
+                : errors.join(QStringLiteral("; "));
+            logLine(QStringLiteral(
+                "rtc: wake NOT programmed for alarm %1 -- %2. "
+                "Alarm will fire on resume within the missed window.")
+                        .arg(m_nextAt.toString(Qt::ISODate), m_rtcError));
+        }
+        saveState();
     }
 
 private slots:
@@ -462,8 +806,13 @@ private slots:
         const QString alarmId = it->first, label = it->second;
         m_notifications.erase(it);
         if (action == QStringLiteral("snooze")) {
+            stopRinging(QStringLiteral("snoozed"));
             writeSnooze(alarmId, label);
         } else {
+            // Missed-alarm notifications carry no alarmId; dismissing
+            // one must not silence a different, currently ringing alarm.
+            if (!alarmId.isEmpty())
+                stopRinging(QStringLiteral("dismissed"));
             logLine(QStringLiteral("notification %1 dismissed").arg(notificationId));
         }
     }
@@ -477,6 +826,18 @@ private:
     int m_missedWindowMin = 15;
     QStringList m_fired;
     QJsonArray m_missed;
+    QStringList m_missedDismissed;
+    AlarmSettings m_settings;
+    QProcess* m_ringProc = nullptr;
+    QDateTime m_ringUntil;
+    SoundPlayerCommand m_ringCommand;
+    QDateTime m_rtcProgrammedFor;
+    QDateTime m_rtcAttemptedFor;
+    QDateTime m_rtcAttemptedAt;
+    QStringList m_rtcRoutes;
+    QString m_rtcError;
+    qint64 m_ourWakealarm = 0;
+    bool m_timerProgrammed = false;
     QDateTime m_nextAt;
     QString m_nextWhat;
     QMap<uint, QPair<QString, QString>> m_notifications;
@@ -501,12 +862,43 @@ int main(int argc, char* argv[]) {
     if (args.contains(QStringLiteral("--help")) || args.contains(QStringLiteral("-h"))) {
         std::printf("glass-alarmd -- Glass Clock background alarm daemon\n"
                     "Reads %s (shared with the Clock app), fires desktop\n"
-                    "notifications + sound. Env: GLASS_CLOCK_DATA_DIR,\n"
-                    "GLASS_ALARMS_FILE, GLASS_ALARM_SOUND,\n"
-                    "GLASS_ALARMD_MISSED_WINDOW_MIN (default 15).\n"
-                    "  --check   print alarms/next occurrence and exit\n",
+                    "notifications + repeating sound, programs RTC wake.\n"
+                    "Env: GLASS_CLOCK_DATA_DIR, GLASS_ALARMS_FILE,\n"
+                    "GLASS_ALARM_SOUND, GLASS_ALARM_SOUND_DIR,\n"
+                    "GLASS_ALARMD_MISSED_WINDOW_MIN (default 15),\n"
+                    "GLASS_ALARMD_RING_SECONDS (default 300),\n"
+                    "GLASS_ALARMD_RTC=off, GLASS_ALARMD_WAKEALARM,\n"
+                    "GLASS_ALARMD_SYSTEMD_RUN / _SYSTEMCTL / _RTCWAKE\n"
+                    "(helper path overrides, \"off\" disables a route).\n"
+                    "  --check      print alarms/sound/RTC state and exit\n"
+                    "  --wake-ping  run by the WakeSystem timer after a\n"
+                    "               wake: ping the daemon, or start it\n",
                     qPrintable(alarmsPath()));
         return 0;
+    }
+    if (args.contains(QStringLiteral("--wake-ping"))) {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (bus.isConnected()) {
+            const QDBusMessage reply = bus.call(
+                QDBusMessage::createMethodCall(
+                    QStringLiteral("org.glassos.AlarmDaemon"),
+                    QStringLiteral("/org/glassos/AlarmDaemon"),
+                    QStringLiteral("org.glassos.AlarmDaemon"),
+                    QStringLiteral("Ping")),
+                QDBus::Block, 2000);
+            if (reply.type() == QDBusMessage::ReplyMessage) {
+                logLine(QStringLiteral("wake-ping: daemon already running"));
+                return 0;
+            }
+        }
+        // Daemon died before suspend (or no bus): start it detached; it
+        // evaluates missed/next alarms on startup.
+        const bool started = QProcess::startDetached(
+            QCoreApplication::applicationFilePath(), {});
+        logLine(QStringLiteral("wake-ping: daemon not reachable, start %1")
+                    .arg(started ? QStringLiteral("requested")
+                                 : QStringLiteral("FAILED")));
+        return started ? 0 : 1;
     }
     if (args.contains(QStringLiteral("--check"))) {
         QList<Alarm> alarms;
@@ -525,6 +917,34 @@ int main(int argc, char* argv[]) {
                         qPrintable(a.label), int(a.enabled), qPrintable(a.days),
                         qPrintable(next.isValid() ? next.toString(Qt::ISODate)
                                                   : QStringLiteral("-")));
+        }
+        const AlarmSettings settings = loadAlarmSettings();
+        bool silent = false;
+        const QString soundFile = resolveAlarmSoundFile(settings, &silent);
+        std::printf("sound: name=%s volume=%d file=%s\n",
+                    qPrintable(settings.soundName), settings.volume,
+                    silent ? "(none, silent)"
+                           : soundFile.isEmpty() ? "(not found)"
+                                                 : qPrintable(soundFile));
+        std::printf("wakeFromSuspend: %s\n",
+                    settings.wakeFromSuspend ? "on" : "off");
+        const QString wakePath = QString::fromLocal8Bit(
+                                     qgetenv("GLASS_ALARMD_WAKEALARM"))
+                                     .isEmpty()
+            ? QStringLiteral("/sys/class/rtc/rtc0/wakealarm")
+            : QString::fromLocal8Bit(qgetenv("GLASS_ALARMD_WAKEALARM"));
+        QFile wf(wakePath);
+        if (wf.open(QIODevice::ReadOnly)) {
+            const qint64 epoch = QString::fromUtf8(wf.readAll())
+                                     .trimmed().toLongLong();
+            std::printf("wakealarm %s: %lld (%s)\n", qPrintable(wakePath),
+                        epoch,
+                        epoch > 0 ? qPrintable(QDateTime::fromSecsSinceEpoch(epoch)
+                                                   .toString(Qt::ISODate))
+                                  : "not set");
+        } else {
+            std::printf("wakealarm %s: unreadable (%s)\n",
+                        qPrintable(wakePath), qPrintable(wf.errorString()));
         }
         return 0;
     }
