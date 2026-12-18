@@ -1,4 +1,5 @@
 import QtQuick
+import QtQml
 import GlassShell
 // Root: each child is a layer-shell Window configured in main.cpp by objectName.
 Item {
@@ -12,11 +13,34 @@ Item {
     WidgetsPanel {}
     BannerToasts {}
     LockScreen { id: lockScreen }
+    // Shared personalisation (Settings writes ~/.config/GlassOS/
+    // glass-ui.conf; ShellPrefs watches it): appearance, accent, glass
+    // strength and a11y comfort apply to the shell live, no restart.
+    function asBool(v, fallback) {
+        if (v === undefined || v === null || v === "") return fallback
+        return v === true || v === "true" || v === 1 || v === "1"
+    }
+    function applyShared() {
+        Theme.light = ShellPrefs.appearanceLight()
+        var accent = String(ShellPrefs.sharedGet("appearance/accent", ""))
+        if (accent !== "") Theme.accent = accent
+        var alpha = Number(ShellPrefs.sharedGet("appearance/glassAlpha", 0.55))
+        if (alpha > 0) Theme.glassAlpha = Math.min(0.95, Math.max(0.1, alpha))
+        Theme.reduceMotion = asBool(
+            ShellPrefs.sharedGet("a11y/reduceMotion", ""),
+            ShellPrefs.getString("a11y/reduce-motion", "0") === "1")
+        Theme.reduceTransparency = asBool(
+            ShellPrefs.sharedGet("a11y/reduceTransparency", ""),
+            ShellPrefs.getString("a11y/reduce-transparency", "0") === "1")
+    }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() { applyShared() } }
     // Screenshot QA only: ShellPrefs qa/surface (+ qa/light, qa/menu,
     // qa/dock-pointer) opens one surface at startup so the GLASS_SCREENSHOT
     // hook can capture it enlarged. Unset in normal sessions; opening a
     // panel is all it can do.
     Component.onCompleted: {
+        applyShared()
         if (ShellPrefs.getString("qa/light", "") === "1") Theme.light = true
         var surface = ShellPrefs.getString("qa/surface", "")
         if (surface === "search") ShellState.searchOpen = true
