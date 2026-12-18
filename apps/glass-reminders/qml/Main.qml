@@ -958,3 +958,119 @@ GlassWindow {
                                    width: parent.width - 20; wrapMode: Text.Wrap
                                    text: qsTr("Completing a repeating reminder schedules its next occurrence. Early-reminder notifications need a daemon — not built yet.")
                                    color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.caption } } }
+                    GroupedSection { title: qsTr("Priority")
+                        Item { width: parent.width; height: 48
+                            GlassSegmented {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                width: parent.width - 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                options: [
+                                    { label: qsTr("None"), value: "0" },
+                                    { label: "!", value: "1" },
+                                    { label: "!!", value: "2" },
+                                    { label: "!!!", value: "3" } ]
+                                value: String(win.editPriority)
+                                onChanged: function(v) {
+                                    win.editPriority = parseInt(v) } } } }
+                    Rectangle { width: parent.width; height: 44; radius: 12
+                                color: Theme.grouped
+                        Row { anchors.left: parent.left; anchors.leftMargin: 12
+                              anchors.verticalCenter: parent.verticalCenter
+                              spacing: 8
+                            GlassIcon { name: "star"; width: 16; height: 16
+                                        color: "#ff9f0a"
+                                        anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Flagged"); color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   anchors.verticalCenter: parent.verticalCenter } }
+                        GlassToggle { anchors.right: parent.right
+                                      anchors.rightMargin: 12
+                                      anchors.verticalCenter: parent.verticalCenter
+                                      on: win.editFlagged
+                                      onToggled: (value) => win.editFlagged = value } }
+                    GroupedSection { title: qsTr("Organization")
+                        Column { width: parent.width; spacing: 8
+                                 topPadding: 10; bottomPadding: 10
+                            GlassTextField { id: locationField
+                                anchors.left: parent.left; anchors.leftMargin: 10
+                                width: parent.width - 20
+                                placeholder: qsTr("Location") }
+                            GlassTextField { id: tagsField
+                                anchors.left: parent.left; anchors.leftMargin: 10
+                                width: parent.width - 20
+                                placeholder: qsTr("Tags (comma separated)") }
+                            GlassTextField { id: urlField
+                                anchors.left: parent.left; anchors.leftMargin: 10
+                                width: parent.width - 20
+                                placeholder: qsTr("URL") } } }
+                    GroupedSection { title: qsTr("List")
+                        Flow { width: parent.width; spacing: 6
+                               topPadding: 10; bottomPadding: 10
+                               leftPadding: 10; rightPadding: 10
+                            Repeater { model: Reminders.lists
+                                Rectangle {
+                                    id: listChip
+                                    required property var modelData
+                                    height: 28; radius: 14
+                                    width: chipRow.implicitWidth + 24
+                                    color: win.editListId === modelData.id
+                                        ? Theme.selection : Theme.capsule
+                                    Row { id: chipRow; anchors.centerIn: parent
+                                          spacing: 6
+                                        Rectangle { width: 9; height: 9
+                                                    radius: 4.5
+                                                    anchors.verticalCenter: parent.verticalCenter
+                                                    color: listChip.modelData.color }
+                                        Text { text: listChip.modelData.name
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize } }
+                                    MouseArea { anchors.fill: parent
+                                        onClicked: win.editListId
+                                                   = listChip.modelData.id }
+                                } } } }
+                    Row { spacing: 8
+                        GlassButton { label: win.creating ? qsTr("Add Reminder")
+                                                          : qsTr("Save")
+                                      primary: true
+                                      onClicked: win.saveInspector() }
+                        GlassButton { label: qsTr("Cancel")
+                                      onClicked: win.inspectorOpen = false } }
+                    GlassButton { visible: !win.creating
+                                  label: qsTr("Delete Reminder"); danger: true
+                                  onClicked: win.askDelete(win.editingId,
+                                                           titleField.text) }
+                }
+            }
+        }
+    }
+
+    // Right-click menu on a reminder row
+    MouseArea { anchors.fill: parent; z: 190; visible: win.ctxOpen
+                acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onClicked: win.ctxOpen = false }
+    GlassPanel { visible: win.ctxOpen; z: 200
+        x: Math.min(win.ctxX, win.width - 216)
+        y: Math.min(win.ctxY, win.height - 170)
+        width: 208; height: 150; radius: Theme.radiusMenu; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        border.color: Theme.hairline; border.width: 1
+        opacity: win.ctxOpen ? 1 : 0; scale: win.ctxOpen ? 1 : 0.96
+        transformOrigin: Item.TopLeft
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
+                                              easing.type: Easing.OutCubic } }
+        Column { anchors.fill: parent; anchors.margins: 6; spacing: 2
+            Repeater { model: [
+                    { label: qsTr("Open Details"), id: "open" },
+                    { label: qsTr("Flag / Unflag"), id: "flag" },
+                    { label: qsTr("Complete / Reopen"), id: "done" },
+                    { label: qsTr("Delete Reminder"), id: "delete" } ]
+                Rectangle { id: ctxRow; required property var modelData
+                    width: parent.width; height: 32; radius: 9
+                    color: ctxArea.containsMouse ? Theme.hover : "transparent"
+                    Text { anchors.left: parent.left; anchors.leftMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: ctxRow.modelData.label
