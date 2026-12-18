@@ -670,3 +670,106 @@ GlassWindow {
                 Row { width: parent.width; spacing: 12; visible: win.hasData
                     GlassPanel { width: (parent.width - 12) / 2; height: 150
                                  radius: 16; color: Qt.rgba(1,1,1,0.16)
+                                 border.color: Qt.rgba(1,1,1,0.22)
+                        Column { x: 16; y: 14; width: parent.width - 32; spacing: 4
+                            Text { text: qsTr("AIR QUALITY")
+                                   color: Qt.rgba(1,1,1,0.65)
+                                   font.family: Theme.font; font.pixelSize: 11
+                                   font.weight: Font.DemiBold }
+                            Text { color: "white"; font.family: Theme.font
+                                   font.pixelSize: 30; font.weight: Font.Light
+                                   text: win.hasData && win.place.aqi !== undefined
+                                       ? win.place.aqi : "—" }
+                            Text { color: "white"; font.family: Theme.font
+                                   font.pixelSize: 13; font.weight: Font.DemiBold
+                                   text: win.hasData && win.place.aqi !== undefined
+                                       ? win.aqiWord(win.place.aqi)
+                                       : qsTr("Not available for this place") }
+                            Rectangle { width: parent.width; height: 5; radius: 2.5
+                                gradient: Gradient { orientation: Gradient.Horizontal
+                                    GradientStop { position: 0; color: "#39d353" }
+                                    GradientStop { position: 0.35; color: "#f2d13d" }
+                                    GradientStop { position: 0.6; color: "#f28c3d" }
+                                    GradientStop { position: 1; color: "#e5484d" } }
+                                Rectangle { visible: win.hasData && win.place.aqi !== undefined
+                                    width: 9; height: 9; radius: 4.5; color: "white"
+                                    y: -2
+                                    x: win.hasData && win.place.aqi !== undefined
+                                        ? Math.min(parent.width - 9,
+                                              win.place.aqi / 400 * parent.width) : 0
+                                    Behavior on x { NumberAnimation {
+                                        duration: Theme.springMs
+                                        easing.type: Easing.OutCubic } } } }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                   color: Qt.rgba(1,1,1,0.85)
+                                   font.family: Theme.font; font.pixelSize: 11
+                                   text: win.hasData && win.place.aqi !== undefined
+                                       ? qsTr("US AQI · PM2.5 ")
+                                         + Number(win.place.pm25).toFixed(0)
+                                         + qsTr(" µg/m³ · PM10 ")
+                                         + Number(win.place.pm10).toFixed(0)
+                                         + qsTr(" µg/m³ (Open-Meteo)")
+                                       : qsTr("Open-Meteo returned no air-quality data here.") } } }
+                    GlassPanel { width: (parent.width - 12) / 2; height: 150
+                                 radius: 16; color: Qt.rgba(1,1,1,0.16)
+                                 border.color: Qt.rgba(1,1,1,0.22)
+                        Column { x: 16; y: 14; width: parent.width - 32; spacing: 4
+                            Text { text: qsTr("AIR QUALITY MAP")
+                                   color: Qt.rgba(1,1,1,0.65)
+                                   font.family: Theme.font; font.pixelSize: 11
+                                   font.weight: Font.DemiBold }
+                            Text { color: "white"; font.family: Theme.font
+                                   font.pixelSize: 15; font.weight: Font.DemiBold
+                                   text: win.place ? win.place.name : "" }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                   color: Qt.rgba(1,1,1,0.85)
+                                   font.family: Theme.font; font.pixelSize: 12
+                                   lineHeight: 1.35
+                                   text: win.hasData
+                                       ? Number(win.place.lat).toFixed(3) + ", "
+                                         + Number(win.place.lon).toFixed(3)
+                                         + qsTr(" · elevation ")
+                                         + Math.round(win.place.elevation) + " m\n"
+                                         + qsTr("Map tiles are not bundled, so no map is drawn rather than a fake one.")
+                                       : "" } } } }
+
+                // Hourly
+                GlassPanel { width: parent.width; radius: 16
+                             color: Qt.rgba(1,1,1,0.16)
+                             border.color: Qt.rgba(1,1,1,0.22)
+                             visible: win.hasData; implicitHeight: 138
+                    Column { x: 16; y: 12; width: parent.width - 32
+                             spacing: 8
+                        Text { text: qsTr("Hourly Forecast")
+                               color: Qt.rgba(1,1,1,0.75); font.family: Theme.font
+                               font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
+                        Flickable { width: parent.width; height: 96
+                                    clip: true
+                                    contentWidth: hourRow.width
+                                    boundsBehavior: Flickable.StopAtBounds
+                            Row { id: hourRow; spacing: 4
+                                Repeater {
+                                    model: win.hasData && win.place.hourly
+                                           ? win.place.hourly : []
+                                    Column { required property var modelData
+                                             required property int index
+                                             width: 56; spacing: 4
+                                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                                               text: parent.modelData.label
+                                               color: parent.index === 0
+                                                      ? "white"
+                                                      : Qt.rgba(1,1,1,0.75)
+                                               font.family: Theme.font
+                                               font.pixelSize: 11
+                                               font.weight: parent.index === 0 ? Font.DemiBold : Font.Normal }
+                                        WeatherGlyph {
+                                            anchors.horizontalCenter: parent.horizontalCenter
+                                            width: 30; height: 30
+                                            kind: parent.modelData.kind
+                                            isDay: parent.modelData.isDay }
+                                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                                               text: win.temp(parent.modelData.temp)
+                                               color: "white"
+                                               font.family: Theme.font
+                                               font.pixelSize: 14
+                                               font.weight: Font.DemiBold }
