@@ -4,6 +4,7 @@
 #include <QHash>
 #include <QSocketNotifier>
 #include <QTimer>
+#include <QVariantList>
 #include "vtgrid.h"
 // Real PTY sessions (posix_openpt + setsid + TIOCSCTTY), one interactive
 // shell per tab. Output feeds a basic VT grid (vtgrid.h: SGR, cursor,
@@ -49,6 +50,10 @@ signals:
     void finished(int id, int code); // code -1 when killed by a signal/unknown
     void error(int id, const QString& message);
     void bell(int id); // BEL from the shell (visual bell in QML)
+    // OSC 133 prompt marks, oldest first; each a map with line /
+    // commandLine (plainText line indices), exitCode (-1 unknown)
+    // and finished. Emitted only when the marks actually change.
+    void promptMarksChanged(int id, const QVariantList& marks);
 private:
     struct Session { int master = -1; qint64 pid = -1; QSocketNotifier* notifier = nullptr; VtGrid grid; };
     void drain(int id);
