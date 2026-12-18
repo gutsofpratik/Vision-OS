@@ -50,6 +50,8 @@ Item {
     }
     function title() {
         if (model.specialMode === "recents") return qsTr("Recents")
+        if (model.specialMode === "saved")
+            return model.activeSavedSearch
         if (model.tagFilter.length > 0)
             return qsTr("Tag: %1").arg(model.tagFilter)
         if (model.path === model.standardPath("trash"))
@@ -100,7 +102,7 @@ Item {
             anchors.left: parent.left; anchors.leftMargin: parent.width * 0.5
             anchors.verticalCenter: parent.verticalCenter
             horizontalAlignment: Text.AlignRight; elide: Text.ElideMiddle
-            text: root.model.specialMode === "recents"
+            text: root.model.specialMode.length > 0
                   ? qsTr("%1 items").arg(root.model.count)
                   : root.model.path + "  ·  "
                     + qsTr("%1 items").arg(root.model.count)
