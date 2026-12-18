@@ -130,3 +130,14 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: Theme.fontSize; font.bold: true }
             Flickable { x: 16; width: parent.width - 32; height: 110; clip: true
                         contentHeight: outText.height
+                Text { id: outText; width: parent.width; wrapMode: Text.Wrap
+                       color: Theme.text; font.family: Theme.monoFont; font.pixelSize: 12
+                       text: win.output.length > 0 ? win.output
+                           : qsTr("(no output yet — Run executes the current buffer)") } }
+            Text { x: 16; width: parent.width - 32; wrapMode: Text.Wrap; color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   text: win.status + qsTr(" · Interpreter: ")
+                       + (win.interp.length > 0 ? win.interp
+                           : qsTr("not found on PATH for ") + win.language)
+                       + qsTr(" · 5s run timeout, no debugger or language server yet.") } } }
+}
