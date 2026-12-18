@@ -212,3 +212,140 @@ Flickable {
                     root.prefRev++ } }
             GlassToggle { visible: rw.kind === "realToggle"
                 on: rw.key === "wifi" ? Backend.wifiEnabled
+                  : rw.key === "bt" ? Backend.bluetoothPowered
+                  : rw.key === "btdisc" ? Backend.bluetoothDiscoverable
+                  : rw.key === "soundOutMute" ? Backend.outputMuted
+                  : rw.key === "reduceMotion" ? Prefs.reduceMotion
+                  : rw.key === "reduceTransparency" ? Prefs.reduceTransparency
+                  : Backend.inputMuted
+                onToggled: v => {
+                    if (rw.key === "wifi") Backend.setWifiEnabled(v)
+                    else if (rw.key === "bt") Backend.setBluetoothPowered(v)
+                    else if (rw.key === "btdisc") Backend.setBluetoothDiscoverable(v)
+                    else if (rw.key === "soundOutMute") Backend.setOutputMuted(v)
+                    else if (rw.key === "reduceMotion") {
+                        Prefs.reduceMotion = v; Theme.reduceMotion = v }
+                    else if (rw.key === "reduceTransparency") {
+                        Prefs.reduceTransparency = v
+                        Theme.reduceTransparency = v }
+                    else Backend.setInputMuted(v) } }
+            Picker { visible: rw.kind === "picker"
+                options: rw.kind === "picker" ? rw.def : []
+                property string val: { var rev = root.prefRev
+                    return rw.kind === "picker"
+                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def[0]) : "" }
+                value: val
+                onPicked: v => {
+                    Backend.prefSet("glass-settings-team1", rw.key, v)
+                    root.prefRev++ } }
+            GlassSlider { visible: rw.kind === "slider"; width: 150
+                from: 0; to: 1
+                property real val: { var rev = root.prefRev
+                    return rw.kind === "slider"
+                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def) : 0 }
+                Component.onCompleted: value = val
+                onValChanged: value = val
+                onMoved: v => {
+                    Backend.prefSet("glass-settings-team1", rw.key, v)
+                    root.prefRev++ } }
+            GlassSlider { visible: rw.kind === "realSlider"; width: 150
+                from: 0; to: 1
+                property real shown: rw.key === "soundOut"
+                    ? Math.max(0, Backend.outputVolume)
+                    : Math.max(0, Backend.inputVolume)
+                Component.onCompleted: value = shown
+                onShownChanged: value = shown
+                onMoved: v => { if (rw.key === "soundOut")
+                                    Backend.setOutputVolume(v)
+                                else Backend.setInputVolume(v) } }
+            Rectangle { visible: rw.kind === "check"
+                width: 20; height: 20; radius: 6
+                anchors.verticalCenter: parent.verticalCenter
+                property bool val: { var rev = root.prefRev
+                    return rw.kind === "check"
+                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def) : false }
+                color: val ? Theme.accent : "transparent"
+                border.color: val ? Theme.accent : Theme.hairline
+                border.width: 1
+                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                GlassIcon { anchors.centerIn: parent; name: "check"
+                    width: 12; height: 12; color: "white"
+                    visible: parent.val }
+                MouseArea { anchors.fill: parent
+                    onClicked: {
+                        Backend.prefSet("glass-settings-team1", rw.key, !parent.val)
+                        root.prefRev++ } } }
+            Rectangle { visible: rw.kind === "info"
+                                 && rw.def === "Backend pending"
+                anchors.verticalCenter: parent.verticalCenter
+                implicitWidth: pendText.implicitWidth + 18
+                implicitHeight: 22; radius: 11; color: Theme.capsule
+                border.color: Theme.hairline; border.width: 1
+                Text { id: pendText; anchors.centerIn: parent
+                       text: qsTr("Backend pending"); color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.subhead
+                       font.weight: Font.DemiBold } }
+            Text { visible: rw.kind === "realInfo"
+                            || (rw.kind === "info"
+                                && rw.def !== "Backend pending")
+                anchors.verticalCenter: parent.verticalCenter
+                text: rw.kind === "realInfo" ? rw.realValue(rw.key)
+                    : (typeof rw.def === "string" ? rw.def : "")
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.fontSize
+                width: Math.min(implicitWidth, 280); elide: Text.ElideRight
+                horizontalAlignment: Text.AlignRight }
+            GlassIcon { visible: rw.kind === "nav"
+                                 || rw.kind === "action"
+                anchors.verticalCenter: parent.verticalCenter
+                name: "chevron-right"; width: 13; height: 13
+                color: Theme.muted
+                x: rwArea.containsMouse ? 2 : 0
+                Behavior on x { NumberAnimation {
+                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } } } }
+        Rectangle { visible: !rw.last; anchors.bottom: parent.bottom
+            anchors.left: parent.left; anchors.leftMargin: 14
+            anchors.right: parent.right; height: 1; color: Theme.separator }
+        MouseArea { id: rwArea; anchors.fill: parent
+            enabled: rw.kind === "nav" || rw.kind === "action"
+            hoverEnabled: enabled
+            cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
+            onClicked: rw.navClicked(rw.label, rw.target) }
+        Accessible.role: Accessible.ListItem; Accessible.name: rw.label
+    }
+
+    component T1Section: Column {
+        id: sec
+        property string title: ""
+        property var rows: []
+        property string ctx: ""
+        signal navClicked(string title, string target)
+        width: parent ? parent.width : 520; spacing: 6
+        Text { visible: sec.title.length > 0
+               text: sec.title.replace("{app}", sec.ctx)
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
+               leftPadding: 14 }
+        Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+            border.color: Theme.separator; border.width: 1
+            implicitHeight: secCol.implicitHeight
+            Column { id: secCol; width: parent.width
+                Repeater { model: sec.rows
+                    delegate: T1Row { id: r
+                        required property var modelData
+                        required property int index
+                        row: r.modelData; ctx: sec.ctx
+                        last: r.index === sec.rows.length - 1
+                        onNavClicked: (t, tg) => sec.navClicked(t, tg) } } } }
+    }
+
+    Column { id: col
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: 28; anchors.rightMargin: 28
+        opacity: root.fade
+        y: 10; spacing: 22; x: root.slide
+        // Back row (subpages only)
+        Row { visible: root.sub.length > 0; spacing: 10
+            GlassButton { label: qsTr("‹ %1").arg(root.pane)
+                          onClicked: root.goBack() }
