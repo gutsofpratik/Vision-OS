@@ -79,3 +79,25 @@ Verified: tests/run-exif-test.sh 39/39 (crafted LE JPEG + GPS, BE
 PNG, WebP S/W GPS, no-EXIF, corrupt blocks), targeted compile +
 qmllint 0. Still missing: faces/people, map view, video playback,
 multi-select, sync, maker-note/XMP fields.
+Live Text (2026-12-19, app-depth chunk): Settings > Language &
+Region > Live Text (shared pref customize/language-live-text in
+glass-ui.conf, default on) is enforced in Photos — off hides the
+toolbar button and tile-menu entry entirely, closes the inspector
+and cancels/drops any job, live via a config-file watch. On: the
+Live Text inspector recognises the current photo with the system
+tesseract CLI, async with cancel and timeouts (10 s --list-langs,
+60 s OCR), languages from `tesseract --list-langs` at runtime
+(locale language first, then eng, plus hin/mar when their
+traineddata is installed; osd never). The photo is decoded off
+the UI thread (EXIF orientation applied, longest side capped at
+4000 px, animated = first frame, labelled) and transcoded to a
+temp PNG, so WebP/GIF work too. Recognised text is selectable;
+Copy Text copies the selection or all of it. Missing tesseract /
+missing language data / timeout / tesseract stderr are shown
+verbatim with the install fix (pacman -S tesseract
+tesseract-data-eng, tesseract-data-hin/-mar) — no fake OCR.
+Verified: tests/run-livetext-test.sh (helpers + fake-tesseract
+pipeline + gate/cancel/timeout/missing-tool; real OCR pass runs
+only where tesseract is installed). Still missing: in-image text
+selection/highlighting (panel text only), faces/people, map view,
+video playback, multi-select, sync.
