@@ -265,3 +265,121 @@ GlassWindow {
                                     GlassIcon { anchors.centerIn: parent
                                         name: row.modelData.folder
                                               ? "folder" : "file"
+                                        width: 16; height: 16
+                                        color: row.modelData.unsafe
+                                               ? Theme.danger : Theme.muted } }
+                                Text { width: row.width - 334; height: 30
+                                       verticalAlignment: Text.AlignVCenter
+                                       elide: Text.ElideMiddle
+                                       text: row.modelData.name
+                                       color: row.modelData.unsafe
+                                              ? Theme.danger : Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                Text { width: 130; height: 30
+                                       verticalAlignment: Text.AlignVCenter
+                                       text: row.modelData.kind
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout }
+                                Text { width: 110; height: 30; rightPadding: 14
+                                       verticalAlignment: Text.AlignVCenter
+                                       horizontalAlignment: Text.AlignRight
+                                       text: row.modelData.sizeText
+                                       color: Theme.muted
+                                       font.family: Theme.monoFont
+                                       font.pixelSize: Theme.callout }
+                                Item { width: 52; height: 30
+                                    GlassIcon { anchors.centerIn: parent
+                                        visible: row.modelData.unsafe
+                                        name: "warning"; width: 15; height: 15
+                                        color: Theme.danger } } }
+                            Rectangle { anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 42
+                                        anchors.right: parent.right; height: 1
+                                        color: Theme.separator; opacity: 0.55 } } } } }
+        }
+    }
+
+    Text { anchors.centerIn: parent
+           visible: win.mode === "open" && Arc.rows.length > 0
+                    && win.visibleRows().length === 0
+           text: qsTr("No entries match “%1”").arg(win.filter)
+           color: Theme.muted; font.family: Theme.font
+           font.pixelSize: Theme.fontSize }
+
+    // ---- Create ----
+    Column { visible: opacity > 0.01; enabled: win.mode === "create"
+             opacity: win.mode === "create" ? 1 : 0
+             scale: win.mode === "create" ? 1 : 0.995
+             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+             Behavior on scale { NumberAnimation { duration: Theme.springMs
+                                                  easing.type: Easing.OutCubic } }
+             anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
+             anchors.leftMargin: 20; anchors.rightMargin: 20
+             anchors.bottomMargin: win.statusH; spacing: 12
+        Item { width: 1; height: 2 }
+        GlassTitle { id: createTitle; width: parent.width
+                     size: Theme.largeTitle
+                     title: qsTr("New Archive")
+                     subtitle: Arc.sources.length > 0
+                               ? qsTr("%1 item(s) · %2").arg(Arc.sources.length)
+                                     .arg(Arc.sourcesTotalText)
+                               : qsTr("Drop files or folders anywhere in this window") }
+        Row { id: addRow; width: parent.width; spacing: 8
+            GlassTextField { id: addPath; width: parent.width - 220; height: 36
+                             placeholder: qsTr("Path to a file or folder")
+                             anchors.verticalCenter: parent.verticalCenter
+                             onAccepted: { Arc.addSources([addPath.text])
+                                           addPath.text = "" } }
+            GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                GlassIconButton { icon: "plus"; label: qsTr("Add")
+                                  onClicked: { Arc.addSources([addPath.text])
+                                               addPath.text = "" } } }
+            GlassButton { label: qsTr("Clear")
+                          enabled: Arc.sources.length > 0
+                          anchors.verticalCenter: parent.verticalCenter
+                          onClicked: Arc.clearSources() } }
+        Rectangle { width: parent.width; radius: 14; color: Theme.grouped
+                    height: Math.max(90, parent.height - createTitle.height
+                        - addRow.height - formatRow.height - destRow.height
+                        - createNote.height - 74)
+            ListView { id: sourceList; anchors.fill: parent; clip: true
+                       boundsBehavior: Flickable.StopAtBounds
+                       model: Arc.sources
+                       add: Transition { NumberAnimation {
+                           property: "opacity"; from: 0; to: 1
+                           duration: Theme.fadeMs }
+                           NumberAnimation { property: "y"
+                               duration: Theme.springMs
+                               easing.type: Easing.OutCubic } }
+                       remove: Transition { NumberAnimation {
+                           property: "opacity"; to: 0
+                           duration: Theme.fadeMs } }
+                       displaced: Transition { NumberAnimation {
+                           property: "y"; duration: Theme.springMs
+                           easing.type: Easing.OutCubic } }
+                delegate: Item { id: srow; required property var modelData
+                    required property int index
+                    width: sourceList.width; height: 48
+                    Rectangle { anchors.fill: parent; radius: 10
+                                color: srowHover.containsMouse
+                                       ? Theme.hover : "transparent"
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } } }
+                    MouseArea { id: srowHover; anchors.fill: parent
+                                hoverEnabled: true; z: -1 }
+                    Item { width: 42; height: parent.height
+                        GlassIcon { anchors.centerIn: parent; name: "file"
+                                    width: 17; height: 17; color: Theme.muted } }
+                    Column { anchors.left: parent.left; anchors.leftMargin: 42
+                             anchors.right: parent.right
+                             anchors.rightMargin: 230
+                             anchors.verticalCenter: parent.verticalCenter
+                             spacing: 1
+                        Text { width: parent.width; elide: Text.ElideRight
+                               text: srow.modelData.name; color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        Text { width: parent.width; elide: Text.ElideMiddle
