@@ -17,12 +17,45 @@ Rectangle {
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Accessible.role: Accessible.Button
     Accessible.name: root.label
-    activeFocusOnTab: true
+    // Full Keyboard Access / Keyboard navigation (Theme, live).
+    activeFocusOnTab: Theme.keyboardNavigation
     Keys.onSpacePressed: root.clicked()
     Keys.onReturnPressed: root.clicked()
+    // Dwell control (Theme, live): resting the pointer here clicks
+    // after a pause; moving restarts it, leaving cancels, once per
+    // entry. Same pattern as ToggleTile/Dock.
+    property real dwellProgress: 0
+    property bool dwellDone: false
+    property real dwellX: 0
+    property real dwellY: 0
+    NumberAnimation { id: dwellAnim; target: root
+        property: "dwellProgress"; from: 0; to: 1; duration: 1200
+        onFinished: { root.dwellDone = true
+            if (Theme.dwellControl) root.clicked() } }
+    function dwellStart(x, y) {
+        root.dwellX = x; root.dwellY = y
+        if (Theme.dwellControl && !root.dwellDone)
+            dwellAnim.restart()
+    }
+    function dwellCancel() {
+        dwellAnim.stop(); root.dwellProgress = 0
+        root.dwellDone = false
+    }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
            color: root.primary ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead
            font.bold: root.primary }
+    Rectangle { height: 2; radius: 1
+        color: root.primary ? "white" : Theme.accent
+        anchors.left: parent.left; anchors.leftMargin: 10
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 2
+        width: (parent.width - 20) * root.dwellProgress
+        visible: root.dwellProgress > 0 && !root.dwellDone }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+                onEntered: root.dwellStart(mouseX, mouseY)
+                onExited: root.dwellCancel()
+                onPositionChanged: mouse => {
+                    if (Math.abs(mouse.x - root.dwellX) > 8
+                            || Math.abs(mouse.y - root.dwellY) > 8)
+                        root.dwellStart(mouse.x, mouse.y) }
                 onClicked: root.clicked() }
 }
