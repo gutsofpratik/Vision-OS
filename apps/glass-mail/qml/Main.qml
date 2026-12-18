@@ -129,3 +129,27 @@ GlassWindow {
                            color: Theme.text; font.family: Theme.font; font.pixelSize: 14
                            wrapMode: TextEdit.Wrap; clip: true } }
             Row { spacing: 8
+                GlassButton { label: qsTr("Save draft"); primary: true
+                    onClicked: { var id = Mail.saveDraft(win.selectedId,
+                                     dTo.text, dSubject.text, dBody.text)
+                                 win.selectedId = id; win.mode = "drafts" } }
+                GlassButton { label: qsTr("Send"); enabled: false }
+                Text { text: qsTr("Sending is disabled until a real mail transport exists.")
+                       color: Theme.muted; font.family: Theme.font; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter } } }
+        Column { spacing: 10; visible: win.mode === "account"; width: parent.width
+            GlassTextField { id: aName; width: 420; placeholder: qsTr("Your name")
+                             text: Mail.accountField("name") }
+            GlassTextField { id: aEmail; width: 420; placeholder: qsTr("Email address")
+                             text: Mail.accountField("email") }
+            GlassTextField { id: aImap; width: 420; placeholder: qsTr("IMAP host (e.g. imap.example.com)")
+                             text: Mail.accountField("imap") }
+            GlassTextField { id: aSmtp; width: 420; placeholder: qsTr("SMTP host (e.g. smtp.example.com)")
+                             text: Mail.accountField("smtp") }
+            GlassButton { label: qsTr("Save account details"); primary: true
+                onClicked: Mail.saveAccount(aName.text, aEmail.text, aImap.text, aSmtp.text) }
+            Text { width: parent.width; wrapMode: Text.Wrap; color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: 11
+                   text: qsTr("Saved locally only. There is no password field on purpose — credentials will go through a keyring flow when sign-in is built.") } }
+        Text { text: Mail.error; color: Theme.danger; font.family: Theme.font; font.pixelSize: 12 } }
+}
