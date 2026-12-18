@@ -721,3 +721,102 @@ GlassWindow {
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
                                     text: qsTr("Your library. Beautifully quiet.")
                                     color: "white"; font.family: Theme.font
+                                    font.pixelSize: Theme.title3
+                                    font.weight: Font.DemiBold }
+                                Row { anchors.horizontalCenter: parent.horizontalCenter
+                                      spacing: 14
+                                    Icon { kind: "note"; width: 46; height: 46
+                                           stroke: "white"
+                                           anchors.verticalCenter: parent.verticalCenter }
+                                    Text { text: qsTr("Glass Music"); color: "white"
+                                           font.family: Theme.font; font.pixelSize: 46
+                                           font.weight: Font.Bold
+                                           anchors.verticalCenter: parent.verticalCenter } }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter
+                                    text: Music.tracks.length > 0
+                                        ? qsTr("%1 songs · %2 albums · on this device")
+                                              .arg(Music.tracks.length)
+                                              .arg(win.albumsCache.length)
+                                        : qsTr("Add audio to your Music folder to begin.")
+                                    color: Qt.rgba(1,1,1,0.72); font.family: Theme.font
+                                    font.pixelSize: Theme.callout } } }
+                        Text { visible: Music.tracks.length > 0
+                            text: qsTr("Recently Added"); color: Theme.text
+                            font.family: Theme.font; font.pixelSize: Theme.title2
+                            font.weight: Font.DemiBold }
+                        Grid { spacing: 20
+                            columns: Math.max(1, Math.floor((mainArea.width - 20) / 188))
+                            Repeater { model: win.recentAlbums
+                                delegate: Column { id: homeCard
+                                    required property var modelData
+                                    width: 168; spacing: 8
+                                    Artwork { width: 168; height: 168; corner: 12
+                                        seed: homeCard.modelData.name
+                                        scale: homeArea.containsMouse ? 1.02 : 1
+                                        Behavior on scale { NumberAnimation {
+                                            duration: Theme.fadeMs
+                                            easing.type: Easing.OutCubic } }
+                                        Rectangle { anchors.fill: parent; radius: 12
+                                            color: "transparent"; border.width: 1
+                                            border.color: homeArea.containsMouse
+                                                ? Theme.accent : Theme.hairline }
+                                        MouseArea { id: homeArea
+                                            anchors.fill: parent; hoverEnabled: true
+                                            onClicked: { win.setView("songs")
+                                                win.albumFilter = homeCard.modelData.name } } }
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                        text: homeCard.modelData.name; color: Theme.text
+                                        font.family: Theme.font
+                                        font.pixelSize: Theme.fontSize
+                                        font.weight: Font.DemiBold }
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                        text: homeCard.modelData.artist
+                                        color: Theme.muted; font.family: Theme.font
+                                        font.pixelSize: 12 } } } } } }
+                EmptyState { anchors.centerIn: parent
+                    visible: win.view === "radio" || win.view === "store"
+                    icon: win.view === "radio" ? "clock" : "star"
+                    title: win.view === "radio" ? qsTr("Radio isn't available yet")
+                                                : qsTr("Glass Store")
+                    detail: win.view === "radio"
+                        ? qsTr("Live radio needs a streaming service. Your local library is ready in Songs.")
+                        : qsTr("Get apps and more from the Glass Store app. Music you own lives in your library.") }
+                Flickable { visible: win.view === "allplaylists"
+                    anchors.fill: parent; anchors.topMargin: 78; clip: true
+                    contentHeight: allPlCol.implicitHeight + 36
+                    Column { id: allPlCol; x: 20; width: mainArea.width - 40; spacing: 2
+                        Text { visible: Music.playlists.length === 0
+                            text: qsTr("No playlists yet. Use + in the sidebar.")
+                            color: Theme.muted; font.family: Theme.font
+                            font.pixelSize: Theme.callout }
+                        Repeater { model: Music.playlists
+                            delegate: Rectangle { id: allPlRow
+                                required property var modelData
+                                width: allPlCol.width; height: 52; radius: 10
+                                color: allPlArea.containsMouse ? Theme.hover : "transparent"
+                                Artwork { width: 38; height: 38; corner: 8
+                                    anchors.left: parent.left; anchors.leftMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    seed: allPlRow.modelData.name }
+                                Column { anchors.left: parent.left; anchors.leftMargin: 58
+                                    anchors.right: allPlCount.left
+                                    anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                        text: allPlRow.modelData.name; color: Theme.text
+                                        font.family: Theme.font; font.pixelSize: 14
+                                        font.weight: Font.DemiBold }
+                                    Text { text: qsTr("%1 songs").arg(allPlRow.modelData.paths.length)
+                                        color: Theme.muted; font.family: Theme.font
+                                        font.pixelSize: 12 } }
+                                Text { id: allPlCount
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: allPlRow.modelData.paths.length
+                                    color: Theme.muted; font.family: Theme.font
+                                    font.pixelSize: 12 }
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
+                                MouseArea { id: allPlArea; anchors.fill: parent
+                                    hoverEnabled: true
