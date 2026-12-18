@@ -498,3 +498,12 @@ GlassWindow {
                                    Theme.accent.b, 0.12)
                     border.width: 2; border.color: Theme.accent
             Column { anchors.centerIn: parent; spacing: 10
+                GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
+                            name: "archive"; width: 36; height: 36
+                            color: Theme.accent }
+                Text { anchors.horizontalCenter: parent.horizontalCenter
+                       text: qsTr("Drop to open, or to add to a new archive")
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.title3
+                       font.weight: Font.DemiBold } } } }
+}
