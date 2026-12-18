@@ -327,7 +327,21 @@ Flickable {
                 if (rw.key.indexOf(prefixes[i]) === 0) return true
             return false
         }
+        // Fast-user style is one setting with three rows (Menu Bar
+        // here, Lock Screen + Users in System): all write the
+        // lock-screen key; the old menu-bar key is read as the
+        // migration fallback until first re-save.
+        readonly property string sharedKey:
+            rw.key === "menu-bar-fast-user-switching-menu"
+                ? "lock-screen-fast-user-switching-menu" : rw.key
         function getPref(fallback) {
+            if (rw.sharedKey !== rw.key) {
+                var v = Backend.sharedGet(
+                    "customize/" + rw.sharedKey, null)
+                return v === null || v === undefined
+                    ? Backend.sharedGet("customize/" + rw.key, fallback)
+                    : v
+            }
             if (rw.shared)
                 return Backend.sharedGet("customize/" + rw.key, fallback)
             if (rw.a11y) {
@@ -343,7 +357,8 @@ Flickable {
                                    fallback)
         }
         function setPref(value) {
-            if (rw.shared) Backend.sharedSet("customize/" + rw.key, value)
+            if (rw.shared)
+                Backend.sharedSet("customize/" + rw.sharedKey, value)
             else if (rw.a11y) Backend.sharedSet("a11y/" + rw.key, value)
             else Backend.prefSet("glass-settings-team1", rw.key, value)
             root.prefRev++
