@@ -63,3 +63,63 @@ Evidence: `qa-04-calendar-window.png` (round5d Calendar, window approx x160–11
 Fix bar: rounded corners + real shadow, unified toolbar, traffic-light cluster + fullscreen icon, content density/hierarchy pass per app, no dev disclaimers in UI.
 
 ### P0-6 Lockscreen: no live evidence; offscreen shot is a white void
+Evidence: `qa-05-lock-offscreen.png` (1280×800): pure white background, one dark pill "Unlock live session" at y~660–700. No date, no clock, no user picture, no wallpaper, no glass. If this resembles the live lock at all, it is broken; if it does not, QA has no proof of the real one. Either way P0.
+Fix bar: VM screenshot of real lock (dark+light wallpaper), glyph-glass date/time top-centre no box, picture-only single user, password reveal, wrong-password shake.
+
+### P0-7 Control Centre / launcher / search: grey slabs (stale offscreen)
+Evidence: `qa-06`, `qa-07`, `qa-08`.
+- Control Centre (340×420): flat mid-grey panel, two huge grey pills Wi-Fi/Bluetooth "Off" with no glyphs, no blue ON state shown, volume slider with em-dash value, "Lock Off" pill (nonsense state), ~40% empty grey below. No glass, no hairline, no capsules.
+- Launcher (880×560): flat grey, two letter tiles L/V (LibreOffice/Vim) top-left, 90% empty. Letter tiles are exactly what Pratik rejected in the Dock.
+- Search (640×420): grey panel, one search field, two text rows, 80% empty. No icons, no categories, no results grammar visible.
+These may be stale, but they are the only evidence in tree. P0 until live VM screenshots replace them.
+
+### P0-8 Dialogs/sheets/popovers/context menus: zero evidence
+No screenshot of any dialog, sheet, alert, popover, context menu, open/save panel, or permission prompt exists in `screenshots/`. Pratik ordered dialogs-everything Dec 18 10:06 IST. Cannot audit what was never captured; assume unbuilt/unproven.
+
+### P0-9 Notifications/widgets: demo data on grey slabs
+Evidence: `qa-12-notifications.png` (404×788), `qa-13-widgets.png` (384×748).
+- Both are flat mid-grey rounded rectangles, no translucency over wallpaper, no hairline rim, no glass.
+- Notifications ship "(demo)" labels, letter avatars S/G/G, duplicate Snooze/Snooze 15m buttons on one card, "Send test notification" button in UI. Demo content in a shipped surface = slop.
+- Widgets: clock/calendar are passable layout, but Weather is an unavailable placeholder and Battery shows "No battery" as a giant headline — honest, but a premium OS hides absent hardware instead of headlining it. ~15% dead grey at bottom.
+
+## P1 — major polish failures
+
+### P1-1 Files: empty black void, no icons anywhere
+`qa-09-files.png` (980×620): sidebar text-only (no folder icons), duplicate "Home" pill + "home" title, search field oversized, empty state is a thin circle outline + text centred in ~700×500px of black, path bar leaks build path `/home/hatch/workspace/glass-os/iso/build/home`, "Tags arrive with the metadata store (ISO)" dev note in sidebar. Finder-like in name only.
+
+### P1-2 Settings: closest to mac, still flat
+`qa-10-settings.png` (860×600): grouped inset list and blue toggle are right direction, but sidebar has **no icons** (text rows only), profile avatar is a blue circle with letter P, accent dots have no selected ring visible, Liquid Glass slider has no Clear/Tinted end labels/icons, ~45% dead space below, dev note about live theme propagation at bottom. Sidebar selection is a dark blue slab with white text — heavier than mac.
+
+### P1-3 Store: skeleton text page, not a store
+`qa-11-store.png` (860×580): title duplicated ("Store" titlebar + "Store" H1), flatpak-missing error as first line, compatibility lanes as a text list, "This skeleton performs no installs yet" in UI, one grey button, 55% empty black. No Discover/categories/search/detail/updates — already ordered, zero visual proof yet.
+
+### P1-4 Calculator: grey pill grid floating in black
+`qa-14-calculator.png` (640×560): display "0" right-aligned with "Tape" label stranded mid-window, buttons are uniform grey pills with ASCII operators (/ * - + sqrt( pi ^), no colour hierarchy for operators/equals, memory row cramped, right half and bottom third empty. Window is far larger than content.
+
+### P1-5 Typography system-wide
+13px density is claimed but screenshots show mixed sizes: menu bar ~13px, Calendar disclaimer ~11px, Settings rows ~15px, Store body ~14px, widget clock ~40px. No consistent type scale, muted grey (#8a8a8a-ish) secondary text on near-black is low contrast, bold is used as the only hierarchy tool. Tabular numbers not evident in clock/date.
+
+### P1-6 Colour/material system-wide
+Everything is near-black (#141418-ish) + mid-grey pills + one blue. No translucency, no specular rim, no refraction visible on any surface in any screenshot — Liquid Glass is currently a name, not a material. Grey slabs in offscreen shots (#808084-ish panels) suggest fallback rendering is unfinished, not a designed frosted tier.
+
+### P1-7 Alignment/spacing specifics
+- Dock centre error ~3px low, end insets 18px vs 10px gaps (P0-2).
+- Calendar weekday header offset from grid columns; inspector field widths uneven (time field ~110px vs notes ~220px on same row).
+- Files sidebar section headers (Favourites/Locations/Tags) at x~12 while rows at x~20 — header/row indent mismatch; toolbar back button and Home pill heights differ.
+- Settings sidebar rows ~36px tall with text baseline varying vs profile block; content column starts x~232 leaving sidebar 220px mostly empty below General.
+- Notifications card action pills wrap inconsistently (2 vs 3 buttons), timestamps right-aligned but red dot + time on first card only.
+- Menu bar right glyph cluster spacing is tighter than left menu spacing; date/time baseline sits ~1px high vs glyphs.
+
+### P1-8 Light mode, accessibility states, hover/pressed/disabled
+No evidence at all. No light screenshots, no Reduce Transparency/Contrast/Motion captures, no hover magnification, no pressed states, no focus rings. Premium claim is untestable until captured.
+
+## What is actually okay (keep)
+- Calendar/Settings grouped-list direction, blue ON toggle colour, traffic-light order, Dock separator concept, search grammar and PAM lock (functional, from builder handoffs — not visual proof).
+- Honesty labels (no fake weather/battery/installs) — keep the honesty, remove the dev-note presentation.
+
+## Required proof before any "premium/done" claim
+1. Icon V2 contact sheet + enlarged Dock crop, Pratik verdict.
+2. VM screenshots dark+light: desktop, lock, menu bar, Dock rest+hover, launcher, search, Control Centre, notifications, widgets, one dialog/sheet/context menu, Files, Settings, Store, Calendar.
+3. Pixel measurements: Dock centre error 0px, equal gaps, hairline borders, menu glyph size, window corner radius + shadow.
+4. No demo/dev/disclaimer text in any shipped surface screenshot.
+5. Wallpaper default replaced; stripes only in bend-test captures.
