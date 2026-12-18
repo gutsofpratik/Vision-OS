@@ -822,7 +822,7 @@ GlassWindow {
                         contentHeight: previewTextItem.implicitHeight
                         Text { id: previewTextItem; width: parent.width
                             text: quickLook.textPreview; color: Theme.text
-                            font.family: Theme.monoFont; font.pixelSize: 12
+                            font.family: Theme.monoFont; font.pixelSize: Theme.callout
                             wrapMode: Text.Wrap } } } } } }
     // Error banner (exact backend errors)
     GlassPanel { visible: win.errorText.length > 0; z: 10

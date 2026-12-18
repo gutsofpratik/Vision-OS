@@ -101,6 +101,9 @@ Item {
             border.width: folderDrop.containsDrag ? 2 : 0
             border.color: Theme.accent
             opacity: dragHandler.active ? 0.55 : 1
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.fadeMs
+                easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             scale: area.pressed ? 0.97 : 1
             Behavior on scale { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
@@ -115,7 +118,7 @@ Item {
                         width: 52; height: 52; name: cell.name
                         suffix: cell.suffix; kind: cell.kind; isDir: cell.isDir } }
                 Text { width: parent.width; text: cell.name; color: Theme.text
-                    font.family: Theme.font; font.pixelSize: 11
+                    font.family: Theme.font; font.pixelSize: Theme.subhead
                     horizontalAlignment: Text.AlignHCenter
                     elide: Text.ElideMiddle; maximumLineCount: 2; wrapMode: Text.Wrap }
                 TagDots { anchors.horizontalCenter: parent.horizontalCenter; tags: cell.tags } }

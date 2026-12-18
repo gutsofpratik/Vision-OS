@@ -27,7 +27,7 @@ GlassPanel {
         property string label: ""; property string value: ""
         width: parent ? parent.width : 232; spacing: 8
         Text { width: 74; text: parent.label; color: Theme.muted
-            font.family: Theme.font; font.pixelSize: 11
+            font.family: Theme.font; font.pixelSize: Theme.subhead
             horizontalAlignment: Text.AlignRight }
         Text { width: parent.width - 82; text: parent.value; color: Theme.text
             font.family: Theme.font; font.pixelSize: Theme.subhead

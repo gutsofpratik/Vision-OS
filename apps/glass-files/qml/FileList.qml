@@ -157,6 +157,9 @@ Item {
             border.width: folderDrop.containsDrag ? 2 : 0
             border.color: Theme.accent
             opacity: dragHandler.active ? 0.55 : 1
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.fadeMs
+                easing.type: Easing.OutCubic } }
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             FileIcon { anchors.left: parent.left; anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24

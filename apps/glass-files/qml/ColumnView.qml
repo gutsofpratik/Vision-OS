@@ -195,7 +195,12 @@ Item {
                                    : (area.containsMouse ? Theme.hover : "transparent")
                             border.width: folderDrop.containsDrag ? 2 : 0
                             border.color: Theme.accent
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } }
                             opacity: dragHandler.active ? 0.55 : 1
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.fadeMs
+                                easing.type: Easing.OutCubic } }
                             FileIcon { anchors.left: parent.left; anchors.leftMargin: 5
                                    anchors.verticalCenter: parent.verticalCenter
                                    width: 20; height: 20
@@ -279,7 +284,7 @@ Item {
                                     else drop.accepted = false } } } }
                     Text { anchors.centerIn: parent; visible: list.count === 0
                            text: qsTr("Empty"); color: Theme.muted
-                           font.family: Theme.font; font.pixelSize: 11 } } }
+                           font.family: Theme.font; font.pixelSize: Theme.subhead } } }
             // Preview column
             Rectangle { visible: root.previewPath.length > 0
                         width: visible ? 260 : 0; height: row.height
@@ -309,7 +314,7 @@ Item {
                                  ? root.preview.size + " · " + root.preview.modified
                                  : ""
                            color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: 11; wrapMode: Text.Wrap }
+                           font.pixelSize: Theme.subhead; wrapMode: Text.Wrap }
                     TagDots { tags: root.previewTags }
                     Flow { width: parent.width; spacing: 6
                         Repeater { model: root.previewTags

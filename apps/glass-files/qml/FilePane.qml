@@ -138,6 +138,9 @@ Item {
             onNewFolderRequested: root.newFolderRequested() }
         ColumnView { id: columnView; anchors.fill: parent
             visible: root.model.viewMode === "columns"
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
             model: root.model; paneId: root.paneId
             paneActive: root.active; dropHandler: root.dropHandler
             onPaneActivated: root.activated()
