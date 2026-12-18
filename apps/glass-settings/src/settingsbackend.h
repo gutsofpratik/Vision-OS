@@ -489,6 +489,21 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QVariantMap downtimeSettings READ downtimeSettings NOTIFY wiredChanged)
     Q_PROPERTY(QVariantMap restrictions READ restrictions NOTIFY wiredChanged)
     Q_PROPERTY(QString diskPasswordRequired READ diskPasswordRequired CONSTANT)
+    // Signed-software auto-allow (system timer opening firewalld
+    // ports for pacman-owned listeners), tracker-domain hosts
+    // block, web-content DNS filter on the active profile,
+    // Screen Time passcode/lock, LUKS key-slot status. Known
+    // flags stay false until the real state has been read.
+    Q_PROPERTY(bool signedAutoAllow READ signedAutoAllow NOTIFY wiredChanged)
+    Q_PROPERTY(bool signedAutoAllowKnown READ signedAutoAllowKnown NOTIFY wiredChanged)
+    Q_PROPERTY(bool trackerBlock READ trackerBlock NOTIFY networkChanged)
+    Q_PROPERTY(bool trackerBlockKnown READ trackerBlockKnown NOTIFY networkChanged)
+    Q_PROPERTY(QString webContentFilter READ webContentFilter NOTIFY networkChanged)
+    Q_PROPERTY(bool screenTimePasscodeSet READ screenTimePasscodeSet NOTIFY wiredChanged)
+    Q_PROPERTY(bool screenTimeLocked READ screenTimeLocked NOTIFY wiredChanged)
+    Q_PROPERTY(bool screenTimeUnlocked READ screenTimeUnlocked NOTIFY wiredChanged)
+    Q_PROPERTY(QString screenTimeStatus READ screenTimeStatus NOTIFY wiredChanged)
+    Q_PROPERTY(QString luksRecovery READ luksRecovery NOTIFY wiredChanged)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -1272,6 +1287,53 @@ public:
     Q_INVOKABLE void setRestrictionAllow(const QString& key,
                                          bool allow);
     QString diskPasswordRequired() const;
+    bool signedAutoAllow() const { return m_signedAutoAllow; }
+    bool signedAutoAllowKnown() const { return m_signedAutoAllowKnown; }
+    // System timer (2 min) + /etc/vision/signed-auto-allow.sh:
+    // listening sockets whose executable is owned by a pacman
+    // package ("signed" = distro-packaged, the pane says so)
+    // get their port opened in firewalld (runtime+permanent);
+    // ports this watcher opened are closed again when the
+    // listener goes away. One pkexec installs/removes it;
+    // is-enabled re-read confirms. No firewalld/pacman/ss =
+    // honest error before any prompt.
+    Q_INVOKABLE void setSignedAutoAllow(bool on);
+    bool trackerBlock() const { return m_trackerBlock; }
+    bool trackerBlockKnown() const { return m_trackerBlockKnown; }
+    // Marker block in /etc/hosts mapping a curated list of
+    // tracker/ad domains to 0.0.0.0 (one pkexec; hosts re-read
+    // confirms). It blocks those domains system-wide; it does
+    // not hide the IP address — no relay exists, pane says so.
+    Q_INVOKABLE void setTrackerBlock(bool on);
+    // Derived from the active profile's manual DNS: Cloudflare
+    // family resolvers = "Limit adult websites", no manual DNS
+    // = "Unrestricted", anything else = "Custom DNS".
+    QString webContentFilter() const;
+    // label: Unrestricted|Limit adult websites|Allowed
+    // websites only. Limit writes the family resolvers as the
+    // active profile's manual DNS (reapply + re-read confirm);
+    // Unrestricted clears them only when they are the family
+    // resolvers (a custom manual DNS is never silently wiped);
+    // Allowed-only needs an allowlist proxy and errors honestly.
+    Q_INVOKABLE void setWebContentFilter(const QString& label);
+    bool screenTimePasscodeSet() const { return m_stPasscodeSet; }
+    bool screenTimeLocked() const { return m_stLocked; }
+    bool screenTimeUnlocked() const { return m_stUnlocked; }
+    QString screenTimeStatus() const { return m_stStatus; }
+    // Salted SHA-256 in a 0600 file under the config dir; the
+    // code itself is never stored. current must match when a
+    // passcode is already set. Empty newCode removes it (and
+    // the lock). Returns false + wiredError on any refusal.
+    Q_INVOKABLE bool setScreenTimePasscode(const QString& current,
+                                           const QString& newCode);
+    // Correct code unlocks Screen Time changes for this
+    // Settings session only; wrong code changes nothing.
+    Q_INVOKABLE bool verifyScreenTimePasscode(const QString& code);
+    // Locking needs a passcode; unlocking the toggle needs the
+    // session unlocked first. While locked and not unlocked,
+    // downtime/restrictions/web-content writes are refused.
+    Q_INVOKABLE void setScreenTimeLocked(bool on);
+    QString luksRecovery() const { return m_luksRecovery; }
 signals:
     void connectChanged();
     void focusChanged();
@@ -1570,4 +1632,16 @@ private:
     // with one field changed, then settle on the marker re-read.
     void applyRestrictions(const QVariantMap& want,
                            const QString& what);
+    bool m_signedAutoAllow = false, m_signedAutoAllowKnown = false;
+    bool m_trackerBlock = false, m_trackerBlockKnown = false;
+    bool m_stPasscodeSet = false, m_stLocked = false;
+    bool m_stUnlocked = false; // session-only, never persisted
+    QString m_stStatus;
+    QString m_luksRecovery = QStringLiteral("Not read yet");
+    void readTrackerBlock(); // sync /etc/hosts marker parse
+    void readScreenTimeLock(); // sync passcode-file parse
+    void readLuksRecovery(std::function<void()> done);
+    // True (with wiredError set) when a Screen Time write must
+    // be refused because settings are locked this session.
+    bool screenTimeWriteRefused(const QString& what);
 };
