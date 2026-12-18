@@ -19,6 +19,8 @@ GlassWindow {
         { title: qsTr("File"), items: [
             { label: qsTr("Use Current Location"), action: "app:locate" },
             { label: qsTr("Refresh All"), action: "app:refresh" },
+            { label: qsTr("Move Place Up"), action: "app:move-place-up" },
+            { label: qsTr("Move Place Down"), action: "app:move-place-down" },
             { label: qsTr("Remove Place…"), action: "app:remove-place" },
             { sep: true },
             { label: qsTr("Close Window"), action: "app:close" } ] },
@@ -34,6 +36,10 @@ GlassWindow {
     onMenuAction: actionId => {
         if (actionId === "locate") Weather.useCurrentLocation()
         else if (actionId === "refresh") Weather.refreshAll()
+        else if (actionId === "move-place-up")
+            Weather.movePlaceBy(Weather.selectedIndex, -1)
+        else if (actionId === "move-place-down")
+            Weather.movePlaceBy(Weather.selectedIndex, 1)
         else if (actionId === "remove-place" && win.place)
             win.requestRemovePlace(Weather.selectedIndex)
         else if (actionId === "celsius") Weather.fahrenheit = false
@@ -386,6 +392,14 @@ GlassWindow {
                     onClicked: Weather.refreshAll() } } }
     }
 
+    // Reorder the selected place in the sidebar (persisted order).
+    Shortcut { sequence: "Ctrl+Shift+Up"
+               enabled: Weather.selectedIndex > 0
+               onActivated: Weather.movePlaceBy(Weather.selectedIndex, -1) }
+    Shortcut { sequence: "Ctrl+Shift+Down"
+               enabled: Weather.selectedIndex >= 0
+                        && Weather.selectedIndex < Weather.places.length - 1
+               onActivated: Weather.movePlaceBy(Weather.selectedIndex, 1) }
     Shortcut { sequence: "Escape"
                enabled: win.searchOpen && !removeAlert.shown
                onActivated: { sideSearchField.text = ""
@@ -540,8 +554,16 @@ GlassWindow {
                                 required property int index
                                 readonly property bool sel:
                                     Weather.selectedIndex === placeCard.index
+                                // Hover covers the card plus its hover
+                                // buttons (their MouseAreas sit on top,
+                                // so cardArea alone would flicker off).
+                                readonly property bool hovered:
+                                    cardArea.containsMouse
+                                    || removeArea.containsMouse
+                                    || moveUpArea.containsMouse
+                                    || moveDownArea.containsMouse
                                 width: sideCol.width; height: 84; radius: 14; clip: true
-                                scale: cardArea.containsMouse
+                                scale: placeCard.hovered
                                        && !Theme.reduceMotion ? 1.02 : 1
                                 Behavior on scale { NumberAnimation {
                                     duration: Theme.springMs
@@ -652,7 +674,7 @@ GlassWindow {
                                             anchors.rightMargin: 6
                                             width: 20; height: 20; radius: 10
                                             visible: opacity > 0.01
-                                            opacity: cardArea.containsMouse ? 1 : 0
+                                            opacity: placeCard.hovered ? 1 : 0
                                             Behavior on opacity {
                                                 NumberAnimation {
                                                     duration: Theme.fadeMs } }
@@ -660,9 +682,63 @@ GlassWindow {
                                     GlassIcon { anchors.centerIn: parent
                                                 name: "x"; width: 11; height: 11
                                                 color: "white" }
-                                    MouseArea { anchors.fill: parent
+                                    MouseArea { id: removeArea
+                                        anchors.fill: parent; hoverEnabled: true
                                         onClicked: win.requestRemovePlace(
-                                                       placeCard.index) } } } } } } } }
+                                                       placeCard.index) } }
+                                // Reorder on hover (File menu +
+                                // Ctrl+Shift+Up/Down also work); the
+                                // end buttons dim instead of vanishing
+                                // so the pair never jumps around.
+                                Row { anchors.bottom: parent.bottom
+                                      anchors.bottomMargin: 6
+                                      anchors.right: parent.right
+                                      anchors.rightMargin: 6; spacing: 4
+                                      visible: opacity > 0.01
+                                      opacity: placeCard.hovered
+                                               && Weather.places.length > 1
+                                               ? 1 : 0
+                                      Behavior on opacity {
+                                          NumberAnimation {
+                                              duration: Theme.fadeMs } }
+                                    Rectangle { width: 20; height: 20; radius: 10
+                                                color: Qt.rgba(0,0,0,0.35)
+                                                opacity: placeCard.index > 0
+                                                         ? 1 : 0.35
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("Move %1 up")
+                                            .arg(placeCard.modelData.name)
+                                        GlassIcon { anchors.centerIn: parent
+                                                    name: "chevron-down"
+                                                    rotation: 180
+                                                    width: 11; height: 11
+                                                    color: "white" }
+                                        MouseArea { id: moveUpArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: placeCard.index > 0
+                                            onClicked: Weather.movePlaceBy(
+                                                           placeCard.index, -1) } }
+                                    Rectangle { width: 20; height: 20; radius: 10
+                                                color: Qt.rgba(0,0,0,0.35)
+                                                opacity: placeCard.index
+                                                         < Weather.places.length - 1
+                                                         ? 1 : 0.35
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr("Move %1 down")
+                                            .arg(placeCard.modelData.name)
+                                        GlassIcon { anchors.centerIn: parent
+                                                    name: "chevron-down"
+                                                    width: 11; height: 11
+                                                    color: "white" }
+                                        MouseArea { id: moveDownArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            enabled: placeCard.index
+                                                     < Weather.places.length - 1
+                                            onClicked: Weather.movePlaceBy(
+                                                           placeCard.index, 1) } } }
+                                } } } } } }
 
         // ---- Detail ---------------------------------------------------
         Flickable { id: detailFlick
