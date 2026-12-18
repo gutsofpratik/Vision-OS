@@ -40,6 +40,25 @@ bool pathUnsafe(const QString& raw) {
     const QStringList parts = e.split(QRegularExpression(QStringLiteral("[/\\\\]")));
     return parts.contains(QStringLiteral(".."));
 }
+// Deepest folder containing every path in `dirs` (absolute, cleaned).
+// Create runs zip/7z from here with relative source paths so entries
+// never embed absolute home paths; sources from one folder store as
+// bare names, scattered sources keep their relative structure.
+QString commonAncestor(const QStringList& dirs) {
+    if (dirs.isEmpty()) return QStringLiteral("/");
+    QStringList common = dirs.first().split(QLatin1Char('/'),
+                                            Qt::SkipEmptyParts);
+    for (int i = 1; i < dirs.size() && !common.isEmpty(); ++i) {
+        QStringList parts = dirs.at(i).split(QLatin1Char('/'),
+                                             Qt::SkipEmptyParts);
+        int keep = 0;
+        while (keep < common.size() && keep < parts.size()
+               && common.at(keep) == parts.at(keep))
+            ++keep;
+        common = common.mid(0, keep);
+    }
+    return QLatin1Char('/') + common.join(QLatin1Char('/'));
+}
 } // namespace
 
 ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
@@ -400,7 +419,8 @@ QString ArchiveBackend::unsafeReason(const QVariantList& rows) const {
 }
 void ArchiveBackend::runJob(Job job, const QString& exe,
                             const QStringList& args, const QString& what,
-                            const QString& successStatus) {
+                            const QString& successStatus,
+                            const QString& workingDirectory) {
     if (m_busy) {
         setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
         emit changed(); return;
@@ -414,6 +434,9 @@ void ArchiveBackend::runJob(Job job, const QString& exe,
     // No stdin: a password prompt (encrypted archive) must fail fast
     // with the tool's message, never hang waiting for input.
     m_proc.setStandardInputFile(QProcess::nullDevice());
+    // Empty resets to this process's directory (QProcess semantics), so
+    // a create job's folder never leaks into a later list/extract job.
+    m_proc.setWorkingDirectory(workingDirectory);
     m_proc.start(exe, args);
 }
 void ArchiveBackend::cancel() {
@@ -607,15 +630,32 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
         setStatus(QStringLiteral("Refused: %1 already exists — pick a new name (create never overwrites).").arg(dest), true);
         emit changed(); return;
     }
+    // Absolute + cleaned: create may run the tool from the sources'
+    // common folder, so a relative destination would land in the
+    // wrong place, and "a/../b" must not dodge the checks below.
+    dest = QDir::cleanPath(QFileInfo(dest).absoluteFilePath());
     QStringList clean;
     for (const QString& s : sources) {
         QString p = expand(s);
         if (p.isEmpty()) continue;
+        p = QDir::cleanPath(QFileInfo(p).absoluteFilePath());
         if (!QFileInfo::exists(p)) {
             setStatus(QStringLiteral("No such file or folder: %1 — nothing created.").arg(p), true);
             emit changed(); return;
         }
-        clean.append(p);
+        if (p == QStringLiteral("/")) {
+            setStatus(QStringLiteral("Refused: the whole filesystem cannot be archived from here. Pick a folder inside it."), true);
+            emit changed(); return;
+        }
+        // An archive inside a folder being archived would try to
+        // contain itself (zip/7z fail mid-write, tar complains the
+        // file changed while reading). Refuse before writing.
+        if (dest == p || dest.startsWith(p + QLatin1Char('/'))) {
+            setStatus(QStringLiteral("Refused: %1 is inside %2, which is being archived — the archive would contain itself. Pick a destination outside it.")
+                          .arg(QFileInfo(dest).fileName(), p), true);
+            emit changed(); return;
+        }
+        if (!clean.contains(p)) clean.append(p);
     }
     {
         QSet<QString> topNames;
@@ -636,17 +676,32 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
         setStatus(QStringLiteral("Could not create folder %1.").arg(QFileInfo(dest).absolutePath()), true);
         emit changed(); return;
     }
-    QString lower = dest.toLower(), exe, toolName;
+    QString lower = dest.toLower(), exe, toolName, workDir;
     QStringList args;
-    if (lower.endsWith(QStringLiteral(".zip"))) {
-        toolName = QStringLiteral("zip");
+    if (lower.endsWith(QStringLiteral(".zip"))
+        || lower.endsWith(QStringLiteral(".7z"))) {
+        // zip/7z have no -C: run from the sources' common parent
+        // folder and pass paths relative to it, so entries are
+        // "name" / "sub/name", never "/home/you/…". The destination
+        // stays absolute, so it lands where the user asked.
+        QStringList parents;
+        for (const QString& p : clean)
+            parents << QFileInfo(p).absolutePath();
+        workDir = commonAncestor(parents);
+        QStringList relative;
+        for (const QString& p : clean)
+            relative << QDir(workDir).relativeFilePath(p);
+        if (lower.endsWith(QStringLiteral(".zip"))) {
+            toolName = QStringLiteral("zip");
+            args = {QStringLiteral("-r"), dest};
+        } else {
+            toolName = QStringLiteral("7z");
+            args = {QStringLiteral("a"), QStringLiteral("-bsp1"), dest};
+        }
         exe = QStandardPaths::findExecutable(toolName);
-        args = {QStringLiteral("-r"), dest}; args += clean;
-    } else if (lower.endsWith(QStringLiteral(".7z"))) {
-        toolName = QStringLiteral("7z");
-        exe = QStandardPaths::findExecutable(toolName);
-        args = {QStringLiteral("a"), QStringLiteral("-bsp1"), dest};
-        args += clean;
+        // "--" so a source named "-notes.txt" is a path, not a switch.
+        args << QStringLiteral("--");
+        args += relative;
     } else if (lower.endsWith(QStringLiteral(".tar")) || lower.endsWith(QStringLiteral(".tar.gz"))
                || lower.endsWith(QStringLiteral(".tgz")) || lower.endsWith(QStringLiteral(".tar.xz"))
                || lower.endsWith(QStringLiteral(".tar.bz2"))) {
@@ -658,10 +713,15 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
             : QStringLiteral("-cvzf");
         args = {flag, dest};
         // Store each source relative to its own parent so archives don't
-        // embed absolute home paths.
-        for (const QString& p : clean)
-            args += {QStringLiteral("-C"), QFileInfo(p).absolutePath(),
-                     QFileInfo(p).fileName()};
+        // embed absolute home paths. A leading "./" keeps a source
+        // named "-notes.txt" from parsing as a tar option ("--" would
+        // break the following -C groups).
+        for (const QString& p : clean) {
+            QString name = QFileInfo(p).fileName();
+            if (name.startsWith(QLatin1Char('-')))
+                name.prepend(QStringLiteral("./"));
+            args += {QStringLiteral("-C"), QFileInfo(p).absolutePath(), name};
+        }
     } else {
         setStatus(QStringLiteral("Unknown extension — use .zip, .tar, .tar.gz, .tar.xz, .tar.bz2 or .7z. Nothing created."), true);
         emit changed(); return;
@@ -673,7 +733,8 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
     m_partialPath = dest;
     runJob(Job::Create, exe, args,
            QStringLiteral("Creating %1").arg(QFileInfo(dest).fileName()),
-           QStringLiteral("Created %1 from %2 item(s).").arg(dest).arg(clean.size()));
+           QStringLiteral("Created %1 from %2 item(s).").arg(dest).arg(clean.size()),
+           workDir);
     if (!m_busy) m_partialPath.clear(); // refused because another job runs
 }
 
