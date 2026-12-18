@@ -342,6 +342,52 @@ static QString expandHome(QString path) {
     return path;
 }
 
+static QString etcRoot() {
+    // Test hook (inert when unset, same name SettingsBackend uses):
+    // points /etc writes at a temp tree for the fake-tool harness.
+    const QString env = qEnvironmentVariable("GLASS_SETTINGS_ETC_ROOT");
+    return env.isEmpty() ? QStringLiteral("/etc") : env;
+}
+struct SnapshotList {
+    bool ok = false;
+    QString error;
+    QVector<QPair<int, QString>> snaps; // number, date text
+};
+static SnapshotList snapperSnapshots() {
+    SnapshotList result;
+    const QString snapper =
+        QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    if (snapper.isEmpty()) {
+        result.error = QObject::tr("Snapper not installed");
+        return result;
+    }
+    QString out, err;
+    if (!runCapture(snapper,
+                    {QStringLiteral("--csvout"),
+                     QStringLiteral("-c"), QStringLiteral("root"),
+                     QStringLiteral("list")},
+                    out, err, 10000)) {
+        result.error = (err.isEmpty() ? out : err)
+                           .section(QLatin1Char('\n'), 0, 0)
+                           .left(120);
+        if (result.error.isEmpty())
+            result.error = QObject::tr("snapper list failed");
+        return result;
+    }
+    result.ok = true;
+    for (const QString& line :
+         out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        // csvout columns: type,number,pre-number,date,user,...
+        const QStringList cols = line.split(QLatin1Char(','));
+        if (cols.size() < 4) continue;
+        bool numeric = false;
+        const int number = cols.at(1).trimmed().toInt(&numeric);
+        if (!numeric || number <= 0) continue; // header / current
+        result.snaps.append({number, cols.at(3).trimmed()});
+    }
+    return result;
+}
+
 void PersonalInputBackend::readAll() {
     const QString kwin = kwinPath();
     const bool lamp = asBool(iniGet(kwin, QStringLiteral("Plugins"),
@@ -635,6 +681,65 @@ void PersonalInputBackend::readAll() {
     m_privateFolders = privateCount > 0
         ? tr("%1 folder(s) excluded").arg(privateCount)
         : tr("None excluded");
+
+    // Backup: snapper root snapshots + automatic-snapshot timer.
+    const SnapshotList snapshots = snapperSnapshots();
+    if (!snapshots.ok) {
+        m_lastBackup = snapshots.error;
+        m_oldestBackup = snapshots.error;
+    } else if (snapshots.snaps.isEmpty()) {
+        m_lastBackup = tr("No snapshots yet");
+        m_oldestBackup = tr("No snapshots yet");
+    } else {
+        m_oldestBackup = snapshots.snaps.first().second;
+        m_lastBackup = snapshots.snaps.last().second;
+    }
+    m_backupAuto = tr("Manually");
+    {
+        const QString timerPath = etcRoot()
+            + QStringLiteral("/systemd/system/glass-backup.timer");
+        QFile timer(timerPath);
+        if (timer.open(QIODevice::ReadOnly)) {
+            const QString content =
+                QString::fromUtf8(timer.readAll());
+            QString out, err;
+            const bool enabled = runCapture(
+                QStringLiteral("systemctl"),
+                {QStringLiteral("is-enabled"),
+                 QStringLiteral("glass-backup.timer")},
+                out, err, 3000)
+                && out == QStringLiteral("enabled");
+            if (enabled
+                && content.contains(QStringLiteral("OnCalendar=hourly")))
+                m_backupAuto = tr("Hourly");
+            else if (enabled
+                     && content.contains(
+                            QStringLiteral("OnCalendar=daily")))
+                m_backupAuto = tr("Daily");
+        }
+    }
+    // Root volume from /proc/mounts (test hook like the others).
+    m_rootVolume = tr("Unknown");
+    {
+        QString mountsPath =
+            qEnvironmentVariable("GLASS_SETTINGS_PROC_MOUNTS");
+        if (mountsPath.isEmpty())
+            mountsPath = QStringLiteral("/proc/mounts");
+        QFile mounts(mountsPath);
+        if (mounts.open(QIODevice::ReadOnly))
+            for (const QString& line :
+                 QString::fromUtf8(mounts.readAll())
+                     .split(QLatin1Char('\n'))) {
+                const QStringList fields =
+                    line.split(QLatin1Char(' '), Qt::SkipEmptyParts);
+                if (fields.size() >= 3
+                    && fields.at(1) == QStringLiteral("/")) {
+                    m_rootVolume = tr("%1 · %2")
+                                       .arg(fields.at(2), fields.at(0));
+                    break;
+                }
+            }
+    }
 
     // Secret service owner (read-only; no secret is ever read).
     if (QStandardPaths::findExecutable(QStringLiteral("busctl")).isEmpty()) {
@@ -1744,4 +1849,140 @@ void PersonalInputBackend::rebuildSearchIndex() {
         : tr("Baloo index purged — Dolphin file search "
              "re-indexes in the background.");
     emit changed();
+}
+
+void PersonalInputBackend::setBackupAuto(const QString& label) {
+    m_error.clear(); m_status.clear();
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+            .isEmpty()) {
+        fail(tr("pkexec is not installed, so administrator "
+                "approval cannot be asked for the backup timer."));
+        return;
+    }
+    const QString destDir = etcRoot() + QStringLiteral("/systemd/system");
+    QString out, err;
+    bool ok = false;
+    if (label == tr("Manually")) {
+        ok = runCapture(
+            QStringLiteral("pkexec"),
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral("systemctl disable --now "
+                            "glass-backup.timer 2>/dev/null; "
+                            "rm -f \"$1/glass-backup.service\" "
+                            "\"$1/glass-backup.timer\"; "
+                            "systemctl daemon-reload"),
+             QStringLiteral("sh"), destDir},
+            out, err, 120000);
+    } else {
+        const QString snapper =
+            QStandardPaths::findExecutable(QStringLiteral("snapper"));
+        if (snapper.isEmpty()) {
+            fail(tr("Snapper is not installed, so automatic "
+                    "snapshots cannot run. Install snapper on "
+                    "Btrfs, then retry."));
+            return;
+        }
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision automatic snapshot\n\n"
+            "[Service]\nType=oneshot\n"
+            "ExecStart=%1 -c root create --description "
+            "'Vision automatic backup'\n").arg(snapper);
+        const QString timer = QStringLiteral(
+            "[Unit]\nDescription=Vision automatic snapshot\n\n"
+            "[Timer]\nOnCalendar=%1\nPersistent=true\n\n"
+            "[Install]\nWantedBy=timers.target\n")
+            .arg(label == tr("Hourly") ? QStringLiteral("hourly")
+                                       : QStringLiteral("daily"));
+        QString cache = QStandardPaths::writableLocation(
+            QStandardPaths::CacheLocation);
+        if (cache.isEmpty()) cache = QDir::tempPath();
+        QDir().mkpath(cache);
+        const QString tmpService =
+            cache + QStringLiteral("/glass-backup.service");
+        const QString tmpTimer =
+            cache + QStringLiteral("/glass-backup.timer");
+        QString error;
+        if (!writeText(tmpService, service, error)
+            || !writeText(tmpTimer, timer, error)) {
+            fail(error); return;
+        }
+        ok = runCapture(
+            QStringLiteral("pkexec"),
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral("install -D -m 0644 \"$1\" "
+                            "\"$3/glass-backup.service\" && "
+                            "install -D -m 0644 \"$2\" "
+                            "\"$3/glass-backup.timer\" && "
+                            "systemctl daemon-reload && "
+                            "systemctl enable --now "
+                            "glass-backup.timer"),
+             QStringLiteral("sh"), tmpService, tmpTimer, destDir},
+            out, err, 120000);
+    }
+    if (!ok) {
+        fail(tr("The backup timer change failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    if (m_backupAuto != label)
+        fail(tr("Automatic backup was set to %1, but the "
+                "glass-backup timer still reports %2.")
+                 .arg(label, m_backupAuto));
+    else {
+        m_status = label == tr("Manually")
+            ? tr("Automatic snapshots are off; Back up now still "
+                 "takes one.")
+            : tr("A snapper snapshot will be taken %1 by the "
+                 "glass-backup system timer.")
+                  .arg(label.toLower());
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::backupNow() {
+    m_error.clear(); m_status.clear();
+    const QString snapper =
+        QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    if (snapper.isEmpty()) {
+        fail(tr("Snapper is not installed, so no snapshot can be "
+                "taken. Install snapper on Btrfs, then retry."));
+        return;
+    }
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+            .isEmpty()) {
+        fail(tr("pkexec is not installed, so administrator "
+                "approval cannot be asked for the snapshot."));
+        return;
+    }
+    QString out, err;
+    if (!runCapture(QStringLiteral("pkexec"),
+                    {snapper, QStringLiteral("-c"),
+                     QStringLiteral("root"),
+                     QStringLiteral("create"),
+                     QStringLiteral("--print-number"),
+                     QStringLiteral("--description"),
+                     QStringLiteral("Vision Settings backup")},
+                    out, err, 300000)) {
+        fail(tr("Snapshot failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    bool numeric = false;
+    const int number =
+        out.section(QLatin1Char('\n'), -1).trimmed().toInt(&numeric);
+    readAll();
+    const SnapshotList snapshots = snapperSnapshots();
+    bool confirmed = false;
+    if (numeric && snapshots.ok)
+        for (const auto& snap : snapshots.snaps)
+            if (snap.first == number) confirmed = true;
+    if (!confirmed)
+        fail(tr("Snapper reported snapshot %1, but listing the "
+                "root config does not show it.").arg(out));
+    else {
+        m_status = tr("Snapshot %1 created. Last backup: %2.")
+                       .arg(number).arg(m_lastBackup);
+        emit changed();
+    }
 }
