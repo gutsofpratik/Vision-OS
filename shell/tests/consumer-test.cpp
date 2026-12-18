@@ -2,7 +2,9 @@
 // summary hold/release, login-item banner, sharing/mirroring
 // notification hold + preview hiding (GLASS_SHELL_SHARING_FIXTURE),
 // speak-typing-feedback gate, Accessibility panel consumers
-// (type-to-speak gate, zoom/screen-reader stores), Search contacts /
+// (type-to-speak gate, zoom/screen-reader/colour-filter stores),
+// menu-bar resolution modes (kscreen-doctor gate + apply),
+// Search contacts /
 // dictionary / mail-messages sources, Apps sort-by + recent Dock.
 // Runs against a throwaway XDG home (run-consumer-test.sh).
 #include "notificationserver.h"
@@ -270,7 +272,96 @@ int main(int argc, char** argv) {
            "screen reader autostart entry exists");
     expect(sys.setScreenReader(false) && !sys.screenReaderEnabled(),
            "screen reader off removes autostart, re-reads off");
+    // Colour filters shortcut tile store (same kwinrc key the
+    // Settings row writes).
+    qputenv("GLASS_SHELL_CONFIG_ROOT", a11yRoot.toUtf8());
+    expect(!sys.colourFiltersEnabled(), "colour filters start off");
+    expect(sys.setColourFilters(true) && sys.colourFiltersEnabled(),
+           "colour filters toggle writes kwinrc");
+    QFile kwinrc2(a11yRoot + "/kwinrc");
+    expect(kwinrc2.open(QIODevice::ReadOnly)
+               && QString::fromUtf8(kwinrc2.readAll()).contains(
+                      "colorblindnesscorrectionEnabled=true"),
+           "kwinrc carries colorblindnesscorrectionEnabled=true");
+    expect(sys.setColourFilters(false)
+               && !sys.colourFiltersEnabled(),
+           "colour filters toggle off re-reads as off");
     qunsetenv("GLASS_SHELL_CONFIG_ROOT");
+
+    // Menu-bar resolution modes: fake kscreen-doctor on PATH
+    // serves -j from a fixture and applies mode.<id> by rewriting
+    // currentModeId, so apply+confirm runs end to end.
+    const QString kscreenJson = conf + "/kscreen.json";
+    const QString kscreenLog = conf + "/kscreen.log";
+    writeFile(kscreenJson,
+        "{\"outputs\":[{\"name\":\"eDP-1\",\"connected\":true,"
+        "\"enabled\":true,\"priority\":1,"
+        "\"currentModeId\":\"1\",\"modes\":["
+        "{\"id\":\"1\",\"size\":{\"width\":1920,\"height\":1080},"
+        "\"refreshRate\":60},"
+        "{\"id\":\"3\",\"size\":{\"width\":1920,\"height\":1080},"
+        "\"refreshRate\":144},"
+        "{\"id\":\"2\",\"size\":{\"width\":1280,\"height\":720},"
+        "\"refreshRate\":60}]}]}");
+    writeFile(fakeBin + "/kscreen-doctor",
+        "#!/bin/sh\n"
+        "if [ \"$1\" = \"-j\" ]; then"
+        " cat \"$GLASS_TEST_KSCREEN_JSON\"; exit 0; fi\n"
+        "echo \"$@\" >> \"$GLASS_TEST_KSCREEN_LOG\"\n"
+        "id=$(echo \"$1\" | sed 's/.*\\.mode\\.//')\n"
+        "sed -i \"s/\\\"currentModeId\\\":\\\"[^\\\"]*\\\"/"
+        "\\\"currentModeId\\\":\\\"$id\\\"/\""
+        " \"$GLASS_TEST_KSCREEN_JSON\"\n");
+    QFile::setPermissions(fakeBin + "/kscreen-doctor",
+                          QFileDevice::ReadOwner
+                              | QFileDevice::WriteOwner
+                              | QFileDevice::ExeOwner);
+    qputenv("GLASS_TEST_KSCREEN_JSON", kscreenJson.toUtf8());
+    qputenv("GLASS_TEST_KSCREEN_LOG", kscreenLog.toUtf8());
+    sharedSet("customize/displays-allow-resolution-changes-"
+              "from-the-menu-bar", false);
+    expect(sys.displayModes().isEmpty(),
+           "resolution row off lists no modes");
+    expect(!sys.setDisplayMode("eDP-1", "2"),
+           "resolution row off refuses apply");
+    expect(!QFile::exists(kscreenLog),
+           "resolution row off never calls kscreen-doctor apply");
+    sharedSet("customize/displays-allow-resolution-changes-"
+              "from-the-menu-bar", true);
+    const QVariantList modes = sys.displayModes();
+    expect(modes.size() == 2, "modes deduped by size");
+    bool current1920 = false;
+    for (const QVariant& v : modes) {
+        const QVariantMap m = v.toMap();
+        if (m.value("current").toBool()
+            && m.value("label").toString().contains("1920")
+            && m.value("id").toString() == "1")
+            current1920 = true;
+    }
+    expect(current1920, "current mode wins its size, checked");
+    expect(!sys.setDisplayMode("../x", "2"),
+           "invalid output name refused");
+    expect(!sys.setDisplayMode("eDP-1", "2;rm"),
+           "invalid mode id refused");
+    expect(sys.setDisplayMode("eDP-1", "2"),
+           "apply mode confirmed by re-read");
+    bool current720 = false;
+    for (const QVariant& v : sys.displayModes()) {
+        const QVariantMap m = v.toMap();
+        if (m.value("current").toBool()
+            && m.value("label").toString().contains("1280"))
+            current720 = true;
+    }
+    expect(current720, "checkmark moves to applied mode");
+    QFile klog(kscreenLog);
+    expect(klog.open(QIODevice::ReadOnly)
+               && QString::fromUtf8(klog.readAll())
+                      .contains("output.eDP-1.mode.2"),
+           "kscreen-doctor got output.eDP-1.mode.2");
+    sharedSet("customize/displays-allow-resolution-changes-"
+              "from-the-menu-bar", false);
+    expect(!sys.setDisplayMode("eDP-1", "1"),
+           "row switched off refuses apply again");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
