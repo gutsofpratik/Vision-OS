@@ -83,7 +83,9 @@ public:
     QString archReposText() const { return m_archRepos.join(QStringLiteral("  \u00b7  ")); }
     QString snapshotStatus() const { return m_snapshotStatus; }
     bool snapshotAvailable() const;
-    bool rebootRecommended() const { return m_rebootRecommended; }
+    // Pending kernel/core update OR latched post-update restart
+    // (persisted until the boot id changes; see backend.cpp).
+    bool rebootRecommended() const { return m_rebootRecommended || m_restartRequired; }
     QString appStreamStatus() const { return m_appStream.status(); }
     int appStreamCount() const { return m_appStream.componentCount(); }
     bool online() const { return m_online; }
@@ -160,8 +162,18 @@ private:
     QVariantList m_systemUpdates;
     QStringList m_archRepos;
     QString m_snapshotStatus = QStringLiteral("Snapshot status not checked yet.");
-    bool m_rebootRecommended = false;
+    bool m_rebootRecommended = false; // pending list needs restart after update
+    bool m_restartRequired = false;   // latched: update applied, restart now
     bool m_pendingSystemCheck = false, m_pendingUpdateCheck = false;
+    bool m_pendingCheckTimer = false;
+    bool m_forceUpdateCheck = false, m_forceSystemCheck = false;
+    qint64 m_lastUpdateCheckStart = 0, m_lastSystemCheckStart = 0;
+    bool m_systemPartial = false;     // last system check was incomplete
+    QString m_systemCheckNote;        // why (AUR stage failed, ...)
+    QVariantList m_previousAurRows;   // AUR rows before the AUR stage
+    void schedulePendingChecks();
+    void pruneUpdateRows(const QString& source, const QString& appId = QString());
+    void failActiveQueueItem(const QString& reason);
     QString systemStatusLine() const;
     // Enrich rows with AppStream metadata (lazy first scan).
     QVariantList enrichRows(const QVariantList& rows);
@@ -171,7 +183,7 @@ private:
     AppStreamIndex m_appStream;
     QStringList m_pendingCategoryCats; // AppStream cats being browsed
     void noteReboot(const QVariantList& rows);
-    void finishSystemCheck();
+    void finishSystemCheck(bool complete = true);
     bool m_busy = false;
     int m_progress = -1;
     QProcess m_proc;
@@ -199,8 +211,10 @@ private:
     void setOnline(bool online, bool known);
     void loadCache();
     void saveResultsCache();
-    void saveUpdatesCache();
-    void saveSystemCache();
+    // fresh=false persists rows under the existing timestamp
+    // (partial check / prune) instead of renewing it.
+    void saveUpdatesCache(bool fresh = true);
+    void saveSystemCache(bool fresh = true);
     void loadQueue();
     void saveQueue();
     // Queue an install/update; returns the item id (deduped).

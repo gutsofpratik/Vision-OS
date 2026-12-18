@@ -1051,7 +1051,7 @@ GlassWindow {
                                    font.pixelSize: Theme.fontSize; lineHeight: 1.35
                                    text: Store.pacmanAvailable
                                        ? (Store.systemUpdates.length > 0
-                                          ? qsTr("%1 update(s) available from the Arch repositories%2.").arg(Store.systemUpdates.length).arg(Store.aurHelper ? qsTr(" and AUR") : "")
+                                          ? qsTr("%1 Arch update(s)%2 available.").arg(Store.systemUpdates.filter(r => (r.source || "Arch") === "Arch").length).arg(Store.systemUpdates.some(r => r.source === "AUR") ? qsTr(" and %1 AUR update(s) (not applied by Update Now)").arg(Store.systemUpdates.filter(r => r.source === "AUR").length) : "")
                                           : qsTr("No system updates found at the last check."))
                                        : qsTr("pacman is not installed on this system — system updates are unavailable, nothing invented.") }
                             Text { width: parent.width - 28; wrapMode: Text.Wrap
@@ -1059,16 +1059,18 @@ GlassWindow {
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: Store.snapshotStatus }
                             Text { width: parent.width - 28; wrapMode: Text.Wrap
-                                   visible: Store.rebootRecommended && Store.systemUpdates.length > 0
+                                   visible: Store.rebootRecommended
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
-                                   text: qsTr("A restart will be recommended after this update (kernel or core libraries). It is never forced — restart when convenient.") }
+                                   text: Store.systemUpdates.length > 0
+                                       ? qsTr("A restart will be recommended after this update (kernel or core libraries). It is never forced — restart when convenient.")
+                                       : qsTr("Restart recommended now — the kernel or core libraries were updated. It is never forced; restart when convenient.") }
                             Row { spacing: 8
                                 GlassButton { label: qsTr("Check for Updates")
                                               enabled: !Store.busy && Store.pacmanAvailable
                                               onClicked: Store.checkSystemUpdates() }
                                 GlassButton { primary: true
-                                              enabled: !Store.busy && Store.systemUpdates.length > 0
+                                              enabled: !Store.busy && Store.systemUpdates.some(r => (r.source || "Arch") === "Arch")
                                               label: win.pendingSystemUpdate
                                                   ? (Store.snapshotAvailable ? qsTr("Confirm Update") : qsTr("Confirm Without Snapshot"))
                                                   : qsTr("Update Now…")
