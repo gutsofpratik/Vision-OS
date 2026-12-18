@@ -7,6 +7,8 @@
 #include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QDir>
+#include <QFile>
 
 // org.freedesktop.Notifications adaptor (spec 1.2 surface we implement).
 class NotificationAdaptor : public QDBusAbstractAdaptor {
@@ -79,6 +81,21 @@ NotificationServer::NotificationServer(QObject* parent) : QObject(parent) {
                 reloadFocus();
             });
     reloadFocus();
+    // Login-items watcher: snapshot first so existing entries
+    // never banner at shell start; only additions do.
+    {
+        const QString dir = QStandardPaths::writableLocation(
+                                QStandardPaths::ConfigLocation)
+                            + QStringLiteral("/autostart");
+        QDir().mkpath(dir);
+        for (const QString& f : QDir(dir).entryList(
+                 {QStringLiteral("*.desktop")}, QDir::Files))
+            m_knownAutostart.insert(f);
+        m_autostartWatcher.addPath(dir);
+        connect(&m_autostartWatcher,
+                &QFileSystemWatcher::directoryChanged, this,
+                [this](const QString&) { checkLoginItems(); });
+    }
 
     m_adaptor = new NotificationAdaptor(this);
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -308,7 +325,19 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
     }
     emit itemsChanged();
     if (breakthrough(item)) {
-        if (item.showDesktop) addBanner(item.id);
+        const bool urgent = item.urgency >= 2 || item.timeSensitive
+            || item.category == QLatin1String("call")
+            || item.category == QLatin1String("im.received");
+        Item* stored = find(item.id);
+        if (stored && item.showDesktop && !urgent
+                && m_scheduledSummary) {
+            stored->summaryHeld = true; // hourly summary delivers it
+        } else if (stored && item.showDesktop && item.urgency < 2
+                   && !m_allowWhileSleeping && displaySleeping()) {
+            stored->sleepHeld = true; // banners on wake, not into dark
+        } else if (item.showDesktop) {
+            addBanner(item.id);
+        }
         speakAnnouncement(item);
     }
     return item.id;
@@ -564,10 +593,23 @@ void NotificationServer::reloadFocus() {
     const bool onLock = shared.value(
         QStringLiteral("notifications/notifications-when-the-screen-is-locked"),
         true).toBool();
+    const bool summary = shared.value(
+        QStringLiteral("notifications/notifications-scheduled-summary"),
+        false).toBool();
+    const bool allowSleeping = shared.value(
+        QStringLiteral(
+            "notifications/notifications-when-the-display-is-sleeping"),
+        false).toBool();
     const bool policyChanged = previews != m_showPreviews
         || onLock != m_showOnLock;
     m_showPreviews = previews; m_showOnLock = onLock;
     if (policyChanged) emit itemsChanged();
+    // Turning a hold off delivers what it was holding, now.
+    if (m_scheduledSummary && !summary) releaseHeld(true, false);
+    if (!m_allowWhileSleeping && allowSleeping)
+        releaseHeld(false, true);
+    m_scheduledSummary = summary;
+    m_allowWhileSleeping = allowSleeping;
     const bool changed = mode != m_effectiveMode || name != m_effectiveName
         || allowed != m_allowedApps || ts != m_timeSensitive
         || badges != m_hideBadges || dim != m_dimLock;
@@ -600,8 +642,99 @@ void NotificationServer::sendTestNotification() {
            QStringLiteral("Sent from Notification Centre to verify banners work."),
            {QStringLiteral("default"), QStringLiteral("Open")}, {}, -1);
 }
+bool NotificationServer::displaySleeping() const {
+    // DRM connector state: sleeping only when at least one
+    // connector is connected and every connected one reports
+    // DPMS off. No DRM (VM/QA) = awake, never a guessed hold.
+    bool anyConnected = false;
+    const QDir drm(QStringLiteral("/sys/class/drm"));
+    for (const QString& entry : drm.entryList(QDir::Dirs
+                                              | QDir::NoDotAndDotDot)) {
+        QFile status(drm.filePath(entry + QStringLiteral("/status")));
+        if (!status.open(QIODevice::ReadOnly)) continue;
+        if (QString::fromUtf8(status.readAll()).trimmed()
+                != QLatin1String("connected"))
+            continue;
+        anyConnected = true;
+        QFile dpms(drm.filePath(entry + QStringLiteral("/dpms")));
+        if (dpms.open(QIODevice::ReadOnly)
+                && QString::fromUtf8(dpms.readAll()).trimmed()
+                       == QLatin1String("On"))
+            return false;
+    }
+    return anyConnected;
+}
+void NotificationServer::releaseHeld(bool summary, bool sleep) {
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    bool bannersDirty = false;
+    for (Item& it : m_items) {
+        const bool held = (summary && it.summaryHeld)
+                          || (sleep && it.sleepHeld);
+        if (!held) continue;
+        it.summaryHeld = false;
+        it.sleepHeld = false;
+        if (it.bannerDeadlineMs != 0)
+            it.bannerDeadlineMs = now + 6000;
+        if (it.showDesktop && breakthrough(it)
+                && !m_bannerIds.contains(it.id)) {
+            m_bannerIds.append(it.id); // oldest-held first in stack
+            bannersDirty = true;
+        }
+    }
+    while (m_bannerIds.size() > 4) m_bannerIds.removeLast();
+    if (bannersDirty) emit bannersChanged();
+}
+void NotificationServer::checkLoginItems() {
+    const QString dir = QStandardPaths::writableLocation(
+                            QStandardPaths::ConfigLocation)
+                        + QStringLiteral("/autostart");
+    if (!m_autostartWatcher.directories().contains(dir))
+        m_autostartWatcher.addPath(dir);
+    const QStringList now = QDir(dir).entryList(
+        {QStringLiteral("*.desktop")}, QDir::Files);
+    QSettings shared(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-ui"));
+    const bool notifyOn = shared.value(
+        QStringLiteral("customize/login-items-notify"), true).toBool();
+    for (const QString& f : now) {
+        if (m_knownAutostart.contains(f)) continue;
+        m_knownAutostart.insert(f);
+        if (!notifyOn) continue;
+        // Display name from the entry itself; filename fallback.
+        QString name = f;
+        name.chop(8); // .desktop
+        QFile df(QDir(dir).filePath(f));
+        if (df.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            for (const QString& line : QString::fromUtf8(df.readAll())
+                                           .split(QLatin1Char('\n')))
+                if (line.startsWith(QStringLiteral("Name="))) {
+                    name = line.mid(5).trimmed();
+                    break;
+                }
+        }
+        notify(QStringLiteral("Vision"), 0, QString(),
+               QStringLiteral("Login item added"),
+               name + QStringLiteral(
+                   " will open automatically at login."),
+               {}, {}, -1);
+    }
+    // Forget removed entries so a re-add banners again.
+    for (const QString& f : QSet<QString>(m_knownAutostart))
+        if (!now.contains(f)) m_knownAutostart.remove(f);
+}
 void NotificationServer::tick() {
     reloadFocus(); // schedule windows start/end without a file change
+    {
+        const QDateTime nowDt = QDateTime::currentDateTime();
+        // Scheduled summary: held banners deliver together at
+        // the top of the hour.
+        if (m_scheduledSummary && nowDt.time().minute() == 0
+                && m_lastSummaryHour != nowDt.time().hour()) {
+            m_lastSummaryHour = nowDt.time().hour();
+            releaseHeld(true, false);
+        }
+        if (!displaySleeping()) releaseHeld(false, true);
+    }
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     bool bannersDirty = false, itemsDirty = false;
     for (int i = m_bannerIds.size() - 1; i >= 0; --i) {
