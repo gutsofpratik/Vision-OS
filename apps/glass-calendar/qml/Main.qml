@@ -567,3 +567,116 @@ GlassWindow {
                     width: mini.width / 7; height: 22
                     Rectangle { anchors.centerIn: parent
                         width: 20; height: 20; radius: 10
+                        color: md.modelData.isToday ? win.calRed
+                             : (win.selected === md.modelData.date
+                                ? Theme.selection : "transparent")
+                        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                        Text { anchors.centerIn: parent; text: md.modelData.day
+                               color: md.modelData.isToday ? "white"
+                                    : md.modelData.inMonth ? Theme.text
+                                    : Theme.muted
+                               font.family: Theme.font; font.pixelSize: 11
+                               font.weight: md.modelData.isToday
+                                            ? Font.DemiBold : Font.Normal } }
+                    Rectangle { width: 4; height: 4; radius: 2
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 0
+                        color: Theme.accent
+                        visible: win.dayEvents(md.modelData.date, win.rev).length > 0
+                                 && !md.modelData.isToday }
+                    MouseArea { anchors.fill: parent
+                        onClicked: win.selectDate(md.modelData.date)
+                        onDoubleClicked: { win.selectDate(md.modelData.date)
+                                           win.viewMode = "day" } } } } }
+    }
+    Item {
+        anchors.fill: sidebar; z: 5; clip: true
+        opacity: win.sidebarMode === "hidden" ? 0 : 1
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        // --- Invitations switch state ---
+        Column { visible: win.sidebarMode === "invitations"
+            anchors.top: parent.top; anchors.left: parent.left
+            anchors.right: parent.right; anchors.margins: 12; spacing: 12
+            Rectangle { width: parent.width; height: 30; radius: 15
+                color: Theme.capsule; border.color: Theme.hairline; border.width: 1
+                Row { anchors.fill: parent; anchors.margins: 3; spacing: 2
+                    Repeater { model: [{label: qsTr("New"), value: "new"},
+                                       {label: qsTr("Replied"), value: "replied"}]
+                        Rectangle { id: invSeg; required property var modelData
+                            width: (parent.width - 2) / 2; height: parent.height; radius: 12
+                            color: win.inviteTab === invSeg.modelData.value
+                                   ? (invSeg.modelData.value === "new" ? win.calRed
+                                      : (Theme.dark ? Qt.rgba(1,1,1,0.22) : "white"))
+                                   : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                            Text { anchors.centerIn: parent; text: invSeg.modelData.label
+                                color: win.inviteTab === invSeg.modelData.value
+                                       && invSeg.modelData.value === "new" ? "white" : Theme.text
+                                font.family: Theme.font; font.pixelSize: 12
+                                font.weight: Font.DemiBold }
+                            MouseArea { anchors.fill: parent
+                                onClicked: win.inviteTab = invSeg.modelData.value } } } } }
+            Item { width: parent.width; height: 180
+                Text { anchors.centerIn: parent
+                       text: win.inviteTab === "new"
+                             ? qsTr("No new invitations")
+                             : qsTr("Nothing replied to")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize }
+                Text { anchors.horizontalCenter: parent.horizontalCenter
+                       anchors.top: parent.verticalCenter; anchors.topMargin: 14
+                       width: parent.width - 16; wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
+                       text: qsTr("Invitations appear when a calendar account is connected.")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.subhead } }
+        }
+        // --- Calendars switch state ---
+        Column { visible: win.sidebarMode === "calendars"
+            anchors.top: parent.top; anchors.left: parent.left
+            anchors.right: parent.right; anchors.margins: 12; spacing: 10
+            Item { width: parent.width; height: 24
+                Text { text: qsTr("On My Vision"); color: Theme.muted
+                       font.family: Theme.font; font.pixelSize: Theme.subhead
+                       font.weight: Font.DemiBold; leftPadding: 8; y: 4
+                       width: parent.width - 30 }
+                GlassIcon { name: "chevron-down"; width: 12; height: 12
+                    anchors.right: parent.right; anchors.rightMargin: 8
+                    color: Theme.muted; y: 6
+                    rotation: win.onMyMacOpen ? 0 : -90
+                    Behavior on rotation { NumberAnimation {
+                        duration: Theme.fadeMs; easing.type: Easing.OutCubic } } }
+                MouseArea { anchors.fill: parent
+                    onClicked: win.onMyMacOpen = !win.onMyMacOpen } }
+            Column { width: parent.width; spacing: 2
+                     visible: win.onMyMacOpen
+                CheckRow { label: qsTr("Calendar"); checkColor: "#0a84ff"
+                           labelColor: win.calRed; selected: true
+                           checked: win.showCalendar
+                           onToggled: win.showCalendar = !win.showCalendar }
+                // Event colours keep their show/hide, compactly.
+                Row { leftPadding: 30; spacing: 6; height: 24
+                    Repeater { model: win.calendars
+                        Rectangle { id: csw; required property var modelData
+                            width: 16; height: 16; radius: 8; y: 4
+                            color: csw.modelData.hex
+                            opacity: win.hiddenColors[csw.modelData.key] ? 0.25 : 1
+                            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+                            border.color: Theme.hairline; border.width: 1
+                            MouseArea { anchors.fill: parent; anchors.margins: -3
+                                onClicked: {
+                                    var h = win.hiddenColors
+                                    h[csw.modelData.key] = !h[csw.modelData.key]
+                                    win.hiddenColors = h
+                                    win.rev = Calendar.events } }
+                            Accessible.role: Accessible.CheckBox
+                            Accessible.name: csw.modelData.name
+                            Accessible.checked: !win.hiddenColors[csw.modelData.key] } } } }
+            Column { width: parent.width; spacing: 2
+                SectionLabel { text: qsTr("Other"); leftPadding: 8
+                               bottomPadding: 4 }
+                CheckRow { label: qsTr("Scheduled Reminders")
+                           checkColor: "#0a84ff"; checked: win.showReminders
+                           onToggled: win.showReminders = !win.showReminders }
+                CheckRow { label: qsTr("Birthdays"); checkColor: "#98989f"
+                           checked: win.showBirthdays
