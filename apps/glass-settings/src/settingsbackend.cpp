@@ -58,8 +58,13 @@ QVariant SettingsBackend::prefGet(const QString& category, const QString& key,
 void SettingsBackend::prefSet(const QString& category, const QString& key,
                               const QVariant& value) {
     QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-settings"));
-    s.setValue(category + QLatin1Char('/') + key, value);
+    const QString full = category + QLatin1Char('/') + key;
+    const QVariant from = s.value(full);
+    s.setValue(full, value);
     s.sync();
+    if (from != value)
+        recordSettingChange(QStringLiteral("local"), full, from,
+                            from.isValid(), value);
 }
 QVariant SettingsBackend::sharedGet(const QString& key,
                                     const QVariant& fallback) const {
@@ -73,7 +78,139 @@ QVariant SettingsBackend::sharedGet(const QString& key,
     return fallback;
 }
 void SettingsBackend::sharedSet(const QString& key, const QVariant& value) {
+    const QVariant from = GlassWallpaper::sharedGet(key, QVariant());
     GlassWallpaper::sharedSet(key, value);
+    if (from != value)
+        recordSettingChange(QStringLiteral("shared"), key, from,
+                            from.isValid(), value);
+}
+// --- Settings history + diagnostics payload (Advanced) -----------------
+// History lives in the Settings-local store under settings-history/,
+// written directly (never via prefSet, so recording cannot recurse).
+// Values are stored as JSON so undo restores the exact type; the
+// summary only ever shows a truncated rendering. Keys naming a
+// password/hint/secret are never recorded.
+static bool historyKeyExcluded(const QString& key) {
+    const QString k = key.toLower();
+    return k.contains(QStringLiteral("password"))
+        || k.contains(QStringLiteral("hint"))
+        || k.contains(QStringLiteral("secret"))
+        || k.startsWith(QStringLiteral("settings-history/"));
+}
+static QJsonArray historyEntries(QSettings& s) {
+    return QJsonDocument::fromJson(
+        s.value(QStringLiteral("settings-history/entries"))
+            .toString().toUtf8()).array();
+}
+void SettingsBackend::recordSettingChange(const QString& store,
+                                          const QString& key,
+                                          const QVariant& from,
+                                          bool fromValid,
+                                          const QVariant& to) {
+    if (m_historySuppress || historyKeyExcluded(key)) return;
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    QJsonArray entries = historyEntries(s);
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    // Coalesce a slider drag / rapid re-toggle of the same key:
+    // keep the original "from", update "to" and the time.
+    if (!entries.isEmpty()) {
+        QJsonObject last = entries.last().toObject();
+        if (last.value(QStringLiteral("store")).toString() == store
+            && last.value(QStringLiteral("key")).toString() == key
+            && now - qint64(last.value(QStringLiteral("t"))
+                                .toDouble()) < 5000) {
+            last[QStringLiteral("to")] =
+                QJsonValue::fromVariant(to);
+            last[QStringLiteral("t")] = double(now);
+            entries[entries.size() - 1] = last;
+            s.setValue(QStringLiteral("settings-history/entries"),
+                QString::fromUtf8(QJsonDocument(entries)
+                    .toJson(QJsonDocument::Compact)));
+            s.sync();
+            emit wiredChanged();
+            return;
+        }
+    }
+    QJsonObject e;
+    e[QStringLiteral("t")] = double(now);
+    e[QStringLiteral("store")] = store;
+    e[QStringLiteral("key")] = key;
+    e[QStringLiteral("fromValid")] = fromValid;
+    if (fromValid)
+        e[QStringLiteral("from")] = QJsonValue::fromVariant(from);
+    e[QStringLiteral("to")] = QJsonValue::fromVariant(to);
+    entries.append(e);
+    while (entries.size() > 100) entries.removeFirst();
+    s.setValue(QStringLiteral("settings-history/entries"),
+        QString::fromUtf8(QJsonDocument(entries)
+            .toJson(QJsonDocument::Compact)));
+    s.sync();
+    emit wiredChanged();
+}
+static QString historyValueText(const QJsonValue& v) {
+    QString text = v.isBool() ? (v.toBool() ? QStringLiteral("on")
+                                            : QStringLiteral("off"))
+        : v.isDouble() ? QString::number(v.toDouble(), 'g', 4)
+        : v.toString();
+    if (text.size() > 40) text = text.left(39) + QStringLiteral("…");
+    return text.isEmpty() ? QStringLiteral("(empty)") : text;
+}
+QString SettingsBackend::settingsHistorySummary() const {
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    const QJsonArray entries = historyEntries(s);
+    if (entries.isEmpty())
+        return tr("No changes recorded yet");
+    const QJsonObject last = entries.last().toObject();
+    QString key = last.value(QStringLiteral("key")).toString();
+    const int slash = key.lastIndexOf(QLatin1Char('/'));
+    if (slash >= 0) key = key.mid(slash + 1);
+    const QDateTime when = QDateTime::fromMSecsSinceEpoch(
+        qint64(last.value(QStringLiteral("t")).toDouble()));
+    return tr("%1 change(s) · last: %2 → %3, %4")
+        .arg(entries.size()).arg(key,
+            historyValueText(last.value(QStringLiteral("to"))),
+            when.toString(QStringLiteral("d MMM HH:mm")));
+}
+void SettingsBackend::undoLastSettingChange() {
+    QSettings s(QStringLiteral("GlassOS"),
+                QStringLiteral("glass-settings"));
+    QJsonArray entries = historyEntries(s);
+    if (entries.isEmpty()) return;
+    const QJsonObject last = entries.last().toObject();
+    entries.removeLast();
+    s.setValue(QStringLiteral("settings-history/entries"),
+        QString::fromUtf8(QJsonDocument(entries)
+            .toJson(QJsonDocument::Compact)));
+    s.sync();
+    const QString store = last.value(QStringLiteral("store")).toString();
+    const QString key = last.value(QStringLiteral("key")).toString();
+    const bool fromValid =
+        last.value(QStringLiteral("fromValid")).toBool();
+    const QVariant from =
+        last.value(QStringLiteral("from")).toVariant();
+    m_historySuppress = true;
+    if (store == QStringLiteral("shared")) {
+        if (fromValid) GlassWallpaper::sharedSet(key, from);
+        else GlassWallpaper::sharedSet(key, QVariant());
+    } else if (fromValid) {
+        s.setValue(key, from); s.sync();
+    } else {
+        s.remove(key); s.sync();
+    }
+    m_historySuppress = false;
+    emit wiredChanged();
+}
+QString SettingsBackend::diagnosticsSummary() const {
+    const bool optedIn = GlassWallpaper::sharedGet(
+        QStringLiteral("customize/advanced-diagnostics-usage-data"),
+        false).toBool();
+    // The whole payload: the opt-in flag. No sender ships and no
+    // usage data is collected, whichever way the toggle sits.
+    return optedIn
+        ? tr("Opted in · payload is this flag only, nothing collected, no sender yet")
+        : tr("Off · nothing collected");
 }
 QVariantList SettingsBackend::wallpaperBuiltins() const {
     QVariantList out;
