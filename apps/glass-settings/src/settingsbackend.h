@@ -3,6 +3,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QVariantList>
+#include <QVariantMap>
 #include <functional>
 // Pane registry + search index + real system backends, one per pane:
 //   Wi-Fi     -> nmcli        (NetworkManager, in the ISO package list)
@@ -90,6 +91,21 @@ public:
                                  const QVariant& fallback) const;
     Q_INVOKABLE void prefSet(const QString& category, const QString& key,
                              const QVariant& value);
+    // Shared personalisation store (~/.config/GlassOS/glass-ui.conf,
+    // common/glasswallpaper.h): wallpaper/* and customize/* keys the
+    // shell actually renders. prefGet/prefSet above stay Settings-local.
+    // sharedGet falls back to the legacy glass-settings-team1 value for
+    // customize/* so choices saved before the shared store carry over.
+    Q_INVOKABLE QVariant sharedGet(const QString& key,
+                                   const QVariant& fallback) const;
+    Q_INVOKABLE void sharedSet(const QString& key, const QVariant& value);
+    // Built-in wallpapers: [{id, name, darkUrl, lightUrl, exists}]
+    Q_INVOKABLE QVariantList wallpaperBuiltins() const;
+    // Copy a user-picked picture into ~/.local/share/GlassOS/wallpapers
+    // (so moving/deleting the original can't break desktop/lock) after
+    // verifying it really decodes as an image. Returns
+    // {ok: bool, path: stored path, error: exact failure text}.
+    Q_INVOKABLE QVariantMap importWallpaper(const QString& url);
     Q_INVOKABLE QStringList panes() const;
     // Sidebar groups: [{title, panes:[...]}] in display order.
     Q_INVOKABLE QVariantList paneGroups() const;
