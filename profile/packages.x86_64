@@ -93,6 +93,12 @@ glass-translate
 glass-weather
 glass-disks
 glass-about
+glass-installer
+# Installer engine tools (partition/format/pacstrap)
+gptfdisk
+dosfstools
+btrfs-progs
+arch-install-scripts
 # MacTahoe icon theme (locked Dec 18 2026) + org.glassos aliases.
 glass-icon-theme
 glass-apps
