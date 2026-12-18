@@ -47,6 +47,13 @@ GlassWindow {
     readonly property int minTick: Math.floor(tick / 600)
     property string banner: ""
     property bool bannerIsAlarm: false
+    property int pendingAlarmVolume: 80
+    function alarmSoundLabel(name) {
+        return name === "glass-chime" ? qsTr("Glass Chime")
+             : name === "glass-pulse" ? qsTr("Glass Pulse")
+             : name === "none" ? qsTr("None")
+             : qsTr("Glass Dawn (Default)")
+    }
 
     // Stopwatch state (session only, like a real stopwatch).
     property real swElapsed: 0
@@ -588,7 +595,7 @@ GlassWindow {
 
             Item { visible: Clock.alarms.length === 0
                    width: parent.width
-                   height: parent.height - 80
+                   height: Math.max(120, parent.height - alarmFooter.height - 70)
                 Column { anchors.centerIn: parent; spacing: 10
                     Canvas { anchors.horizontalCenter: parent.horizontalCenter
                              width: 54; height: 54
@@ -609,7 +616,7 @@ GlassWindow {
                 visible: Clock.alarms.length > 0
                 width: parent.width; radius: 16
                 color: Theme.grouped; border.width: 0
-                height: parent.height - 80
+                height: Math.max(120, parent.height - alarmFooter.height - 70)
                 Flickable { anchors.fill: parent; clip: true
                             visible: Clock.alarms.length > 0
                             contentHeight: alarmCol.implicitHeight
@@ -677,15 +684,70 @@ GlassWindow {
                     }
                 }
             }
-            Row { width: parent.width; spacing: 6
-                Rectangle { width: 7; height: 7; radius: 3.5
-                            anchors.verticalCenter: parent.verticalCenter
-                            color: Clock.daemonRunning ? "#34c759" : Theme.muted }
-                Text { width: parent.width - 13; wrapMode: Text.Wrap
-                       color: Theme.muted; font.family: Theme.font; font.pixelSize: 11
-                       text: Clock.daemonRunning
-                           ? qsTr("Alarm daemon running — alarms ring in the background, even if Clock is closed.")
-                           : qsTr("Alarm daemon not running — alarms ring only while Clock is open.") } }
+            Column { id: alarmFooter; width: parent.width; spacing: 8
+                // Missed alarms recorded by the daemon, until cleared.
+                Row { width: parent.width; spacing: 8
+                      visible: Clock.missedAlarms.length > 0
+                    Text { width: parent.width - 90; wrapMode: Text.Wrap
+                           color: Theme.danger; font.family: Theme.font
+                           font.pixelSize: 11
+                           text: { var parts = []
+                               for (var i = 0; i < Clock.missedAlarms.length; ++i) {
+                                   var m = Clock.missedAlarms[i]
+                                   parts.push((m.label ? m.label + " · " : "") + m.at) }
+                               return qsTr("Missed alarm: ") + parts.join(", ") } }
+                    GlassButton { label: qsTr("Clear")
+                                  onClicked: Clock.clearMissedAlarms() } }
+                Row { width: parent.width; spacing: 10
+                    Text { text: qsTr("Sound"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           anchors.verticalCenter: parent.verticalCenter }
+                    Rectangle { id: alarmSoundBtn; width: 170; height: 28; radius: 7
+                        color: alarmSoundArea.containsMouse ? Theme.hover : Theme.off
+                        anchors.verticalCenter: parent.verticalCenter
+                        Text { anchors.left: parent.left; anchors.leftMargin: 12
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: win.alarmSoundLabel(Clock.alarmSound)
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        MouseArea { id: alarmSoundArea; anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: alarmSoundPop.openAt(alarmSoundBtn) }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Alarm sound") }
+                    GlassButton { label: qsTr("Preview")
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  onClicked: Clock.previewAlarmSound() }
+                    Text { text: qsTr("Volume"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           anchors.verticalCenter: parent.verticalCenter }
+                    GlassSlider { id: alarmVol; width: 170
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  from: 0; to: 1; value: Clock.alarmVolume / 100
+                                  label: qsTr("Alarm volume")
+                                  onMoved: function(v) {
+                                      win.pendingAlarmVolume = Math.round(v * 100)
+                                      volSave.restart() } }
+                    Item { width: 12; height: 1 }
+                    Text { text: qsTr("Wake from suspend"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           anchors.verticalCenter: parent.verticalCenter }
+                    GlassToggle { on: Clock.wakeFromSuspend
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  onToggled: function(v) { Clock.saveWakeFromSuspend(v) } } }
+                Timer { id: volSave; interval: 400
+                        onTriggered: Clock.saveAlarmVolume(win.pendingAlarmVolume) }
+                Row { width: parent.width; spacing: 6
+                    Rectangle { width: 7; height: 7; radius: 3.5
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Clock.daemonRunning ? "#34c759" : Theme.muted }
+                    Text { width: parent.width - 13; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font; font.pixelSize: 11
+                           text: (Clock.daemonRunning
+                               ? qsTr("Alarm daemon running — alarms ring in the background, even if Clock is closed.")
+                               : qsTr("Alarm daemon not running — alarms ring only while Clock is open."))
+                               + (Clock.wakeStatus.length > 0 ? " " + Clock.wakeStatus : "") } }
+            }
         }
 
         // ================= Stopwatch =================
@@ -944,6 +1006,29 @@ GlassWindow {
         }
     }
 
+    GlassPopover { id: alarmSoundPop; panelWidth: 250; panelHeight: 152
+        Column { anchors.fill: parent; spacing: 2
+            Repeater { model: ["glass-dawn", "glass-chime", "glass-pulse", "none"]
+                Rectangle { id: alarmSndOpt; required property string modelData
+                    width: parent.width; height: 30; radius: 8
+                    color: alarmSndArea.containsMouse ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: win.alarmSoundLabel(alarmSndOpt.modelData)
+                           color: Theme.text
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    GlassIcon { visible: Clock.alarmSound === alarmSndOpt.modelData
+                        name: "check"; width: 13; height: 13; color: Theme.accent
+                        anchors.right: parent.right; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter }
+                    MouseArea { id: alarmSndArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            Clock.saveAlarmSound(alarmSndOpt.modelData)
+                            alarmSoundPop.close()
+                            if (alarmSndOpt.modelData !== "none")
+                                Clock.previewAlarmSound() } } } } } }
     GlassPopover { id: soundPop; panelWidth: 230; panelHeight: 152
         Column { anchors.fill: parent; spacing: 2
             Repeater { model: ["Radial (Default)", "Chime", "Bell", "None"]
