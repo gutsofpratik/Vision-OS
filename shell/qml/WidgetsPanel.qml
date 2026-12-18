@@ -291,6 +291,32 @@ Window {
                                         epsilon: 0.1 } }
                                 scale: win.dragId === card.modelData.id
                                        ? 1.02 : 1.0
+                                // Edit-mode jiggle (mac grammar),
+                                // phase-offset per card, still while
+                                // dragging or under Reduce Motion.
+                                rotation: jiggle.angle
+                                QtObject { id: jiggle; property real angle: 0 }
+                                SequentialAnimation {
+                                    running: win.editing
+                                             && win.dragId !== card.modelData.id
+                                             && !Theme.reduceMotion
+                                    loops: Animation.Infinite
+                                    PauseAnimation { duration:
+                                        (card.index % 4) * 60 }
+                                    NumberAnimation { target: jiggle
+                                        property: "angle"; to: -0.55
+                                        duration: 130
+                                        easing.type: Easing.InOutSine }
+                                    NumberAnimation { target: jiggle
+                                        property: "angle"; to: 0.55
+                                        duration: 260
+                                        easing.type: Easing.InOutSine }
+                                    NumberAnimation { target: jiggle
+                                        property: "angle"; to: 0
+                                        duration: 130
+                                        easing.type: Easing.InOutSine }
+                                    onRunningChanged: if (!running)
+                                                          jiggle.angle = 0 }
                                 Behavior on scale { SpringAnimation {
                                     spring: Theme.springSnap
                                     damping: Theme.springDamping
