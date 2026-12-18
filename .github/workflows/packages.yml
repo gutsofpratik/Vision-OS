@@ -57,7 +57,7 @@ jobs:
           repo-add visionos.db.tar.gz *.pkg.tar.*
           ln -sf visionos.db.tar.gz visionos.db
           ln -sf visionos.files.tar.gz visionos.files || true
-          printf '<!doctype html><title>Vision OS</title><h1>Vision OS package repository</h1>' > ../index.html
+          cp ../../site/index.html ../index.html
       - name: Publish repo to GitHub Pages
         uses: actions/upload-pages-artifact@v3
         with:
