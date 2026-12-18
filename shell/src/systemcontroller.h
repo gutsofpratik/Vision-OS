@@ -67,6 +67,12 @@ public:
     Q_INVOKABLE bool setMuted(bool muted);
     Q_INVOKABLE bool setBrightness(int pct);       // clamped 5..100, never black-screen
     Q_INVOKABLE bool copyText(const QString& text);
+    // Clipboard history for Search (Settings > Search): captured on
+    // clipboard change only while both clipboard-history prefs are
+    // on, capped/deduped, stored shell-local. Turning either pref
+    // off stops capture; Search clears the store on seeing it off.
+    Q_INVOKABLE QStringList clipboardHistory() const;
+    Q_INVOKABLE void clearClipboardHistory();
     // Async PAM verify for the current user; result via authFinished().
     // The password copy is wiped after use; a second call while one is in
     // flight is refused through authFinished(false, ...), not queued.
@@ -83,6 +89,7 @@ private:
     bool run(const QString& prog,const QStringList& args,QString* out=nullptr) const;
     QString backlightDir() const;
     void setCapsLock(bool on,bool known,const QString& source);
+    void noteClipboard();
     bool m_wifi=false,m_wifiAvail=false,m_bt=false,m_btAvail=false,m_muted=false;
     bool m_authenticating=false;
     bool m_capsLock=false,m_capsKnown=false;
