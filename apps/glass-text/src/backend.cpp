@@ -138,3 +138,107 @@ protected:
             apply(ital, fmt(type, false, true));
             apply(code, fmt(string));
             apply(link, fmt(heading));
+            apply(list, fmt(keyword, true));
+        } else if (language == QStringLiteral("code")) {
+            static const QRegularExpression kw(
+                R"(\b(?:import|from|export|default|function|return|if|else|for|while|do|switch|case|break|continue|class|struct|enum|namespace|public|private|protected|static|const|let|var|new|delete|this|self|def|lambda|pass|raise|try|except|finally|with|as|in|of|typeof|instanceof|void|int|double|float|bool|char|auto|template|typename|virtual|override|signal|slot|property|readonly|signal|component|pragma|async|await|yield|fn|mut|impl|match|use|pub|echo|then|fi|done|esac)\b)");
+            static const QRegularExpression str(
+                R"("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`)");
+            static const QRegularExpression num(R"(\b\d[\d_]*(?:\.\d+)?(?:[eE][+-]?\d+)?\b|#[0-9a-fA-F]{3,8}\b)");
+            static const QRegularExpression typ(R"(\b[A-Z][A-Za-z0-9_]+\b)");
+            static const QRegularExpression lineComment(R"((//|#).*$)");
+            apply(kw, fmt(keyword, true));
+            apply(typ, fmt(type));
+            apply(num, fmt(number));
+            apply(str, fmt(string));
+            int blockStart = text.indexOf(QStringLiteral("/*"));
+            if (blockStart >= 0 && text.indexOf(QStringLiteral("*/"), blockStart) < 0) {
+                setFormat(blockStart, text.size() - blockStart, fmt(comment, false, true));
+                setCurrentBlockState(1);
+            }
+            apply(lineComment, fmt(comment, false, true));
+        } else {
+            static const QRegularExpression head(R"(^\s{0,3}#{1,6}\s.*$)");
+            static const QRegularExpression url(R"(https?://\S+)");
+            apply(head, fmt(heading, true));
+            apply(url, fmt(heading));
+        }
+        static const QRegularExpression todo(R"(\b(TODO|FIXME|XXX|NOTE)\b:?)");
+        apply(todo, fmt(warn, true));
+    }
+};
+QString languageFor(const QString& path) {
+    QString ext = QFileInfo(path).suffix().toLower();
+    if (ext == QStringLiteral("md") || ext == QStringLiteral("markdown"))
+        return QStringLiteral("markdown");
+    static const QStringList code = {QStringLiteral("qml"), QStringLiteral("js"),
+        QStringLiteral("ts"), QStringLiteral("cpp"), QStringLiteral("cc"),
+        QStringLiteral("c"), QStringLiteral("h"), QStringLiteral("hpp"),
+        QStringLiteral("py"), QStringLiteral("sh"), QStringLiteral("bash"),
+        QStringLiteral("json"), QStringLiteral("css"), QStringLiteral("html"),
+        QStringLiteral("xml"), QStringLiteral("rs"), QStringLiteral("go"),
+        QStringLiteral("java"), QStringLiteral("kt"), QStringLiteral("swift")};
+    return code.contains(ext) ? QStringLiteral("code") : QStringLiteral("plain");
+}
+} // namespace
+
+QString TextBackend::attachHighlighter(QObject* quickDocument,
+                                       const QString& path, bool dark) {
+    auto* qd = qobject_cast<QQuickTextDocument*>(quickDocument);
+    if (!qd || !qd->textDocument()) return QStringLiteral("plain text");
+    auto* hl = static_cast<GlassHighlighter*>(m_highlighter);
+    if (!hl || hl->document() != qd->textDocument()) {
+        delete m_highlighter;
+        hl = new GlassHighlighter(qd->textDocument());
+        m_highlighter = hl;
+    }
+    hl->language = languageFor(path);
+    hl->dark = dark;
+    hl->rehighlight();
+    return hl->language == QStringLiteral("markdown") ? QStringLiteral("Markdown")
+         : hl->language == QStringLiteral("code")
+             ? QFileInfo(path).suffix().toUpper() + QStringLiteral(" · syntax tint")
+             : QStringLiteral("plain text");
+}
+QVariantList TextBackend::recents() const {
+    QVariantList out;
+    for (const QString& p : QSettings().value(QStringLiteral("recentFiles")).toStringList())
+        out.append(QVariantMap{{QStringLiteral("name"), QFileInfo(p).fileName()},
+                               {QStringLiteral("path"), p}});
+    return out;
+}
+void TextBackend::noteRecent(const QString& path) {
+    QString clean = path.trimmed();
+    if (clean.isEmpty()) return;
+    QSettings s;
+    QStringList list = s.value(QStringLiteral("recentFiles")).toStringList();
+    list.removeAll(clean);
+    list.prepend(clean);
+    while (list.size() > 12) list.removeLast();
+    s.setValue(QStringLiteral("recentFiles"), list);
+    s.sync();
+}
+QVariantList TextBackend::folderFiles(const QString& docPath) const {
+    QVariantList out;
+    QString full = expand(docPath.trimmed());
+    QDir dir = QFileInfo(full).absoluteDir();
+    static const QStringList exts = {QStringLiteral("*.txt"), QStringLiteral("*.md"),
+        QStringLiteral("*.markdown"), QStringLiteral("*.qml"), QStringLiteral("*.js"),
+        QStringLiteral("*.ts"), QStringLiteral("*.json"), QStringLiteral("*.py"),
+        QStringLiteral("*.sh"), QStringLiteral("*.cpp"), QStringLiteral("*.h"),
+        QStringLiteral("*.css"), QStringLiteral("*.html"), QStringLiteral("*.xml"),
+        QStringLiteral("*.csv"), QStringLiteral("*.log"), QStringLiteral("*.ini"),
+        QStringLiteral("*.toml"), QStringLiteral("*.yaml"), QStringLiteral("*.yml")};
+    for (const QFileInfo& fi : dir.entryInfoList(exts, QDir::Files, QDir::Name)) {
+        out.append(QVariantMap{{QStringLiteral("name"), fi.fileName()},
+                               {QStringLiteral("path"), fi.absoluteFilePath()}});
+        if (out.size() >= 100) break;
+    }
+    return out;
+}
+QString TextBackend::setting(const QString& key, const QString& fallback) const {
+    return QSettings().value(key, fallback).toString();
+}
+void TextBackend::setSetting(const QString& key, const QString& value) {
+    QSettings s; s.setValue(key, value); s.sync();
+}
