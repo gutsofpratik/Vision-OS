@@ -15,8 +15,15 @@ passwd -d root
 sed -i 's/^# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/' /etc/sudoers
 
 # Locale + timezone defaults (India-first, matching the prototype).
-sed -i 's/^#en_IN.UTF-8/en_IN.UTF-8/' /etc/locale.gen
-sed -i 's/^#en_US.UTF-8/en_US.UTF-8/' /etc/locale.gen
+# locale.gen lists en_IN without the codeset suffix ("#en_IN UTF-8"),
+# unlike en_US.UTF-8 — a sed anchored on "en_IN.UTF-8" matches
+# nothing, locale-gen then never builds the LANG=en_IN.UTF-8 that
+# airootfs/etc/locale.conf asks for, and the session silently falls
+# back to C. Uncomment either spelling, then prove both generated.
+sed -i -E 's/^#(en_IN(\.UTF-8)?[[:space:]])/\1/' /etc/locale.gen
+sed -i -E 's/^#(en_US\.UTF-8[[:space:]])/\1/' /etc/locale.gen
+grep -Eq '^en_IN(\.UTF-8)?[[:space:]]+UTF-8' /etc/locale.gen
+grep -Eq '^en_US\.UTF-8[[:space:]]+UTF-8' /etc/locale.gen
 locale-gen
 ln -sf /usr/share/zoneinfo/Asia/Kolkata /etc/localtime
 
