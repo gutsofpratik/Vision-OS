@@ -8243,6 +8243,7 @@ void SettingsBackend::readSharingExtras(std::function<void()> done) {
         emit networkChanged();
         if (done) done();
     };
+    readFirmwarePower();
     auto readRemote = [this, finish] {
         readUnitState(QStringLiteral("cockpit.socket"), false,
             [this, finish](bool known, bool active) {
@@ -8281,10 +8282,94 @@ void SettingsBackend::readSharingExtras(std::function<void()> done) {
                     });
             });
     };
-    auto readAskJoin = [this, readScreen] {
+    auto readBtAutoSwitch = [this, readScreen] {
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("list"), QStringLiteral("short"),
+             QStringLiteral("modules")},
+            8000,
+            QStringLiteral("Install PipeWire/PulseAudio (pactl) "
+                           "for audio device switching."),
+            [this, readScreen](const CmdResult& r) {
+                m_btAutoSwitchKnown = r.ok;
+                m_btAutoSwitch = r.ok && r.out.contains(
+                    QStringLiteral("module-switch-on-connect"));
+                readScreen();
+            });
+    };
+    auto readBtShare = [this, readBtAutoSwitch] {
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("-t"), QStringLiteral("-f"),
+             QStringLiteral("NAME,TYPE"),
+             QStringLiteral("connection"),
+             QStringLiteral("show"), QStringLiteral("--active")},
+            10000, kNmHint,
+            [this, readBtAutoSwitch](const CmdResult& r) {
+                m_btShareKnown = r.ok;
+                m_btShare = false;
+                if (r.ok)
+                    for (const QString& line : r.out.split(
+                             QLatin1Char('\n'),
+                             Qt::SkipEmptyParts)) {
+                        const QStringList f = splitTerse(line);
+                        if (f.size() >= 1 && f.at(0) == QStringLiteral(
+                                "Vision Bluetooth Sharing"))
+                            m_btShare = true;
+                    }
+                readBtAutoSwitch();
+            });
+    };
+    auto readVideoBattery = [this, readBtShare] {
+        readUnitEnabled(QStringLiteral("glass-video-battery.timer"),
+                        true,
+            [this, readBtShare](bool known, bool on) {
+                m_videoBatteryKnown = known;
+                m_videoBattery = on;
+                readBtShare();
+            });
+    };
+    auto readVpnMetered = [this, readVideoBattery] {
+        readUnitEnabled(QStringLiteral("glass-vpn-metered.timer"),
+                        true,
+            [this, readVideoBattery](bool known, bool on) {
+                m_vpnMeteredKnown = known;
+                // Timer on = VPNs are kept off metered links,
+                // so "allow over metered" reads off.
+                m_vpnMetered = known && !on;
+                readVideoBattery();
+            });
+    };
+    auto readAskHotspots = [this, readVpnMetered] {
+        readUnitEnabled(
+            QStringLiteral("glass-ask-hotspots.timer"), true,
+            [this, readVpnMetered](bool known, bool on) {
+                if (!known)
+                    m_askHotspots.clear();
+                else if (!on)
+                    m_askHotspots = QStringLiteral("Never");
+                else {
+                    QFile f(configBaseDir()
+                            + QStringLiteral(
+                                "/systemd/user/"
+                                "glass-ask-hotspots.service"));
+                    QString text;
+                    if (f.open(QIODevice::ReadOnly))
+                        text = QString::fromUtf8(f.readAll());
+                    m_askHotspots =
+                        text.contains(QStringLiteral(
+                            "# vision-ask-hotspots: Automatic"))
+                            ? QStringLiteral("Automatic")
+                        : text.contains(QStringLiteral(
+                              "# vision-ask-hotspots: Ask"))
+                            ? QStringLiteral("Ask")
+                            : QString();
+                }
+                readVpnMetered();
+            });
+    };
+    auto readAskJoin = [this, readAskHotspots] {
         readUnitEnabled(QStringLiteral("glass-ask-join.timer"),
                         true,
-            [this, readScreen](bool known, bool on) {
+            [this, readAskHotspots](bool known, bool on) {
                 if (!known)
                     m_askToJoin.clear();
                 else if (!on)
@@ -8309,7 +8394,7 @@ void SettingsBackend::readSharingExtras(std::function<void()> done) {
                             ? QStringLiteral("Notify")
                             : QString();
                 }
-                readScreen();
+                readAskHotspots();
             });
     };
     auto readVpnDisc = [this, readAskJoin] {
@@ -8676,6 +8761,731 @@ void SettingsBackend::setVpnDisconnectOnSwitch(bool on) {
             emit networkChanged();
         });
     });
+}
+
+void SettingsBackend::setAskToJoinHotspots(const QString& mode) {
+    if (mode != QStringLiteral("Never")
+            && mode != QStringLiteral("Ask")
+            && mode != QStringLiteral("Automatic")) {
+        networkFail(tr("Not an ask-to-join-hotspots mode: %1")
+                        .arg(mode));
+        return;
+    }
+    if (m_networkBusy) return;
+    // Like ask-to-join, but only SSIDs that look like a phone's
+    // personal hotspot: Wi-Fi beacons carry no hotspot flag, so
+    // the name match is the whole detection and the pane says
+    // so. Automatic joins open ones only — a secured hotspot
+    // still needs its password, which this script must not
+    // invent, so it notifies with a settings action instead.
+    const QString scriptPath = visionScriptPath(
+        QStringLiteral("glass-ask-hotspots.sh"));
+    const QString script = QStringLiteral(
+        "#!/bin/sh\n"
+        "# Managed by Vision Settings: ask-to-join-hotspots.\n"
+        "mode=$1\n"
+        "nm=%1\n"
+        "ns=%2\n"
+        "[ \"$($nm -t -f WIFI radio)\" = enabled ] || exit 0\n"
+        "$nm -t -f TYPE,STATE device status"
+        " | grep -q '^wifi:connected' && exit 0\n"
+        "known=$(mktemp); scan=$(mktemp)\n"
+        "trap 'rm -f \"$known\" \"$scan\"' EXIT\n"
+        "$nm -t -f NAME,TYPE connection show"
+        " | awk -F: '$2==\"802-11-wireless\"{print $1}'"
+        " > \"$known\"\n"
+        "$nm -t -f SSID,SIGNAL,SECURITY device wifi list"
+        " --rescan no | sort -t: -k2 -nr > \"$scan\"\n"
+        "best=''; bestsec=''; names=''\n"
+        "while IFS=: read -r ssid sig sec; do\n"
+        "  [ -n \"$ssid\" ] || continue\n"
+        "  low=$(printf %s \"$ssid\" | tr 'A-Z' 'a-z')\n"
+        "  case \"$low\" in\n"
+        "    *iphone*|*androidap*|*galaxy*|*pixel*|*redmi*"
+        "|*hotspot*|*\"s phone\"*|*oneplus*|*oppo*|*vivo*"
+        "|*realme*|*xiaomi*|*moto*|*\"nothing phone\"*) ;;\n"
+        "    *) continue;;\n"
+        "  esac\n"
+        "  grep -qxF \"$ssid\" \"$known\" && continue\n"
+        "  case \" $names \" in *\" $ssid \"*) continue;; esac\n"
+        "  names=\"$names $ssid\"\n"
+        "  if [ -z \"$best\" ]; then best=$ssid;"
+        " bestsec=$sec; fi\n"
+        "done < \"$scan\"\n"
+        "[ -n \"$best\" ] || exit 0\n"
+        "dir=${XDG_CACHE_HOME:-$HOME/.cache}/vision-ask-hotspots\n"
+        "mkdir -p \"$dir\"\n"
+        "key=$(printf %s \"$names\" | cksum | cut -d' ' -f1)\n"
+        "now=$(date +%s); prev=''; last=0\n"
+        "[ -f \"$dir/state\" ]"
+        " && read -r prev last < \"$dir/state\"\n"
+        "if [ \"$key\" = \"$prev\" ]"
+        " && [ $((now - last)) -lt 3600 ]; then exit 0; fi\n"
+        "printf '%s %s\\n' \"$key\" \"$now\" > \"$dir/state\"\n"
+        "open=0\n"
+        "if [ -z \"$bestsec\" ] || [ \"$bestsec\" = -- ];"
+        " then open=1; fi\n"
+        "if [ \"$mode\" = automatic ] && [ $open -eq 1 ]; then\n"
+        "  if $nm device wifi connect \"$best\""
+        " >/dev/null 2>&1; then\n"
+        "    $ns -a Vision 'Joined hotspot' \"$best\"\n"
+        "  else\n"
+        "    $ns -a Vision 'Could not join hotspot'"
+        " \"$best is open and in range, but joining failed.\"\n"
+        "  fi\n"
+        "  exit 0\n"
+        "fi\n"
+        "if [ $open -eq 1 ]; then\n"
+        "  act=$($ns -a Vision -t 55000 --action=join=Join"
+        " 'Join hotspot?' \"$best is open and in range.\")\n"
+        "  [ \"$act\" = join ]"
+        " && $nm device wifi connect \"$best\"\n"
+        "else\n"
+        "  act=$($ns -a Vision -t 55000"
+        " --action=open='Wi-Fi settings'"
+        " 'Join hotspot?' \"$best is in range.\")\n"
+        "  [ \"$act\" = open ]"
+        " && (glass-settings >/dev/null 2>&1 &)\n"
+        "fi\n"
+        "true\n")
+        .arg(exeOr(QStringLiteral("nmcli")),
+             exeOr(QStringLiteral("notify-send")));
+    QString error;
+    if (!writeTextFile(scriptPath, script, error)) {
+        networkFail(error);
+        return;
+    }
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision: ask to join hotspots\n"
+        "# vision-ask-hotspots: %1\n\n"
+        "[Service]\nType=oneshot\nTimeoutStartSec=70\n"
+        "ExecStart=/bin/sh \"%2\" %3\n")
+        .arg(mode, scriptPath,
+             mode == QStringLiteral("Automatic")
+                 ? QStringLiteral("automatic")
+                 : QStringLiteral("ask"));
+    const QString timer = QStringLiteral(
+        "[Unit]\nDescription=Vision: ask-to-join-hotspots check\n\n"
+        "[Timer]\nOnBootSec=2min\nOnActiveSec=20s\n"
+        "OnUnitActiveSec=5min\n\n"
+        "[Install]\nWantedBy=timers.target\n");
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    setUserUnitTimer(QStringLiteral("glass-ask-hotspots.timer"),
+                     service, timer,
+                     mode != QStringLiteral("Never"),
+                     [this, mode](const QString& setError) {
+        readSharingExtras([this, mode, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (m_askHotspots != mode)
+                m_networkError = tr(
+                    "Ask to join hotspots was set to %1, but "
+                    "its timer still reports %2.")
+                    .arg(mode, m_askHotspots.isEmpty()
+                                   ? tr("unknown")
+                                   : m_askHotspots);
+            emit networkChanged();
+        });
+    });
+}
+
+void SettingsBackend::setVpnOverMetered(bool allow) {
+    if (m_networkBusy) return;
+    // The watcher exists only while metered VPN traffic is not
+    // allowed: every minute, if an underlying (non-VPN,
+    // non-sharing) connection is metered — marked metered on
+    // the profile or reported metered by its device — every
+    // active VPN/WireGuard profile is brought down and the
+    // user is told. It never reconnects anything.
+    const QString scriptPath = visionScriptPath(
+        QStringLiteral("glass-vpn-metered.sh"));
+    const QString script = QStringLiteral(
+        "#!/bin/sh\n"
+        "# Managed by Vision Settings: VPN over metered guard.\n"
+        "nm=%1\n"
+        "ns=%2\n"
+        "active=$(mktemp); vpns=$(mktemp)\n"
+        "trap 'rm -f \"$active\" \"$vpns\"' EXIT\n"
+        "$nm -t -f NAME,UUID,TYPE,DEVICE connection show"
+        " --active > \"$active\" 2>/dev/null || exit 0\n"
+        "metered=0\n"
+        "while IFS=: read -r name uuid type dev; do\n"
+        "  case \"$type\" in\n"
+        "    vpn|wireguard) printf '%s\\n' \"$name\" >> \"$vpns\";;\n"
+        "    bridge|bluetooth) ;;\n"
+        "    *)\n"
+        "      [ \"$name\" = Hotspot ] && continue\n"
+        "      if [ \"$($nm -g connection.metered connection"
+        " show uuid \"$uuid\" 2>/dev/null)\" = yes ];"
+        " then metered=1; fi\n"
+        "      case \"$($nm -g GENERAL.METERED device show"
+        " \"$dev\" 2>/dev/null)\" in\n"
+        "        yes|guess-yes) metered=1;;\n"
+        "      esac\n"
+        "      ;;\n"
+        "  esac\n"
+        "done < \"$active\"\n"
+        "[ $metered -eq 1 ] || exit 0\n"
+        "[ -s \"$vpns\" ] || exit 0\n"
+        "while read -r name; do\n"
+        "  $nm connection down \"$name\" >/dev/null 2>&1\n"
+        "done < \"$vpns\"\n"
+        "$ns -a Vision 'VPN disconnected'"
+        " 'This connection is metered, so the VPN was"
+        " disconnected. Allow VPN over metered connections"
+        " in Settings to keep it up.'\n"
+        "true\n")
+        .arg(exeOr(QStringLiteral("nmcli")),
+             exeOr(QStringLiteral("notify-send")));
+    QString error;
+    if (!writeTextFile(scriptPath, script, error)) {
+        networkFail(error);
+        return;
+    }
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision: keep VPN off metered "
+        "connections\n\n"
+        "[Service]\nType=oneshot\nTimeoutStartSec=60\n"
+        "ExecStart=/bin/sh \"%1\"\n").arg(scriptPath);
+    const QString timer = QStringLiteral(
+        "[Unit]\nDescription=Vision: VPN metered check\n\n"
+        "[Timer]\nOnBootSec=1min\nOnActiveSec=15s\n"
+        "OnUnitActiveSec=1min\n\n"
+        "[Install]\nWantedBy=timers.target\n");
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    setUserUnitTimer(QStringLiteral("glass-vpn-metered.timer"),
+                     service, timer, !allow,
+                     [this, allow](const QString& setError) {
+        readSharingExtras([this, allow, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (!m_vpnMeteredKnown
+                     || m_vpnMetered != allow)
+                m_networkError = tr(
+                    "Allow VPN over metered connections was "
+                    "turned %1, but its watcher still reports "
+                    "%2.")
+                    .arg(allow ? tr("on") : tr("off"),
+                         m_vpnMeteredKnown
+                             ? (m_vpnMetered
+                                    ? tr("allowed")
+                                    : tr("blocked"))
+                             : tr("unknown"));
+            emit networkChanged();
+        });
+    });
+}
+
+void SettingsBackend::setBluetoothInternetSharing(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    const QString profile =
+        QStringLiteral("Vision Bluetooth Sharing");
+    auto settle = [this, on](const QString& setError) {
+        readSharingExtras([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (!m_btShareKnown || m_btShare != on)
+                m_networkError = tr(
+                    "Bluetooth internet sharing was turned %1, "
+                    "but NetworkManager still reports it %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_btShareKnown
+                             ? (m_btShare ? tr("active")
+                                          : tr("inactive"))
+                             : tr("unknown"));
+            emit networkChanged();
+        });
+    };
+    // Existence first: turning off with no profile is already
+    // off, and turning on creates the documented NAP profile
+    // once (btnap0 bridge, shared addressing — dnsmasq must be
+    // installed for clients to get addresses; if it is not,
+    // NetworkManager's activation error surfaces verbatim).
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("NAME"), QStringLiteral("connection"),
+         QStringLiteral("show")},
+        10000, kNmHint,
+        [this, on, profile, settle](const CmdResult& r) {
+        if (!r.ok) { settle(r.error); return; }
+        bool exists = false;
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+            if (splitTerse(line).value(0) == profile)
+                exists = true;
+        auto activate = [this, profile, settle] {
+            run(QStringLiteral("nmcli"),
+                {QStringLiteral("connection"),
+                 QStringLiteral("up"), profile},
+                45000, kNmHint,
+                [settle](const CmdResult& r2) {
+                    settle(r2.ok ? QString() : r2.error);
+                });
+        };
+        if (on && !exists) {
+            run(QStringLiteral("nmcli"),
+                {QStringLiteral("connection"),
+                 QStringLiteral("add"),
+                 QStringLiteral("type"),
+                 QStringLiteral("bluetooth"),
+                 QStringLiteral("con-name"), profile,
+                 QStringLiteral("autoconnect"),
+                 QStringLiteral("no"),
+                 QStringLiteral("ifname"),
+                 QStringLiteral("btnap0"),
+                 QStringLiteral("bluetooth.type"),
+                 QStringLiteral("nap"),
+                 QStringLiteral("ipv4.method"),
+                 QStringLiteral("shared"),
+                 QStringLiteral("ipv6.method"),
+                 QStringLiteral("shared")},
+                20000, kNmHint,
+                [activate, settle](const CmdResult& r2) {
+                    if (!r2.ok) settle(r2.error);
+                    else activate();
+                });
+        } else if (on) {
+            activate();
+        } else if (exists) {
+            run(QStringLiteral("nmcli"),
+                {QStringLiteral("connection"),
+                 QStringLiteral("down"), profile},
+                30000, kNmHint,
+                [settle](const CmdResult& r2) {
+                    // Already inactive is the requested state.
+                    settle(r2.ok || r2.error.contains(
+                               QStringLiteral("not an active"))
+                               ? QString() : r2.error);
+                });
+        } else {
+            settle(QString());
+        }
+    });
+}
+void SettingsBackend::setBtAudioAutoSwitch(bool on) {
+    if (m_networkBusy) return;
+    const QString pactl =
+        QStandardPaths::findExecutable(QStringLiteral("pactl"));
+    if (pactl.isEmpty()) {
+        networkFail(tr("pactl is not installed, so audio device "
+                       "switching cannot be set. Install "
+                       "PipeWire/PulseAudio (pactl) first."));
+        return;
+    }
+    // The login service runs the same idempotent script, so
+    // enabling it now (which also loads the module) never
+    // double-loads. A server without module-switch-on-connect
+    // fails the load and that error surfaces; the service is
+    // disabled again so a broken unit is not left enabled.
+    const QString scriptPath = visionScriptPath(
+        QStringLiteral("glass-bt-autoswitch.sh"));
+    const QString script = QStringLiteral(
+        "#!/bin/sh\n"
+        "# Managed by Vision Settings: audio auto-switch.\n"
+        "pactl=%1\n"
+        "if [ \"$1\" = off ]; then\n"
+        "  while $pactl list short modules"
+        " | grep -q module-switch-on-connect; do\n"
+        "    $pactl unload-module module-switch-on-connect"
+        " || break\n"
+        "  done\n"
+        "else\n"
+        "  $pactl list short modules"
+        " | grep -q module-switch-on-connect"
+        " || $pactl load-module module-switch-on-connect"
+        " >/dev/null\n"
+        "fi\n").arg(pactl);
+    QString error;
+    if (!writeTextFile(scriptPath, script, error)) {
+        networkFail(error);
+        return;
+    }
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision: switch audio to newly "
+        "connected devices\nAfter=pipewire-pulse.service "
+        "pulseaudio.service\n\n"
+        "[Service]\nType=oneshot\nRemainAfterExit=yes\n"
+        "ExecStart=/bin/sh \"%1\" on\n\n"
+        "[Install]\nWantedBy=default.target\n").arg(scriptPath);
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    auto settle = [this, on](const QString& setError) {
+        readSharingExtras([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (!m_btAutoSwitchKnown
+                     || m_btAutoSwitch != on)
+                m_networkError = tr(
+                    "Automatic audio switching was turned %1, "
+                    "but the audio server still reports it %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_btAutoSwitchKnown
+                             ? (m_btAutoSwitch ? tr("loaded")
+                                               : tr("not loaded"))
+                             : tr("unknown"));
+            emit networkChanged();
+        });
+    };
+    setUserService(
+        QStringLiteral("glass-bt-audio-autoswitch.service"),
+        service, on,
+        [this, on, scriptPath, settle](const QString& setError) {
+            if (on) {
+                if (!setError.isEmpty()) {
+                    run(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("disable"),
+                         QStringLiteral(
+                             "glass-bt-audio-autoswitch.service")},
+                        15000, kSystemdHint2,
+                        [settle, setError](const CmdResult&) {
+                            settle(setError);
+                        });
+                } else {
+                    settle(QString());
+                }
+                return;
+            }
+            // Off: service disabled above; now unload the
+            // module itself so switching stops immediately.
+            run(QStringLiteral("/bin/sh"),
+                {scriptPath, QStringLiteral("off")},
+                20000,
+                QStringLiteral("Install PipeWire/PulseAudio "
+                               "(pactl) for audio device "
+                               "switching."),
+                [settle, setError](const CmdResult& r) {
+                    settle(!setError.isEmpty() ? setError
+                           : r.ok ? QString() : r.error);
+                });
+        });
+}
+
+void SettingsBackend::setVideoStreamingOnBattery(bool on) {
+    if (m_networkBusy) return;
+    const QString pp = QStandardPaths::findExecutable(
+        QStringLiteral("powerprofilesctl"));
+    if (on && pp.isEmpty()) {
+        networkFail(tr("powerprofilesctl is not installed, so "
+                       "the power profile cannot be lowered on "
+                       "battery. Install power-profiles-daemon "
+                       "first."));
+        return;
+    }
+    // Every 2 minutes: on battery, remember the current power
+    // profile and switch to power-saver; back on AC, restore
+    // the remembered profile only if power-saver is still the
+    // active one (a manual change in between wins). Turning
+    // the row off restores immediately via the same script.
+    const QString scriptPath = visionScriptPath(
+        QStringLiteral("glass-video-battery.sh"));
+    const QString script = QStringLiteral(
+        "#!/bin/sh\n"
+        "# Managed by Vision Settings: video streaming on "
+        "battery.\n"
+        "pp=%1\n"
+        "dir=${XDG_CACHE_HOME:-$HOME/.cache}"
+        "/vision-video-battery\n"
+        "mkdir -p \"$dir\"\n"
+        "prev=\"$dir/previous-profile\"\n"
+        "if [ \"$1\" = restore ]; then\n"
+        "  if [ -f \"$prev\" ]; then\n"
+        "    $pp set \"$(cat \"$prev\")\" 2>/dev/null\n"
+        "    rm -f \"$prev\"\n"
+        "  fi\n"
+        "  exit 0\n"
+        "fi\n"
+        "ac=''\n"
+        "for t in /sys/class/power_supply/*/type; do\n"
+        "  [ -f \"$t\" ] || continue\n"
+        "  if [ \"$(cat \"$t\")\" = Mains ]; then\n"
+        "    ac=$(cat \"${t%/type}/online\" 2>/dev/null)\n"
+        "  fi\n"
+        "done\n"
+        "[ -n \"$ac\" ] || exit 0\n"
+        "cur=$($pp get 2>/dev/null) || exit 0\n"
+        "if [ \"$ac\" = 0 ]; then\n"
+        "  if [ \"$cur\" != power-saver ]; then\n"
+        "    printf %s \"$cur\" > \"$prev\"\n"
+        "    $pp set power-saver\n"
+        "  fi\n"
+        "else\n"
+        "  if [ -f \"$prev\" ]; then\n"
+        "    if [ \"$cur\" = power-saver ]; then\n"
+        "      $pp set \"$(cat \"$prev\")\"\n"
+        "    fi\n"
+        "    rm -f \"$prev\"\n"
+        "  fi\n"
+        "fi\n"
+        "true\n")
+        .arg(pp.isEmpty()
+                 ? exeOr(QStringLiteral("powerprofilesctl"))
+                 : pp);
+    QString error;
+    if (!writeTextFile(scriptPath, script, error)) {
+        networkFail(error);
+        return;
+    }
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision: optimise video streaming "
+        "on battery\n\n"
+        "[Service]\nType=oneshot\nTimeoutStartSec=60\n"
+        "ExecStart=/bin/sh \"%1\"\n").arg(scriptPath);
+    const QString timer = QStringLiteral(
+        "[Unit]\nDescription=Vision: video-on-battery check\n\n"
+        "[Timer]\nOnBootSec=2min\nOnActiveSec=20s\n"
+        "OnUnitActiveSec=2min\n\n"
+        "[Install]\nWantedBy=timers.target\n");
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    auto settle = [this, on](const QString& setError) {
+        readSharingExtras([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (!m_videoBatteryKnown
+                     || m_videoBattery != on)
+                m_networkError = tr(
+                    "Optimise video streaming on battery was "
+                    "turned %1, but its watcher still reports "
+                    "%2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_videoBatteryKnown
+                             ? (m_videoBattery
+                                    ? tr("enabled")
+                                    : tr("disabled"))
+                             : tr("unknown"));
+            emit networkChanged();
+        });
+    };
+    setUserUnitTimer(QStringLiteral("glass-video-battery.timer"),
+                     service, timer, on,
+                     [this, on, scriptPath, settle](
+                         const QString& setError) {
+        if (on || !setError.isEmpty()) {
+            settle(setError);
+            return;
+        }
+        run(QStringLiteral("/bin/sh"),
+            {scriptPath, QStringLiteral("restore")},
+            20000,
+            QStringLiteral("Install power-profiles-daemon "
+                           "(powerprofilesctl)."),
+            [settle](const CmdResult& r) {
+                settle(r.ok ? QString() : r.error);
+            });
+    });
+}
+
+// Firmware power settings (restart after power failure / start
+// up on lid open). Attribute names are vendor-specific, so the
+// scan matches normalised attribute + display names against the
+// known spellings; no match = unknown, and the setter refuses
+// honestly instead of faking a state.
+static QString fwNorm(const QString& s) {
+    QString out;
+    for (const QChar c : s.toLower())
+        if (c.isLetterOrNumber()) out += c;
+    return out;
+}
+static bool fwClassify(const QString& current, bool& on) {
+    const QString n = fwNorm(current);
+    static const QStringList onVals = {
+        QStringLiteral("enable"), QStringLiteral("enabled"),
+        QStringLiteral("on"), QStringLiteral("poweron"),
+        QStringLiteral("true"), QStringLiteral("1"),
+        QStringLiteral("yes"), QStringLiteral("laststate"),
+        QStringLiteral("previousstate")};
+    static const QStringList offVals = {
+        QStringLiteral("disable"), QStringLiteral("disabled"),
+        QStringLiteral("off"), QStringLiteral("poweroff"),
+        QStringLiteral("false"), QStringLiteral("0"),
+        QStringLiteral("no"), QStringLiteral("stayoff")};
+    if (onVals.contains(n)) { on = true; return true; }
+    if (offVals.contains(n)) { on = false; return true; }
+    return false;
+}
+struct FwAttr {
+    QString dir; // attribute dir; current_value lives inside
+    QString current;
+    QStringList possible;
+};
+static FwAttr findFirmwareAttr(bool lid) {
+    QDir base(sysRootDir()
+              + QStringLiteral("/class/firmware-attributes"));
+    for (const QString& dev : base.entryList(
+             QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QDir attrs(base.filePath(dev)
+                   + QStringLiteral("/attributes"));
+        for (const QString& name : attrs.entryList(
+                 QDir::Dirs | QDir::NoDotAndDotDot)) {
+            const QString dir = attrs.filePath(name);
+            auto readFile = [&dir](const QString& file) {
+                QFile f(dir + QLatin1Char('/') + file);
+                return f.open(QIODevice::ReadOnly)
+                    ? QString::fromUtf8(f.readAll()).trimmed()
+                    : QString();
+            };
+            const QString current =
+                readFile(QStringLiteral("current_value"));
+            if (current.isEmpty()) continue;
+            const QString norm = fwNorm(
+                name + readFile(QStringLiteral("display_name")));
+            const bool match = lid
+                ? norm.contains(QStringLiteral("fliptoboot"))
+                      || (norm.contains(QStringLiteral("lid"))
+                          && (norm.contains(
+                                  QStringLiteral("boot"))
+                              || norm.contains(
+                                     QStringLiteral("poweron"))
+                              || norm.contains(
+                                     QStringLiteral("wake"))
+                              || norm.contains(
+                                     QStringLiteral("open"))))
+                : norm.contains(QStringLiteral("wakeonac"))
+                      || norm.contains(
+                             QStringLiteral("acpowerrecovery"))
+                      || norm.contains(
+                             QStringLiteral("acrecovery"))
+                      || norm.contains(
+                             QStringLiteral("afterpowerloss"))
+                      || norm.contains(
+                             QStringLiteral("afterpowerfailure"))
+                      || norm.contains(
+                             QStringLiteral("restoreonac"))
+                      || norm.contains(
+                             QStringLiteral("poweronac"))
+                      || norm.contains(QStringLiteral("acback"));
+            if (!match) continue;
+            FwAttr a;
+            a.dir = dir;
+            a.current = current;
+            const QString possible =
+                readFile(QStringLiteral("possible_values"));
+            if (!possible.isEmpty())
+                a.possible = possible.split(
+                    QLatin1Char(';'), Qt::SkipEmptyParts);
+            for (QString& v : a.possible) v = v.trimmed();
+            return a;
+        }
+    }
+    return {};
+}
+void SettingsBackend::readFirmwarePower() {
+    const FwAttr ac = findFirmwareAttr(false);
+    m_fwAcKnown = !ac.dir.isEmpty()
+                  && fwClassify(ac.current, m_fwAc);
+    if (!m_fwAcKnown) m_fwAc = false;
+    const FwAttr lid = findFirmwareAttr(true);
+    m_fwLidKnown = !lid.dir.isEmpty()
+                   && fwClassify(lid.current, m_fwLid);
+    if (!m_fwLidKnown) m_fwLid = false;
+}
+void SettingsBackend::setFirmwarePower(bool lid, bool on) {
+    if (m_networkBusy) return;
+    const FwAttr a = findFirmwareAttr(lid);
+    const QString what = lid
+        ? tr("Start up automatically after the lid is opened")
+        : tr("Restart automatically after a power failure");
+    if (a.dir.isEmpty()) {
+        m_networkError = tr(
+            "%1 is a firmware setting, and this computer's "
+            "firmware does not expose it to the operating "
+            "system (no matching setting under "
+            "/sys/class/firmware-attributes). It can only be "
+            "changed in firmware setup, if the firmware "
+            "offers it at all — nothing was changed.")
+            .arg(what);
+        emit networkChanged();
+        return;
+    }
+    static const QStringList onCandidates = {
+        QStringLiteral("Power On"), QStringLiteral("Enabled"),
+        QStringLiteral("Enable"), QStringLiteral("On"),
+        QStringLiteral("Yes"), QStringLiteral("True"),
+        QStringLiteral("1")};
+    static const QStringList offCandidates = {
+        QStringLiteral("Power Off"),
+        QStringLiteral("Disabled"), QStringLiteral("Disable"),
+        QStringLiteral("Off"), QStringLiteral("No"),
+        QStringLiteral("False"), QStringLiteral("0")};
+    QString target;
+    if (a.possible.isEmpty()) {
+        target = on ? QStringLiteral("Enabled")
+                    : QStringLiteral("Disabled");
+    } else {
+        for (const QString& cand :
+             on ? onCandidates : offCandidates) {
+            for (const QString& v : a.possible)
+                if (v.compare(cand, Qt::CaseInsensitive) == 0)
+                    target = v;
+            if (!target.isEmpty()) break;
+        }
+        if (target.isEmpty()) {
+            m_networkError = tr(
+                "The firmware setting for %1 only accepts: %2 "
+                "— none of those is a plain %3 value Settings "
+                "can write safely, so nothing was changed.")
+                .arg(what, a.possible.join(QStringLiteral(", ")),
+                     on ? tr("on") : tr("off"));
+            emit networkChanged();
+            return;
+        }
+    }
+    auto settle = [this, lid, on, what](
+                      const QString& setError) {
+        readFirmwarePower();
+        m_networkBusy = false;
+        const bool known = lid ? m_fwLidKnown : m_fwAcKnown;
+        const bool got = lid ? m_fwLid : m_fwAc;
+        if (!setError.isEmpty())
+            m_networkError = setError;
+        else if (!known || got != on)
+            m_networkError = tr(
+                "%1 was set %2, but the firmware still "
+                "reports %3. Some firmware applies such "
+                "settings only after a restart.")
+                .arg(what, on ? tr("on") : tr("off"),
+                     known ? (got ? tr("on") : tr("off"))
+                           : tr("unknown"));
+        emit networkChanged();
+    };
+    if (a.current.compare(target, Qt::CaseInsensitive) == 0) {
+        settle(QString());
+        return;
+    }
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    // Path and value are arguments, never interpolated.
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"),
+         QStringLiteral("printf %s \"$1\" > \"$2\""),
+         QStringLiteral("sh"), target,
+         a.dir + QStringLiteral("/current_value")},
+        120000, kPkexecHint,
+        [settle](const CmdResult& r) {
+            settle(r.ok ? QString() : r.error);
+        });
+}
+void SettingsBackend::setRestartAfterPowerFailure(bool on) {
+    setFirmwarePower(false, on);
+}
+void SettingsBackend::setStartUpOnLidOpen(bool on) {
+    setFirmwarePower(true, on);
 }
 
 void SettingsBackend::setScreenSharing(bool on) {
