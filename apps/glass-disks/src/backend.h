@@ -38,6 +38,7 @@ class DisksBackend : public QObject {
     Q_PROPERTY(QString smartDevice READ smartDevice NOTIFY changed)
 public:
     explicit DisksBackend(QObject* parent = nullptr);
+    ~DisksBackend() override; // stops any running tool processes
     QVariantList mounts() const { return m_mounts; }
     QString error() const { return m_error; }
     QString status() const { return m_status; }
