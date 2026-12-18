@@ -178,3 +178,80 @@ void MprisController::applyIdentity(const QString& service,
         emit changed();
 }
 
+void MprisController::reselect() {
+    QString best;
+    int bestRank = 3;
+    QStringList services = m_players.keys();
+    services.sort(); // deterministic tie-break
+    for (const QString& service : services) {
+        const Player& p = m_players.value(service);
+        if (!p.loaded)
+            continue; // never select a player we have not heard from
+        const int rank = statusRank(p.status);
+        if (rank < bestRank
+            || (rank == bestRank && service == m_current)) {
+            best = service;
+            bestRank = rank;
+        }
+    }
+    m_current = best;
+    emit changed(); // fields may have changed even if selection held
+}
+
+void MprisController::callPlayer(const QString& method) {
+    if (m_current.isEmpty())
+        return;
+    QDBusInterface player(m_current, kPath, kPlayerIface,
+                          QDBusConnection::sessionBus());
+    player.asyncCall(method);
+    // PropertiesChanged should follow; re-read anyway in case the
+    // player is quiet, so the card never shows a stale status.
+    m_refreshTimer->start();
+}
+
+void MprisController::playPause() {
+    if (canPlayPause())
+        callPlayer(QStringLiteral("PlayPause"));
+}
+void MprisController::next() {
+    if (canNext())
+        callPlayer(QStringLiteral("Next"));
+}
+void MprisController::previous() {
+    if (canPrev())
+        callPlayer(QStringLiteral("Previous"));
+}
+
+QString MprisController::title() const {
+    return available() ? m_players.value(m_current).title : QString();
+}
+QString MprisController::artist() const {
+    return available() ? m_players.value(m_current).artist : QString();
+}
+QString MprisController::album() const {
+    return available() ? m_players.value(m_current).album : QString();
+}
+QString MprisController::artUrl() const {
+    return available() ? m_players.value(m_current).artUrl : QString();
+}
+QString MprisController::playbackStatus() const {
+    return available() ? m_players.value(m_current).status : QString();
+}
+QString MprisController::playerName() const {
+    if (!available())
+        return QString();
+    const QString identity = m_players.value(m_current).identity;
+    return identity.isEmpty() ? m_current.mid(kPrefix.size()) : identity;
+}
+bool MprisController::canPlayPause() const {
+    if (!available())
+        return false;
+    const Player& p = m_players.value(m_current);
+    return p.canPlay || p.canPause;
+}
+bool MprisController::canNext() const {
+    return available() && m_players.value(m_current).canNext;
+}
+bool MprisController::canPrev() const {
+    return available() && m_players.value(m_current).canPrev;
+}
