@@ -397,3 +397,133 @@ GlassWindow {
                                   onClicked: win.undoMark() }
                 GlassIconButton { icon: "chevron-right"; label: qsTr("Redo")
                                   anchors.verticalCenter: parent.verticalCenter
+                                  enabled: win.redoStack.length > 0
+                                  onClicked: win.redoMark() }
+                GlassIconButton { icon: "trash"; label: qsTr("Clear Marks")
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  enabled: win.strokes.length > 0
+                                  onClicked: clearMarksDialog.open() }
+            }
+        }
+
+        // ---- Recents ----
+        Column { width: parent.width; spacing: 8
+            Row { width: parent.width; spacing: 8
+                Text { text: qsTr("Recent Captures"); color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.title3
+                       font.weight: Font.DemiBold
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                    Rectangle { width: 34; height: 28; radius: 14
+                        color: recentsArea.containsMouse ? Theme.hover : "transparent"
+                        Canvas { anchors.centerIn: parent; width: 18; height: 18
+                            onPaint: { var c = getContext("2d"); c.reset()
+                                c.strokeStyle = Theme.text; c.lineWidth = 1.6
+                                c.lineCap = "round"; c.lineJoin = "round"
+                                c.beginPath(); c.arc(9, 9, 6, -0.4, Math.PI * 1.45); c.stroke()
+                                c.beginPath(); c.moveTo(15.4, 3.4); c.lineTo(15.2, 7.2)
+                                c.lineTo(11.6, 6.4); c.stroke() } }
+                        MouseArea { id: recentsArea; anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: Shot.refreshRecents() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Refresh recents") } } }
+            Text { visible: Shot.recents.length === 0
+                   width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: qsTr("No captures in Pictures yet. New captures and annotated copies appear here, newest first.") }
+            ListView { width: parent.width
+                       height: Shot.recents.length > 0 ? 118 : 0
+                       visible: Shot.recents.length > 0
+                       orientation: ListView.Horizontal; spacing: 12; clip: true
+                       model: Shot.recents
+                delegate: Column { id: recent; required property var modelData
+                    width: 148; spacing: 4
+                    Rectangle { width: 148; height: 82; radius: 10
+                                color: Theme.grouped; clip: true
+                                border.width: Shot.lastFile
+                                              === recent.modelData.path ? 3 : 1
+                                border.color: Shot.lastFile
+                                              === recent.modelData.path
+                                              ? Theme.accent : Theme.hairline
+                                scale: recentArea.containsMouse
+                                       && !Theme.reduceMotion ? 1.02 : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.fadeMs
+                                    easing.type: Easing.OutCubic } }
+                        Image { anchors.fill: parent; anchors.margins: 1
+                                fillMode: Image.PreserveAspectCrop
+                                asynchronous: true
+                                source: "file://" + recent.modelData.path }
+                        MouseArea { id: recentArea; anchors.fill: parent
+                                    hoverEnabled: true
+                                    acceptedButtons: Qt.LeftButton
+                                                     | Qt.RightButton
+                                    onClicked: mouse => {
+                                        if (mouse.button === Qt.RightButton) {
+                                            var p = recent.mapToItem(
+                                                win, mouse.x, mouse.y)
+                                            recentMenu.path =
+                                                recent.modelData.path
+                                            recentMenu.openAt(p.x, p.y)
+                                        } else Shot.openExisting(
+                                            recent.modelData.path)
+                                    } } }
+                    Text { width: parent.width; elide: Text.ElideMiddle
+                           text: recent.modelData.name; color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead }
+                    Text { width: parent.width; elide: Text.ElideRight
+                           text: recent.modelData.modifiedText + " · "
+                                 + recent.modelData.sizeText
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead } } } }
+    }
+
+    GlassContextMenu {
+        id: recentMenu
+        property string path: ""
+        model: [
+            { label: qsTr("Annotate"), id: "open" },
+            { label: qsTr("Copy to Clipboard"), id: "copy" },
+            { separator: true },
+            { label: qsTr("Show in Folder"), id: "reveal" },
+            { label: qsTr("Move to Trash"), id: "trash", danger: true }
+        ]
+        onTriggered: (index, id) => {
+            if (id === "open") Shot.openExisting(recentMenu.path)
+            else if (id === "copy") Shot.copyToClipboard(recentMenu.path)
+            else if (id === "reveal") Shot.revealInFolder(recentMenu.path)
+            else if (id === "trash") { trashRecentDialog.path = recentMenu.path
+                                       trashRecentDialog.open() }
+        }
+    }
+    GlassDialog {
+        id: clearMarksDialog
+        destructive: true
+        title: qsTr("Clear All Marks?")
+        message: qsTr("Every mark on this image will be removed. The capture itself is not changed.")
+        confirmLabel: qsTr("Clear Marks")
+        onConfirmed: { win.strokes = []; win.redoStack = []; win.redraw() }
+    }
+    GlassDialog {
+        id: trashRecentDialog
+        property string path: ""
+        destructive: true
+        title: qsTr("Move to Trash?")
+        message: qsTr("This capture will move to the system trash. You can restore it from there.")
+        confirmLabel: qsTr("Move to Trash")
+        onConfirmed: Shot.moveToTrash(trashRecentDialog.path)
+    }
+    Shortcut { sequence: "Ctrl+Z"; onActivated: win.undoMark() }
+    Shortcut { sequence: "Ctrl+Shift+Z"; onActivated: win.redoMark() }
+    Shortcut { sequence: "Ctrl+S"
+               enabled: Shot.lastFile.length > 0 && win.strokes.length > 0
+               onActivated: win.saveAnnotated(false) }
+    Shortcut { sequence: "Ctrl+C"
+               enabled: Shot.lastFile.length > 0 && win.textDraft === null
+               onActivated: win.copyCurrent() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: win.mode = "full" }
+    Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = "window" }
+    Shortcut { sequence: "Ctrl+3"; onActivated: win.mode = "region" }
