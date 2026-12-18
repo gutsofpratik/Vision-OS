@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Calendar
+Comment=Month view with local events
+Exec=glass-calendar
+Icon=org.glassos.Calendar
+Terminal=false
+Categories=Office;Calendar;
