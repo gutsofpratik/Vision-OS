@@ -115,10 +115,16 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
     const QVariantList settings = loadList(QStringLiteral("settings.json"));
     if (!settings.isEmpty()) {
         const QVariantMap s0 = settings.first().toMap();
+        m_settingsExtra = s0;
         m_lastTimerSeconds = s0.value(QStringLiteral("lastTimerSeconds")).toInt();
         const QString snd = s0.value(QStringLiteral("timerSound")).toString();
         if (!snd.isEmpty()) m_timerSound = snd;
+        const GlassAlarm::AlarmSettings alarm = GlassAlarm::loadAlarmSettings();
+        m_alarmSound = alarm.soundName;
+        m_alarmVolume = alarm.volume;
+        m_wakeFromSuspend = alarm.wakeFromSuspend;
     }
+    refreshDaemonState();
 }
 
 void ClockBackend::persist() {
@@ -129,9 +135,16 @@ void ClockBackend::persist() {
                      });
     QVariantList z;
     for (const QString& id : m_zones) z << QVariantMap{{QStringLiteral("id"), id}};
-    const QVariantList settings{QVariantMap{
-        {QStringLiteral("lastTimerSeconds"), m_lastTimerSeconds},
-        {QStringLiteral("timerSound"), m_timerSound}}};
+    // Start from the loaded settings record so fields owned elsewhere
+    // (alarmSoundFile, future keys) survive; then sync ours.
+    QVariantMap settingsRecord = m_settingsExtra;
+    settingsRecord[QStringLiteral("lastTimerSeconds")] = m_lastTimerSeconds;
+    settingsRecord[QStringLiteral("timerSound")] = m_timerSound;
+    settingsRecord[QStringLiteral("alarmSound")] = m_alarmSound;
+    settingsRecord[QStringLiteral("alarmVolume")] = m_alarmVolume;
+    settingsRecord[QStringLiteral("wakeFromSuspend")] = m_wakeFromSuspend;
+    m_settingsExtra = settingsRecord;
+    const QVariantList settings{settingsRecord};
     const bool ok = saveList(QStringLiteral("alarms.json"), m_alarms)
                  && saveList(QStringLiteral("zones.json"), z)
                  && saveList(QStringLiteral("settings.json"), settings);
@@ -370,6 +383,137 @@ void ClockBackend::saveTimerSound(const QString& sound) {
     persist();
 }
 
+void ClockBackend::saveAlarmSound(const QString& name) {
+    if (name != QStringLiteral("none")
+        && !GlassAlarm::bundledAlarmSounds().contains(name))
+        return;
+    if (name == m_alarmSound) return;
+    m_alarmSound = name;
+    persist();
+}
+void ClockBackend::saveAlarmVolume(int volume) {
+    volume = qBound(0, volume, 100);
+    if (volume == m_alarmVolume) return;
+    m_alarmVolume = volume;
+    persist();
+}
+void ClockBackend::saveWakeFromSuspend(bool on) {
+    if (on == m_wakeFromSuspend) return;
+    m_wakeFromSuspend = on;
+    persist(); // daemon watches settings.json and (un)programs the wake
+}
+void ClockBackend::previewAlarmSound() {
+    if (m_previewProc) {
+        m_previewProc->kill();
+        m_previewProc->deleteLater();
+        m_previewProc = nullptr;
+    }
+    GlassAlarm::AlarmSettings settings;
+    settings.soundName = m_alarmSound;
+    settings.volume = m_alarmVolume;
+    settings.soundFile = m_settingsExtra
+        .value(QStringLiteral("alarmSoundFile")).toString();
+    bool silent = false;
+    const QString file = GlassAlarm::resolveAlarmSoundFile(settings, &silent);
+    if (silent || m_alarmVolume <= 0) {
+        m_error = QStringLiteral("Alarm sound is set to none / volume 0 — nothing to preview.");
+        emit changed();
+        return;
+    }
+    if (file.isEmpty()) {
+        m_error = QStringLiteral("Alarm sound file not found — bundled tones are not installed yet.");
+        emit changed();
+        return;
+    }
+    const GlassAlarm::SoundPlayerCommand cmd =
+        GlassAlarm::soundPlayerCommand(file, m_alarmVolume);
+    if (cmd.program.isEmpty()) {
+        m_error = QStringLiteral("No sound player found (paplay/pw-play/ffplay/aplay).");
+        emit changed();
+        return;
+    }
+    m_error.clear();
+    m_previewProc = new QProcess(this);
+    QProcess* proc = m_previewProc;
+    connect(proc, &QProcess::finished, this,
+            [this, proc](int, QProcess::ExitStatus) {
+                if (m_previewProc == proc) m_previewProc = nullptr;
+                proc->deleteLater();
+            });
+    m_previewProc->start(cmd.program, cmd.args);
+    emit changed();
+}
+
+void ClockBackend::refreshDaemonState() {
+    // Missed list + RTC wake state, written by glass-alarmd.
+    QVariantList missed;
+    QString wake;
+    QFile f(GlassAlarm::statePath());
+    if (f.open(QIODevice::ReadOnly)) {
+        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+        if (doc.isObject()) {
+            const QJsonObject state = doc.object();
+            for (const QJsonValue& v :
+                 state.value(QStringLiteral("missed")).toArray()) {
+                const QJsonObject m = v.toObject();
+                const QDateTime at = QDateTime::fromString(
+                    m.value(QStringLiteral("at")).toString(), Qt::ISODate);
+                missed << QVariantMap{
+                    {QStringLiteral("label"),
+                     m.value(QStringLiteral("label")).toString()},
+                    {QStringLiteral("at"),
+                     at.isValid() ? at.toString(QStringLiteral("HH:mm · ddd d MMM"))
+                                  : m.value(QStringLiteral("at")).toString()}};
+            }
+            const QJsonObject rtc = state.value(QStringLiteral("rtc")).toObject();
+            if (!m_wakeFromSuspend) {
+                wake = QStringLiteral("Wake from suspend is off — alarms ring on resume.");
+            } else if (rtc.value(QStringLiteral("programmed")).toBool()) {
+                const QDateTime forAt = QDateTime::fromString(
+                    rtc.value(QStringLiteral("for")).toString(), Qt::ISODate);
+                wake = QStringLiteral("Wake from suspend programmed")
+                     + (forAt.isValid()
+                            ? QStringLiteral(" for ")
+                                  + forAt.toString(QStringLiteral("HH:mm · ddd"))
+                            : QString())
+                     + QStringLiteral(".");
+            } else if (!rtc.value(QStringLiteral("error")).toString().isEmpty()
+                       && !nextAlarm().isEmpty()) {
+                wake = QStringLiteral("Wake from suspend is not permitted on this system yet — alarms ring on resume.");
+            }
+        }
+    }
+    if (missed != m_missedAlarms || wake != m_wakeStatus) {
+        m_missedAlarms = missed;
+        m_wakeStatus = wake;
+        emit changed();
+    }
+}
+
+void ClockBackend::clearMissedAlarms() {
+    // Tombstone the occurrence keys so the daemon never re-records
+    // them; it merges missedDismissed on its next state save.
+    QFile f(GlassAlarm::statePath());
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    f.close();
+    if (!doc.isObject()) return;
+    QJsonObject state = doc.object();
+    QJsonArray dismissed = state.value(QStringLiteral("missedDismissed")).toArray();
+    for (const QJsonValue& v : state.value(QStringLiteral("missed")).toArray()) {
+        const QString key = v.toObject().value(QStringLiteral("key")).toString();
+        if (!key.isEmpty() && !dismissed.contains(key)) dismissed << key;
+    }
+    state[QStringLiteral("missed")] = QJsonArray{};
+    state[QStringLiteral("missedDismissed")] = dismissed;
+    QSaveFile out(GlassAlarm::statePath());
+    if (out.open(QIODevice::WriteOnly)) {
+        out.write(QJsonDocument(state).toJson());
+        out.commit();
+    }
+    refreshDaemonState();
+}
+
 void ClockBackend::refreshDaemonStatus() {
     bool running = false;
     QDBusConnection bus = QDBusConnection::sessionBus();
@@ -392,4 +536,5 @@ void ClockBackend::refreshDaemonStatus() {
         m_daemonRunning = running;
         emit changed();
     }
+    refreshDaemonState();
 }
