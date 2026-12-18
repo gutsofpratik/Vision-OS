@@ -1189,3 +1189,96 @@ GlassWindow {
                             GlassGroup { pad: 2
                                 GlassIconButton { icon: "chevron-right"; label: qsTr("Next")
                                     implicitWidth: 26; implicitHeight: 24
+                                    onClicked: win.shiftPeriod(1) } } } } }
+                // Event / Reminder segmented, selected red
+                Rectangle { width: parent.width; height: 34; radius: 17
+                    color: Theme.capsule; border.color: Theme.hairline; border.width: 1
+                    Row { anchors.fill: parent; anchors.margins: 3; spacing: 2
+                        Repeater { model: [{label: qsTr("Event"), value: "event"},
+                                           {label: qsTr("Reminder"), value: "reminder"}]
+                            Rectangle { id: typeSeg; required property var modelData
+                                width: (parent.width - 2) / 2; height: parent.height; radius: 14
+                                color: win.editorType === typeSeg.modelData.value ? win.calRed : "transparent"
+                            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                Text { anchors.centerIn: parent; text: typeSeg.modelData.label
+                                    color: win.editorType === typeSeg.modelData.value ? "white" : Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                    font.weight: Font.DemiBold }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: win.editorType = typeSeg.modelData.value } } } } }
+                // Title / calendar picker / location card
+                GlassPanel { width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
+                    height: titleCol.implicitHeight + 24
+                    Column { id: titleCol; anchors.fill: parent; anchors.margins: 12; spacing: 8
+                        Row { width: parent.width; spacing: 8
+                            Item { width: parent.width - 118; height: 26
+                                TextInput { id: insTitle; anchors.fill: parent
+                                    text: evTitle.text; clip: true
+                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 15
+                                    font.weight: Font.DemiBold
+                                    verticalAlignment: TextInput.AlignVCenter
+                                    onTextChanged: evTitle.text = text }
+                                Text { visible: insTitle.text.length === 0
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    text: win.editorType === "reminder" ? qsTr("Title") : qsTr("New Event")
+                                    color: Theme.muted; font.family: Theme.font; font.pixelSize: 15
+                                    font.weight: Font.DemiBold } }
+                            Rectangle { width: 110; height: 26; radius: 8; color: Theme.hover
+                                Row { anchors.centerIn: parent; spacing: 5
+                                    Rectangle { width: 9; height: 9; radius: 4.5
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: win.editorType === "reminder" ? Theme.accent
+                                             : win.colorFor(win.editorColor) }
+                                    Text { text: win.editorType === "reminder" ? qsTr("Reminders")
+                                               : win.calendars.filter(function(c){return c.key===win.editorColor})[0].name
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                    GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        anchors.verticalCenter: parent.verticalCenter; color: Theme.muted } }
+                                MouseArea { id: calPickArea; anchors.fill: parent
+                                    onClicked: win.openPicker(calPickArea.parent,
+                                        "editorColor",
+                                        win.calendars.map(function(c) {
+                                            return { label: c.name, value: c.key,
+                                                     hex: c.hex } })) } } }
+                        Rectangle { width: parent.width; height: 1; color: Theme.separator }
+                        Item { width: parent.width; height: 24
+                            visible: win.editorType === "event"
+                            TextInput { id: insLocation; anchors.fill: parent
+                                text: evLocation.text; clip: true
+                                color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                verticalAlignment: TextInput.AlignVCenter
+                                onTextChanged: evLocation.text = text }
+                            Text { visible: insLocation.text.length === 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Add Location or Video Call"); color: Theme.muted
+                                font.family: Theme.font; font.pixelSize: Theme.fontSize } }
+                        Item { width: parent.width; height: 24
+                            visible: win.editorType === "reminder"
+                            TextInput { id: insNotes; anchors.fill: parent
+                                clip: true; color: Theme.text; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                verticalAlignment: TextInput.AlignVCenter }
+                            Text { visible: insNotes.text.length === 0
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: qsTr("Notes"); color: Theme.muted
+                                font.family: Theme.font; font.pixelSize: Theme.fontSize } } } }
+                // Event date/time card
+                GlassPanel { visible: win.editorType === "event"
+                    width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
+                    height: evCol.implicitHeight + 24
+                    Column { id: evCol; anchors.fill: parent; anchors.margins: 12; spacing: 8
+                        Item { width: parent.width; height: 24
+                            Row { width: parent.width
+                                Text { width: parent.width - 150
+                                    text: Calendar.dateLabel(evDate.text, "dddd, d MMMM yyyy")
+                                    color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                Text { width: 150; horizontalAlignment: Text.AlignRight
+                                    text: win.editorAllDay ? qsTr("All day")
+                                          : win.fmt12(evStart.text) + " – " + win.fmt12(evEnd.text)
+                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 12 } }
+                            MouseArea { anchors.fill: parent
+                                onClicked: win.dateFieldsOpen = !win.dateFieldsOpen }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Edit date and time") }
+                        Item { width: parent.width; clip: true
+                            height: win.dateFieldsOpen ? 32 : 0
