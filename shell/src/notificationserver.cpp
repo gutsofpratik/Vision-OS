@@ -420,11 +420,33 @@ void NotificationServer::setFocusMode(bool on) {
     reloadFocus();
 }
 bool NotificationServer::breakthrough(const Item& it) const {
-    if (m_effectiveMode.isEmpty() || it.urgency >= 2) return true;
+    if (m_effectiveMode.isEmpty()) return true;
+    // Focus filters win over allowed apps/people and the
+    // time-sensitive allowance; critical urgency still breaks
+    // through (a filter must never hide an alarm).
+    if (it.urgency < 2)
+        for (const QString& filtered : m_filteredApps) {
+            if (filtered.isEmpty()) continue;
+            if (it.app.contains(filtered, Qt::CaseInsensitive)
+                || it.desktopEntry.contains(filtered,
+                                             Qt::CaseInsensitive))
+                return false;
+        }
+    if (it.urgency >= 2) return true;
     for (const QString& allowed : m_allowedApps) {
         if (allowed.isEmpty()) continue;
         if (it.app.contains(allowed, Qt::CaseInsensitive)
             || it.desktopEntry.contains(allowed, Qt::CaseInsensitive))
+            return true;
+    }
+    // Allowed people: messaging/mail notifications carry the
+    // sender in the summary (or at the start of the body), so a
+    // listed name appearing there breaks through. This matches
+    // text the app itself put in the notification, nothing else.
+    for (const QString& person : m_allowedPeople) {
+        if (person.isEmpty()) continue;
+        if (it.summary.contains(person, Qt::CaseInsensitive)
+            || it.body.contains(person, Qt::CaseInsensitive))
             return true;
     }
     if (m_timeSensitive && it.appTimeSensitive && (it.timeSensitive
@@ -590,6 +612,10 @@ void NotificationServer::reloadFocus() {
     const QString base = QStringLiteral("focus/") + mode + QLatin1Char('/');
     const QStringList allowed = mode.isEmpty() ? QStringList()
         : shared.value(base + QStringLiteral("allowedApps")).toStringList();
+    const QStringList people = mode.isEmpty() ? QStringList()
+        : shared.value(base + QStringLiteral("allowedPeople")).toStringList();
+    const QStringList filtered = mode.isEmpty() ? QStringList()
+        : shared.value(base + QStringLiteral("filteredApps")).toStringList();
     const bool ts = mode.isEmpty() || shared.value(
         base + QStringLiteral("timeSensitive"), true).toBool();
     const bool badges = !mode.isEmpty() && shared.value(
@@ -646,10 +672,12 @@ void NotificationServer::reloadFocus() {
     if (m_sharingActive && wasAllowSharing && !allowSharing)
         pullSharingBanners();
     const bool changed = mode != m_effectiveMode || name != m_effectiveName
-        || allowed != m_allowedApps || ts != m_timeSensitive
+        || allowed != m_allowedApps || people != m_allowedPeople
+        || filtered != m_filteredApps || ts != m_timeSensitive
         || badges != m_hideBadges || dim != m_dimLock;
     m_effectiveMode = mode; m_effectiveName = name;
-    m_allowedApps = allowed; m_timeSensitive = ts;
+    m_allowedApps = allowed; m_allowedPeople = people;
+    m_filteredApps = filtered; m_timeSensitive = ts;
     m_hideBadges = badges; m_dimLock = dim;
     // Focus status for apps that read the shared store.
     const bool share = !mode.isEmpty() && shared.value(

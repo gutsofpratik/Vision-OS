@@ -179,6 +179,11 @@ private:
     uint m_nextId = 1;
     QString m_effectiveMode, m_effectiveName;
     QStringList m_allowedApps;
+    // Focus Allowed people / Focus filters (Settings > Focus):
+    // sender names that break through, apps held even when
+    // time-sensitive (critical urgency still breaks through).
+    QStringList m_allowedPeople;
+    QStringList m_filteredApps;
     bool m_timeSensitive = true, m_hideBadges = false, m_dimLock = false;
     QString m_showPreviews = QStringLiteral("When unlocked");
     bool m_showOnLock = true;
