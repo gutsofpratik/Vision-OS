@@ -180,3 +180,16 @@ void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
                 QVariantMap s = m_subs.at(i).toMap();
                 if (s.value(QStringLiteral("url")).toString() == url) {
                     s[QStringLiteral("title")] = m_feedTitle;
+                    m_subs[i] = s;
+                    known = true;
+                    break;
+                }
+            }
+            if (!known)
+                m_subs << QVariantMap{{QStringLiteral("url"), url},
+                                      {QStringLiteral("title"), m_feedTitle}};
+            save();
+        }
+        emit changed();
+    });
+}
