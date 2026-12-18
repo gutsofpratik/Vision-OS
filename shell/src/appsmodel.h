@@ -5,7 +5,9 @@
 #include <QHash>
 #include <QVector>
 #include <QVariantList>
-struct AppEntry { QString name, exec, icon, comment, keywords, categories; bool terminal=false; };
+struct AppEntry { QString name, exec, icon, comment, keywords, categories;
+                  QString desktopPath; qint64 addedMs = 0;
+                  bool terminal=false; };
 // Scans XDG .desktop files; real installed apps only, nothing seeded.
 // Icon names are resolved to real files (hicolor/pixmaps/Flatpak exports)
 // at scan time so QML Image elements get a loadable path or "" (letter tile).
@@ -61,6 +63,9 @@ private:
     QString trashFilesDir() const;
     QString trashInfoDir() const;
     bool launchProgram(const QString& program, const QStringList& args) const;
+    // Settings > Desktop & Dock > Show suggested and recent apps:
+    // execs this shell launched, newest first, shell-local store.
+    void recordRecent(const QString& exec) const;
     QVector<AppEntry> m_apps;
     int m_trashCount = 0;
     QFileSystemWatcher m_trashWatcher;
