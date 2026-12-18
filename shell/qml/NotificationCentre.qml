@@ -15,6 +15,11 @@ Window {
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 392; height: 760
     property var groups: []
+    // Card stagger plays on open only; a dismiss/arrival while open
+    // rebuilds the list and must not replay it for every card.
+    property bool primed: true
+    Timer { id: primeTimer; interval: 750
+            onTriggered: win.primed = true }
     function rebuild() {
         var byApp = {}, order = []
         var list = Notifications.items
@@ -37,12 +42,14 @@ Window {
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
         transform: Translate { y: win.open ? 0 : -14
-            Behavior on y { SpringAnimation { spring: Theme.springPanel
+            Behavior on y { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
         Behavior on opacity { NumberAnimation {
             duration: win.open ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutQuint } }
-        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } } anchors.fill: parent; anchors.margins: 12
         anchors.topMargin: 40 // clear the 28px menu bar
         Column { anchors.fill: parent; anchors.margins: 16; spacing: 10
@@ -67,6 +74,7 @@ Window {
                                    !Notifications.focusMode) } }
             Item { width: parent.width; height: parent.height - 96
                 Flickable { id: flick; anchors.fill: parent; clip: true
+                    boundsBehavior: Flickable.StopAtBounds
                     contentHeight: groupCol.implicitHeight
                     Column { id: groupCol; width: flick.width; spacing: 14
                         Repeater { model: win.groups
@@ -84,7 +92,7 @@ Window {
                                 Repeater { model: group.modelData.items
                                     NotificationCard { required property var modelData
                                         required property int index
-                                        staggerIndex: index
+                                        staggerIndex: win.primed ? -1 : index
                                         width: group.width; item: modelData
                                         onCardClicked: {
                                             // Default action opens the app;
@@ -119,5 +127,8 @@ Window {
     }
     Shortcut { sequence: "Escape"; enabled: win.open
                onActivated: ShellState.notificationsOpen = false }
-    onVisibleChanged: if (visible) { win.rebuild(); dateLine.tick() }
+    onVisibleChanged: if (visible) {
+        win.primed = false; primeTimer.restart()
+        win.rebuild(); dateLine.tick()
+    }
 }
