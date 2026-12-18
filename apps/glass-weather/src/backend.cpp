@@ -364,3 +364,138 @@ void WeatherBackend::processFetchQueue() {
                 && p.value(QStringLiteral("lon")).toDouble() == key.second) {
                 m_fetchActive = true;
                 fetchForecastNow(i);
+                return;
+            }
+        }
+    }
+    emit changed();
+}
+void WeatherBackend::finishFetch() {
+    m_fetchActive = false;
+    emit changed();
+    processFetchQueue();
+}
+
+void WeatherBackend::fetchForecastNow(int index) {
+    if (index < 0 || index >= m_places.size()) return;
+    QVariantMap place = m_places.at(index).toMap();
+    double lat = place.value(QStringLiteral("lat")).toDouble();
+    double lon = place.value(QStringLiteral("lon")).toDouble();
+    QUrl url(QStringLiteral("https://api.open-meteo.com/v1/forecast"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("latitude"), QString::number(lat, 'f', 4));
+    q.addQueryItem(QStringLiteral("longitude"), QString::number(lon, 'f', 4));
+    q.addQueryItem(QStringLiteral("current"),
+                   QStringLiteral("temperature_2m,relative_humidity_2m,"
+                                  "apparent_temperature,is_day,precipitation,"
+                                  "weather_code,cloud_cover,pressure_msl,"
+                                  "wind_speed_10m,wind_direction_10m,"
+                                  "wind_gusts_10m"));
+    q.addQueryItem(QStringLiteral("hourly"),
+                   QStringLiteral("temperature_2m,weather_code,is_day,"
+                                  "precipitation_probability,dew_point_2m,"
+                                  "visibility"));
+    q.addQueryItem(QStringLiteral("daily"),
+                   QStringLiteral("weather_code,temperature_2m_max,"
+                                  "temperature_2m_min,sunrise,sunset,"
+                                  "uv_index_max,precipitation_sum,"
+                                  "precipitation_probability_max,"
+                                  "wind_speed_10m_max"));
+    q.addQueryItem(QStringLiteral("forecast_days"), QStringLiteral("10"));
+    q.addQueryItem(QStringLiteral("timezone"), QStringLiteral("auto"));
+    url.setQuery(q);
+    beginRequest();
+    QNetworkReply* reply = m_net.get(requestFor(url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, lat, lon] {
+        reply->deleteLater();
+        endRequest();
+        // Find the place again by coordinates: the list may have changed.
+        int idx = -1;
+        for (int i = 0; i < m_places.size(); ++i) {
+            QVariantMap p = m_places.at(i).toMap();
+            if (p.value(QStringLiteral("lat")).toDouble() == lat
+                && p.value(QStringLiteral("lon")).toDouble() == lon) { idx = i; break; }
+        }
+        if (idx < 0) { finishFetch(); return; }
+        QVariantMap p = m_places.at(idx).toMap();
+        if (reply->error() != QNetworkReply::NoError) {
+            // Keep any last-known snapshot, marked stale; say so plainly.
+            if (p.value(QStringLiteral("hasData")).toBool())
+                p[QStringLiteral("stale")] = true;
+            m_places[idx] = p;
+            m_error = QStringLiteral("Could not refresh weather: ")
+                + failureText(reply)
+                + (p.value(QStringLiteral("hasData")).toBool()
+                       ? QStringLiteral(". Showing the last fetched "
+                                        "forecast, marked stale.")
+                       : QStringLiteral(". No weather is shown until a "
+                                        "fetch succeeds."));
+            save();
+            emit changed();
+            finishFetch();
+            return;
+        }
+        QJsonObject root = QJsonDocument::fromJson(reply->readAll()).object();
+        QJsonObject cur = root.value(QStringLiteral("current")).toObject();
+        if (cur.isEmpty()) {
+            m_error = QStringLiteral("Open-Meteo returned no current weather "
+                                     "for this place.");
+            emit changed();
+            finishFetch();
+            return;
+        }
+        QJsonObject hourly = root.value(QStringLiteral("hourly")).toObject();
+        QJsonObject daily = root.value(QStringLiteral("daily")).toObject();
+        QString nowIso = cur.value(QStringLiteral("time")).toString();
+        int code = int(cur.value(QStringLiteral("weather_code")).toDouble());
+
+        p[QStringLiteral("hasData")] = true;
+        p[QStringLiteral("stale")] = false;
+        p[QStringLiteral("temp")] = cur.value(QStringLiteral("temperature_2m")).toDouble();
+        p[QStringLiteral("feels")] = cur.value(QStringLiteral("apparent_temperature")).toDouble();
+        p[QStringLiteral("humidity")] = int(cur.value(QStringLiteral("relative_humidity_2m")).toDouble());
+        p[QStringLiteral("cloudCover")] = int(cur.value(QStringLiteral("cloud_cover")).toDouble());
+        p[QStringLiteral("pressure")] = cur.value(QStringLiteral("pressure_msl")).toDouble();
+        p[QStringLiteral("precip")] = cur.value(QStringLiteral("precipitation")).toDouble();
+        p[QStringLiteral("wind")] = cur.value(QStringLiteral("wind_speed_10m")).toDouble();
+        p[QStringLiteral("gusts")] = cur.value(QStringLiteral("wind_gusts_10m")).toDouble();
+        double dir = cur.value(QStringLiteral("wind_direction_10m")).toDouble();
+        p[QStringLiteral("windDir")] = dir;
+        p[QStringLiteral("windCompass")] = compassFor(dir);
+        p[QStringLiteral("code")] = code;
+        p[QStringLiteral("kind")] = kindFor(code);
+        p[QStringLiteral("condition")] = conditionFor(code);
+        p[QStringLiteral("isDay")] = cur.value(QStringLiteral("is_day")).toDouble() > 0.5;
+        p[QStringLiteral("timezone")] = root.value(QStringLiteral("timezone")).toString();
+        // Place-local clock for the sidebar cards (reference layout).
+        p[QStringLiteral("utcOffset")] =
+            int(root.value(QStringLiteral("utc_offset_seconds")).toDouble());
+        p[QStringLiteral("elevation")] = root.value(QStringLiteral("elevation")).toDouble();
+        // Copy first: QString::replace mutates in place, and nowIso is
+        // still needed below to locate the current hour.
+        p[QStringLiteral("updated")] =
+            QString(nowIso).replace(QLatin1Char('T'), QLatin1Char(' '));
+
+        // Hourly: the next 24 hours starting at the current hour.
+        QJsonArray hTime = hourly.value(QStringLiteral("time")).toArray();
+        QJsonArray hTemp = hourly.value(QStringLiteral("temperature_2m")).toArray();
+        QJsonArray hCode = hourly.value(QStringLiteral("weather_code")).toArray();
+        QJsonArray hDay = hourly.value(QStringLiteral("is_day")).toArray();
+        QJsonArray hProb = hourly.value(QStringLiteral("precipitation_probability")).toArray();
+        QJsonArray hDew = hourly.value(QStringLiteral("dew_point_2m")).toArray();
+        QJsonArray hVis = hourly.value(QStringLiteral("visibility")).toArray();
+        QString hourKey = nowIso.left(13); // "yyyy-MM-ddTHH"
+        int start = 0;
+        for (int i = 0; i < hTime.size(); ++i)
+            if (hTime.at(i).toString().left(13) >= hourKey) { start = i; break; }
+        QVariantList hours;
+        for (int i = start; i < qMin(start + 24, int(hTime.size())); ++i) {
+            int hc = int(at(hCode, i));
+            hours << QVariantMap{
+                {QStringLiteral("label"),
+                 i == start ? QStringLiteral("Now") : timeOf(hTime.at(i).toString())},
+                {QStringLiteral("temp"), at(hTemp, i)},
+                {QStringLiteral("code"), hc},
+                {QStringLiteral("kind"), kindFor(hc)},
+                {QStringLiteral("condition"), conditionFor(hc)},
+                {QStringLiteral("precipProb"), int(at(hProb, i))},
