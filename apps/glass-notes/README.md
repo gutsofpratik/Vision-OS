@@ -18,8 +18,35 @@ debounced autosave with Saved time, keyboard (Ctrl+N/F/D, Ctrl+Shift+P,
 Ctrl+B/I/U in the editor, Esc), empty states per folder/search/trash.
 
 Real local data only (JSON in the app data folder); nothing seeded or
-faked. Sync and attachments are not built yet and are labelled in the UI.
-Screenshot seeding, when used for QA, lives in a throwaway HOME only.
+faked. Screenshot seeding, when used for QA, lives in a throwaway
+HOME only.
+
+Folder sync (Dec 18, 2026): user-chosen folder (e.g. one Syncthing,
+Nextcloud or a cloud drive mirrors), set from the sidebar Sync
+section or the list menu; syncs once at launch and on Sync Now.
+Layout: `notes/<id>.json` per note, `attachments/<id>/`,
+`folders.json`, `tombstones/<id>.json` for permanent deletions.
+Three-way merge against the last-synced hash per note
+(`sync-state.json` in the app data folder): one-sided changes
+push/pull, both-sided changes preserve the incoming version as a
+visible "(conflict copy)" note before the local version takes the
+canonical file — never a silent overwrite. All writes atomic
+(QSaveFile); a corrupt/invalid file in the folder is reported in
+the sidebar and left untouched; a file that changes mid-sync
+aborts that note. Locked notes sync as ciphertext only (lock map
++ `.enc` attachments; session plaintext never enters the folder,
+even while unlocked here); unlocked notes are readable files in
+the folder, stated in the UI. Purge propagates via tombstones;
+an edit made after a purge elsewhere wins and is reported as a
+conflict. Honest gaps: folder deletion/rename is not propagated
+(union merge resurrects the empty folder; notes are never at
+risk), deleting a note file by hand in the folder does not delete
+the note (it is re-created — delete in the app), sync is
+synchronous (large attachments can pause the UI), tombstones are
+kept indefinitely, a missing `.enc` file for a locked-and-shut
+note cannot be detected until unlock (its metadata is ciphertext),
+and the mirroring service itself is the user's responsibility (no
+account/server sync).
 
 Build order: `glass-ui` first, then this package
 (`packaging/glass-notes/PKGBUILD`).
@@ -29,7 +56,8 @@ JSON being silently overwritten on next save (moved aside as
 `.corrupt-<ts>`, saves are atomic QSaveFile), folder rename/delete
 hiding a folders.json write error behind the notes save,
 "On My Mac" -> "On My Vision". Still missing (backend-pending,
-labelled): sync, tables editing depth, smart folders/tags.
+labelled): tables editing depth, smart folders/tags. (Sync has
+since landed as folder sync, above.)
 
 Share/export + Lock Note (Dec 18, 2026): share popover (Mail Note
 via mailto:, Email as PDF via `xdg-email --attach`, Copy Note with
