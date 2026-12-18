@@ -101,3 +101,28 @@ errors, other pane refreshed after a drop. Not yet: spring-loaded
 folders, drag image badge for multi-selection, modifier change
 mid-drag (Option is read at press, as DropEvent carries no
 modifiers).
+
+Open With pass (Dec 19, 2026): **Open With…** in the context menu
+and inspector — a Finder-grammar chooser sheet (recommended apps
+for the kind, current default marked, filter, arrows/Return,
+double-click, "Show all applications", "Always open this kind
+with …"). Backend (`src/openwith.*`) is real freedesktop: scans
+`$XDG_DATA_HOME`/`$XDG_DATA_DIRS` `applications/` (user shadows
+system, `Hidden` shadows, NoDisplay/OnlyShowIn/NotShowIn/TryExec
+honoured, subdir desktop ids), matches the file's MIME type, its
+parent types and `type/*` declarations, orders by
+`mimeapps.list` ([Default Applications] first, then [Added
+Associations], [Removed Associations] excluded), expands Exec
+field codes (%f/%F/%u/%U/%i/%c/%k/%%, quoting, deprecated codes
+dropped, %F one launch vs %f one per file, `Path=` working dir),
+and "always" writes `$XDG_CONFIG_HOME/mimeapps.list` preserving
+existing sections (notice confirms the new default; inspector
+"Open with:" row shows it). Folders open via `inode/directory`
+(another file manager). `Terminal=true` apps wrap via
+xdg-terminal-exec/`$TERMINAL -e` or refuse with the exact reason
+(glass-terminal has no command handoff yet). Harness:
+`tests/run-openwith-test.sh` (22 checks incl. a real launch).
+Still missing: sharing, spring-loaded folders, group-by, saved
+searches, disk-wide tag scan, D-Bus-activatable-only apps (no
+Exec = not listed), app icons in the chooser (drawn initial tile
+until an icon-theme lookup exists).
