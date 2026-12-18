@@ -31,6 +31,12 @@ reflector
 
 # --- Networking / Bluetooth ------------------------------------------------
 networkmanager
+networkmanager-openvpn
+networkmanager-l2tp
+networkmanager-strongswan
+firewalld
+samba
+rygel
 iwd
 bluez
 bluez-utils
