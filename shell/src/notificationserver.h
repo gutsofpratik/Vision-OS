@@ -30,6 +30,7 @@ class NotificationServer : public QObject {
     QML_NAMED_ELEMENT(Notifications)
     QML_SINGLETON
     Q_PROPERTY(QVariantList items READ items NOTIFY itemsChanged)
+    Q_PROPERTY(QVariantList lockItems READ lockItems NOTIFY itemsChanged)
     Q_PROPERTY(QVariantList banners READ banners NOTIFY bannersChanged)
     Q_PROPERTY(int count READ count NOTIFY itemsChanged)
     Q_PROPERTY(int snoozedCount READ snoozedCount NOTIFY itemsChanged)
@@ -42,6 +43,7 @@ class NotificationServer : public QObject {
 public:
     explicit NotificationServer(QObject* parent = nullptr);
     QVariantList items() const;    // centre list, newest first, snoozed excluded
+    QVariantList lockItems() const; // lock list: previews policy applied
     QVariantList banners() const;  // live toasts, newest first
     int count() const;
     int snoozedCount() const;
@@ -96,7 +98,7 @@ private:
         bool timeSensitive = false;
     };
     Item* find(uint id);
-    QVariantMap toMap(const Item& it) const;
+    QVariantMap toMap(const Item& it, bool forLock = false) const;
     void addBanner(uint id);
     void removeBanner(uint id);
     void removeItem(uint id, uint reason);
@@ -110,6 +112,8 @@ private:
     QString m_effectiveMode, m_effectiveName;
     QStringList m_allowedApps;
     bool m_timeSensitive = true, m_hideBadges = false, m_dimLock = false;
+    QString m_showPreviews = QStringLiteral("When unlocked");
+    bool m_showOnLock = true;
     QFileSystemWatcher m_focusWatcher;
     bool m_registered = false;
     QString m_serviceError;
