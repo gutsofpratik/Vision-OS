@@ -148,3 +148,125 @@ struct Grid {
     }
 };
 QString formatNum(double v) {
+    if (std::abs(v - std::round(v)) < 1e-9 && std::abs(v) < 1e15)
+        return QString::number(qint64(std::round(v)));
+    return QString::number(v, 'g', 10);
+}
+QString expandPath(const QString& path) {
+    QString p = path.trimmed();
+    QString home = QStandardPaths::writableLocation(QStandardPaths::HomeLocation);
+    if (p == QStringLiteral("~")) return home;
+    if (p.startsWith(QStringLiteral("~/"))) p = home + p.mid(1);
+    return QDir::cleanPath(p);
+}
+} // namespace
+
+QStringList SpreadsheetBackend::compute(const QVariantList& cells, int cols, int rows) const {
+    Grid g; g.cols = cols; g.rows = rows;
+    for (int i = 0; i < cols * rows; ++i)
+        g.raw << (i < cells.size() ? cells[i].toString() : QString());
+    g.state = QVector<int>(g.raw.size(), 0);
+    g.values = QVector<double>(g.raw.size(), 0);
+    g.errors = QVector<QString>(g.raw.size());
+    g.numeric = QVector<bool>(g.raw.size(), false);
+    QStringList out;
+    for (int i = 0; i < g.raw.size(); ++i) {
+        QString err; double v = g.cellValue(i, err);
+        QString s = g.raw[i].trimmed();
+        if (!err.isEmpty()) out << err;
+        else if (s.startsWith(QLatin1Char('=')) || g.numeric[i]) out << formatNum(v);
+        else out << g.raw[i];
+    }
+    return out;
+}
+
+QVariant SpreadsheetBackend::saveFile(const QString& path, const QVariantList& cells,
+                                         int cols, int rows) const {
+    QString p = expandPath(path);
+    if (p.isEmpty())
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), QStringLiteral("Type a path first, e.g. ~/Documents/sheet.csv or .json")}};
+    if (!QFileInfo(p).absoluteDir().exists())
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), QStringLiteral("Folder does not exist: ")
+                    + QFileInfo(p).absolutePath()}};
+    QByteArray data;
+    if (p.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) {
+        QJsonArray arr;
+        for (int i = 0; i < cols * rows; ++i)
+            arr << (i < cells.size() ? cells[i].toString() : QString());
+        data = QJsonDocument(QJsonObject{{QStringLiteral("cols"), cols},
+            {QStringLiteral("rows"), rows}, {QStringLiteral("cells"), arr}}).toJson();
+    } else {
+        QStringList lines;
+        for (int r = 0; r < rows; ++r) {
+            QStringList fields;
+            for (int c = 0; c < cols; ++c) {
+                int i = r * cols + c;
+                QString v = i < cells.size() ? cells[i].toString() : QString();
+                if (v.contains(QLatin1Char(',')) || v.contains(QLatin1Char('"'))
+                    || v.contains(QLatin1Char('\n')))
+                    v = QLatin1Char('"') + v.replace(QLatin1Char('"'), QStringLiteral("\"\""))
+                        + QLatin1Char('"');
+                fields << v;
+            }
+            // Trim trailing empty rows from the file.
+            bool allEmpty = true;
+            for (const QString& f : fields) if (!f.isEmpty()) allEmpty = false;
+            if (!allEmpty || r == 0) lines << fields.join(QLatin1Char(','));
+            else lines << QString();
+        }
+        while (lines.size() > 1 && lines.last().isEmpty()) lines.removeLast();
+        data = lines.join(QLatin1Char('\n')).toUtf8() + '\n';
+    }
+    QSaveFile f(p);
+    if (!f.open(QIODevice::WriteOnly) || f.write(data) != data.size() || !f.commit())
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), QStringLiteral("Could not write ") + p}};
+    return QVariantMap{{QStringLiteral("ok"), true}, {QStringLiteral("path"), p},
+            {QStringLiteral("error"), QString()}};
+}
+
+QVariant SpreadsheetBackend::loadFile(const QString& path, int cols, int rows) const {
+    QString p = expandPath(path);
+    QFile f(p);
+    if (!f.open(QIODevice::ReadOnly))
+        return QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("error"), QStringLiteral("No readable file at ") + p}};
+    QByteArray data = f.readAll();
+    QStringList flat(cols * rows, QString());
+    if (p.endsWith(QStringLiteral(".json"), Qt::CaseInsensitive)) {
+        QJsonParseError err;
+        QJsonDocument doc = QJsonDocument::fromJson(data, &err);
+        if (err.error != QJsonParseError::NoError || !doc.isObject())
+            return QVariantMap{{QStringLiteral("ok"), false},
+                    {QStringLiteral("error"), QStringLiteral("That .json file is not a saved sheet.")}};
+        QJsonArray arr = doc.object().value(QStringLiteral("cells")).toArray();
+        for (int i = 0; i < qMin(int(arr.size()), cols * rows); ++i)
+            flat[i] = arr[i].toString();
+    } else {
+        // Minimal CSV parser: quotes, doubled quotes, commas, CRLF.
+        QString text = QString::fromUtf8(data);
+        QVector<QStringList> grid; QStringList row; QString field; bool quoted = false;
+        for (int i = 0; i < text.size(); ++i) {
+            QChar ch = text[i];
+            if (quoted) {
+                if (ch == QLatin1Char('"')) {
+                    if (i + 1 < text.size() && text[i + 1] == QLatin1Char('"')) { field += ch; ++i; }
+                    else quoted = false;
+                } else field += ch;
+            } else if (ch == QLatin1Char('"') && field.isEmpty()) quoted = true;
+            else if (ch == QLatin1Char(',')) { row << field; field.clear(); }
+            else if (ch == QLatin1Char('\n')) {
+                row << field; field.clear(); grid << row; row.clear();
+            } else if (ch != QLatin1Char('\r')) field += ch;
+        }
+        if (!field.isEmpty() || !row.isEmpty()) { row << field; grid << row; }
+        for (int r = 0; r < qMin(int(grid.size()), rows); ++r)
+            for (int c = 0; c < qMin(int(grid[r].size()), cols); ++c)
+                flat[r * cols + c] = grid[r][c];
+    }
+    QVariantList cells; for (const QString& s : flat) cells << s;
+    return QVariantMap{{QStringLiteral("ok"), true}, {QStringLiteral("path"), p},
+            {QStringLiteral("cells"), cells}, {QStringLiteral("error"), QString()}};
+}
