@@ -3,9 +3,11 @@ import QtQuick
 import QtQml
 import QtQuick.Window
 import GlassShell
-// Widgets panel: clock, calendar, weather, battery. Edit mode hides /
-// removes, reorders and resizes widgets; layout persists via QSettings
-// (ShellPrefs). Honest data only: weather has no provider configured yet
+// Widgets panel: clock, calendar, weather, battery. Edit mode (Edit
+// pill or long-press a card) drag-reorders via the grip, removes via
+// the minus badge / Remove pill, and resizes; order, removal and size
+// persist via QSettings (ShellPrefs). Honest data only: weather has
+// no provider configured yet
 // and says so (no invented temperature); battery appears only when the
 // machine actually has one, otherwise the card says that too.
 Window {
@@ -67,19 +69,140 @@ Window {
     }
     function shown() { return win.layout.filter(function(w) { return w.visible }) }
     function hidden() { return win.layout.filter(function(w) { return !w.visible }) }
+    // FLIP: layout changes recreate/reuse delegates at their new
+    // slots; capture old slot Ys, offset cards by the delta, then
+    // clear the offsets so the y Behavior springs them home instead
+    // of snapping (remove/add/resize/reorder all animate).
+    property var flipOffsets: ({})
+    property var flipOverride: null
+    Timer { id: flipTimer; interval: 80
+            onTriggered: win.flipOffsets = ({}) }
+    function captureFlip() {
+        var map = {}, list = win.shown()
+        for (var i = 0; i < list.length; ++i)
+            map[list[i].id] = win.slotY(i)
+        return map
+    }
+    function applyFlip(before) {
+        var list = win.shown(), out = {}
+        for (var i = 0; i < list.length; ++i) {
+            var id = list[i].id
+            if (before[id] === undefined) continue
+            var dy = before[id] - win.slotY(i)
+            if (win.flipOverride && win.flipOverride.id === id)
+                dy = win.flipOverride.dy
+            if (dy !== 0) out[id] = dy
+        }
+        win.flipOverride = null
+        win.flipOffsets = out
+        if (Object.keys(out).length > 0) flipTimer.restart()
+    }
     function mutate(id, fn) {
+        var before = win.captureFlip()
         for (var i = 0; i < win.layout.length; ++i)
             if (win.layout[i].id === id) { fn(win.layout[i], i); break }
         win.saveLayout()
+        win.applyFlip(before)
     }
     function move(id, dir) {
-        for (var i = 0; i < win.layout.length; ++i) {
-            if (win.layout[i].id !== id) continue
-            var j = i + dir
-            if (j < 0 || j >= win.layout.length) return
-            var tmp = win.layout[i]; win.layout[i] = win.layout[j]; win.layout[j] = tmp
-            win.saveLayout(); return
+        // Swap with the next *shown* neighbour: swapping with a hidden
+        // widget in between changed nothing on screen.
+        var shownIds = win.shown().map(function(w) { return w.id })
+        var at = shownIds.indexOf(id), to = at + dir
+        if (at < 0 || to < 0 || to >= shownIds.length) return
+        win.reorderShown(at, to)
+    }
+    // Reorder the shown widgets; hidden ones keep their layout slots.
+    // Persists via saveLayout (QSettings), like hide/resize.
+    function reorderShown(from, to) {
+        var shownEntries = win.shown()
+        if (from < 0 || to < 0 || from >= shownEntries.length
+                || to >= shownEntries.length || from === to) return
+        var before = win.captureFlip()
+        var moved = shownEntries.splice(from, 1)[0]
+        shownEntries.splice(to, 0, moved)
+        var next = 0
+        for (var i = 0; i < win.layout.length; ++i)
+            if (win.layout[i].visible)
+                win.layout[i] = shownEntries[next++]
+        win.saveLayout()
+        win.applyFlip(before)
+    }
+    // Drag reorder (edit mode, grip handle): the model only changes
+    // on release -- mutating it mid-drag would recreate the delegate
+    // being dragged (array model). During the drag the other cards
+    // spring aside as a preview (previewShift), then one persisted
+    // reorderShown() commits the drop.
+    property string dragId: ""
+    property int dragFrom: -1
+    property int dragTarget: -1
+    property real dragOffsetY: 0
+    property real dragHeight: 0
+    // Cards that already played their entry stagger; layout changes
+    // recreate delegates, and replaying the stagger on every
+    // reorder/remove reads as a jump.
+    property var enteredIds: ({})
+    function slotHeight(w) {
+        return win.cardHeight(w) + (win.editing ? 34 : 0)
+    }
+    function slotY(index) {
+        var list = win.shown(), y = 0
+        for (var i = 0; i < index && i < list.length; ++i)
+            y += win.slotHeight(list[i]) + 10
+        return y
+    }
+    function dragTargetFor(offsetY) {
+        var list = win.shown()
+        var centre = win.slotY(win.dragFrom) + offsetY + win.dragHeight / 2
+        var target = win.dragFrom
+        for (var i = 0; i < list.length; ++i) {
+            if (i === win.dragFrom) continue
+            var mid = win.slotY(i) + win.slotHeight(list[i]) / 2
+            if (i > win.dragFrom && centre > mid) target = i
+            if (i < win.dragFrom && centre < mid) { target = i; break }
         }
+        return target
+    }
+    function previewShift(index) {
+        if (win.dragId === "" || index === win.dragFrom) return 0
+        var step = win.dragHeight + 10
+        if (win.dragTarget > win.dragFrom
+                && index > win.dragFrom && index <= win.dragTarget)
+            return -step
+        if (win.dragTarget < win.dragFrom
+                && index >= win.dragTarget && index < win.dragFrom)
+            return step
+        return 0
+    }
+    function beginDrag(id, index, height) {
+        win.dragId = id; win.dragFrom = index; win.dragTarget = index
+        win.dragOffsetY = 0; win.dragHeight = height
+    }
+    function updateDrag(offsetY) {
+        // Keep the dragged card inside the column.
+        var list = win.shown()
+        var total = win.slotY(list.length) - 10
+        var min = -win.slotY(win.dragFrom)
+        var max = total - win.dragHeight - win.slotY(win.dragFrom)
+        win.dragOffsetY = Math.max(min, Math.min(max, offsetY))
+        win.dragTarget = win.dragTargetFor(win.dragOffsetY)
+    }
+    function endDrag(commit) {
+        var from = win.dragFrom, to = win.dragTarget
+        if (commit && from >= 0 && to >= 0 && from !== to) {
+            // FLIP from where the pointer actually left the card,
+            // not from its old slot.
+            var newY = to > from
+                ? win.slotY(to + 1) - 10 - win.dragHeight
+                : win.slotY(to)
+            win.flipOverride = {
+                id: win.dragId,
+                dy: win.slotY(from) + win.dragOffsetY - newY }
+        }
+        win.dragId = ""; win.dragFrom = -1; win.dragTarget = -1
+        win.dragOffsetY = 0
+        if (commit) win.reorderShown(from, to)
+        else win.flipOverride = null
     }
     function cardHeight(w) {
         if (w.id === "calendar") return w.large ? 280 : 224
@@ -132,12 +255,44 @@ Window {
             Item { width: parent.width; height: parent.height - 44
                 Flickable { id: flick; anchors.fill: parent; clip: true
                     contentHeight: widgetCol.implicitHeight
+                    interactive: win.dragId === ""
                     Column { id: widgetCol; width: flick.width; spacing: 10
                         Repeater { model: win.shown()
-                            Rectangle { id: card; required property var modelData
+                            // Slot stays in the Column; the card inside
+                            // offsets for drag/preview (see beginDrag).
+                            Item { id: slot; required property var modelData
                                 required property int index
                                 width: widgetCol.width
-                                property real entered: 0
+                                height: win.slotHeight(slot.modelData)
+                                Behavior on height { SpringAnimation {
+                                    spring: Theme.springPanel
+                                    damping: Theme.springDamping
+                                    epsilon: 0.1 } }
+                                z: win.dragId === slot.modelData.id ? 2 : 0
+                            Rectangle { id: card
+                                readonly property var modelData: slot.modelData
+                                readonly property int index: slot.index
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                height: slot.height
+                                y: win.dragId === card.modelData.id
+                                   ? win.dragOffsetY
+                                   : (win.flipOffsets[card.modelData.id]
+                                      || win.previewShift(card.index))
+                                Behavior on y { enabled:
+                                    win.dragId !== card.modelData.id
+                                    SpringAnimation {
+                                        spring: Theme.springPanel
+                                        damping: Theme.springDamping
+                                        epsilon: 0.1 } }
+                                scale: win.dragId === card.modelData.id
+                                       ? 1.02 : 1.0
+                                Behavior on scale { SpringAnimation {
+                                    spring: Theme.springSnap
+                                    damping: Theme.springDamping
+                                    epsilon: 0.002 } }
+                                property real entered:
+                                    win.enteredIds[card.modelData.id] ? 1 : 0
                                 opacity: entered
                                 transform: Translate {
                                     y: (1 - card.entered) * 12 }
@@ -148,15 +303,18 @@ Window {
                                         property: "entered"; from: 0; to: 1
                                         duration: 400
                                         easing.type: Easing.OutQuint }
-                                    running: true }
-                                height: win.cardHeight(card.modelData)
-                                     + (win.editing ? 34 : 0)
-                                Behavior on height { SpringAnimation {
-                                    spring: Theme.springPanel
-                                    damping: Theme.springDamping
-                                    epsilon: 0.1 } }
+                                    running: card.entered < 1 }
+                                Component.onCompleted:
+                                    win.enteredIds[card.modelData.id] = true
                                 radius: 22; color: Theme.card
-                                border.color: Theme.hairline; border.width: 1
+                                border.width: 1
+                                border.color: win.dragId === card.modelData.id
+                                              ? Theme.accent : Theme.hairline
+                                // Long-press enters edit mode (mac jiggle
+                                // entry); drag/remove live there.
+                                MouseArea { anchors.fill: parent; z: -1
+                                    enabled: !win.editing
+                                    onPressAndHold: win.editing = true }
                                 Column { anchors.fill: parent; anchors.margins: 14
                                          spacing: 4
                                     Text { text: card.modelData.title; color: Theme.muted
@@ -228,7 +386,7 @@ Window {
                                            font.pixelSize: 12 }
                                     // Edit controls
                                     Row { visible: win.editing; spacing: 6; topPadding: 4
-                                        PillButton { label: "Hide"
+                                        PillButton { label: "Remove"
                                             onClicked: win.mutate(card.modelData.id,
                                                 function(w) { w.visible = false }) }
                                         PillButton { label: card.modelData.large
@@ -240,9 +398,73 @@ Window {
                                         PillButton { label: "Down"
                                             onClicked: win.move(card.modelData.id, 1) } }
                                 }
-                            } }
+                                // Remove badge (edit mode): removes the
+                                // widget from the panel, persisted;
+                                // re-add from "Removed widgets" below.
+                                Rectangle { visible: win.editing
+                                    anchors.left: parent.left
+                                    anchors.top: parent.top
+                                    anchors.leftMargin: -6
+                                    anchors.topMargin: -6
+                                    width: 22; height: 22; radius: 11
+                                    color: Theme.glassStrong
+                                    border.color: Theme.hairline
+                                    border.width: 1
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Remove "
+                                                     + card.modelData.title
+                                    SystemIcon { anchors.centerIn: parent
+                                        name: "minus"; width: 12; height: 12
+                                        color: Theme.text }
+                                    MouseArea { anchors.fill: parent
+                                        anchors.margins: -6
+                                        onClicked: win.mutate(
+                                            card.modelData.id,
+                                            function(w) {
+                                                w.visible = false }) } }
+                                // Drag grip (edit mode): drag vertically
+                                // to reorder; drop persists the layout.
+                                Item { visible: win.editing
+                                    anchors.right: parent.right
+                                    anchors.top: parent.top
+                                    anchors.rightMargin: 8
+                                    anchors.topMargin: 8
+                                    width: 34; height: 26
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: "Drag to reorder "
+                                                     + card.modelData.title
+                                    Column { anchors.centerIn: parent
+                                             spacing: 3
+                                        Repeater { model: 3
+                                            Rectangle { width: 16; height: 2
+                                                radius: 1
+                                                color: Theme.muted } } }
+                                    MouseArea { id: gripArea
+                                        anchors.fill: parent
+                                        anchors.margins: -6
+                                        preventStealing: true
+                                        cursorShape: Qt.SizeVerCursor
+                                        property real startY: 0
+                                        onPressed: mouse => {
+                                            gripArea.startY =
+                                                gripArea.mapToItem(
+                                                    null, mouse.x,
+                                                    mouse.y).y
+                                            win.beginDrag(
+                                                card.modelData.id,
+                                                card.index, slot.height) }
+                                        onPositionChanged: mouse => {
+                                            if (!gripArea.pressed) return
+                                            win.updateDrag(
+                                                gripArea.mapToItem(
+                                                    null, mouse.x,
+                                                    mouse.y).y
+                                                - gripArea.startY) }
+                                        onReleased: win.endDrag(true)
+                                        onCanceled: win.endDrag(false) } }
+                            } } }
                         Text { visible: win.editing && win.hidden().length > 0
-                               text: "Hidden widgets"; color: Theme.muted
+                               text: "Removed widgets"; color: Theme.muted
                                font.family: Theme.font; font.pixelSize: 12
                                font.bold: true }
                         Repeater { model: win.editing ? win.hidden() : []
@@ -255,7 +477,7 @@ Window {
                                     onClicked: win.mutate(hiddenRow.modelData.id,
                                         function(w) { w.visible = true }) } } }
                         Text { visible: win.shown().length === 0 && !win.editing
-                               text: "All widgets are hidden."
+                               text: "All widgets are removed. Tap Edit to add them back."
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: 12; wrapMode: Text.Wrap
                                width: widgetCol.width }
@@ -265,9 +487,11 @@ Window {
         }
     }
     Shortcut { sequence: "Escape"; enabled: win.open
-               onActivated: ShellState.widgetsOpen = false }
+               onActivated: {
+                   if (win.dragId !== "") win.endDrag(false)
+                   else ShellState.widgetsOpen = false } }
     onVisibleChanged: {
         if (visible) { win.refreshClock(); System.refresh() }
-        else win.editing = false
+        else { win.editing = false; win.endDrag(false) }
     }
 }
