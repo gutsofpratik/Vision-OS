@@ -349,3 +349,120 @@ Flickable {
         Row { visible: root.sub.length > 0; spacing: 10
             GlassButton { label: qsTr("‹ %1").arg(root.pane)
                           onClicked: root.goBack() }
+            Text { text: root.subTitle; color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.title3
+                   font.weight: Font.DemiBold
+                   anchors.verticalCenter: parent.verticalCenter } }
+        // Hero card
+        Rectangle { visible: root.sub.length === 0
+            width: parent.width; radius: 12; color: Theme.grouped
+            border.color: Theme.separator; border.width: 1
+            implicitHeight: Math.max(76, heroText.implicitHeight + 28)
+            PaneIcon { pane: root.pane; width: 38; height: 38; radius: 10
+                anchors.left: parent.left; anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter }
+            Column { id: heroText
+                anchors.left: parent.left; anchors.leftMargin: 64
+                anchors.right: parent.right; anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                Text { text: root.pane; color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.title3
+                       font.weight: Font.DemiBold }
+                Text { width: parent.width; wrapMode: Text.WordWrap
+                       text: Backend.paneSubtitle(root.pane)
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.callout } } }
+
+        // Sound: live devices (wpctl via Backend)
+        Column { visible: root.pane === "Sound" && root.sub.length === 0
+                 width: parent.width; spacing: 22
+            Repeater { model: [
+                    { title: qsTr("Output Device"), out: true },
+                    { title: qsTr("Input Device"), out: false } ]
+                delegate: Column { id: sndSec
+                    required property var modelData
+                    width: parent ? parent.width : 520; spacing: 6
+                    Text { text: sndSec.modelData.title; color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold; leftPadding: 14 }
+                    Rectangle { width: parent.width; radius: 14
+                        color: Theme.grouped; border.color: Theme.separator
+                        border.width: 1; implicitHeight: sndCol.implicitHeight
+                        Column { id: sndCol; width: parent.width
+                            Text { visible: (sndSec.modelData.out
+                                        ? Backend.soundSinks
+                                        : Backend.soundSources).length === 0
+                                width: parent.width; leftPadding: 14
+                                topPadding: 14; bottomPadding: 14
+                                text: qsTr("No devices found — see error below.")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize }
+                            Repeater { model: sndSec.modelData.out
+                                    ? Backend.soundSinks : Backend.soundSources
+                                delegate: Item { id: dev
+                                    required property var modelData
+                                    required property int index
+                                    width: parent ? parent.width : 520
+                                    implicitHeight: 48
+                                    Column { anchors.left: parent.left
+                                        anchors.leftMargin: 14
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 40
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 1
+                                        Text { width: parent.width
+                                            elide: Text.ElideRight
+                                            text: dev.modelData.name
+                                            color: Theme.text
+                                            font.family: Theme.font
+                                            font.pixelSize: Theme.fontSize }
+                                        Text { text: dev.modelData.isDefault
+                                                ? qsTr("Default")
+                                                : qsTr("Click to make default")
+                                            color: Theme.muted
+                                            font.family: Theme.font
+                                            font.pixelSize: Theme.subhead } }
+                                    GlassIcon { anchors.right: parent.right
+                                        anchors.rightMargin: 14
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        name: dev.modelData.isDefault
+                                            ? "check" : "chevron-right"
+                                        width: 14; height: 14
+                                        color: dev.modelData.isDefault
+                                            ? Theme.accent : Theme.muted }
+                                    Rectangle { anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 14
+                                        anchors.right: parent.right; height: 1
+                                        color: Theme.separator
+                                        visible: dev.index < (sndSec.modelData.out
+                                            ? Backend.soundSinks
+                                            : Backend.soundSources).length - 1 }
+                                    MouseArea { anchors.fill: parent
+                                        onClicked: if (!dev.modelData.isDefault)
+                                            Backend.setDefaultSoundDevice(
+                                                dev.modelData.id) } } } } } } }
+            BackendError { message: Backend.soundError }
+            GlassButton { label: Backend.soundBusy ? qsTr("Working…")
+                                                   : qsTr("Refresh")
+                          enabled: !Backend.soundBusy
+                          onClicked: Backend.refreshSound() } }
+
+        Repeater { model: root.sections
+            delegate: T1Section { id: s
+                required property var modelData
+                title: s.modelData[0]; rows: s.modelData[1]
+                ctx: root.subTitle
+                onNavClicked: (t, tg) => root.goSub(t, tg) } }
+        Text { width: parent.width; wrapMode: Text.WordWrap
+            text: qsTr("Rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")
+            color: Theme.muted; font.family: Theme.font
+            font.pixelSize: Theme.subhead; leftPadding: 14 }
+    }
+    // macOS Add User sheet. The accounts backend is pending, so
+    // password fields are disabled and Create stays off — no secret
+    // is collected for an account that cannot be created yet.
+    GlassSheet { id: addUserSheet; title: qsTr("Add User")
+        sheetWidth: 460; sheetHeight: 356
+        Component.onCompleted: {
