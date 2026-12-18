@@ -302,3 +302,135 @@ Window {
     }
     onVisibleChanged: {
         // Re-showing a window closed via closeWindow() must not come
+        // back invisible (exit left contentItem at opacity 0).
+        if (win.visible && win.contentItem.opacity < 1
+                && !exitAnim.running) {
+            win._resetContentTransform()
+            if (win.animateTransitions && !Theme.reduceMotion)
+                entranceAnim.start()
+        }
+    }
+
+    // --- Liquid Glass body: translucent, wallpaper through -------------
+    Rectangle { anchors.fill: parent; z: -10
+        radius: win.chromeActive ? Theme.windowRadius : 0
+        gradient: Gradient { GradientStop { position: 0; color: Theme.windowBodyTop }
+            GradientStop { position: 0.18; color: Theme.windowBody }
+            GradientStop { position: 1; color: Theme.windowBody } } }
+    Rectangle { anchors.fill: parent; z: -9
+        radius: win.chromeActive ? Theme.windowRadius : 0
+        gradient: Gradient { orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: Qt.rgba(1,1,1,Theme.dark?0.05:0.10) }
+            GradientStop { position: 0.45; color: "transparent" } } }
+    // --- Rounded corners + hairline + inner shade (normal state) -------
+    Rectangle {
+        anchors.fill: parent; z: 99990; color: "transparent"
+        radius: win.chromeActive ? Theme.windowRadius : 0
+        border.color: win.active ? Theme.hairline : Theme.separator
+        border.width: win.chromeActive ? 1 : 0
+        Behavior on radius { NumberAnimation { duration: Theme.fadeMs } }
+        Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
+    }
+    // Inner-edge shade: gradient strips just inside each edge give the
+    // window depth against the wallpaper without a compositor shadow.
+    Rectangle { anchors.left: parent.left; anchors.right: parent.right
+                anchors.top: parent.top; height: 10; z: 99989
+                radius: Theme.windowRadius
+                visible: win.chromeActive
+                gradient: Gradient { GradientStop { position: 0
+                                        color: Theme.windowShade }
+                                     GradientStop { position: 1
+                                        color: "transparent" } } }
+    Rectangle { anchors.left: parent.left; anchors.right: parent.right
+                anchors.bottom: parent.bottom; height: 14; z: 99989
+                radius: Theme.windowRadius
+                visible: win.chromeActive
+                gradient: Gradient { GradientStop { position: 0
+                                        color: "transparent" }
+                                     GradientStop { position: 1
+                                        color: Theme.windowShade } } }
+
+    // --- Fullscreen edge reveal -----------------------------------------
+    MouseArea { anchors.top: parent.top; anchors.left: parent.left
+                anchors.right: parent.right; height: 2; z: 9990
+                hoverEnabled: true; enabled: win.isFullScreen
+                onEntered: { win.edgeRevealRequested("top")
+                             hint.show(qsTr("Menu bar — Esc or F11 exits full screen")) }
+                onExited: { win.edgeRevealEnded("top"); hint.hide() } }
+    MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
+                anchors.right: parent.right; height: 2; z: 9990
+                hoverEnabled: true; enabled: win.isFullScreen
+                onEntered: { win.edgeRevealRequested("bottom")
+                             hint.show(qsTr("Dock — Esc or F11 exits full screen")) }
+                onExited: { win.edgeRevealEnded("bottom"); hint.hide() } }
+    Rectangle {
+        id: hint
+        property string label: ""
+        function show(t) { hint.label = t; hint.opacity = 1; hintTimer.restart() }
+        function hide() { hintTimer.stop(); hint.opacity = 0 }
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top; anchors.topMargin: 10
+        width: hintText.implicitWidth + 28; height: 30; radius: 15; z: 99996
+        color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
+        opacity: 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        Text { id: hintText; anchors.centerIn: parent; text: hint.label
+               color: Theme.text; font.family: Theme.font
+               font.pixelSize: Theme.fontSize }
+        Timer { id: hintTimer; interval: 1600; onTriggered: hint.opacity = 0 }
+    }
+
+    // --- Injected Glass custom controls (back/undo/redo) -------------
+    // Part of the compatibility layer: appears automatically in every
+    // Glass app that declares canBack/canUndo. Floating bottom-right
+    // capsule (Team7 polish8: top-right collided with every app's
+    // toolbar-right buttons, e.g. Mail Drafts/Compose/Account).
+    // Apps opt out with glassControls:false.
+    Rectangle {
+        visible: win.glassControls && (win.canBack || win.canUndo)
+        anchors.right: parent.right; anchors.rightMargin: 14
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+        width: controlsRow.implicitWidth + 16; height: 30; radius: 15; z: 9995
+        color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
+        Row { id: controlsRow; anchors.centerIn: parent; spacing: 14
+            Text { text: "‹"; font.pixelSize: 20; color: win.canBack ? Theme.text : Theme.muted
+                   MouseArea { anchors.fill: parent; anchors.margins: -6
+                               enabled: win.canBack
+                               onClicked: win.backRequested() } }
+            Text { text: "↶"; font.pixelSize: 16; color: win.canUndo ? Theme.text : Theme.muted
+                   MouseArea { anchors.fill: parent; anchors.margins: -6
+                               enabled: win.canUndo
+                               onClicked: win.undoRequested() } }
+            Text { text: "↷"; font.pixelSize: 16; color: win.canRedo ? Theme.text : Theme.muted
+                   MouseArea { anchors.fill: parent; anchors.margins: -6
+                               enabled: win.canRedo
+                               onClicked: win.redoRequested() } }
+        }
+    }
+
+    // --- Titlebar drag (under toolbar content: empty space only) -------
+    MouseArea {
+        anchors.top: parent.top
+        anchors.left: parent.left
+        anchors.right: parent.right
+        height: win.toolbarHeight
+        z: -2
+        acceptedButtons: Qt.LeftButton
+        onPressed: if (!win.isFullScreen) win.startSystemMove()
+        onDoubleClicked: if (win.resizable) win.toggleMaximised()
+    }
+
+    // --- Resize edges ---------------------------------------------------
+    MouseArea { anchors.left: parent.left; anchors.top: parent.top
+        anchors.bottom: parent.bottom; width: 6; z: 9990
+        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeHorCursor
+        onPressed: win.startSystemResize(Qt.LeftEdge) }
+    MouseArea { anchors.right: parent.right; anchors.top: parent.top
+        anchors.bottom: parent.bottom; width: 6; z: 9990
+        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeHorCursor
+        onPressed: win.startSystemResize(Qt.RightEdge) }
+    MouseArea { anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right; height: 6; z: 9990
+        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeVerCursor
+        onPressed: win.startSystemResize(Qt.TopEdge) }
+    MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
