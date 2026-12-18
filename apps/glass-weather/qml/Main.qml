@@ -1002,3 +1002,16 @@ GlassWindow {
                                  + Number(win.place.lon).toFixed(2)
                                  + qsTr(" · elevation ")
                                  + Math.round(win.place.elevation) + " m"
+                               : qsTr("Open-Meteo") }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 11; lineHeight: 1.35
+                           text: qsTr("Free Open-Meteo quota is shared by this network (10,000 weighted calls/day, non-commercial). A refresh sends 2 requests per place, a search 1; places refresh one at a time so the app never bursts the limit.") } }
+                    GlassGroup {
+                        GlassIconButton { icon: "trash"
+                            label: qsTr("Remove place")
+                            onClicked: win.requestRemovePlace(
+                                           Weather.selectedIndex) } } }
+                Item { width: 1; height: 8 } } }
+    }
+}
