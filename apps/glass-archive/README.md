@@ -47,7 +47,24 @@ Team 3 audit (2026-12-18): archive tools get stdin from /dev/null
 prompt); extract refuses while another job runs before probing;
 create refuses duplicate top-level names that would collide inside
 the archive. Still missing: extract probe blocks the UI thread
-(up to 30 s on huge archives), extract overwrites same-name files
-in the destination without a per-file prompt, zip/7z create embeds
+(up to 30 s on huge archives), zip/7z create embeds
 absolute source paths (tar is relative), 7z symlink targets are
 not verified, password archives unsupported.
+
+Extract conflicts (2026-12-18, chunk C): extract never overwrites
+silently. After the safety probe it lists entries that already exist
+in the destination — kind mismatches, existing links (incl. broken
+symlinks) and entries blocked by a plain-file ancestor count;
+folder-over-folder merges — and pauses, writing nothing, in a
+macOS-grammar alert naming the real items (6 + count) with Cancel /
+Skip Existing (safe default; unzip -n / tar --skip-old-files /
+7z -aos) / Replace (unzip -o / tar / 7z -aoa). No conflicts (always
+true for a fresh new folder) extracts at once with no confirm; the
+success status names how many items were replaced or skipped. Also
+fixed 7z folder detection on builds that omit "Folder = +"
+(Attributes "D …"), which the conflict check depends on. Verified:
+targeted compile (Qt 6.4.2, build/prefix glass-ui), qmllint 0,
+tests/run-conflict-test.sh 43/43 PASS over real zip/tar.gz/7z
+fixtures, offscreen screenshot of the dialog on a real conflicting
+fixture (`--qa-extract-conflict <archive>`). Arch/VM session test
+still pending.
