@@ -106,7 +106,8 @@ Flickable {
         property bool enabled: true
         signal picked(string v)
         opacity: pk.enabled ? 1 : 0.45
-        implicitWidth: pkText.implicitWidth + 40; implicitHeight: 28
+        implicitWidth: Math.min(pkText.implicitWidth + 40, 264)
+        implicitHeight: 28
         radius: 14
         color: pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
@@ -361,9 +362,12 @@ Flickable {
                 anchors.verticalCenter: parent.verticalCenter
                 name: "chevron-right"; width: 13; height: 13
                 color: Theme.muted
-                x: rwArea.containsMouse ? 2 : 0
-                Behavior on x { NumberAnimation {
-                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } } } }
+                // Translate, not x: the Row owns x positioning.
+                transform: Translate {
+                    x: rwArea.containsMouse && !Theme.reduceMotion ? 2 : 0
+                    Behavior on x { NumberAnimation {
+                        duration: Theme.fadeMs
+                        easing.type: Easing.OutCubic } } } } }
         Rectangle { visible: !rw.last; anchors.bottom: parent.bottom
             anchors.left: parent.left; anchors.leftMargin: 14
             anchors.right: parent.right; height: 1; color: Theme.separator }
