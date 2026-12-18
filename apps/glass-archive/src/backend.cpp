@@ -158,3 +158,162 @@ bool ArchiveBackend::isArchivePath(const QString& path) const {
 bool ArchiveBackend::toolFor(const QString& path, QString& exe,
                              QStringList& listArgs, QStringList& extractArgs,
                              const QString& dest) const {
+    QString format = formatOf(path);
+    if (format == QStringLiteral("zip")) {
+        exe = QStandardPaths::findExecutable(QStringLiteral("unzip"));
+        listArgs = {QStringLiteral("-l"), path};
+        extractArgs = {QStringLiteral("-o"), path, QStringLiteral("-d"), dest};
+    } else if (format == QStringLiteral("tar")) {
+        exe = QStandardPaths::findExecutable(QStringLiteral("tar"));
+        listArgs = {QStringLiteral("-tvf"), path};
+        extractArgs = {QStringLiteral("-xvf"), path, QStringLiteral("-C"), dest};
+    } else {
+        exe = QStandardPaths::findExecutable(QStringLiteral("7z"));
+        listArgs = {QStringLiteral("l"), QStringLiteral("-slt"), path};
+        extractArgs = {QStringLiteral("x"), QStringLiteral("-y"),
+                       QStringLiteral("-bsp1"),
+                       QStringLiteral("-o") + dest, path};
+    }
+    return !exe.isEmpty();
+}
+int ArchiveBackend::parseListing(const QString& format, const QString& output,
+                                 QVariantList& rows, QStringList& names,
+                                 qint64& totalBytes) const {
+    rows.clear(); names.clear(); totalBytes = 0;
+    int unsafe = 0;
+    auto addRow = [&](const QString& name, qint64 size, bool folder,
+                      bool link, const QString& linkTarget, QChar type) {
+        if (name.isEmpty()) return;
+        bool bad = pathUnsafe(name)
+            || type == QLatin1Char('c') || type == QLatin1Char('b')
+            || type == QLatin1Char('p')
+            || (!linkTarget.isEmpty() && pathUnsafe(linkTarget));
+        if (bad) ++unsafe;
+        if (!folder) totalBytes += size;
+        names << name;
+        rows << QVariantMap{
+            {QStringLiteral("name"), name},
+            {QStringLiteral("kind"), kindOf(name, folder, link)},
+            {QStringLiteral("sizeText"), folder ? QStringLiteral("—")
+                                                : formatBytes(size)},
+            {QStringLiteral("folder"), folder},
+            {QStringLiteral("link"), link},
+            {QStringLiteral("linkTarget"), linkTarget},
+            {QStringLiteral("unsafe"), bad}};
+    };
+    const QStringList lines = output.split(QLatin1Char('\n'));
+    if (format == QStringLiteral("zip")) {
+        // "  Length  Date  Time  Name" rows; name may contain spaces.
+        static const QRegularExpression re(QStringLiteral(
+            "^\\s*(\\d+)\\s+\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}\\s+(.*\\S)\\s*$"));
+        for (const QString& line : lines) {
+            auto m = re.match(line);
+            if (!m.hasMatch()) continue;
+            QString name = m.captured(2);
+            addRow(name, m.captured(1).toLongLong(),
+                   name.endsWith(QLatin1Char('/')), false, QString(),
+                   QLatin1Char('-'));
+        }
+    } else if (format == QStringLiteral("tar")) {
+        // "-rw-r--r-- owner/group  size  date time  name[ -> target]"
+        static const QRegularExpression re(QStringLiteral(
+            "^(\\S+)\\s+\\S+\\s+(\\d+)\\s+\\d{4}-\\d{2}-\\d{2}\\s+\\d{2}:\\d{2}(?::\\d{2})?\\s+(.*\\S)\\s*$"));
+        for (const QString& line : lines) {
+            auto m = re.match(line);
+            if (!m.hasMatch()) continue;
+            QString mode = m.captured(1);
+            QString name = m.captured(3), target;
+            int arrow = name.indexOf(QStringLiteral(" -> "));
+            int hard = name.indexOf(QStringLiteral(" link to "));
+            if (arrow > 0) { target = name.mid(arrow + 4); name = name.left(arrow); }
+            else if (hard > 0) { target = name.mid(hard + 9); name = name.left(hard); }
+            QChar type = mode.isEmpty() ? QLatin1Char('-') : mode.at(0);
+            addRow(name, m.captured(2).toLongLong(),
+                   type == QLatin1Char('d') || name.endsWith(QLatin1Char('/')),
+                   type == QLatin1Char('l') || type == QLatin1Char('h'),
+                   target, type);
+        }
+    } else {
+        // 7z -slt: blocks of "Key = Value"; the first block (before the
+        // "----------" separator) describes the archive itself.
+        bool pastHeader = false;
+        QString name, attrs;
+        qint64 size = 0;
+        bool folder = false;
+        auto flush = [&] {
+            if (!name.isEmpty())
+                addRow(name, size, folder,
+                       attrs.contains(QLatin1Char('l')), QString(),
+                       QLatin1Char('-'));
+            name.clear(); attrs.clear(); size = 0; folder = false;
+        };
+        for (const QString& raw : lines) {
+            QString line = raw.trimmed();
+            if (line.startsWith(QStringLiteral("----------"))) {
+                pastHeader = true; continue;
+            }
+            if (!pastHeader) continue;
+            if (line.isEmpty()) { flush(); continue; }
+            int eq = line.indexOf(QStringLiteral(" = "));
+            if (eq < 0) continue;
+            QString key = line.left(eq), value = line.mid(eq + 3);
+            if (key == QStringLiteral("Path")) { flush(); name = value; }
+            else if (key == QStringLiteral("Size")) size = value.toLongLong();
+            else if (key == QStringLiteral("Folder"))
+                folder = value == QStringLiteral("+");
+            else if (key == QStringLiteral("Attributes")) attrs = value;
+        }
+        flush();
+    }
+    return unsafe;
+}
+QString ArchiveBackend::unsafeReason(const QVariantList& rows) const {
+    QStringList linkNames;
+    for (const QVariant& v : rows) {
+        QVariantMap row = v.toMap();
+        QString name = row.value(QStringLiteral("name")).toString();
+        if (row.value(QStringLiteral("unsafe")).toBool())
+            return QStringLiteral("archive contains unsafe path '%1'").arg(name);
+        if (row.value(QStringLiteral("link")).toBool())
+            linkNames << name;
+    }
+    // A later entry written through an earlier link can escape the
+    // destination even when every name looks clean on its own.
+    for (const QVariant& v : rows) {
+        QString name = v.toMap().value(QStringLiteral("name")).toString();
+        for (const QString& link : linkNames)
+            if (name.size() > link.size()
+                && name.startsWith(link + QLatin1Char('/')))
+                return QStringLiteral("entry '%1' writes through link '%2'")
+                    .arg(name, link);
+    }
+    return QString();
+}
+void ArchiveBackend::runJob(Job job, const QString& exe,
+                            const QStringList& args, const QString& what,
+                            const QString& successStatus) {
+    if (m_busy) {
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
+    m_jobKind = job; m_job = what; m_success = successStatus;
+    m_busy = true; m_cancelled = false;
+    m_outBuffer.clear(); m_errBuffer.clear();
+    m_progressLines = 0; m_progressPercent = -1;
+    setStatus(what + QStringLiteral("…"), false);
+    emit changed();
+    // No stdin: a password prompt (encrypted archive) must fail fast
+    // with the tool's message, never hang waiting for input.
+    m_proc.setStandardInputFile(QProcess::nullDevice());
+    m_proc.start(exe, args);
+}
+void ArchiveBackend::cancel() {
+    if (!m_busy) return;
+    m_cancelled = true;
+    m_proc.kill();
+}
+void ArchiveBackend::list(const QString& path) {
+    QString full = expand(path);
+    QString exe; QStringList la, ea;
+    if (!QFileInfo(full).isFile()) {
+        m_rows.clear(); m_entries.clear(); m_unsafeCount = 0;
