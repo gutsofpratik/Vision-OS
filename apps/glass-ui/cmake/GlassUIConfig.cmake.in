@@ -1,0 +1,9 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(Qt6 COMPONENTS Core Gui Qml Quick)
+include("${CMAKE_CURRENT_LIST_DIR}/GlassUITargets.cmake")
+# lib/cmake/GlassUI -> lib/qt6/qml (where the GlassUI module installs);
+# apps feed this to QT_QML_IMPORT_PATH so qmllint resolves `import GlassUI`.
+get_filename_component(GLASSUI_QML_IMPORT_PATH
+    "${CMAKE_CURRENT_LIST_DIR}/../../qt6/qml" ABSOLUTE)
+check_required_components(GlassUI)
