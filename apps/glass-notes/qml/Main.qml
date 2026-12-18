@@ -9,7 +9,9 @@ import GlassNotes
 // icon capsules, floating glass folders sidebar, quiet large folder
 // title over the note list, centred rich-text editor with a capsule
 // formatting bar. Pin/folders/search/Recently Deleted, debounced
-// autosave, local JSON only. Original design.
+// autosave, local JSON, optional folder sync (user-chosen folder
+// mirrored by an external service; conflict copies, never silent
+// overwrite; locked notes sync as ciphertext only). Original design.
 GlassWindow {
     id: win
     width: 1120; height: 720
@@ -28,6 +30,9 @@ GlassWindow {
         else if (st === "gallery") win.viewMode = "gallery"
         else if (st === "style" || st === "table" || st === "note"
                  || st === "list" || st === "share") win.menuOpen = st
+        // One sync at launch when a folder is configured, before the
+        // first note opens so the editor never shows pre-sync text.
+        if (Notes.syncConfigured) win.runSync(false)
         var list = win.listFor(win.rev)
         if (list.length > 0) win.openNote(list[0])
         if (st === "lock" && win.selectedId.length > 0)
@@ -80,6 +85,32 @@ GlassWindow {
         if (r.ok) win.showToast(r.warning ? r.warning : okMsg)
         else win.showToast(r.error || qsTr("That did not work."))
         return r.ok }
+    // Folder sync: flush pending edits first, then merge. The toast
+    // reports exactly what happened; conflicts and problems are
+    // never hidden behind a plain "Synced".
+    function runSync(announce) {
+        win.flushSave()
+        var r = Notes.syncNow()
+        if (win.selectedId.length > 0) {
+            var n = Notes.noteById(win.selectedId)
+            if (n && n.id) {
+                // Reload only if sync actually changed this note, so
+                // the cursor does not jump on a no-op sync.
+                if ((n.title || "") !== noteTitle.text
+                        || win.toHtml(n.body || "") !== noteBody.text)
+                    win.openNote(n) }
+            else win.selectAfterRemoval() }
+        if (r.conflicts > 0)
+            win.showToast(qsTr("%1 conflict cop%2 made — nothing was overwritten")
+                .arg(r.conflicts).arg(r.conflicts === 1 ? "y" : "ies"))
+        else if (r.problems && r.problems.length > 0)
+            win.showToast(r.problems[0])
+        else if (announce)
+            win.showToast(r.pushed + r.pulled + r.deleted === 0
+                ? qsTr("Already up to date")
+                : qsTr("Synced · %1 sent, %2 received")
+                      .arg(r.pushed).arg(r.pulled))
+        return r }
     function openPassword(mode) {
         win.pwMode = mode; win.pwError = ""; win.pwBusy = false
         pwField.text = ""; pwConfirmField.text = ""; pwCurrentField.text = ""
@@ -516,6 +547,15 @@ GlassWindow {
                                       noteBody.text = ""; win.loading = false }
                                   win.showToast(qsTr("All notes locked")) } } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        MenuRow { label: qsTr("Sync Now"); icon: "refresh"
+                  enabledRow: Notes.syncConfigured
+                  onPicked: { win.menuOpen = ""; win.runSync(true) } }
+        MenuRow { label: Notes.syncConfigured
+                      ? qsTr("Change Sync Folder…")
+                      : qsTr("Choose Sync Folder…")
+                  icon: "folder"
+                  onPicked: { win.menuOpen = ""; syncFolderDialog.open() } }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
         MenuRow { label: qsTr("New Folder")
                   onPicked: { win.menuOpen = ""; win.sidebarOpen = true
                               folderField.forceFocus() } }
@@ -600,8 +640,8 @@ GlassWindow {
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.caption } }
     // Share sheet (mac grammar, honest routes): mail compose, mail with
-    // PDF attached via xdg-email, copy, export. No account sync exists,
-    // so there is no "invite people" row to fake.
+    // PDF attached via xdg-email, copy, export. Sync is folder-based
+    // (sidebar), not an account, so there is no "invite people" row.
     MenuPop { menuId: "share"; width: 264
         Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
                rightPadding: 10; topPadding: 6; bottomPadding: 2
@@ -647,6 +687,11 @@ GlassWindow {
         MenuRow { label: qsTr("Export as Text…"); icon: "note"
                   enabledRow: !win.selectedShut()
                   onPicked: { win.menuOpen = ""; win.startExport("txt") } } }
+    FolderDialog { id: syncFolderDialog
+        title: qsTr("Choose sync folder")
+        onAccepted: {
+            if (Notes.setSyncFolder(selectedFolder)) win.runSync(true)
+            else win.showToast(Notes.syncError) } }
     FileDialog { id: exportDialog; title: qsTr("Export note")
         fileMode: FileDialog.SaveFile
         onAccepted: {
@@ -659,7 +704,9 @@ GlassWindow {
                   onPicked: { win.menuOpen = ""; attachDialog.open() } }
         Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
                topPadding: 6; bottomPadding: 6
-               text: qsTr("Copied into this note on this device (25 MB max).")
+               text: Notes.syncConfigured
+                   ? qsTr("Copied into this note (25 MB max) and included in folder sync.")
+                   : qsTr("Copied into this note on this device (25 MB max).")
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.callout } }
     FileDialog { id: attachDialog; title: qsTr("Attach file")
@@ -865,6 +912,46 @@ GlassWindow {
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                width: parent.width; wrapMode: Text.Wrap }
+                        Column { width: parent.width; spacing: 4
+                            SectionLabel { text: qsTr("Sync")
+                                           leftPadding: 8 }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                   leftPadding: 8; rightPadding: 8
+                                   text: Notes.syncStatus
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.caption
+                                   lineHeight: 1.3 }
+                            Text { visible: Notes.syncConfigured
+                                   width: parent.width; wrapMode: Text.Wrap
+                                   leftPadding: 8; rightPadding: 8
+                                   text: qsTr("Unlocked notes are readable files in that folder. Locked notes sync encrypted only. Changed on both sides? A conflict copy is kept — nothing is silently overwritten.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.caption
+                                   lineHeight: 1.3 }
+                            Text { visible: Notes.syncError.length > 0
+                                   width: parent.width; wrapMode: Text.Wrap
+                                   leftPadding: 8; rightPadding: 8
+                                   text: Notes.syncError; color: Theme.danger
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.caption
+                                   lineHeight: 1.3 }
+                            Column { width: parent.width; spacing: 2
+                                MenuRow { visible: Notes.syncConfigured
+                                          label: qsTr("Sync Now")
+                                          icon: "refresh"
+                                          onPicked: win.runSync(true) }
+                                MenuRow { label: Notes.syncConfigured
+                                              ? qsTr("Change Sync Folder…")
+                                              : qsTr("Choose Sync Folder…")
+                                          icon: "folder"
+                                          onPicked: syncFolderDialog.open() }
+                                MenuRow { visible: Notes.syncConfigured
+                                          label: qsTr("Turn Off Sync")
+                                          onPicked: {
+                                              win.showToast(
+                                                  Notes.clearSyncFolder()
+                                                  ? qsTr("Sync off — notes stay here and in the folder")
+                                                  : Notes.syncError) } } } }
                     } } }
         }
 
