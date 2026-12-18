@@ -26,13 +26,17 @@ Rectangle {
             flick.contentY = r.y + r.height - flick.height + 24
     }
     function scrollToEnd() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
-    color: Theme.dark ? "#1e1e21" : "#ffffff"
-    radius: 0
-    border.width: 0
+    color: Theme.content
+    radius: Theme.radiusCard
+    border.width: 1
+    border.color: Theme.separator
+    clip: true
     Flickable { id: flick; anchors.fill: parent; clip: true
         contentWidth: root.wrap ? width
                                 : Math.max(width, area.implicitWidth + 96)
-        contentHeight: area.implicitHeight + 56
+        // Bottom room so the floating format capsule never covers
+        // the last line when scrolled to the end.
+        contentHeight: area.implicitHeight + 108
         TextEdit { id: area
             // Generous margins; prose measure capped and centred.
             x: root.wrap ? Math.max(48, (flick.width - width) / 2) : 48
@@ -40,7 +44,10 @@ Rectangle {
             width: root.wrap ? Math.min(flick.width - 96, 760)
                              : Math.max(flick.width - 96, implicitWidth)
             readOnly: root.readOnly
-            color: Theme.text; selectionColor: Theme.selection
+            color: Theme.text
+            selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                    Theme.accent.b, 0.35)
+            selectedTextColor: Theme.text
             font.family: root.mono ? Theme.monoFont : Theme.font
             font.pixelSize: root.fontSize
             wrapMode: root.wrap ? TextEdit.Wrap : TextEdit.NoWrap
