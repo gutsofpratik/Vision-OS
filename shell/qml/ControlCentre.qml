@@ -514,3 +514,115 @@ Window {
                                            !Notifications.focusMode)
                             onHeld: win.view = "focus" }
                         // No Stage Manager in the compositor yet: honest
+                        // unavailable, never a persisted fake ON.
+                        CircleBtn { width: 66; height: 66
+                            visible: win.showStage
+                            glyph: "stage"
+                            name: "Stage"
+                            description: "Not available"
+                            on: false; available: false
+                            onClicked: win.status =
+                                "Stage isn't available yet" }
+                        CircleBtn { width: 66; height: 66
+                            visible: win.showMirror
+                            glyph: "mirror"; holdable: true
+                            name: "Screen mirroring"
+                            description: "Not available. Hold for Screen Cast."
+                            on: false; available: false
+                            onClicked: win.status =
+                                "Screen mirroring isn't available yet"
+                            onHeld: win.view = "cast" }
+                    }
+                    // Display card: label inside top-left, slider inside.
+                    Rectangle { id: displayCard; width: parent.width; height: 74
+                        radius: 23; color: Theme.card
+                        border.color: Theme.hairline; border.width: 1
+                        opacity: win.stage(2)
+                        transform: Translate { y: (1 - win.stage(2)) * 12 }
+                        Text { anchors.left: parent.left; anchors.leftMargin: 16
+                               anchors.top: parent.top; anchors.topMargin: 11
+                               text: "Display"; color: Theme.text
+                               font.family: Theme.font; font.pixelSize: 13
+                               font.bold: true }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 44
+                               anchors.top: parent.top; anchors.topMargin: 12
+                               text: System.brightness >= 0
+                                     ? System.brightness + "%" : "Not available"
+                               color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: 11 }
+                        Rectangle { width: 24; height: 24; radius: 12
+                            anchors.right: parent.right; anchors.rightMargin: 10
+                            anchors.top: parent.top; anchors.topMargin: 8
+                            color: dispExpandHover.hovered ? Theme.cardHover : Theme.off
+                            border.color: Theme.hairline; border.width: 1
+                            scale: dispExpandArea.pressed ? 0.9 : 1
+                            Behavior on scale { SpringAnimation {
+                                spring: Theme.springSnap
+                                damping: Theme.springDamping; epsilon: 0.002 } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Display details"
+                            SystemIcon { anchors.centerIn: parent
+                                name: "chevron-down"; width: 13; height: 13
+                                color: Theme.muted }
+                            HoverHandler { id: dispExpandHover }
+                            MouseArea { id: dispExpandArea
+                                anchors.fill: parent; anchors.margins: -6
+                                onClicked: win.view = "display" } }
+                        SliderLike { anchors.left: parent.left
+                            anchors.leftMargin: 16
+                            anchors.right: parent.right; anchors.rightMargin: 16
+                            anchors.bottom: parent.bottom; anchors.bottomMargin: 7
+                            icon: "sun"; iconRight: "sun"
+                            label: "Display brightness"
+                            enabled: System.brightness >= 0
+                            value: System.brightness >= 0 ? System.brightness : 0
+                            // Backend set*() runs CLIs synchronously;
+                            // debounce drags, commit on release.
+                            onMoved: v => { brightTimer.pending = v; brightTimer.restart() }
+                            onReleased: v => { brightTimer.stop()
+                                win.status = System.setBrightness(v)
+                                    ? "" : "Brightness couldn't change" } }
+                    }
+                    // Sound card: same, plus round AirPlay button right.
+                    Rectangle { id: soundCard; width: parent.width; height: 74
+                        radius: 23; color: Theme.card
+                        border.color: Theme.hairline; border.width: 1
+                        opacity: win.stage(3)
+                        transform: Translate { y: (1 - win.stage(3)) * 12 }
+                        Text { anchors.left: parent.left; anchors.leftMargin: 16
+                               anchors.top: parent.top; anchors.topMargin: 11
+                               text: "Sound"; color: Theme.text
+                               font.family: Theme.font; font.pixelSize: 13
+                               font.bold: true }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 44
+                               anchors.top: parent.top; anchors.topMargin: 12
+                               text: System.volume < 0 ? "Not available"
+                                     : System.volumeMuted ? "Muted"
+                                     : System.volume + "%"
+                               color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: 11 }
+                        Rectangle { width: 24; height: 24; radius: 12
+                            anchors.right: parent.right; anchors.rightMargin: 10
+                            anchors.top: parent.top; anchors.topMargin: 8
+                            color: sndExpandHover.hovered ? Theme.cardHover : Theme.off
+                            border.color: Theme.hairline; border.width: 1
+                            scale: sndExpandArea.pressed ? 0.9 : 1
+                            Behavior on scale { SpringAnimation {
+                                spring: Theme.springSnap
+                                damping: Theme.springDamping; epsilon: 0.002 } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Sound details"
+                            SystemIcon { anchors.centerIn: parent
+                                name: "chevron-down"; width: 13; height: 13
+                                color: Theme.muted }
+                            HoverHandler { id: sndExpandHover }
+                            MouseArea { id: sndExpandArea
+                                anchors.fill: parent; anchors.margins: -6
+                                onClicked: win.view = "sound" } }
+                        SliderLike { id: volSlider
+                            anchors.left: parent.left; anchors.leftMargin: 16
+                            anchors.right: airplayBtn.left; anchors.rightMargin: 10
+                            anchors.bottom: parent.bottom; anchors.bottomMargin: 7
+                            label: System.volumeMuted ? "Sound volume, muted"
+                                                       : "Sound volume"
+                            icon: System.volumeMuted ? "sound-mute" : "sound"
