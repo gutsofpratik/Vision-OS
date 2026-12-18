@@ -1,0 +1,22 @@
+# Vision OS glass-books package. Monorepo PKGBUILD: builds ../../apps/glass-books in place.
+# Build on Arch:  cd packaging/glass-books && makepkg -f   (glass-ui first)
+pkgname=glass-books
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Vision OS Books: Local library from your Books folder, with a text reader"
+arch=('x86_64')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+makedepends=('cmake' 'ninja')
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../../apps/glass-books" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
