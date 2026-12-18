@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.glassos.AlarmDaemon
+Exec=/usr/bin/glass-alarmd
+SystemdService=glass-alarmd.service
