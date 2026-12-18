@@ -4,7 +4,7 @@ import GlassUI
 import GlassFiles
 // Column (Miller) view: click a folder to open the next column,
 // click a file for a preview column with tag editing. Double-click
-// navigates/opens for real. Root column follows Files.path; drilling
+// navigates/opens for real. Root column follows root.model.path; drilling
 // down does not change it until you double-click.
 Item {
     id: root
@@ -15,15 +15,29 @@ Item {
     property var preview: null
     property var previewTags: []
     property int refreshTick: 0
+    // Dual pane: renders the pane model it is given (see FileList).
+    property var model: Files
+    property string paneId: ""
+    property bool paneActive: true
+    property var dropHandler: null
+    signal paneActivated()
+    property bool dragging: false
+    property bool dragForceCopy: false
+    function dragMimeFor(path) {
+        return { "text/uri-list": model.fileUrl(path),
+                 "text/plain": path,
+                 "application/x-vision-files": paneId + "\n"
+                     + (dragForceCopy ? "copy" : "auto") + "\n" + path }
+    }
     function reset() {
-        rootPath = Files.path
-        columns = [Files.path]; selections = [""]
+        rootPath = root.model.path
+        columns = [root.model.path]; selections = [""]
         previewPath = ""; preview = null; previewTags = []
     }
     function entries(path, tick) {
         // tick is a dependency only: bump it to re-read a column after
         // tags/filter change without losing the drill-down.
-        return tick >= 0 ? Files.entriesFor(path) : []
+        return tick >= 0 ? root.model.entriesFor(path) : []
     }
     function select(colIndex, entry) {
         selections = selections.slice(0, colIndex).concat([entry.path])
@@ -33,19 +47,20 @@ Item {
         } else {
             columns = columns.slice(0, colIndex + 1)
             previewPath = entry.path; preview = entry
-            previewTags = Files.tagsForPath(entry.path)
+            previewTags = root.model.tagsForPath(entry.path)
         }
     }
     Component.onCompleted: reset()
-    Connections { target: Files as QtObject
-        function onPathChanged() { if (Files.path !== root.rootPath) root.reset() }
+    Connections { target: root.model as QtObject
+        function onPathChanged() { if (root.model.path !== root.rootPath) root.reset() }
         function onTagsChanged() {
             root.refreshTick++
             if (root.previewPath.length > 0)
-                root.previewTags = Files.tagsForPath(root.previewPath)
+                root.previewTags = root.model.tagsForPath(root.previewPath)
         }
         function onFilterChanged() { root.refreshTick++ } }
     Flickable { id: flick; anchors.fill: parent; clip: true
+        interactive: !root.dragging
         contentWidth: row.implicitWidth; contentHeight: height
         flickableDirection: Flickable.HorizontalFlick
         Row { id: row; height: flick.height
@@ -58,6 +73,25 @@ Item {
                     width: 240; height: row.height; color: "transparent"
                     Rectangle { anchors.right: parent.right; width: 1
                                 height: parent.height; color: Theme.separator }
+                    DropArea { anchors.fill: parent; keys: ["text/uri-list"]
+                        onEntered: drag => {
+                            const a = root.dropHandler
+                                ? root.dropHandler("probe", drag,
+                                                   column.colPath, root.model)
+                                : ""
+                            if (a.length > 0)
+                                drag.accept(a === "copy" ? Qt.CopyAction
+                                                          : Qt.MoveAction)
+                            else drag.accepted = false }
+                        onDropped: drop => {
+                            const a = root.dropHandler
+                                ? root.dropHandler("drop", drop,
+                                                   column.colPath, root.model)
+                                : ""
+                            if (a.length > 0)
+                                drop.accept(a === "copy" ? Qt.CopyAction
+                                                          : Qt.MoveAction)
+                            else drop.accepted = false } }
                     ListView { id: list; anchors.fill: parent
                         anchors.margins: 8; clip: true
                         model: root.entries(column.colPath, root.refreshTick)
@@ -66,8 +100,12 @@ Item {
                             width: list.width; height: 30; radius: 8
                             color: root.selections[column.colIndex]
                                        === entryRow.modelData.path
-                                   ? Theme.selection
+                                   ? (root.paneActive ? Theme.selection
+                                                      : Theme.sidebarSelection)
                                    : (area.containsMouse ? Theme.hover : "transparent")
+                            border.width: folderDrop.containsDrag ? 2 : 0
+                            border.color: Theme.accent
+                            opacity: dragHandler.active ? 0.55 : 1
                             FileIcon { anchors.left: parent.left; anchors.leftMargin: 5
                                    anchors.verticalCenter: parent.verticalCenter
                                    width: 20; height: 20
@@ -95,10 +133,55 @@ Item {
                                    color: Theme.muted }
                             MouseArea { id: area; anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: root.select(column.colIndex,
-                                                       entryRow.modelData)
-                                onDoubleClicked: Files.openPath(
-                                                     entryRow.modelData.path) } } }
+                                onPressed: mouse => {
+                                    root.paneActivated()
+                                    root.dragForceCopy =
+                                        (mouse.modifiers & Qt.AltModifier) !== 0
+                                    root.select(column.colIndex,
+                                                entryRow.modelData) }
+                                onDoubleClicked: root.model.openPath(
+                                                     entryRow.modelData.path) }
+                            DragHandler { id: dragHandler; target: null
+                                acceptedButtons: Qt.LeftButton
+                                dragThreshold: 10
+                                grabPermissions:
+                                    PointerHandler.CanTakeOverFromItems
+                                    | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+                                onActiveChanged: {
+                                    root.dragging = active
+                                    if (active) root.paneActivated() } }
+                            Drag.active: dragHandler.active
+                            Drag.dragType: Drag.Automatic
+                            Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
+                            Drag.proposedAction: root.dragForceCopy
+                                ? Qt.CopyAction : Qt.MoveAction
+                            Drag.keys: ["text/uri-list",
+                                        "application/x-vision-files"]
+                            Drag.mimeData: root.dragMimeFor(
+                                               entryRow.modelData.path)
+                            Drag.hotSpot.x: width / 2
+                            Drag.hotSpot.y: height / 2
+                            DropArea { id: folderDrop; anchors.fill: parent
+                                enabled: entryRow.modelData.isDir
+                                keys: ["text/uri-list"]
+                                onEntered: drag => {
+                                    const a = root.dropHandler
+                                        ? root.dropHandler("probe", drag,
+                                              entryRow.modelData.path,
+                                              root.model) : ""
+                                    if (a.length > 0)
+                                        drag.accept(a === "copy"
+                                            ? Qt.CopyAction : Qt.MoveAction)
+                                    else drag.accepted = false }
+                                onDropped: drop => {
+                                    const a = root.dropHandler
+                                        ? root.dropHandler("drop", drop,
+                                              entryRow.modelData.path,
+                                              root.model) : ""
+                                    if (a.length > 0)
+                                        drop.accept(a === "copy"
+                                            ? Qt.CopyAction : Qt.MoveAction)
+                                    else drop.accepted = false } } } }
                     Text { anchors.centerIn: parent; visible: list.count === 0
                            text: qsTr("Empty"); color: Theme.muted
                            font.family: Theme.font; font.pixelSize: 11 } } }
@@ -110,7 +193,7 @@ Item {
                     Item { width: parent.width; height: 150
                         Image { anchors.fill: parent
                                 visible: root.preview !== null && root.preview.isImage
-                                source: visible ? Files.fileUrl(root.previewPath) : ""
+                                source: visible ? root.model.fileUrl(root.previewPath) : ""
                                 asynchronous: true; cache: true
                                 fillMode: Image.PreserveAspectFit
                                 sourceSize.width: 464; sourceSize.height: 300 }
@@ -152,7 +235,7 @@ Item {
                                        name: "x"; width: 10; height: 10
                                        color: Theme.muted }
                                 MouseArea { anchors.fill: parent
-                                    onClicked: Files.setTagsForPath(
+                                    onClicked: root.model.setTagsForPath(
                                         root.previewPath,
                                         root.previewTags.filter(
                                             function(t) { return t !== chip.modelData })) } } } }
@@ -163,10 +246,10 @@ Item {
                         GlassButton { id: addTagButton; label: qsTr("Add")
                             onClicked: {
                                 if (newTag.text.trim().length === 0) return
-                                Files.setTagsForPath(root.previewPath,
+                                root.model.setTagsForPath(root.previewPath,
                                     root.previewTags.concat([newTag.text.trim()]))
                                 newTag.text = ""
                             } } }
                     GlassButton { label: qsTr("Open"); primary: true
-                                  onClicked: Files.openPath(root.previewPath) } } } } }
+                                  onClicked: root.model.openPath(root.previewPath) } } } } }
 }
