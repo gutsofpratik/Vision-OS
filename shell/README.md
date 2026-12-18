@@ -1,0 +1,82 @@
+# glass-shell — Qt 6/QML shell
+
+Status: **compiled + offscreen-smoke-tested 2026-12-17** (Ubuntu Qt 6.4.2,
+`../scripts/check-compile.sh`) in plain-window fallback mode: Ubuntu noble
+ships only Qt5 LayerShellQt, so CMake warns loudly and surfaces stay plain
+windows. Real layer-shell behaviour is Arch-only and still untested.
+Not bootable-ISO proof; see `../README.md`.
+The 2026-12-18 shell deepening (search grammar, launcher icons, brightness,
+PAM lock) is **structural-lint only so far — not compiled, not booted**;
+the next Arch build + QEMU boot is its proof gate.
+
+Surfaces (layer-shell Windows configured in `src/main.cpp` by objectName):
+menu bar (28px, exclusive zone, clock, battery only if present, Search/
+Controls), Dock (fixed plate, icons magnify upward, separator before
+Downloads/Trash, real apps from XDG desktop entries), launcher grid
+(real resolved icon files, letter-tile fallback, type-to-filter, keyboard
+navigation), search (prefix grammar below), control centre (blue ON/grey
+OFF, real nmcli/bluetoothctl/wpctl/brightnessctl via `SystemController`,
+unavailable backends labelled and inert, failures shown not faked), lock
+(desktop-style, date+time top-centre, PAM password verify when libpam was
+present at build time; otherwise a labelled prototype unlock that is
+explicitly not authentication), notification centre (menu-bar clock click;
+grouped by app, dismiss/snooze/clear, Focus quiet mode — critical only
+banners — persisted in QSettings), banner toasts (top-right, spring entry,
+sender timeout, click opens centre), widgets panel (clock/calendar/
+weather/battery; Edit hides/removes/reorders/resizes, layout persisted via
+QSettings `ShellPrefs`; weather is an honest no-provider placeholder, no
+invented temperature; battery only when present).
+
+Notifications D-Bus: `src/notificationserver.cpp` is a real
+`org.freedesktop.Notifications` server (adaptor: Notify incl. replaces_id,
+CloseNotification, GetCapabilities = body+actions only, GetServerInformation,
+NotificationClosed/ActionInvoked signals; markup stripped, not rendered; no
+image-data/sound/inline-reply). It never steals the service name — if another
+daemon owns it, the centre shows that plainly. Verified 2026-12-18 under
+`dbus-run-session` + gdbus (Notify→id, replace, close) and offscreen
+screenshots (`../screenshots/shell-notifications.png`, `shell-widgets.png`,
+`shell-banners.png`; demo items seeded only via `GLASS_DEMO_NOTIFICATIONS=1`
+and labelled "(demo)"). Compile + qmllint (0 warnings) + 3s offscreen smoke
+passed on Ubuntu Qt 6.4.2 the same day; layer-shell anchoring of the new
+top-right surfaces is Arch-only and still untested on a compositor.
+
+Search grammar: `>` actions, `a:` apps, `f:` files (bounded filename walk
+of the user's document folders, no content index claimed), `c:` controls &
+settings panes, `=` calculator (recursive-descent parser, never `eval`;
+Enter copies the result). No prefix mixes apps/settings/actions/files and
+detects expressions. Hinglish synonyms map to real targets: `awaz` →
+Sound settings, `tasveer` → Photos, `hisaab` → Calculator, `roshni` →
+Display. Settings rows launch the Settings app — pane deep-linking is not
+wired in glass-settings yet and the row detail says so.
+
+Lock/PAM: `SystemController::authenticate()` runs `pam_authenticate` +
+`pam_acct_mgmt` on a worker thread against `/etc/pam.d/glass-shell` when
+that service file exists, else the stock Arch `system-auth` stack
+(pam_unix). Wrong passwords shake and stay locked; Escape never unlocks.
+Packaging still owes: a `pam` build/runtime dependency and ideally an
+`/etc/pam.d/glass-shell` service file (`auth include system-auth` etc.) —
+both live outside `shell/` and are not done here.
+
+C++: `AppsModel` scans .desktop files (incl. Flatpak exports), resolves
+icon names to real hicolor/pixmaps files, exposes entries/keywords/
+categories for search, bounded file search, launches via QProcess;
+`SystemController` reads battery/backlight from /sys, radios/volume via
+CLI (availability reported separately from on/off), brightness via
+brightnessctl with a sysfs-write fallback (clamped 5–100%).
+QML singletons `Theme`/`ShellState`; glass = translucent panel + hairline,
+SDF refraction belongs in a KWin effect, not faked in QML.
+
+Build (Arch): `sudo pacman -S qt6-base qt6-declarative layer-shell-qt pam cmake ninja`
+
+```sh
+cmake -B build -G Ninja && cmake --build build
+./build/glass-shell   # needs KWin Wayland session
+../scripts/check-shell.sh   # qmllint when available, structural lint otherwise
+```
+
+Package: `../packaging/glass-shell/PKGBUILD` (monorepo, builds this dir),
+then `../scripts/build-local-repo.sh` → local `[glassos]` pacman repo that
+the ISO profile consumes.
+
+Design law: macOS-first, original artwork only, Inter + Noto Devanagari +
+JetBrains Mono, 13px density, interruptible no-bounce motion.
