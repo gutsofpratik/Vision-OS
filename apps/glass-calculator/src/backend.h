@@ -1,0 +1,77 @@
+#pragma once
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+// Hand-written recursive-descent parser (no eval, ever) + unit converter.
+// Supports implicit multiplication (2π, 3(1+2)), factorial, percent
+// postfix vs modulo, scientific notation, DEG/RAD trig, ans, and a
+// non-recording preview for live display. Converter factors are exact
+// definitions where they exist; temperature is affine; SI data units
+// (KB = 1000 B) and binary units (KiB = 1024 B) stay honestly separate.
+// Tape + memory + Math Notes + UI prefs persist in QSettings
+// (per-user config, local only).
+class CalcBackend : public QObject {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Calc)
+    QML_SINGLETON
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(double memory READ memory NOTIFY changed)
+    Q_PROPERTY(bool hasMemory READ hasMemory NOTIFY changed)
+    Q_PROPERTY(QStringList tape READ tape NOTIFY changed)
+    Q_PROPERTY(QVariantList tapeEntries READ tapeEntries NOTIFY changed)
+    // Math Notes document: persisted on every edit (debounce is the
+    // caller's job if it wants one; the write itself is one QSettings
+    // value, sync'd on quit by QSettings' own destructor handling).
+    Q_PROPERTY(QString notes READ notes WRITE setNotes NOTIFY changed)
+public:
+    explicit CalcBackend(QObject* parent = nullptr);
+    QString error() const { return m_error; }
+    double memory() const { return m_memory; }
+    bool hasMemory() const { return m_memory != 0.0; }
+    QStringList tape() const;
+    QVariantList tapeEntries() const { return m_entries; }
+    // degrees: trig input / inverse-trig output in degrees when true.
+    // record=false is a pure preview: no tape entry, error untouched
+    // unless it is the recording call.
+    Q_INVOKABLE QVariant evaluateEx(const QString& expr, bool degrees, bool record);
+    Q_INVOKABLE double evaluate(const QString& expr); // compat: radians, records
+    Q_INVOKABLE QString format(double value) const;   // grouped, trimmed, sci when huge/tiny
+    Q_INVOKABLE void memoryClear();
+    Q_INVOKABLE void memoryStore(double v);
+    Q_INVOKABLE void memoryAdd(double v);
+    Q_INVOKABLE void memorySubtract(double v);
+    Q_INVOKABLE void clearTape();
+    Q_INVOKABLE void removeTape(int index);
+    Q_INVOKABLE QStringList categories() const;
+    Q_INVOKABLE QStringList units(const QString& category) const;
+    Q_INVOKABLE QString unitName(const QString& category, const QString& unit) const;
+    // {ok, value, text, formula, error}; record=false previews without
+    // spamming the tape on every unit click.
+    Q_INVOKABLE QVariant convertEx(double value, const QString& category,
+                                   const QString& from, const QString& to, bool record);
+    Q_INVOKABLE QVariant convert(double value, const QString& category,
+                                 const QString& from, const QString& to);
+    Q_INVOKABLE bool copyText(const QString& text);
+    Q_INVOKABLE QString clipboardText() const;
+    // Dev-only: true when GLASS_DEMO_SEED is set, so screenshot QA
+    // seeds a representative example instead of an empty window.
+    Q_INVOKABLE bool screenshotDemo() const { return !qgetenv("GLASS_DEMO_SEED").isEmpty(); }
+    QString notes() const { return m_notes; }
+    void setNotes(const QString& text);
+    // Small UI-state prefs (mode, degrees, RPN, programmer base/binary):
+    // same QSettings store as tape/memory, "ui/" prefixed keys.
+    Q_INVOKABLE QVariant prefGet(const QString& key, const QVariant& fallback) const;
+    Q_INVOKABLE void prefSet(const QString& key, const QVariant& value);
+signals: void changed();
+private:
+    void pushTape(const QString& expr, const QString& result, const QString& kind);
+    void save() const;
+    QString m_error;
+    double m_memory = 0;
+    double m_ans = 0;
+    bool m_hasAns = false;
+    QVariantList m_entries; // {expr, result, kind}, newest first
+    QString m_notes;
+};
