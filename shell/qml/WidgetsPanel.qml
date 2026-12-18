@@ -17,6 +17,15 @@ Window {
     // customize/*): off means the panel does not open. Widget layout
     // itself (hide/reorder/resize) persists below via ShellPrefs.
     property bool enabledPref: true
+    // Settings > Desktop & Dock > Dim widgets on desktop:
+    // Always dims, Never doesn't, Automatically dims until the
+    // pointer is over the panel.
+    property string dimMode: "Automatically"
+    property bool panelHovered: false
+    readonly property real dimOpacity:
+        win.dimMode === "Always" ? 0.55
+        : win.dimMode === "Never" ? 1
+        : win.panelHovered || win.editing ? 1 : 0.7
     property bool open: ShellState.widgetsOpen && win.enabledPref
     function refreshPrefs() {
         var v = ShellPrefs.sharedGet(
@@ -24,6 +33,11 @@ Window {
         win.enabledPref = v === "" || v === undefined || v === null
             ? true : (v === true || v === "true" || v === 1 || v === "1")
         if (!win.enabledPref) ShellState.widgetsOpen = false
+        var dim = String(ShellPrefs.sharedGet(
+            "customize/desktop-dock-dim-widgets-on-desktop",
+            "Automatically"))
+        win.dimMode = ["Always", "Never"].indexOf(dim) >= 0
+            ? dim : "Automatically"
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
@@ -236,7 +250,9 @@ Window {
             onTriggered: win.refreshClock() }
 
     GlassPanel { id: panel
-        opacity: win.open ? 1 : 0
+        opacity: win.open ? win.dimOpacity : 0
+        color: Theme.stylePlate
+        HoverHandler { onHoveredChanged: win.panelHovered = hovered }
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
         transform: Translate { y: win.open ? 0 : -14
