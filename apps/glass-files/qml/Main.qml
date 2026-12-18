@@ -123,6 +123,10 @@ GlassWindow {
     Timer { id: errorTimer; interval: 6000; onTriggered: win.errorText = "" }
     Timer { id: noticeTimer; interval: 4000; onTriggered: win.noticeText = "" }
     Component.onCompleted: {
+        if (initialLocation === "trash://" || initialLocation === "trash:///")
+            Files.navigateStandard("trash")
+        else if (initialLocation.length > 0)
+            Files.goToPath(initialLocation)
         if (dualPane && !pane2Ready) {
             if (Files.specialMode.length === 0
                     && Files.tagFilter.length === 0)
