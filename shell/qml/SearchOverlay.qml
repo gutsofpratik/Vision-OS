@@ -43,6 +43,11 @@ Window {
     property bool showFiles: true
     property bool showSettings: true
     property bool showCalc: true
+    // Settings > Search suggestions: recent searches + clipboard
+    // history, both live via watcher. Turning either off clears
+    // its store (privacy), not just hides the rows.
+    property bool showHistory: true
+    property bool showClipboard: true
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
         return v === true || v === "true" || v === 1 || v === "1"
@@ -53,17 +58,26 @@ Window {
     }
     function refreshPrefs() {
         var before = [win.showApps, win.showFiles, win.showSettings,
-                      win.showCalc].join(",")
+                      win.showCalc, win.showHistory,
+                      win.showClipboard].join(",")
         win.showApps = win.pref("search-applications", true)
         win.showFiles = win.pref("search-files-and-folders", true)
         win.showSettings = win.pref("search-system-settings", true)
         win.showCalc = win.pref("search-calculator-and-conversions",
                                 true)
+        win.showHistory = win.pref("search-show-search-history", true)
+        win.showClipboard = win.pref("search-clipboard-history-in-search",
+                                     true)
+            && win.pref("search-clipboard-history", true)
+        if (!win.showHistory)
+            ShellPrefs.setString("search/history", "[]")
+        if (!win.showClipboard) System.clearClipboardHistory()
         // The watcher fires for any shared-store write (wallpaper,
         // appearance...); only a category change rebuilds results,
         // so an unrelated write never resets the selection.
         if (win.open && before !== [win.showApps, win.showFiles,
-                win.showSettings, win.showCalc].join(","))
+                win.showSettings, win.showCalc, win.showHistory,
+                win.showClipboard].join(","))
             win.rebuild()
     }
     Connections { target: ShellPrefs
@@ -156,6 +170,41 @@ Window {
             return y.score - x.score || x.row.label.localeCompare(y.row.label)
         })
         for (i = 0; i < Math.min(limit, scored.length); ++i) out.push(scored[i].row)
+        return out
+    }
+    function searchHistory() {
+        if (!win.showHistory) return []
+        try {
+            var arr = JSON.parse(ShellPrefs.getString("search/history",
+                                                      "[]"))
+            return Array.isArray(arr) ? arr : []
+        } catch (e) { return [] }
+    }
+    function recordHistory(q) {
+        if (!win.showHistory || q.trim() === "") return
+        var hist = win.searchHistory().filter(function(h) {
+            return h.toLowerCase() !== q.trim().toLowerCase() })
+        hist.unshift(q.trim())
+        ShellPrefs.setString("search/history",
+                             JSON.stringify(hist.slice(0, 8)))
+    }
+    function historyResults(t, limit) {
+        var out = [], hist = win.searchHistory()
+        for (var i = 0; i < hist.length && out.length < limit; ++i)
+            if (t === "" || hist[i].toLowerCase().indexOf(t) >= 0)
+                out.push({ kind: "history", label: hist[i],
+                           detail: "Recent search", icon: "" })
+        return out
+    }
+    function clipboardResults(t, limit) {
+        if (!win.showClipboard || t.length < 2) return []
+        var out = [], hist = System.clipboardHistory()
+        for (var i = 0; i < hist.length && out.length < limit; ++i)
+            if (hist[i].toLowerCase().indexOf(t) >= 0)
+                out.push({ kind: "clipboard",
+                           label: hist[i].split("\n")[0].substring(0, 80),
+                           detail: "Clipboard", icon: "",
+                           value: hist[i] })
         return out
     }
     function settingsResults(t, limit) {
@@ -354,7 +403,8 @@ Window {
                       .concat(win.actionResults(win.term, 7, true))
             }
         } else if (t === "") {
-            out = win.appResults("", 9)
+            out = win.historyResults("", 4)
+                  .concat(win.appResults("", 9))
         } else {
             if ((/^[0-9]/.test(t) || t.charAt(0) === "(" || t.charAt(0) === ".")
                     && /[+\-*/%^]/.test(t)) {
@@ -365,6 +415,8 @@ Window {
                      .concat(win.appResults(t, 6))
                      .concat(win.actionResults(t, 3, false))
             if (t.length >= 2) out = out.concat(win.fileResults(t, 4))
+                .concat(win.clipboardResults(t, 3))
+                .concat(win.historyResults(t, 2))
         }
         win.rebuilding = true
         win.results = out
@@ -374,7 +426,9 @@ Window {
     function kindLabel(kind) {
         return kind === "app" ? "App" : kind === "file" ? "File"
              : kind === "settings" ? "Settings" : kind === "action" ? "Action"
-             : kind === "calc" ? "Calculator" : ""
+             : kind === "calc" ? "Calculator"
+             : kind === "history" ? "Recent"
+             : kind === "clipboard" ? "Clipboard" : ""
     }
     function emptyText() {
         if (win.mode === "apps" && !win.showApps)
@@ -431,6 +485,13 @@ Window {
     }
     function activate(r) {
         if (!r || r.kind === "none") return
+        if (r.kind === "history") { field.text = r.label; return }
+        if (r.kind === "clipboard") {
+            win.status = System.copyText(r.value)
+                ? "Copied from clipboard history" : "Copy failed"
+            return
+        }
+        win.recordHistory(field.text)
         if (r.kind === "app") {
             if (Apps.launch(r.index)) ShellState.closeOverlays()
             else win.status = "Could not launch " + r.label
