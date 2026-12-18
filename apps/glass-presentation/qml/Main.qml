@@ -138,3 +138,11 @@ GlassWindow {
             GlassButton { label: qsTr("← Prev"); enabled: win.current > 0
                           onClicked: win.go(win.current - 1) }
             Text { anchors.verticalCenter: parent.verticalCenter; color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   text: (win.current + 1) + " / " + win.slides.length }
+            GlassButton { label: qsTr("Next →")
+                          enabled: win.current < win.slides.length - 1
+                          onClicked: win.go(win.current + 1) }
+            GlassButton { label: qsTr("Exit (Esc)"); onClicked: win.presenting = false } }
+    }
+}
