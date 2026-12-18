@@ -24,6 +24,8 @@ class SystemController : public QObject {
     Q_PROPERTY(int brightness READ brightness NOTIFY changed)
     Q_PROPERTY(int battery READ battery NOTIFY changed)
     Q_PROPERTY(QString userName READ userName CONSTANT)
+    // Installer-written ~/.vision-hint (empty when none saved).
+    Q_PROPERTY(QString passwordHint READ passwordHint CONSTANT)
     Q_PROPERTY(bool authAvailable READ authAvailable NOTIFY changed)
     Q_PROPERTY(bool authenticating READ authenticating NOTIFY changed)
     // Caps Lock for the lock screen. Real state, honestly sourced:
@@ -48,6 +50,7 @@ public:
     int brightness() const { return m_bright; }    // -1 = no backlight (desktop/VM)
     int battery() const { return m_batt; }         // -1 = no battery (desktop/VM)
     QString userName() const;
+    QString passwordHint() const;
     bool authAvailable() const;
     bool authenticating() const { return m_authenticating; }
     bool capsLock() const { return m_capsLock; }
