@@ -97,6 +97,26 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                 setStatus(QStringLiteral("%1 cancelled.").arg(m_job), false);
             }
         } else if (es != QProcess::NormalExit || code != 0) {
+            // Encrypted archive: pause for the password and retry the
+            // same action on submit, instead of a dead-end failure.
+            // (Extract's pre-probe normally catches this before any
+            // writing; a wrong password can still land here.)
+            if ((job == Job::List || job == Job::Verify
+                 || job == Job::Extract)
+                    && passwordFailure(m_outBuffer + err)) {
+                const PwAction action = job == Job::List ? PwAction::List
+                    : job == Job::Verify ? PwAction::Verify
+                                         : PwAction::Extract;
+                const bool wrong = m_jobHadPassword;
+                m_passwords.remove(m_jobArchivePath);
+                if (job == Job::List) {
+                    m_rows.clear(); m_entries.clear(); m_unsafeCount = 0;
+                }
+                askPassword(action, m_jobArchivePath,
+                            m_jobIntoNewFolder, wrong);
+                emit changed();
+                return;
+            }
             QString detail = err.isEmpty() ? QString()
                 : QStringLiteral(": ") + err.left(400);
             if (job == Job::Create && !m_partialPath.isEmpty()
@@ -114,14 +134,24 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
             m_totalText = formatBytes(total);
             QFileInfo info(m_pendingArchive);
             m_archiveName = info.fileName();
+            m_archiveEncrypted = false;
+            for (const QVariant& rv : m_rows)
+                if (rv.toMap().value(QStringLiteral("encrypted")).toBool())
+                    m_archiveEncrypted = true;
             m_archiveInfo = QStringLiteral("%1 · %2 on disk")
                 .arg(formatOf(m_pendingArchive).toUpper(), formatBytes(info.size()));
+            if (m_archiveEncrypted)
+                m_archiveInfo += QStringLiteral(" · password-protected");
             if (m_unsafeCount > 0)
                 setStatus(QStringLiteral("%1 entries, %2 uncompressed. %3 entr%4 unsafe — extract will refuse this archive.")
                               .arg(m_rows.size()).arg(m_totalText)
                               .arg(m_unsafeCount)
                               .arg(m_unsafeCount == 1 ? QStringLiteral("y is")
                                                       : QStringLiteral("ies are")), true);
+            else if (m_archiveEncrypted
+                     && !m_passwords.contains(m_pendingArchive))
+                setStatus(QStringLiteral("%1 entries, %2 uncompressed. Password-protected — extract will ask for the password.")
+                              .arg(m_rows.size()).arg(m_totalText), false);
             else
                 setStatus(QStringLiteral("%1 entries, %2 uncompressed. Extract checks every path again before writing.")
                               .arg(m_rows.size()).arg(m_totalText), false);
@@ -255,11 +285,90 @@ void ArchiveBackend::clearConflict() {
     m_pendingEntryCount = 0;
     m_pendingIntoNewFolder = false;
 }
+namespace {
+// 7z prompts once per encrypted entry when the password is wrong
+// (zip especially), and blocks on stdin EOF instead of failing.
+// Feeding the same password repeatedly lets it fail fast with
+// "Wrong password"; a correct password is consumed once and the
+// rest is simply never read. Still stdin-only, never argv.
+QString passwordStdin(const QString& password) {
+    return (password + QLatin1Char('\n')).repeated(128);
+}
+} // namespace
+bool ArchiveBackend::passwordFailure(const QString& output) {
+    const QString o = output.toLower();
+    return o.contains(QStringLiteral("enter password"))
+        || o.contains(QStringLiteral("wrong password"))
+        || o.contains(QStringLiteral("incorrect password"))
+        || o.contains(QStringLiteral("unable to get password"))
+        || o.contains(QStringLiteral("password is incorrect"))
+        || o.contains(QStringLiteral("cannot open encrypted"));
+}
+QString ArchiveBackend::passwordArchiveName() const {
+    return QFileInfo(m_pwPath).fileName();
+}
+void ArchiveBackend::askPassword(PwAction action, const QString& path,
+                                 bool intoNewFolder, bool wrong) {
+    m_pwAction = action;
+    m_pwPath = path;
+    m_pwIntoNewFolder = intoNewFolder;
+    m_passwordPending = true;
+    m_passwordError = wrong
+        ? QStringLiteral("That password did not work — try again.")
+        : QString();
+    setStatus(wrong
+        ? QStringLiteral("Wrong password for %1 — nothing was written.")
+              .arg(QFileInfo(path).fileName())
+        : QStringLiteral("%1 is password-protected — enter its password to continue. Nothing was written.")
+              .arg(QFileInfo(path).fileName()), wrong);
+}
+void ArchiveBackend::clearPasswordPause() {
+    m_passwordPending = false;
+    m_pwAction = PwAction::None;
+    m_pwPath.clear();
+    m_passwordError.clear();
+}
+void ArchiveBackend::submitPassword(const QString& password) {
+    if (!m_passwordPending) return;
+    const PwAction action = m_pwAction;
+    const QString path = m_pwPath;
+    const bool intoNewFolder = m_pwIntoNewFolder;
+    // Session-only, in memory, keyed by archive path; forgotten on
+    // cancel or when an attempt proves it wrong.
+    m_passwords.insert(path, password);
+    clearPasswordPause();
+    if (action == PwAction::List) list(path);
+    else if (action == PwAction::Verify) verify(path);
+    else if (action == PwAction::Extract) extract(path, intoNewFolder);
+    emit changed();
+}
+void ArchiveBackend::cancelPassword() {
+    if (!m_passwordPending) return;
+    m_passwords.remove(m_pwPath);
+    clearPasswordPause();
+    setStatus(QStringLiteral("Password entry cancelled — nothing was written."),
+              false);
+    emit changed();
+}
 void ArchiveBackend::startExtract(const QString& full, const QString& dest,
                                   bool intoNewFolder, int entryCount,
                                   bool skipExisting, int conflictCount) {
     QString exe; QStringList la, ea;
-    if (!toolFor(full, exe, la, ea, dest, skipExisting)) {
+    const bool havePassword = m_passwords.contains(full);
+    if (havePassword && formatOf(full) == QStringLiteral("zip")) {
+        // Encrypted zip through 7z: password on stdin, never unzip -P
+        // on argv where a process listing would show it.
+        exe = QStandardPaths::findExecutable(QStringLiteral("7z"));
+        ea = {QStringLiteral("x"), QStringLiteral("-y"),
+              QStringLiteral("-bsp1"),
+              skipExisting ? QStringLiteral("-aos")
+                           : QStringLiteral("-aoa"),
+              QStringLiteral("-o") + dest, full};
+        if (exe.isEmpty()) {
+            setStatus(QStringLiteral("7z is needed to extract a password-protected zip without exposing the password. Nothing extracted."), true);
+            emit changed(); return;
+        }
+    } else if (!toolFor(full, exe, la, ea, dest, skipExisting)) {
         setStatus(QStringLiteral("No archive tool installed for this format. Nothing extracted."), true);
         emit changed(); return;
     }
@@ -278,9 +387,13 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
     else
         success = QStringLiteral("Extracted %1 entries into %2, replacing %3 existing item(s).")
                       .arg(entryCount).arg(dest).arg(conflictCount);
+    m_jobArchivePath = full;
+    m_jobIntoNewFolder = intoNewFolder;
     runJob(Job::Extract, exe, ea,
            QStringLiteral("Extracting %1").arg(QFileInfo(full).fileName()),
-           success);
+           success, QString(),
+           havePassword ? passwordStdin(m_passwords.value(full))
+                        : QString());
 }
 void ArchiveBackend::resolveExtractConflict(bool replace) {
     if (!m_conflictPending) return;
@@ -306,7 +419,8 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
     rows.clear(); names.clear(); totalBytes = 0;
     int unsafe = 0;
     auto addRow = [&](const QString& name, qint64 size, bool folder,
-                      bool link, const QString& linkTarget, QChar type) {
+                      bool link, const QString& linkTarget, QChar type,
+                      bool encrypted = false) {
         if (name.isEmpty()) return;
         bool bad = pathUnsafe(name)
             || type == QLatin1Char('c') || type == QLatin1Char('b')
@@ -323,6 +437,7 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             {QStringLiteral("folder"), folder},
             {QStringLiteral("link"), link},
             {QStringLiteral("linkTarget"), linkTarget},
+            {QStringLiteral("encrypted"), encrypted},
             {QStringLiteral("unsafe"), bad}};
     };
     const QStringList lines = output.split(QLatin1Char('\n'));
@@ -363,7 +478,7 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
         bool pastHeader = false;
         QString name, attrs;
         qint64 size = 0;
-        bool folder = false;
+        bool folder = false, encrypted = false;
         auto flush = [&] {
             // Some 7z builds omit "Folder = +"; the Attributes field
             // still says it ("D drwxr-xr-x" vs "A -rw-r--r--").
@@ -372,8 +487,9 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             if (!name.isEmpty())
                 addRow(name, size, isFolder,
                        attrs.contains(QLatin1Char('l')), QString(),
-                       QLatin1Char('-'));
+                       QLatin1Char('-'), encrypted);
             name.clear(); attrs.clear(); size = 0; folder = false;
+            encrypted = false;
         };
         for (const QString& raw : lines) {
             QString line = raw.trimmed();
@@ -390,6 +506,8 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             else if (key == QStringLiteral("Folder"))
                 folder = value == QStringLiteral("+");
             else if (key == QStringLiteral("Attributes")) attrs = value;
+            else if (key == QStringLiteral("Encrypted"))
+                encrypted = value == QStringLiteral("+");
         }
         flush();
     }
@@ -420,7 +538,8 @@ QString ArchiveBackend::unsafeReason(const QVariantList& rows) const {
 void ArchiveBackend::runJob(Job job, const QString& exe,
                             const QStringList& args, const QString& what,
                             const QString& successStatus,
-                            const QString& workingDirectory) {
+                            const QString& workingDirectory,
+                            const QString& stdinData) {
     if (m_busy) {
         setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
         emit changed(); return;
@@ -431,13 +550,23 @@ void ArchiveBackend::runJob(Job job, const QString& exe,
     m_progressLines = 0; m_progressPercent = -1;
     setStatus(what + QStringLiteral("…"), false);
     emit changed();
-    // No stdin: a password prompt (encrypted archive) must fail fast
-    // with the tool's message, never hang waiting for input.
-    m_proc.setStandardInputFile(QProcess::nullDevice());
+    // No stdin by default: a password prompt must fail fast with the
+    // tool's message, never hang. With a password, it goes to the
+    // tool's stdin pipe (7z reads it from there) — never argv, so it
+    // cannot leak through a process listing.
+    m_jobHadPassword = !stdinData.isEmpty();
+    if (stdinData.isEmpty())
+        m_proc.setStandardInputFile(QProcess::nullDevice());
+    else
+        m_proc.setStandardInputFile(QString());
     // Empty resets to this process's directory (QProcess semantics), so
     // a create job's folder never leaks into a later list/extract job.
     m_proc.setWorkingDirectory(workingDirectory);
     m_proc.start(exe, args);
+    if (!stdinData.isEmpty()) {
+        m_proc.write(stdinData.toUtf8());
+        m_proc.closeWriteChannel();
+    }
 }
 void ArchiveBackend::cancel() {
     if (!m_busy) return;
@@ -446,6 +575,7 @@ void ArchiveBackend::cancel() {
 }
 void ArchiveBackend::list(const QString& path) {
     clearConflict(); // a paused extract belongs to the previous archive
+    clearPasswordPause();
     QString full = expand(path);
     QString exe; QStringList la, ea;
     if (!QFileInfo(full).isFile()) {
@@ -460,9 +590,12 @@ void ArchiveBackend::list(const QString& path) {
         emit changed(); return;
     }
     m_pendingArchive = full;
+    m_jobArchivePath = full;
     runJob(Job::List, exe, la,
            QStringLiteral("Listing %1").arg(QFileInfo(full).fileName()),
-           QString());
+           QString(), QString(),
+           m_passwords.contains(full)
+               ? passwordStdin(m_passwords.value(full)) : QString());
 }
 QString ArchiveBackend::extractDestination(const QString& path,
                                            bool intoNewFolder) const {
@@ -484,6 +617,7 @@ bool ArchiveBackend::destinationExists(const QString& path) const {
 }
 void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
     clearConflict(); // superseded by this extract's own conflict check
+    clearPasswordPause();
     QString full = expand(path);
     QString exe; QStringList la, ea;
     if (!QFileInfo(full).isFile()) {
@@ -500,15 +634,30 @@ void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
         emit changed(); return;
     }
     // Safety: inspect every entry before letting any tool write files.
+    const bool havePassword = m_passwords.contains(full);
     QProcess probe;
-    probe.setStandardInputFile(QProcess::nullDevice());
+    if (!havePassword)
+        probe.setStandardInputFile(QProcess::nullDevice());
     probe.start(exe, la);
+    if (havePassword) {
+        probe.write((passwordStdin(m_passwords.value(full))).toUtf8());
+        probe.closeWriteChannel();
+    }
     if (!probe.waitForFinished(30000)) {
         setStatus(QStringLiteral("Listing timed out; nothing extracted."), true);
         emit changed(); return;
     }
     if (probe.exitStatus() != QProcess::NormalExit || probe.exitCode() != 0) {
         QString err = QString::fromUtf8(probe.readAllStandardError()).trimmed();
+        QString out = QString::fromUtf8(probe.readAllStandardOutput());
+        if (passwordFailure(out + err)) {
+            // Header-encrypted (or wrong stored password): pause
+            // before anything is written.
+            m_passwords.remove(full);
+            askPassword(PwAction::Extract, full, intoNewFolder,
+                        havePassword);
+            emit changed(); return;
+        }
         setStatus(QStringLiteral("Could not list archive (exit %1)%2; nothing extracted.")
                       .arg(probe.exitCode())
                       .arg(err.isEmpty() ? QString()
@@ -539,6 +688,44 @@ void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
                     emit changed(); return;
                 }
         }
+        if (!havePassword) {
+            // Zip listings hide encryption; zipinfo -v states it
+            // ("file security status: encrypted"). Pause for the
+            // password before the conflict check / any writing.
+            QProcess encProbe;
+            encProbe.setStandardInputFile(QProcess::nullDevice());
+            encProbe.start(unzip, {QStringLiteral("-Z"),
+                                   QStringLiteral("-v"), full});
+            if (encProbe.waitForFinished(30000)
+                    && encProbe.exitCode() == 0) {
+                const QString vout = QString::fromUtf8(
+                    encProbe.readAllStandardOutput()).toLower();
+                // "file security status: encrypted" — but plain
+                // entries say "not encrypted", which also contains
+                // the substring; exclude those lines first.
+                bool zipEncrypted = false;
+                for (const QString& line : vout.split(QLatin1Char('\n')))
+                    if (line.contains(QStringLiteral("file security status:"))
+                            && line.contains(QStringLiteral("encrypted"))
+                            && !line.contains(QStringLiteral("not encrypted")))
+                        zipEncrypted = true;
+                if (zipEncrypted) {
+                    m_archiveEncrypted = true;
+                    askPassword(PwAction::Extract, full, intoNewFolder,
+                                false);
+                    emit changed(); return;
+                }
+            }
+        }
+    }
+    // 7z with unencrypted headers lists fine but flags its entries.
+    if (!havePassword) {
+        for (const QVariant& rv : rows)
+            if (rv.toMap().value(QStringLiteral("encrypted")).toBool()) {
+                m_archiveEncrypted = true;
+                askPassword(PwAction::Extract, full, intoNewFolder, false);
+                emit changed(); return;
+            }
     }
     QString reason = unsafeReason(rows);
     if (!reason.isEmpty()) {
@@ -621,6 +808,7 @@ void ArchiveBackend::createFromSources(const QString& archivePath) {
 }
 void ArchiveBackend::create(const QString& archivePath, const QStringList& sources) {
     clearConflict();
+    clearPasswordPause();
     QString dest = expand(archivePath);
     if (dest.isEmpty()) {
         setStatus(QStringLiteral("Give the new archive a name first."), true);
@@ -740,6 +928,7 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
 
 void ArchiveBackend::verify(const QString& path) {
     clearConflict();
+    clearPasswordPause();
     QString full = expand(path);
     if (!QFileInfo(full).isFile()) {
         setStatus(QStringLiteral("No such file: ") + full, true);
@@ -747,7 +936,16 @@ void ArchiveBackend::verify(const QString& path) {
     }
     QString format = formatOf(full), exe;
     QStringList args;
-    if (format == QStringLiteral("zip")) {
+    const bool havePassword = m_passwords.contains(full);
+    if (havePassword && format != QStringLiteral("tar")) {
+        // Password on stdin via 7z (also for zip — never unzip -P).
+        exe = QStandardPaths::findExecutable(QStringLiteral("7z"));
+        args = {QStringLiteral("t"), QStringLiteral("-bsp1"), full};
+        if (exe.isEmpty()) {
+            setStatus(QStringLiteral("7z is needed to verify a password-protected archive without exposing the password. Nothing verified."), true);
+            emit changed(); return;
+        }
+    } else if (format == QStringLiteral("zip")) {
         exe = QStandardPaths::findExecutable(QStringLiteral("unzip"));
         args = {QStringLiteral("-t"), full};
     } else if (format == QStringLiteral("tar")) {
@@ -764,8 +962,12 @@ void ArchiveBackend::verify(const QString& path) {
         emit changed(); return;
     }
     m_pendingArchive = full;
+    m_jobArchivePath = full;
     runJob(Job::Verify, exe, args,
            QStringLiteral("Verifying %1").arg(QFileInfo(full).fileName()),
            QStringLiteral("%1 passed its integrity test.")
-               .arg(QFileInfo(full).fileName()));
+               .arg(QFileInfo(full).fileName()),
+           QString(),
+           havePassword ? passwordStdin(m_passwords.value(full))
+                        : QString());
 }
