@@ -130,3 +130,46 @@ QtObject {
     readonly property real lineHeightBody: 1.25
     readonly property real lineHeightTitle: 1.15
 
+    // ---- Motion: critically damped springs, NO bounce on chrome ----
+    // Response R (s): omega = 2*pi/R, ~99% settled at t = R. Retargeting
+    // preserves value+velocity (interrupt jump 0 px by construction).
+    readonly property real responseMicro: 0.12
+    readonly property real responseSnap: 0.18
+    readonly property real responseControl: 0.24
+    readonly property real responseWindow: 0.32
+    readonly property real responsePage: 0.42
+    readonly property real dampingChrome: 1.0     // never < 1 on chrome
+    readonly property real exitFactor: 0.65       // exits = 0.65 x enter
+    readonly property int paneMs: 200
+    readonly property int paneTravel: 12
+    readonly property int subpageTravel: 28
+    readonly property int hoverMs: 80
+    readonly property int pressMs: 80
+    readonly property real pressScale: 0.98
+    // Reduce Motion: spatial travel -> 0, 100 ms opacity fade in final
+    // geometry (RM1); controls commit instantly (RM0, 80 ms colour).
+    readonly property int reduceMotionFadeMs: 100
+    readonly property int reduceMotionColorMs: 80
+    // Sub-dialog family (dialog/sheet/popover/menu): enter/exit pairs,
+    // exit = 0.65 x enter; scale/rise are spatial (0 under RM).
+    readonly property int dialogInMs: 320
+    readonly property int dialogOutMs: 210
+    readonly property real dialogScaleFrom: 0.96
+    readonly property int sheetInMs: 320
+    readonly property int sheetOutMs: 210
+    readonly property int popoverInMs: 180
+    readonly property int popoverOutMs: 120
+    readonly property real popoverScaleFrom: 0.96
+    readonly property int menuInMs: 140
+    readonly property int menuOutMs: 90
+    readonly property int backdropMs: 180
+    readonly property int radiusDialog: 18
+    readonly property int radiusSheet: 14
+    readonly property int radiusPopover: 14
+    readonly property int radiusMenu: 14
+    // Back-compat duration tokens, now canonical: spring = window
+    // response (0 under RM: spatial consumers land in final geometry);
+    // fade = 140 ms colour fade, 100 ms RM opacity-only path.
+    readonly property int springMs: reduceMotion ? 0 : 320
+    readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 140
+}
