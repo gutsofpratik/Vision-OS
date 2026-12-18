@@ -142,3 +142,26 @@ deleting locals, 503+Retry-After retry reported in status, redirect
 PUT failing with the edit staying dirty, userinfo/http refusals).
 Still needs a real CalDAV server (Radicale/Nextcloud/iCloud) session:
 auth challenges, discovery shapes, and server etag behaviour vary.
+
+Multi-day pass (2026-12-19, app-depth chunk): multi-day events are
+real end to end (supersedes the "multi-day events" missing notes
+above). `endDate` (last day inclusive, "" = single day — the field
+CalDAV already round-tripped as DTEND) is now editable in both the
+editor sheet and the Day inspector ("Ends" date + day count), with
+backend validation (end before start / malformed refused by name;
+a timed event may end at an earlier clock time on a later end
+date, so overnight events work). Occurrence expansion overlaps
+the queried range, so a span shows on every covered day: month
+pills (continuations marked "…"), the week/day all-day strip
+(multi-day timed events live there, macOS grammar, never as a
+timed block each day), agenda ("All day · 24 Dec – 27 Dec · day 3
+of 4"), upcoming while still running, search (next or currently
+running occurrence), and invitations. Recurring spans repeat per
+occurrence (EXDATE removes the whole span; occurrence/following/
+series edits keep the span), and the legacy updateEvent keeps the
+span instead of stripping it. Verified: tests/run-multiday-test.sh
+26/26 PASS (span days, overnight, refusals, recurring + EXDATE,
+legacy update, shrink-to-single, reload, search). Still missing:
+alert notifications (daemon), time-zone support; a "following"
+split's last old occurrence can still span past the split date
+(real iCalendar semantics, shown as-is).
