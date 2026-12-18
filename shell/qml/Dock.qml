@@ -68,6 +68,17 @@ Window {
     property bool contextConfirmEmpty: false
     property string contextMessage: ""
     property var contextItems: []
+    property int contextHighlight: -1
+    function moveContext(dir) {
+        var items = win.contextItems
+        if (items.length === 0) return
+        var i = win.contextHighlight
+        for (var step = 0; step < items.length; ++step) {
+            i = (i + dir + items.length) % items.length
+            if (items[i].enabled !== false) {
+                win.contextHighlight = i; return }
+        }
+    }
     function trashStatus() {
         return Apps.trashEmpty ? "Empty"
             : Apps.trashCount + (Apps.trashCount === 1 ? " item" : " items")
@@ -99,13 +110,14 @@ Window {
         win.contextRunning = running; win.contextCentre = centre
         win.contextKind = kind || "app"
         win.contextConfirmEmpty = false; win.contextMessage = ""
+        win.contextHighlight = -1
         win.hoverLabel = ""; win.hoverStack = ""
         if (win.contextKind === "trash") Apps.refreshTrash()
         win.rebuildContext()
     }
     function closeContext() {
         win.contextName = ""; win.contextConfirmEmpty = false
-        win.contextMessage = ""
+        win.contextMessage = ""; win.contextHighlight = -1
     }
     function contextAction(action) {
         if (action === "empty") {
@@ -212,8 +224,19 @@ Window {
     }
     Timer { interval: 3000; running: true; repeat: true
             onTriggered: { Apps.refreshRunning(); Apps.refreshTrash() } }
+    // Tooltip settle delay (mac grammar): sweeping across the Dock
+    // must not flash a label per icon; once shown it glides between
+    // icons instantly, and hiding re-arms the delay.
+    property bool tipReady: false
+    Timer { id: tipTimer; interval: 450
+            onTriggered: if (win.hoverLabel !== "") win.tipReady = true }
+    onHoverLabelChanged: {
+        if (win.hoverLabel === "") { win.tipReady = false; tipTimer.stop() }
+        else if (!win.tipReady) tipTimer.restart()
+    }
     Rectangle { id: tooltip; visible: opacity > 0.01
-        opacity: win.hoverLabel !== "" && win.contextName === "" ? 1 : 0
+        opacity: win.hoverLabel !== "" && win.tipReady
+                 && win.contextName === "" ? 1 : 0
         scale: win.hoverLabel !== "" ? 1 : 0.94
         transformOrigin: Item.Bottom
         Behavior on opacity { NumberAnimation {
@@ -478,9 +501,11 @@ Window {
                    font.bold: true }
             Repeater { model: win.contextItems
                 Item { id: ctxItem; required property var modelData
+                    required property int index
                     width: contextCol.width; height: 28
                     Rectangle { anchors.fill: parent; radius: 6
-                        color: ctxHover.hovered
+                        color: (ctxHover.hovered
+                                || win.contextHighlight === ctxItem.index)
                                && ctxItem.modelData.enabled !== false
                                ? Theme.accent : "transparent"
                         Behavior on color { ColorAnimation { duration: 90 } } }
@@ -491,9 +516,14 @@ Window {
                            text: ctxItem.modelData.label
                            color: ctxItem.modelData.enabled === false
                                   ? Theme.muted
-                                  : ctxHover.hovered ? "white" : Theme.text
+                                  : (ctxHover.hovered
+                                     || win.contextHighlight === ctxItem.index)
+                                    ? "white" : Theme.text
                            font.family: Theme.font; font.pixelSize: 13 }
-                    HoverHandler { id: ctxHover }
+                    HoverHandler { id: ctxHover
+                        onHoveredChanged: if (hovered
+                                && ctxItem.modelData.enabled !== false)
+                            win.contextHighlight = ctxItem.index }
                     MouseArea { anchors.fill: parent
                         enabled: ctxItem.modelData.enabled !== false
                         onClicked: win.contextAction(
@@ -508,6 +538,15 @@ Window {
         onEntered: win.revealed = true }
     Shortcut { sequence: "Escape"; enabled: win.contextName !== ""
                onActivated: win.closeContext() }
+    Shortcut { sequence: "Down"; enabled: win.contextName !== ""
+               onActivated: win.moveContext(1) }
+    Shortcut { sequence: "Up"; enabled: win.contextName !== ""
+               onActivated: win.moveContext(-1) }
+    Shortcut { sequence: "Return"; enabled: win.contextName !== ""
+               onActivated: {
+                   var it = win.contextItems[win.contextHighlight]
+                   if (it && it.enabled !== false)
+                       win.contextAction(it.action) } }
     // Layer-shell dock has no keyboard focus: click-away inside the
     // surface + a quiet timeout close the menu in a real session.
     MouseArea { anchors.fill: parent; z: -1
