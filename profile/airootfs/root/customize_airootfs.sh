@@ -28,5 +28,6 @@ systemctl set-default graphical.target
 
 # Flathub remote pre-registered (apps install in-session, not baked in).
 if command -v flatpak >/dev/null 2>&1; then
-  flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+  flatpak remote-add --system --if-not-exists flathub
+  flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
 fi
