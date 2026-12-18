@@ -144,3 +144,129 @@ void MonitorBackend::refresh() {
                     m_memPressure = QStringLiteral("some %1% of the last 10 s stalled on memory")
                                         .arg(tok.mid(6));
         }
+    }
+    QFile la(QStringLiteral("/proc/loadavg"));
+    if (la.open(QIODevice::ReadOnly)) {
+        QStringList f = QString::fromLatin1(la.readAll()).split(QLatin1Char(' '));
+        if (f.size() >= 3) m_load = f[0] + QStringLiteral(" · ") + f[1] + QStringLiteral(" · ") + f[2];
+    }
+    QString up = readTrim(QStringLiteral("/proc/uptime")).split(QLatin1Char(' ')).value(0);
+    qint64 upSec = qint64(up.toDouble());
+    m_uptime = upSec >= 86400
+        ? QStringLiteral("%1d %2h").arg(upSec / 86400).arg((upSec % 86400) / 3600)
+        : QStringLiteral("%1h %2m").arg(upSec / 3600).arg((upSec % 3600) / 60);
+
+    // --- Energy: battery / AC / cpufreq / thermals (absent stays absent)
+    m_batteryPresent = false; m_batteryPercent = -1;
+    m_batteryStatus = QStringLiteral("No battery reported");
+    m_batteryDetail = QStringLiteral("This machine exposes no battery in /sys/class/power_supply (desktop or VM).");
+    m_acStatus = QStringLiteral("AC state not reported");
+    QDir psDir(QStringLiteral("/sys/class/power_supply"));
+    for (const QString& e : psDir.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QString base = psDir.path() + QLatin1Char('/') + e;
+        QString type = readTrim(base + QStringLiteral("/type"));
+        if (type == QStringLiteral("Mains")) {
+            QString online = readTrim(base + QStringLiteral("/online"));
+            if (!online.isEmpty())
+                m_acStatus = online == QStringLiteral("1") ? QStringLiteral("Power adapter connected")
+                                                            : QStringLiteral("Running on battery");
+        } else if (type == QStringLiteral("Battery") && !m_batteryPresent) {
+            m_batteryPresent = true;
+            bool capOk = false;
+            const int cap = readTrim(base + QStringLiteral("/capacity")).toInt(&capOk);
+            m_batteryPercent = capOk ? qBound(0, cap, 100) : -1;
+            QString st = readTrim(base + QStringLiteral("/status"));
+            m_batteryStatus = st.isEmpty() ? QStringLiteral("Battery") : st;
+            qint64 powerUw = readTrim(base + QStringLiteral("/power_now")).toLongLong();
+            qint64 energyNow = readTrim(base + QStringLiteral("/energy_now")).toLongLong();
+            qint64 energyFull = readTrim(base + QStringLiteral("/energy_full")).toLongLong();
+            QStringList bits;
+            if (powerUw > 0) bits << QStringLiteral("%1 W").arg(powerUw / 1e6, 0, 'f', 1);
+            if (powerUw > 0 && energyNow > 0 && st == QStringLiteral("Discharging"))
+                bits << QStringLiteral("about %1 h left").arg(double(energyNow) / double(powerUw), 0, 'f', 1);
+            if (powerUw > 0 && energyFull > energyNow && st == QStringLiteral("Charging"))
+                bits << QStringLiteral("about %1 h to full")
+                            .arg(double(energyFull - energyNow) / double(powerUw), 0, 'f', 1);
+            QString cycles = readTrim(base + QStringLiteral("/cycle_count"));
+            if (!cycles.isEmpty() && cycles != QStringLiteral("0"))
+                bits << QStringLiteral("%1 cycles").arg(cycles);
+            m_batteryDetail = bits.isEmpty() ? QStringLiteral("No power draw reported by the battery.")
+                                             : bits.join(QStringLiteral(" · "));
+            pushHistory(m_batteryHistory, m_batteryPercent);
+        }
+    }
+    {   // CPU frequency: cpufreq sysfs, else /proc/cpuinfo MHz
+        m_governor.clear();
+        qint64 sumKhz = 0; int n = 0;
+        QDir cpuDir(QStringLiteral("/sys/devices/system/cpu"));
+        for (const QString& e : cpuDir.entryList({QStringLiteral("cpu[0-9]*")}, QDir::Dirs)) {
+            QString f = readTrim(cpuDir.path() + QLatin1Char('/') + e
+                                 + QStringLiteral("/cpufreq/scaling_cur_freq"));
+            if (!f.isEmpty()) { sumKhz += f.toLongLong(); n++; }
+            if (m_governor.isEmpty())
+                m_governor = readTrim(cpuDir.path() + QLatin1Char('/') + e
+                                      + QStringLiteral("/cpufreq/scaling_governor"));
+        }
+        if (n > 0) m_cpuFreq = QStringLiteral("%1 GHz average").arg(sumKhz / double(n) / 1e6, 0, 'f', 2);
+        else {
+            QFile ci(QStringLiteral("/proc/cpuinfo"));
+            double mhz = 0; int c = 0;
+            if (ci.open(QIODevice::ReadOnly))
+                for (const QByteArray& line : ci.readAll().split('\n'))
+                    if (line.startsWith("cpu MHz")) { mhz += line.split(':').value(1).toDouble(); c++; }
+            m_cpuFreq = c > 0 ? QStringLiteral("%1 GHz average").arg(mhz / c / 1000.0, 0, 'f', 2)
+                              : QStringLiteral("frequency not reported");
+        }
+        if (m_governor.isEmpty()) m_governor = QStringLiteral("governor not reported");
+    }
+    m_thermals.clear();
+    QDir thDir(QStringLiteral("/sys/class/thermal"));
+    for (const QString& e : thDir.entryList({QStringLiteral("thermal_zone*")}, QDir::Dirs)) {
+        QString base = thDir.path() + QLatin1Char('/') + e;
+        QString temp = readTrim(base + QStringLiteral("/temp"));
+        if (temp.isEmpty()) continue;
+        m_thermals.append(QVariantMap{
+            {QStringLiteral("name"), readTrim(base + QStringLiteral("/type"))},
+            {QStringLiteral("temp"), QStringLiteral("%1 °C").arg(temp.toDouble() / 1000.0, 0, 'f', 0)}});
+    }
+
+    // --- Disk: /proc/diskstats deltas (whole disks for totals)
+    auto isWholeDisk = [](const QString& name) {
+        if (name.startsWith(QStringLiteral("loop")) || name.startsWith(QStringLiteral("ram")))
+            return false;
+        if (name.contains(QLatin1Char('p')) && (name.startsWith(QStringLiteral("nvme"))
+            || name.startsWith(QStringLiteral("mmcblk")) || name.startsWith(QStringLiteral("pmem"))))
+            return false; // partition of nvme/mmc/pmem
+        // sdX / vdX / xvdX partitions end in a digit; whole disks do not
+        if ((name.startsWith(QStringLiteral("sd")) || name.startsWith(QStringLiteral("vd"))
+             || name.startsWith(QStringLiteral("xvd")) || name.startsWith(QStringLiteral("hd")))
+            && name.back().isDigit())
+            return false;
+        return !name.startsWith(QStringLiteral("dm-"));
+    };
+    QHash<QString, IoPrev> diskNow;
+    double diskReadRate = -1, diskWriteRate = -1;
+    QFile ds(QStringLiteral("/proc/diskstats"));
+    if (ds.open(QIODevice::ReadOnly)) {
+        for (const QByteArray& line : ds.readAll().split('\n')) {
+            QList<QByteArray> f = line.simplified().split(' ');
+            if (f.size() < 14) continue;
+            QString name = QString::fromLatin1(f[2]);
+            if (!isWholeDisk(name)) continue;
+            // sectors read f[5], sectors written f[9]; sector = 512 B
+            diskNow.insert(name, {f[5].toLongLong() * 512, f[9].toLongLong() * 512});
+        }
+    }
+    m_disks.clear();
+    {
+        double rSum = 0, wSum = 0; bool any = false;
+        QStringList names = diskNow.keys(); names.sort();
+        for (const QString& name : names) {
+            const IoPrev& cur = diskNow[name];
+            double rr = -1, wr = -1;
+            auto prev = m_prevDisk.find(name);
+            if (prev != m_prevDisk.end() && m_elapsedSec > 0) {
+                rr = qMax(0.0, double(cur.read - prev->read) / m_elapsedSec);
+                wr = qMax(0.0, double(cur.write - prev->write) / m_elapsedSec);
+                rSum += rr; wSum += wr; any = true;
+            }
