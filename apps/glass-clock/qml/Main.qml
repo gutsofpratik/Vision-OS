@@ -11,6 +11,17 @@ import GlassClock
 // while this app is open -- stated in the UI, not faked.
 GlassWindow {
     id: win
+    // True when no control holds keyboard focus (root item / no
+    // Accessible role), so bare-key shortcuts may fire; a focused
+    // button/field/segmented owns Space/Return/arrows instead
+    // (Shortcut otherwise wins over the focused item's Keys).
+    function focusIsBare() { return win.roleOf(win.activeFocusItem)
+                                    === Accessible.NoRole }
+    function roleOf(item: Item): int {
+        // qmllint disable plugin
+        return item ? item.Accessible.role : Accessible.NoRole
+        // qmllint enable plugin
+    }
     width: 980; height: 680; minimumWidth: 900; minimumHeight: 600
     visible: true; title: qsTr("Clock")
     color: "transparent" // Liquid Glass body from GlassWindow
@@ -1090,12 +1101,16 @@ GlassWindow {
                             Clock.saveTimerSound(win.timerSound)
                             soundPop.close() } } } } } }
     // Space starts/stops the stopwatch and timer (macOS grammar).
-    Shortcut { sequence: "Space"; enabled: win.mode === "stopwatch"
+    Shortcut { sequence: "Space"
+               enabled: win.mode === "stopwatch" && !win.addCityOpen
+                        && !win.editorOpen && win.focusIsBare()
                onActivated: {
                    if (win.swRunning) win.swRunning = false
                    else { win.swStart = Date.now() - win.swElapsed
                           win.swRunning = true } } }
-    Shortcut { sequence: "Space"; enabled: win.mode === "timer"
+    Shortcut { sequence: "Space"
+               enabled: win.mode === "timer" && !win.addCityOpen
+                        && !win.editorOpen && win.focusIsBare()
                onActivated: {
                    if (win.timerRunning) {
                        win.timerRemainingMs =
