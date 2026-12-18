@@ -3,6 +3,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QTimer>
+#include <QVariantList>
 #include <QVector>
 // Honest system hooks: shell out to NetworkManager/BlueZ/PipeWire CLIs that
 // ship in the ISO; every call reports success/failure to QML, never fakes state.
@@ -142,11 +143,31 @@ public:
     Q_INVOKABLE bool setScreenReader(bool on);
     Q_INVOKABLE bool zoomEffectEnabled() const;
     Q_INVOKABLE bool setZoomEffect(bool on);
+    // Settings > Accessibility > Accessibility Shortcut > Colour
+    // filters: panel tile over the same kwinrc [Plugins]
+    // colorblindnesscorrectionEnabled store the Settings Colour
+    // filters row writes (PersonalInput setKwinToggle), re-read
+    // after every write, KWin asked to reconfigure.
+    Q_INVOKABLE bool colourFiltersEnabled() const;
+    Q_INVOKABLE bool setColourFilters(bool on);
+    // Settings > Displays > Allow resolution changes from the
+    // menu bar: the menu-bar Display icon lists the primary
+    // output's modes (kscreen-doctor -j, deduped by size keeping
+    // the fastest refresh) and applies one (kscreen-doctor
+    // output.<name>.mode.<id>, confirmed by re-reading
+    // currentModeId). Both calls refuse while the row is off --
+    // the gate lives here, not only in QML -- and return
+    // empty/false when kscreen-doctor is absent or unreadable.
+    // Entries: {output, id, label, current}.
+    Q_INVOKABLE QVariantList displayModes();
+    Q_INVOKABLE bool setDisplayMode(const QString& output,
+                                    const QString& modeId);
 signals:
     void changed();
     void authFinished(bool ok, const QString& message);
 private:
-    bool run(const QString& prog,const QStringList& args,QString* out=nullptr) const;
+    bool run(const QString& prog,const QStringList& args,QString* out=nullptr,
+             int timeoutMs=3000) const;
     QString backlightDir() const;
     void setCapsLock(bool on,bool known,const QString& source);
     void noteClipboard();
