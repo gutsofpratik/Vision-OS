@@ -383,10 +383,18 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QVariantList focusModes READ focusModes NOTIFY focusChanged)
     Q_PROPERTY(QString focusError READ focusError NOTIFY focusChanged)
     // Privacy: portal permission ledger via flatpak permission-list
-    // [{table,object,app,permissions}] + exact error surface.
+    // [{table,object,app,permissions,effective,saved,masterOn}] +
+    // exact error surface. effective is Deny while the capability
+    // master switch is off; saved is the per-app choice that returns
+    // when the master goes back on. privacyMasters maps every
+    // capability title the Privacy pane serves to
+    // {on, mediated, table, object} — mediated=false means the
+    // portal permission store has no ledger for it on Vision, so
+    // its master switch is a saved choice only (labelled as such).
     Q_PROPERTY(bool privacyBusy READ privacyBusy NOTIFY privacyChanged)
     Q_PROPERTY(QString privacyError READ privacyError NOTIFY privacyChanged)
     Q_PROPERTY(QVariantList privacyPermissions READ privacyPermissions NOTIFY privacyChanged)
+    Q_PROPERTY(QVariantMap privacyMasters READ privacyMasters NOTIFY privacyChanged)
     // KScreen outputs [{name,connected,enabled,primary,scale,rotation,
     // hdr,modes:[{id,width,height,refresh,current}],currentMode,
     // posX,posY}] from kscreen-doctor -j; empty + displayError when
@@ -962,8 +970,21 @@ public:
     bool privacyBusy() const { return m_privacyBusy; }
     QString privacyError() const { return m_privacyError; }
     QVariantList privacyPermissions() const { return m_privacyPerms; }
+    QVariantMap privacyMasters() const;
+    // {table, object} for a portal-mediated capability title,
+    // empty list when the portal store does not mediate it.
+    Q_INVOKABLE QStringList privacyTableFor(const QString& title) const;
     Q_INVOKABLE void refreshPrivacy();
+    // Master switch for one capability (title as shown in the
+    // Privacy pane). Mediated: OFF snapshots every per-app choice
+    // to the shared store, then writes "no" into the portal ledger
+    // for each recorded app; ON restores the snapshot verbatim.
+    // Non-mediated: records the choice only (no ledger exists).
+    Q_INVOKABLE void setPrivacyMaster(const QString& title, bool on);
     // label: Allow|Ask|Deny -> flatpak yes|unset(removed)|no, re-read.
+    // While the capability master is OFF the choice is saved to the
+    // snapshot instead and the ledger entry is forced to "no", so
+    // no Settings write path can re-allow a blocked capability.
     Q_INVOKABLE void setPrivacyPermission(const QString& table,
         const QString& object, const QString& app, const QString& label);
     Q_INVOKABLE void removePrivacyPermission(const QString& table,
@@ -1351,6 +1372,7 @@ private:
     QString m_idleLogout = QStringLiteral("Never");
     QString m_focusError;
     bool m_privacyBusy = false;
+    bool m_privacyHealing = false; // one self-heal pass per refresh
     QString m_privacyError;
     QVariantList m_privacyPerms;
     QVariantList m_kscreen;
