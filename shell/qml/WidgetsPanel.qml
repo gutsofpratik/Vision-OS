@@ -222,9 +222,13 @@ Window {
         // qmlcachegen on Qt 6.4. Property var pushes cleanly.
         win.cellBuffer = []
         var i
-        for (i = 0; i < first.getDay(); ++i) win.cellBuffer.push({ day: 0, today: false })
-        for (i = 1; i <= days; ++i)
-            win.cellBuffer.push({ day: i, today: i === now.getDate() })
+        for (i = 0; i < first.getDay(); ++i)
+            win.cellBuffer.push({ day: 0, today: false, weekend: false })
+        for (i = 1; i <= days; ++i) {
+            var dow = (first.getDay() + i - 1) % 7
+            win.cellBuffer.push({ day: i, today: i === now.getDate(),
+                                  weekend: dow === 0 || dow === 6 })
+        }
         win.calendarCells = win.cellBuffer
     }
     Component.onCompleted: { win.refreshPrefs(); win.loadLayout(); win.refreshClock() }
@@ -380,7 +384,9 @@ Window {
                                                    Text { anchors.centerIn: parent
                                                        text: cell.modelData.day > 0
                                                              ? cell.modelData.day : ""
-                                                       color: cell.modelData.today ? "white" : Theme.text
+                                                       color: cell.modelData.today ? "white"
+                                                            : cell.modelData.weekend ? Theme.muted
+                                                            : Theme.text
                                                        font.family: Theme.font; font.pixelSize: 12
                                                        font.bold: cell.modelData.today } } } }
                                     // Weather: honest placeholder, no fake data.
@@ -525,7 +531,11 @@ Window {
     }
     Shortcut { sequence: "Escape"; enabled: win.open
                onActivated: {
+                   // Innermost first: cancel drag, then leave edit
+                   // mode, only then close the panel (mac grammar --
+                   // Esc used to close straight out of jiggle mode).
                    if (win.dragId !== "") win.endDrag(false)
+                   else if (win.editing) win.editing = false
                    else ShellState.widgetsOpen = false } }
     onVisibleChanged: {
         if (visible) { win.enteredIds = ({})
