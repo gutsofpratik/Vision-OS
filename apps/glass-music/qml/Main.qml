@@ -14,6 +14,17 @@ import GlassMusic
 // the bar, with Open in Default Player as the explicit fallback.
 GlassWindow {
     id: win
+    // True when no control holds keyboard focus (root item / no
+    // Accessible role), so bare-key shortcuts may fire; a focused
+    // button/field/segmented owns Space/Return/arrows instead
+    // (Shortcut otherwise wins over the focused item's Keys).
+    function focusIsBare() { return win.roleOf(win.activeFocusItem)
+                                    === Accessible.NoRole }
+    function roleOf(item: Item): int {
+        // qmllint disable plugin
+        return item ? item.Accessible.role : Accessible.NoRole
+        // qmllint enable plugin
+    }
     width: 1120; height: 740; minimumWidth: 900; minimumHeight: 600; visible: true; title: qsTr("Music")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -476,6 +487,15 @@ GlassWindow {
         property string sortKeyName: ""
         property int leftInset: 0
         height: 34
+        objectName: "localFocus"
+        activeFocusOnTab: hcell.sortKeyName.length > 0
+        Keys.onSpacePressed: if (hcell.sortKeyName.length > 0)
+                                 win.toggleSort(hcell.sortKeyName)
+        Keys.onReturnPressed: if (hcell.sortKeyName.length > 0)
+                                  win.toggleSort(hcell.sortKeyName)
+        Rectangle { anchors.fill: parent; radius: 6; color: "transparent"
+                    visible: hcell.activeFocus
+                    border.width: 2; border.color: Theme.accent }
         Text { anchors.verticalCenter: parent.verticalCenter
                x: hcell.leftInset; width: parent.width - hcell.leftInset
                text: hcell.label + (win.sortKey === hcell.sortKeyName
@@ -1627,14 +1647,24 @@ GlassWindow {
         function onCurrentPathChanged() {
             if (Music.currentPath) win.selected = Music.currentPath } }
     Shortcut { sequence: "Ctrl+R"; onActivated: Music.rescan() }
-    Shortcut { sequence: "Up"; enabled: !searchPill.focused
+    Shortcut { sequence: "Escape"
+               enabled: win.query.length > 0 && !newPlaylistSheet.visible
+                        && !renameSheet.visible
+                        && !deletePlaylistDialog.visible
+               onActivated: searchPill.text = "" }
+    Shortcut { sequence: "Up"
+               enabled: !searchPill.focused && !newPlaylistSheet.visible
+                        && !renameSheet.visible
+                        && !deletePlaylistDialog.visible
                onActivated: win.moveSelection(-1) }
-    Shortcut { sequence: "Down"; enabled: !searchPill.focused
+    Shortcut { sequence: "Down"
+               enabled: !searchPill.focused && !newPlaylistSheet.visible
+                        && !renameSheet.visible
+                        && !deletePlaylistDialog.visible
                onActivated: win.moveSelection(1) }
     Shortcut { sequence: "Space"
                enabled: (win.selected.length > 0 || win.nowPath.length > 0)
-                        && (win.activeFocusItem === null
-                            || win.activeFocusItem.objectName !== "localFocus")
+                        && win.focusIsBare()
                         && !searchPill.focused
                         && !newPlaylistSheet.visible && !renameSheet.visible
                         && !deletePlaylistDialog.visible
@@ -1643,8 +1673,7 @@ GlassWindow {
                onActivated: { win.setView("songs"); searchPill.focusInput() } }
     Shortcut { sequence: "Return"
                enabled: win.selected.length > 0 && !searchPill.focused
-                        && (win.activeFocusItem === null
-                            || win.activeFocusItem.objectName !== "localFocus")
+                        && win.focusIsBare()
                         && !newPlaylistSheet.visible && !renameSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.play(win.selected) }
