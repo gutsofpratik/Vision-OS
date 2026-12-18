@@ -255,3 +255,93 @@ Flickable {
                                    font.pixelSize: Theme.callout } } }
                     Rectangle { width: 210; height: 76; radius: 12
                         color: Theme.grouped
+                        border.color: Theme.hairline; border.width: 1
+                        Column { anchors.fill: parent; anchors.margins: 12
+                                 spacing: 3
+                            Text { text: qsTr("Review Downloads")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   font.weight: Font.DemiBold }
+                            Text { text: qsTr("Large files you may no longer need")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   wrapMode: Text.Wrap; width: parent.width } } } }
+                Repeater { model: Backend.storageCategories
+                    delegate: ValueRow { required property var modelData
+                        label: modelData.name; value: modelData.size } } }
+            NavRow { label: qsTr("Date & Time"); detail: Backend.dateTime }
+            Column { visible: root.expanded === "Date & Time"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Set date and time automatically"); value: qsTr("Backend pending") }
+                ValueRow { label: qsTr("Time zone"); value: Backend.timeZone }
+                ValueRow { label: qsTr("24-hour time"); value: qsTr("Saved in Language & Region") }
+            }
+            NavRow { label: qsTr("Language & Region")
+                     detail: Backend.language }
+            Column { visible: root.expanded === "Language & Region"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Preferred languages"); value: Backend.language + qsTr(" · language backend pending") }
+                ValueRow { label: qsTr("Region"); value: qsTr("Backend pending") }
+                ValueRow { label: qsTr("First day of week"); value: qsTr("Backend pending") }
+                ValueRow { label: qsTr("Temperature"); value: qsTr("Backend pending") }
+                ValueRow { label: qsTr("Measurement system"); value: qsTr("Backend pending") }
+            }
+            NavRow { label: qsTr("Login Items")
+                     detail: qsTr("Not available yet") }
+            Column { visible: root.expanded === "Login Items"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Open at login"); value: qsTr("No items — backend pending") }
+                ValueRow { label: qsTr("Allow in background"); value: qsTr("Per-app list — backend pending") }
+                ValueRow { label: qsTr("Extensions"); value: qsTr("Backend pending") }
+            }
+            NavRow { label: qsTr("Sharing")
+                     detail: qsTr("Not available yet") }
+            Column { visible: root.expanded === "Sharing"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Computer name"); value: qsTr("See About") }
+                ValueRow { label: qsTr("File sharing"); value: qsTr("Backend pending — not read yet") }
+                ValueRow { label: qsTr("Screen sharing"); value: qsTr("Backend pending — not read yet") }
+                ValueRow { label: qsTr("Remote login (SSH)"); value: qsTr("Backend pending — not read yet") }
+                ValueRow { label: qsTr("Media sharing"); value: qsTr("Backend pending — not read yet") }
+                ValueRow { label: qsTr("Printer sharing"); value: qsTr("Backend pending — not read yet") }
+                ValueRow { label: qsTr("Internet sharing"); value: qsTr("Backend pending — not read yet") }
+            }
+            NavRow { label: qsTr("Startup Disk")
+                     detail: qsTr("This system disk") }
+            Column { visible: root.expanded === "Startup Disk"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Boot volume"); value: qsTr("This system disk") }
+                ValueRow { label: qsTr("Restart from another disk"); value: qsTr("Backend pending") }
+            }
+            NavRow { label: qsTr("Backup")
+                     detail: qsTr("Snapshot backup is planned — not available yet")
+                     last: true } }
+            Column { visible: root.expanded === "Backup"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Back up automatically"); value: qsTr("Snapshot backup planned — not available yet") }
+                ValueRow { label: qsTr("Backup disk"); value: qsTr("Backend pending") }
+                ValueRow { label: qsTr("Last backup"); value: qsTr("Backend pending") }
+                ValueRow { label: qsTr("Restore"); value: qsTr("Backend pending") }
+            }
+
+        GroupedSection { title: qsTr("More")
+            NavRow { label: qsTr("Nearby Sharing"); detail: qsTr("Send files to nearby devices") }
+            Column { visible: root.expanded === "Nearby Sharing"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Receive from"); value: qsTr("Contacts only — backend pending") }
+                ValueRow { label: qsTr("Handoff"); value: qsTr("Off until a device is paired") } }
+            NavRow { label: qsTr("Transfer or Reset"); detail: qsTr("Migration and erase") }
+            Column { visible: root.expanded === "Transfer or Reset"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Transfer from another computer"); value: qsTr("Backend pending") }
+                ValueRow { label: qsTr("Erase all content and settings"); value: qsTr("Lives in the installer — not available here") } }
+            NavRow { label: qsTr("Device Management"); detail: qsTr("Profiles"); last: true }
+            Column { visible: root.expanded === "Device Management"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Profiles"); value: qsTr("Backend pending"); last: true } } }
+        GroupedSection { title: qsTr("Account")
+            ValueRow { label: qsTr("Signed in as"); value: Backend.userName }
+            ValueRow { label: qsTr("Home folder"); value: Backend.homePath }
+            ValueRow { label: qsTr("Uptime"); value: Backend.uptime
+                       last: true } } }
+}
