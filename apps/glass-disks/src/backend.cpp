@@ -298,3 +298,150 @@ void DisksBackend::refresh() {
             {QStringLiteral("totalText"), formatBytes(b.size)},
             {QStringLiteral("usedText"), QStringLiteral("—")},
             {QStringLiteral("availText"), QStringLiteral("—")},
+            {QStringLiteral("usedPercent"), 0},
+            {QStringLiteral("usedFraction"), 0.0}};
+    }
+    auto groupRank = [](const QString& g) {
+        return g == QStringLiteral("Internal") ? 0
+             : g == QStringLiteral("External") ? 1 : 2;
+    };
+    std::sort(m_mounts.begin(), m_mounts.end(),
+              [&](const QVariant& a, const QVariant& b) {
+                  QVariantMap ma = a.toMap(), mb = b.toMap();
+                  int ga = groupRank(ma.value(QStringLiteral("group")).toString());
+                  int gb = groupRank(mb.value(QStringLiteral("group")).toString());
+                  if (ga != gb) return ga < gb;
+                  QString ka = ma.value(QStringLiteral("mountPoint")).toString();
+                  QString kb = mb.value(QStringLiteral("mountPoint")).toString();
+                  if (ka.isEmpty()) ka = ma.value(QStringLiteral("device")).toString();
+                  if (kb.isEmpty()) kb = mb.value(QStringLiteral("device")).toString();
+                  return ka < kb;
+              });
+    if (m_mounts.isEmpty() && m_error.isEmpty())
+        m_error = QStringLiteral("No storage filesystems are mounted right now "
+                                 "(pseudo-filesystems like proc/sysfs are not shown).");
+    emit changed();
+}
+bool DisksBackend::guardRemovable(const QVariantMap& vol, const QString& action) {
+    if (vol.isEmpty()) {
+        setStatus(QStringLiteral("That volume is no longer listed — refresh and try again."), true);
+        emit changed(); return false;
+    }
+    if (!vol.value(QStringLiteral("canUnmount")).toBool()) {
+        setStatus(QStringLiteral("Refused: %1 %2")
+                      .arg(action,
+                           vol.value(QStringLiteral("unmountReason")).toString()),
+                  true);
+        emit changed(); return false;
+    }
+    if (m_busy) {
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return false;
+    }
+    return true;
+}
+void DisksBackend::runAction(const QString& exe, const QStringList& args,
+                             const QString& what, const QString& success,
+                             const QString& thenEjectDevice) {
+    if (!m_smartJob) { /* action jobs share the one process */ }
+    m_job = what; m_success = success; m_thenEject = thenEjectDevice;
+    m_busy = true;
+    setStatus(what + QStringLiteral("…"), false);
+    emit changed();
+    disconnect(m_finishedConn);
+    m_finishedConn = connect(&m_proc, &QProcess::finished, this,
+                    [this](int code, QProcess::ExitStatus es) {
+        disconnect(m_finishedConn);
+        m_busy = false;
+        QString out = QString::fromUtf8(m_proc.readAllStandardOutput()).trimmed();
+        QString err = QString::fromUtf8(m_proc.readAllStandardError()).trimmed();
+        if (m_smartJob) {
+            m_smartJob = false;
+            QString all = out + QLatin1Char('\n') + err;
+            if (all.contains(QStringLiteral("PASSED")))
+                m_smartStatus = QStringLiteral("Verified — SMART overall-health self-assessment: PASSED");
+            else if (all.contains(QStringLiteral("FAILED")))
+                m_smartStatus = QStringLiteral("SMART overall-health self-assessment: FAILED — back up this disk now");
+            else
+                m_smartStatus = QStringLiteral("Not available — smartctl could not read this device");
+            // Keep the tool's own words, trimmed to the useful tail.
+            QStringList keep;
+            for (const QString& line : all.split(QLatin1Char('\n')))
+                if (!line.trimmed().isEmpty()) keep << line.trimmed();
+            m_smartDetail = keep.mid(qMax(0, keep.size() - 4)).join(QStringLiteral(" · "));
+            setStatus(m_smartStatus, m_smartStatus.contains(QStringLiteral("FAILED")));
+            emit changed();
+            return;
+        }
+        if (es != QProcess::NormalExit || code != 0) {
+            QString detail = !err.isEmpty() ? err : out;
+            setStatus(QStringLiteral("%1 failed (exit %2)%3")
+                          .arg(m_job).arg(code)
+                          .arg(detail.isEmpty() ? QString()
+                               : QStringLiteral(": ") + detail.left(400)),
+                      true);
+            m_thenEject.clear();
+            refresh();
+            return;
+        }
+        QString ejectDevice = m_thenEject;
+        m_thenEject.clear();
+        setStatus(m_success, false);
+        refresh();
+        if (!ejectDevice.isEmpty()) ejectVolume(ejectDevice);
+    });
+    m_proc.setStandardInputFile(QProcess::nullDevice());
+    m_proc.start(exe, args);
+}
+void DisksBackend::mountVolume(const QString& device) {
+    QVariantMap vol = findVolume(device);
+    if (vol.isEmpty() || vol.value(QStringLiteral("mounted")).toBool()) {
+        setStatus(QStringLiteral("That volume is already mounted or no longer listed."), true);
+        emit changed(); return;
+    }
+    if (m_busy) {
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
+    QString udisks = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
+    QString gio = QStandardPaths::findExecutable(QStringLiteral("gio"));
+    if (!udisks.isEmpty())
+        runAction(udisks, {QStringLiteral("mount"), QStringLiteral("-b"), device},
+                  QStringLiteral("Mounting %1").arg(device),
+                  QStringLiteral("Mounted %1.").arg(device));
+    else if (!gio.isEmpty())
+        runAction(gio, {QStringLiteral("mount"), QStringLiteral("-d"), device},
+                  QStringLiteral("Mounting %1").arg(device),
+                  QStringLiteral("Mounted %1.").arg(device));
+    else {
+        setStatus(QStringLiteral("Cannot mount: neither udisksctl nor gio is installed, and mounting directly needs administrator rights. Nothing was changed."), true);
+        emit changed();
+    }
+}
+void DisksBackend::unmountVolume(const QString& device) {
+    QVariantMap vol = findVolume(device);
+    if (!guardRemovable(vol, QStringLiteral("unmount"))) return;
+    QString mountPoint = vol.value(QStringLiteral("mountPoint")).toString();
+    QString udisks = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
+    QString gio = QStandardPaths::findExecutable(QStringLiteral("gio"));
+    QString umount = QStandardPaths::findExecutable(QStringLiteral("umount"));
+    if (!udisks.isEmpty())
+        runAction(udisks, {QStringLiteral("unmount"), QStringLiteral("-b"), device},
+                  QStringLiteral("Unmounting %1").arg(mountPoint),
+                  QStringLiteral("Unmounted %1. It is safe to remove the device.").arg(mountPoint));
+    else if (!gio.isEmpty())
+        runAction(gio, {QStringLiteral("mount"), QStringLiteral("-u"), mountPoint},
+                  QStringLiteral("Unmounting %1").arg(mountPoint),
+                  QStringLiteral("Unmounted %1. It is safe to remove the device.").arg(mountPoint));
+    else if (!umount.isEmpty())
+        runAction(umount, {mountPoint},
+                  QStringLiteral("Unmounting %1").arg(mountPoint),
+                  QStringLiteral("Unmounted %1. It is safe to remove the device.").arg(mountPoint));
+    else {
+        setStatus(QStringLiteral("Cannot unmount: no udisksctl, gio or umount tool is installed. Nothing was changed."), true);
+        emit changed();
+    }
+}
+void DisksBackend::ejectVolume(const QString& device) {
+    QVariantMap vol = findVolume(device);
+    if (vol.isEmpty()) {
