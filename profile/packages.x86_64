@@ -186,7 +186,14 @@ intel-media-driver
 egl-wayland
 # darling-bin     # macOS experimental lane; CLI tools mainly, see docs
 # bottles         # prefer Flatpak route above
+
+# --- Official-repo additions: update/snapshot lanes -------------------------
+# (Below the AUR block for history only; these are all in Arch extra.)
 polkit
+# Snapshots/rollback: snapper + snap-pac (pacman pre/post hooks) on the
+# installed Btrfs root; root config ships in airootfs/etc/snapper/.
+# btrfs-progs is already in the base list above.
 snapper
+snap-pac
 pacman-contrib
 polkit-kde-agent
