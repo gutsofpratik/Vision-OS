@@ -36,6 +36,12 @@ public:
     // record=false is a pure preview: no tape entry, error untouched
     // unless it is the recording call.
     Q_INVOKABLE QVariant evaluateEx(const QString& expr, bool degrees, bool record);
+    // Math Notes document: one answer string per line ("" = note).
+    // "name = expr" assigns a variable usable on later lines;
+    // redefinition wins from that line down. Reserved names
+    // (pi/e/tau/phi/ans/functions) cannot be assigned. Pure:
+    // never touches tape/ans/error.
+    Q_INVOKABLE QStringList evaluateNotes(const QString& text, bool degrees);
     Q_INVOKABLE double evaluate(const QString& expr); // compat: radians, records
     Q_INVOKABLE QString format(double value) const;   // grouped, trimmed, sci when huge/tiny
     Q_INVOKABLE void memoryClear();
