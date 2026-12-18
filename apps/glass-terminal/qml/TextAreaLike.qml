@@ -4,7 +4,13 @@ import GlassUI
 // size, find-selection scrolling. Borderless — the pane is the surface.
 Rectangle {
     id: root
-    property alias text: area.text
+    property string text: ""
+    // VT grid render: rich SGR spans, no wrap (grid lines are
+    // already cols wide; wrapping would shear curses screens).
+    property string richText: ""
+    readonly property real contentY: flick.contentY
+    readonly property real lineHeight: Math.round(root.fontSize * 1.35)
+    readonly property real charWidth: root.fontSize * 0.62
     property alias cursorPosition: area.cursorPosition
     property alias selectedText: area.selectedText
     property alias selectionStart: area.selectionStart
@@ -38,9 +44,13 @@ Rectangle {
     Flickable { id: flick; anchors.fill: parent; clip: true
         contentWidth: width; contentHeight: area.implicitHeight
         TextEdit { id: area; width: parent.width; readOnly: root.readOnly
+            text: root.richText.length > 0 ? root.richText : root.text
+            textFormat: root.richText.length > 0 ? TextEdit.RichText
+                                                  : TextEdit.PlainText
             color: root.fgColor; selectionColor: root.selectionColor
             selectedTextColor: root.fgColor
             font.family: root.fontFamily.length > 0 ? root.fontFamily : (root.mono ? Theme.monoFont : Theme.font)
-            font.pixelSize: root.fontSize; wrapMode: TextEdit.Wrap
+            font.pixelSize: root.fontSize
+            wrapMode: root.richText.length > 0 ? TextEdit.NoWrap : TextEdit.Wrap
             onTextChanged: root.textEdited() } }
 }
