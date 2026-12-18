@@ -507,3 +507,112 @@ Flickable {
                     Text { visible: ssidInput.text.length === 0
                         anchors.left: parent.left; anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Network name"); color: Theme.muted
+                        font.family: Theme.font; font.pixelSize: Theme.fontSize } }
+                Rectangle { width: 200; height: 32; radius: 16
+                    color: Theme.capsule; border.width: 1
+                    border.color: otherPw.activeFocus ? Theme.accent
+                                                       : Theme.hairline
+                    TextInput { id: otherPw; anchors.fill: parent
+                        anchors.leftMargin: 10; anchors.rightMargin: 10
+                        verticalAlignment: TextInput.AlignVCenter; clip: true
+                        echoMode: TextInput.Password
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    Text { visible: otherPw.text.length === 0
+                        anchors.left: parent.left; anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Password"); color: Theme.muted
+                        font.family: Theme.font; font.pixelSize: Theme.fontSize } }
+                GlassButton { label: qsTr("Join"); primary: true
+                    enabled: !Backend.wifiBusy && ssidInput.text.length > 0
+                    onClicked: { Backend.connectWifi(ssidInput.text,
+                                                     otherPw.text)
+                                 otherPw.text = "" } } }
+            BackendError { message: Backend.wifiError } }
+        // Live Bluetooth devices (bluetoothctl via Backend)
+        Column { visible: root.pane === "Bluetooth" && root.sub.length === 0
+                 width: parent.width; spacing: 22
+            Repeater { model: [
+                    { title: qsTr("My Devices"), paired: true },
+                    { title: qsTr("Nearby Devices"), paired: false } ]
+                delegate: Column { id: btSec
+                    required property var modelData
+                    width: parent ? parent.width : 520; spacing: 6
+                    readonly property var devices:
+                        Array.from(Backend.bluetoothDevices)
+                            .filter(d => d.paired === btSec.modelData.paired)
+                    Text { text: btSec.modelData.title; color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold; leftPadding: 14 }
+                    Rectangle { width: parent.width; radius: 14
+                        color: Theme.grouped; border.color: Theme.separator
+                        border.width: 1; implicitHeight: btCol.implicitHeight
+                        Column { id: btCol; width: parent.width
+                            Text { visible: btSec.devices.length === 0
+                                width: parent.width; leftPadding: 14
+                                topPadding: 14; bottomPadding: 14
+                                text: btSec.modelData.paired
+                                    ? qsTr("No Bluetooth Devices")
+                                    : Backend.bluetoothPowered
+                                      ? qsTr("No nearby devices. Scan to discover.")
+                                      : qsTr("Bluetooth is off.")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                horizontalAlignment: Text.AlignHCenter }
+                            Repeater { model: btSec.devices
+                                delegate: Item { id: dev
+                                    required property var modelData
+                                    required property int index
+                                    width: parent ? parent.width : 520
+                                    implicitHeight: 48
+                                    Column { anchors.left: parent.left
+                                        anchors.leftMargin: 14
+                                        anchors.right: devBtns.left
+                                        anchors.rightMargin: 12
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 1
+                                        Text { width: parent.width
+                                            elide: Text.ElideRight
+                                            text: dev.modelData.name
+                                            color: Theme.text
+                                            font.family: Theme.font
+                                            font.pixelSize: Theme.fontSize }
+                                        Text { width: parent.width
+                                            elide: Text.ElideRight
+                                            text: dev.modelData.address
+                                                + (dev.modelData.connected
+                                                   ? " · " + qsTr("Connected")
+                                                   : dev.modelData.paired
+                                                     ? " · " + qsTr("Paired")
+                                                     : " · " + qsTr("Not paired"))
+                                            color: Theme.muted
+                                            font.family: Theme.font
+                                            font.pixelSize: Theme.subhead } }
+                                    Row { id: devBtns; spacing: 8
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 14
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        GlassButton {
+                                            visible: dev.modelData.connected
+                                            label: qsTr("Disconnect")
+                                            enabled: !Backend.bluetoothBusy
+                                            onClicked: Backend.bluetoothDeviceAction(
+                                                "disconnect", dev.modelData.address) }
+                                        GlassButton {
+                                            visible: !dev.modelData.connected
+                                                     && dev.modelData.paired
+                                            label: qsTr("Connect")
+                                            enabled: !Backend.bluetoothBusy
+                                            onClicked: Backend.bluetoothDeviceAction(
+                                                "connect", dev.modelData.address) }
+                                        GlassButton {
+                                            visible: !dev.modelData.paired
+                                            label: qsTr("Pair")
+                                            enabled: !Backend.bluetoothBusy
+                                            onClicked: Backend.bluetoothDeviceAction(
+                                                "pair", dev.modelData.address) }
+                                        GlassButton {
+                                            visible: dev.modelData.paired
+                                            label: qsTr("Forget…")
