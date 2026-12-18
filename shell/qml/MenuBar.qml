@@ -75,6 +75,12 @@ Window {
     property bool showDisplay: false
     property bool showNowPlaying: true
     property bool showA11y: false
+    // Opt-in icons (Settings > Menu Bar checks, default off):
+    // click opens the matching Settings pane.
+    property bool showNearby: false
+    property bool showStage: false
+    property bool showMirror: false
+    property bool showBackup: false
     property bool showInputMenu: true
     property string inputLayoutCode: ""
     property string fastUserStyle: "Icon"
@@ -125,6 +131,12 @@ Window {
         win.showNowPlaying = win.pref("menu-bar-now-playing", true)
         win.showA11y = win.pref(
             "menu-bar-accessibility-shortcuts", false)
+        win.showNearby = win.pref(
+            "menu-bar-airdrop-nearby-sharing", false)
+        win.showStage = win.pref("menu-bar-stage-manager", false)
+        win.showMirror = win.pref("menu-bar-screen-mirroring", false)
+        win.showBackup = win.pref(
+            "menu-bar-time-machine-backup", false)
         win.showInputMenu = win.pref(
             "keyboard-show-input-menu-in-menu-bar", true)
         var layouts = ShellPrefs.inputLayouts().split(",")
@@ -579,6 +591,50 @@ Window {
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Accessibility") } }
+            Rectangle { width: 28; height: 22; radius: 6
+                anchors.verticalCenter: parent.verticalCenter
+                visible: win.showNearby
+                color: hoverNearby.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                SystemIcon { anchors.centerIn: parent; name: "share"
+                       width: 16; height: 16; color: Theme.text }
+                HoverHandler { id: hoverNearby }
+                MouseArea { anchors.fill: parent
+                    onClicked: Apps.launchExec(
+                        "glass-settings --pane=Devices") } }
+            Rectangle { width: 28; height: 22; radius: 6
+                anchors.verticalCenter: parent.verticalCenter
+                visible: win.showStage
+                color: hoverStage.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                SystemIcon { anchors.centerIn: parent; name: "stage"
+                       width: 16; height: 16; color: Theme.text }
+                HoverHandler { id: hoverStage }
+                MouseArea { anchors.fill: parent
+                    onClicked: Apps.launchExec(
+                        "glass-settings \"--pane=Desktop & Dock\"") } }
+            Rectangle { width: 28; height: 22; radius: 6
+                anchors.verticalCenter: parent.verticalCenter
+                visible: win.showMirror
+                color: hoverMirror.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                SystemIcon { anchors.centerIn: parent; name: "mirror"
+                       width: 16; height: 16; color: Theme.text }
+                HoverHandler { id: hoverMirror }
+                MouseArea { anchors.fill: parent
+                    onClicked: Apps.launchExec(
+                        "glass-settings --pane=Displays") } }
+            Rectangle { width: 28; height: 22; radius: 6
+                anchors.verticalCenter: parent.verticalCenter
+                visible: win.showBackup
+                color: hoverBackup.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                SystemIcon { anchors.centerIn: parent; name: "backup"
+                       width: 16; height: 16; color: Theme.text }
+                HoverHandler { id: hoverBackup }
+                MouseArea { anchors.fill: parent
+                    onClicked: Apps.launchExec(
+                        "glass-settings --pane=General") } }
             Rectangle { width: inputCode.implicitWidth + 14; height: 22; radius: 6
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showInputMenu
@@ -638,10 +694,10 @@ Window {
                             onClicked: ShellState.toggleNotifications() }
             Row { id: clockRow; spacing: 5; anchors.centerIn: parent
                 Rectangle { width: 16; height: 16; radius: 8; color: Theme.accent
-                            visible: Notifications.count > 0 && !Notifications.hideBadges
+                            visible: Notifications.badgeCount > 0 && !Notifications.hideBadges
                             anchors.verticalCenter: parent.verticalCenter
                     Text { anchors.centerIn: parent; color: "white"
-                           text: Notifications.count > 9 ? "9+" : Notifications.count
+                           text: Notifications.badgeCount > 9 ? "9+" : Notifications.badgeCount
                            font.family: Theme.font; font.pixelSize: Theme.caption; font.bold: true } }
                 Canvas { id: analogue; width: 18; height: 18
                        visible: win.clockStyle === "Analogue"
