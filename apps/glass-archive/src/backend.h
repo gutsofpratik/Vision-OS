@@ -10,6 +10,10 @@
 // archive; extract first lists entries and refuses absolute, drive-
 // letter, backslash or ".." component paths, device/fifo entries, and
 // link entries that point outside or that later entries write through.
+// Extract never overwrites silently either: when entries already exist
+// in the destination it pauses with the real conflict list
+// (extractConflicts) until the user picks Replace, Skip Existing or
+// Cancel via resolveExtractConflict()/cancelExtractConflict().
 // Jobs are async with line/percent progress and a real cancel; a failed
 // or cancelled create removes its partial archive, a failed extract
 // says partial files may remain. Missing tool or non-zero exit is
@@ -33,6 +37,11 @@ class ArchiveBackend : public QObject {
     Q_PROPERTY(int unsafeCount READ unsafeCount NOTIFY changed)
     Q_PROPERTY(QVariantList sources READ sources NOTIFY changed)
     Q_PROPERTY(QString sourcesTotalText READ sourcesTotalText NOTIFY changed)
+    // Extract conflict pause: entry names that already exist in the
+    // destination, and that destination, while a choice is pending.
+    Q_PROPERTY(QStringList extractConflicts READ extractConflicts NOTIFY changed)
+    Q_PROPERTY(bool extractConflictPending READ extractConflictPending NOTIFY changed)
+    Q_PROPERTY(QString extractConflictDestination READ extractConflictDestination NOTIFY changed)
 public:
     explicit ArchiveBackend(QObject* parent = nullptr);
     QString status() const { return m_status; }
@@ -49,8 +58,19 @@ public:
     int unsafeCount() const { return m_unsafeCount; }
     QVariantList sources() const { return m_sourceRows; }
     QString sourcesTotalText() const { return m_sourcesTotalText; }
+    QStringList extractConflicts() const { return m_extractConflicts; }
+    bool extractConflictPending() const { return m_conflictPending; }
+    QString extractConflictDestination() const { return m_pendingDest; }
     Q_INVOKABLE void list(const QString& path);
+    // Extracts at once when nothing would be overwritten; otherwise
+    // pauses (extractConflictPending) and writes nothing until the
+    // user resolves the conflict.
     Q_INVOKABLE void extract(const QString& path, bool intoNewFolder);
+    // replace=true overwrites the conflicting items; false keeps the
+    // existing items and extracts everything else (unzip -n /
+    // tar --skip-old-files / 7z -aos).
+    Q_INVOKABLE void resolveExtractConflict(bool replace);
+    Q_INVOKABLE void cancelExtractConflict();
     // Integrity test with the format's own tool (unzip -t / tar read
     // through / 7z t); on success the status carries the SHA-256.
     Q_INVOKABLE void verify(const QString& path);
@@ -73,7 +93,19 @@ private:
     QString expand(const QString& p) const;
     QString formatOf(const QString& path) const; // zip | tar | 7z
     bool toolFor(const QString& path, QString& exe, QStringList& listArgs,
-                 QStringList& extractArgs, const QString& dest) const;
+                 QStringList& extractArgs, const QString& dest,
+                 bool skipExisting = false) const;
+    // Entry names (deduped, listing order) that already exist under
+    // dest and would be overwritten or blocked. A folder entry over an
+    // existing folder merges and is not a conflict; a file/folder kind
+    // mismatch, an existing link, or an ancestor that is a plain file
+    // is.
+    QStringList conflictsIn(const QVariantList& rows,
+                            const QString& dest) const;
+    void startExtract(const QString& full, const QString& dest,
+                      bool intoNewFolder, int entryCount,
+                      bool skipExisting, int conflictCount);
+    void clearConflict();
     // Parse a verbose listing into rows/entries; returns unsafe count.
     int parseListing(const QString& format, const QString& output,
                      QVariantList& rows, QStringList& names,
@@ -87,8 +119,12 @@ private:
     QString m_totalText, m_sourcesTotalText, m_pendingArchive;
     QString m_partialPath; // create target to remove on failure/cancel
     QString m_outBuffer, m_errBuffer;
-    QStringList m_entries, m_sourcePaths;
+    QStringList m_entries, m_sourcePaths, m_extractConflicts;
     QVariantList m_rows, m_sourceRows;
+    // Paused extract awaiting the Replace / Skip / Cancel choice.
+    QString m_pendingExtractPath, m_pendingDest;
+    int m_pendingEntryCount = 0;
+    bool m_pendingIntoNewFolder = false, m_conflictPending = false;
     bool m_busy = false, m_isError = false, m_cancelled = false;
     int m_progressLines = 0, m_progressPercent = -1, m_unsafeCount = 0;
     Job m_jobKind = Job::None;
