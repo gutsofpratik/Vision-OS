@@ -1,0 +1,127 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQml
+import QtQuick.Window
+import GlassShell
+// Notification Centre: grouped by app, Focus (quiet) toggle, dismiss /
+// snooze / clear per group or item. Opened from the menu-bar clock.
+// Translucent glass + hairline; blue ON for Focus. If the D-Bus service
+// could not register (another daemon owns it / no session bus) that is
+// stated plainly instead of pretending app notifications will arrive.
+Window {
+    id: win
+    objectName: "notifications"; property bool open: ShellState.notificationsOpen
+    visible: open || panel.opacity > 0.01
+    color: "transparent"; flags: Qt.FramelessWindowHint
+    width: 392; height: 760
+    property var groups: []
+    function rebuild() {
+        var byApp = {}, order = []
+        var list = Notifications.items
+        for (var i = 0; i < list.length; ++i) {
+            var app = list[i].app
+            if (!byApp[app]) { byApp[app] = []; order.push(app) }
+            byApp[app].push(list[i])
+        }
+        var out = []
+        for (var j = 0; j < order.length; ++j)
+            out.push({ app: order[j], items: byApp[order[j]] })
+        win.groups = out
+    }
+    function defaultKey(item) {
+        var acts = item.actions || []
+        for (var i = 0; i < acts.length; ++i)
+            if (acts[i].key === "default") return "default"
+        return ""
+    }
+    Connections { target: Notifications
+                  function onItemsChanged() { win.rebuild() } }
+    Component.onCompleted: win.rebuild()
+
+    GlassPanel { id: panel
+        opacity: win.open ? 1 : 0
+        scale: win.open ? 1 : 0.96
+        transformOrigin: Item.TopRight
+        transform: Translate { y: win.open ? 0 : -14
+            Behavior on y { SpringAnimation { spring: Theme.springPanel
+                damping: Theme.springDamping; epsilon: 0.1 } } }
+        Behavior on opacity { NumberAnimation {
+            duration: win.open ? Theme.panelInMs : Theme.panelOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.002 } } anchors.fill: parent; anchors.margins: 12
+        anchors.topMargin: 40 // clear the 28px menu bar
+        Column { anchors.fill: parent; anchors.margins: 16; spacing: 10
+            Row { width: parent.width
+                Column { width: parent.width - focusPill.width; spacing: 1
+                    Text { id: dateLine; color: Theme.text
+                           font.family: Theme.font; font.pixelSize: 17
+                           font.bold: true
+                           function tick() { text = Qt.formatDateTime(
+                               new Date(), "dddd d MMMM") }
+                           Component.onCompleted: tick() }
+                    Text { text: !Notifications.serviceRegistered
+                               ? "App notifications aren't arriving"
+                               : Notifications.focusMode
+                               ? "Focus is on" : "Notification Centre"
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 12 } }
+                PillButton { id: focusPill
+                    label: Notifications.focusMode ? "Focus On" : "Focus"
+                    primary: Notifications.focusMode
+                    onClicked: Notifications.setFocusMode(
+                                   !Notifications.focusMode) } }
+            Item { width: parent.width; height: parent.height - 96
+                Flickable { id: flick; anchors.fill: parent; clip: true
+                    contentHeight: groupCol.implicitHeight
+                    Column { id: groupCol; width: flick.width; spacing: 14
+                        Repeater { model: win.groups
+                            Column { id: group; required property var modelData
+                                width: groupCol.width; spacing: 6
+                                Row { width: parent.width
+                                    Text { text: group.modelData.app
+                                                 + "  ·  " + group.modelData.items.length
+                                           color: Theme.muted; elide: Text.ElideRight
+                                           width: parent.width - clearPill.width
+                                           font.family: Theme.font; font.pixelSize: 12
+                                           font.bold: true }
+                                    PillButton { id: clearPill; label: "Clear"
+                                        onClicked: Notifications.dismissGroup(group.modelData.app) } }
+                                Repeater { model: group.modelData.items
+                                    NotificationCard { required property var modelData
+                                        required property int index
+                                        staggerIndex: index
+                                        width: group.width; item: modelData
+                                        onCardClicked: {
+                                            var k = win.defaultKey(modelData)
+                                            if (k !== "") Notifications.invokeAction(modelData.id, k)
+                                        }
+                                        onActionClicked: key =>
+                                            Notifications.invokeAction(modelData.id, key)
+                                        onDismissClicked: Notifications.dismiss(modelData.id)
+                                        onSnoozeClicked: Notifications.snooze(modelData.id, 15) } }
+                            } }
+                    }
+                }
+                Column { anchors.centerIn: parent; spacing: 10
+                         visible: Notifications.count === 0
+                    SystemIcon { name: "bell"; width: 34; height: 34
+                        color: Theme.muted
+                        anchors.horizontalCenter: parent.horizontalCenter }
+                    Text { text: "No notifications"; color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: 13
+                           anchors.horizontalCenter: parent.horizontalCenter } }
+            }
+            Row { width: parent.width; spacing: 8
+                PillButton { label: "Clear all"; visible: Notifications.count > 0
+                             onClicked: Notifications.clearAll() }
+                Text { text: Notifications.snoozedCount > 0
+                             ? Notifications.snoozedCount + " snoozed" : ""
+                       color: Theme.muted; font.family: Theme.font; font.pixelSize: 11
+                       anchors.verticalCenter: parent.verticalCenter } }
+        }
+    }
+    Shortcut { sequence: "Escape"; enabled: win.open
+               onActivated: ShellState.notificationsOpen = false }
+    onVisibleChanged: if (visible) { win.rebuild(); dateLine.tick() }
+}
