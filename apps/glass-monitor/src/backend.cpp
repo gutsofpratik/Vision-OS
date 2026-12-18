@@ -540,3 +540,7 @@ QString MonitorBackend::exportCsv() {
             esc(r.value(QStringLiteral("ioWrite")).toString())};
         f.write(cells.join(QLatin1Char(',')).toUtf8() + '\n');
     }
+    m_status = QStringLiteral("exported %1 processes to %2").arg(m_procs.size()).arg(path);
+    emit changed();
+    return path;
+}
