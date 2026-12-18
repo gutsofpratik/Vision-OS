@@ -27,7 +27,8 @@ Item {
     function clamp(v) { return Math.max(0, Math.min(100, v)) }
     Accessible.role: Accessible.Slider
     Accessible.name: root.label
-    activeFocusOnTab: root.enabled
+    // Full Keyboard Access / Keyboard navigation (Theme, live).
+    activeFocusOnTab: root.enabled && Theme.keyboardNavigation
     Keys.onLeftPressed: root.step(-5)
     Keys.onRightPressed: root.step(5)
     Keys.onDownPressed: root.step(-5)
