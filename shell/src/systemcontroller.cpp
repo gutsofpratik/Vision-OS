@@ -379,6 +379,20 @@ void SystemController::speakSelection(){
     m_pendingSpeech.clear();
     if(text.isEmpty() || text==m_lastSpoken) return;
     m_lastSpoken=text;
+    speakText(text);
+}
+bool SystemController::speakTypingFeedback(const QString& word){
+    const QVariant v=GlassWallpaper::sharedGet(
+        QStringLiteral("a11y/a11y-speech-speak-typing-feedback"),
+        QVariant());
+    if(!v.isValid() || !(v.toBool()
+                         || v.toString()==QLatin1String("true")))
+        return false;
+    const QString text=word.trimmed();
+    if(text.isEmpty() || text.size()>64) return false;
+    return speakText(text);
+}
+bool SystemController::speakText(const QString& text){
     const double rate=qBound(0.0,GlassWallpaper::sharedGet(
         QStringLiteral("a11y/a11y-speech-speaking-rate"),0.5)
         .toDouble(),1.0);
@@ -396,8 +410,7 @@ void SystemController::speakSelection(){
                          QString::number(int(rate*200-100))};
         if(!lang.isEmpty()) args<<QStringLiteral("-l")<<lang;
         args<<text;
-        QProcess::startDetached(spd,args);
-        return;
+        return QProcess::startDetached(spd,args);
     }
     for(const QString& tool:{QStringLiteral("espeak-ng"),
                              QStringLiteral("espeak")}){
@@ -407,9 +420,9 @@ void SystemController::speakSelection(){
                          QString::number(int(80+rate*240))};
         if(!lang.isEmpty()) args<<QStringLiteral("-v")<<lang;
         args<<text;
-        QProcess::startDetached(exe,args);
-        return;
+        return QProcess::startDetached(exe,args);
     }
+    return false; // no speech tool installed: silent, never faked
 }
 QString SystemController::backlightDir() const {
     // GLASS_SHELL_BACKLIGHT_ROOT is the harness fixture hook
