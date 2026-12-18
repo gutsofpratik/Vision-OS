@@ -35,3 +35,25 @@ Compile OK Qt6.4.2, qmllint 0 warnings, 18 screenshots dark+light screenshots/se
   Family accounts, privacy-cap portal, firewall block-all/
   per-app, screensaver style, sound-effects output device,
   reset/transfer. No faking.
+
+## Landed Dec 19, 2026 (1653 chunk: Connect/Personal/Input + Monitor)
+- Connect (pending mentions 25 -> 19): Ask-to-join networks
+  (systemd user timer + notify/Join action), VPN disconnect
+  on lock/switch (logind Lock watch), optimised charging
+  80% cap (sysfs + udev persist), screen sharing
+  (gnome-remote-desktop/wayvnc unit), remote management
+  (Cockpit socket). Absent packages/hardware error honestly.
+- Personal/Input (90+63 -> 81+54): hover text, sidebar icon
+  size, scroll bars (new GlassScrollBar), click-wallpaper
+  reveal, animated-image autoplay gate, related/web search,
+  encrypted-volume search, auto brightness (IIO), summary
+  schedule delivery; keyboard nav, capitalise/double-space/
+  smart punctuation, text replacements editor+expansion,
+  cast discovery, automation counts, vault-manager open.
+- Activity Monitor: per-tab column chooser + persistence,
+  new State/Parent PID/Errors/Dropped/MTU/Link columns,
+  numeric sorting everywhere.
+- Verified: glass-settings + glass-shell full builds clean,
+  monitor build + columns harness 94/94, qmllint import-path
+  noise only. Hardware/ISO proof still owed; remaining
+  pending rows stay labelled, nothing faked.
