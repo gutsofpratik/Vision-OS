@@ -1,0 +1,65 @@
+# glass-photos — Photos (APPS B1 deepening, 2026-12-18)
+
+macOS-first library on `glass-ui`: unified toolbar + traffic lights,
+13px density, hairlines, blue ON, dark + light via Theme, original
+drawn icons (no emoji/icon font). GlassWindow root.
+
+Real function, nothing seeded or faked:
+- Sidebar: All Photos / Favourites (persisted JSON) / Recents, plus
+  Albums = real ~/Pictures subfolders with cover thumbnails + counts;
+  New Album creates a real folder. Empty albums still list.
+- Justified grid: rows packed by each photo's real aspect ratio (from
+  the image header), zoom slider = target row height, search by name,
+  sort Name/Date/Size, hover name + favourite heart, right-click menu
+  (Open / Favourite / Show in Folder / Move to Trash).
+- Viewer: filmstrip, prev/next (buttons + arrow keys), Fit/50/100/200%
+  zoom, Esc back to grid.
+- Info inspector: name, dimensions, megapixels, format, size, modified,
+  folder — from file + header only. EXIF/camera data is NOT read in
+  this build and the panel says so.
+- Edit panel: brightness/contrast/saturation sliders applied together,
+  rotate/flip, centre crops (Square/4:3/3:2/16:9). Every edit writes a
+  new "-edited" PNG beside the original; originals are never
+  overwritten; animated images are refused, not flattened.
+- Move to Trash uses the system trash (freedesktop), with a destructive
+  confirm dialog; failures are reported, never silent deletes.
+
+Gaps: no EXIF, no face/people, no iCloud-style sync, no video playback.
+Build order: `glass-ui` first, then this package.
+
+Team 4 pass (2026-12-18): Years/Months are real grouped browsing —
+group header rows with counts, rows flushed at group boundaries,
+Years at a smaller tile target; Library gets its header (title,
+count, sort, zoom) instead of a blank band; Screenshots also matches
+the folder name; drag-and-drop import copies into ~/Pictures
+(never overwriting) with a drop overlay; right-click Add to Album
+copies into the album folder; slideshow (play/pause, 3 s), filmstrip
+scrolls to the current photo, double-tap toggles Fit/100%, grid
+Left/Right/Space, Collections empty state, Imports is its own
+section, panel/image fades. Still missing: EXIF, faces/people,
+map data, video playback, multi-select, sync.
+Finisher audit (2026-12-18): status messages survive refresh (were
+overwritten by the photo count); New Album opens the new album;
+tile-menu Trash no longer opens the viewer behind the dialog;
+leaving the viewer clears the Edit panel; grid shortcuts inert in
+Map/Videos/People/Deleted/Collections; sidebar icons plain like
+the reference (covers only boxed); Welcome import line is honest
+(copy to Pictures / drag in — no File menu exists). Compile +
+qmllint 0 + dark/light screenshots in iso/screenshots/apps8/team4/.
+Team 3 audit (2026-12-18): favourites save atomic; sidebar
+Favourites count/cover only count files that still exist; Recents
+cover is the newest photo (was first alphabetically); album names
+starting with a dot refused (hidden folder never listed); trash
+reports favourites-save failure; 5,000-photo cap surfaced;
+minimum window 900x600.
+Team 5 polish (2026-12-18): sidebar toggle animates both ways (close
+was instant) with the button travelling the edge; Info/Edit panel
+slides in and the grid reflows smoothly (row rebuild debounced);
+Years/Months group headers share a baseline with a hairline; tile
+hover/selection fade (selection ring overlays, image never jumps);
+viewer image fade+settle, filmstrip smooth-scrolls and thumbs lift;
+panel header close button, Info preview fits the whole photo, Edit
+gets Reset + equal-width rotate/flip; search clear; New Album sheet
+focuses, disables Create for empty/dot names, shows backend status.
+No new dialogs — trash confirm stays the only one. Still missing:
+EXIF, faces/people, map, video playback, multi-select, sync.
