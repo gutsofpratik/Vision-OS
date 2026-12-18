@@ -16,7 +16,7 @@ Rectangle {
     signal activated()
     height: 64; radius: height / 2
     color: hover.hovered && root.enabled ? Theme.cardHover : Theme.card
-    border.color: root.activeFocus ? Theme.accent : Theme.hairline
+    border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
     opacity: root.enabled ? 1.0 : 0.5
     scale: area.pressed && root.enabled ? 0.98 : 1.0
@@ -82,7 +82,7 @@ Rectangle {
         width: 16; height: 16; color: Theme.muted
         anchors.right: parent.right; anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter }
-    Rectangle { height: 3; radius: 1.5; color: Theme.accent
+    Rectangle { height: 3; radius: 1.5; color: Theme.focusRing
         anchors.left: parent.left; anchors.leftMargin: 24
         anchors.bottom: parent.bottom; anchors.bottomMargin: 5
         width: (parent.width - 48) * root.dwellProgress
