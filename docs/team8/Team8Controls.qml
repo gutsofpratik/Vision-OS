@@ -175,3 +175,201 @@ Item {
             response: 0.18
             epsilon: 0.002
             reduceMotion: toggle.reduceMotion
+            onValueChanged: toggle._pos = value
+        }
+        property SpringValue _knobW: SpringValue {
+            response: 0.12
+            epsilon: 0.05
+            reduceMotion: toggle.reduceMotion
+            onValueChanged: knob.width = value
+        }
+
+        onOnChanged: {
+            if (!toggle._dragging)
+                toggle._spring.setTarget(toggle.on ? 1 : 0)
+        }
+        Component.onCompleted: {
+            toggle._spring.jumpTo(toggle.on ? 1 : 0)
+            toggle._pos = toggle.on ? 1 : 0
+            toggle._knobW.jumpTo(20)
+        }
+
+        Rectangle {
+            id: knob
+            width: 20
+            height: 20
+            radius: height / 2
+            color: "white"
+            border.width: 1
+            border.color: Theme.hairline
+            anchors.verticalCenter: parent.verticalCenter
+            x: 3 + toggle._pos * (toggle.width - 6 - width)
+        }
+        // Focus ring: instant, outside the track, never animated in.
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: 16
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.accent
+            visible: toggle.activeFocus
+        }
+
+        function _commit(value) {
+            // Signal first (state commits frame 1); spring follows when
+            // the parent writes `on` back. If the parent declines, the
+            // spring returns to the unchanged state — no stuck thumb.
+            if (value !== toggle.on)
+                toggle.toggled(value)
+            toggle._spring.setTarget(toggle.on ? 1 : 0,
+                                     toggle._velX / 18)
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            enabled: toggle.enabled
+            onPressed: mouse => {
+                toggle.forceActiveFocus()
+                toggle._pressX = mouse.x
+                toggle._lastX = mouse.x
+                toggle._lastT = Date.now()
+                toggle._velX = 0
+                toggle._dragging = false
+                toggle._knobW.setTarget(24)
+            }
+            onPositionChanged: mouse => {
+                if (!pressed)
+                    return
+                var now = Date.now()
+                if (now > toggle._lastT)
+                    toggle._velX = (mouse.x - toggle._lastX)
+                        * 1000 / (now - toggle._lastT)
+                toggle._lastX = mouse.x
+                toggle._lastT = now
+                if (!toggle._dragging
+                        && Math.abs(mouse.x - toggle._pressX) > 4)
+                    toggle._dragging = true
+                if (toggle._dragging) {
+                    // 1:1 under the pointer, clamped to the track.
+                    var p = (mouse.x - 3 - knob.width / 2) / 18
+                    p = Math.max(0, Math.min(1, p))
+                    toggle._spring.jumpTo(p)
+                    toggle._pos = p
+                }
+            }
+            onReleased: mouse => {
+                toggle._knobW.setTarget(20)
+                if (toggle._dragging) {
+                    toggle._dragging = false
+                    // Flick velocity beats position (27-C05).
+                    var value = Math.abs(toggle._velX) > 300
+                        ? toggle._velX > 0 : toggle._pos > 0.5
+                    toggle._commit(value)
+                } else if (containsMouse) {
+                    toggle._velX = 0
+                    toggle._commit(!toggle.on)
+                } else {
+                    toggle._spring.setTarget(toggle.on ? 1 : 0)
+                }
+            }
+            onCanceled: {
+                toggle._knobW.setTarget(20)
+                toggle._dragging = false
+                toggle._spring.setTarget(toggle.on ? 1 : 0)
+            }
+        }
+        Keys.onSpacePressed: if (toggle.enabled) toggle._commit(!toggle.on)
+        Keys.onReturnPressed: if (toggle.enabled) toggle._commit(!toggle.on)
+        function stepForTest(dtMs) {
+            toggle._spring.stepForTest(dtMs)
+            toggle._knobW.stepForTest(dtMs)
+        }
+    }
+
+    // =====================================================================
+    // Team8Slider — 27-C10 drag, C11 detents, C12 keyboard.
+    // Thumb centre range is inset by the thumb radius (10 px), so the
+    // thumb is flush with the control edge at min/max instead of
+    // overflowing into the row padding (GlassSlider overflows by 10).
+    // =====================================================================
+    component Team8Slider: Item {
+        id: slider
+        property real from: 0
+        property real to: 1
+        property real value: 0.5
+        property real step: 0           // 0 = (to-from)/20 for keys/wheel
+        property var detents: []        // values with magnetic snap (C11)
+        property bool showBubble: true
+        property string suffix: "%"
+        property int decimals: 0
+        property bool enabled: true
+        property string label: ""
+        property bool reduceMotion: Theme.reduceMotion
+        signal moved(real value)
+
+        implicitWidth: 220
+        implicitHeight: 28
+        opacity: slider.enabled ? 1 : 0.45
+        activeFocusOnTab: slider.enabled
+        Accessible.role: Accessible.Slider
+        Accessible.name: slider.label
+
+        readonly property real _range: slider.to - slider.from
+        readonly property real _step: slider.step > 0 ? slider.step
+            : slider._range / 20
+        // Displayed value: exact while dragging; spring tail for
+        // keyboard/wheel/programmatic changes (90 ms, 27-C12).
+        property real _display: slider.value
+        property bool _dragging: false
+        property real _detentHeld: NaN
+
+        property SpringValue _spring: SpringValue {
+            response: 0.09
+            epsilon: 0.0005
+            reduceMotion: slider.reduceMotion
+            onValueChanged: slider._display = value
+        }
+        property SpringValue _thumbScale: SpringValue {
+            response: 0.12
+            epsilon: 0.002
+            reduceMotion: slider.reduceMotion
+            onValueChanged: thumb.scale = value
+        }
+        property SpringValue _bubbleO: SpringValue {
+            response: 0.10
+            epsilon: 0.002
+            reduceMotion: false
+            onValueChanged: bubble.opacity = value
+        }
+
+        function _frac(v) {
+            return slider._range === 0 ? 0
+                : Math.max(0, Math.min(1, (v - slider.from) / slider._range))
+        }
+        function _thumbX(v) {
+            return 10 + slider._frac(v) * (slider.width - 20)
+        }
+        function _format(v) {
+            var shown = slider.suffix === "%" && slider._range <= 1
+                ? v * 100 : v
+            return shown.toFixed(slider.decimals) + slider.suffix
+        }
+        function _setValue(v, fromDrag) {
+            v = Math.max(slider.from, Math.min(slider.to, v))
+            if (v !== slider.value) {
+                slider.value = v
+                slider.moved(v)       // commits same frame as input
+            }
+            if (fromDrag || slider.reduceMotion) {
+                slider._spring.jumpTo(v)
+                slider._display = v
+            } else {
+                slider._spring.setTarget(v)
+            }
+        }
+        onValueChanged: {
+            if (!slider._dragging
+                    && Math.abs(slider._spring.target - slider.value) > 1e-9)
+                slider._spring.setTarget(slider.value)
+        }
