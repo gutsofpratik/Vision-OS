@@ -456,3 +456,145 @@ GlassWindow {
         property real corner: 8
         radius: art.corner; clip: true
         gradient: Gradient {
+            GradientStop { position: 0
+                color: Qt.hsla(win.hueFor(art.seed), 0.55,
+                               Theme.dark ? 0.38 : 0.58, 1) }
+            GradientStop { position: 1
+                color: Qt.hsla((win.hueFor(art.seed) + 0.12) % 1, 0.6,
+                               Theme.dark ? 0.2 : 0.42, 1) }
+        }
+        Icon { anchors.centerIn: parent; kind: "note"
+               stroke: Qt.rgba(1, 1, 1, 0.85)
+               width: Math.max(18, art.width * 0.42)
+               height: width }
+    }
+
+    component HeaderCell: Item {
+        id: hcell
+        property string label: ""
+        property string sortKeyName: ""
+        height: 34
+        Text { anchors.verticalCenter: parent.verticalCenter
+               width: parent.width
+               text: hcell.label + (win.sortKey === hcell.sortKeyName
+                     ? (win.sortAscending ? "  \u2191" : "  \u2193") : "")
+               elide: Text.ElideRight
+               color: win.sortKey === hcell.sortKeyName ? Theme.text : Theme.muted
+               font.family: Theme.font; font.pixelSize: 11
+               font.weight: Font.DemiBold }
+        MouseArea { anchors.fill: parent
+                    enabled: hcell.sortKeyName.length > 0
+                    onClicked: win.toggleSort(hcell.sortKeyName) }
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Sort by %1").arg(hcell.label)
+    }
+    component SearchPill: Rectangle {
+        id: pill
+        property alias text: pillInput.text
+        function focusInput() { pillInput.forceActiveFocus() }
+        readonly property bool focused: pillInput.activeFocus
+        implicitWidth: 210; implicitHeight: 32; radius: 16
+        color: Theme.capsule
+        border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
+        border.width: 1
+        Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
+        GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            name: "search"; width: 14; height: 14; color: Theme.muted }
+        TextInput { id: pillInput; anchors.fill: parent
+            anchors.leftMargin: 30
+            anchors.rightMargin: pillInput.text.length > 0 ? 30 : 12
+            verticalAlignment: TextInput.AlignVCenter; clip: true
+            color: Theme.text; font.family: Theme.font
+            font.pixelSize: Theme.fontSize
+            }
+        Text { visible: pillInput.text.length === 0
+            anchors.left: parent.left; anchors.leftMargin: 30
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("Search"); color: Theme.muted
+            font.family: Theme.font; font.pixelSize: Theme.fontSize }
+        Rectangle { visible: pillInput.text.length > 0
+            anchors.right: parent.right; anchors.rightMargin: 7
+            anchors.verticalCenter: parent.verticalCenter
+            width: 18; height: 18; radius: 9; color: Theme.off
+            Icon { anchors.centerIn: parent; kind: "x"; width: 11; height: 11
+                   stroke: Theme.text }
+            MouseArea { anchors.fill: parent
+                        onClicked: { pillInput.text = ""
+                                     pillInput.forceActiveFocus() } }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Clear search") }
+    }
+    // ---- floating sidebar (8px inset, lights inside) -------------------
+    GlassSidebar { id: sidebar
+        anchors.top: parent.top; anchors.bottom: parent.bottom
+        anchors.left: parent.left; anchors.margins: 8; width: 216; z: 5 }
+    TrafficLights { anchors.left: sidebar.left; anchors.leftMargin: 14
+                    anchors.top: sidebar.top; anchors.topMargin: 14; z: 6
+                    onCloseClicked: win.close()
+                    onMinimiseClicked: win.showMinimized()
+                    onZoomClicked: win.toggleMaximised() }
+    // ---- toolbar: quiet, search capsule right (ref) -------------------
+    GlassToolbar {
+        id: toolbar
+        anchors.top: parent.top; anchors.left: sidebar.right
+        anchors.leftMargin: 8; anchors.right: parent.right
+        height: Theme.toolbarHeight; z: 10
+        Row {
+            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            GlassGroup {
+                IconBtn { kind: "refresh"; label: qsTr("Rescan")
+                    onClicked: Music.rescan() } }
+            SearchPill { id: searchPill; width: 210
+                onTextChanged: {
+                    win.query = text
+                    if (text.length > 0 && (win.view === "home"
+                            || win.view === "radio" || win.view === "store"
+                            || win.view === "allplaylists"))
+                        win.setView("songs")
+                } }
+        }
+    }
+
+    // ---- sidebar content (ref order) ------------------------------------
+    Item { anchors.fill: sidebar; z: 5
+            Flickable {
+                anchors.fill: parent; anchors.bottomMargin: 64; clip: true
+                contentHeight: sideCol.implicitHeight + 68
+                Column {
+                    id: sideCol
+                    width: parent.width - 16; x: 8; y: 48; spacing: 1
+                    SideRow { label: qsTr("Search"); iconKind: "search"
+                              active: win.view === "songs" && win.query.length > 0
+                              onClicked: { win.setView("songs")
+                                           searchPill.focusInput() } }
+                    SideRow { label: qsTr("Home"); iconKind: "home"
+                              active: win.view === "home"
+                              onClicked: win.setView("home") }
+                    SideRow { label: qsTr("Radio"); iconKind: "radio"
+                              active: win.view === "radio"
+                              onClicked: win.setView("radio") }
+                    Item { width: 1; height: 14 }
+                    Text { text: qsTr("Library"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold
+                           leftPadding: 10; bottomPadding: 4 }
+                    SideRow { label: qsTr("Recently Added"); iconKind: "clock"
+                              active: win.view === "recent"
+                              onClicked: win.setView("recent") }
+                    SideRow { label: qsTr("Artists"); iconKind: "mic"
+                              count: win.artistsCache.length
+                              active: win.view === "artists"
+                              onClicked: win.setView("artists") }
+                    SideRow { label: qsTr("Albums"); iconKind: "disc"
+                              count: win.albumsCache.length
+                              active: win.view === "albums"
+                              onClicked: win.setView("albums") }
+                    SideRow { label: qsTr("Songs"); iconKind: "note"
+                              count: Music.tracks.length
+                              active: win.view === "songs" && !win.albumFilter && !win.artistFilter
+                              onClicked: win.setView("songs") }
+                    SideRow { label: qsTr("Favourites"); iconKind: "heart"
+                              count: Music.favouriteCount
+                              active: win.view === "favourites"
