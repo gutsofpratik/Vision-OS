@@ -55,7 +55,7 @@ jobs:
       - name: Install build deps
         run: |
           pacman -Syu --noconfirm archiso base-devel git cmake ninja \
-            qt6-base qt6-declarative qt6-multimedia qt6-svg kwin \
+            qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin \
             layer-shell-qt extra-cmake-modules kconfig kcoreaddons \
             vulkan-headers pam zlib
 
@@ -80,6 +80,23 @@ jobs:
           done
           echo "built=$built failed:$failed"
           [ "$built" -gt 0 ] || { echo "::error::zero packages built"; exit 1; }
+          # Fallback: any glass-* that failed to build here is fetched from
+          # the last green packages-latest release so the ISO still ships.
+          python3 - <<'PYEOF'
+          import json,os,urllib.request,glob
+          need=[l.strip() for l in open('profile/packages.x86_64') if l.startswith('glass-')]
+          missing=[p for p in need if not glob.glob(f'repo/glassos/{p}-*.pkg.tar.*')]
+          if missing:
+              print('::warning::fetching from packages-latest:',missing)
+              req=urllib.request.Request('https://api.github.com/repos/gutsofpratik/Vision-OS/releases/tags/packages-latest',headers={'User-Agent':'vision-iso'})
+              assets=json.load(urllib.request.urlopen(req))['assets']
+              for pkg in missing:
+                  cand=[a for a in assets if a['name'].startswith(pkg+'-') and '.pkg.tar.' in a['name'] and '-debug-' not in a['name']]
+                  if cand:
+                      a=sorted(cand,key=lambda x:x['created_at'])[-1]
+                      urllib.request.urlretrieve(a['browser_download_url'],'repo/glassos/'+a['name'])
+                      print('fetched',a['name'])
+          PYEOF
           # The ISO package list names glass-* packages; all must exist or
           # mkarchiso fails later with a cryptic pacstrap error. Fail early.
           missing=""
