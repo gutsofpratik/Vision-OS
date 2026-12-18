@@ -63,3 +63,19 @@ gets Reset + equal-width rotate/flip; search clear; New Album sheet
 focuses, disables Create for empty/dot names, shows backend status.
 No new dialogs — trash confirm stays the only one. Still missing:
 EXIF, faces/people, map, video playback, multi-select, sync.
+EXIF camera details (2026-12-18, app-depth chunk): the Info
+inspector's "Camera details aren't shown." is gone. `src/exif.cpp`
+is a dependency-free, bounds-checked TIFF parser reading the EXIF
+block inside JPEG APP1, PNG eXIf and WebP EXIF chunks (header/chunk
+walking with seeks — image data is never read). The Camera section
+shows only tags the file really carries: camera (make+model
+de-duplicated), lens, shutter, aperture, ISO, focal length (+35 mm
+equivalent), flash, orientation (when not normal), GPS
+location/altitude as coordinates (no map is claimed), description,
+software; a Captured row appears when the date comes from EXIF.
+Files without readable EXIF say so honestly. Capture-date grouping
+now uses the same parser, so PNG/WebP capture dates count too.
+Verified: tests/run-exif-test.sh 39/39 (crafted LE JPEG + GPS, BE
+PNG, WebP S/W GPS, no-EXIF, corrupt blocks), targeted compile +
+qmllint 0. Still missing: faces/people, map view, video playback,
+multi-select, sync, maker-note/XMP fields.
