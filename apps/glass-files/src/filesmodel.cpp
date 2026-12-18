@@ -20,7 +20,9 @@
 #include <algorithm>
 #include <cerrno>
 #include <cstring>
+#include <sys/stat.h>
 #include <sys/xattr.h>
+#include <unistd.h>
 
 static const char* kTagXattr = "user.glass.tags";
 static bool isImageSuffix(const QString& suffix) {
@@ -51,8 +53,90 @@ static QString humanSize(const QFileInfo& fi) {
     return QLocale().formattedDataSize(fi.size());
 }
 
+// A broken symlink still occupies its name: QFileInfo::exists()
+// follows the link and reports false, so collision checks that use
+// it alone pick the occupied name (QFile::rename then lands the
+// file at the link's target, outside the destination folder).
+static bool lexists(const QString& path) {
+    const QFileInfo fi(path);
+    return fi.exists() || fi.isSymLink();
+}
+static QString cleanAbs(const QString& path) {
+    return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
+}
+// Symlink-resolved form for identity comparisons (drop guards must
+// see through a symlinked destination folder, or a folder can be
+// copied into itself forever). Falls back to the cleaned lexical
+// path for things that do not exist (broken links, missing trash).
+static QString canonicalOrClean(const QString& path) {
+    const QString canon = QFileInfo(path).canonicalFilePath();
+    return canon.isEmpty() ? cleanAbs(path) : canon;
+}
+static bool isDescendantOf(const QString& path, const QString& ancestor) {
+    return path.startsWith(ancestor == QStringLiteral("/")
+                               ? ancestor : ancestor + QLatin1Char('/'));
+}
+// A payload naming both a folder and something inside it (recursive
+// search, tags, recents, external drags) must act on the folder
+// only: the inner item rides along, and acting on it separately
+// after the folder moved just errors (or duplicates it on copy).
+static QStringList filterDescendants(const QStringList& paths) {
+    QStringList dirs;
+    for (const QString& pth : paths) {
+        const QFileInfo fi(pth);
+        if (fi.isDir() && !fi.isSymLink()) dirs.append(cleanAbs(pth));
+    }
+    QStringList out;
+    for (const QString& pth : paths) {
+        const QString clean = cleanAbs(pth);
+        bool nested = false;
+        for (const QString& d : dirs)
+            if (clean != d && isDescendantOf(clean, d)) { nested = true; break; }
+        if (!nested) out.append(pth);
+    }
+    return out;
+}
+// Remove a tree we just created (partial copy cleanup); never
+// follows symlinks.
+static void removeTree(const QString& path) {
+    const QFileInfo fi(path);
+    if (fi.isDir() && !fi.isSymLink()) QDir(path).removeRecursively();
+    else QFile::remove(path);
+}
+// Carry the tags xattr across a copy (QFile::copy drops xattrs, so
+// copies and cross-volume moves silently lost their tags). Returns
+// true when tags were present and landed on the destination.
+static bool copyTagsXattr(const QString& src, const QString& dst) {
+    const QByteArray sp = QFile::encodeName(src);
+    const ssize_t size = ::getxattr(sp.constData(), kTagXattr, nullptr, 0);
+    if (size <= 0) return false;
+    QByteArray buf(int(size), Qt::Uninitialized);
+    const ssize_t got = ::getxattr(sp.constData(), kTagXattr, buf.data(),
+                                   size_t(buf.size()));
+    if (got <= 0) return false;
+    const QByteArray dp = QFile::encodeName(dst);
+    return ::setxattr(dp.constData(), kTagXattr, buf.constData(),
+                      size_t(got), 0) == 0;
+}
+
+QList<FilesModel::UndoEntry> FilesModel::s_undo;
+static QList<FilesModel*>& allInstances() {
+    static QList<FilesModel*> instances;
+    return instances;
+}
+FilesModel::~FilesModel() { allInstances().removeAll(this); }
+void FilesModel::rebuildTagIndexAll() {
+    for (FilesModel* m : allInstances()) m->rebuildTagIndex();
+}
+void FilesModel::emitUndoChangedAll() {
+    for (FilesModel* m : allInstances()) emit m->undoChanged();
+}
+void FilesModel::emitClipboardChangedAll() {
+    for (FilesModel* m : allInstances()) emit m->clipboardChanged();
+}
 FilesModel::FilesModel(QObject* parent)
     : QAbstractListModel(parent), m_dir(QDir::homePath()) {
+    allInstances().append(this);
     QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
     const QString mode = s.value(QStringLiteral("viewMode"),
                                  QStringLiteral("list")).toString();
@@ -286,6 +370,12 @@ QString FilesModel::standardPath(const QString& kind) const {
 }
 void FilesModel::navigateStandard(const QString& kind) {
     const QString p = standardPath(kind);
+    if (kind == QStringLiteral("trash") && !p.isEmpty()) {
+        // Trash/files is only created by the first trashing; opening
+        // (or dropping on) Trash before that must still work.
+        QDir().mkpath(p);
+        QDir().mkpath(QFileInfo(p).absolutePath() + QStringLiteral("/info"));
+    }
     if (p.isEmpty() || !QDir(p).exists()) {
         emit error(tr("That location does not exist yet: %1")
                        .arg(p.isEmpty() ? kind : p));
@@ -294,8 +384,20 @@ void FilesModel::navigateStandard(const QString& kind) {
     navigate(p);
 }
 bool FilesModel::createFolder(const QString& name) {
-    const QString actual = uniqueName(name.trimmed().isEmpty()
-        ? tr("untitled folder") : name.trimmed());
+    if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
+        emit error(tr("Open a folder first \u2014 there is nowhere to "
+                      "create a folder in this view."));
+        return false;
+    }
+    const QString trimmed = name.trimmed();
+    if (trimmed.contains(QLatin1Char('/')) || trimmed == QStringLiteral(".")
+        || trimmed == QStringLiteral("..")) {
+        // "existing/sub" would silently create inside another folder.
+        emit error(tr("A name cannot contain \u201c/\u201d."));
+        return false;
+    }
+    const QString actual = uniqueName(trimmed.isEmpty()
+        ? tr("untitled folder") : trimmed);
     if (!m_dir.mkdir(actual)) {
         emit error(tr("Could not create that folder in %1.").arg(path()));
         return false;
@@ -306,15 +408,22 @@ bool FilesModel::createFolder(const QString& name) {
 bool FilesModel::renameIndex(int row, const QString& newName) {
     if (row < 0 || row >= m_entries.size() || newName.trimmed().isEmpty())
         return false;
-    if (newName.contains(QLatin1Char('/')) || newName.trimmed() == QStringLiteral(".")
-        || newName.trimmed() == QStringLiteral("..")) {
+    const QString trimmed = newName.trimmed();
+    if (trimmed.contains(QLatin1Char('/')) || trimmed == QStringLiteral(".")
+        || trimmed == QStringLiteral("..")) {
         emit error(tr("A name cannot contain \u201c/\u201d."));
         return false;
     }
     const QString oldPath = m_entries.at(row).absoluteFilePath();
-    const QString newPath = QFileInfo(oldPath).absoluteDir().filePath(newName);
+    const QString newPath = QFileInfo(oldPath).absoluteDir().filePath(trimmed);
+    if (newPath == oldPath) return true;
+    if (lexists(newPath)) {
+        emit error(tr("An item named \u201c%1\u201d already exists there.")
+                       .arg(trimmed));
+        return false;
+    }
     if (!QFile::rename(oldPath, newPath)) {
-        emit error(tr("Could not rename that item to %1.").arg(newName));
+        emit error(tr("Could not rename that item to %1.").arg(trimmed));
         return false;
     }
     // Tags ride in the xattr, so they survive; only the index moves.
@@ -325,16 +434,17 @@ bool FilesModel::renameIndex(int row, const QString& newName) {
 bool FilesModel::trashIndex(int row) {
     if (row < 0 || row >= m_entries.size()) return false;
     const QString p = m_entries.at(row).absoluteFilePath();
-    if (!QFile::moveToTrash(p)) {
+    const QString trashFiles = standardPath(QStringLiteral("trash"));
+    QDir().mkpath(trashFiles);
+    QDir().mkpath(QFileInfo(trashFiles).absolutePath()
+                  + QStringLiteral("/info"));
+    QString trashed;
+    if (!QFile::moveToTrash(p, &trashed)) {
         emit error(tr("Could not move that item to Trash: %1").arg(p));
         return false;
     }
-    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
-    QStringList indexed = s.value(QStringLiteral("taggedPaths")).toStringList();
-    if (indexed.removeAll(p) > 0) {
-        s.setValue(QStringLiteral("taggedPaths"), indexed);
-        rebuildTagIndex();
-    }
+    removeFromTagIndex(p);
+    if (!trashed.isEmpty()) pushUndo(tr("Move to Trash"), {p}, {trashed});
     reload(); return true;
 }
 QString FilesModel::infoFor(int row) const {
@@ -357,6 +467,9 @@ QString FilesModel::infoFor(int row) const {
 }
 QString FilesModel::fileUrl(const QString& path) const {
     return QUrl::fromLocalFile(path).toString();
+}
+bool FilesModel::pathExists(const QString& path) const {
+    return lexists(path);
 }
 QVariantList FilesModel::entriesFor(const QString& path) const {
     QVariantList rows;
@@ -387,58 +500,138 @@ QVariantList FilesModel::entriesFor(const QString& path) const {
 
 
 QString FilesModel::uniqueName(const QString& base) const {
-    return QFileInfo(uniquePathIn(m_dir.absolutePath(), base)).fileName();
+    return QFileInfo(uniquePathIn(m_dir.absolutePath(), base, true)).fileName();
 }
-QString FilesModel::uniquePathIn(const QString& dirPath, const QString& name) const {
+QString FilesModel::uniquePathIn(const QString& dirPath, const QString& name,
+                                 bool isDir) const {
     QDir dir(dirPath);
-    if (!QFileInfo::exists(dir.filePath(name))) return dir.filePath(name);
-    const QFileInfo fi(name);
-    const QString stem = fi.completeBaseName().isEmpty() ? name : fi.completeBaseName();
-    const QString ext = fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix();
+    if (!lexists(dir.filePath(name))) return dir.filePath(name);
+    // Extension split only for plain files with a real suffix:
+    // ".hidden" has no extension, and a folder named "v1.2" must
+    // become "v1.2 2", not "v1 2.2".
+    QString stem = name, ext;
+    if (!isDir) {
+        const int dot = name.lastIndexOf(QLatin1Char('.'));
+        if (dot > 0 && dot < name.size() - 1) {
+            stem = name.left(dot);
+            ext = name.mid(dot);
+        }
+    }
     for (int i = 2; i < 10000; ++i) {
         const QString cand = dir.filePath(
             QStringLiteral("%1 %2%3").arg(stem).arg(i).arg(ext));
-        if (!QFileInfo::exists(cand)) return cand;
+        if (!lexists(cand)) return cand;
     }
     return dir.filePath(name);
 }
-bool FilesModel::copyRecursively(const QString& src, const QString& dst) const {
+bool FilesModel::copyRecursively(const QString& src, const QString& dst,
+                                 QStringList* taggedOut) const {
     const QFileInfo fi(src);
-    if (fi.isSymLink()) return QFile::link(fi.symLinkTarget(), dst);
-    if (!fi.isDir()) return QFile::copy(src, dst);
+    if (lexists(dst)) return false; // never merge into / clobber
+    if (fi.isSymLink()) {
+        // Preserve the raw link target: QFileInfo::symLinkTarget()
+        // absolutizes relative links, so a copied "sibling.txt" link
+        // would keep pointing at the original folder.
+        const QByteArray sp = QFile::encodeName(src);
+        QByteArray buf(4096, Qt::Uninitialized);
+        ssize_t n = ::readlink(sp.constData(), buf.data(), size_t(buf.size()));
+        if (n < 0) return false;
+        if (n == buf.size()) { // possibly truncated; grow once, generously
+            buf.resize(65536);
+            n = ::readlink(sp.constData(), buf.data(), size_t(buf.size()));
+            if (n < 0 || n == buf.size()) return false;
+        }
+        buf.truncate(int(n));
+        return QFile::link(QString::fromUtf8(buf), dst);
+    }
+    if (!fi.isDir()) {
+        struct stat st {};
+        if (::stat(QFile::encodeName(src).constData(), &st) != 0
+            || !S_ISREG(st.st_mode))
+            return false; // FIFO/socket/device: copying would block or lie
+    }
+    if (!fi.isDir()) {
+        if (!QFile::copy(src, dst)) return false;
+        QFile(dst).setFileTime(fi.lastModified(),
+                               QFileDevice::FileModificationTime);
+        if (copyTagsXattr(src, dst) && taggedOut) taggedOut->append(dst);
+        return true;
+    }
     if (!QDir().mkpath(dst)) return false;
+    // QDir::System so FIFOs/sockets/devices are seen and refused
+    // below instead of silently omitted from the copy.
     const QFileInfoList kids = QDir(src).entryInfoList(
-        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
-    for (const QFileInfo& k : kids)
+        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden
+        | QDir::System);
+    for (const QFileInfo& k : kids) {
         if (!copyRecursively(k.absoluteFilePath(),
-                             QDir(dst).filePath(k.fileName()))) return false;
+                             QDir(dst).filePath(k.fileName()), taggedOut)) {
+            removeTree(dst); // no partial tree left behind on failure
+            return false;
+        }
+    }
+    QFile::setPermissions(dst, fi.permissions());
+    QFile(dst).setFileTime(fi.lastModified(),
+                           QFileDevice::FileModificationTime);
+    if (copyTagsXattr(src, dst) && taggedOut) taggedOut->append(dst);
     return true;
 }
 bool FilesModel::duplicateIndex(int row) {
     if (row < 0 || row >= m_entries.size()) return false;
     const QFileInfo fi = m_entries.at(row);
-    const QString copyName = fi.isDir()
+    const bool realDir = fi.isDir() && !fi.isSymLink();
+    const QString copyName = realDir || fi.isSymLink()
         ? fi.fileName() + tr(" copy")
         : (fi.completeBaseName() + tr(" copy")
            + (fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix()));
-    const QString dst = uniquePathIn(fi.absolutePath(), copyName);
-    if (!copyRecursively(fi.absoluteFilePath(), dst)) {
+    const QString dst = uniquePathIn(fi.absolutePath(), copyName,
+                                     realDir || fi.isSymLink());
+    QStringList tagged;
+    if (!copyRecursively(fi.absoluteFilePath(), dst, &tagged)) {
         emit error(tr("Could not duplicate %1.").arg(fi.fileName()));
         return false;
     }
+    addToTagIndex(tagged);
+    pushUndo(tr("Duplicate"), {QString()}, {dst});
+    if (!m_tagFilter.isEmpty() || !m_special.isEmpty())
+        // The copy lands beside the original, which this view may
+        // not show; say so instead of looking like a no-op.
+        emit notice(tr("Duplicated as \u201c%1\u201d in %2.")
+                        .arg(QFileInfo(dst).fileName(), fi.absolutePath()));
     reload(); return true;
 }
 bool FilesModel::trashPaths(const QStringList& paths) {
-    bool ok = true;
-    QStringList from, to;
-    for (const QString& pth : paths) {
+    return trashPathsInternal(paths, nullptr);
+}
+bool FilesModel::trashPathsInternal(const QStringList& paths, int* doneOut) {
+    // moveToTrash cannot establish Trash when even the data
+    // directory does not exist yet (fresh profile, first trash).
+    const QString trashFiles = standardPath(QStringLiteral("trash"));
+    QDir().mkpath(trashFiles);
+    QDir().mkpath(QFileInfo(trashFiles).absolutePath()
+                  + QStringLiteral("/info"));
+    int done = 0;
+    QStringList from, to, failed;
+    for (const QString& pth : filterDescendants(paths)) {
         QString trashed;
         if (!QFile::moveToTrash(pth, &trashed)) {
-            emit error(tr("Could not move to Trash: %1").arg(pth)); ok = false;
-        } else if (!trashed.isEmpty()) { from.append(pth); to.append(trashed); }
+            failed.append(QFileInfo(pth).fileName());
+        } else {
+            done++;
+            // The index must not keep listing trashed files as tagged.
+            removeFromTagIndex(pth);
+            if (!trashed.isEmpty()) { from.append(pth); to.append(trashed); }
+        }
     }
+    if (doneOut) *doneOut = done;
     if (!from.isEmpty()) pushUndo(tr("Move to Trash"), from, to);
-    reload(); return ok;
+    if (!failed.isEmpty())
+        emit error(done > 0
+            ? tr("Could not move %1 item(s) to Trash: %2. %3 item(s) were moved.")
+                  .arg(failed.size()).arg(failed.join(QStringLiteral(", "))).arg(done)
+            : tr("Could not move to Trash: %1")
+                  .arg(failed.join(QStringLiteral(", "))));
+    reload(); return failed.isEmpty() && done > 0;
 }
 bool FilesModel::clipboardHasFiles() const {
     const QMimeData* md = QGuiApplication::clipboard()->mimeData();
@@ -458,9 +651,14 @@ void FilesModel::copyPaths(const QStringList& paths, bool cut) {
     md->setData(QStringLiteral("x-special/gnome-copied-files"), gnome);
     QGuiApplication::clipboard()->setMimeData(md);
     m_clipboardCut = cut;
-    emit clipboardChanged();
+    emitClipboardChangedAll();
 }
 bool FilesModel::pasteHere() {
+    if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
+        emit error(tr("Open a folder first \u2014 there is nowhere to "
+                      "paste in this view."));
+        return false;
+    }
     const QMimeData* md = QGuiApplication::clipboard()->mimeData();
     if (!md || !md->hasUrls()) {
         emit error(tr("Nothing to paste \u2014 copy a file first.")); return false;
@@ -469,13 +667,22 @@ bool FilesModel::pasteHere() {
     if (md->hasFormat(QStringLiteral("x-special/gnome-copied-files")))
         cut = md->data(QStringLiteral("x-special/gnome-copied-files"))
                   .startsWith("cut");
+    if (!cut && inTrash()) {
+        // A copy-paste into Trash must never turn into moving the
+        // originals there (the transfer engine trashes its input).
+        emit error(tr("Items cannot be copied into Trash."));
+        return false;
+    }
     QStringList paths;
     for (const QUrl& u : md->urls()) paths.append(u.toString());
     const bool ok = transferPaths(paths, m_dir.absolutePath(),
                                   cut ? QStringLiteral("move")
                                       : QStringLiteral("copy"));
-    if (cut) { QGuiApplication::clipboard()->clear(); m_clipboardCut = false;
-               emit clipboardChanged(); }
+    // Only a fully successful cut consumes the clipboard; clearing
+    // it after a failed/no-op paste silently loses the cut.
+    if (cut && ok) { QGuiApplication::clipboard()->clear();
+                     m_clipboardCut = false;
+                     emitClipboardChangedAll(); }
     return ok;
 }
 QVariantMap FilesModel::infoMap(int row) const {
@@ -582,7 +789,14 @@ bool FilesModel::setTagsForPath(const QString& path, const QStringList& tags) {
     if (clean.isEmpty()) indexed.removeAll(path);
     else if (!indexed.contains(path)) indexed.append(path);
     s.setValue(QStringLiteral("taggedPaths"), indexed);
-    rebuildTagIndex();
+    rebuildTagIndexAll();
+    for (FilesModel* other : allInstances()) {
+        if (other == this || other->m_entries.isEmpty()) continue;
+        if (!other->m_tagFilter.isEmpty()) other->reload();
+        else emit other->dataChanged(other->index(0),
+                                     other->index(int(other->m_entries.size()) - 1),
+                                     {TagsRole});
+    }
     if (m_special == QStringLiteral("recents")) {
         // Refresh dots in place (appending here duplicated every row).
         if (!m_entries.isEmpty())
@@ -641,38 +855,77 @@ void FilesModel::rebuildTagIndex() {
 // lifecycle, undo journal, checksum, terminal handoff. -------------
 void FilesModel::pushUndo(const QString& label, const QStringList& from,
                           const QStringList& to) {
-    m_undo.append({label, from, to});
-    while (m_undo.size() > 20) m_undo.removeFirst();
-    emit undoChanged();
+    s_undo.append({label, from, to});
+    while (s_undo.size() > 20) s_undo.removeFirst();
+    emitUndoChangedAll();
 }
 bool FilesModel::undoLast() {
-    if (m_undo.isEmpty()) return false;
-    const UndoEntry e = m_undo.takeLast();
-    emit undoChanged();
-    bool ok = true;
+    if (s_undo.isEmpty()) return false;
+    const UndoEntry e = s_undo.takeLast();
+    emitUndoChangedAll();
+    QStringList failedFrom, failedTo, failedNames, renamedAs;
+    const QString trashFiles = cleanAbs(standardPath(QStringLiteral("trash")));
     for (int i = e.to.size() - 1; i >= 0; --i) {
         const QString cur = e.to.at(i), orig = e.from.value(i);
-        if (!QFileInfo::exists(cur)) { ok = false; continue; }
-        if (orig.isEmpty()) { // created item: trash it, never hard-delete
-            if (!QFile::moveToTrash(cur)) ok = false;
-        } else {
-            QDir().mkpath(QFileInfo(orig).absolutePath());
-            const QString dst = QFileInfo::exists(orig)
-                ? uniquePathIn(QFileInfo(orig).absolutePath(),
-                               QFileInfo(orig).fileName()) : orig;
-            if (!QFile::rename(cur, dst)) {
-                // Cross-volume move undo: copy back, then remove.
-                const bool copied = copyRecursively(cur, dst);
-                const bool removed = copied && (QFileInfo(cur).isDir()
-                    && !QFileInfo(cur).isSymLink()
-                    ? QDir(cur).removeRecursively() : QFile::remove(cur));
-                if (!removed) ok = false;
-            }
+        if (!lexists(cur)) {
+            failedFrom.append(orig); failedTo.append(cur);
+            failedNames.append(QFileInfo(cur).fileName());
+            continue;
         }
+        if (orig.isEmpty()) { // created item: trash it, never hard-delete
+            if (!QFile::moveToTrash(cur)) {
+                failedFrom.append(orig); failedTo.append(cur);
+                failedNames.append(QFileInfo(cur).fileName());
+            } else removeFromTagIndex(cur);
+            continue;
+        }
+        QDir().mkpath(QFileInfo(orig).absolutePath());
+        const bool realDir = QFileInfo(cur).isDir() && !QFileInfo(cur).isSymLink();
+        const QString dst = lexists(orig)
+            ? uniquePathIn(QFileInfo(orig).absolutePath(),
+                           QFileInfo(orig).fileName(), realDir) : orig;
+        bool restored = QFile::rename(cur, dst);
+        if (!restored) {
+            // Cross-volume move undo: copy back, then remove.
+            QStringList tagged;
+            const bool copied = copyRecursively(cur, dst, &tagged);
+            restored = copied && (realDir ? QDir(cur).removeRecursively()
+                                          : QFile::remove(cur));
+            if (copied && !restored) addToTagIndex(tagged);
+        }
+        if (!restored) {
+            failedFrom.append(orig); failedTo.append(cur);
+            failedNames.append(QFileInfo(cur).fileName());
+            continue;
+        }
+        if (dst != orig) renamedAs.append(QFileInfo(dst).fileName());
+        retargetTagIndex(cur, dst);
+        if (cleanAbs(QFileInfo(cur).absolutePath()) == trashFiles)
+            QFile::remove(QFileInfo(trashFiles).absolutePath()
+                          + QStringLiteral("/info/")
+                          + QFileInfo(cur).fileName()
+                          + QStringLiteral(".trashinfo"));
     }
-    if (!ok) emit error(tr("Undo %1 could not restore everything.").arg(e.label));
-    else emit notice(tr("Undid %1.").arg(e.label));
-    reload(); return ok;
+    if (!failedTo.isEmpty()) {
+        // Keep the unrestored remainder undoable instead of dropping
+        // the whole entry after a partial failure.
+        QStringList rf, rt;
+        for (int i = failedTo.size() - 1; i >= 0; --i) {
+            rf.append(failedFrom.at(i)); rt.append(failedTo.at(i));
+        }
+        s_undo.append({e.label, rf, rt});
+        emitUndoChangedAll();
+        emit error(tr("Undo %1 could not restore: %2.")
+                       .arg(e.label, failedNames.join(QStringLiteral(", "))));
+    } else if (!renamedAs.isEmpty()) {
+        emit notice(tr("Undid %1. Restored as %2 because the original "
+                       "name was taken.")
+                        .arg(e.label, renamedAs.join(QStringLiteral(", "))));
+    } else {
+        emit notice(tr("Undid %1.").arg(e.label));
+    }
+    rebuildTagIndexAll();
+    reload(); return failedTo.isEmpty();
 }
 bool FilesModel::inTrash() const {
     return m_tagFilter.isEmpty() && m_special.isEmpty()
@@ -742,22 +995,39 @@ bool FilesModel::compressPathsAs(const QStringList& paths,
     if (paths.isEmpty()) return false;
     struct Entry { QString arc; QByteArray data; bool dir = false; };
     QList<Entry> entries;
-    for (const QString& pth : paths) {
+    QSet<QString> usedArcNames;
+    for (const QString& pth : filterDescendants(paths)) {
         const QFileInfo fi(pth);
-        if (!fi.exists()) continue;
+        if (!fi.exists() && !fi.isSymLink()) continue;
+        // Same-named items from different folders (tag/search
+        // selections) must not collide inside the archive, where
+        // extraction would silently overwrite one with the other.
+        QString arcName = fi.fileName();
+        if (usedArcNames.contains(arcName)) {
+            const int dot = (fi.isDir() && !fi.isSymLink())
+                ? -1 : arcName.lastIndexOf(QLatin1Char('.'));
+            const QString stem = dot > 0 ? arcName.left(dot) : arcName;
+            const QString ext = dot > 0 ? arcName.mid(dot) : QString();
+            int n = 2;
+            while (usedArcNames.contains(
+                       QStringLiteral("%1 %2%3").arg(stem).arg(n).arg(ext)))
+                ++n;
+            arcName = QStringLiteral("%1 %2%3").arg(stem).arg(n).arg(ext);
+        }
+        usedArcNames.insert(arcName);
         if (!fi.isDir()) {
             QFile f(pth);
             if (!f.open(QIODevice::ReadOnly)) {
                 emit error(tr("Could not read %1.").arg(fi.fileName())); return false;
             }
-            entries.append({fi.fileName(), f.readAll(), false});
+            entries.append({arcName, f.readAll(), false});
         } else {
-            entries.append({fi.fileName() + QLatin1Char('/'), {}, true});
+            entries.append({arcName + QLatin1Char('/'), {}, true});
             QDirIterator it(pth, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
                             QDirIterator::Subdirectories);
             while (it.hasNext()) {
                 it.next(); const QFileInfo k = it.fileInfo();
-                const QString rel = fi.fileName() + QLatin1Char('/')
+                const QString rel = arcName + QLatin1Char('/')
                     + QDir(pth).relativeFilePath(k.absoluteFilePath());
                 if (k.isDir()) entries.append({rel + QLatin1Char('/'), {}, true});
                 else { QFile f(k.absoluteFilePath());
@@ -847,7 +1117,7 @@ bool FilesModel::extractPath(const QString& path) {
             return false;
         }
     }
-    const QString dst = uniquePathIn(fi.absolutePath(), fi.completeBaseName());
+    const QString dst = uniquePathIn(fi.absolutePath(), fi.completeBaseName(), true);
     if (!QDir().mkpath(dst)) { emit error(tr("Could not create %1.").arg(dst)); return false; }
     QProcess proc;
     proc.start(tool, QFileInfo(tool).fileName() == QStringLiteral("unzip")
@@ -870,53 +1140,80 @@ bool FilesModel::batchRename(const QStringList& paths, const QString& base, int 
         return false;
     }
     // Two passes via temp names so swaps/collisions cannot clobber.
+    const QStringList work = filterDescendants(paths);
     QStringList temps, finals, originals;
-    for (int i = 0; i < paths.size(); ++i) {
-        const QFileInfo fi(paths.at(i));
-        const QString ext = fi.isDir() || fi.suffix().isEmpty() ? QString()
+    for (int i = 0; i < work.size(); ++i) {
+        const QFileInfo fi(work.at(i));
+        const bool realDir = fi.isDir() && !fi.isSymLink();
+        const QString ext = realDir || fi.suffix().isEmpty() ? QString()
             : QLatin1Char('.') + fi.suffix();
         const QString want = QStringLiteral("%1 %2%3").arg(stem).arg(startAt + i).arg(ext);
-        const QString tmp = fi.absoluteDir().filePath(
+        QString tmp = fi.absoluteDir().filePath(
             QStringLiteral(".glass-rename-%1-%2").arg(i).arg(fi.fileName()));
-        if (!QFile::rename(paths.at(i), tmp)) {
+        for (int n = 2; lexists(tmp); ++n)
+            tmp = fi.absoluteDir().filePath(
+                QStringLiteral(".glass-rename-%1-%2-%3").arg(i).arg(n).arg(fi.fileName()));
+        if (!QFile::rename(work.at(i), tmp)) {
             emit error(tr("Batch rename stopped at %1.").arg(fi.fileName()));
-            for (int j = 0; j < temps.size(); ++j) QFile::rename(temps.at(j), originals.at(j));
+            for (int j = temps.size() - 1; j >= 0; --j)
+                QFile::rename(temps.at(j), originals.at(j));
             reload(); return false;
         }
-        temps.append(tmp); originals.append(paths.at(i));
+        temps.append(tmp); originals.append(work.at(i));
         finals.append(fi.absoluteDir().filePath(want));
     }
-    QStringList doneFrom, doneTo;
+    QStringList doneFrom, doneTo, failed;
     for (int i = 0; i < temps.size(); ++i) {
-        const QString dst = QFileInfo::exists(finals.at(i))
+        const bool realDir = QFileInfo(temps.at(i)).isDir()
+            && !QFileInfo(temps.at(i)).isSymLink();
+        const QString dst = lexists(finals.at(i))
             ? uniquePathIn(QFileInfo(finals.at(i)).absolutePath(),
-                           QFileInfo(finals.at(i)).fileName()) : finals.at(i);
-        if (QFile::rename(temps.at(i), dst)) { doneFrom.append(originals.at(i)); doneTo.append(dst); }
+                           QFileInfo(finals.at(i)).fileName(), realDir)
+            : finals.at(i);
+        if (QFile::rename(temps.at(i), dst)) {
+            doneFrom.append(originals.at(i)); doneTo.append(dst);
+            retargetTagIndex(originals.at(i), dst);
+        } else {
+            failed.append(QFileInfo(originals.at(i)).fileName());
+            // Never strand the item under its temp name silently.
+            if (!QFile::rename(temps.at(i), originals.at(i)))
+                failed.last() += tr(" (left as %1)").arg(temps.at(i));
+        }
     }
     if (!doneFrom.isEmpty()) pushUndo(tr("Batch Rename"), doneFrom, doneTo);
-    emit notice(doneTo.size() == 1 ? tr("Renamed 1 item.")
-                                   : tr("Renamed %1 items.").arg(doneTo.size()));
-    reload(); return !doneTo.isEmpty();
+    if (!failed.isEmpty())
+        emit error(tr("Could not rename: %1.")
+                       .arg(failed.join(QStringLiteral(", "))));
+    else
+        emit notice(doneTo.size() == 1 ? tr("Renamed 1 item.")
+                                       : tr("Renamed %1 items.").arg(doneTo.size()));
+    reload(); return failed.isEmpty() && !doneTo.isEmpty();
 }
 void FilesModel::copyPathText(const QStringList& paths) {
     QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
     emit notice(tr("Path copied."));
 }
 bool FilesModel::makeAlias(const QStringList& paths) {
-    bool ok = true; QStringList made;
+    QStringList made, failed;
     for (const QString& pth : paths) {
         const QFileInfo fi(pth);
         const QString dst = uniquePathIn(fi.absolutePath(),
-                                         fi.fileName() + tr(" alias"));
-        if (!QFile::link(pth, dst)) {
-            emit error(tr("Could not make an alias of %1.").arg(fi.fileName())); ok = false;
-        } else made.append(dst);
+                                         fi.fileName() + tr(" alias"), true);
+        if (!QFile::link(pth, dst)) failed.append(fi.fileName());
+        else made.append(dst);
     }
     if (!made.isEmpty()) {
         QStringList from; for (int i = 0; i < made.size(); ++i) from.append(QString());
         pushUndo(tr("Make Alias"), from, made);
+        if (!m_tagFilter.isEmpty() || !m_special.isEmpty())
+            emit notice(made.size() == 1
+                ? tr("Alias created beside the original: %1").arg(made.first())
+                : tr("%1 aliases created beside the originals.").arg(made.size()));
     }
-    reload(); return ok;
+    if (!failed.isEmpty())
+        emit error(tr("Could not make an alias of: %1.")
+                       .arg(failed.join(QStringLiteral(", "))));
+    reload(); return failed.isEmpty() && !made.isEmpty();
 }
 bool FilesModel::openTerminalHere() {
     const QString exe = QStandardPaths::findExecutable(QStringLiteral("glass-terminal"));
@@ -943,6 +1240,7 @@ bool FilesModel::emptyTrash() {
         if (gone) { n++; QFile::remove(QDir(infoDir).filePath(fi.fileName() + QStringLiteral(".trashinfo"))); }
         else ok = false;
     }
+    rebuildTagIndexAll();
     if (!ok) emit error(tr("Some Trash items could not be deleted."));
     else emit notice(n == 1 ? tr("Emptied Trash (1 item).")
                             : tr("Emptied Trash (%1 items).").arg(n));
@@ -951,8 +1249,9 @@ bool FilesModel::emptyTrash() {
 bool FilesModel::putBackPaths(const QStringList& paths) {
     const QString infoDir = QFileInfo(standardPath(QStringLiteral("trash")))
                                 .absolutePath() + QStringLiteral("/info");
-    bool ok = true;
-    for (const QString& pth : paths) {
+    QStringList failed;
+    int done = 0;
+    for (const QString& pth : filterDescendants(paths)) {
         QFile info(QDir(infoDir).filePath(QFileInfo(pth).fileName()
                                           + QStringLiteral(".trashinfo")));
         QString orig;
@@ -962,20 +1261,34 @@ bool FilesModel::putBackPaths(const QStringList& paths) {
                 if (line.startsWith(QStringLiteral("Path=")))
                     orig = QUrl::fromPercentEncoding(line.mid(5).toUtf8());
         }
-        if (orig.isEmpty()) {
-            emit error(tr("No original location recorded for %1.")
-                           .arg(QFileInfo(pth).fileName())); ok = false; continue;
-        }
+        if (orig.isEmpty()) { failed.append(QFileInfo(pth).fileName()); continue; }
         QDir().mkpath(QFileInfo(orig).absolutePath());
-        const QString dst = QFileInfo::exists(orig)
-            ? uniquePathIn(QFileInfo(orig).absolutePath(), QFileInfo(orig).fileName())
+        const bool realDir = QFileInfo(pth).isDir() && !QFileInfo(pth).isSymLink();
+        const QString dst = lexists(orig)
+            ? uniquePathIn(QFileInfo(orig).absolutePath(),
+                           QFileInfo(orig).fileName(), realDir)
             : orig;
-        if (!QFile::rename(pth, dst)) {
-            emit error(tr("Could not put back %1.").arg(QFileInfo(pth).fileName()));
-            ok = false;
-        } else QFile::remove(info.fileName());
+        bool restored = QFile::rename(pth, dst);
+        if (!restored) { // trash on another volume than the original
+            QStringList tagged;
+            restored = copyRecursively(pth, dst, &tagged)
+                && (realDir ? QDir(pth).removeRecursively()
+                            : QFile::remove(pth));
+            if (restored) addToTagIndex(tagged);
+        }
+        if (!restored) { failed.append(QFileInfo(pth).fileName()); continue; }
+        QFile::remove(info.fileName());
+        retargetTagIndex(pth, dst); // re-index if it carries tags
+        done++;
     }
-    reload(); return ok;
+    if (!failed.isEmpty())
+        emit error(done > 0
+            ? tr("Could not put back: %1. %2 item(s) were restored.")
+                  .arg(failed.join(QStringLiteral(", "))).arg(done)
+            : tr("Could not put back %1 (no original location recorded, "
+                 "or the restore failed).")
+                  .arg(failed.join(QStringLiteral(", "))));
+    reload(); return failed.isEmpty() && done > 0;
 }
 bool FilesModel::goToPath(const QString& text) {
     QString p = text.trimmed();
@@ -1020,20 +1333,64 @@ void FilesModel::retargetTagIndex(const QString& oldPath,
                                   const QString& newPath) {
     QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
     QStringList indexed = s.value(QStringLiteral("taggedPaths")).toStringList();
-    if (indexed.removeAll(oldPath) > 0) {
+    bool changed = indexed.removeAll(oldPath) > 0;
+    // Re-index the destination whenever it actually carries tags,
+    // even if the old path was never indexed (undo of a trashing,
+    // Put Back): the xattr is the truth, the index must follow it.
+    if (!readTags(newPath).isEmpty() && !indexed.contains(newPath)) {
         indexed.append(newPath);
+        changed = true;
+    }
+    if (changed) {
         s.setValue(QStringLiteral("taggedPaths"), indexed);
+        rebuildTagIndexAll();
+    }
+}
+void FilesModel::addToTagIndex(const QStringList& paths) {
+    if (paths.isEmpty()) return;
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    QStringList indexed = s.value(QStringLiteral("taggedPaths")).toStringList();
+    bool changed = false;
+    for (const QString& pth : paths)
+        if (!indexed.contains(pth)) { indexed.append(pth); changed = true; }
+    if (changed) {
+        s.setValue(QStringLiteral("taggedPaths"), indexed);
+        rebuildTagIndexAll();
+    }
+}
+void FilesModel::removeFromTagIndex(const QString& path) {
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    QStringList indexed = s.value(QStringLiteral("taggedPaths")).toStringList();
+    if (indexed.removeAll(path) > 0) {
+        s.setValue(QStringLiteral("taggedPaths"), indexed);
+        rebuildTagIndexAll();
     }
 }
 static QStringList localPathsFrom(const QStringList& urls) {
     QStringList out;
+    QSet<QString> seen;
     for (const QString& u : urls) {
+        QString pth;
         const QUrl url(u);
-        const QString pth = url.isLocalFile() ? url.toLocalFile()
-            : (u.startsWith(QLatin1Char('/')) ? u : QString());
+        if (url.scheme() == QStringLiteral("file")) {
+            // Only this machine's files: file://localhost/... is the
+            // same file (QUrl::toLocalFile would turn it into the
+            // bogus path //localhost/...), any other host is not
+            // local and must be refused, not silently reinterpreted.
+            if (!url.host().isEmpty()
+                && url.host() != QStringLiteral("localhost"))
+                continue;
+            pth = url.path(); // percent-decoded
+        } else if (u.startsWith(QLatin1Char('/'))) {
+            pth = u; // plain absolute path (internal payloads, paste)
+        }
         if (pth.isEmpty()) continue;
-        const QString abs = QFileInfo(pth).absoluteFilePath();
-        if (!out.contains(abs)) out.append(abs);
+        const QString abs = cleanAbs(pth);
+        // Dedupe the same file reached via different symlink
+        // spellings; a symlink and its target stay distinct items.
+        const QFileInfo fi(abs);
+        const QString key = fi.isSymLink() ? abs : canonicalOrClean(abs);
+        if (!seen.contains(key)) { seen.insert(key); out.append(abs); }
     }
     return out;
 }
@@ -1041,33 +1398,47 @@ static bool sameVolume(const QString& src, const QString& destDir) {
     const QFileInfo fi(src);
     const QString srcDir = fi.isDir() && !fi.isSymLink()
         ? fi.absoluteFilePath() : fi.absolutePath();
-    const QByteArray a = QStorageInfo(srcDir).device();
-    const QByteArray b = QStorageInfo(destDir).device();
-    return !a.isEmpty() && a == b;
+    // st_dev, not QStorageInfo::device(): distinct tmpfs/overlay
+    // mounts share the device *name* ("tmpfs") but are different
+    // volumes, and rename() cannot span them.
+    struct stat a {}, b {};
+    if (::stat(QFile::encodeName(srcDir).constData(), &a) != 0
+        || ::stat(QFile::encodeName(destDir).constData(), &b) != 0)
+        return false;
+    return a.st_dev == b.st_dev;
 }
 QString FilesModel::dropActionFor(const QStringList& urls,
                                   const QString& destDir,
                                   bool forceCopy, bool forceMove) const {
-    const QStringList paths = localPathsFrom(urls);
-    const QFileInfo dest(destDir);
-    if (paths.isEmpty() || !dest.isDir()) return {};
-    const QString destAbs = dest.absoluteFilePath();
-    const bool toTrash = destAbs == standardPath(QStringLiteral("trash"));
+    const QStringList paths = filterDescendants(localPathsFrom(urls));
+    if (paths.isEmpty()) return {};
+    const QString destAbs = cleanAbs(destDir);
+    const bool toTrash = destAbs == cleanAbs(standardPath(QStringLiteral("trash")));
+    // Trash/files may not exist before the first trashing; dropping
+    // on Trash is still valid (moveToTrash creates it).
+    if (!toTrash && !QFileInfo(destAbs).isDir()) return {};
+    const QString destCanon = canonicalOrClean(destAbs);
     bool anyCopy = false, anyMove = false;
     for (const QString& src : paths) {
         const QFileInfo fi(src);
         if (!fi.exists() && !fi.isSymLink()) continue;
         if (src == destAbs) return {}; // a folder onto itself
-        if (fi.isDir() && !fi.isSymLink()
-            && destAbs.startsWith(src + QLatin1Char('/')))
-            return {}; // a folder into its own descendant
+        if (fi.isDir() && !fi.isSymLink()) {
+            const QString srcCanon = canonicalOrClean(src);
+            if (destCanon == srcCanon || isDescendantOf(destCanon, srcCanon))
+                return {}; // into itself / its own descendant (via
+                           // symlinks too, or the copy never ends)
+        }
+        const QString parentCanon =
+            canonicalOrClean(fi.absolutePath());
         if (toTrash) {
-            if (fi.absolutePath() == destAbs) return {}; // already trashed
+            if (parentCanon == destCanon) continue; // already trashed
             anyMove = true;
         } else if (forceCopy) {
             anyCopy = true; // same-folder copy = duplicate, allowed
-        } else if (fi.absolutePath() == destAbs) {
-            return {}; // move within the same folder is a no-op
+        } else if (parentCanon == destCanon) {
+            continue; // already in this folder: a no-op for this
+                      // item, not a reason to refuse the whole drop
         } else if (forceMove || sameVolume(src, destAbs)) {
             anyMove = true;
         } else {
@@ -1085,73 +1456,137 @@ bool FilesModel::dropUrls(const QStringList& urls, const QString& destDir,
         ? QStringLiteral("copy")
         : action == QStringLiteral("move") ? QStringLiteral("move")
                                            : QStringLiteral("auto");
-    return transferPaths(urls, destDir, mode);
+    int done = 0;
+    transferPaths(urls, destDir, mode, &done);
+    return done > 0; // partial success still accepts the drop
 }
 bool FilesModel::transferPaths(const QStringList& urls,
                                const QString& destDir,
-                               const QString& mode) {
-    const QStringList paths = localPathsFrom(urls);
-    const QFileInfo dest(destDir);
-    if (paths.isEmpty() || !dest.isDir()) {
+                               const QString& mode, int* doneOut) {
+    if (doneOut) *doneOut = 0;
+    const QStringList paths = filterDescendants(localPathsFrom(urls));
+    if (paths.isEmpty()) {
+        emit error(tr("Those items are not local files Glass can move."));
+        return false;
+    }
+    const QString destAbs = cleanAbs(destDir);
+    const QString trashFiles = cleanAbs(standardPath(QStringLiteral("trash")));
+    // Dropping on Trash is a real trash (with .trashinfo + Put Back),
+    // never a bare move into Trash/files.
+    if (destAbs == trashFiles) {
+        QStringList live;
+        for (const QString& src : paths)
+            if (canonicalOrClean(QFileInfo(src).absolutePath())
+                != canonicalOrClean(trashFiles))
+                live.append(src);
+        if (live.isEmpty()) {
+            emit notice(tr("Already in Trash."));
+            return false;
+        }
+        // moveToTrash cannot establish Trash when even the data
+        // directory does not exist yet (first-ever trash drop).
+        QDir().mkpath(trashFiles);
+        QDir().mkpath(QFileInfo(trashFiles).absolutePath()
+                      + QStringLiteral("/info"));
+        return trashPathsInternal(live, doneOut);
+    }
+    if (!QFileInfo(destAbs).isDir()) {
         emit error(tr("That drop destination no longer exists: %1")
                        .arg(destDir));
         return false;
     }
-    const QString destAbs = dest.absoluteFilePath();
-    // Dropping on Trash is a real trash (with .trashinfo + Put Back),
-    // never a bare move into Trash/files.
-    if (destAbs == standardPath(QStringLiteral("trash"))) {
-        QStringList live;
-        for (const QString& src : paths)
-            if (QFileInfo(src).absolutePath() != destAbs) live.append(src);
-        return !live.isEmpty() && trashPaths(live);
-    }
-    bool ok = true;
-    int done = 0, moved = 0, copied = 0;
-    QStringList undoFrom, undoTo;
+    const QString destCanon = canonicalOrClean(destAbs);
+    int done = 0, moved = 0, copied = 0, skipped = 0;
+    QStringList undoFrom, undoTo, failed, taggedCopies;
     for (const QString& src : paths) {
         const QFileInfo fi(src);
         if (!fi.exists() && !fi.isSymLink()) {
-            emit error(tr("That item no longer exists: %1").arg(src));
-            ok = false; continue;
+            failed.append(fi.fileName());
+            continue;
         }
-        if (fi.isDir() && !fi.isSymLink()
-            && (destAbs == src
-                || destAbs.startsWith(src + QLatin1Char('/')))) {
-            emit error(tr("Cannot move %1 into itself.").arg(fi.fileName()));
-            ok = false; continue;
+        const bool realDir = fi.isDir() && !fi.isSymLink();
+        if (realDir) {
+            const QString srcCanon = canonicalOrClean(src);
+            if (destCanon == srcCanon || isDescendantOf(destCanon, srcCanon)) {
+                failed.append(fi.fileName());
+                continue;
+            }
         }
         const bool move = mode == QStringLiteral("move")
             || (mode == QStringLiteral("auto") && sameVolume(src, destAbs));
-        if (move && fi.absolutePath() == destAbs) continue; // already here
-        const QString dst = uniquePathIn(destAbs, fi.fileName());
-        bool finished = move ? QFile::rename(src, dst)
-                             : copyRecursively(src, dst);
-        if (!finished && move && copyRecursively(src, dst)) {
-            // Cross-device move: rename cannot span filesystems.
-            finished = fi.isDir() && !fi.isSymLink()
-                ? QDir(src).removeRecursively() : QFile::remove(src);
-            if (!finished)
-                emit error(tr("Copied %1, but the original could not be removed.")
-                               .arg(fi.fileName()));
+        if (move && canonicalOrClean(fi.absolutePath()) == destCanon) {
+            skipped++; // already here (possibly via a symlinked path)
+            continue;
         }
-        if (!finished) {
-            emit error(move ? tr("Could not move %1 there.").arg(fi.fileName())
-                            : tr("Could not copy %1 there.").arg(fi.fileName()));
-            ok = false; continue;
+        const QString dst = uniquePathIn(destAbs, fi.fileName(), realDir);
+        if (!move) {
+            QStringList tagged;
+            if (!copyRecursively(src, dst, &tagged)) {
+                failed.append(fi.fileName());
+                continue;
+            }
+            taggedCopies += tagged;
+            done++; copied++;
+            undoFrom.append(QString()); // copy undo trashes dst
+            undoTo.append(dst);
+            continue;
         }
+        if (QFile::rename(src, dst)) {
+            retargetTagIndex(src, dst);
+            if (canonicalOrClean(fi.absolutePath())
+                == canonicalOrClean(trashFiles))
+                QFile::remove(QFileInfo(trashFiles).absolutePath()
+                              + QStringLiteral("/info/") + fi.fileName()
+                              + QStringLiteral(".trashinfo"));
+            done++; moved++;
+            undoFrom.append(src);
+            undoTo.append(dst);
+            continue;
+        }
+        // Cross-device move: rename cannot span filesystems.
+        QStringList tagged;
+        if (!copyRecursively(src, dst, &tagged)) {
+            failed.append(fi.fileName());
+            continue;
+        }
+        taggedCopies += tagged;
+        const bool removed = realDir ? QDir(src).removeRecursively()
+                                     : QFile::remove(src);
         done++;
-        if (move) { moved++; retargetTagIndex(src, dst); }
-        else copied++;
-        undoFrom.append(move ? src : QString()); // copy undo trashes dst
         undoTo.append(dst);
+        if (removed) {
+            moved++;
+            retargetTagIndex(src, dst);
+            undoFrom.append(src);
+        } else {
+            // The copy landed but the original remains: count it as
+            // a copy (undo trashes the copy) and say exactly that,
+            // instead of reporting total failure with a stray copy.
+            copied++;
+            undoFrom.append(QString());
+            failed.append(tr("%1 (copied, but the original could not "
+                             "be removed)").arg(fi.fileName()));
+        }
     }
+    addToTagIndex(taggedCopies);
+    if (doneOut) *doneOut = done;
     if (done > 0) {
         pushUndo(moved > 0 && copied == 0 ? tr("Move")
                  : copied > 0 && moved == 0 ? tr("Copy") : tr("Move / Copy"),
                  undoFrom, undoTo);
-        const QString destName = destAbs == QDir::homePath()
-            ? tr("Home") : QFileInfo(destAbs).fileName();
+    }
+    const QString destName = destAbs == QDir::homePath()
+        ? tr("Home") : QFileInfo(destAbs).fileName();
+    if (!failed.isEmpty()) {
+        emit error(done > 0
+            ? tr("Could not %1 %2 item(s): %3. %4 item(s) completed.")
+                  .arg(mode == QStringLiteral("copy") ? tr("copy") : tr("move"))
+                  .arg(failed.size())
+                  .arg(failed.join(QStringLiteral(", "))).arg(done)
+            : tr("Could not %1: %2")
+                  .arg(mode == QStringLiteral("copy") ? tr("copy") : tr("move"),
+                       failed.join(QStringLiteral(", "))));
+    } else if (done > 0) {
         emit notice(moved > 0 && copied == 0
             ? (done == 1 ? tr("Moved 1 item to %1.").arg(destName)
                          : tr("Moved %1 items to %2.").arg(done).arg(destName))
@@ -1160,7 +1595,9 @@ bool FilesModel::transferPaths(const QStringList& urls,
                          : tr("Copied %1 items to %2.").arg(done).arg(destName))
             : tr("Moved %1, copied %2 to %3.").arg(moved).arg(copied)
                   .arg(destName));
+    } else if (skipped > 0) {
+        emit notice(tr("Already in %1.").arg(destName));
     }
     reload();
-    return ok && done > 0;
+    return failed.isEmpty() && done > 0;
 }
