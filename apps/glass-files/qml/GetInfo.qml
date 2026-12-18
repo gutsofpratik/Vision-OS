@@ -12,6 +12,7 @@ GlassPanel {
     property var currentTags: []
     property var info: ({})
     signal quickLookRequested()
+    signal trashed()
     function refresh() {
         currentTags = row >= 0 ? root.model.tagsForRow(row) : []
         info = row >= 0 ? root.model.infoMap(row) : ({})
@@ -116,7 +117,7 @@ GlassPanel {
                 GlassButton { label: qsTr("Quick Look")
                     onClicked: root.quickLookRequested() } }
             GlassButton { label: qsTr("Move to Trash"); danger: true
-                onClicked: root.model.trashIndex(root.row) }
+                onClicked: { root.model.trashIndex(root.row); root.trashed() } }
         }
     }
 }
