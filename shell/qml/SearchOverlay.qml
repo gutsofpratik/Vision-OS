@@ -52,6 +52,12 @@ Window {
     property bool showContacts: true
     property bool showDictionary: true
     property bool showMailMessages: false
+    // Settings > Search > Show related content / Web suggestions:
+    // related = same-category apps as the top app hit; web = one
+    // row that opens a web search in the default browser (the
+    // query leaves the device only when that row is chosen).
+    property bool showRelated: true
+    property bool showWeb: false
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
         return v === true || v === "true" || v === 1 || v === "1"
@@ -65,7 +71,8 @@ Window {
                       win.showCalc, win.showHistory,
                       win.showClipboard, win.showCalendar,
                       win.showContacts, win.showDictionary,
-                      win.showMailMessages].join(",")
+                      win.showMailMessages, win.showRelated,
+                      win.showWeb].join(",")
         win.showApps = win.pref("search-applications", true)
         win.showFiles = win.pref("search-files-and-folders", true)
         win.showSettings = win.pref("search-system-settings", true)
@@ -81,6 +88,8 @@ Window {
             "search-dictionary-definitions", true)
         win.showMailMessages = win.pref(
             "search-mail-and-messages", false)
+        win.showRelated = win.pref("search-show-related-content", true)
+        win.showWeb = win.pref("search-web-suggestions", false)
         if (!win.showHistory)
             ShellPrefs.setString("search/history", "[]")
         if (!win.showClipboard) System.clearClipboardHistory()
@@ -90,7 +99,8 @@ Window {
         if (win.open && before !== [win.showApps, win.showFiles,
                 win.showSettings, win.showCalc, win.showHistory,
                 win.showClipboard, win.showCalendar, win.showContacts,
-                win.showDictionary, win.showMailMessages].join(","))
+                win.showDictionary, win.showMailMessages,
+                win.showRelated, win.showWeb].join(","))
             win.rebuild()
     }
     Connections { target: ShellPrefs
@@ -262,6 +272,48 @@ Window {
                        detail: ms[i].detail, icon: "",
                        app: ms[i].app })
         return out
+    }
+    function relatedResults(t, existing, limit) {
+        if (!win.showRelated || !win.showApps || t.length < 2)
+            return []
+        var top = null, seen = {}
+        for (var i = 0; i < existing.length; ++i) {
+            if (existing[i].kind === "app") {
+                seen[existing[i].index] = true
+                if (!top) top = existing[i]
+            }
+        }
+        if (!top) return []
+        var cats = []
+        for (var j = 0; j < win.appEntries.length; ++j)
+            if (win.appEntries[j].index === top.index)
+                cats = (win.appEntries[j].categories || "")
+                    .split(/\s+/).filter(function(c) {
+                        return c.length > 2 })
+        if (cats.length === 0) return []
+        var out = []
+        for (var k = 0; k < win.appEntries.length
+             && out.length < limit; ++k) {
+            var a = win.appEntries[k]
+            if (seen[a.index]) continue
+            var ac = (a.categories || "").split(/\s+/)
+            var shared = ""
+            for (var m = 0; m < cats.length; ++m)
+                if (ac.indexOf(cats[m]) >= 0) { shared = cats[m]; break }
+            if (shared === "") continue
+            out.push({ kind: "related", label: a.name,
+                       detail: "Related \u00b7 " + shared
+                           + " \u00b7 like " + top.label,
+                       icon: a.icon, index: a.index })
+        }
+        return out
+    }
+    function webResults(q, t) {
+        if (!win.showWeb || t.length < 2) return []
+        return [{ kind: "web",
+                  label: "Search the web for \u201c" + q.trim() + "\u201d",
+                  detail: "Opens in your default browser",
+                  icon: "", query: q.trim() }]
     }
     function settingsResults(t, limit) {
         if (!win.showSettings) return []
@@ -477,6 +529,8 @@ Window {
                 .concat(win.mailMessageResults(t, 3))
                 .concat(win.clipboardResults(t, 3))
                 .concat(win.historyResults(t, 2))
+            out = out.concat(win.relatedResults(t, out, 3))
+                     .concat(win.webResults(q, t))
         }
         win.rebuilding = true
         win.results = out
@@ -492,7 +546,9 @@ Window {
              : kind === "calendar" ? "Calendar"
              : kind === "contact" ? "Contact"
              : kind === "dictionary" ? "Dictionary"
-             : kind === "mailmessage" ? "Mail/Messages" : ""
+             : kind === "mailmessage" ? "Mail/Messages"
+             : kind === "related" ? "Related"
+             : kind === "web" ? "Web" : ""
     }
     function emptyText() {
         if (win.mode === "apps" && !win.showApps)
@@ -556,7 +612,10 @@ Window {
             return
         }
         win.recordHistory(field.text)
-        if (r.kind === "app") {
+        if (r.kind === "web") {
+            if (Apps.openWebSearch(r.query)) ShellState.closeOverlays()
+            else win.status = "Couldn't open the browser"
+        } else if (r.kind === "app" || r.kind === "related") {
             if (Apps.launch(r.index)) ShellState.closeOverlays()
             else win.status = "Could not launch " + r.label
         } else if (r.kind === "file") {
@@ -617,6 +676,13 @@ Window {
                     list.currentIndex = Math.max(0, Math.min(
                         win.results.length - 1,
                         list.currentIndex + dir * 7))
+                    list.positionViewAtIndex(list.currentIndex,
+                                            ListView.Contain)
+                }
+                onTabNavigate: dir => {
+                    if (win.results.length === 0) return
+                    list.currentIndex = (list.currentIndex + dir
+                        + win.results.length) % win.results.length
                     list.positionViewAtIndex(list.currentIndex,
                                             ListView.Contain)
                 }
@@ -762,6 +828,10 @@ Window {
                             onClicked: win.activate(row.modelData) }
                     }
                 }
+                GlassScrollBar { target: list
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom }
                 Text { anchors.centerIn: parent
                        visible: win.results.length === 0
                        width: parent.width - 48; elide: Text.ElideRight

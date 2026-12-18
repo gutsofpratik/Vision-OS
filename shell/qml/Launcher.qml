@@ -124,6 +124,7 @@ Window {
                                  grid.currentIndex = grid.count > 0 ? 0 : -1 }
                 onAccepted: win.launchSelected()
                 onArrowPressed: (dx, dy) => win.moveSelection(dx, dy)
+                onTabNavigate: dir => win.moveSelection(dir, 0)
                 onEscapePressed: ShellState.closeOverlays() }
             Item { width: parent.width; height: parent.height - 110
                 // One selection plate glides between cells (arrow
@@ -223,6 +224,10 @@ Window {
                             onEntered: grid.currentIndex = cell.index
                             onClicked: win.launchEntry(cell.modelData) } }
                 }
+                GlassScrollBar { target: grid
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom }
                 Text { anchors.centerIn: parent; visible: grid.count === 0
                     width: parent.width - 48; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
