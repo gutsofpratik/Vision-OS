@@ -64,6 +64,24 @@ Window {
     property bool showBattery: true
     property bool showBatteryPct: true
     property bool showSearch: true
+    // Controls row (Settings > Menu Bar): Focus name, Display,
+    // Now Playing and Accessibility shortcuts icons; the input
+    // menu (Settings > Keyboard) and fast-user menu (Settings >
+    // Menu Bar / Lock Screen / Users, one shared key family).
+    property bool showFocus: true
+    property bool showDisplay: false
+    property bool showNowPlaying: true
+    property bool showA11y: false
+    property bool showInputMenu: true
+    property string inputLayoutCode: ""
+    property string fastUserStyle: "Icon"
+    property string fastUserWhen: "Always"
+    property bool fastUserEnabled: true
+    readonly property bool fastUserShown:
+        win.fastUserEnabled && win.fastUserStyle !== "Off"
+        && win.fastUserWhen !== "Never"
+        && (win.fastUserWhen !== "When Active"
+            || ShellPrefs.sessionCount() > 1)
     // Settings > Menu Bar / Date & Time (shared customize/*):
     // clock style, flashing separators, 24-hour, date format.
     property string clockStyle: "Glass"
@@ -97,6 +115,26 @@ Window {
         win.showBatteryPct = win.pref("menu-bar-show-battery-percentage",
                                       true)
         win.showSearch = win.pref("menu-bar-search", true)
+        win.showFocus = win.pref("menu-bar-focus", true)
+        win.showDisplay = win.pref("menu-bar-display", false)
+        win.showNowPlaying = win.pref("menu-bar-now-playing", true)
+        win.showA11y = win.pref(
+            "menu-bar-accessibility-shortcuts", false)
+        win.showInputMenu = win.pref(
+            "keyboard-show-input-menu-in-menu-bar", true)
+        var layouts = ShellPrefs.inputLayouts().split(",")
+        win.inputLayoutCode = layouts.length > 0
+            && layouts[0].trim() !== ""
+            ? layouts[0].trim().toUpperCase() : ""
+        // Fast-user style: Lock Screen/Users key wins, the older
+        // Menu Bar key is the migration fallback.
+        win.fastUserStyle = win.prefStr(
+            "lock-screen-fast-user-switching-menu",
+            win.prefStr("menu-bar-fast-user-switching-menu", "Icon"))
+        win.fastUserWhen = win.prefStr(
+            "menu-bar-show-when-active", "Always")
+        win.fastUserEnabled = win.pref(
+            "lock-screen-show-fast-user-switching-menu", true)
         win.clockStyle = win.prefStr("menu-bar-clock-style", "Glass")
         win.clockFlash = win.pref(
             "menu-bar-flash-the-time-separators", false)
@@ -493,7 +531,80 @@ Window {
                        width: 16; height: 16; color: Theme.text }
                 HoverHandler { id: hoverWidgets }
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleWidgets() } }
-            Text { text: Notifications.focusModeName; visible: Notifications.focusMode
+            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                visible: win.showDisplay
+                color: hoverDisplay.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                SystemIcon { anchors.centerIn: parent; name: "brightness"
+                       width: 16; height: 16; color: Theme.text }
+                HoverHandler { id: hoverDisplay }
+                MouseArea { anchors.fill: parent; onClicked: ShellState.toggleControlCentre() } }
+            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                visible: win.showNowPlaying && Mpris.available
+                         && Mpris.playbackStatus !== "Stopped"
+                color: hoverNowPlaying.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                SystemIcon { anchors.centerIn: parent; name: "music"
+                       width: 16; height: 16
+                       color: Mpris.playbackStatus === "Playing"
+                              ? Theme.accent : Theme.muted }
+                HoverHandler { id: hoverNowPlaying }
+                MouseArea { anchors.fill: parent
+                    onClicked: if (Mpris.canPlayPause) Mpris.playPause()
+                               else ShellState.toggleControlCentre() } }
+            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                visible: win.showA11y
+                color: hoverA11y.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                SystemIcon { anchors.centerIn: parent; name: "accessibility"
+                       width: 16; height: 16; color: Theme.text }
+                HoverHandler { id: hoverA11y }
+                MouseArea { anchors.fill: parent
+                    onClicked: Apps.launchExec(
+                        "glass-settings --pane=Accessibility") } }
+            Rectangle { width: inputCode.implicitWidth + 14; height: 22; radius: 6
+                anchors.verticalCenter: parent.verticalCenter
+                visible: win.showInputMenu
+                         && win.inputLayoutCode !== ""
+                color: hoverInput.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                Text { id: inputCode; anchors.centerIn: parent
+                       text: win.inputLayoutCode; color: Theme.text
+                       font.family: Theme.font
+                       font.pixelSize: Theme.fontSize; font.bold: true }
+                HoverHandler { id: hoverInput }
+                MouseArea { anchors.fill: parent
+                    onClicked: Apps.launchExec(
+                        "glass-settings --pane=Keyboard") } }
+            Rectangle { width: fastUserRow.implicitWidth + 12; height: 22; radius: 6
+                anchors.verticalCenter: parent.verticalCenter
+                visible: win.fastUserShown
+                color: hoverFastUser.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                Row { id: fastUserRow; anchors.centerIn: parent; spacing: 5
+                    SystemIcon { name: "user"; width: 15; height: 15
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: win.fastUserStyle === "Icon"
+                        color: Theme.text }
+                    Text { text: win.fastUserStyle === "Full name"
+                                 && ShellPrefs.userFullName() !== ""
+                                 ? ShellPrefs.userFullName()
+                                 : System.userName
+                           visible: win.fastUserStyle !== "Icon"
+                           anchors.verticalCenter: parent.verticalCenter
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } }
+                HoverHandler { id: hoverFastUser }
+                MouseArea { anchors.fill: parent
+                    onClicked: {
+                        // User menu = the Vision menu (lock, sleep,
+                        // restart, shut down), anchored at the right.
+                        if (win.openMenu === "Vision") win.closeAll()
+                        else { win.menuX = win.width - 260
+                               win.openMenu = "Vision"
+                               win.highlight = -1 } } } }
+            Text { text: Notifications.focusModeName
+                   visible: Notifications.focusMode && win.showFocus
                    anchors.verticalCenter: parent.verticalCenter
                    color: Theme.accent; font.family: Theme.font; font.pixelSize: Theme.fontSize; font.bold: true
                    MouseArea { anchors.fill: parent; onClicked: ShellState.toggleNotifications() } }
