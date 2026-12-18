@@ -810,3 +810,122 @@ Flickable {
                         Text { text: qsTr("Privacy & Security")
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.title2
+                               font.weight: Font.DemiBold }
+                        Text { text: qsTr("Control what apps can access")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize } } }
+                GroupedSection { title: qsTr("Privacy")
+                    Repeater { model: ["Location Services", "Calendars",
+                                       "Contacts", "Files and Folders",
+                                       "Full Disk Access", "Home",
+                                       "Media & Apple Music", "Passkeys",
+                                       "Photos"]
+                        SettingsRow { id: privRow
+                            required property string modelData
+                            required property int index
+                            label: modelData; detail: qsTr("None")
+                            last: index === 8
+                            GlassIcon { name: "chevron-right"; width: 13
+                                        height: 13; color: Theme.muted }
+                            MouseArea { anchors.fill: parent
+                                onClicked: privCol.catPage = privRow.modelData } } } } }
+            Column { visible: privCol.catPage.length > 0
+                     width: parent.width; spacing: 22
+                Row { spacing: 10
+                    GlassButton { label: qsTr("‹ Privacy")
+                        onClicked: privCol.catPage = "" }
+                    Text { text: privCol.catPage; color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.title2
+                           font.weight: Font.DemiBold
+                           anchors.verticalCenter: parent.verticalCenter } }
+                EmptyState { icon: "lock"
+                    title: qsTr("No apps have requested access")
+                    detail: qsTr("Apps that ask for %1 will appear here. Nothing has access right now.").arg(privCol.catPage) } } }
+
+        // --- Users ----------------------------------------------------
+        Column { visible: root.pane === "Users"
+                 width: parent.width; spacing: 22
+            id: usersCol
+            property bool pwSheet: false
+            GroupedSection { title: qsTr("Current User")
+                SettingsRow { label: Backend.userName
+                    detail: qsTr("Administrator · %1").arg(Backend.homePath)
+                    last: true
+                    GlassButton { label: qsTr("Change Password…")
+                        onClicked: usersCol.pwSheet = true } } }
+            // Login password change sheet (honest: backend pending).
+            Rectangle { visible: usersCol.pwSheet
+                width: parent.width; radius: 18
+                height: pwCol.implicitHeight + 40
+                color: Theme.dark ? Qt.rgba(0.16,0.16,0.18,0.92)
+                                  : Qt.rgba(1,1,1,0.92)
+                border.color: Theme.hairline; border.width: 1
+                Column { id: pwCol; anchors.fill: parent
+                         anchors.margins: 20; spacing: 12
+                    Text { text: qsTr("Change Login Password")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.title3
+                           font.weight: Font.DemiBold }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           text: qsTr("Requirements: at least 8 characters. Changing the login password needs the account backend, which is not wired yet — nothing will be changed.") }
+                    Repeater { model: [qsTr("Old password"),
+                                       qsTr("New password"),
+                                       qsTr("Verify new password"),
+                                       qsTr("Password hint (optional)")]
+                        Row { id: pwRow
+                              required property string modelData
+                              required property int index
+                              spacing: 12; width: pwCol.width
+                            Text { text: pwRow.modelData; color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   width: 170
+                                   anchors.verticalCenter: parent.verticalCenter }
+                            Rectangle { width: 260; height: 28; radius: 8
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Theme.dark ? Qt.rgba(1,1,1,0.08)
+                                                  : Qt.rgba(0,0,0,0.05)
+                                border.color: Theme.hairline; border.width: 1
+                                TextInput { anchors.fill: parent
+                                    anchors.margins: 8
+                                    echoMode: pwRow.index === 3 ? TextInput.Normal
+                                                          : TextInput.Password
+                                    color: Theme.text; font.family: Theme.font
+                                    font.pixelSize: Theme.fontSize
+                                    clip: true } } } }
+                    Row { spacing: 10; anchors.right: parent.right
+                        GlassButton { label: qsTr("Cancel")
+                            onClicked: usersCol.pwSheet = false }
+                        GlassButton { label: qsTr("Change"); primary: true
+                            onClicked: usersCol.pwSheet = false } } } } }
+    
+        // --- Internet Accounts ----------------------------------------
+        Column { visible: root.pane === "Internet Accounts"
+                 width: parent.width; spacing: 22
+            EmptyState { icon: "globe"
+                title: qsTr("No accounts")
+                detail: qsTr("Add an account to use mail, calendar and contacts across Glass apps. Account sign-in is not available yet.") }
+            Row { anchors.horizontalCenter: parent.horizontalCenter
+                GlassButton { label: qsTr("Add Account…"); primary: true
+                    onClicked: {} } } }
+
+        // --- Keyboard -------------------------------------------------
+        Column { visible: root.pane === "Keyboard"
+                 width: parent.width; spacing: 22
+            GroupedSection {
+                SettingsRow { label: qsTr("Key repeat rate")
+                    detail: qsTr("Saved preference; input backend pending")
+                    GlassSlider { from: 0; to: 1; value: prefs.keyRepeat
+                        onMoved: prefs.keyRepeat = value } }
+                SettingsRow { label: qsTr("Delay until repeat")
+                    GlassSlider { from: 0; to: 1; value: prefs.keyDelay
+                        onMoved: prefs.keyDelay = value } }
+                SettingsRow { label: qsTr("Press fn key to")
+                    Picker { options: ["Show Emoji & Symbols", "Change Input Source",
+                                       "Start Dictation", "Do Nothing"]
+                             value: prefs.fnKey
+                             onPicked: v => prefs.fnKey = v } }
+                SettingsRow { label: qsTr("Keyboard navigation")
