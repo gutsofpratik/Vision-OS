@@ -30,6 +30,30 @@
 //     (lpstat -d / lpoptions -d confirm it).
 //   Reset all defaults           -> [Default Applications] removed
 //     from mimeapps.list; system defaults apply again.
+//   Accessibility                -> kaccessrc ([Keyboard]
+//     StickyKeys/SlowKeys, [Mouse] MouseKeys, [Bell] VisibleBell,
+//     [ScreenReader] Enabled + an XDG autostart entry that runs
+//     Orca at sign-in; turning it on fails honestly when Orca is
+//     not installed) and kwinrc [Plugins] zoom/invert effects.
+//   Text highlight colour        -> kdeglobals [Colors:Selection]
+//     BackgroundNormal (Automatic removes the override).
+//   Preferred languages          -> plasma-localerc [Translations]
+//     LANGUAGE, the gettext fallback list for new sessions.
+//   Announce the time            -> a systemd user timer+service
+//     (glass-announce-time) speaking the hour via spd-say/espeak;
+//     fails honestly when no speech tool is installed.
+//   Shared folders / background  -> read-only counts from the Samba
+//     usershare dir and ~/.config/systemd/user.
+//   Dragging style               -> kcminputrc libinput TapAndDrag /
+//     TapAndDragLock on detected trackpads (three-finger drag is
+//     not a libinput feature and is refused, not faked).
+//   Add printer                  -> opens the CUPS admin page.
+//   Keyboard shortcuts           -> kglobalshortcutsrc bindings per
+//     category; restore removes the category's custom bindings so
+//     system defaults apply again.
+//   Import settings              -> applies the file Export settings
+//     writes (~/Documents/vision-settings-export.txt) back into
+//     the two QSettings stores it was dumped from.
 //
 // No fake state: a write that does not re-read as written, a device
 // that is not present, or a tool that fails sets `error` verbatim
@@ -88,6 +112,25 @@ class PersonalInputBackend : public QObject {
     // Printers (~/.cups/lpoptions user default).
     Q_PROPERTY(bool manageDefaultPrinter READ manageDefaultPrinter
                NOTIFY changed)
+    // Accessibility (kaccessrc / kwinrc effects / Orca autostart).
+    Q_PROPERTY(bool stickyKeys READ stickyKeys NOTIFY changed)
+    Q_PROPERTY(bool slowKeys READ slowKeys NOTIFY changed)
+    Q_PROPERTY(bool mouseKeys READ mouseKeys NOTIFY changed)
+    Q_PROPERTY(bool flashAlerts READ flashAlerts NOTIFY changed)
+    Q_PROPERTY(bool zoomEffect READ zoomEffect NOTIFY changed)
+    Q_PROPERTY(bool invertColours READ invertColours NOTIFY changed)
+    Q_PROPERTY(bool screenReader READ screenReader NOTIFY changed)
+    Q_PROPERTY(bool announceTime READ announceTime NOTIFY changed)
+    // Appearance / language / read-only system counts.
+    Q_PROPERTY(QString textHighlight READ textHighlight NOTIFY changed)
+    Q_PROPERTY(QString preferredLanguages READ preferredLanguages
+               NOTIFY changed)
+    Q_PROPERTY(QString sharedFolders READ sharedFolders NOTIFY changed)
+    Q_PROPERTY(QString backgroundServices READ backgroundServices
+               NOTIFY changed)
+    // Input: dragging style + detected mice.
+    Q_PROPERTY(QString dragStyle READ dragStyle NOTIFY changed)
+    Q_PROPERTY(QString mouseDevices READ mouseDevices NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -120,6 +163,20 @@ public:
     QString mouseSide() const { return m_mouseSide; }
     bool middleEmulation() const { return m_middleEmulation; }
     bool manageDefaultPrinter() const { return m_manageDefaultPrinter; }
+    bool stickyKeys() const { return m_stickyKeys; }
+    bool slowKeys() const { return m_slowKeys; }
+    bool mouseKeys() const { return m_mouseKeys; }
+    bool flashAlerts() const { return m_flashAlerts; }
+    bool zoomEffect() const { return m_zoomEffect; }
+    bool invertColours() const { return m_invertColours; }
+    bool screenReader() const { return m_screenReader; }
+    bool announceTime() const { return m_announceTime; }
+    QString textHighlight() const { return m_textHighlight; }
+    QString preferredLanguages() const { return m_preferredLanguages; }
+    QString sharedFolders() const { return m_sharedFolders; }
+    QString backgroundServices() const { return m_backgroundServices; }
+    QString dragStyle() const { return m_dragStyle; }
+    QString mouseDevices() const { return m_mouseDevices; }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -150,6 +207,21 @@ public:
     Q_INVOKABLE void setManageDefaultPrinter(bool on);
     // Remove [Default Applications] from mimeapps.list.
     Q_INVOKABLE void resetDefaultApps();
+    // key: stickyKeys | slowKeys | mouseKeys | flashAlerts |
+    // zoomEffect | invertColours | screenReader | announceTime.
+    Q_INVOKABLE void setA11yToggle(const QString& key, bool on);
+    Q_INVOKABLE void setTextHighlight(const QString& label);
+    // Append a language (picker label) to LANGUAGE if absent.
+    Q_INVOKABLE void addPreferredLanguage(const QString& label);
+    Q_INVOKABLE void setDragStyle(const QString& label);
+    // Open the CUPS administration page in the default browser.
+    Q_INVOKABLE void openPrinterAdmin();
+    // Human summary of a shortcut category's custom bindings.
+    Q_INVOKABLE QString shortcutSummary(const QString& category);
+    // Remove a category's custom bindings (defaults apply again).
+    Q_INVOKABLE void restoreShortcuts(const QString& category);
+    // Apply ~/Documents/vision-settings-export.txt (see header).
+    Q_INVOKABLE void importSettings();
 signals:
     void changed();
 private:
@@ -166,4 +238,10 @@ private:
     QString m_inputLayouts, m_trackpadSecondary, m_mouseSide;
     bool m_tiling = true, m_autoSwitchLayout = false;
     bool m_middleEmulation = false, m_manageDefaultPrinter = true;
+    bool m_stickyKeys = false, m_slowKeys = false, m_mouseKeys = false;
+    bool m_flashAlerts = false, m_zoomEffect = false;
+    bool m_invertColours = false, m_screenReader = false;
+    bool m_announceTime = false;
+    QString m_textHighlight, m_preferredLanguages, m_sharedFolders;
+    QString m_backgroundServices, m_dragStyle, m_mouseDevices;
 };
