@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Photos
+Comment=Your pictures, in one quiet library
+Exec=glass-photos
+Icon=org.glassos.Photos
+Terminal=false
+Categories=Graphics;Photography;
