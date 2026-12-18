@@ -12,6 +12,17 @@ import GlassReminders
 // shows in-app. Original design.
 GlassWindow {
     id: win
+    // True when no control holds keyboard focus (root item / no
+    // Accessible role), so bare-key shortcuts may fire; a focused
+    // button/field/segmented owns Space/Return/arrows instead
+    // (Shortcut otherwise wins over the focused item's Keys).
+    function focusIsBare() { return win.roleOf(win.activeFocusItem)
+                                    === Accessible.NoRole }
+    function roleOf(item: Item): int {
+        // qmllint disable plugin
+        return item ? item.Accessible.role : Accessible.NoRole
+        // qmllint enable plugin
+    }
     width: 1040; height: 680; minimumWidth: 960; minimumHeight: 580
     visible: true; title: qsTr("Reminders")
     color: "transparent" // Liquid Glass body from GlassWindow
@@ -254,9 +265,17 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.forceActiveFocus() }
     Shortcut { sequence: "Delete"
                enabled: win.selectedId.length > 0 && !win.inspectorOpen
+                        && !win.listEditorOpen
+                        && !deleteDialog.shown && !clearDialog.shown
+                        && win.focusIsBare()
                onActivated: win.askDelete(win.selectedId, "") }
-    Shortcut { sequence: "Escape"; enabled: win.ctxOpen || win.inspectorOpen
-               onActivated: { win.ctxOpen = false; win.inspectorOpen = false } }
+    Shortcut { sequence: "Escape"
+               enabled: (win.ctxOpen || win.inspectorOpen
+                         || win.listEditorOpen)
+                        && !deleteDialog.shown && !clearDialog.shown
+               onActivated: { win.ctxOpen = false; win.inspectorOpen = false
+                              win.listEditorOpen = false
+                              win.contentItem.forceActiveFocus() } }
 
     // Sidebar row: accent-tint selection pill, blue text when selected.
     component SideRow: Rectangle {
@@ -265,6 +284,12 @@ GlassWindow {
         property bool selected: false; property string badge: ""
         signal clicked()
         width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: 8
+        objectName: "localFocus"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: sr.clicked()
+        Keys.onReturnPressed: sr.clicked()
+        border.width: sr.activeFocus ? 2 : 0
+        border.color: Theme.accent
         color: sr.selected ? Theme.selection
              : (srArea.containsMouse ? Theme.hover : "transparent")
         GlassIcon { visible: sr.icon.length > 0; name: sr.icon
