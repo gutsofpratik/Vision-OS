@@ -73,6 +73,13 @@ Window {
     // Menu Bar / Lock Screen / Users, one shared key family).
     property bool showFocus: true
     property bool showDisplay: false
+    // Settings > Displays > Allow resolution changes from the
+    // menu bar: on = the Display icon lists resolutions
+    // (System.displayModes, gated there too); off = the icon
+    // opens Control Centre as before.
+    property bool allowResolution: false
+    property var displayModeItems: []
+    property string displayModeError: ""
     property bool showNowPlaying: true
     property bool showA11y: false
     // Opt-in icons (Settings > Menu Bar checks, default off):
@@ -128,6 +135,11 @@ Window {
         win.showSearch = win.pref("menu-bar-search", true)
         win.showFocus = win.pref("menu-bar-focus", true)
         win.showDisplay = win.pref("menu-bar-display", false)
+        win.allowResolution = win.pref(
+            "displays-allow-resolution-changes-from-the-menu-bar",
+            false)
+        if (!win.allowResolution && win.openMenu === "DisplayModes")
+            win.closeAll()
         win.showNowPlaying = win.pref("menu-bar-now-playing", true)
         win.showA11y = win.pref(
             "menu-bar-accessibility-shortcuts", false)
@@ -243,6 +255,21 @@ Window {
         if (win.submenu.length > 0) submenuCloseTimer.restart() }
 
     function itemsFor(name) {
+        if (name === "DisplayModes") {
+            var items = win.displayModeError !== ""
+                ? [{ label: win.displayModeError,
+                     enabled: false, detail: "" }] : []
+            if (win.displayModeItems.length === 0)
+                items = items.concat([
+                    { label: "No display modes available",
+                      enabled: false, detail: "kscreen" }])
+            items = items.concat(win.displayModeItems.map(m => ({
+                label: m.label, checked: m.current,
+                action: "display-mode:" + m.output + ":" + m.id })))
+            return items.concat([{ sep: true },
+                { label: "Display Settings…",
+                  action: "settings-displays" }])
+        }
         if (name === "Vision") return [
             { label: "About Vision", action: "about" },
             { sep: true },
@@ -323,6 +350,19 @@ Window {
     // (polish8: run() previously dropped every app:* action,
     // so File/Edit/Window menu clicks did nothing at all.)
     function run(action, dbusId) {
+        if (action && action.startsWith("display-mode:")) {
+            var parts = action.split(":")
+            if (System.setDisplayMode(parts[1], parts[2])) {
+                win.displayModeError = ""
+                win.closeAll()
+            } else {
+                // Stay open and say so; the checkmark re-reads
+                // from kscreen, never from the click.
+                win.displayModeError = "Couldn't change resolution"
+                win.displayModeItems = System.displayModes()
+            }
+            return
+        }
         if ((action === "restart" || action === "shutdown")
                 && win.confirmAction !== action) {
             win.confirmAction = action; return // menu stays open to confirm
@@ -331,6 +371,8 @@ Window {
         win.openMenu = ""; win.highlight = -1
         if (action === "about") Apps.launchExec("glass-about")
         else if (action === "settings") Apps.launchExec("glass-settings")
+        else if (action === "settings-displays")
+            Apps.launchExec("glass-settings --pane=Displays")
         else if (action === "store") Apps.launchExec("glass-store")
         else if (action === "files") Apps.launchExec("glass-files")
         else if (action === "terminal") Apps.launchExec("glass-terminal")
@@ -611,14 +653,28 @@ Window {
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverWidgets }
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleWidgets() } }
-            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { id: displayIcon; width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showDisplay
                 color: hoverDisplay.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "brightness"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverDisplay }
-                MouseArea { anchors.fill: parent; onClicked: ShellState.toggleControlCentre() } }
+                MouseArea { anchors.fill: parent
+                    onClicked: {
+                        if (!win.allowResolution) {
+                            ShellState.toggleControlCentre(); return
+                        }
+                        if (win.openMenu === "DisplayModes") {
+                            win.closeAll(); return
+                        }
+                        win.displayModeError = ""
+                        win.displayModeItems = System.displayModes()
+                        var p = displayIcon.mapToItem(barContent, 0, 0)
+                        win.menuX = p.x + displayIcon.width - 264
+                        win.highlight = -1
+                        win.openMenu = "DisplayModes"
+                    } } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showNowPlaying && Mpris.available
                          && Mpris.playbackStatus !== "Stopped"
