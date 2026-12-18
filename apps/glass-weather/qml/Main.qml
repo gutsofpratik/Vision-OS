@@ -1256,7 +1256,7 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: 11; lineHeight: 1.35
-                           text: qsTr("Alerts: derived from Open-Meteo forecast thresholds (labelled, not official); US places also get official National Weather Service alerts (api.weather.gov). Severe alerts notify once via desktop notifications. Current location uses GeoClue2 only — never your IP address.") }
+                           text: qsTr("Alerts: derived from Open-Meteo forecast thresholds (labelled, not official); US places also get official National Weather Service alerts (api.weather.gov). Severe alerts notify once via desktop notifications. Current location comes from GeoClue2 (the system location service) only — never guessed from your IP address; the place name for a fix is looked up from its coordinates via BigDataCloud.") }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: 11; lineHeight: 1.35
