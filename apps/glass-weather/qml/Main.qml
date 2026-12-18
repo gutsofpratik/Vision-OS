@@ -884,3 +884,121 @@ GlassWindow {
                        readonly property real cardW:
                            (width - (columns - 1) * spacing) / columns
                     DetailCard { width: parent.cardW
+                        label: qsTr("FEELS LIKE")
+                        value: win.hasData ? win.temp(win.place.feels)
+                                           + win.tempUnit().charAt(1) : "—"
+                        sub: win.hasData
+                            ? qsTr("Actual ") + win.temp(win.place.temp)
+                              + qsTr(" · humidity ") + win.place.humidity + "%"
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("WIND")
+                        value: win.hasData ? win.wind(win.place.wind) : "—"
+                        sub: win.hasData
+                            ? qsTr("From ") + win.place.windCompass + " ("
+                              + Math.round(win.place.windDir) + "°) · gusts "
+                              + win.wind(win.place.gusts) : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("UV INDEX (TODAY MAX)")
+                        value: win.hasData && win.place.uvMax !== undefined
+                            ? Number(win.place.uvMax).toFixed(1) : "—"
+                        sub: win.hasData ? win.uvWord(win.place.uvMax) : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("HUMIDITY")
+                        value: win.hasData ? win.place.humidity + "%" : "—"
+                        sub: win.hasData
+                            ? qsTr("Dew point ") + win.temp(win.place.dewPoint)
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("PRECIPITATION")
+                        value: win.hasData
+                            ? Number(win.place.precip).toFixed(1) + " mm" : "—"
+                        sub: win.hasData && win.place.daily
+                             && win.place.daily.length > 0
+                            ? qsTr("Last hour · ")
+                              + Number(win.place.daily[0].precipSum).toFixed(1)
+                              + qsTr(" mm expected today") : "" }
+                    GlassPanel { width: parent.cardW; height: 104; radius: 16
+                        color: Qt.rgba(1,1,1,0.16)
+                        border.color: Qt.rgba(1,1,1,0.22)
+                        Column { x: 14; y: 10; width: parent.width - 28; spacing: 2
+                            Text { text: qsTr("PRESSURE")
+                                   color: Qt.rgba(1,1,1,0.65)
+                                   font.family: Theme.font; font.pixelSize: 11
+                                   font.weight: Font.DemiBold }
+                            Canvas { width: parent.width; height: 52
+                                property real val: win.hasData ? win.place.pressure : 1013
+                                onValChanged: requestPaint()
+                                onPaint: {
+                                    var ctx = getContext("2d"); ctx.reset()
+                                    var cx = width / 2, cy = 50, r = 42
+                                    ctx.strokeStyle = "rgba(255,255,255,0.35)"
+                                    ctx.lineWidth = 5; ctx.lineCap = "round"
+                                    ctx.beginPath()
+                                    ctx.arc(cx, cy, r, Math.PI, 2 * Math.PI); ctx.stroke()
+                                    var f = Math.max(0, Math.min(1, (val - 970) / 80))
+                                    ctx.strokeStyle = "white"
+                                    ctx.beginPath()
+                                    ctx.arc(cx, cy, r, Math.PI, Math.PI + f * Math.PI); ctx.stroke()
+                                    ctx.fillStyle = "white"
+                                    ctx.font = "600 15px Inter"
+                                    ctx.textAlign = "center"
+                                    ctx.fillText(Math.round(val) + " hPa", cx, cy - 8)
+                                } }
+                            Row { width: parent.width
+                                Text { width: parent.width / 2; text: qsTr("Low")
+                                       color: Qt.rgba(1,1,1,0.65)
+                                       font.family: Theme.font; font.pixelSize: 10 }
+                                Text { width: parent.width / 2; text: qsTr("High")
+                                       horizontalAlignment: Text.AlignRight
+                                       color: Qt.rgba(1,1,1,0.65)
+                                       font.family: Theme.font; font.pixelSize: 10 } } } }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("CLOUD COVER")
+                        value: win.hasData ? win.place.cloudCover + "%" : "—"
+                        sub: win.hasData ? win.place.condition : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("VISIBILITY")
+                        value: win.hasData && win.place.visibility >= 0
+                            ? Number(win.place.visibility).toFixed(1) + " km"
+                            : "—"
+                        sub: win.hasData && win.place.visibility >= 0
+                            ? qsTr("Current hour") : qsTr("Not reported here") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("SUNRISE / SUNSET")
+                        value: win.hasData
+                            ? win.place.sunrise + " / " + win.place.sunset
+                            : "—"
+                        sub: qsTr("Place local time") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("MOON")
+                        value: win.moonPhase().name
+                        sub: qsTr("%1% illuminated · phase computed from date")
+                             .arg(win.moonPhase().illum) }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("AVERAGES")
+                        value: win.avgHiDiff() !== null
+                            ? (win.avgHiDiff() >= 0 ? "+" : "")
+                              + win.avgHiDiff().toFixed(0) + "°" : "—"
+                        sub: qsTr("Today's high vs the 10-day average high") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("WIND GUSTS")
+                        value: win.hasData ? win.wind(win.place.gusts) : "—"
+                        sub: win.hasData
+                            ? qsTr("Sustained ") + win.wind(win.place.wind)
+                              + qsTr(" from ") + win.place.windCompass : "" } }
+
+                // Footer
+                Row { id: footerRow; width: parent.width
+                      visible: win.place !== null; spacing: 10
+                    Column { width: footerRow.width - 60; spacing: 4
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 11; lineHeight: 1.35
+                           text: win.hasData
+                               ? qsTr("Open-Meteo · ")
+                                 + win.place.timezone + " · "
+                                 + Number(win.place.lat).toFixed(2) + ", "
+                                 + Number(win.place.lon).toFixed(2)
+                                 + qsTr(" · elevation ")
+                                 + Math.round(win.place.elevation) + " m"
