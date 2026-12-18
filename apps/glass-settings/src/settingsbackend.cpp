@@ -7361,6 +7361,193 @@ void SettingsBackend::setFocusAllowedApps(const QString& mode,
 // flatpak permission-list prints TSV: Table Object App Permissions Data.
 // This is the same store xdg-desktop-portal consults for camera,
 // microphone, location, notifications, background and screencast.
+//
+// Master switch ("Allow apps to request <capability>"): the portal
+// store has no wildcard/all-apps entry, so OFF is enforced on the
+// ledger itself — every recorded per-app choice is snapshotted to
+// the shared store (privacy/cap-backup/<slug>, JSON app->yes|no|ask)
+// and each recorded app's ledger entry is written "no". ON restores
+// the snapshot verbatim and clears it. While OFF, Settings ledger
+// writes update the snapshot only and force the entry back to "no",
+// and refreshPrivacy re-denies any "yes" that appeared meanwhile
+// (e.g. granted at a portal prompt), preserving it in the snapshot.
+// Honest limit: an app with NO ledger entry yet can still be
+// prompted by the portal while the master is off — there is no
+// store entry to deny until it asks; the first refresh after a
+// grant re-denies it. Capabilities with no portal table below are
+// not mediated at all: their master is a saved choice only.
+namespace {
+struct PrivacyCap { const char* title; const char* table; const char* object; };
+// Every capability the Privacy pane serves, in pane order.
+// table/object empty = not portal-mediated on Vision.
+const PrivacyCap kPrivacyCaps[] = {
+    {"Location Services", "location", "location"},
+    {"Contacts", "", ""},
+    {"Calendars", "", ""},
+    {"Reminders", "", ""},
+    {"Photos", "", ""},
+    {"Bluetooth", "devices", "bluetooth"},
+    {"Microphone", "devices", "microphone"},
+    {"Camera", "devices", "camera"},
+    {"Home", "", ""},
+    {"Media & Music", "", ""},
+    {"Files and Folders", "documents", "documents"},
+    {"Full Disk Access", "", ""},
+    {"Screen & System Audio Recording", "screencast", "screencast"},
+    {"Accessibility (control)", "", ""},
+    {"Input Monitoring", "", ""},
+    {"Automation", "", ""},
+    {"App Management", "", ""},
+    {"Developer Tools", "", ""},
+    {"Focus", "", ""},
+    {"Passkeys", "", ""},
+    {"Local Network", "", ""},
+    {"Clipboard", "", ""},
+};
+const PrivacyCap* privacyCapForTitle(const QString& title) {
+    for (const PrivacyCap& c : kPrivacyCaps)
+        if (title == QLatin1String(c.title)) return &c;
+    return nullptr;
+}
+const PrivacyCap* privacyCapForLedger(const QString& table,
+                                      const QString& object) {
+    for (const PrivacyCap& c : kPrivacyCaps)
+        if (c.table[0] && table == QLatin1String(c.table)
+            && object == QLatin1String(c.object)) return &c;
+    return nullptr;
+}
+bool privacyMediated(const PrivacyCap& c) { return c.table[0] != '\0'; }
+// Must match the QML row key templating exactly:
+// ctx.toLowerCase().replace(/[^a-z0-9]+/g, "-") — no trimming, so
+// "Accessibility (control)" keeps its trailing hyphen.
+QString privacySlug(const QString& title) {
+    QString slug;
+    bool dash = false;
+    for (const QChar ch : title.toLower()) {
+        if ((ch >= QLatin1Char('a') && ch <= QLatin1Char('z'))
+            || (ch >= QLatin1Char('0') && ch <= QLatin1Char('9'))) {
+            if (dash) slug += QLatin1Char('-');
+            dash = false;
+            slug += ch;
+        } else {
+            dash = true;
+        }
+    }
+    if (dash) slug += QLatin1Char('-');
+    return slug;
+}
+QString privacyMasterKey(const PrivacyCap& c) {
+    return QStringLiteral("customize/privacy-cap-allow-apps-to-request-app-")
+        + privacySlug(QLatin1String(c.title));
+}
+QString privacyBackupKey(const PrivacyCap& c) {
+    return QStringLiteral("privacy/cap-backup/")
+        + privacySlug(QLatin1String(c.title));
+}
+bool privacyMasterOn(const PrivacyCap& c) {
+    const QVariant v = GlassWallpaper::sharedGet(privacyMasterKey(c),
+                                                 QVariant());
+    if (v.isValid()) return v.toBool();
+    // Legacy Settings-local copy from before the shared store.
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-settings"));
+    return s.value(QStringLiteral("glass-settings-team1/")
+                   + privacyMasterKey(c).mid(10), true).toBool();
+}
+// Snapshot of saved per-app choices: app -> "yes" | "no" | "ask".
+QMap<QString, QString> privacyBackup(const PrivacyCap& c) {
+    QMap<QString, QString> out;
+    const QString json = GlassWallpaper::sharedGet(privacyBackupKey(c),
+                                                   QString()).toString();
+    const QJsonObject obj = QJsonDocument::fromJson(json.toUtf8()).object();
+    for (auto it = obj.begin(); it != obj.end(); ++it) {
+        const QString v = it.value().toString();
+        if (v == QLatin1String("yes") || v == QLatin1String("no")
+            || v == QLatin1String("ask"))
+            out.insert(it.key(), v);
+    }
+    return out;
+}
+void privacyWriteBackup(const PrivacyCap& c,
+                        const QMap<QString, QString>& backup) {
+    QJsonObject obj;
+    for (auto it = backup.begin(); it != backup.end(); ++it)
+        obj.insert(it.key(), it.value());
+    GlassWallpaper::sharedSet(privacyBackupKey(c),
+        QString::fromUtf8(QJsonDocument(obj)
+                              .toJson(QJsonDocument::Compact)));
+}
+QString privacyLabelFor(const QString& value) {
+    return value == QLatin1String("yes") ? QStringLiteral("Allow")
+         : value == QLatin1String("ask") ? QStringLiteral("Ask")
+                                         : QStringLiteral("Deny");
+}
+// Parse permission-list TSV into raw {table,object,app,permissions}.
+QVariantList privacyParseLedger(const QString& out) {
+    QVariantList rows;
+    for (const QString& line : out.split(QLatin1Char('\n'))) {
+        const QStringList f = line.split(QLatin1Char('\t'));
+        if (f.size() < 4 || f[0] == QLatin1String("Table")) continue;
+        rows.append(QVariantMap{
+            {QStringLiteral("table"), f[0].trimmed()},
+            {QStringLiteral("object"), f[1].trimmed()},
+            {QStringLiteral("app"), f[2].trimmed()},
+            {QStringLiteral("permissions"), f[3].trimmed()}});
+    }
+    return rows;
+}
+// Current ledger choices for one capability: app -> yes|no.
+// (Ask is absence from the ledger, so it never appears here.)
+QMap<QString, QString> privacyLedgerChoices(const QVariantList& rows,
+                                            const PrivacyCap& c) {
+    QMap<QString, QString> out;
+    for (const QVariant& v : rows) {
+        const QVariantMap e = v.toMap();
+        if (e.value(QStringLiteral("table")).toString()
+                == QLatin1String(c.table)
+            && e.value(QStringLiteral("object")).toString()
+                == QLatin1String(c.object))
+            out.insert(e.value(QStringLiteral("app")).toString(),
+                       e.value(QStringLiteral("permissions")).toString()
+                               .contains(QLatin1String("yes"))
+                           ? QStringLiteral("yes")
+                           : QStringLiteral("no"));
+    }
+    return out;
+}
+// Merge choices seen while the master is already OFF into the
+// snapshot without letting enforced "no" entries overwrite a saved
+// "yes"/"ask": while OFF every saved choice is represented in the
+// ledger as "no", so that "no" is the enforcement itself, not a
+// new choice. Anything else (a new app, a fresh grant, a fresh
+// denial of an app with no saved choice) is real and wins.
+void privacyMergeWhileOff(QMap<QString, QString>& backup,
+                          const QMap<QString, QString>& ledger) {
+    for (auto it = ledger.begin(); it != ledger.end(); ++it) {
+        if (it.value() == QLatin1String("no")
+            && backup.contains(it.key())
+            && backup.value(it.key()) != QLatin1String("no"))
+            continue;
+        backup.insert(it.key(), it.value());
+    }
+}
+} // namespace
+
+QVariantMap SettingsBackend::privacyMasters() const {
+    QVariantMap out;
+    for (const PrivacyCap& c : kPrivacyCaps)
+        out.insert(QLatin1String(c.title), QVariantMap{
+            {QStringLiteral("on"), privacyMasterOn(c)},
+            {QStringLiteral("mediated"), privacyMediated(c)},
+            {QStringLiteral("table"), QLatin1String(c.table)},
+            {QStringLiteral("object"), QLatin1String(c.object)}});
+    return out;
+}
+QStringList SettingsBackend::privacyTableFor(const QString& title) const {
+    const PrivacyCap* c = privacyCapForTitle(title);
+    if (!c || !privacyMediated(*c)) return {};
+    return {QLatin1String(c->table), QLatin1String(c->object)};
+}
+
 void SettingsBackend::refreshPrivacy() {
     if (m_privacyBusy) return;
     m_privacyBusy = true; m_privacyError.clear(); emit privacyChanged();
@@ -7368,44 +7555,263 @@ void SettingsBackend::refreshPrivacy() {
         {QStringLiteral("permission-list")}, 10000,
         tr("Install flatpak (it is in the Vision ISO package list)."),
         [this](const CmdResult& r) {
-        m_privacyBusy = false;
-        if (!r.ok) { m_privacyError = r.error; emit privacyChanged(); return; }
+        if (!r.ok) {
+            m_privacyBusy = false; m_privacyHealing = false;
+            m_privacyError = r.error; emit privacyChanged(); return;
+        }
+        const QVariantList rows = privacyParseLedger(r.out);
+        // Self-heal: a capability whose master is OFF must have no
+        // "yes" in the ledger and no saved-choice app missing from
+        // it (absence = portal asks). Re-deny, preserving choices
+        // in the snapshot, then re-read once.
+        if (!m_privacyHealing) {
+            QList<QStringList> writes;
+            for (const PrivacyCap& c : kPrivacyCaps) {
+                if (!privacyMediated(c) || privacyMasterOn(c)) continue;
+                QMap<QString, QString> backup = privacyBackup(c);
+                const QMap<QString, QString> ledger =
+                    privacyLedgerChoices(rows, c);
+                const QMap<QString, QString> before = backup;
+                privacyMergeWhileOff(backup, ledger);
+                if (backup != before) privacyWriteBackup(c, backup);
+                QSet<QString> deny;
+                for (auto it = ledger.begin(); it != ledger.end(); ++it)
+                    if (it.value() == QLatin1String("yes"))
+                        deny.insert(it.key());
+                for (auto it = backup.begin(); it != backup.end(); ++it)
+                    if (!ledger.contains(it.key()))
+                        deny.insert(it.key());
+                for (const QString& app : deny)
+                    writes.append({QStringLiteral("permission-set"),
+                                   QLatin1String(c.table),
+                                   QLatin1String(c.object), app,
+                                   QStringLiteral("no")});
+            }
+            if (!writes.isEmpty()) {
+                m_privacyHealing = true;
+                // Sequential writes, then one re-read (busy stays up).
+                auto step = std::make_shared<std::function<void(int)>>();
+                *step = [this, writes, step](int i) {
+                    if (i >= writes.size()) {
+                        m_privacyBusy = false;
+                        const QString err = m_privacyError;
+                        refreshPrivacy(); // settles on healed truth
+                        if (!err.isEmpty()) {
+                            m_privacyError = err; emit privacyChanged();
+                        }
+                        return;
+                    }
+                    run(QStringLiteral("flatpak"), writes[i], 10000,
+                        tr("Install flatpak."),
+                        [this, step, i](const CmdResult& wr) {
+                        if (!wr.ok && m_privacyError.isEmpty())
+                            m_privacyError = wr.error;
+                        (*step)(i + 1);
+                    });
+                };
+                (*step)(0);
+                return;
+            }
+        }
+        m_privacyHealing = false;
+        // Enrich each entry with master state so QML (and any other
+        // consumer of this list) shows effective vs saved choice.
         QVariantList out;
-        for (const QString& line : r.out.split(QLatin1Char('\n'))) {
-            const QStringList f = line.split(QLatin1Char('\t'));
-            if (f.size() < 4 || f[0] == QLatin1String("Table")) continue;
-            out.append(QVariantMap{
-                {QStringLiteral("table"), f[0].trimmed()},
-                {QStringLiteral("object"), f[1].trimmed()},
-                {QStringLiteral("app"), f[2].trimmed()},
-                {QStringLiteral("permissions"), f[3].trimmed()}});
+        for (const QVariant& v : rows) {
+            QVariantMap e = v.toMap();
+            const PrivacyCap* c = privacyCapForLedger(
+                e.value(QStringLiteral("table")).toString(),
+                e.value(QStringLiteral("object")).toString());
+            const bool on = !c || privacyMasterOn(*c);
+            const QString ledgerValue =
+                e.value(QStringLiteral("permissions")).toString()
+                        .contains(QLatin1String("yes"))
+                    ? QStringLiteral("yes") : QStringLiteral("no");
+            QString saved = ledgerValue;
+            if (c && !on)
+                saved = privacyBackup(*c).value(
+                    e.value(QStringLiteral("app")).toString(), ledgerValue);
+            e.insert(QStringLiteral("masterOn"), on);
+            e.insert(QStringLiteral("effective"),
+                     on ? privacyLabelFor(ledgerValue)
+                        : QStringLiteral("Deny"));
+            e.insert(QStringLiteral("saved"), privacyLabelFor(saved));
+            out.append(e);
         }
         m_privacyPerms = out;
+        m_privacyBusy = false;
         emit privacyChanged();
     });
 }
+
+void SettingsBackend::setPrivacyMaster(const QString& title, bool on) {
+    const PrivacyCap* found = privacyCapForTitle(title);
+    if (!found || m_privacyBusy) return;
+    const PrivacyCap cap = *found;
+    if (!privacyMediated(cap)) {
+        // No portal ledger exists for this capability: record the
+        // choice in the shared store and nothing more. The pane
+        // labels it saved-only; no effect is faked.
+        sharedSet(privacyMasterKey(cap), on);
+        emit privacyChanged();
+        return;
+    }
+    const bool wasOn = privacyMasterOn(cap);
+    m_privacyBusy = true; m_privacyError.clear(); emit privacyChanged();
+    // Fresh ledger first: the snapshot/merge must reflect the store
+    // as it is now, not as the last refresh left it.
+    run(QStringLiteral("flatpak"),
+        {QStringLiteral("permission-list")}, 10000,
+        tr("Install flatpak (it is in the Vision ISO package list)."),
+        [this, cap, on, wasOn](const CmdResult& r) {
+        if (!r.ok) {
+            // Master state untouched: never claim OFF/ON we could
+            // not enforce against the real ledger.
+            m_privacyBusy = false; m_privacyError = r.error;
+            emit privacyChanged(); return;
+        }
+        const QMap<QString, QString> ledger =
+            privacyLedgerChoices(privacyParseLedger(r.out), cap);
+        QMap<QString, QString> backup = privacyBackup(cap);
+        QList<QStringList> writes;
+        if (!on) {
+            // OFF: snapshot choices, flip the master, then deny
+            // every recorded app in the ledger. Snapshot+master
+            // land first so an interrupted sweep still self-heals
+            // on the next refresh.
+            if (wasOn) backup = ledger; // exact pre-off choices
+            else privacyMergeWhileOff(backup, ledger);
+            privacyWriteBackup(cap, backup);
+            sharedSet(privacyMasterKey(cap), false);
+            QSet<QString> deny;
+            for (auto it = ledger.begin(); it != ledger.end(); ++it)
+                if (it.value() != QLatin1String("no"))
+                    deny.insert(it.key());
+            for (auto it = backup.begin(); it != backup.end(); ++it)
+                if (!ledger.contains(it.key()))
+                    deny.insert(it.key()); // absence would let portal ask
+            for (const QString& app : deny)
+                writes.append({QStringLiteral("permission-set"),
+                               QLatin1String(cap.table),
+                               QLatin1String(cap.object), app,
+                               QStringLiteral("no")});
+        } else {
+            // ON: fold in anything granted/denied while OFF, flip
+            // the master, then restore every saved choice verbatim
+            // (ask = remove the entry, back to portal-prompt).
+            if (!wasOn) privacyMergeWhileOff(backup, ledger);
+            privacyWriteBackup(cap, backup);
+            sharedSet(privacyMasterKey(cap), true);
+            for (auto it = backup.begin(); it != backup.end(); ++it) {
+                if (it.value() == QLatin1String("ask"))
+                    writes.append({QStringLiteral("permission-remove"),
+                                   QLatin1String(cap.table),
+                                   QLatin1String(cap.object), it.key()});
+                else if (ledger.value(it.key()) != it.value())
+                    writes.append({QStringLiteral("permission-set"),
+                                   QLatin1String(cap.table),
+                                   QLatin1String(cap.object), it.key(),
+                                   it.value()});
+            }
+        }
+        auto step = std::make_shared<std::function<void(int)>>();
+        *step = [this, cap, on, writes, step](int i) {
+            if (i >= writes.size()) {
+                if (on && m_privacyError.isEmpty())
+                    privacyWriteBackup(cap, {}); // restore landed
+                // On partial failure the snapshot stays: toggling
+                // OFF then ON (or a refresh while OFF) re-applies it.
+                m_privacyBusy = false;
+                const QString err = m_privacyError;
+                refreshPrivacy();
+                if (!err.isEmpty()) m_privacyError = err;
+                emit privacyChanged();
+                return;
+            }
+            run(QStringLiteral("flatpak"), writes[i], 10000,
+                tr("Install flatpak."),
+                [this, step, i](const CmdResult& wr) {
+                // Removing an absent entry errors in flatpak; that
+                // state is already "Ask", so only surface others.
+                if (!wr.ok && m_privacyError.isEmpty()
+                    && !wr.error.contains(QStringLiteral("No permission"),
+                                          Qt::CaseInsensitive))
+                    m_privacyError = wr.error;
+                (*step)(i + 1);
+            });
+        };
+        (*step)(0);
+    });
+}
+
 void SettingsBackend::setPrivacyPermission(const QString& table,
         const QString& object, const QString& app, const QString& label) {
-    if (m_privacyBusy) return;
+    if (m_privacyBusy || app.isEmpty()) return;
+    const QString value = label == QLatin1String("Allow")
+        ? QStringLiteral("yes")
+        : label == QLatin1String("Ask") ? QStringLiteral("ask")
+                                        : QStringLiteral("no");
+    const PrivacyCap* found = privacyCapForLedger(table, object);
+    if (found && !privacyMasterOn(*found)) {
+        // Master OFF gate: save the choice for when the master
+        // returns, but the ledger entry stays "no" — this write
+        // path can never re-allow a blocked capability.
+        const PrivacyCap cap = *found;
+        QMap<QString, QString> backup = privacyBackup(cap);
+        backup.insert(app, value);
+        privacyWriteBackup(cap, backup);
+        m_privacyBusy = true; m_privacyError.clear(); emit privacyChanged();
+        run(QStringLiteral("flatpak"),
+            {QStringLiteral("permission-set"), table, object, app,
+             QStringLiteral("no")},
+            10000, tr("Install flatpak."),
+            [this](const CmdResult& r) {
+            m_privacyBusy = false;
+            if (!r.ok) { m_privacyError = r.error; emit privacyChanged(); return; }
+            refreshPrivacy();
+        });
+        return;
+    }
+    if (found) {
+        // Keep a pending restore snapshot (interrupted ON) in step
+        // with explicit per-app edits so it cannot undo them later.
+        QMap<QString, QString> backup = privacyBackup(*found);
+        if (!backup.isEmpty()) {
+            backup.insert(app, value);
+            privacyWriteBackup(*found, backup);
+        }
+    }
     if (label == QLatin1String("Ask")) {
         removePrivacyPermission(table, object, app); return;
     }
-    const QString value = label == QLatin1String("Allow")
-        ? QStringLiteral("yes") : QStringLiteral("no");
     m_privacyBusy = true; m_privacyError.clear(); emit privacyChanged();
     run(QStringLiteral("flatpak"),
         {QStringLiteral("permission-set"), table, object, app, value},
         10000, tr("Install flatpak."),
-        [this, table, object, app, value](const CmdResult& r) {
+        [this](const CmdResult& r) {
         m_privacyBusy = false;
         if (!r.ok) { m_privacyError = r.error; emit privacyChanged(); return; }
         refreshPrivacy(); // re-read; QML settles on ledger truth
-        Q_UNUSED(table); Q_UNUSED(object); Q_UNUSED(app); Q_UNUSED(value);
     });
 }
 void SettingsBackend::removePrivacyPermission(const QString& table,
         const QString& object, const QString& app) {
-    if (m_privacyBusy) return;
+    if (m_privacyBusy || app.isEmpty()) return;
+    const PrivacyCap* found = privacyCapForLedger(table, object);
+    if (found && !privacyMasterOn(*found)) {
+        // Removing while OFF would restore portal-prompt (Ask);
+        // route through the gate: saved choice becomes Ask, the
+        // ledger entry stays "no".
+        setPrivacyPermission(table, object, app, QStringLiteral("Ask"));
+        return;
+    }
+    if (found) {
+        QMap<QString, QString> backup = privacyBackup(*found);
+        if (!backup.isEmpty()) {
+            backup.insert(app, QStringLiteral("ask"));
+            privacyWriteBackup(*found, backup);
+        }
+    }
     m_privacyBusy = true; m_privacyError.clear(); emit privacyChanged();
     run(QStringLiteral("flatpak"),
         {QStringLiteral("permission-remove"), table, object, app},
