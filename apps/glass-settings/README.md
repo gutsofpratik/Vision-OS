@@ -312,3 +312,77 @@ selectedFile.toString). Offscreen smoke with fake tools: 13 panes
 lines (shell package not installed in the sandbox). Screenshot QA
 on the ISO/VM is still the coordinator's step. Test hooks (inert when unset): `GLASS_SETTINGS_SYS_ROOT`,
 `GLASS_SETTINGS_PROC_INPUT`.
+
+## Dec 19, 2026 — Connect/System pending pass (chunk A)
+Connect pending rows 34 → 21, System 47 → 41 (detail/value
+mentions "pending"; the rest stay labelled). Newly wired, all
+re-read confirmed with verbatim tool errors:
+- **Wi-Fi**: Copy password beside each known network
+  (`nmcli -s` secret straight to the clipboard, confirmed by
+  clipboard re-read; the secret never enters a property or log).
+- **VPN kill switch**: nftables `inet vision_killswitch` output
+  chain (policy drop; loopback, DHCP and the VPN server
+  endpoints read from the saved profiles and resolved at enable
+  time may leave physically, everything else must use a
+  tun/wg/ppp/tailscale interface), installed with a boot unit
+  via one pkexec. No endpoint readable = honest refusal, since
+  enabling would block the VPN handshake itself. Server
+  addresses are baked in — cycle the toggle if the server moves.
+  Not leak-tested on hardware yet; the mechanism is exactly as
+  described in the row detail.
+- **Hotspot power saving**: systemd user timer (5 min) downs
+  the Hotspot profile when its neighbour table is empty.
+  **Shared folders** lists Samba shares from `testparm` +
+  `net usershare list`.
+- **Energy**: rotational-disk sleep via sysfs runtime power
+  management (`device/power/control=auto` + autosuspend delay,
+  one pkexec; no rotational disk = honest error); Schedule is
+  real — RTC wake alarm (`pkexec rtcwake -m no`, wakealarm
+  re-read, one-shot for the next matching day/time) plus a
+  daily Sleep/Restart/Shut Down user timer (`systemctl`
+  suspend/reboot/poweroff; logind may refuse at fire time).
+- **Per-app firewall rules** (Connect + System): listening
+  apps from `ss -tulnp` (loopback-only excluded) crossed with
+  the firewalld default zone's open ports; Allow/Block writes
+  that port runtime + permanent and settles on the re-read.
+  The rule is per listening port, labelled with the app — no
+  per-app incoming ACL is claimed.
+- **Security**: Background security updates is a weekly system
+  timer (snapper snapshot, then full `pacman -Syu` — Arch has
+  no security-only channel, the row says so); Require
+  administrator password rows are polkit rules
+  (49-vision-admin.rules: system-preference action families /
+  pkexec pacman, AUTH_ADMIN_KEEP; off restores defaults);
+  Allow accessories writes USB `authorized_default` (new
+  devices only).
+- **Users**: Add User / Change Password sheets are live — one
+  pkexec (`useradd`/`chpasswd`, secret in a 0600 temp file,
+  never argv, deleted either way), confirmed by `getent`
+  re-read. Administrator approval replaces the current-password
+  check; the sheet says so. No password hint is collected.
+Still honestly pending: ask-to-join, Limit IP tracking (no
+relay), VPN disconnect-on-switch/metered, video-streaming
+optimisation, power-failure/lid firmware rows, per-app energy
+usage, Bluetooth internet sharing + device audio rows, signed-
+software auto-allow, optimised charging, screen sharing /
+remote management (no server packages in the ISO list),
+Screen Time/Family, guest user, login-window style, app-source
+gatekeeping, lockdown mode, LUKS recovery key, privacy master
+switch + system-services ledger.
+Test hook (inert when unset): `GLASS_SETTINGS_ETC_ROOT` points
+the new /etc writes at a temp tree for the fake-tool harness.
+Verification: glass-settings compiles clean (one pre-existing
+capture warning); qmllint 7 warnings, all pre-existing
+(filter/trusted/callLater/toString/join — none from this pass);
+structural lint 7 QML 0 errors; C++ harness against fake
+nmcli/testparm/net/systemctl/pkexec/firewall-cmd/ss/getent/
+useradd/chpasswd/rtcwake/snapper/pacman/nft + temp sysfs/etc
+fixtures: 42/42 checks pass (copy password + secret hygiene,
+shared folders, hotspot timer, kill switch rules/on/off, disk
+sleep, wake alarm arm/clear, power schedule, per-app firewall
+allow/block, USB policy, admin rules, background updates,
+add user / change password / invalid account). Offscreen smoke
+of VPN/Energy/Network/Security/Users + fw-apps/energy-schedule/
+sharing/hotspot/wifi-known subpages: stays running, only the
+known missing-wallpaper-asset lines. Screenshot QA and the
+kill-switch leak test on hardware remain the coordinator's step.
