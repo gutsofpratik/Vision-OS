@@ -1,12 +1,30 @@
 #pragma once
+#include "caldav.h"
 #include <QObject>
+#include <functional>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 
-// Local events persisted as JSON in AppDataLocation. No CalDAV yet:
-// sync is an honest gap, nothing is seeded or faked.
+// Local events persisted as JSON in AppDataLocation, plus optional
+// CalDAV sync (RFC 4791): PROPFIND discovery, REPORT calendar-query
+// pull, PUT/DELETE push guarded by ETags (If-Match / If-None-Match).
+// Nothing is seeded or faked; offline/auth failures are reported
+// verbatim in syncError and local data is left untouched.
+//
+// Synced event maps additionally carry: uid, href, etag,
+// calendarHref, calendarName, kind (event|todo), organizer /
+// organizerName, attendees [{email,name,partstat,role,rsvp}],
+// selfPartstat, status, sequence, tzid ("" floating, "UTC", or a
+// TZID name), endDate (multi-day), percentComplete, priority,
+// dirty (local edits not yet pushed), conflict + conflictKind
+// (modified|deleted) + conflictEtag, extraProps / rawSubcomponents /
+// rawTimezones (unmodelled iCalendar data carried verbatim).
+// Account config (server/user/email/calendars, never the password)
+// lives in caldav.json; the password comes from QtKeychain when the
+// build has it, else GLASS_CALDAV_PASSWORD, else a 0600 file in the
+// app data folder — passwordSource labels which, honestly.
 //
 // Event map fields: id, title, date (ISO), time / endTime ("HH:MM",
 // empty = all day), location, notes, color (blue|violet|green|orange|
@@ -33,11 +51,59 @@ class CalendarBackend : public QObject {
     Q_PROPERTY(QVariantList events READ events NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(QString today READ today CONSTANT)
+    // CalDAV account + sync state (all NOTIFY changed).
+    Q_PROPERTY(bool accountConfigured READ accountConfigured NOTIFY changed)
+    Q_PROPERTY(QString accountServer READ accountServer NOTIFY changed)
+    Q_PROPERTY(QString accountUser READ accountUser NOTIFY changed)
+    Q_PROPERTY(QString accountEmail READ accountEmail NOTIFY changed)
+    Q_PROPERTY(QString passwordSource READ passwordSource NOTIFY changed)
+    Q_PROPERTY(bool syncing READ syncing NOTIFY changed)
+    Q_PROPERTY(QString syncStatus READ syncStatus NOTIFY changed)
+    Q_PROPERTY(QString syncError READ syncError NOTIFY changed)
+    Q_PROPERTY(QString lastSync READ lastSync NOTIFY changed)
+    Q_PROPERTY(QVariantList remoteCalendars READ remoteCalendars NOTIFY changed)
+    Q_PROPERTY(QString defaultCalendarHref READ defaultCalendarHref NOTIFY changed)
+    Q_PROPERTY(QVariantList invitations READ invitations NOTIFY changed)
+    Q_PROPERTY(QVariantList conflicts READ conflicts NOTIFY changed)
 public:
     explicit CalendarBackend(QObject* parent = nullptr);
     QVariantList events() const { return m_events; }
     QString error() const { return m_error; }
     QString today() const;
+    bool accountConfigured() const;
+    QString accountServer() const;
+    QString accountUser() const;
+    QString accountEmail() const;
+    QString passwordSource() const { return m_passwordSource; }
+    bool syncing() const { return m_syncing; }
+    QString syncStatus() const { return m_syncStatus; }
+    QString syncError() const { return m_syncError; }
+    QString lastSync() const { return m_lastSync; }
+    QVariantList remoteCalendars() const { return m_calendars; }
+    QString defaultCalendarHref() const;
+    // Events where someone else is ORGANIZER and the account identity
+    // is an ATTENDEE; selfPartstat NEEDS-ACTION/"" = new invitation.
+    QVariantList invitations() const;
+    QVariantList conflicts() const;
+
+    // Saves the account (empty password keeps the stored one) and
+    // starts discovery + sync. Returns false with syncError set when
+    // the fields themselves are unusable; network results are async.
+    Q_INVOKABLE bool connectAccount(const QString& server,
+                                    const QString& user,
+                                    const QString& email,
+                                    const QString& password);
+    // Detaches the account; synced events stay as local copies.
+    Q_INVOKABLE void removeAccount();
+    Q_INVOKABLE void syncNow();
+    Q_INVOKABLE void setDefaultCalendar(const QString& href);
+    // response: accepted | declined | tentative. Writes PARTSTAT on
+    // the account's ATTENDEE line and pushes (If-Match guarded).
+    Q_INVOKABLE bool respondToInvitation(const QString& eventId,
+                                         const QString& response);
+    // keepLocal=true pushes the local copy over the server's;
+    // false discards local edits and re-pulls the server copy.
+    Q_INVOKABLE void resolveConflict(const QString& eventId, bool keepLocal);
 
     // Grid helpers so QML never reimplements calendar maths.
     Q_INVOKABLE QVariantMap monthInfo(int year, int month) const; // days, firstWeekday(1=Mon), label
@@ -53,7 +119,7 @@ public:
     Q_INVOKABLE QString dateLabel(const QString& date, const QString& format) const;
     Q_INVOKABLE QString nowTime() const; // "HH:MM", for the week/day now-line
     // QA hook: GLASS_CAL_STATE env (month|calendars|invitations|day|
-    // context|event|reminder|year) for screenshot states; empty normally.
+    // context|event|reminder|year|account) for screenshot states.
     Q_INVOKABLE QString initialState() const;
 
     Q_INVOKABLE QVariantList eventsOn(const QString& date) const; // occurrences, all-day first
@@ -108,5 +174,19 @@ private:
                                   const QStringList& exdates,
                                   QVariantMap& fields);
     void persist();
+    // CalDAV internals (backend.cpp).
+    QString selfEmail() const;
+    void loadSyncState();
+    void saveSyncState();
+    void resolvePassword(std::function<void(const QString&)> cb);
+    void storePassword(const QString& password,
+                       std::function<void(bool, const QString&)> cb);
+    void startSync();
     QVariantList m_events; QString m_error;
+    CalDavClient m_caldav;
+    QVariantMap m_account;      // server,user,email,defaultCalendarHref
+    QVariantList m_calendars;   // {href,name,color,components}
+    QVariantList m_tombstones;  // {href,etag,calendarHref,uid}
+    QString m_lastSync, m_syncStatus, m_syncError, m_passwordSource;
+    bool m_syncing = false;
 };
