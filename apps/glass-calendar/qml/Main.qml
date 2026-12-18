@@ -1602,3 +1602,55 @@ GlassWindow {
                                    visible: win.editorColor === sw.modelData.key
                                    width: 14; height: 14; color: "white" }
                             MouseArea { anchors.fill: parent
+                                        onClicked: win.editorColor = sw.modelData.key }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: sw.modelData.name } }
+                    Text { anchors.verticalCenter: parent.verticalCenter
+                           text: win.calendars.filter(function(c) {
+                               return c.key === win.editorColor })[0].name
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } } }
+            Column { width: parent.width; spacing: 4
+                SectionLabel { text: qsTr("Notes") }
+                Rectangle { width: parent.width; height: 76
+                            radius: 14; color: Theme.capsule
+                            border.color: evNotes.activeFocus
+                                          ? Theme.accent : Theme.hairline
+                            border.width: 1
+                    TextEdit { id: evNotes; anchors.fill: parent
+                               anchors.margins: 10; clip: true
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               wrapMode: TextEdit.Wrap }
+                    Text { visible: evNotes.text.length === 0
+                           anchors.top: parent.top; anchors.left: parent.left
+                           anchors.margins: 10; text: qsTr("Add notes (optional)")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } } }
+            Text { visible: Calendar.error.length > 0
+                   text: Calendar.error; color: Theme.danger
+                   font.family: Theme.font; font.pixelSize: 12
+                   width: parent.width; wrapMode: Text.Wrap }
+            Row { width: parent.width; spacing: 8
+                GlassButton { label: qsTr("Delete"); danger: true
+                              visible: win.editingId.length > 0
+                              onClicked: {
+                                  win.pendingDeleteId = win.editingId
+                                  editor.close(); deleteDialog.open() } }
+                Item { width: parent.width - (win.editingId.length > 0 ? 320 : 220)
+                       height: 1 }
+                GlassButton { label: qsTr("Cancel"); onClicked: editor.close() }
+                GlassButton { label: win.editingId.length > 0
+                                     ? qsTr("Save") : qsTr("Add event")
+                              primary: true; onClicked: win.saveEvent() } }
+        }
+    }
+    GlassDialog {
+        id: deleteDialog
+        destructive: true
+        title: qsTr("Delete this event?")
+        message: qsTr("The event is removed from this device. This cannot be undone.")
+        confirmLabel: qsTr("Delete"); cancelLabel: qsTr("Cancel")
+        onConfirmed: Calendar.removeEvent(win.pendingDeleteId)
+    }
+}
