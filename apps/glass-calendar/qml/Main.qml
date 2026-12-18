@@ -548,7 +548,9 @@ GlassWindow {
                         : (swArea_calendars.containsMouse ? Theme.hover : "transparent")
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Canvas { anchors.centerIn: parent; width: 17; height: 17
-                        onPaint: { const c=getContext("2d"); c.strokeStyle=Theme.text; c.lineWidth=1.4
+                        property color stroke: Theme.text
+                        onStrokeChanged: requestPaint()
+                        onPaint: { const c=getContext("2d"); c.strokeStyle=stroke; c.lineWidth=1.4
                             c.strokeRect(1.5,3,14,12.5); c.beginPath(); c.moveTo(1.5,7); c.lineTo(15.5,7)
                             c.moveTo(5,1.5); c.lineTo(5,4.5); c.moveTo(12,1.5); c.lineTo(12,4.5); c.stroke() } }
                     MouseArea { id: swArea_calendars; anchors.fill: parent; hoverEnabled: true
@@ -559,7 +561,9 @@ GlassWindow {
                         : (swArea_invitations.containsMouse ? Theme.hover : "transparent")
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Canvas { anchors.centerIn: parent; width: 18; height: 17
-                        onPaint: { const c=getContext("2d"); c.strokeStyle=Theme.text; c.lineWidth=1.4
+                        property color stroke: Theme.text
+                        onStrokeChanged: requestPaint()
+                        onPaint: { const c=getContext("2d"); c.strokeStyle=stroke; c.lineWidth=1.4
                             c.beginPath(); c.moveTo(1,5); c.lineTo(4,2); c.lineTo(14,2); c.lineTo(17,5)
                             c.lineTo(17,14); c.lineTo(12,14); c.lineTo(10.5,11); c.lineTo(7.5,11)
                             c.lineTo(6,14); c.lineTo(1,14); c.closePath(); c.stroke() } }
@@ -691,7 +695,9 @@ GlassWindow {
             border.color: crow.checkColor; border.width: 1
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             GlassIcon { anchors.centerIn: parent; name: "check"
-                visible: crow.checked; width: 10; height: 10; color: "white" } }
+                visible: crow.checked; width: 10; height: 10
+                color: (0.299 * crow.checkColor.r + 0.587 * crow.checkColor.g
+                        + 0.114 * crow.checkColor.b) > 0.62 ? "#1c1c20" : "white" } }
         Text { anchors.left: parent.left; anchors.leftMargin: 30
                anchors.verticalCenter: parent.verticalCenter
                text: crow.label; color: crow.labelColor
@@ -734,7 +740,9 @@ GlassWindow {
                         width: 20; height: 20; radius: 10
                         color: md.modelData.isToday ? win.calRed
                              : (win.selected === md.modelData.date
-                                ? Theme.selection : "transparent")
+                                ? Theme.selection
+                                : mdArea.containsMouse ? Theme.hover
+                                                       : "transparent")
                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                         Text { anchors.centerIn: parent; text: md.modelData.day
                                color: md.modelData.isToday ? "white"
@@ -749,7 +757,8 @@ GlassWindow {
                         color: Theme.accent
                         visible: win.dayEvents(md.modelData.date, win.rev).length > 0
                                  && !md.modelData.isToday }
-                    MouseArea { anchors.fill: parent
+                    MouseArea { id: mdArea; anchors.fill: parent
+                        hoverEnabled: true
                         onClicked: win.selectDate(md.modelData.date)
                         onDoubleClicked: { win.selectDate(md.modelData.date)
                                            win.viewMode = "day" } } } } }
@@ -772,14 +781,16 @@ GlassWindow {
                             color: win.inviteTab === invSeg.modelData.value
                                    ? (invSeg.modelData.value === "new" ? win.calRed
                                       : (Theme.dark ? Qt.rgba(1,1,1,0.22) : "white"))
-                                   : "transparent"
+                                   : invSegArea.containsMouse ? Theme.hover
+                                                              : "transparent"
                             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                             Text { anchors.centerIn: parent; text: invSeg.modelData.label
                                 color: win.inviteTab === invSeg.modelData.value
                                        && invSeg.modelData.value === "new" ? "white" : Theme.text
                                 font.family: Theme.font; font.pixelSize: 12
                                 font.weight: Font.DemiBold }
-                            MouseArea { anchors.fill: parent
+                            MouseArea { id: invSegArea; anchors.fill: parent
+                                hoverEnabled: true
                                 onClicked: win.inviteTab = invSeg.modelData.value } } } } }
             // Real invitations: ORGANIZER is someone else and the
             // account identity is an ATTENDEE. RSVP writes PARTSTAT
@@ -823,7 +834,7 @@ GlassWindow {
                                              + (invCard.modelData.conflict
                                                 ? qsTr(" · conflict") : "")
                                        color: invCard.modelData.selfPartstat === "ACCEPTED"
-                                              ? "#30d158" : Theme.muted
+                                              ? (Theme.dark ? "#30d158" : "#1a7f37") : Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: Theme.caption
                                        font.weight: Font.DemiBold }
@@ -929,8 +940,11 @@ GlassWindow {
                             color: csw.modelData.hex
                             opacity: win.hiddenColors[csw.modelData.key] ? 0.25 : 1
                             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-                            border.color: Theme.hairline; border.width: 1
-                            MouseArea { anchors.fill: parent; anchors.margins: -3
+                            border.color: cswArea.containsMouse
+                                          ? Theme.accent : Theme.hairline
+                            border.width: cswArea.containsMouse ? 2 : 1
+                            MouseArea { id: cswArea; anchors.fill: parent
+                                anchors.margins: -3; hoverEnabled: true
                                 onClicked: {
                                     var h = win.hiddenColors
                                     h[csw.modelData.key] = !h[csw.modelData.key]
@@ -1038,7 +1052,7 @@ GlassWindow {
             Column { anchors.fill: parent; anchors.leftMargin: 12
                      anchors.rightMargin: 4; anchors.topMargin: 8; spacing: 12
                 Row { width: parent.width; spacing: 12
-                    Row { spacing: 7
+                    Row { id: titleRow; spacing: 7
                         Text { text: win.titleBold(); color: Theme.text
                                font.family: Theme.font; font.pixelSize: 26
                                font.weight: Font.Bold }
@@ -1046,8 +1060,9 @@ GlassWindow {
                                text: win.titleLight(); color: Theme.muted
                                font.family: Theme.font; font.pixelSize: 26
                                font.weight: Font.Light } }
-                    Item { width: Math.max(10, parent.width - 430); height: 1 }
-                    Row { spacing: 6
+                    Item { width: Math.max(10, parent.width - titleRow.width
+                                           - navRow.width - 24); height: 1 }
+                    Row { id: navRow; spacing: 6
                         GlassGroup { pad: 2
                             GlassIconButton { icon: "chevron-left"; label: qsTr("Previous")
                                 implicitWidth: 28; implicitHeight: 26
@@ -1087,12 +1102,16 @@ GlassWindow {
                                     Item { id: yd; required property var modelData
                                         width: ym.width / 7; height: 17
                                         Rectangle { anchors.centerIn: parent; width: 16; height: 16; radius: 8
-                                            visible: yd.modelData.isToday; color: win.calRed }
+                                            visible: yd.modelData.isToday
+                                                     || ydArea.containsMouse
+                                            color: yd.modelData.isToday ? win.calRed
+                                                   : Theme.hover }
                                         Text { anchors.centerIn: parent; text: yd.modelData.day
                                                color: yd.modelData.isToday ? "white"
                                                     : yd.modelData.inMonth ? Theme.text : Theme.muted
                                                font.family: Theme.font; font.pixelSize: 10 }
-                                        MouseArea { anchors.fill: parent
+                                        MouseArea { id: ydArea; anchors.fill: parent
+                                            hoverEnabled: true
                                             onClicked: { win.selectDate(yd.modelData.date); win.viewMode = "month" } } } } } } } }
                 // ---- Month ----
                 Column { visible: win.viewMode === "month"
@@ -1118,7 +1137,8 @@ GlassWindow {
                         Repeater { model: Calendar.monthGrid(win.year, win.month)
                             Rectangle { id: cell; required property var modelData
                                 width: monthGrid.cellW; height: monthGrid.cellH
-                                color: "transparent" 
+                                color: cellArea.containsMouse ? Theme.hover
+                                                              : "transparent"
                                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                 Rectangle { anchors.top: parent.top; width: parent.width
                                             height: 1; color: Theme.separator }
@@ -1160,6 +1180,9 @@ GlassWindow {
                                     Repeater { model: win.dayEvents(cell.modelData.date, win.rev).slice(0, monthGrid.cellH > 108 ? 3 : 2)
                                         Rectangle { id: pill; required property var modelData
                                             width: parent.width; height: 19; radius: 5
+                                            border.width: 1
+                                            border.color: pillArea.containsMouse
+                                                ? Theme.hairline : "transparent"
                                             color: Qt.rgba(
                                                 Qt.color(win.colorFor(pill.modelData.color)).r,
                                                 Qt.color(win.colorFor(pill.modelData.color)).g,
@@ -1181,7 +1204,8 @@ GlassWindow {
                                                    color: Theme.text; font.family: Theme.font
                                                    font.pixelSize: 11
                                                    elide: Text.ElideRight }
-                                            MouseArea { anchors.fill: parent
+                                            MouseArea { id: pillArea; anchors.fill: parent
+                                                hoverEnabled: true
                                                 onClicked: {
                                                     win.selectDate(cell.modelData.date)
                                                     win.openEdit(pill.modelData) } } } }
@@ -1192,7 +1216,8 @@ GlassWindow {
                                                - (monthGrid.cellH > 108 ? 3 : 2))
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: 11 } }
-                                MouseArea { anchors.fill: parent; z: -1
+                                MouseArea { id: cellArea; anchors.fill: parent; z: -1
+                                    hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
                                     onClicked: mouse => {
                                         if (mouse.button === Qt.RightButton) {
@@ -1230,14 +1255,17 @@ GlassWindow {
                                         width: 28; height: 28; radius: 14
                                         color: dh.modelData.isToday ? win.calRed
                                              : (win.selected === dh.modelData.date
-                                                ? Theme.selection : "transparent")
+                                                ? Theme.selection
+                                                : dhArea.containsMouse ? Theme.hover
+                                                                       : "transparent")
                                         Text { anchors.centerIn: parent
                                                text: dh.modelData.day
                                                color: dh.modelData.isToday ? "white" : Theme.text
                                                font.family: Theme.font; font.pixelSize: 14
                                                font.weight: dh.modelData.isToday
                                                             ? Font.DemiBold : Font.Normal } } }
-                                MouseArea { anchors.fill: parent
+                                MouseArea { id: dhArea; anchors.fill: parent
+                                    hoverEnabled: true
                                     onClicked: win.selectDate(dh.modelData.date)
                                     onDoubleClicked: {
                                         win.selectDate(dh.modelData.date)
@@ -1265,6 +1293,9 @@ GlassWindow {
                                                        .filter(function(e) { return !e.time })
                                         Rectangle { id: adPill; required property var modelData
                                             width: parent.width - 4; height: 20; radius: 5
+                                            border.width: 1
+                                            border.color: adArea.containsMouse
+                                                ? Theme.hairline : "transparent"
                                             color: Qt.rgba(
                                                 Qt.color(win.colorFor(adPill.modelData.color)).r,
                                                 Qt.color(win.colorFor(adPill.modelData.color)).g,
@@ -1275,7 +1306,8 @@ GlassWindow {
                                                    text: adPill.modelData.title
                                                    color: Theme.text; font.family: Theme.font
                                                    font.pixelSize: 11; elide: Text.ElideRight }
-                                            MouseArea { anchors.fill: parent
+                                            MouseArea { id: adArea; anchors.fill: parent
+                                                hoverEnabled: true
                                                 onClicked: win.openEdit(adPill.modelData) } } } }
                                 Rectangle { anchors.left: parent.left; width: 1
                                             height: parent.height; color: Theme.hairline } } } }
@@ -1346,7 +1378,7 @@ GlassWindow {
                                         Qt.color(win.colorFor(blk.modelData.ev.color)).b,
                                         Theme.dark ? 0.38 : 0.26)
                                     border.color: blk.isReminder ? "#8e8e93" : win.colorFor(blk.modelData.ev.color)
-                                    border.width: 1
+                                    border.width: blkArea.containsMouse ? 2 : 1
                                     Rectangle { visible: blk.isReminder; width: 13; height: 13; radius: 6.5
                                         x: 7; y: 7; color: "transparent"
                                         border.color: Theme.muted; border.width: 1.5 }
@@ -1370,7 +1402,8 @@ GlassWindow {
                                                color: Theme.muted; font.family: Theme.font
                                                font.pixelSize: 11; elide: Text.ElideRight
                                                width: parent.width } }
-                                    MouseArea { anchors.fill: parent
+                                    MouseArea { id: blkArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.openEdit(blk.modelData.ev) } } }
                             // now line
                             Item { visible: timeline.dates.indexOf(Calendar.today) >= 0
@@ -1440,7 +1473,11 @@ GlassWindow {
                         Repeater { model: win.dayEvents(win.selected, win.rev)
                             GlassPanel { id: card; required property var modelData
                                 width: agendaCol.width; radius: 14
-                                color: Theme.capsule; border.width: 0
+                                color: cardArea.containsMouse
+                                       ? Theme.capsuleHover : Theme.capsule
+                                border.width: 0
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
                                 height: cardCol.implicitHeight + 22
                                 Rectangle { width: 4; radius: 2
                                     anchors.left: parent.left; anchors.leftMargin: 10
@@ -1469,7 +1506,9 @@ GlassWindow {
                                                    card.modelData.seriesDate
                                                    || card.modelData.date)
                                                color: Theme.muted; font.family: Theme.font
-                                               font.pixelSize: 12 } }
+                                               font.pixelSize: 12
+                                               width: cardCol.width - 17
+                                               elide: Text.ElideRight } }
                                     Text { visible: card.modelData.location.length > 0
                                            text: card.modelData.location
                                            color: Theme.muted; font.family: Theme.font
@@ -1480,7 +1519,8 @@ GlassWindow {
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: 12; wrapMode: Text.Wrap
                                            width: parent.width } }
-                                MouseArea { anchors.fill: parent
+                                MouseArea { id: cardArea; anchors.fill: parent
+                                    hoverEnabled: true
                                     onClicked: win.openEdit(card.modelData) } } }
                     } }
             }
@@ -1502,13 +1542,19 @@ GlassWindow {
                         Repeater { model: Calendar.monthGrid(win.year, win.month)
                             Item { id: im; required property var modelData; width: 22; height: 20
                                 Rectangle { anchors.centerIn: parent; width: 19; height: 19; radius: 9.5
-                                    visible: im.modelData.isToday; color: win.calRed }
+                                    visible: im.modelData.isToday
+                                             || win.selected === im.modelData.date
+                                             || imArea.containsMouse
+                                    color: im.modelData.isToday ? win.calRed
+                                         : win.selected === im.modelData.date
+                                           ? Theme.selection : Theme.hover }
                                 Text { anchors.centerIn: parent; text: im.modelData.day
                                     color: im.modelData.isToday ? "white"
                                          : im.modelData.inMonth ? Theme.text : Theme.muted
                                     font.family: Theme.font; font.pixelSize: 11
                                     font.weight: win.selected === im.modelData.date ? Font.Bold : Font.Normal }
-                                MouseArea { anchors.fill: parent
+                                MouseArea { id: imArea; anchors.fill: parent
+                                    hoverEnabled: true
                                     onClicked: win.selectDate(im.modelData.date) } } } }
                     Column { spacing: 6
                         Row { spacing: 5
@@ -1536,13 +1582,16 @@ GlassWindow {
                                            {label: qsTr("Reminder"), value: "reminder"}]
                             Rectangle { id: typeSeg; required property var modelData
                                 width: (parent.width - 2) / 2; height: parent.height; radius: 14
-                                color: win.editorType === typeSeg.modelData.value ? win.calRed : "transparent"
+                                color: win.editorType === typeSeg.modelData.value ? win.calRed
+                                     : typeSegArea.containsMouse ? Theme.hover
+                                                                 : "transparent"
                             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                 Text { anchors.centerIn: parent; text: typeSeg.modelData.label
                                     color: win.editorType === typeSeg.modelData.value ? "white" : Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize
                                     font.weight: Font.DemiBold }
-                                MouseArea { anchors.fill: parent
+                                MouseArea { id: typeSegArea; anchors.fill: parent
+                                    hoverEnabled: true
                                     onClicked: win.editorType = typeSeg.modelData.value } } } } }
                 // Title / calendar picker / location card
                 GlassPanel { width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
@@ -1561,7 +1610,7 @@ GlassWindow {
                                     text: win.editorType === "reminder" ? qsTr("Title") : qsTr("New Event")
                                     color: Theme.muted; font.family: Theme.font; font.pixelSize: 15
                                     font.weight: Font.DemiBold } }
-                            Rectangle { width: 110; height: 26; radius: 8; color: Theme.hover
+                            Rectangle { width: 110; height: 26; radius: 8; color: calPickArea.containsMouse ? Theme.selection : Theme.capsule
                                 Row { anchors.centerIn: parent; spacing: 5
                                     Rectangle { width: 9; height: 9; radius: 4.5
                                         anchors.verticalCenter: parent.verticalCenter
@@ -1573,6 +1622,7 @@ GlassWindow {
                                     GlassIcon { name: "chevron-down"; width: 11; height: 11
                                         anchors.verticalCenter: parent.verticalCenter; color: Theme.muted } }
                                 MouseArea { id: calPickArea; anchors.fill: parent
+                                    hoverEnabled: true
                                     onClicked: win.openPicker(calPickArea.parent,
                                         "editorColor",
                                         win.calendars.map(function(c) {
@@ -1655,13 +1705,14 @@ GlassWindow {
                                     verticalAlignment: Text.AlignVCenter
                                     text: pickRow.modelData.label; color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: 8; color: Theme.hover
+                                Rectangle { width: 150; height: 26; radius: 8; color: pickArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent
                                         text: win[pickRow.modelData.prop]
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: 12
                                         elide: Text.ElideRight; width: parent.width - 16
                                         horizontalAlignment: Text.AlignHCenter }
                                     MouseArea { id: pickArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.openPicker(pickArea.parent,
                                             pickRow.modelData.prop,
                                             win.pickerOpts(pickRow.modelData.opts)) } } } }
@@ -1675,7 +1726,7 @@ GlassWindow {
                                     verticalAlignment: Text.AlignVCenter
                                     text: qsTr("Every"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: 8; color: Theme.hover
+                                Rectangle { width: 150; height: 26; radius: 8; color: intervalArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent
                                         text: win.repeatInterval + " "
                                             + (win.repeatChoice === "Daily" ? qsTr("day(s)")
@@ -1684,6 +1735,7 @@ GlassWindow {
                                                : qsTr("year(s)"))
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
                                     MouseArea { id: intervalArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.openPicker(intervalArea.parent,
                                             "repeatInterval",
                                             [1,2,3,4,6,8,12].map(function(n) {
@@ -1698,14 +1750,18 @@ GlassWindow {
                                         radius: 13
                                         readonly property bool on:
                                             win.repeatByDay.indexOf(dayChip.modelData) >= 0
-                                        color: dayChip.on ? win.calRed : Theme.hover
+                                        color: dayChip.on ? win.calRed
+                                       : dayChipArea.containsMouse ? Theme.selection
+                                                                   : Theme.hover
                                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                         Text { anchors.centerIn: parent
                                             text: ["M","T","W","T","F","S","S"][dayChip.index]
                                             color: dayChip.on ? "white" : Theme.text
                                             font.family: Theme.font; font.pixelSize: 12
                                             font.weight: Font.DemiBold }
-                                        MouseArea { anchors.fill: parent
+                                        MouseArea { id: dayChipArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
                                             onClicked: {
                                                 var days = win.repeatByDay.slice()
                                                 var i = days.indexOf(dayChip.modelData)
@@ -1723,12 +1779,13 @@ GlassWindow {
                                     verticalAlignment: Text.AlignVCenter
                                     text: qsTr("Monthly on"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: 8; color: Theme.hover
+                                Rectangle { width: 150; height: 26; radius: 8; color: monthlyArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent
                                         text: win.monthlyMode === "weekday"
                                               ? qsTr("Nth weekday") : qsTr("Same date")
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
                                     MouseArea { id: monthlyArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.openPicker(monthlyArea.parent,
                                             "monthlyMode",
                                             [{ label: qsTr("Same date"), value: "date" },
@@ -1738,10 +1795,11 @@ GlassWindow {
                                     verticalAlignment: Text.AlignVCenter
                                     text: qsTr("Ends"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: 8; color: Theme.hover
+                                Rectangle { width: 150; height: 26; radius: 8; color: endsArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.repeatEnd
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
                                     MouseArea { id: endsArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.openPicker(endsArea.parent,
                                             "repeatEnd",
                                             win.pickerOpts(["Never", "On date", "After"])) } } }
@@ -1875,10 +1933,11 @@ GlassWindow {
                                     verticalAlignment: Text.AlignVCenter
                                     text: qsTr("Repeat"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 110; height: 26; radius: 8; color: Theme.hover
+                                Rectangle { width: 110; height: 26; radius: 8; color: remRepeatArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.remRepeat
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
                                     MouseArea { id: remRepeatArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.openPicker(remRepeatArea.parent,
                                             "remRepeat",
                                             win.pickerOpts(["Never","Daily","Weekly","Monthly","Yearly"])) } } }
@@ -1914,10 +1973,11 @@ GlassWindow {
                                     verticalAlignment: Text.AlignVCenter
                                     text: qsTr("Priority"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 110; height: 26; radius: 8; color: Theme.hover
+                                Rectangle { width: 110; height: 26; radius: 8; color: remPrioArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.remPriority
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
                                     MouseArea { id: remPrioArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.openPicker(remPrioArea.parent,
                                             "remPriority",
                                             win.pickerOpts(["None","Low","Medium","High"])) } } }
@@ -2095,12 +2155,19 @@ GlassWindow {
                             width: 30; height: 30; radius: 15
                             color: sw.modelData.hex
                             border.color: win.editorColor === sw.modelData.key
-                                          ? Theme.text : Theme.hairline
-                            border.width: win.editorColor === sw.modelData.key ? 2 : 1
+                                          ? Theme.text
+                                          : swArea.containsMouse ? Theme.accent
+                                                                 : Theme.hairline
+                            border.width: win.editorColor === sw.modelData.key
+                                          || swArea.containsMouse ? 2 : 1
                             GlassIcon { anchors.centerIn: parent; name: "check"
                                    visible: win.editorColor === sw.modelData.key
-                                   width: 14; height: 14; color: "white" }
-                            MouseArea { anchors.fill: parent
+                                   width: 14; height: 14
+                                   color: (0.299 * sw.color.r + 0.587 * sw.color.g
+                                           + 0.114 * sw.color.b) > 0.62
+                                          ? "#1c1c20" : "white" }
+                            MouseArea { id: swArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.editorColor = sw.modelData.key }
                             Accessible.role: Accessible.Button
                             Accessible.name: sw.modelData.name } }
