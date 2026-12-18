@@ -9,6 +9,13 @@
 //   Wi-Fi     -> nmcli        (NetworkManager, in the ISO package list)
 //   Bluetooth -> bluetoothctl (bluez-utils, in the ISO package list)
 //   Sound     -> wpctl        (WirePlumber, in the ISO package list)
+//                + pactl for left/right balance (PulseAudio compat)
+//   Energy    -> powerprofilesctl (profile), upower + /sys battery
+//                (health), logind.conf read-only (sleep policy;
+//                changing it is privileged and stays labelled)
+//   Users     -> getent passwd/group + id (read-only; creating or
+//                changing accounts is privileged, stays labelled)
+//   Printers  -> lpstat (list/default) + lpoptions -d (user default)
 //   Display   -> /sys/class/backlight (+ brightnessctl if installed;
 //                it is NOT in the ISO package list yet) and QScreen
 //   General   -> QSysInfo / environment, read-only facts
@@ -18,8 +25,9 @@
 // No fake state: every toggle/slider shows only what the backend
 // confirmed by re-reading after a change, and every failure surfaces
 // the tool's exact stderr (or "tool not installed") in the pane.
-// Users (accountsservice) and Privacy (portal Permission Ledger) are
-// still honest placeholders — no backend exists for them yet.
+// Privacy (portal Permission Ledger) is still an honest placeholder.
+// Users/Energy/Printers read real state; their privileged writes
+// (account create/password, logind policy, CUPS admin) stay labelled.
 class SettingsBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Backend)
@@ -36,6 +44,11 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString bluetoothController READ bluetoothController NOTIFY bluetoothChanged)
     Q_PROPERTY(QString bluetoothError READ bluetoothError NOTIFY bluetoothChanged)
     Q_PROPERTY(QVariantList bluetoothDevices READ bluetoothDevices NOTIFY bluetoothChanged)
+    // Seconds, -1 = unknown, 0 = no timeout (always discoverable).
+    Q_PROPERTY(int bluetoothDiscoverableTimeout READ bluetoothDiscoverableTimeout NOTIFY bluetoothChanged)
+    // Last bluetoothctl info read: {address,name,paired,bonded,trusted,
+    // connected,batteryPercent (-1 = not reported)}; empty until read.
+    Q_PROPERTY(QVariantMap bluetoothDeviceDetails READ bluetoothDeviceDetails NOTIFY bluetoothChanged)
     // Volumes are 0..1, -1 = unknown / not read yet.
     Q_PROPERTY(bool soundBusy READ soundBusy NOTIFY soundChanged)
     Q_PROPERTY(QString soundError READ soundError NOTIFY soundChanged)
@@ -45,6 +58,10 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool inputMuted READ inputMuted NOTIFY soundChanged)
     Q_PROPERTY(QVariantList soundSinks READ soundSinks NOTIFY soundChanged)
     Q_PROPERTY(QVariantList soundSources READ soundSources NOTIFY soundChanged)
+    // Left(0)..right(1) balance via pactl, -1 = unknown. Its error is
+    // separate so a missing pactl never masks working wpctl volume.
+    Q_PROPERTY(double outputBalance READ outputBalance NOTIFY soundChanged)
+    Q_PROPERTY(QString soundBalanceError READ soundBalanceError NOTIFY soundChanged)
     Q_PROPERTY(bool displayBusy READ displayBusy NOTIFY displayChanged)
     Q_PROPERTY(QString displayError READ displayError NOTIFY displayChanged)
     Q_PROPERTY(QVariantList backlights READ backlights NOTIFY displayChanged)
@@ -110,6 +127,25 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString systemUpdateStatus READ systemUpdateStatus NOTIFY systemUpdateChanged)
     Q_PROPERTY(QVariantList systemUpdates READ systemUpdates NOTIFY systemUpdateChanged)
     Q_PROPERTY(QString snapshotStatus READ snapshotStatus NOTIFY systemUpdateChanged)
+    // Energy: profile from powerprofilesctl ("" = unknown), battery
+    // health from upower/sysfs, sleep policy read from logind config.
+    Q_PROPERTY(bool powerBusy READ powerBusy NOTIFY powerChanged)
+    Q_PROPERTY(QString powerError READ powerError NOTIFY powerChanged)
+    Q_PROPERTY(QString powerProfile READ powerProfile NOTIFY powerChanged)
+    Q_PROPERTY(QStringList powerProfiles READ powerProfiles NOTIFY powerChanged)
+    Q_PROPERTY(QVariantMap batteryInfo READ batteryInfo NOTIFY powerChanged)
+    Q_PROPERTY(QVariantMap sleepSettings READ sleepSettings NOTIFY powerChanged)
+    // Users: human accounts from getent, admin via wheel/sudo/admin.
+    Q_PROPERTY(bool usersBusy READ usersBusy NOTIFY usersChanged)
+    Q_PROPERTY(QString usersError READ usersError NOTIFY usersChanged)
+    Q_PROPERTY(QVariantList userAccounts READ userAccounts NOTIFY usersChanged)
+    Q_PROPERTY(QVariantMap currentUserInfo READ currentUserInfo NOTIFY usersChanged)
+    // Printers: CUPS via lpstat; default is the user default
+    // (lpoptions), settable without administrator rights.
+    Q_PROPERTY(bool printersBusy READ printersBusy NOTIFY printersChanged)
+    Q_PROPERTY(QString printersError READ printersError NOTIFY printersChanged)
+    Q_PROPERTY(QVariantList printers READ printers NOTIFY printersChanged)
+    Q_PROPERTY(QString defaultPrinter READ defaultPrinter NOTIFY printersChanged)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -197,7 +233,14 @@ public:
     Q_INVOKABLE void setBluetoothPowered(bool on);
     Q_INVOKABLE void setBluetoothDiscoverable(bool on);
     Q_INVOKABLE void scanBluetooth(); // 10s discovery, then re-list
+    // verb: connect|disconnect|pair|remove|trust|untrust. Every verb
+    // is confirmed by re-reading `bluetoothctl info` afterwards; a
+    // state that does not match the verb surfaces as the error.
     Q_INVOKABLE void bluetoothDeviceAction(const QString& verb, const QString& address);
+    int bluetoothDiscoverableTimeout() const { return m_btDiscTimeout; }
+    QVariantMap bluetoothDeviceDetails() const { return m_btDetails; }
+    Q_INVOKABLE void setBluetoothDiscoverableTimeout(int seconds);
+    Q_INVOKABLE void refreshBluetoothDevice(const QString& address);
 
     bool soundBusy() const { return m_soundBusy; }
     QString soundError() const { return m_soundError; }
@@ -213,6 +256,10 @@ public:
     Q_INVOKABLE void setOutputMuted(bool muted);
     Q_INVOKABLE void setInputMuted(bool muted);
     Q_INVOKABLE void setDefaultSoundDevice(int id);
+    double outputBalance() const { return m_outputBalance; }
+    QString soundBalanceError() const { return m_balanceError; }
+    // Preserves total channel volume; confirmed by pactl re-read.
+    Q_INVOKABLE void setOutputBalance(double v);
 
     bool displayBusy() const { return m_displayBusy; }
     QString displayError() const { return m_displayError; }
@@ -256,6 +303,30 @@ public:
     QString snapshotStatus() const;
     Q_INVOKABLE void checkSystemUpdates();
     Q_INVOKABLE void applySystemUpdates(); // snapshot first, then -Syu
+
+    bool powerBusy() const { return m_powerBusy; }
+    QString powerError() const { return m_powerError; }
+    QString powerProfile() const { return m_powerProfile; }
+    QStringList powerProfiles() const { return m_powerProfiles; }
+    QVariantMap batteryInfo() const { return m_battery; }
+    QVariantMap sleepSettings() const { return m_sleep; }
+    Q_INVOKABLE void refreshPower();
+    // name must be one powerProfiles() reported; re-read confirms.
+    Q_INVOKABLE void setPowerProfile(const QString& name);
+
+    bool usersBusy() const { return m_usersBusy; }
+    QString usersError() const { return m_usersError; }
+    QVariantList userAccounts() const { return m_users; }
+    QVariantMap currentUserInfo() const { return m_currentUser; }
+    Q_INVOKABLE void refreshUsers();
+
+    bool printersBusy() const { return m_printersBusy; }
+    QString printersError() const { return m_printersError; }
+    QVariantList printers() const { return m_printers; }
+    QString defaultPrinter() const { return m_defaultPrinter; }
+    Q_INVOKABLE void refreshPrinters();
+    // User default via lpoptions -d; re-read via lpstat -d confirms.
+    Q_INVOKABLE void setDefaultPrinter(const QString& name);
 signals:
     void wifiChanged();
     void knownWifiChanged();
@@ -265,6 +336,9 @@ signals:
     void soundChanged();
     void displayChanged();
     void systemUpdateChanged();
+    void powerChanged();
+    void usersChanged();
+    void printersChanged();
 private:
     struct CmdResult {
         bool ok = false; // exit 0, no timeout, tool present
@@ -281,6 +355,10 @@ private:
     void listKnownWifi(std::function<void()> done = {});
     void readDefaultApps(std::function<void()> done);
     void refreshVolumes(bool fullStatus);
+    void readBalance(std::function<void()> done);
+    void readPowerProfile(std::function<void()> done);
+    void readBattery(std::function<void()> done);
+    void listPrinters(std::function<void()> done);
     void applyVolume(bool output, double v);
 
     bool m_wifiBusy = false, m_wifiStateKnown = false, m_wifiEnabled = false;
@@ -302,6 +380,8 @@ private:
     bool m_btBusy = false, m_btPowerKnown = false, m_btPowered = false, m_btDiscoverable = false;
     QString m_btController, m_btError;
     QVariantList m_btDevices;
+    int m_btDiscTimeout = -1;
+    QVariantMap m_btDetails;
 
     bool m_soundBusy = false;
     QString m_soundError;
@@ -309,6 +389,8 @@ private:
     bool m_outputMuted = false, m_inputMuted = false;
     QVariantList m_sinks, m_sources;
     double m_pendingOutputVolume = -1, m_pendingInputVolume = -1;
+    double m_outputBalance = -1;
+    QString m_balanceError;
 
     bool m_displayBusy = false;
     QString m_displayError;
@@ -316,4 +398,15 @@ private:
     bool m_sysBusy = false, m_sysChecked = false;
     QString m_sysStatus;
     QVariantList m_sysUpdates;
+    bool m_powerBusy = false;
+    QString m_powerError, m_powerProfile;
+    QStringList m_powerProfiles;
+    QVariantMap m_battery, m_sleep;
+    bool m_usersBusy = false;
+    QString m_usersError;
+    QVariantList m_users;
+    QVariantMap m_currentUser;
+    bool m_printersBusy = false;
+    QString m_printersError, m_defaultPrinter;
+    QVariantList m_printers;
 };
