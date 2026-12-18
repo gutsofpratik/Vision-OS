@@ -1,0 +1,59 @@
+# glass-screenshot — Screenshot (apps B2, deepened)
+
+Status: **deepened 2026-12-18; targeted compile (Qt 6.4.2, against
+`build/prefix` glass-ui) + qmllint (0 warnings) + backend harness +
+offscreen screenshots (dark + light,
+`iso/screenshots/appsB-screenshot*.png`) verified. NOT in the ISO
+yet; Arch/VM session test still pending. `spectacle` is not installed
+in the sandbox, so live capture itself was not exercised — the
+missing-backend path was, and it labels itself honestly.**
+
+macOS-first: capture sidebar (full screen / window / region mode
+picker), delay None/5 s/10 s with live countdown overlay and cancel,
+13px density, hairlines, blue ON, glass chrome via `glass-ui`,
+original icon. Replaces interim placeholder `spectacle` (placeholder
+stays until this builds + passes the VM checklist).
+
+Capture is async via spectacle when present (timestamped saves to
+~/Pictures, never overwriting; cancelled/failed captures remove any
+partial file). Annotate is native: pen / highlight / rectangle /
+ellipse / arrow, colours, widths, undo/redo, saved as a separate
+"-annotated" PNG at displayed size — the capture is never modified.
+Recent captures are the real files in ~/Pictures (thumbnails, click
+to annotate). Opening an image path as argv[1] works (desktop
+`Exec=... %f` + image MimeTypes). Portal capture and OCR are not
+built and are labelled as such.
+
+Build order: `glass-ui` first, then this package
+(`packaging/glass-screenshot/PKGBUILD`). Joins
+`profile/packages.x86_64` and the `glass-apps` metapackage only
+after build + VM pass.
+
+Team 4 pass (2026-12-18): Copy to Clipboard (real QClipboard;
+with marks it saves the annotated copy first, then copies that),
+"Copy after capture" option, Text label tool, drag-and-drop an
+image onto the stage to annotate, recent-capture right-click menu
+(Annotate/Copy/Show in Folder/Move to Trash), Ctrl+Z/Shift+Z,
+Ctrl+S, Ctrl+C, Ctrl+1/2/3 modes, Return to capture, markup
+capsule slide/fade and image fade. Still missing: portal capture
+(spectacle is the backend), OCR, crop tool, include-cursor and
+save-location options.
+Finisher audit (2026-12-18): spectacle delay passed in milliseconds
+(was seconds, i.e. 5 s fired after 5 ms); annotated saves no longer
+bake the floating markup capsule/label field into the PNG;
+copy-after-capture failure is reported; controls row fits at the
+minimum window width. Compile + qmllint 0 + dark/light screenshots
+in iso/screenshots/apps8/team4/. spectacle absent in sandbox, so
+live capture remains unexercised.
+Team 3 audit (2026-12-18): spectacle gets stdin from /dev/null so a
+prompt can never hang a capture.
+Team 5 polish (2026-12-18): controls row anchored left/right (spacer
+math removed, Open Image gets an image glyph); stage grows when
+recents are empty instead of leaving a dead strip, animated;
+markup capsule gains dividers, swatches lift with an outside
+selection ring; countdown pulses; recent cards lift on hover;
+status bar gets a state dot. Sub-dialogs only where mac grammar
+asks: recent-capture trash and Clear Marks now confirm. Still
+missing: portal capture (spectacle backend), OCR, crop tool,
+include-cursor and save-location options; spectacle absent in
+sandbox so live capture remains unexercised.
