@@ -149,3 +149,135 @@ Window {
             { label: "Close Shell Panels", action: "close-panels" } ]
         if (name === "Help") return [
             { label: "About Vision", action: "about" },
+            { label: "Search Actions…", action: "search" },
+            { sep: true },
+            { label: "Report a Problem", enabled: false, detail: "" } ]
+        return []
+    }
+    // app:* actions belong to the focused app (menu compat layer):
+    // FocusedApp.invokeAction strips the prefix and broadcasts it to
+    // the app (GlassWindow handles close/minimise/zoom/fullscreen/
+    // back/undo/redo/about + standard edit actions itself, the rest
+    // arrive as menuAction). dbusmenu items carry their dbusId.
+    // (polish8: run() previously dropped every app:* action,
+    // so File/Edit/Window menu clicks did nothing at all.)
+    function run(action, dbusId) {
+        if ((action === "restart" || action === "shutdown")
+                && win.confirmAction !== action) {
+            win.confirmAction = action; return // menu stays open to confirm
+        }
+        win.confirmAction = ""
+        win.openMenu = ""; win.highlight = -1
+        if (action === "about") Apps.launchExec("glass-about")
+        else if (action === "settings") Apps.launchExec("glass-settings")
+        else if (action === "store") Apps.launchExec("glass-store")
+        else if (action === "files") Apps.launchExec("glass-files")
+        else if (action === "terminal") Apps.launchExec("glass-terminal")
+        else if (action === "lock") { ShellState.closeOverlays(); ShellState.locked = true }
+        else if (action === "sleep") Apps.launchExec("systemctl suspend")
+        else if (action === "restart") Apps.launchExec("systemctl reboot")
+        else if (action === "shutdown") Apps.launchExec("systemctl poweroff")
+        else if (action === "search") ShellState.toggleSearch()
+        else if (action === "launcher") ShellState.toggleLauncher()
+        else if (action === "controls") ShellState.toggleControlCentre()
+        else if (action === "notifications") ShellState.toggleNotifications()
+        else if (action === "widgets") ShellState.toggleWidgets()
+        else if (action === "close-panels") ShellState.closeOverlays()
+        else if (action === "reload-apps") Apps.reload()
+        else if (action && action.startsWith("app:"))
+            FocusedApp.invokeAction(action,
+                                    dbusId === undefined ? -1 : dbusId)
+        else if (action === "appearance"
+                 || action === "appearance-light"
+                 || action === "appearance-dark") {
+            Theme.light = action === "appearance" ? !Theme.light
+                        : action === "appearance-light"
+            ShellPrefs.setString("appearance/light", Theme.light ? "1" : "0")
+        }
+    }
+    function moveHighlight(dir) {
+        var inSub = win.submenu.length > 0
+        var items = inSub ? win.submenu : win.itemsFor(win.openMenu)
+        if (items.length === 0) return
+        var i = inSub ? win.subHighlight : win.highlight
+        var found = false
+        for (var step = 0; step < items.length; ++step) {
+            i = (i + dir + items.length) % items.length
+            if (!items[i].sep && items[i].enabled !== false) {
+                found = true; break }
+        }
+        if (!found) i = -1 // all disabled/separators: no highlight
+        if (inSub) win.subHighlight = i; else win.highlight = i
+    }
+    Shortcut { sequence: "Escape"; enabled: win.openMenu !== ""
+               onActivated: if (win.submenu.length > 0) {
+                                win.submenu = []; win.submenuFor = ""
+                                win.subHighlight = -1
+                            } else win.closeAll() }
+    Shortcut { sequence: "Down"; enabled: win.openMenu !== ""
+               onActivated: win.moveHighlight(1) }
+    Shortcut { sequence: "Up"; enabled: win.openMenu !== ""
+               onActivated: win.moveHighlight(-1) }
+    Shortcut { sequence: "Right"; enabled: win.openMenu !== ""
+               onActivated: {
+                   var it = win.itemsFor(win.openMenu)[win.highlight]
+                   if (it && it.submenu) win.openSubmenu(it, win.highlight)
+               } }
+    Shortcut { sequence: "Left"; enabled: win.submenu.length > 0
+               onActivated: { win.submenu = []; win.submenuFor = ""
+                              win.subHighlight = -1 } }
+    Shortcut { sequence: "Return"; enabled: win.openMenu !== ""
+               onActivated: {
+                   if (win.submenu.length > 0 && win.subHighlight >= 0) {
+                       var sub = win.submenu[win.subHighlight]
+                       if (sub && sub.enabled !== false && sub.action)
+                           win.run(sub.action, sub.dbusId)
+                       return
+                   }
+                   var it = win.itemsFor(win.openMenu)[win.highlight]
+                   if (it && it.submenu) win.openSubmenu(it, win.highlight)
+                   else if (it && it.enabled !== false && it.action)
+                       win.run(it.action, it.dbusId)
+               } }
+
+    Rectangle { anchors.left: parent.left; anchors.right: parent.right
+                anchors.top: parent.top; height: 28; color: Theme.chrome
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
+                    color: Theme.hairline } }
+    MouseArea { anchors.fill: parent; visible: win.openMenu !== ""
+                onClicked: win.closeAll() }
+    Row { id: titleRow; anchors.left: parent.left; anchors.leftMargin: 12
+          anchors.top: parent.top; height: 28; spacing: 2
+        // No traffic lights here: those belong to windows only.
+        Repeater { model: win.titles
+            Rectangle { id: title; required property string modelData
+                width: titleText.implicitWidth + 16; height: 22; radius: 6
+                anchors.verticalCenter: parent.verticalCenter
+                color: win.openMenu === title.modelData ? Theme.off
+                     : titleHover.hovered ? Theme.card : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                Text { id: titleText; anchors.centerIn: parent; text: title.modelData
+                       color: Theme.text; font.family: Theme.font; font.pixelSize: 13
+                       font.bold: title.modelData === "Vision" || title.modelData === FocusedApp.appName }
+                HoverHandler { id: titleHover }
+                MouseArea { anchors.fill: parent; hoverEnabled: true
+                    onEntered: if (win.openMenu !== "" && win.openMenu !== title.modelData) {
+                                   win.openMenu = title.modelData
+                                   win.menuX = 12 + title.x
+                                   win.highlight = -1 }
+                    onClicked: {
+                        if (win.openMenu === title.modelData) {
+                            win.closeAll()
+                        } else {
+                            win.openMenu = title.modelData
+                            win.menuX = 12 + title.x
+                            win.highlight = -1 } } }
+            } }
+    }
+    Rectangle { // injected custom controls for the focused app
+        visible: FocusedApp.canBack || FocusedApp.canUndo
+        anchors.left: titleRow.right; anchors.leftMargin: 10
+        anchors.top: parent.top; anchors.topMargin: 3
+        width: customRow.implicitWidth + 18; height: 22; radius: 11
+        color: Theme.card; border.color: Theme.hairline; border.width: 1
+        Row { id: customRow; anchors.centerIn: parent; spacing: 12
