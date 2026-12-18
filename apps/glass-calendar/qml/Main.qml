@@ -169,3 +169,154 @@ GlassWindow {
             return Calendar.dateLabel(win.selected, "dddd, d MMMM yyyy")
         var days = Calendar.weekDates(win.selected)
         var a = days[0].date, b = days[6].date
+        return Calendar.dateLabel(a, "d MMM") + " – "
+             + Calendar.dateLabel(b, "d MMM yyyy")
+    }
+    function titleBold() {
+        if (win.viewMode === "month") return Calendar.monthLabel(win.year, win.month).split(" ")[0]
+        if (win.viewMode === "year") return "" + win.year
+        if (win.viewMode === "day") return Calendar.dateLabel(win.selected, "d MMMM")
+        return win.headerTitle()
+    }
+    function titleLight() {
+        return (win.viewMode === "month" || win.viewMode === "day") ? "" + win.year : ""
+    }
+    // Timed blocks for week/day timelines with simple overlap lanes.
+    function timedBlocks(dates, token) {
+        var out = []
+        for (var c = 0; c < dates.length; c++) {
+            var evs = win.dayEvents(dates[c], token)
+            var timed = []
+            for (var i = 0; i < evs.length; i++)
+                if (evs[i].time) timed.push(evs[i])
+            for (var j = 0; j < timed.length; j++) {
+                var s = win.minutes(timed[j].time)
+                var e = Math.max(s + 30, win.minutes(timed[j].endTime))
+                var lane = 0, lanes = 1
+                for (var k = 0; k < timed.length; k++) {
+                    if (k === j) continue
+                    var ks = win.minutes(timed[k].time)
+                    var ke = Math.max(ks + 30, win.minutes(timed[k].endTime))
+                    if (ks < e && s < ke) { lanes++; if (k < j) lane++ }
+                }
+                out.push({ ev: timed[j], col: c, start: s, end: e,
+                           lane: lane, lanes: Math.min(lanes, 3) })
+            }
+        }
+        return out
+    }
+    function timelineDates() {
+        if (win.viewMode !== "week") return [win.selected]
+        var days = Calendar.weekDates(win.selected), out = []
+        for (var i = 0; i < days.length; i++) out.push(days[i].date)
+        return out
+    }
+    function timelineHeaders() {
+        var days = Calendar.weekDates(win.selected)
+        if (win.viewMode === "week") return days
+        for (var i = 0; i < days.length; i++)
+            if (days[i].date === win.selected) return [days[i]]
+        return days
+    }
+    function openNew(date, time) {
+        win.alertChoice = "None"; win.repeatChoice = "Never"
+        win.travelChoice = "None"; win.dateFieldsOpen = false
+        win.remRepeat = "Never"; win.remPriority = "None"
+        win.editingId = ""
+        win.editorColor = "blue"
+        win.editorAllDay = !time
+        evTitle.text = ""; evDate.text = date || win.selected
+        evStart.text = time || "09:00"
+        evEnd.text = time ? win.plusHour(time) : "10:00"
+        evLocation.text = ""; evNotes.text = ""
+        insNotes.text = ""; insEvNotes.text = ""; insInvitees.text = ""
+        win.remDateOn = true; win.remTimeOn = !!time
+        if (win.viewMode === "day") { win.inspectorOpen = true; insTitle.forceActiveFocus() }
+        else { editor.open(); evTitle.forceFocus() }
+    }
+    function plusHour(t) {
+        var m = Math.min(win.minutes(t) + 60, 23 * 60 + 59)
+        var h = Math.floor(m / 60), mm = m % 60
+        return (h < 10 ? "0" : "") + h + ":" + (mm < 10 ? "0" : "") + mm
+    }
+    function openEdit(ev) {
+        win.editingId = ev.id
+        win.editorColor = ev.color || "blue"
+        win.editorAllDay = !ev.time
+        evTitle.text = ev.title; evDate.text = ev.date
+        evStart.text = ev.time || "09:00"
+        evEnd.text = ev.endTime || "10:00"
+        evLocation.text = ev.location || ""; evNotes.text = ev.notes || ""
+        insNotes.text = ev.notes || ""; insEvNotes.text = ev.notes || ""
+        insInvitees.text = ""
+        win.remDateOn = true; win.remTimeOn = !!ev.time
+        if (win.viewMode === "day") { win.inspectorOpen = true; insTitle.forceActiveFocus() }
+        else { editor.open(); evTitle.forceFocus() }
+    }
+    function saveEvent() {
+        var ok
+        if (win.editingId.length > 0)
+            ok = Calendar.updateEvent(win.editingId, evTitle.text, evDate.text,
+                win.editorAllDay ? "" : evStart.text,
+                win.editorAllDay ? "" : evEnd.text,
+                evLocation.text, evNotes.text, win.editorColor)
+        else
+            ok = Calendar.addEvent(evTitle.text, evDate.text,
+                win.editorAllDay ? "" : evStart.text,
+                win.editorAllDay ? "" : evEnd.text,
+                evLocation.text, evNotes.text, win.editorColor).length > 0
+        if (ok) { win.selectDate(evDate.text); editor.close(); win.inspectorOpen = false }
+    }
+
+    function saveInspector() {
+        evTitle.text = insTitle.text; evLocation.text = insLocation.text
+        var meta = ""
+        if (win.editorType === "reminder")
+            meta = "[Reminder] Repeat: " + win.remRepeat
+                 + " · Priority: " + win.remPriority + "\n"
+        else {
+            var bits = ""
+            if (win.alertChoice !== "None") bits += "Alert: " + win.alertChoice + " · "
+            if (win.repeatChoice !== "Never") bits += "Repeat: " + win.repeatChoice + " · "
+            if (win.travelChoice !== "None") bits += "Travel: " + win.travelChoice + " · "
+            if (insInvitees.text.trim().length > 0)
+                bits += "Invitees: " + insInvitees.text.trim() + " · "
+            if (bits.length > 0) meta = bits.substring(0, bits.length - 3) + "\n"
+        }
+        evNotes.text = meta + insNotes.text
+        win.saveEvent()
+    }
+    Shortcut { sequence: "Ctrl+N"; onActivated: win.openNew(win.selected, "") }
+    Shortcut { sequence: "Ctrl+Shift+N"
+               onActivated: { win.editorType = "reminder"
+                              if (win.viewMode !== "day") win.viewMode = "day"
+                              win.openNew(win.selected, "09:00") } }
+    Shortcut { sequence: "Ctrl+F"; onActivated: { win.searchOpen = true; searchField.forceFocus() } }
+    Shortcut { sequence: "Ctrl+T"; onActivated: win.goToday() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: win.viewMode = "day" }
+    Shortcut { sequence: "Ctrl+2"; onActivated: win.viewMode = "week" }
+    Shortcut { sequence: "Ctrl+3"; onActivated: win.viewMode = "month" }
+    Shortcut { sequence: "Ctrl+4"; onActivated: win.viewMode = "year" }
+    Shortcut { sequence: "Ctrl+Left"; enabled: !editor.visible
+               onActivated: win.shiftPeriod(-1) }
+    Shortcut { sequence: "Ctrl+Right"; enabled: !editor.visible
+               onActivated: win.shiftPeriod(1) }
+    Shortcut { sequence: "Escape"; enabled: win.ctxOpen
+               onActivated: win.ctxOpen = false }
+    Shortcut { sequence: "Down"; enabled: win.ctxOpen
+               onActivated: win.ctxHighlight = Math.min(1, win.ctxHighlight + 1) }
+    Shortcut { sequence: "Up"; enabled: win.ctxOpen
+               onActivated: win.ctxHighlight = Math.max(0, win.ctxHighlight - 1) }
+    Shortcut { sequence: "Return"; enabled: win.ctxOpen
+               onActivated: {
+                   win.ctxOpen = false
+                   win.editorType = win.ctxHighlight === 1 ? "reminder" : "event"
+                   if (win.viewMode !== "day") win.viewMode = "day"
+                   win.selectDate(win.ctxDate)
+                   win.openNew(win.ctxDate, win.ctxTime) } }
+    onCtxOpenChanged: if (win.ctxOpen) win.ctxHighlight = 0
+    Shortcut { sequence: "Escape"; enabled: win.query.length > 0 && !editor.visible
+               onActivated: { win.query = ""; searchField.text = "" } }
+
+    // ---- small components --------------------------------------------
+    component Field: Rectangle {
