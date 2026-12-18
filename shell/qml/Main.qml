@@ -41,6 +41,7 @@ Item {
     // panel is all it can do.
     Component.onCompleted: {
         applyShared()
+        System.playEarcon("startup")
         if (ShellPrefs.getString("qa/light", "") === "1") Theme.light = true
         var surface = ShellPrefs.getString("qa/surface", "")
         if (surface === "search") ShellState.searchOpen = true
