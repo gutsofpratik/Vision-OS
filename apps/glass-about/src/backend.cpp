@@ -171,3 +171,154 @@ void AboutBackend::refresh() {
     if (model.isEmpty())
         model = readFirstMatch(
             QStringLiteral("/proc/device-tree/model"),
+            QRegularExpression(QStringLiteral("^(.+)$")));
+    if (!model.isEmpty() && model != QStringLiteral("To Be Filled By O.E.M."))
+        add(QStringLiteral("Device model"), model);
+    add(QStringLiteral("Kernel"),
+        QSysInfo::kernelType() + QLatin1Char(' ') + QSysInfo::kernelVersion());
+    add(QStringLiteral("Uptime"), uptimeText());
+
+    // ---- Processor & graphics ----------------------------------------
+    section(QStringLiteral("PROCESSOR & GRAPHICS"));
+    QString cpuInfo = readFile(QStringLiteral("/proc/cpuinfo"));
+    QString cpu = readFirstMatch(
+        QStringLiteral("/proc/cpuinfo"),
+        QRegularExpression(QStringLiteral("^model name\\s*:\\s*(.+)$"),
+                           QRegularExpression::MultilineOption));
+    if (cpu.isEmpty()) // ARM boards often use "Model" / Hardware instead
+        cpu = readFirstMatch(
+            QStringLiteral("/proc/cpuinfo"),
+            QRegularExpression(QStringLiteral("^(?:Model|Hardware)\\s*:\\s*(.+)$"),
+                               QRegularExpression::MultilineOption));
+    cpu = cpu.simplified();
+    m_chip = cpu;
+    for (const QString& suffix : {QStringLiteral(" Processor"),
+                                  QStringLiteral(" CPU")})
+        if (m_chip.endsWith(suffix)) m_chip.chop(suffix.size());
+    add(QStringLiteral("Processor"), cpu);
+    // Physical cores: unique (physical id, core id) pairs when present.
+    QSet<QString> cores;
+    QString phys, core;
+    for (const QString& line : cpuInfo.split(QLatin1Char('\n'))) {
+        if (line.startsWith(QStringLiteral("physical id")))
+            phys = line.section(QLatin1Char(':'), 1).trimmed();
+        else if (line.startsWith(QStringLiteral("core id"))) {
+            core = line.section(QLatin1Char(':'), 1).trimmed();
+            cores.insert(phys + QLatin1Char('/') + core);
+        }
+    }
+    int threads = QThread::idealThreadCount();
+    add(QStringLiteral("CPU cores"),
+        cores.isEmpty()
+            ? QStringLiteral("%1 threads").arg(threads)
+            : QStringLiteral("%1 cores · %2 threads")
+                  .arg(cores.size()).arg(threads));
+    QString maxFreq = readFile(QStringLiteral(
+        "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq")).trimmed();
+    if (!maxFreq.isEmpty())
+        add(QStringLiteral("CPU max frequency"),
+            QString::number(maxFreq.toDouble() / 1000000.0, 'f', 2)
+                + QStringLiteral(" GHz"));
+    add(QStringLiteral("CPU architecture"), QSysInfo::currentCpuArchitecture());
+    QStringList gpus = gpuList();
+    add(QStringLiteral("Graphics"),
+        gpus.isEmpty() ? QStringLiteral("No GPU found in /sys/class/drm")
+                       : gpus.join(QStringLiteral("\n")));
+
+    // ---- Memory & storage ---------------------------------------------
+    section(QStringLiteral("MEMORY & STORAGE"));
+    auto memKb = [](const QString& key) -> qint64 {
+        QString v = readFirstMatch(
+            QStringLiteral("/proc/meminfo"),
+            QRegularExpression(QStringLiteral("^") + key
+                                   + QStringLiteral(":\\s*(\\d+)\\s*kB"),
+                               QRegularExpression::MultilineOption));
+        return v.isEmpty() ? -1 : v.toLongLong();
+    };
+    qint64 memTotal = memKb(QStringLiteral("MemTotal"));
+    qint64 memAvail = memKb(QStringLiteral("MemAvailable"));
+    qint64 swapTotal = memKb(QStringLiteral("SwapTotal"));
+    if (memTotal > 0) {
+        m_memory = formatBytes(memTotal * 1024) + QStringLiteral(" RAM");
+        qint64 used = memAvail >= 0 ? memTotal - memAvail : -1;
+        m_memFraction = used >= 0 ? double(used) / double(memTotal) : -1;
+        m_memoryDetail = used >= 0
+            ? formatBytes(used * 1024) + QStringLiteral(" used of ")
+                  + formatBytes(memTotal * 1024) + QStringLiteral(" · ")
+                  + formatBytes(memAvail * 1024) + QStringLiteral(" available")
+            : formatBytes(memTotal * 1024) + QStringLiteral(" total");
+        add(QStringLiteral("Memory (RAM)"), m_memoryDetail);
+    } else {
+        m_memory = QStringLiteral("RAM unknown");
+        m_memoryDetail.clear();
+        m_memFraction = -1;
+        add(QStringLiteral("Memory (RAM)"), QString());
+    }
+    if (swapTotal > 0)
+        add(QStringLiteral("Swap"), formatBytes(swapTotal * 1024));
+
+    QStorageInfo root(QStringLiteral("/"));
+    if (root.isValid() && root.bytesTotal() > 0) {
+        qint64 used = root.bytesTotal() - root.bytesAvailable();
+        m_storageFraction = double(used) / double(root.bytesTotal());
+        m_storage = formatBytes(root.bytesTotal()) + QStringLiteral(" storage");
+        m_storageDetail = formatBytes(used) + QStringLiteral(" used of ")
+            + formatBytes(root.bytesTotal()) + QStringLiteral(" · ")
+            + formatBytes(root.bytesAvailable()) + QStringLiteral(" available");
+        add(QStringLiteral("Storage (/)"), m_storageDetail);
+        QString fs = QString::fromUtf8(root.fileSystemType());
+        if (!fs.isEmpty())
+            add(QStringLiteral("File system"), fs);
+    } else {
+        m_storage = QStringLiteral("Storage unknown");
+        m_storageDetail.clear();
+        m_storageFraction = -1;
+        add(QStringLiteral("Storage (/)"), QString());
+    }
+    QStorageInfo home(QDir::homePath());
+    if (home.isValid() && home.bytesTotal() > 0
+        && home.rootPath() != root.rootPath())
+        add(QStringLiteral("Home volume (") + home.rootPath() + QLatin1Char(')'),
+            formatBytes(home.bytesTotal() - home.bytesAvailable())
+                + QStringLiteral(" used of ")
+                + formatBytes(home.bytesTotal()));
+
+    // ---- Display & power ----------------------------------------------
+    section(QStringLiteral("DISPLAY & POWER"));
+    const QList<QScreen*> screens = QGuiApplication::screens();
+    if (screens.isEmpty()) {
+        add(QStringLiteral("Display"), QStringLiteral("No display detected"));
+    } else {
+        for (int i = 0; i < screens.size(); ++i) {
+            QScreen* s = screens.at(i);
+            QSize px = s->size() * s->devicePixelRatio();
+            QString label = screens.size() > 1
+                ? QStringLiteral("Display %1").arg(i + 1)
+                : QStringLiteral("Display");
+            QString value = QStringLiteral("%1 × %2").arg(px.width()).arg(px.height());
+            if (s->refreshRate() > 0)
+                value += QStringLiteral(" · %1 Hz")
+                             .arg(QString::number(s->refreshRate(), 'f', 0));
+            if (!s->name().isEmpty())
+                value += QStringLiteral(" · ") + s->name();
+            add(label, value);
+        }
+    }
+    add(QStringLiteral("Battery"), batteryText());
+
+    // ---- Software -------------------------------------------------------
+    section(QStringLiteral("SOFTWARE"));
+    add(QStringLiteral("Qt version"), QString::fromLatin1(qVersion()));
+    QString session = qEnvironmentVariable("XDG_SESSION_TYPE");
+    add(QStringLiteral("Session"), session.isEmpty()
+                                       ? QStringLiteral("(not set)") : session);
+    QString user = qEnvironmentVariable("USER");
+    if (user.isEmpty()) user = qEnvironmentVariable("LOGNAME");
+    if (user.isEmpty()) {
+        if (const passwd* pw = getpwuid(getuid()))
+            user = QString::fromUtf8(pw->pw_name);
+    }
+    add(QStringLiteral("Signed-in user"), user);
+    add(QStringLiteral("Home folder"), QDir::homePath());
+    flushSection();
+
