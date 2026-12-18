@@ -926,7 +926,7 @@ Flickable {
         title: qsTr("Choose a private folder")
         onAccepted: PersonalInput.togglePrivateFolder(
             decodeURIComponent(String(selectedFolder)
-                               .replace(/^file:\/\//, ""))) }
+                               .replace("file://", ""))) }
 
     FileDialog { id: wpFileDialog
         title: qsTr("Choose a picture")
