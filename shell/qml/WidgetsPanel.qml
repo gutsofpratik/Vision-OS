@@ -146,3 +146,98 @@ Window {
                                 Column { anchors.fill: parent; anchors.margins: 14
                                          spacing: 4
                                     Text { text: card.modelData.title; color: Theme.muted
+                                           font.family: Theme.font; font.pixelSize: 11
+                                           font.bold: true }
+                                    // Clock
+                                    Text { visible: card.modelData.id === "clock"
+                                           text: win.clockText; color: Theme.text
+                                           font.family: Theme.font; font.weight: Font.Medium
+                                           font.pixelSize: card.modelData.large ? 52 : 38 }
+                                    Text { visible: card.modelData.id === "clock"
+                                           text: win.dateText; color: Theme.muted
+                                           font.family: Theme.font; font.pixelSize: 13 }
+                                    // Calendar
+                                    Text { visible: card.modelData.id === "calendar"
+                                           text: win.monthText; color: Theme.text
+                                           font.family: Theme.font; font.pixelSize: 14
+                                           font.bold: true }
+                                    Grid { visible: card.modelData.id === "calendar"
+                                           columns: 7; spacing: 2
+                                           Repeater { model: ["S","M","T","W","T","F","S"]
+                                               Text { required property string modelData
+                                                   width: 40; horizontalAlignment: Text.AlignHCenter
+                                                   text: modelData; color: Theme.muted
+                                                   font.family: Theme.font; font.pixelSize: 11 } }
+                                           Repeater { model: win.calendarCells
+                                               Rectangle { id: cell
+                                                   required property var modelData
+                                                   width: 40; height: 26; radius: 13
+                                                   color: cell.modelData.today ? Theme.accent
+                                                                          : "transparent"
+                                                   Text { anchors.centerIn: parent
+                                                       text: cell.modelData.day > 0
+                                                             ? cell.modelData.day : ""
+                                                       color: cell.modelData.today ? "white" : Theme.text
+                                                       font.family: Theme.font; font.pixelSize: 12
+                                                       font.bold: cell.modelData.today } } } }
+                                    // Weather: honest placeholder, no fake data.
+                                    Text { visible: card.modelData.id === "weather"
+                                           width: parent.width; wrapMode: Text.Wrap
+                                           text: "Open Weather to add a place."
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: 12 }
+                                    // Battery: only real readings.
+                                    Text { visible: card.modelData.id === "battery"
+                                           text: System.battery >= 0
+                                                 ? System.battery + "%" : "Mains power"
+                                           color: Theme.text; font.family: Theme.font
+                                           font.bold: true
+                                           font.pixelSize: card.modelData.large ? 40 : 30 }
+                                    Rectangle { visible: card.modelData.id === "battery"
+                                                           && System.battery >= 0
+                                                width: parent.width; height: 8; radius: 4
+                                                color: Theme.off
+                                        Rectangle { height: parent.height; radius: 4
+                                                    color: Theme.accent
+                                                    width: parent.width
+                                                           * Math.max(0, System.battery) / 100
+                                                    Behavior on width {
+                                                        SpringAnimation {
+                                                            spring: Theme.springPanel
+                                                            damping: Theme.springDamping
+                                                            epsilon: 0.1 } } } }
+                                    Text { visible: card.modelData.id === "battery"
+                                                   && System.battery < 0
+                                           width: parent.width; wrapMode: Text.Wrap
+                                           text: "Plugged in."
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: 12 }
+                                    // Edit controls
+                                    Row { visible: win.editing; spacing: 6; topPadding: 4
+                                        PillButton { label: "Hide"
+                                            onClicked: win.mutate(card.modelData.id,
+                                                function(w) { w.visible = false }) }
+                                        PillButton { label: card.modelData.large
+                                                            ? "Small" : "Large"
+                                            onClicked: win.mutate(card.modelData.id,
+                                                function(w) { w.large = !w.large }) }
+                                        PillButton { label: "Up"
+                                            onClicked: win.move(card.modelData.id, -1) }
+                                        PillButton { label: "Down"
+                                            onClicked: win.move(card.modelData.id, 1) } }
+                                }
+                            } }
+                        Text { visible: win.editing && win.hidden().length > 0
+                               text: "Hidden widgets"; color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: 12
+                               font.bold: true }
+                        Repeater { model: win.editing ? win.hidden() : []
+                            Row { id: hiddenRow; required property var modelData
+                                width: widgetCol.width; spacing: 8
+                                Text { text: hiddenRow.modelData.title; color: Theme.text
+                                       width: parent.width - 70
+                                       font.family: Theme.font; font.pixelSize: 13 }
+                                PillButton { label: "Add"
+                                    onClicked: win.mutate(hiddenRow.modelData.id,
+                                        function(w) { w.visible = true }) } } }
+                        Text { visible: win.shown().length === 0 && !win.editing
