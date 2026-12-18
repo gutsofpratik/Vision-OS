@@ -12,6 +12,7 @@ GlassPanel {
     property var currentTags: []
     property var info: ({})
     signal quickLookRequested()
+    signal openWithRequested()
     signal trashed()
     function refresh() {
         currentTags = row >= 0 ? root.model.tagsForRow(row) : []
@@ -22,7 +23,10 @@ GlassPanel {
     Component.onCompleted: refresh()
     Connections { target: root.model as QtObject
         function onTagsChanged() { root.refresh() }
-        function onPathChanged() { root.refresh() } }
+        function onPathChanged() { root.refresh() }
+        // A new default app arrives as a notice; keep the
+        // "Open with:" row honest without a reselection.
+        function onNotice(message) { root.refresh() } }
     component MetaRow: Row {
         property string label: ""; property string value: ""
         width: parent ? parent.width : 232; spacing: 8
@@ -67,6 +71,11 @@ GlassPanel {
             MetaRow { label: qsTr("Access")
                 value: (root.info.readable ? qsTr("Read") : qsTr("No read"))
                        + (root.info.writable ? qsTr(" & Write") : "") }
+            MetaRow { visible: root.info.isDir !== true
+                label: qsTr("Open with")
+                value: root.info.defaultApp
+                       ? String(root.info.defaultApp)
+                       : qsTr("No default app") }
             Rectangle { width: parent.width; height: 1; color: Theme.separator }
             Text { text: qsTr("Tags"); color: Theme.muted
                 font.family: Theme.font; font.pixelSize: Theme.subhead
@@ -121,6 +130,8 @@ GlassPanel {
                     onClicked: root.model.openIndex(root.row) }
                 GlassButton { label: qsTr("Quick Look")
                     onClicked: root.quickLookRequested() } }
+            GlassButton { label: qsTr("Open With…")
+                onClicked: root.openWithRequested() }
             GlassButton { label: qsTr("Move to Trash"); danger: true
                 onClicked: { root.model.trashIndex(root.row); root.trashed() } }
         }
