@@ -75,6 +75,56 @@ Window {
     property real hoverCentre: 0
     property bool hoverTextOn: false
     property bool hoverLarge: false
+    // Dwell control (Accessibility > Pointer Control, Theme live):
+    // resting the pointer on an icon clicks it after a pause;
+    // moving more than a few px restarts the pause, leaving
+    // cancels, once per entry, never while the context menu is
+    // open. The bar under the icon shows the pause filling.
+    property string dwellKey: ""
+    property real dwellProgress: 0
+    property bool dwellDone: false
+    property real dwellX: 0
+    property real dwellY: 0
+    property var dwellAction: null
+    NumberAnimation { id: dwellAnim; target: win
+        property: "dwellProgress"; from: 0; to: 1; duration: 1200
+        onFinished: { win.dwellDone = true
+            var action = win.dwellAction
+            if (Theme.dwellControl && win.contextName === ""
+                    && action)
+                action() } }
+    function dwellStart(key, x, y, action) {
+        if (win.dwellKey !== key) win.dwellDone = false
+        win.dwellKey = key; win.dwellX = x; win.dwellY = y
+        win.dwellAction = action
+        if (Theme.dwellControl && !win.dwellDone
+                && win.contextName === "")
+            dwellAnim.restart()
+    }
+    function dwellMove(x, y) {
+        if (win.dwellKey === "") return
+        if (Math.abs(x - win.dwellX) > 8
+                || Math.abs(y - win.dwellY) > 8)
+            win.dwellStart(win.dwellKey, x, y, win.dwellAction)
+    }
+    function dwellCancel(key) {
+        if (win.dwellKey !== key) return
+        dwellAnim.stop(); win.dwellProgress = 0
+        win.dwellKey = ""; win.dwellDone = false
+        win.dwellAction = null
+    }
+    function activateEntry(name, exec, running) {
+        win.closeContext()
+        if (!exec) return
+        if (running !== true && win.animateOpening) {
+            win.launchingName = name; launchTimer.restart() }
+        Apps.launchExec(exec)
+    }
+    function activateStack(name) {
+        win.closeContext()
+        if (name === "Trash") Apps.openTrash()
+        else Apps.openDownloads()
+    }
     // Right-click context menu (mac Dock grammar): Open + honest
     // running state for apps; Open + item count + Empty Trash (with
     // a confirm step, it is permanent) for Trash. No pin/quit fakes
@@ -392,18 +442,31 @@ Window {
                             onPositionChanged: mouse => {
                                 win.hoverLarge = win.hoverTextOn
                                     && (mouse.modifiers
-                                        & Qt.AltModifier) !== 0 }
+                                        & Qt.AltModifier) !== 0
+                                win.dwellMove(mouse.x, mouse.y) }
                             onEntered: { win.hoverLabel = cell.modelData.name
                                 + (cell.modelData.recent === true
                                    ? " (Recent)" : "")
                                 win.hoverCentre = win.cellCentre(cell.index)
-                                                  + plate.x }
+                                                  + plate.x
+                                var dwellName = cell.modelData.name
+                                var dwellExec = cell.modelData.exec
+                                var dwellRunning =
+                                    cell.modelData.running === true
+                                win.dwellStart(
+                                    "app:" + dwellName,
+                                    mouseX, mouseY, function() {
+                                        win.activateEntry(
+                                            dwellName, dwellExec,
+                                            dwellRunning) }) }
                             // Clear in gaps/separator, not only on plate
                             // exit (tooltip stuck). Guarded so entering
                             // the next icon first is not undone.
-                            onExited: if (win.hoverLabel.indexOf(
+                            onExited: { win.dwellCancel(
+                                              "app:" + cell.modelData.name)
+                                if (win.hoverLabel.indexOf(
                                               cell.modelData.name) === 0)
-                                          win.hoverLabel = "" 
+                                          win.hoverLabel = "" }
                             onClicked: mouse => {
                                 if (mouse.button === Qt.RightButton)
                                     win.openContext(cell.modelData.name,
@@ -411,14 +474,10 @@ Window {
                                         cell.modelData.running === true,
                                         win.cellCentre(cell.index) + plate.x,
                                         "app")
-                                else { win.closeContext()
-                                    if (cell.modelData.exec) {
-                                        if (cell.modelData.running !== true
-                                                && win.animateOpening) {
-                                            win.launchingName =
-                                                cell.modelData.name
-                                            launchTimer.restart() }
-                                        Apps.launchExec(cell.modelData.exec) } } } }
+                                else win.activateEntry(
+                                    cell.modelData.name,
+                                    cell.modelData.exec,
+                                    cell.modelData.running === true) } }
                     }
                     // Running dot: fixed size/place, never magnified.
                     Rectangle {
@@ -432,6 +491,17 @@ Window {
                         anchors.bottomMargin: -5
                         visible: win.indicators
                                  && cell.modelData.running === true }
+                    // Dwell pause filling under the icon.
+                    Rectangle { height: 3; radius: 1.5
+                        color: Theme.accent
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: -5
+                        width: win.iconSize * win.dwellProgress
+                        visible: win.dwellKey
+                                     === "app:" + cell.modelData.name
+                                 && win.dwellProgress > 0
+                                 && !win.dwellDone }
                 }
             }
             Rectangle { width: 1; height: win.iconSize - 6
@@ -498,13 +568,26 @@ Window {
                         Behavior on scale { SpringAnimation {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
+                        // Dwell pause filling under the icon.
+                        Rectangle { height: 3; radius: 1.5
+                            color: Theme.accent
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: -5
+                            width: win.iconSize * win.dwellProgress
+                            visible: win.dwellKey
+                                         === "stack:"
+                                             + stackCell.modelData
+                                     && win.dwellProgress > 0
+                                     && !win.dwellDone }
                         MouseArea { id: stackMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                             onPositionChanged: mouse => {
                                 win.hoverLarge = win.hoverTextOn
                                     && (mouse.modifiers
-                                        & Qt.AltModifier) !== 0 }
+                                        & Qt.AltModifier) !== 0
+                                win.dwellMove(mouse.x, mouse.y) }
                             onEntered: {
                                 if (stackCell.modelData === "Trash")
                                     Apps.refreshTrash()
@@ -512,8 +595,17 @@ Window {
                                 win.hoverLabel =
                                     win.stackLabel(stackCell.modelData)
                                 win.hoverCentre =
-                                    win.stackCentre(stackCell.index) + plate.x }
-                            onExited: if (win.hoverStack
+                                    win.stackCentre(stackCell.index) + plate.x
+                                var dwellStack = stackCell.modelData
+                                win.dwellStart(
+                                    "stack:" + dwellStack,
+                                    mouseX, mouseY, function() {
+                                        win.activateStack(
+                                            dwellStack) }) }
+                            onExited: { win.dwellCancel(
+                                            "stack:"
+                                            + stackCell.modelData)
+                                if (win.hoverStack
                                           === stackCell.modelData) {
                                           win.hoverStack = ""
                                           // Only clear our own label: the
@@ -521,7 +613,7 @@ Window {
                                           // tooltip already.
                                           if (win.hoverLabel.indexOf(
                                                   stackCell.modelData) === 0)
-                                              win.hoverLabel = "" }
+                                              win.hoverLabel = "" } }
                             onClicked: mouse => {
                                 if (mouse.button === Qt.RightButton)
                                     win.openContext(stackCell.modelData,
@@ -530,13 +622,11 @@ Window {
                                         + plate.x,
                                         stackCell.modelData === "Trash"
                                             ? "trash" : "downloads")
-                                else { win.closeContext()
-                                       // Real locations, not Files home:
-                                       // Trash -> trash:// in Files,
-                                       // Downloads -> the folder itself.
-                                       if (stackCell.modelData === "Trash")
-                                           Apps.openTrash()
-                                       else Apps.openDownloads() } } }
+                                // Real locations, not Files home:
+                                // Trash -> trash:// in Files,
+                                // Downloads -> the folder itself.
+                                else win.activateStack(
+                                    stackCell.modelData) } }
                     }
                 }
             }
