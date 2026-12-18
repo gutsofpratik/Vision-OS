@@ -14,6 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Enable GitHub Pages
+        continue-on-error: true # token cannot create Pages site; enable once in Settings > Pages > GitHub Actions
         uses: actions/configure-pages@v5
         with:
           enablement: true
@@ -44,6 +45,7 @@ jobs:
           ln -sf visionos.db.tar.gz visionos.db
           ln -sf visionos.files.tar.gz visionos.files || true
       - name: Publish repo to GitHub Pages
+        continue-on-error: true
         uses: actions/upload-pages-artifact@v3
         with:
           path: repo
@@ -54,6 +56,7 @@ jobs:
           files: repo/x86_64/*
   deploy:
     needs: build
+    continue-on-error: true # until Pages enabled in repo settings
     runs-on: ubuntu-latest
     environment: github-pages
     steps:
