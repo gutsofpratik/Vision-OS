@@ -68,8 +68,10 @@ Window {
                 bannerModel.insert(i, { bannerId: incoming[i].id,
                                         bannerJson: json })
                 // New banner: alert earcon (Settings > Sound gates
-                // it inside System.playEarcon).
-                if (win.bannersReady) System.playEarcon("alert")
+                // it inside System.playEarcon; the per-app Play
+                // sound row gates it here).
+                if (win.bannersReady && incoming[i].sound !== false)
+                    System.playEarcon("alert")
             }
         }
         if (incoming.length > 0) {
