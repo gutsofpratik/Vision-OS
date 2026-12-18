@@ -52,3 +52,18 @@ cycle-on-click), timer h/m/s fields share one ceil decomposition
 (no :60), Space starts/stops stopwatch + timer, panes/banner fade
 in, minimum window size. Screenshots:
 `iso/screenshots/polish8/team4/clock-*-{dark,light}.png`.
+
+Timer sound playback (Dec 19, 2026): the timer's sound choice was
+persisted but never played ("playback needs a sound daemon — not
+built yet"). It now rings for real, reusing the alarm tone path
+(bundled glass-dawn/chime/pulse, same player/volume as alarms):
+picking a tone previews it, finishing repeats it until Dismiss /
+Cancel / new timer or a 60 s cap, and a missing tone file or player
+is reported in the error line instead of failing silently. Stored
+values are now canonical tone names; legacy display strings
+("Radial (Default)"/"Chime"/"Bell"/"None") map onto the tones so an
+existing settings.json keeps its pick. Harness:
+tests/run-timer-sound-test.sh (22 checks). Still app-only: closing
+Clock stops a running timer (no timer daemon yet), and there is no
+separate timer volume — the alarm volume applies. Bedtime/Sleep and
+stopwatch/timer in menu bar remain missing.
