@@ -30,6 +30,7 @@ Window {
     property real magAmount: 0.5
     property bool autoHide: false
     property bool indicators: true
+    property bool animateOpening: true
     property bool revealed: false
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
@@ -49,6 +50,10 @@ Window {
         win.indicators = win.asBool(ShellPrefs.sharedGet(
             "customize/desktop-dock-show-indicators-for-open-applications",
             ""), true)
+        win.animateOpening = win.asBool(ShellPrefs.sharedGet(
+            "customize/desktop-dock-animate-opening-applications",
+            ""), true)
+        if (!win.animateOpening) win.launchingName = ""
         if (!win.autoHide) win.revealed = false
     }
     Connections { target: ShellPrefs
@@ -317,10 +322,18 @@ Window {
                         // (or the timer gives up): mac grammar, and
                         // honest feedback the click landed.
                         QtObject { id: bounce; property real y: 0 }
+                        // Settings > Animate opening applications
+                        // gates the bounce; clearing it (or the app
+                        // reporting running) settles the icon back
+                        // instead of freezing it mid-bounce.
+                        readonly property bool bouncing:
+                            win.animateOpening
+                            && win.launchingName === cell.modelData.name
+                            && cell.modelData.running !== true
+                            && !Theme.reduceMotion
+                        onBouncingChanged: if (!bouncing) bounce.y = 0
                         SequentialAnimation {
-                            running: win.launchingName === cell.modelData.name
-                                     && cell.modelData.running !== true
-                                     && !Theme.reduceMotion
+                            running: cell.bouncing
                             loops: Animation.Infinite
                             NumberAnimation { target: bounce; property: "y"
                                 to: -win.iconSize * 0.55; duration: 320
@@ -362,7 +375,8 @@ Window {
                                         "app")
                                 else { win.closeContext()
                                     if (cell.modelData.exec) {
-                                        if (cell.modelData.running !== true) {
+                                        if (cell.modelData.running !== true
+                                                && win.animateOpening) {
                                             win.launchingName =
                                                 cell.modelData.name
                                             launchTimer.restart() }
