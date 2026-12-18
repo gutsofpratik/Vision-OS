@@ -808,11 +808,15 @@ void SettingsBackend::refreshBluetooth() {
         const auto discMatch = discRe.match(r.out);
         if (discMatch.hasMatch())
             m_btDiscTimeout = discMatch.captured(1).toInt();
+        m_btAlias.clear();
         for (const QString& line : r.out.split(QLatin1Char('\n'))) {
             const QString t = line.trimmed();
             if (t.startsWith(QStringLiteral("Name:")))
                 m_btController = t.mid(5).trimmed();
+            else if (t.startsWith(QStringLiteral("Alias:")))
+                m_btAlias = t.mid(6).trimmed();
         }
+        if (m_btAlias.isEmpty()) m_btAlias = m_btController;
         // Three listings merged by address: all / paired / connected.
         auto sets = std::make_shared<QMap<QString, QSet<QString>>>();
         auto names = std::make_shared<QMap<QString, QString>>();
@@ -958,6 +962,7 @@ static QVariantMap parseBtInfo(const QString& address, const QString& out) {
     QVariantMap m;
     m[QStringLiteral("address")] = address.toUpper();
     m[QStringLiteral("name")] = QString();
+    QString alias;
     m[QStringLiteral("paired")] = false;
     m[QStringLiteral("bonded")] = false;
     m[QStringLiteral("trusted")] = false;
@@ -971,9 +976,8 @@ static QVariantMap parseBtInfo(const QString& address, const QString& out) {
         };
         if (t.startsWith(QStringLiteral("Name:")))
             m[QStringLiteral("name")] = t.mid(5).trimmed();
-        else if (t.startsWith(QStringLiteral("Alias:")) &&
-                 m[QStringLiteral("name")].toString().isEmpty())
-            m[QStringLiteral("name")] = t.mid(6).trimmed();
+        else if (t.startsWith(QStringLiteral("Alias:")))
+            alias = t.mid(6).trimmed();
         else if (yes("Paired:")) m[QStringLiteral("paired")] = true;
         else if (yes("Bonded:")) m[QStringLiteral("bonded")] = true;
         else if (yes("Trusted:")) m[QStringLiteral("trusted")] = true;
@@ -987,6 +991,10 @@ static QVariantMap parseBtInfo(const QString& address, const QString& out) {
                     match.captured(1).toInt();
         }
     }
+    // Alias is the name shown on this computer (what a rename
+    // sets); the device-reported Name is only the fallback.
+    if (!alias.isEmpty())
+        m[QStringLiteral("name")] = alias;
     if (m[QStringLiteral("name")].toString().isEmpty())
         m[QStringLiteral("name")] = address.toUpper();
     return m;
@@ -1873,9 +1881,22 @@ QString SettingsBackend::energyStatus() const {
     return tr("No battery detected (desktop or virtual machine)");
 }
 QString SettingsBackend::cpuGovernor() const {
-    QString g = readTextFile(QStringLiteral(
-        "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"));
+    if (!m_governor.isEmpty()) return m_governor;
+    QString g = readTextFile(sysRootDir() + QStringLiteral(
+        "/devices/system/cpu/cpu0/cpufreq/scaling_governor"));
     return g.isEmpty() ? tr("Unknown") : g;
+}
+void SettingsBackend::readCpuGovernor() {
+    const QString base = sysRootDir() + QStringLiteral(
+        "/devices/system/cpu/cpu0/cpufreq/");
+    m_governor = readTextFile(base
+        + QStringLiteral("scaling_governor"));
+    m_governorOptions = readTextFile(base
+        + QStringLiteral("scaling_available_governors"))
+        .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    if (!m_governor.isEmpty()
+        && !m_governorOptions.contains(m_governor))
+        m_governorOptions.prepend(m_governor);
 }
 
 static qint64 dirSizeCapped(const QString& path, int cap = 30000) {
@@ -3060,7 +3081,8 @@ static const QString kPowerHint = QStringLiteral(
 // in lexical order, last value wins — same precedence systemd uses
 // closely enough for display). Writing it needs administrator
 // rights, so the pane shows the real value and says so; no fake
-// toggle. Keys not set anywhere report logind's documented default.
+// toggle (setSleepPolicy writes the 98-vision-energy drop-in).
+// Keys not set anywhere report logind's documented default.
 static QVariantMap readSleepSettings() {
     QMap<QString, QString> values{
         {QStringLiteral("IdleAction"), QStringLiteral("ignore")},
@@ -3070,11 +3092,14 @@ static QVariantMap readSleepSettings() {
         {QStringLiteral("HandlePowerKey"),
          QStringLiteral("poweroff")}};
     QMap<QString, bool> configured;
+    // systemd precedence: drop-ins override the main file and
+    // /etc overrides /run overrides /usr/lib, so read weakest
+    // first and let later files win.
     QStringList files{QStringLiteral("/etc/systemd/logind.conf")};
     for (const QString& dir :
-         {QStringLiteral("/etc/systemd/logind.conf.d"),
+         {QStringLiteral("/usr/lib/systemd/logind.conf.d"),
           QStringLiteral("/run/systemd/logind.conf.d"),
-          QStringLiteral("/usr/lib/systemd/logind.conf.d")}) {
+          QStringLiteral("/etc/systemd/logind.conf.d")}) {
         const QStringList drops =
             QDir(dir).entryList({QStringLiteral("*.conf")},
                                 QDir::Files, QDir::Name);
@@ -3283,6 +3308,7 @@ void SettingsBackend::refreshPower() {
     if (m_powerBusy) return;
     m_powerBusy = true; m_powerError.clear(); emit powerChanged();
     m_sleep = readSleepSettings();
+    readCpuGovernor();
     readBattery([this] {
         readPowerProfile([this] {
             m_powerBusy = false; emit powerChanged();
@@ -11135,6 +11161,8 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
                          : tr("Mixed");
     }
     readRestrictions();
+    readAskToBuy();
+    readCrashReports();
     readDowntimeSpec();
     readAppSource();
     readStoreContent();
@@ -13648,4 +13676,450 @@ void SettingsBackend::readPrivacySystemServices() {
         });
     };
     (*step)(0);
+}
+
+// --- Pending-reduction pass: logind lid/power-key, CPU governor,
+// BlueZ aliases, hostname, ask-to-buy, crash-report retention ----
+// Same honesty rules as the rest of the backend: writes settle on
+// a re-read, failures surface the tool's exact stderr, unknowns
+// are never shown as off. Rows with no enforceable backend
+// (Bluetooth ear/noise/mic firmware, family purchase/location/
+// subscription sharing, Screen Time share-across-devices and
+// communication limits, SDDM list/name login window) stay
+// labelled backend-pending in the panes.
+void SettingsBackend::setSleepPolicy(const QString& key,
+                                     const QString& label) {
+    const QMap<QString, QString> actions{
+        {QStringLiteral("Sleep"), QStringLiteral("suspend")},
+        {QStringLiteral("Hibernate"), QStringLiteral("hibernate")},
+        {QStringLiteral("Lock"), QStringLiteral("lock")},
+        {QStringLiteral("Do nothing"), QStringLiteral("ignore")},
+        {QStringLiteral("Shut down"), QStringLiteral("poweroff")}};
+    if ((key != QStringLiteral("lid")
+         && key != QStringLiteral("powerKey"))
+        || !actions.contains(label)) {
+        m_powerError = tr("Not a lid/power-key policy this pane "
+                          "offers: %1").arg(label);
+        emit powerChanged();
+        return;
+    }
+    if (m_powerBusy) {
+        m_powerError = tr("Power state is still being read; "
+                          "try again in a moment.");
+        emit powerChanged();
+        return;
+    }
+    // Preserve the other key's current effective value in the
+    // same drop-in (an unrecognised raw value is left out rather
+    // than copied into a file logind would reject).
+    m_sleep = readSleepSettings();
+    const QString otherKey = key == QStringLiteral("lid")
+        ? QStringLiteral("HandlePowerKey")
+        : QStringLiteral("HandleLidSwitch");
+    const QString otherRaw =
+        m_sleep.value(otherKey).toString();
+    QString content = QStringLiteral("[Login]\n");
+    if (actions.values().contains(otherRaw))
+        content += otherKey + QLatin1Char('=') + otherRaw
+            + QLatin1Char('\n');
+    const QString thisKey = key == QStringLiteral("lid")
+        ? QStringLiteral("HandleLidSwitch")
+        : QStringLiteral("HandlePowerKey");
+    content += thisKey + QLatin1Char('=') + actions.value(label)
+        + QLatin1Char('\n');
+    const QString path = QStringLiteral(
+        "/etc/systemd/logind.conf.d/98-vision-energy.conf");
+    m_powerBusy = true; m_powerError.clear(); emit powerChanged();
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"),
+         QStringLiteral("mkdir -p /etc/systemd/logind.conf.d "
+                        "&& printf %s \"$1\" > \"$2\" && "
+                        "systemctl kill -s HUP systemd-logind"),
+         QStringLiteral("sh"), content, path},
+        120000, kPkexecHint,
+        [this, thisKey, label, actions](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        m_sleep = readSleepSettings();
+        m_powerBusy = false;
+        if (!setError.isEmpty())
+            m_powerError = setError;
+        else if (m_sleep.value(thisKey).toString()
+                 != actions.value(label))
+            m_powerError = tr("%1 was set to %2, but logind "
+                              "config still reports %3 (another "
+                              "drop-in may override it).")
+                .arg(thisKey, label,
+                     m_sleep.value(thisKey).toString());
+        emit powerChanged();
+    });
+}
+void SettingsBackend::setCpuGovernor(const QString& label) {
+    readCpuGovernor();
+    if (!m_governorOptions.contains(label)) {
+        m_powerError = m_governorOptions.isEmpty()
+            ? tr("This machine exposes no cpufreq governor "
+                 "(/sys/devices/system/cpu/cpu0/cpufreq), so the "
+                 "governor cannot be set here.")
+            : tr("Not a governor this CPU offers: %1").arg(label);
+        emit powerChanged();
+        return;
+    }
+    if (m_powerBusy) {
+        m_powerError = tr("Power state is still being read; "
+                          "try again in a moment.");
+        emit powerChanged();
+        return;
+    }
+    QDir cpuDir(sysRootDir()
+                + QStringLiteral("/devices/system/cpu"));
+    QStringList paths;
+    for (const QString& e : cpuDir.entryList(
+             {QStringLiteral("cpu[0-9]*")},
+             QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString f = cpuDir.filePath(e) + QStringLiteral(
+            "/cpufreq/scaling_governor");
+        if (QFile::exists(f)) paths << f;
+    }
+    if (paths.isEmpty()) {
+        m_powerError = tr("No CPU exposes a scaling_governor "
+                          "file, so the governor cannot be set.");
+        emit powerChanged();
+        return;
+    }
+    // Boot persistence through cpupower's config, preserving any
+    // other lines already there.
+    const QString dest = etcRootDir()
+        + QStringLiteral("/default/cpupower");
+    QStringList lines = readTextFile(dest)
+        .split(QLatin1Char('\n'));
+    bool replaced = false;
+    for (QString& line : lines)
+        if (line.trimmed().startsWith(
+                QStringLiteral("governor="))) {
+            line = QStringLiteral("governor='") + label
+                + QLatin1Char('\'');
+            replaced = true;
+        }
+    if (!replaced)
+        lines.append(QStringLiteral("governor='") + label
+                     + QLatin1Char('\''));
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmp = dir + QStringLiteral("/vision-cpupower");
+    QString error;
+    if (!writeTextFile(tmp, lines.join(QLatin1Char('\n'))
+                           + QLatin1Char('\n'), error)) {
+        m_powerError = error;
+        emit powerChanged();
+        return;
+    }
+    QStringList args{QStringLiteral("sh"), QStringLiteral("-c"),
+        QStringLiteral("v=$1; tmp=$2; dest=$3; shift 3; "
+                       "for f; do printf %s \"$v\" > \"$f\" "
+                       "|| exit 1; done; "
+                       "install -D -m 0644 \"$tmp\" \"$dest\""),
+        QStringLiteral("sh"), label, tmp, dest};
+    args += paths;
+    m_powerBusy = true; m_powerError.clear(); emit powerChanged();
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readCpuGovernor();
+        m_powerBusy = false;
+        if (!setError.isEmpty())
+            m_powerError = setError;
+        else if (m_governor != label)
+            m_powerError = tr("Governor was set to %1, but "
+                              "cpufreq still reports %2.")
+                .arg(label, m_governor.isEmpty()
+                                ? tr("unknown") : m_governor);
+        emit powerChanged();
+    });
+}
+void SettingsBackend::setBluezAlias(
+        const QString& suffix, const QString& iface,
+        const QString& name,
+        std::function<void(const QString&)> done) {
+    QDir bt(sysRootDir() + QStringLiteral("/class/bluetooth"));
+    QStringList adapters = bt.entryList(
+        {QStringLiteral("hci*")},
+        QDir::Dirs | QDir::NoDotAndDotDot);
+    if (adapters.isEmpty()) adapters << QStringLiteral("hci0");
+    auto step = std::make_shared<std::function<void(int, QString)>>();
+    *step = [this, step, adapters, suffix, iface, name, done](
+                int i, QString lastError) {
+        if (i >= adapters.size()) { done(lastError); return; }
+        run(QStringLiteral("busctl"),
+            {QStringLiteral("set-property"),
+             QStringLiteral("org.bluez"),
+             QStringLiteral("/org/bluez/") + adapters.at(i)
+                 + suffix,
+             iface, QStringLiteral("Alias"),
+             QStringLiteral("s"), name},
+            10000,
+            tr("Install systemd (busctl, in the base system) so "
+               "Settings can talk to BlueZ."),
+            [step, i, done](const CmdResult& r) {
+            if (r.ok) done(QString());
+            else (*step)(i + 1, r.error);
+        });
+    };
+    (*step)(0, QString());
+}
+void SettingsBackend::renameBluetoothDevice(
+        const QString& address, const QString& name) {
+    static const QRegularExpression addrRe(
+        QStringLiteral("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"));
+    const QString trimmed = name.trimmed();
+    if (!addrRe.match(address).hasMatch() || trimmed.isEmpty()) {
+        m_btError = tr("Not a Bluetooth device name to set: %1")
+                        .arg(name);
+        emit bluetoothChanged();
+        return;
+    }
+    if (m_btBusy) return;
+    QString suffix = QStringLiteral("/dev_")
+        + address.toUpper().replace(QLatin1Char(':'),
+                                    QLatin1Char('_'));
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    setBluezAlias(suffix, QStringLiteral("org.bluez.Device1"),
+                  trimmed,
+                  [this, address, trimmed](const QString& error) {
+        if (!error.isEmpty()) {
+            m_btBusy = false; m_btError = error;
+            emit bluetoothChanged();
+            return;
+        }
+        run(QStringLiteral("bluetoothctl"),
+            {QStringLiteral("info"), address}, 8000, kBtHint,
+            [this, address, trimmed](const CmdResult& r) {
+            m_btBusy = false;
+            const QString fail =
+                btFailure(r.ok, r.out, r.err, r.error);
+            if (!fail.isEmpty()) {
+                m_btError = fail;
+            } else if (r.out.contains(QStringLiteral("Device "))) {
+                m_btDetails = parseBtInfo(address, r.out);
+                if (m_btDetails.value(QStringLiteral("name"))
+                        .toString() != trimmed)
+                    m_btError = tr("Device was renamed to %1, "
+                                   "but BlueZ still reports %2.")
+                        .arg(trimmed,
+                             m_btDetails.value(
+                                 QStringLiteral("name"))
+                                 .toString());
+            } else {
+                m_btError = tr("bluetoothctl reported no device "
+                               "%1 after the rename.").arg(address);
+            }
+            emit bluetoothChanged();
+            refreshBluetooth(); // device list names re-read too
+        });
+    });
+}
+void SettingsBackend::setBluetoothAlias(const QString& name) {
+    const QString trimmed = name.trimmed();
+    if (trimmed.isEmpty()) {
+        m_btError = tr("The Bluetooth name cannot be empty.");
+        emit bluetoothChanged();
+        return;
+    }
+    if (m_btBusy) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    setBluezAlias(QString(), QStringLiteral("org.bluez.Adapter1"),
+                  trimmed,
+                  [this, trimmed](const QString& error) {
+        m_btBusy = false;
+        if (!error.isEmpty()) {
+            m_btError = error;
+            emit bluetoothChanged();
+            return;
+        }
+        emit bluetoothChanged();
+        refreshBluetooth(); // alias settles on the show re-read
+    });
+}
+void SettingsBackend::setHostName(const QString& name) {
+    static const QRegularExpression hostRe(QStringLiteral(
+        "^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?$"));
+    const QString trimmed = name.trimmed();
+    if (!hostRe.match(trimmed).hasMatch()) {
+        m_networkError = tr("Not a valid computer name: %1 "
+                            "(letters, digits and hyphens, up "
+                            "to 63 characters)").arg(name);
+        emit networkChanged();
+        return;
+    }
+    if (m_networkBusy) {
+        m_networkError = tr("Network state is still being read; "
+                            "try again in a moment.");
+        emit networkChanged();
+        return;
+    }
+    m_networkBusy = true; m_networkError.clear();
+    emit networkChanged();
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("hostnamectl"),
+         QStringLiteral("set-hostname"), trimmed},
+        120000, kPkexecHint,
+        [this, trimmed](const CmdResult& r) {
+        m_networkBusy = false;
+        if (!r.ok)
+            m_networkError = r.error;
+        else if (hostName() != trimmed)
+            m_networkError = tr("Computer name was set to %1, "
+                                "but the system still reports %2.")
+                .arg(trimmed, hostName());
+        emit networkChanged();
+    });
+}
+void SettingsBackend::readAskToBuy() {
+    QFile f(etcRootDir() + QStringLiteral(
+        "/polkit-1/rules.d/49-vision-ask-to-buy.rules"));
+    if (!f.exists()) {
+        m_askToBuyKnown = true; m_askToBuy = false;
+        return;
+    }
+    if (!f.open(QIODevice::ReadOnly)) {
+        m_askToBuyKnown = false;
+        return;
+    }
+    const QString text = QString::fromUtf8(f.readAll());
+    if (!text.contains(QStringLiteral("// vision-ask-to-buy:"))) {
+        m_askToBuyKnown = false;
+        return;
+    }
+    m_askToBuyKnown = true;
+    m_askToBuy = text.contains(
+        QStringLiteral("// vision-ask-to-buy: on=1"));
+}
+void SettingsBackend::setAskToBuy(bool on) {
+    if (screenTimeWriteRefused(tr("Ask to buy"))) return;
+    if (m_wiredBusy) return;
+    const QString dest = etcRootDir() + QStringLiteral(
+        "/polkit-1/rules.d/49-vision-ask-to-buy.rules");
+    QStringList args;
+    if (on) {
+        const QString content = QStringLiteral(
+            "// Managed by Vision Settings — Ask to buy.\n"
+            "// Installing software demands administrator\n"
+            "// authentication; without this rule the system\n"
+            "// default applies.\n"
+            "// vision-ask-to-buy: on=1\n"
+            "polkit.addRule(function(action, subject) {\n"
+            "    if (action.id ==\n"
+            "        \"org.freedesktop.packagekit."
+            "package-install\" ||\n"
+            "        action.id ==\n"
+            "        \"org.freedesktop.packagekit."
+            "package-install-untrusted\" ||\n"
+            "        (action.id ==\n"
+            "         \"org.freedesktop.policykit.exec\" &&\n"
+            "         action.lookup(\"program\") ==\n"
+            "         \"/usr/bin/pacman\"))\n"
+            "        return polkit.Result.AUTH_ADMIN_KEEP;\n"
+            "});\n");
+        const QString dir = QStandardPaths::writableLocation(
+            QStandardPaths::CacheLocation);
+        QDir().mkpath(dir);
+        const QString tmp =
+            dir + QStringLiteral("/vision-ask-to-buy.rules");
+        QString error;
+        if (!writeTextFile(tmp, content, error)) {
+            wiredFail(error);
+            return;
+        }
+        args = {QStringLiteral("install"), QStringLiteral("-D"),
+                QStringLiteral("-m"), QStringLiteral("0644"),
+                tmp, dest};
+    } else {
+        args = {QStringLiteral("rm"), QStringLiteral("-f"), dest};
+    }
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, on, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (!m_askToBuyKnown || m_askToBuy != on)
+                m_wiredError = tr("Ask to buy was turned %1, "
+                                  "but the polkit rules file "
+                                  "does not confirm it.")
+                    .arg(on ? tr("on") : tr("off"));
+            emit wiredChanged();
+        });
+    });
+}
+void SettingsBackend::readCrashReports() {
+    // Effective systemd-coredump Storage: main file, then
+    // drop-ins weakest-first (/usr/lib, /run, /etc), last wins;
+    // unset anywhere is systemd's documented external default.
+    QString storage = QStringLiteral("external");
+    QStringList files{etcRootDir()
+                      + QStringLiteral("/systemd/coredump.conf")};
+    for (const QString& dir :
+         {QStringLiteral("/usr/lib/systemd/coredump.conf.d"),
+          QStringLiteral("/run/systemd/coredump.conf.d"),
+          etcRootDir()
+              + QStringLiteral("/systemd/coredump.conf.d")}) {
+        const QStringList drops = QDir(dir).entryList(
+            {QStringLiteral("*.conf")}, QDir::Files, QDir::Name);
+        for (const QString& d : drops)
+            files.append(dir + QLatin1Char('/') + d);
+    }
+    for (const QString& file : files)
+        for (const QString& raw :
+             readTextFile(file).split(QLatin1Char('\n'))) {
+            const QString t = raw.trimmed();
+            if (t.startsWith(QStringLiteral("Storage=")))
+                storage = t.mid(8).trimmed().toLower();
+        }
+    m_crashReportsKnown = true;
+    m_crashReports = storage != QStringLiteral("none");
+}
+void SettingsBackend::setCrashReports(bool on) {
+    if (m_wiredBusy) return;
+    const QString content = QStringLiteral(
+        "# Managed by Vision Settings — crash-report retention.\n"
+        "# Dumps stay on this computer; nothing is uploaded.\n"
+        "[Coredump]\nStorage=%1\n")
+        .arg(on ? QStringLiteral("external")
+                : QStringLiteral("none"));
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmp =
+        dir + QStringLiteral("/vision-crash-reports.conf");
+    QString error;
+    if (!writeTextFile(tmp, content, error)) {
+        wiredFail(error);
+        return;
+    }
+    const QString dest = etcRootDir() + QStringLiteral(
+        "/systemd/coredump.conf.d/49-vision-crash-reports.conf");
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("install"), QStringLiteral("-D"),
+         QStringLiteral("-m"), QStringLiteral("0644"), tmp, dest},
+        120000, kPkexecHint,
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, on, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (!m_crashReportsKnown
+                     || m_crashReports != on)
+                m_wiredError = tr("Crash-report retention was "
+                                  "turned %1, but coredump "
+                                  "config does not confirm it "
+                                  "(another drop-in may "
+                                  "override it).")
+                    .arg(on ? tr("on") : tr("off"));
+            emit wiredChanged();
+        });
+    });
 }
