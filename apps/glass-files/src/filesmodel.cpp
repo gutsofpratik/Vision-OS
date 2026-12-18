@@ -61,6 +61,45 @@ static bool lexists(const QString& path) {
     const QFileInfo fi(path);
     return fi.exists() || fi.isSymLink();
 }
+
+// FAT/exFAT/NTFS destinations are case-insensitive and reject
+// <>:"\|?*, trailing dots/spaces and DOS device names. A copy of
+// "Foo.txt" next to "foo.txt" (or of "a:b" at all) used to fail
+// mid-transfer or silently merge; uniquify/sanitise up front.
+static bool caseInsensitiveFs(const QString& dirPath) {
+    const QByteArray type = QStorageInfo(dirPath).fileSystemType().toLower();
+    return type == "vfat" || type == "fat" || type == "exfat"
+        || type == "ntfs" || type == "ntfs3" || type == "msdos";
+}
+static QString fatSafeName(QString name) {
+    for (QChar& c : name)
+        if (c.unicode() < 0x20 || QStringLiteral("<>:"\\|?*").contains(c))
+            c = QLatin1Char('-');
+    while (name.endsWith(QLatin1Char('.')) || name.endsWith(QLatin1Char(' ')))
+        name.chop(1);
+    const int dotAt = name.indexOf(QLatin1Char('.'));
+    const QString stem = (dotAt < 0 ? name : name.left(dotAt)).toUpper();
+    static const QStringList reserved = {QStringLiteral("CON"),
+        QStringLiteral("PRN"), QStringLiteral("AUX"), QStringLiteral("NUL"),
+        QStringLiteral("COM1"), QStringLiteral("COM2"), QStringLiteral("COM3"),
+        QStringLiteral("COM4"), QStringLiteral("COM5"), QStringLiteral("COM6"),
+        QStringLiteral("COM7"), QStringLiteral("COM8"), QStringLiteral("COM9"),
+        QStringLiteral("LPT1"), QStringLiteral("LPT2"), QStringLiteral("LPT3"),
+        QStringLiteral("LPT4"), QStringLiteral("LPT5"), QStringLiteral("LPT6"),
+        QStringLiteral("LPT7"), QStringLiteral("LPT8"), QStringLiteral("LPT9")};
+    if (reserved.contains(stem)) name += QLatin1Char('-');
+    return name.isEmpty() ? QStringLiteral("untitled") : name;
+}
+// Folded names already occupying dirPath (empty on case-sensitive fs
+// is fine: callers only consult it when caseInsensitiveFs()).
+static QSet<QString> foldedNamesIn(const QString& dirPath) {
+    QSet<QString> out;
+    for (const QString& n : QDir(dirPath).entryList(
+             QDir::AllEntries | QDir::Hidden | QDir::System
+             | QDir::NoDotAndDotDot))
+        out.insert(n.toCaseFolded());
+    return out;
+}
 static QString cleanAbs(const QString& path) {
     return QDir::cleanPath(QFileInfo(path).absoluteFilePath());
 }
@@ -417,7 +456,26 @@ bool FilesModel::renameIndex(int row, const QString& newName) {
     const QString oldPath = m_entries.at(row).absoluteFilePath();
     const QString newPath = QFileInfo(oldPath).absoluteDir().filePath(trimmed);
     if (newPath == oldPath) return true;
-    if (lexists(newPath)) {
+    const QString parentDir = QFileInfo(oldPath).absolutePath();
+    if (caseInsensitiveFs(parentDir)
+        && trimmed.toCaseFolded()
+               == QFileInfo(oldPath).fileName().toCaseFolded()) {
+        // Case-only rename: the destination "exists" because it is
+        // this same file. Go via a temp name or FAT refuses/no-ops.
+        const QString tmp = uniquePathIn(parentDir,
+            QStringLiteral(".glass-case-rename"), true);
+        if (!QFile::rename(oldPath, tmp) || !QFile::rename(tmp, newPath)) {
+            QFile::rename(tmp, oldPath); // best-effort restore
+            emit error(tr("Could not rename that item to %1.").arg(trimmed));
+            return false;
+        }
+        retargetTagIndex(oldPath, newPath);
+        pushUndo(tr("Rename"), {oldPath}, {newPath});
+        reload(); return true;
+    }
+    if (lexists(newPath)
+        || (caseInsensitiveFs(parentDir)
+            && foldedNamesIn(parentDir).contains(trimmed.toCaseFolded()))) {
         emit error(tr("An item named \u201c%1\u201d already exists there.")
                        .arg(trimmed));
         return false;
@@ -505,24 +563,31 @@ QString FilesModel::uniqueName(const QString& base) const {
 QString FilesModel::uniquePathIn(const QString& dirPath, const QString& name,
                                  bool isDir) const {
     QDir dir(dirPath);
-    if (!lexists(dir.filePath(name))) return dir.filePath(name);
+    const bool insensitive = caseInsensitiveFs(dirPath);
+    const QString wanted = insensitive ? fatSafeName(name) : name;
+    const QSet<QString> folded = insensitive ? foldedNamesIn(dirPath)
+                                             : QSet<QString>();
+    auto taken = [&](const QString& candidate) {
+        return insensitive ? folded.contains(candidate.toCaseFolded())
+                           : lexists(dir.filePath(candidate));
+    };
+    if (!taken(wanted)) return dir.filePath(wanted);
     // Extension split only for plain files with a real suffix:
     // ".hidden" has no extension, and a folder named "v1.2" must
     // become "v1.2 2", not "v1 2.2".
-    QString stem = name, ext;
+    QString stem = wanted, ext;
     if (!isDir) {
-        const int dot = name.lastIndexOf(QLatin1Char('.'));
-        if (dot > 0 && dot < name.size() - 1) {
-            stem = name.left(dot);
-            ext = name.mid(dot);
+        const int dot = wanted.lastIndexOf(QLatin1Char('.'));
+        if (dot > 0 && dot < wanted.size() - 1) {
+            stem = wanted.left(dot);
+            ext = wanted.mid(dot);
         }
     }
     for (int i = 2; i < 10000; ++i) {
-        const QString cand = dir.filePath(
-            QStringLiteral("%1 %2%3").arg(stem).arg(i).arg(ext));
-        if (!lexists(cand)) return cand;
+        const QString cand = QStringLiteral("%1 %2%3").arg(stem).arg(i).arg(ext);
+        if (!taken(cand)) return dir.filePath(cand);
     }
-    return dir.filePath(name);
+    return dir.filePath(wanted);
 }
 bool FilesModel::copyRecursively(const QString& src, const QString& dst,
                                  QStringList* taggedOut) const {
@@ -564,8 +629,13 @@ bool FilesModel::copyRecursively(const QString& src, const QString& dst,
         QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden
         | QDir::System);
     for (const QFileInfo& k : kids) {
+        // Route through uniquePathIn: siblings differing only by
+        // case (Foo.txt/foo.txt) collide on FAT/exFAT, and illegal
+        // characters must be sanitised before the copy starts.
         if (!copyRecursively(k.absoluteFilePath(),
-                             QDir(dst).filePath(k.fileName()), taggedOut)) {
+                             uniquePathIn(dst, k.fileName(),
+                                          k.isDir() && !k.isSymLink()),
+                             taggedOut)) {
             removeTree(dst); // no partial tree left behind on failure
             return false;
         }
