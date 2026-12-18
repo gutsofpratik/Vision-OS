@@ -392,6 +392,77 @@ static SnapshotList snapperSnapshots() {
     return result;
 }
 
+// glass-backup.service is generated here (never hand-edited
+// state): the on-battery policy is its ExecCondition plus a
+// marker comment Settings reads back. $$ is systemd's escape
+// for a literal $ in unit files. The condition passes when a
+// Mains supply is online or no battery exists (desktops, VMs);
+// on battery alone it exits 1, which systemd treats as
+// "condition not met, skip" -- the timer simply tries again
+// next hour/day. sysRoot() is baked in so the harness can run
+// the exact condition against a fake power_supply tree.
+static QString backupServicePath() {
+    return etcRoot()
+        + QStringLiteral("/systemd/system/glass-backup.service");
+}
+static QString backupServiceContent(bool onBattery) {
+    QString snapper =
+        QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    if (snapper.isEmpty())
+        snapper = QStringLiteral("/usr/bin/snapper");
+    QString content = QStringLiteral(
+        "[Unit]\nDescription=Vision automatic snapshot\n"
+        "# vision-backup-on-battery: %1\n\n"
+        "[Service]\nType=oneshot\n")
+        .arg(onBattery ? QStringLiteral("yes")
+                       : QStringLiteral("no"));
+    if (!onBattery)
+        content += QStringLiteral(
+            "ExecCondition=/bin/sh -c \"b=0; "
+            "for d in %1/class/power_supply/*; do "
+            "t=$$(cat $$d/type 2>/dev/null); "
+            "[ \\\"$$t\\\" = Mains ] && "
+            "[ \\\"$$(cat $$d/online 2>/dev/null)\\\" = 1 ] "
+            "&& exit 0; "
+            "[ \\\"$$t\\\" = Battery ] && b=1; "
+            "done; [ $$b = 0 ]\"\n")
+            .arg(sysRoot());
+    content += QStringLiteral(
+        "ExecStart=%1 -c root create --description "
+        "'Vision automatic backup'\n").arg(snapper);
+    return content;
+}
+// Read-back of the on-battery policy. A service written before
+// this row was wired has no marker and no condition, so it
+// really does back up on battery: report that, never the
+// default. No service at all = the macOS default (off), which
+// setBackupAuto then writes into the service it installs.
+static bool backupOnBatteryFromDisk() {
+    QFile f(backupServicePath());
+    if (!f.open(QIODevice::ReadOnly)) return false;
+    const QString content = QString::fromUtf8(f.readAll());
+    if (content.contains(
+            QStringLiteral("# vision-backup-on-battery: yes")))
+        return true;
+    if (content.contains(
+            QStringLiteral("# vision-backup-on-battery: no")))
+        return false;
+    return true; // legacy service: no condition, runs on battery
+}
+static QString backupWatchUnit(const QString& ext) {
+    return configDir()
+        + QStringLiteral("/systemd/user/glass-backup-watch.")
+        + ext;
+}
+static QString backupWatchScriptPath() {
+    QString data = qEnvironmentVariable("XDG_DATA_HOME");
+    if (data.isEmpty())
+        data = QDir::homePath() + QStringLiteral("/.local/share");
+    const QString dir = data + QStringLiteral("/vision-os");
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/glass-backup-watch.sh");
+}
+
 void PersonalInputBackend::readAll() {
     const QString kwin = kwinPath();
     const bool lamp = asBool(iniGet(kwin, QStringLiteral("Plugins"),
@@ -721,6 +792,17 @@ void PersonalInputBackend::readAll() {
                             QStringLiteral("OnCalendar=daily")))
                 m_backupAuto = tr("Daily");
         }
+    }
+    m_backupOnBattery = backupOnBatteryFromDisk();
+    m_backupNotifyOldDeleted = false;
+    if (QFile::exists(backupWatchUnit(QStringLiteral("timer")))) {
+        QString out, err;
+        m_backupNotifyOldDeleted = runCapture(
+            QStringLiteral("systemctl"),
+            {QStringLiteral("--user"), QStringLiteral("is-enabled"),
+             QStringLiteral("glass-backup-watch.timer")},
+            out, err, 3000)
+            && out == QStringLiteral("enabled");
     }
     // Root volume from /proc/mounts (test hook like the others).
     m_rootVolume = tr("Unknown");
@@ -2070,13 +2152,14 @@ void PersonalInputBackend::setBackupAuto(const QString& label) {
     QString out, err;
     bool ok = false;
     if (label == tr("Manually")) {
+        // Timer only: glass-backup.service stays, carrying the
+        // on-battery policy for when automatic backups return.
         ok = runCapture(
             QStringLiteral("pkexec"),
             {QStringLiteral("sh"), QStringLiteral("-c"),
              QStringLiteral("systemctl disable --now "
                             "glass-backup.timer 2>/dev/null; "
-                            "rm -f \"$1/glass-backup.service\" "
-                            "\"$1/glass-backup.timer\"; "
+                            "rm -f \"$1/glass-backup.timer\"; "
                             "systemctl daemon-reload"),
              QStringLiteral("sh"), destDir},
             out, err, 120000);
@@ -2089,11 +2172,10 @@ void PersonalInputBackend::setBackupAuto(const QString& label) {
                     "Btrfs, then retry."));
             return;
         }
-        const QString service = QStringLiteral(
-            "[Unit]\nDescription=Vision automatic snapshot\n\n"
-            "[Service]\nType=oneshot\n"
-            "ExecStart=%1 -c root create --description "
-            "'Vision automatic backup'\n").arg(snapper);
+        // Preserve the on-battery policy already on disk (or
+        // the off default when no service exists yet).
+        const QString service =
+            backupServiceContent(backupOnBatteryFromDisk());
         const QString timer = QStringLiteral(
             "[Unit]\nDescription=Vision automatic snapshot\n\n"
             "[Timer]\nOnCalendar=%1\nPersistent=true\n\n"
@@ -2190,6 +2272,182 @@ void PersonalInputBackend::backupNow() {
     else {
         m_status = tr("Snapshot %1 created. Last backup: %2.")
                        .arg(number).arg(m_lastBackup);
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setBackupOnBattery(bool on) {
+    m_error.clear(); m_status.clear();
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+            .isEmpty()) {
+        fail(tr("pkexec is not installed, so administrator "
+                "approval cannot be asked for the backup "
+                "service."));
+        return;
+    }
+    QString cache = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    if (cache.isEmpty()) cache = QDir::tempPath();
+    QDir().mkpath(cache);
+    const QString tmpService =
+        cache + QStringLiteral("/glass-backup.service");
+    QString error;
+    if (!writeText(tmpService, backupServiceContent(on), error)) {
+        fail(error); return;
+    }
+    const QString destDir =
+        etcRoot() + QStringLiteral("/systemd/system");
+    QString out, err;
+    // Install the service (policy carrier) even when no timer
+    // exists yet, so the choice is real state the next
+    // setBackupAuto preserves -- not a saved preference.
+    const bool ok = runCapture(
+        QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"),
+         QStringLiteral("install -D -m 0644 \"$1\" "
+                        "\"$2/glass-backup.service\" && "
+                        "systemctl daemon-reload"),
+         QStringLiteral("sh"), tmpService, destDir},
+        out, err, 120000);
+    if (!ok) {
+        fail(tr("The backup service change failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    if (m_backupOnBattery != on)
+        fail(tr("Back up on battery was turned %1, but "
+                "glass-backup.service does not confirm it.")
+                 .arg(on ? tr("on") : tr("off")));
+    else {
+        m_status = on
+            ? tr("Automatic snapshots will run on battery "
+                 "power too.")
+            : tr("Automatic snapshots wait for mains power; "
+                 "Back up now still takes one any time.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setBackupNotifyOldDeleted(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    if (on) {
+        const QString snapper =
+            QStandardPaths::findExecutable(
+                QStringLiteral("snapper"));
+        if (snapper.isEmpty()) {
+            fail(tr("Snapper is not installed, so there are no "
+                    "snapshots whose deletion could be "
+                    "reported."));
+            return;
+        }
+        const QString notify =
+            QStandardPaths::findExecutable(
+                QStringLiteral("notify-send"));
+        if (notify.isEmpty()) {
+            fail(tr("notify-send is not installed, so deleted "
+                    "backups could not be announced."));
+            return;
+        }
+        // Diff watcher: snapshot numbers seen last run vs now.
+        // First run only seeds the state file. A snapper
+        // failure exits without touching state, so a broken
+        // list never reads as "everything was deleted".
+        const QString scriptPath = backupWatchScriptPath();
+        const QString script = QStringLiteral(
+            "#!/bin/sh\n"
+            "# Managed by Vision Settings: report deleted "
+            "snapshots.\n"
+            "snap=%1\n"
+            "ns=%2\n"
+            "dir=${XDG_STATE_HOME:-$HOME/.local/state}"
+            "/vision-os\n"
+            "mkdir -p \"$dir\"\n"
+            "out=$(\"$snap\" --csvout -c root list "
+            "2>/dev/null) || exit 0\n"
+            "cur=$(printf '%s\\n' \"$out\" | awk -F, "
+            "'$2 ~ /^[0-9]+$/ && $2 > 0 {print $2}' "
+            "| sort -n)\n"
+            "state=\"$dir/backup-snapshots.seen\"\n"
+            "tmp=$(mktemp)\n"
+            "trap 'rm -f \"$tmp\"' EXIT\n"
+            "if [ -n \"$cur\" ]; then "
+            "printf '%s\\n' \"$cur\" > \"$tmp\"; fi\n"
+            "if [ -f \"$state\" ]; then\n"
+            "  gone=$(comm -23 \"$state\" \"$tmp\")\n"
+            "  if [ -n \"$gone\" ]; then\n"
+            "    list=$(printf '%s' \"$gone\" "
+            "| tr '\\n' ' ')\n"
+            "    \"$ns\" -a Vision 'Old backups deleted' "
+            "\"Snapshot(s) $list are no longer kept.\"\n"
+            "  fi\n"
+            "fi\n"
+            "cp \"$tmp\" \"$state\"\n")
+            .arg(snapper, notify);
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision: report deleted "
+            "backups\n\n[Service]\nType=oneshot\n"
+            "ExecStart=/bin/sh \"%1\"\n").arg(scriptPath);
+        const QString timer = QStringLiteral(
+            "[Unit]\nDescription=Vision: hourly deleted-"
+            "backup check\n\n[Timer]\nOnBootSec=5min\n"
+            "OnUnitActiveSec=1h\nPersistent=true\n\n"
+            "[Install]\nWantedBy=timers.target\n");
+        if (!writeText(scriptPath, script, error)
+            || !writeText(backupWatchUnit(
+                              QStringLiteral("service")),
+                          service, error)
+            || !writeText(backupWatchUnit(
+                              QStringLiteral("timer")),
+                          timer, error)) {
+            fail(error); return;
+        }
+        QString out;
+        if (!runTool(QStringLiteral("systemctl"),
+                     {QStringLiteral("--user"),
+                      QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral(
+                             "glass-backup-watch.timer")},
+                        out)) {
+            QFile::remove(backupWatchUnit(
+                QStringLiteral("service")));
+            QFile::remove(backupWatchUnit(
+                QStringLiteral("timer")));
+            fail(tr("systemd could not enable the "
+                    "deleted-backup watcher: %1").arg(out));
+            return;
+        }
+        // Seed now, so only deletions after this moment are
+        // reported (not ones that already happened).
+        runTool(QStringLiteral("/bin/sh"), {scriptPath}, out);
+    } else {
+        QString out;
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("disable"),
+                 QStringLiteral("--now"),
+                 QStringLiteral("glass-backup-watch.timer")},
+                out);
+        QFile::remove(backupWatchUnit(QStringLiteral("service")));
+        QFile::remove(backupWatchUnit(QStringLiteral("timer")));
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out);
+    }
+    readAll();
+    if (m_backupNotifyOldDeleted != on)
+        fail(tr("The deleted-backup watcher did not re-read "
+                "as written."));
+    else {
+        m_status = on
+            ? tr("You will be notified when an old snapshot "
+                 "is deleted (checked hourly).")
+            : tr("Deleted-backup notifications are off.");
         emit changed();
     }
 }
