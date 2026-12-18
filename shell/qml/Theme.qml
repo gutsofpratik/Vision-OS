@@ -11,12 +11,16 @@ QtObject {
     // Reduce-Motion + motion/grid tokens until it imports GlassUI.
     property bool reduceMotion: false
     property bool reduceTransparency: false
-    readonly property color glass: light ? Qt.rgba(1, 1, 1, 0.44)
-                                         : Qt.rgba(0.10, 0.10, 0.13, 0.44)
-    readonly property color glassStrong: light ? Qt.rgba(1, 1, 1, 0.68)
-                                               : Qt.rgba(0.10, 0.10, 0.13, 0.66)
-    readonly property color chrome: light ? Qt.rgba(1, 1, 1, 0.42)
-                                          : Qt.rgba(0.08, 0.08, 0.11, 0.42)
+    // Settings ▸ Appearance glass strength (shared appearance/glassAlpha,
+    // applied in Main.qml). 0.55 reproduces the original alphas below.
+    property real glassAlpha: 0.55
+    readonly property color glass: light ? Qt.rgba(1, 1, 1, glassAlpha * 0.8)
+                                         : Qt.rgba(0.10, 0.10, 0.13, glassAlpha * 0.8)
+    readonly property color glassStrong: light
+        ? Qt.rgba(1, 1, 1, Math.min(0.88, glassAlpha + 0.13))
+        : Qt.rgba(0.10, 0.10, 0.13, Math.min(0.88, glassAlpha + 0.11))
+    readonly property color chrome: light ? Qt.rgba(1, 1, 1, glassAlpha * 0.76)
+                                          : Qt.rgba(0.08, 0.08, 0.11, glassAlpha * 0.76)
     readonly property color card: light ? Qt.rgba(1, 1, 1, 0.45)
                                         : Qt.rgba(1, 1, 1, 0.09)
     readonly property color cardHover: light ? Qt.rgba(1, 1, 1, 0.72)
@@ -30,7 +34,9 @@ QtObject {
     readonly property color text: light ? "#1d1d1f" : "white"
     readonly property color muted: light ? Qt.rgba(0, 0, 0, 0.56)
                                          : Qt.rgba(1, 1, 1, 0.64)
-    readonly property color accent: "#0a84ff" // blue ON, per Pratik Dec 16
+    // Writable: Settings ▸ Appearance accent (shared appearance/accent,
+    // applied in Main.qml). Blue ON default, per Pratik Dec 16.
+    property color accent: "#0a84ff"
     readonly property color off: light ? Qt.rgba(0, 0, 0, 0.10)
                                        : Qt.rgba(1, 1, 1, 0.20)
     readonly property string font: "Inter"
