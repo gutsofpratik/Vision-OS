@@ -2,6 +2,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
+import QtQuick.Dialogs
 import GlassUI
 import GlassSettings
 // Team1 Personal: General, Accessibility, Appearance, Menu Bar, Desktop & Dock, Displays, Search, Wallpaper, Notifications.
@@ -16,6 +17,49 @@ Flickable {
     property string pane: "General"
     property string sub: ""
     property int prefRev: 0 // bumped on prefSet so row values re-read
+    // Wallpaper (shared store, common/glasswallpaper.h): the shell
+    // desktop + lock screen render exactly these keys, live.
+    property string wpError: ""
+    property string wpTarget: "desktop" // desktop | lock (file picker)
+    function wpGet(key, fallback) {
+        var rev = root.prefRev
+        return Backend.sharedGet("wallpaper/" + key, fallback)
+    }
+    function wpSet(key, value) {
+        Backend.sharedSet("wallpaper/" + key, value)
+        root.wpError = ""
+        root.prefRev++
+    }
+    function wpBool(key, fallback) {
+        var v = root.wpGet(key, "")
+        return v === "" || v === undefined || v === null ? fallback
+            : (v === true || v === "true" || v === 1 || v === "1")
+    }
+    function wpDark() {
+        var variant = String(root.wpGet("variant", "auto"))
+        return variant === "dark" || (variant !== "light" && Theme.dark)
+    }
+    function wpSource(which) {
+        var id = String(root.wpGet(which + "Id", "first-light"))
+        if (id === "custom") {
+            var path = String(root.wpGet(which + "Custom", ""))
+            return path !== "" ? "file://" + path : ""
+        }
+        var list = Backend.wallpaperBuiltins()
+        for (var i = 0; i < list.length; ++i)
+            if (list[i].id === id)
+                return root.wpDark() ? list[i].darkUrl : list[i].lightUrl
+        return list.length > 0
+            ? (root.wpDark() ? list[0].darkUrl : list[0].lightUrl) : ""
+    }
+    function wpName(which) {
+        var id = String(root.wpGet(which + "Id", "first-light"))
+        if (id === "custom") return qsTr("Your picture")
+        var list = Backend.wallpaperBuiltins()
+        for (var i = 0; i < list.length; ++i)
+            if (list[i].id === id) return list[i].name
+        return qsTr("First Light")
+    }
     property string subTitle: ""
     property var stack: []
     property bool helpOpen: false
@@ -43,7 +87,7 @@ Flickable {
     contentHeight: col.implicitHeight + 48; clip: true
     boundsBehavior: Flickable.DragAndOvershootBounds
     flickDeceleration: 2200; maximumFlickVelocity: 4200
-    readonly property var pages: {"General": [["", [["About", "", "nav", "", "", "about", "display", "#8e8e93"], ["Software Update", "", "nav", "", "", "update", "gear", "#8e8e93"], ["Storage", "", "nav", "", "", "storage", "disk", "#8e8e93"]]], ["", [["Vision Care & Warranty", "", "nav", "", "", "warranty", "heart", "#ff3b30"]]], ["", [["Nearby Sharing & Continuity", "", "nav", "", "", "handoff", "radio", "#0a84ff"]]], ["", [["AutoFill & Passwords", "", "nav", "", "", "autofill", "lock", "#636366"], ["Date & Time", "", "nav", "", "", "datetime", "calendar", "#0a84ff"], ["Language & Region", "", "nav", "", "", "language", "globe", "#0a84ff"], ["Login Items & Extensions", "", "nav", "", "", "login-items", "list", "#8e8e93"], ["Sharing", "", "nav", "", "", "sharing", "share", "#0a84ff"], ["Startup Disk", "", "nav", "", "", "startup-disk", "disk", "#636366"], ["Backup", "", "nav", "", "", "backup", "repeat", "#30b0c7"], ["Transfer or Reset", "", "nav", "", "", "transfer", "refresh", "#8e8e93"], ["Device Management", "", "nav", "", "", "profiles", "privacy", "#636366"], ["Dictionary", "", "nav", "", "", "dictionary", "note", "#5e5ce6"]]]], "Accessibility": [["Vision", [["Screen reader", "Spoken interface for the whole system · Saved preference · backend pending", "toggle", "accessibility-screen-reader", false, ""], ["Zoom…", "Magnify the screen with keyboard or scroll", "nav", "", "", "a11y-zoom"], ["Hover text", "Show large text while hovering with a modifier key · Saved preference · backend pending", "toggle", "accessibility-hover-text", false, ""], ["Display…", "Contrast, colour, motion and pointer", "nav", "", "", "a11y-display"], ["Spoken Content…", "Speak selection and typing feedback", "nav", "", "", "a11y-speech"], ["Audio descriptions", "Play descriptions when available · Saved preference · backend pending", "toggle", "accessibility-audio-descriptions", false, ""]]], ["Hearing", [["Captions…", "Caption style and live captions", "nav", "", "", "a11y-captions"], ["Flash the screen for alerts", "Saved preference · backend pending", "toggle", "accessibility-flash-the-screen-for-alerts", false, ""], ["Mono audio", "Saved preference · backend pending", "toggle", "accessibility-mono-audio", false, ""], ["Balance", "Left–right audio balance · Saved preference · backend pending", "slider", "accessibility-balance", 0.5, ""], ["Headphone accommodations", "Saved preference · backend pending", "toggle", "accessibility-headphone-accommodations", false, ""]]], ["Motor", [["Voice control", "Control this computer with your voice · Saved preference · backend pending", "toggle", "accessibility-voice-control", false, ""], ["Keyboard…", "Sticky Keys, Slow Keys and full keyboard access", "nav", "", "", "a11y-keyboard"], ["Pointer Control…", "Mouse keys, dwell and alternative pointers", "nav", "", "", "a11y-pointer"], ["Switch control", "Saved preference · backend pending", "toggle", "accessibility-switch-control", false, ""]]], ["General", [["Accessibility Shortcut…", "Quickly turn features on or off", "nav", "", "", "a11y-shortcut"], ["Per-app settings", "Different accessibility settings per app", "info", "", "Backend pending", ""], ["Type to speak", "Saved preference · backend pending", "toggle", "accessibility-type-to-speak", false, ""]]]], "Appearance": [["Theme", [["Text highlight colour", "Saved preference · backend pending", "picker", "appearance-text-highlight-colour", ["Automatic", "Accent", "Graphite"], ""], ["Icon & widget style", "Saved preference · backend pending", "picker", "appearance-icon-widget-style", ["Default", "Dark", "Clear", "Tinted"], ""], ["Folder colour", "Saved preference · backend pending", "picker", "appearance-folder-colour", ["Automatic", "Accent", "Graphite"], ""]]], ["Windows", [["Sidebar icon size", "Saved preference · backend pending", "picker", "appearance-sidebar-icon-size", ["Small", "Medium", "Large"], ""], ["Tint windows with wallpaper colour", "Saved preference · backend pending", "toggle", "appearance-tint-windows-with-wallpaper-colour", true, ""], ["Show scroll bars", "Saved preference · backend pending", "picker", "appearance-show-scroll-bars", ["Automatic", "When scrolling", "Always"], ""], ["Click in the scroll bar to", "Saved preference · backend pending", "picker", "appearance-click-in-the-scroll-bar-to", ["Jump to the next page", "Jump to the spot that's clicked"], ""], ["Default web browser", "Browser links open in", "realInfo", "browser", "", ""]]]], "Menu Bar": [["Menu Bar", [["Automatically hide and show the menu bar", "Saved preference · backend pending", "picker", "menu-bar-automatically-hide-and-show-the-menu-bar", ["Never", "In Full Screen", "Always"], ""], ["Show menu bar background", "Saved preference · backend pending", "toggle", "menu-bar-show-menu-bar-background", true, ""], ["Recent documents, applications and servers", "Saved preference · backend pending", "picker", "menu-bar-recent-documents-applications-and-servers", ["0", "5", "10", "20"], ""]]], ["Clock", [["Clock style", "Saved preference · backend pending", "picker", "menu-bar-clock-style", ["Glass", "Text", "Analogue"], ""], ["Show date", "Saved preference · backend pending", "toggle", "menu-bar-show-date", true, ""], ["Show day of the week", "Saved preference · backend pending", "toggle", "menu-bar-show-day-of-the-week", true, ""], ["Show seconds", "Saved preference; shell clock integration pending", "toggle", "menu-bar-show-seconds", false, ""], ["Flash the time separators", "Saved preference · backend pending", "toggle", "menu-bar-flash-the-time-separators", false, ""], ["Announce the time", "Saved preference · backend pending", "toggle", "menu-bar-announce-the-time", false, ""]]], ["Controls — show in menu bar", [["Wi-Fi", "Saved preference · backend pending", "check", "menu-bar-wi-fi", true, ""], ["Bluetooth", "Saved preference · backend pending", "check", "menu-bar-bluetooth", true, ""], ["Nearby Sharing", "Saved preference · backend pending", "check", "menu-bar-airdrop-nearby-sharing", false, ""], ["Focus", "Saved preference · backend pending", "check", "menu-bar-focus", true, ""], ["Stage", "Saved preference · backend pending", "check", "menu-bar-stage-manager", false, ""], ["Screen Mirroring", "Saved preference · backend pending", "check", "menu-bar-screen-mirroring", false, ""], ["Display", "Saved preference · backend pending", "check", "menu-bar-display", false, ""], ["Sound", "Saved preference · backend pending", "check", "menu-bar-sound", true, ""], ["Now Playing", "Saved preference · backend pending", "check", "menu-bar-now-playing", true, ""], ["Accessibility shortcuts", "Saved preference · backend pending", "check", "menu-bar-accessibility-shortcuts", false, ""], ["Battery", "Saved preference · backend pending", "check", "menu-bar-battery", true, ""], ["Show battery percentage", "Saved preference · backend pending", "toggle", "menu-bar-show-battery-percentage", true, ""], ["Search", "Saved preference · backend pending", "check", "menu-bar-search", true, ""], ["VPN", "Saved preference · backend pending", "check", "menu-bar-vpn", false, ""], ["Backup", "Saved preference · backend pending", "check", "menu-bar-time-machine-backup", false, ""], ["Fast user switching menu", "Saved preference · backend pending", "picker", "menu-bar-fast-user-switching-menu", ["Full name", "Account name", "Icon", "Off"], ""], ["Show when active", "Saved preference · backend pending", "picker", "menu-bar-show-when-active", ["Always", "When Active", "Never"], ""], ["Reset controls", "Restore the default menu bar controls", "info", "", "Backend pending", ""]]]], "Desktop & Dock": [["Dock", [["Size", "Dock icon size · Saved preference · backend pending", "slider", "desktop-dock-size", 0.5, ""], ["Magnification", "Saved preference · backend pending", "toggle", "desktop-dock-magnification", true, ""], ["Magnification amount", "Saved preference · backend pending", "slider", "desktop-dock-magnification-amount", 0.5, ""], ["Position on screen", "Saved preference · backend pending", "picker", "desktop-dock-position-on-screen", ["bottom", "left", "right"], ""], ["Minimise windows using", "Saved preference · backend pending", "picker", "desktop-dock-minimise-windows-using", ["Genie", "Scale"], ""], ["Double-click a window's title bar to", "Saved preference · backend pending", "picker", "desktop-dock-double-click-a-window-s-title-bar-to", ["Zoom", "Minimise", "Do Nothing"], ""], ["Minimise windows into application icon", "Saved preference · backend pending", "toggle", "desktop-dock-minimise-windows-into-application-icon", false, ""], ["Animate opening applications", "Saved preference · backend pending", "toggle", "desktop-dock-animate-opening-applications", true, ""], ["Automatically hide and show the Dock", "Saved preference · backend pending", "toggle", "desktop-dock-automatically-hide-and-show-the-dock", false, ""], ["Show indicators for open applications", "Saved preference · backend pending", "toggle", "desktop-dock-show-indicators-for-open-applications", true, ""], ["Show suggested and recent apps in Dock", "Saved preference · backend pending", "toggle", "desktop-dock-show-suggested-and-recent-apps-in-dock", true, ""]]], ["Desktop & Stage", [["Show items on Desktop", "Saved preference · backend pending", "check", "desktop-dock-show-items-on-desktop", true, ""], ["Show items in Stage", "Saved preference · backend pending", "check", "desktop-dock-show-items-in-stage-manager", false, ""], ["Click wallpaper to reveal desktop", "Saved preference · backend pending", "picker", "desktop-dock-click-wallpaper-to-reveal-desktop", ["Always", "Only in Stage", "Never"], ""], ["Stage", "Arrange recent windows into a single strip · Saved preference · backend pending", "toggle", "desktop-dock-stage-manager", false, ""], ["Show recent apps in Stage", "Saved preference · backend pending", "toggle", "desktop-dock-show-recent-apps-in-stage-manager", true, ""], ["Show windows from an application", "Saved preference · backend pending", "picker", "desktop-dock-show-windows-from-an-application", ["All at Once", "One at a Time"], ""]]], ["Widgets", [["Show widgets on Desktop", "Saved preference · backend pending", "check", "desktop-dock-show-widgets-on-desktop", false, ""], ["Show widgets in Stage", "Saved preference · backend pending", "check", "desktop-dock-show-widgets-in-stage-manager", false, ""], ["Dim widgets on desktop", "Saved preference · backend pending", "picker", "desktop-dock-dim-widgets-on-desktop", ["Automatically", "Always", "Never"], ""], ["Default web browser", "", "realInfo", "browser", "", ""]]], ["Windows", [["Prefer tabs when opening documents", "Saved preference · backend pending", "picker", "desktop-dock-prefer-tabs-when-opening-documents", ["In Full Screen", "Always", "Never"], ""], ["Close windows when quitting an application", "Saved preference · backend pending", "toggle", "desktop-dock-close-windows-when-quitting-an-application", false, ""], ["Tile windows by dragging to screen edges", "Saved preference · backend pending", "toggle", "desktop-dock-tile-windows-by-dragging-to-screen-edges", true, ""], ["Hold Option while dragging to tile", "Saved preference · backend pending", "toggle", "desktop-dock-hold-option-while-dragging-to-tile", true, ""], ["Tiled windows have margins", "Saved preference · backend pending", "toggle", "desktop-dock-tiled-windows-have-margins", true, ""]]], ["Overview", [["Automatically rearrange Spaces based on most recent use", "Saved preference · backend pending", "toggle", "desktop-dock-automatically-rearrange-spaces-based-on-most-recent-use", true, ""], ["When switching to an application, switch to a Space with open windows", "Saved preference · backend pending", "toggle", "desktop-dock-when-switching-to-an-application-switch-to-a-space-with-open-windows", true, ""], ["Group windows by application", "Saved preference · backend pending", "toggle", "desktop-dock-group-windows-by-application", true, ""], ["Displays have separate Spaces", "Saved preference · backend pending", "toggle", "desktop-dock-displays-have-separate-spaces", true, ""], ["Hot Corners…", "Actions for each screen corner", "nav", "", "", "hot-corners"], ["Overview shortcut", "Control–Up", "info", "", "Backend pending", ""]]]], "Displays": [["Resolution & Refresh", [["Show all resolutions", "Changing resolution needs the compositor backend", "toggle", "displays-show-all-resolutions", false, ""], ["Refresh rate", "Saved preference · backend pending", "picker", "displays-refresh-rate", ["ProMotion (adaptive)", "60 Hz", "120 Hz"], ""], ["Rotation", "Saved preference · backend pending", "picker", "displays-rotation", ["Standard", "90°", "180°", "270°"], ""], ["High Dynamic Range (HDR)", "Saved preference · backend pending", "toggle", "displays-high-dynamic-range-hdr", false, ""], ["Colour profile", "Saved preference · backend pending", "picker", "displays-colour-profile", ["Glass Display", "sRGB", "Display P3"], ""]]], ["Comfort", [["Night Shift…", "Warmer colours after dark", "nav", "", "", "night-shift"], ["True Tone", "Adapt to ambient light · sensor integration pending", "toggle", "displays-true-tone", true, ""], ["Automatically adjust brightness", "Saved preference · backend pending", "toggle", "displays-automatically-adjust-brightness", true, ""]]], ["Arrangement & Advanced", [["Arrangement", "Drag displays to arrange them; mirror and main-display options", "info", "", "Backend pending", ""], ["Mirror displays", "Saved preference · backend pending", "toggle", "displays-mirror-displays", false, ""], ["Allow resolution changes from the menu bar", "Saved preference · backend pending", "toggle", "displays-allow-resolution-changes-from-the-menu-bar", false, ""], ["Show resolutions as a list", "Saved preference · backend pending", "toggle", "displays-show-resolutions-as-a-list", false, ""]]]], "Search": [["Suggestions", [["Show related content", "Saved preference · backend pending", "toggle", "search-show-related-content", true, ""], ["Show search history", "Saved preference · backend pending", "toggle", "search-show-search-history", true, ""], ["Help improve Search", "Share anonymous usage · Saved preference · backend pending", "toggle", "search-help-improve-search", false, ""], ["Clipboard history in Search", "Saved preference · backend pending", "toggle", "search-clipboard-history-in-search", true, ""]]], ["Results From", [["Applications", "Saved preference · backend pending", "check", "search-applications", true, ""], ["Files and folders", "Saved preference · backend pending", "check", "search-files-and-folders", true, ""], ["System settings", "Saved preference · backend pending", "check", "search-system-settings", true, ""], ["Clipboard history", "Saved preference · backend pending", "check", "search-clipboard-history", true, ""], ["Contacts", "Saved preference · backend pending", "check", "search-contacts", true, ""], ["Calendar events", "Saved preference · backend pending", "check", "search-calendar-events", true, ""], ["Mail and messages", "Saved preference · backend pending", "check", "search-mail-and-messages", false, ""], ["Web suggestions", "Saved preference · backend pending", "check", "search-web-suggestions", false, ""], ["Calculator and conversions", "Saved preference · backend pending", "check", "search-calculator-and-conversions", true, ""], ["Dictionary definitions", "Saved preference · backend pending", "check", "search-dictionary-definitions", true, ""]]], ["Search Privacy", [["Private folders", "Folders excluded from search results", "info", "", "Backend pending", ""], ["Search encrypted volumes", "Saved preference · backend pending", "toggle", "search-search-encrypted-volumes", false, ""], ["Rebuild search index", "Re-index files if results look wrong", "info", "", "Backend pending", ""]]], ["Keyboard", [["Show Search shortcut", "Command–Space", "info", "", "Backend pending", ""], ["Show Finder search window", "Option–Command–Space", "info", "", "Backend pending", ""]]]], "Wallpaper": [["Wallpaper", [["Current wallpaper", "Preview above — applying needs the shell backend", "info", "", "Backend pending", ""], ["Fill", "Saved preference · backend pending", "picker", "wallpaper-fill", ["Fill Screen", "Fit to Screen", "Stretch", "Centre"], ""], ["Show on all Spaces", "Saved preference · backend pending", "toggle", "wallpaper-show-on-all-spaces", true, ""], ["Show on all displays", "Saved preference · backend pending", "toggle", "wallpaper-show-on-all-displays", true, ""]]], ["Collections", [["Dynamic Wallpapers…", "Changes with time of day and appearance", "nav", "", "", "wallpaper-col"], ["Light & Dark Stills…", "", "nav", "", "", "wallpaper-col"], ["Aerials…", "Moving aerial wallpapers", "nav", "", "", "wallpaper-col"], ["Colours…", "Solid colour wallpapers", "nav", "", "", "wallpaper-col"], ["Add photo or folder…", "Use your own picture", "info", "", "Backend pending", ""]]], ["Screen Saver", [["Screen Saver…", "Saver style and clock", "nav", "", "", "screensaver"], ["Start screen saver when inactive", "Saved preference · backend pending", "picker", "wallpaper-start-screen-saver-when-inactive", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""], ["Clock appearance", "Saved preference · backend pending", "picker", "wallpaper-clock-appearance", ["Glass", "Bold", "Thin"], ""]]]], "Notifications": [["Show Previews", [["Show previews", "When notification previews show their content · Saved preference · backend pending", "picker", "notifications-show-previews", ["When unlocked", "Always", "Never"], ""], ["Hide previews while screen sharing", "Saved preference · backend pending", "toggle", "notifications-hide-previews-while-screen-sharing", true, ""]]], ["Allow Notifications", [["When the display is sleeping", "Saved preference · backend pending", "toggle", "notifications-when-the-display-is-sleeping", false, ""], ["When the screen is locked", "Saved preference · backend pending", "toggle", "notifications-when-the-screen-is-locked", true, ""], ["When mirroring or sharing the display", "Saved preference · backend pending", "toggle", "notifications-when-mirroring-or-sharing-the-display", false, ""]]], ["Summaries", [["Scheduled summary", "Deliver less urgent notifications together · Saved preference · backend pending", "toggle", "notifications-scheduled-summary", false, ""], ["Summary schedule", "Times and apps included in the summary", "info", "", "Backend pending", ""]]]]}
+    readonly property var pages: {"General":[["",[["About","","nav","","","about","display","#8e8e93"],["Software Update","","nav","","","update","gear","#8e8e93"],["Storage","","nav","","","storage","disk","#8e8e93"]]],["",[["Vision Care & Warranty","","nav","","","warranty","heart","#ff3b30"]]],["",[["Nearby Sharing & Continuity","","nav","","","handoff","radio","#0a84ff"]]],["",[["AutoFill & Passwords","","nav","","","autofill","lock","#636366"],["Date & Time","","nav","","","datetime","calendar","#0a84ff"],["Language & Region","","nav","","","language","globe","#0a84ff"],["Login Items & Extensions","","nav","","","login-items","list","#8e8e93"],["Sharing","","nav","","","sharing","share","#0a84ff"],["Startup Disk","","nav","","","startup-disk","disk","#636366"],["Backup","","nav","","","backup","repeat","#30b0c7"],["Transfer or Reset","","nav","","","transfer","refresh","#8e8e93"],["Device Management","","nav","","","profiles","privacy","#636366"],["Dictionary","","nav","","","dictionary","note","#5e5ce6"]]]],"Accessibility":[["Vision",[["Screen reader","Spoken interface for the whole system \u00b7 Saved preference \u00b7 backend pending","toggle","accessibility-screen-reader",false,""],["Zoom\u2026","Magnify the screen with keyboard or scroll","nav","","","a11y-zoom"],["Hover text","Show large text while hovering with a modifier key \u00b7 Saved preference \u00b7 backend pending","toggle","accessibility-hover-text",false,""],["Display\u2026","Contrast, colour, motion and pointer","nav","","","a11y-display"],["Spoken Content\u2026","Speak selection and typing feedback","nav","","","a11y-speech"],["Audio descriptions","Play descriptions when available \u00b7 Saved preference \u00b7 backend pending","toggle","accessibility-audio-descriptions",false,""]]],["Hearing",[["Captions\u2026","Caption style and live captions","nav","","","a11y-captions"],["Flash the screen for alerts","Saved preference \u00b7 backend pending","toggle","accessibility-flash-the-screen-for-alerts",false,""],["Mono audio","Saved preference \u00b7 backend pending","toggle","accessibility-mono-audio",false,""],["Balance","Left\u2013right audio balance \u00b7 Saved preference \u00b7 backend pending","slider","accessibility-balance",0.5,""],["Headphone accommodations","Saved preference \u00b7 backend pending","toggle","accessibility-headphone-accommodations",false,""]]],["Motor",[["Voice control","Control this computer with your voice \u00b7 Saved preference \u00b7 backend pending","toggle","accessibility-voice-control",false,""],["Keyboard\u2026","Sticky Keys, Slow Keys and full keyboard access","nav","","","a11y-keyboard"],["Pointer Control\u2026","Mouse keys, dwell and alternative pointers","nav","","","a11y-pointer"],["Switch control","Saved preference \u00b7 backend pending","toggle","accessibility-switch-control",false,""]]],["General",[["Accessibility Shortcut\u2026","Quickly turn features on or off","nav","","","a11y-shortcut"],["Per-app settings","Different accessibility settings per app","info","","Backend pending",""],["Type to speak","Saved preference \u00b7 backend pending","toggle","accessibility-type-to-speak",false,""]]]],"Appearance":[["Theme",[["Text highlight colour","Saved preference \u00b7 backend pending","picker","appearance-text-highlight-colour",["Automatic","Accent","Graphite"],""],["Icon & widget style","Saved preference \u00b7 backend pending","picker","appearance-icon-widget-style",["Default","Dark","Clear","Tinted"],""],["Folder colour","Saved preference \u00b7 backend pending","picker","appearance-folder-colour",["Automatic","Accent","Graphite"],""]]],["Windows",[["Sidebar icon size","Saved preference \u00b7 backend pending","picker","appearance-sidebar-icon-size",["Small","Medium","Large"],""],["Tint windows with wallpaper colour","Saved preference \u00b7 backend pending","toggle","appearance-tint-windows-with-wallpaper-colour",true,""],["Show scroll bars","Saved preference \u00b7 backend pending","picker","appearance-show-scroll-bars",["Automatic","When scrolling","Always"],""],["Click in the scroll bar to","Saved preference \u00b7 backend pending","picker","appearance-click-in-the-scroll-bar-to",["Jump to the next page","Jump to the spot that's clicked"],""],["Default web browser","Browser links open in","realInfo","browser","",""]]]],"Menu Bar":[["Menu Bar",[["Automatically hide and show the menu bar","Saved preference \u00b7 backend pending","picker","menu-bar-automatically-hide-and-show-the-menu-bar",["Never","In Full Screen","Always"],""],["Show menu bar background","","toggle","menu-bar-show-menu-bar-background",true,""],["Recent documents, applications and servers","Saved preference \u00b7 backend pending","picker","menu-bar-recent-documents-applications-and-servers",["0","5","10","20"],""]]],["Clock",[["Clock style","Saved preference \u00b7 backend pending","picker","menu-bar-clock-style",["Glass","Text","Analogue"],""],["Show date","","toggle","menu-bar-show-date",true,""],["Show day of the week","","toggle","menu-bar-show-day-of-the-week",true,""],["Show seconds","","toggle","menu-bar-show-seconds",false,""],["Flash the time separators","Saved preference \u00b7 backend pending","toggle","menu-bar-flash-the-time-separators",false,""],["Announce the time","Saved preference \u00b7 backend pending","toggle","menu-bar-announce-the-time",false,""]]],["Controls \u2014 show in menu bar",[["Wi-Fi","","check","menu-bar-wi-fi",true,""],["Bluetooth","","check","menu-bar-bluetooth",true,""],["Nearby Sharing","Saved preference \u00b7 backend pending","check","menu-bar-airdrop-nearby-sharing",false,""],["Focus","Saved preference \u00b7 backend pending","check","menu-bar-focus",true,""],["Stage","Saved preference \u00b7 backend pending","check","menu-bar-stage-manager",false,""],["Screen Mirroring","Saved preference \u00b7 backend pending","check","menu-bar-screen-mirroring",false,""],["Display","Saved preference \u00b7 backend pending","check","menu-bar-display",false,""],["Sound","","check","menu-bar-sound",true,""],["Now Playing","Saved preference \u00b7 backend pending","check","menu-bar-now-playing",true,""],["Accessibility shortcuts","Saved preference \u00b7 backend pending","check","menu-bar-accessibility-shortcuts",false,""],["Battery","","check","menu-bar-battery",true,""],["Show battery percentage","","toggle","menu-bar-show-battery-percentage",true,""],["Search","","check","menu-bar-search",true,""],["VPN","Saved preference \u00b7 backend pending","check","menu-bar-vpn",false,""],["Backup","Saved preference \u00b7 backend pending","check","menu-bar-time-machine-backup",false,""],["Fast user switching menu","Saved preference \u00b7 backend pending","picker","menu-bar-fast-user-switching-menu",["Full name","Account name","Icon","Off"],""],["Show when active","Saved preference \u00b7 backend pending","picker","menu-bar-show-when-active",["Always","When Active","Never"],""],["Reset controls","Restore the default menu bar controls","info","","Backend pending",""]]]],"Desktop & Dock":[["Dock",[["Size","Dock icon size","slider","desktop-dock-size",0.5,""],["Magnification","","toggle","desktop-dock-magnification",true,""],["Magnification amount","","slider","desktop-dock-magnification-amount",0.5,""],["Position on screen","Saved preference \u00b7 left/right Dock not available yet","picker","desktop-dock-position-on-screen",["bottom","left","right"],""],["Minimise windows using","Saved preference \u00b7 backend pending","picker","desktop-dock-minimise-windows-using",["Genie","Scale"],""],["Double-click a window's title bar to","Saved preference \u00b7 backend pending","picker","desktop-dock-double-click-a-window-s-title-bar-to",["Zoom","Minimise","Do Nothing"],""],["Minimise windows into application icon","Saved preference \u00b7 backend pending","toggle","desktop-dock-minimise-windows-into-application-icon",false,""],["Animate opening applications","Saved preference \u00b7 backend pending","toggle","desktop-dock-animate-opening-applications",true,""],["Automatically hide and show the Dock","Space stays reserved for now","toggle","desktop-dock-automatically-hide-and-show-the-dock",false,""],["Show indicators for open applications","","toggle","desktop-dock-show-indicators-for-open-applications",true,""],["Show suggested and recent apps in Dock","Saved preference \u00b7 backend pending","toggle","desktop-dock-show-suggested-and-recent-apps-in-dock",true,""]]],["Desktop & Stage",[["Show items on Desktop","Clean desktop \u2014 desktop icons aren't available yet","info","desktop-dock-show-items-on-desktop","Not available",""],["Show items in Stage","Saved preference \u00b7 backend pending","check","desktop-dock-show-items-in-stage-manager",false,""],["Click wallpaper to reveal desktop","Saved preference \u00b7 backend pending","picker","desktop-dock-click-wallpaper-to-reveal-desktop",["Always","Only in Stage","Never"],""],["Stage","Arrange recent windows into a single strip \u00b7 Saved preference \u00b7 backend pending","toggle","desktop-dock-stage-manager",false,""],["Show recent apps in Stage","Saved preference \u00b7 backend pending","toggle","desktop-dock-show-recent-apps-in-stage-manager",true,""],["Show windows from an application","Saved preference \u00b7 backend pending","picker","desktop-dock-show-windows-from-an-application",["All at Once","One at a Time"],""]]],["Widgets",[["Show widgets on Desktop","Menu bar widgets panel","check","desktop-dock-show-widgets-on-desktop",true,""],["Show widgets in Stage","Saved preference \u00b7 backend pending","check","desktop-dock-show-widgets-in-stage-manager",false,""],["Dim widgets on desktop","Saved preference \u00b7 backend pending","picker","desktop-dock-dim-widgets-on-desktop",["Automatically","Always","Never"],""],["Default web browser","","realInfo","browser","",""]]],["Windows",[["Prefer tabs when opening documents","Saved preference \u00b7 backend pending","picker","desktop-dock-prefer-tabs-when-opening-documents",["In Full Screen","Always","Never"],""],["Close windows when quitting an application","Saved preference \u00b7 backend pending","toggle","desktop-dock-close-windows-when-quitting-an-application",false,""],["Tile windows by dragging to screen edges","Saved preference \u00b7 backend pending","toggle","desktop-dock-tile-windows-by-dragging-to-screen-edges",true,""],["Hold Option while dragging to tile","Saved preference \u00b7 backend pending","toggle","desktop-dock-hold-option-while-dragging-to-tile",true,""],["Tiled windows have margins","Saved preference \u00b7 backend pending","toggle","desktop-dock-tiled-windows-have-margins",true,""]]],["Overview",[["Automatically rearrange Spaces based on most recent use","Saved preference \u00b7 backend pending","toggle","desktop-dock-automatically-rearrange-spaces-based-on-most-recent-use",true,""],["When switching to an application, switch to a Space with open windows","Saved preference \u00b7 backend pending","toggle","desktop-dock-when-switching-to-an-application-switch-to-a-space-with-open-windows",true,""],["Group windows by application","Saved preference \u00b7 backend pending","toggle","desktop-dock-group-windows-by-application",true,""],["Displays have separate Spaces","Saved preference \u00b7 backend pending","toggle","desktop-dock-displays-have-separate-spaces",true,""],["Hot Corners\u2026","Actions for each screen corner","nav","","","hot-corners"],["Overview shortcut","Control\u2013Up","info","","Backend pending",""]]]],"Displays":[["Resolution & Refresh",[["Show all resolutions","Changing resolution needs the compositor backend","toggle","displays-show-all-resolutions",false,""],["Refresh rate","Saved preference \u00b7 backend pending","picker","displays-refresh-rate",["ProMotion (adaptive)","60 Hz","120 Hz"],""],["Rotation","Saved preference \u00b7 backend pending","picker","displays-rotation",["Standard","90\u00b0","180\u00b0","270\u00b0"],""],["High Dynamic Range (HDR)","Saved preference \u00b7 backend pending","toggle","displays-high-dynamic-range-hdr",false,""],["Colour profile","Saved preference \u00b7 backend pending","picker","displays-colour-profile",["Glass Display","sRGB","Display P3"],""]]],["Comfort",[["Night Shift\u2026","Warmer colours after dark","nav","","","night-shift"],["True Tone","Adapt to ambient light \u00b7 sensor integration pending","toggle","displays-true-tone",true,""],["Automatically adjust brightness","Saved preference \u00b7 backend pending","toggle","displays-automatically-adjust-brightness",true,""]]],["Arrangement & Advanced",[["Arrangement","Drag displays to arrange them; mirror and main-display options","info","","Backend pending",""],["Mirror displays","Saved preference \u00b7 backend pending","toggle","displays-mirror-displays",false,""],["Allow resolution changes from the menu bar","Saved preference \u00b7 backend pending","toggle","displays-allow-resolution-changes-from-the-menu-bar",false,""],["Show resolutions as a list","Saved preference \u00b7 backend pending","toggle","displays-show-resolutions-as-a-list",false,""]]]],"Search":[["Suggestions",[["Show related content","Saved preference \u00b7 backend pending","toggle","search-show-related-content",true,""],["Show search history","Saved preference \u00b7 backend pending","toggle","search-show-search-history",true,""],["Help improve Search","Share anonymous usage \u00b7 Saved preference \u00b7 backend pending","toggle","search-help-improve-search",false,""],["Clipboard history in Search","Saved preference \u00b7 backend pending","toggle","search-clipboard-history-in-search",true,""]]],["Results From",[["Applications","Saved preference \u00b7 backend pending","check","search-applications",true,""],["Files and folders","Saved preference \u00b7 backend pending","check","search-files-and-folders",true,""],["System settings","Saved preference \u00b7 backend pending","check","search-system-settings",true,""],["Clipboard history","Saved preference \u00b7 backend pending","check","search-clipboard-history",true,""],["Contacts","Saved preference \u00b7 backend pending","check","search-contacts",true,""],["Calendar events","Saved preference \u00b7 backend pending","check","search-calendar-events",true,""],["Mail and messages","Saved preference \u00b7 backend pending","check","search-mail-and-messages",false,""],["Web suggestions","Saved preference \u00b7 backend pending","check","search-web-suggestions",false,""],["Calculator and conversions","Saved preference \u00b7 backend pending","check","search-calculator-and-conversions",true,""],["Dictionary definitions","Saved preference \u00b7 backend pending","check","search-dictionary-definitions",true,""]]],["Search Privacy",[["Private folders","Folders excluded from search results","info","","Backend pending",""],["Search encrypted volumes","Saved preference \u00b7 backend pending","toggle","search-search-encrypted-volumes",false,""],["Rebuild search index","Re-index files if results look wrong","info","","Backend pending",""]]],["Keyboard",[["Show Search shortcut","Command\u2013Space","info","","Backend pending",""],["Show Finder search window","Option\u2013Command\u2013Space","info","","Backend pending",""]]]],"Wallpaper":[["Screen Saver",[["Screen Saver\u2026","Saver style and clock","nav","","","screensaver"],["Start screen saver when inactive","Saved preference \u00b7 backend pending","picker","wallpaper-start-screen-saver-when-inactive",["Never","5 minutes","10 minutes","20 minutes"],""],["Clock appearance","Saved preference \u00b7 backend pending","picker","wallpaper-clock-appearance",["Glass","Bold","Thin"],""]]]],"Notifications":[["Show Previews",[["Show previews","When notification previews show their content \u00b7 Saved preference \u00b7 backend pending","picker","notifications-show-previews",["When unlocked","Always","Never"],""],["Hide previews while screen sharing","Saved preference \u00b7 backend pending","toggle","notifications-hide-previews-while-screen-sharing",true,""]]],["Allow Notifications",[["When the display is sleeping","Saved preference \u00b7 backend pending","toggle","notifications-when-the-display-is-sleeping",false,""],["When the screen is locked","Saved preference \u00b7 backend pending","toggle","notifications-when-the-screen-is-locked",true,""],["When mirroring or sharing the display","Saved preference \u00b7 backend pending","toggle","notifications-when-mirroring-or-sharing-the-display",false,""]]],["Summaries",[["Scheduled summary","Deliver less urgent notifications together \u00b7 Saved preference \u00b7 backend pending","toggle","notifications-scheduled-summary",false,""],["Summary schedule","Times and apps included in the summary","info","","Backend pending",""]]]]}
     readonly property var subpages: {"about": [["", [["Name", "", "realInfo", "hostname", "", ""], ["Processor", "", "realInfo", "processor", "", ""], ["Graphics", "", "realInfo", "graphics", "", ""], ["Memory", "", "realInfo", "memory", "", ""], ["Display", "", "realInfo", "displaySummary", "", ""], ["Storage", "", "realInfo", "storageSummary", "", ""]]], ["", [["Operating system", "", "realInfo", "os", "", ""], ["Kernel", "", "realInfo", "kernel", "", ""], ["Architecture", "", "realInfo", "arch", "", ""], ["Qt version", "", "realInfo", "qt", "", ""], ["Uptime", "", "realInfo", "uptime", "", ""], ["Signed in as", "", "realInfo", "user", "", ""], ["Home folder", "", "realInfo", "home", "", ""]]], ["", [["Serial number", "Read from firmware when available", "info", "", "Backend pending", ""], ["System report…", "Full hardware, network and software report", "info", "", "Backend pending", ""], ["Regulatory information", "", "info", "", "Backend pending", ""]]]], "update": [], "storage": [], "warranty": [["", [["Coverage status", "No coverage record exists yet — Vision Care has no backend, so nothing here claims cover", "info", "", "Backend pending", ""], ["This device", "", "realInfo", "hostname", "", ""], ["Serial number", "Read from firmware when available", "info", "", "Backend pending", ""]]], ["", [["Check coverage…", "Look up cover for this device", "info", "", "Backend pending", ""], ["Add a proof of purchase…", "", "info", "", "Backend pending", ""], ["Remind me before cover ends", "Saved preference · backend pending", "toggle", "warranty-remind", true, ""], ["Repair & service options", "Service centres and mail-in repair", "info", "", "Backend pending", ""]]]], "autofill": [["", [["AutoFill passwords", "Fill saved passwords in apps and websites · Saved preference · backend pending", "toggle", "autofill-passwords", true, ""], ["AutoFill passkeys", "Saved preference · backend pending", "toggle", "autofill-passkeys", true, ""], ["AutoFill credit cards", "Saved preference · backend pending", "toggle", "autofill-cards", false, ""], ["AutoFill contact information", "Saved preference · backend pending", "toggle", "autofill-contact", false, ""]]], ["", [["Verification codes", "Saved preference · backend pending", "picker", "autofill-codes", ["Delete after use", "Keep", "Ask"], ""], ["Password manager", "Where AutoFill reads from · Saved preference · backend pending", "picker", "autofill-manager", ["Glass Passwords", "System keyring"], ""], ["Set up AutoFill…", "Choose what may be filled, per app", "info", "", "Backend pending", ""], ["Open Passwords…", "Manage saved passwords and passkeys", "info", "", "Backend pending", ""]]]], "handoff": [["Nearby Sharing", [["Device name", "Name other devices see", "realInfo", "hostname", "", ""], ["Receive from", "Who can send you files nearby · Saved preference · backend pending", "picker", "handoff-receive-from", ["Contacts Only", "Everyone for 10 Minutes", "No One"], ""], ["Show in menu bar", "Saved preference · backend pending", "toggle", "handoff-menu-bar", false, ""]]], ["Continuity", [["Handoff", "Continue what you are doing on another device · Saved preference · backend pending", "toggle", "handoff-handoff", false, ""], ["Shared clipboard", "Copy on one device, paste on another · Saved preference · backend pending", "toggle", "handoff-shared-clipboard", false, ""], ["Use watch/phone to unlock", "Saved preference · backend pending", "toggle", "handoff-unlock", false, ""]]], ["AirPlay Receiver", [["AirPlay receiver", "Let other devices stream to this computer · Saved preference · backend pending", "toggle", "handoff-airplay-receiver", false, ""], ["Allow AirPlay from", "Saved preference · backend pending", "picker", "handoff-allow-airplay-from", ["Current User", "Anyone on the Same Network", "Everyone"], ""], ["Require password for AirPlay", "Saved preference · backend pending", "toggle", "handoff-require-password-for-airplay", false, ""]]]], "login-items": [["Open at Login", [["No login items", "Nothing opens automatically yet — login-items backend pending", "info", "", "Backend pending", ""], ["Add item…", "", "info", "", "Backend pending", ""]]], ["Allow in Background", [["Per-app background activity", "Apps that may run when closed", "info", "", "Backend pending", ""], ["Notify when background items are added", "Saved preference · backend pending", "toggle", "login-items-notify", true, ""]]], ["Extensions", [["Extensions", "Files, share, action and quick-look extensions", "info", "", "None installed", ""], ["Added extensions", "Extensions added by apps", "info", "", "Backend pending", ""]]]], "sharing": [["", [["Computer name", "Name other devices see", "realInfo", "hostname", "", ""], ["Local hostname", "Address on the local network", "info", "", "Backend pending", ""]]], ["", [["File sharing", "Share folders over the local network · Saved preference · backend pending", "toggle", "sharing-file-sharing", false, ""], ["Media sharing", "Saved preference · backend pending", "toggle", "sharing-media-sharing", false, ""], ["Screen sharing", "Saved preference · backend pending", "toggle", "sharing-screen-sharing", false, ""], ["Printer sharing", "Saved preference · backend pending", "toggle", "sharing-printer-sharing", false, ""], ["Internet sharing", "Share this connection with other devices · Saved preference · backend pending", "toggle", "sharing-internet-sharing", false, ""], ["Bluetooth sharing", "Saved preference · backend pending", "toggle", "sharing-bluetooth-sharing", false, ""]]], ["", [["Remote login (SSH)", "Off by default; allow access per user · Saved preference · backend pending", "toggle", "sharing-remote-login-ssh", false, ""], ["Remote management", "Saved preference · backend pending", "toggle", "sharing-remote-management", false, ""], ["Shared folders", "Folders and who may access them", "info", "", "Backend pending", ""]]]], "datetime": [["", [["Date and time", "Current system date and time", "realInfo", "dateTime", "", ""], ["Time zone", "", "realInfo", "timezone", "", ""], ["Set date and time automatically", "Saved preference · backend pending", "toggle", "datetime-set-date-and-time-automatically", true, ""], ["Time source", "Network time server in use", "info", "", "Backend pending", ""]]], ["", [["Set time zone automatically using location", "Saved preference · backend pending", "toggle", "datetime-set-time-zone-automatically-using-location", true, ""], ["Closest city", "Saved preference · backend pending", "picker", "datetime-closest-city", ["Kolkata — India", "Mumbai — India", "Delhi — India"], ""]]], ["", [["24-hour time", "Saved preference · backend pending", "toggle", "datetime-24-hour-time", true, ""], ["Date format", "Saved preference · backend pending", "picker", "datetime-date-format", ["d MMM yyyy", "dd/MM/yyyy", "MM/dd/yyyy"], ""], ["Set date and time manually…", "", "info", "", "Backend pending", ""]]]], "language": [["Preferred Languages", [["Language", "System language in use", "realInfo", "language", "", ""], ["Preferred languages", "English · हिन्दी · मराठी · Hinglish", "info", "", "", ""], ["Add language…", "", "info", "", "Backend pending", ""], ["Applications", "Language per app", "info", "", "Backend pending", ""]]], ["Region", [["Region", "Saved preference · backend pending", "picker", "language-region", ["India", "United States", "United Kingdom"], ""], ["Calendar", "Saved preference · backend pending", "picker", "language-calendar", ["Gregorian", "Buddhist", "Islamic"], ""], ["Temperature", "Saved preference · backend pending", "picker", "language-temperature", ["°C", "°F"], ""], ["Measurement system", "Saved preference · backend pending", "picker", "language-measurement-system", ["Metric", "US", "UK"], ""], ["First day of week", "Saved preference · backend pending", "picker", "language-first-day-of-week", ["Monday", "Sunday", "Saturday"], ""], ["Number format", "Saved preference · backend pending", "picker", "language-number-format", ["1,00,000", "100,000"], ""]]], ["", [["Live Text", "Select text in images · Saved preference · backend pending", "toggle", "language-live-text", true, ""], ["Translation languages", "Downloaded languages for offline translation", "info", "", "Backend pending", ""]]]], "dictionary": [["", [["English (India)", "Saved preference · backend pending", "check", "dictionary-english-india", true, ""], ["हिन्दी", "Saved preference · backend pending", "check", "dictionary-hindi", false, ""], ["मराठी", "Saved preference · backend pending", "check", "dictionary-marathi", false, ""], ["Thesaurus", "Saved preference · backend pending", "check", "dictionary-thesaurus", true, ""]]], ["", [["Look up in Dictionary", "Show definitions from selected text · Saved preference · backend pending", "toggle", "dictionary-lookup", true, ""], ["Download dictionaries", "For offline look-up", "info", "", "Backend pending", ""]]]], "backup": [["", [["Backup disk", "None selected", "info", "", "Backend pending", ""], ["Add backup disk…", "", "info", "", "Backend pending", ""], ["Back up automatically", "Saved preference · backend pending", "picker", "backup-back-up-automatically", ["Hourly", "Daily", "Manually"], ""], ["Encrypt backups", "Saved preference · backend pending", "toggle", "backup-encrypt", true, ""]]], ["", [["Back up on battery power", "Saved preference · backend pending", "toggle", "backup-back-up-on-battery-power", false, ""], ["Notify after old backups are deleted", "Saved preference · backend pending", "toggle", "backup-notify-after-old-backups-are-deleted", true, ""], ["Last backup", "Never", "info", "", "", ""], ["Oldest backup", "", "info", "", "Backend pending", ""]]], ["", [["Back up now", "Snapshot backup backend pending", "info", "", "Backend pending", ""], ["Exclude folders…", "Folders left out of backups", "info", "", "Backend pending", ""], ["Restore…", "Browse and restore from a backup", "info", "", "Backend pending", ""]]]], "startup-disk": [["", [["Boot volume", "This system disk — selected", "info", "", "Selected", ""], ["Storage", "", "realInfo", "storageSummary", "", ""]]], ["", [["Restart from another disk…", "Choose a different startup volume", "info", "", "Backend pending", ""], ["Target disk mode", "Use this computer as an external disk", "info", "", "Backend pending", ""], ["Startup security…", "Secure boot and external boot policy", "info", "", "Backend pending", ""]]]], "transfer": [["", [["Transfer from another computer", "Move accounts, apps and files with Migration Assistant", "info", "", "Backend pending", ""], ["Transfer from a backup", "Restore from a Backup snapshot", "info", "", "Backend pending", ""]]], ["", [["Erase all content and settings", "Lives in the installer — not available here, and never faked", "info", "", "Backend pending", ""], ["Prepare for sale or trade-in", "Sign out, erase and reset, step by step", "info", "", "Backend pending", ""]]]], "profiles": [["", [["Profiles", "None installed", "info", "", "", ""], ["Enrolment status", "Not managed by an organisation", "info", "", "", ""]]], ["", [["Add profile…", "Install a configuration profile from your organisation", "info", "", "Backend pending", ""], ["Managed by", "Organisation managing this device", "info", "", "Backend pending", ""]]]], "a11y-zoom": [["Zoom", [["Use keyboard shortcuts to zoom", "Saved preference · backend pending", "toggle", "a11y-zoom-use-keyboard-shortcuts-to-zoom", false, ""], ["Use scroll gesture with modifier key to zoom", "Saved preference · backend pending", "toggle", "a11y-zoom-use-scroll-gesture-with-modifier-key-to-zoom", false, ""], ["Zoom style", "Saved preference · backend pending", "picker", "a11y-zoom-zoom-style", ["Full screen", "Split screen", "Picture in picture"], ""], ["Follow keyboard focus", "Saved preference · backend pending", "toggle", "a11y-zoom-follow-keyboard-focus", true, ""], ["Maximum zoom", "Saved preference · backend pending", "slider", "a11y-zoom-maximum-zoom", 0.4, ""]]]], "a11y-display": [["Display", [["Invert colours", "Saved preference · backend pending", "toggle", "a11y-display-invert-colours", false, ""], ["Colour filters", "Saved preference · backend pending", "toggle", "a11y-display-colour-filters", false, ""], ["Filter type", "Saved preference · backend pending", "picker", "a11y-display-filter-type", ["Greyscale", "Red/Green", "Green/Red", "Blue/Yellow"], ""], ["Filter intensity", "Saved preference · backend pending", "slider", "a11y-display-filter-intensity", 0.5, ""], ["Reduce motion", "Calmer animations across the system — applies immediately", "realToggle", "reduceMotion", "", ""], ["Reduce transparency", "More solid glass surfaces — applies immediately", "realToggle", "reduceTransparency", "", ""], ["Increase contrast", "Saved preference · backend pending", "toggle", "a11y-display-increase-contrast", false, ""], ["Differentiate without colour", "Saved preference · backend pending", "toggle", "a11y-display-differentiate-without-colour", false, ""], ["Reduce flashing lights", "Saved preference · backend pending", "toggle", "a11y-display-reduce-flashing-lights", false, ""], ["Auto-play animated images", "Saved preference · backend pending", "toggle", "a11y-display-auto-play-animated-images", true, ""], ["Pointer size", "Saved preference · backend pending", "slider", "a11y-display-pointer-size", 0.3, ""], ["Pointer colour", "Saved preference · backend pending", "picker", "a11y-display-pointer-colour", ["White", "Black", "Accent"], ""]]]], "a11y-speech": [["Spoken Content", [["Speak selection", "Saved preference · backend pending", "toggle", "a11y-speech-speak-selection", false, ""], ["Speak typing feedback", "Saved preference · backend pending", "toggle", "a11y-speech-speak-typing-feedback", false, ""], ["System voice", "Saved preference · backend pending", "picker", "a11y-speech-system-voice", ["Default", "Hindi", "Marathi"], ""], ["Speaking rate", "Saved preference · backend pending", "slider", "a11y-speech-speaking-rate", 0.5, ""], ["Speak announcements", "Saved preference · backend pending", "toggle", "a11y-speech-speak-announcements", false, ""]]]], "a11y-captions": [["Captions", [["Caption style", "Saved preference · backend pending", "picker", "a11y-captions-caption-style", ["Default", "Large text", "Classic", "Transparent background"], ""], ["Live captions", "Caption audio playing on this computer · Saved preference · backend pending", "toggle", "a11y-captions-live-captions", false, ""], ["Prefer closed captions and subtitles", "Saved preference · backend pending", "toggle", "a11y-captions-prefer-closed-captions-and-subtitles", true, ""]]]], "a11y-keyboard": [["Keyboard", [["Sticky Keys", "Press modifier keys one at a time · Saved preference · backend pending", "toggle", "a11y-keyboard-sticky-keys", false, ""], ["Slow Keys", "Delay before a key press registers · Saved preference · backend pending", "toggle", "a11y-keyboard-slow-keys", false, ""], ["Key repeat delay", "Saved preference · backend pending", "slider", "a11y-keyboard-key-repeat-delay", 0.4, ""], ["Key repeat rate", "Saved preference · backend pending", "slider", "a11y-keyboard-key-repeat-rate", 0.7, ""], ["Full Keyboard Access", "Control the whole interface from the keyboard · Saved preference · backend pending", "toggle", "a11y-keyboard-full-keyboard-access", false, ""], ["Press the fn key to show accessibility controls", "Saved preference · backend pending", "toggle", "a11y-keyboard-press-the-fn-key-to-show-accessibility-controls", false, ""]]]], "a11y-pointer": [["Pointer Control", [["Mouse Keys", "Move the pointer with the numeric keypad · Saved preference · backend pending", "toggle", "a11y-pointer-mouse-keys", false, ""], ["Dwell control", "Click by resting the pointer · Saved preference · backend pending", "toggle", "a11y-pointer-dwell-control", false, ""], ["Head pointer", "Move the pointer with head movement · Saved preference · backend pending", "toggle", "a11y-pointer-head-pointer", false, ""], ["Ignore built-in trackpad when a mouse is present", "Saved preference · backend pending", "toggle", "a11y-pointer-ignore-built-in-trackpad-when-a-mouse-is-present", false, ""], ["Double-click speed", "Saved preference · backend pending", "slider", "a11y-pointer-double-click-speed", 0.5, ""], ["Scrolling speed", "Saved preference · backend pending", "slider", "a11y-pointer-scrolling-speed", 0.5, ""]]]], "a11y-shortcut": [["Accessibility Shortcut", [["Screen reader", "Saved preference · backend pending", "check", "a11y-shortcut-screen-reader", false, ""], ["Zoom", "Saved preference · backend pending", "check", "a11y-shortcut-zoom", true, ""], ["Colour filters", "Saved preference · backend pending", "check", "a11y-shortcut-colour-filters", false, ""], ["Reduce motion", "Saved preference · backend pending", "check", "a11y-shortcut-reduce-motion", false, ""], ["Voice control", "Saved preference · backend pending", "check", "a11y-shortcut-voice-control", false, ""], ["Shortcut", "Triple-press the power key, or Option–Command–F5", "info", "", "Backend pending", ""]]]], "hot-corners": [["Hot Corners", [["Top-left corner", "Saved preference · backend pending", "picker", "hot-corners-top-left-corner", ["Overview", "Search", "Desktop", "Lock Screen", "—"], ""], ["Top-right corner", "Saved preference · backend pending", "picker", "hot-corners-top-right-corner", ["Search", "Overview", "Desktop", "Lock Screen", "—"], ""], ["Bottom-left corner", "Saved preference · backend pending", "picker", "hot-corners-bottom-left-corner", ["Desktop", "Overview", "Search", "Lock Screen", "—"], ""], ["Bottom-right corner", "Saved preference · backend pending", "picker", "hot-corners-bottom-right-corner", ["Lock Screen", "Desktop", "Overview", "Search", "—"], ""], ["Require modifier key", "Saved preference · backend pending", "toggle", "hot-corners-require-modifier-key", false, ""]]]], "night-shift": [["Night Shift", [["Schedule", "Saved preference · backend pending", "picker", "night-shift-schedule", ["Off", "Sunset to Sunrise", "Custom"], ""], ["Turn on until tomorrow", "One-night override", "info", "", "Backend pending", ""], ["Colour temperature", "Less warm to more warm · Saved preference · backend pending", "slider", "night-shift-colour-temperature", 0.5, ""]]]], "wallpaper-col": [["Collection", [["Wallpapers", "Thumbnails appear here when the wallpaper backend lands — nothing is applied yet", "info", "", "Backend pending", ""], ["Shuffle wallpapers", "Saved preference · backend pending", "toggle", "wallpaper-col-shuffle-wallpapers", false, ""], ["Change picture", "Saved preference · backend pending", "picker", "wallpaper-col-change-picture", ["Every hour", "Every day", "At login"], ""]]]], "screensaver": [["Screen Saver", [["Style", "Saved preference · backend pending", "picker", "screensaver-style", ["Glass Drift", "Aerials", "Photos", "Clock"], ""], ["Show clock on screen saver", "Saved preference · backend pending", "toggle", "screensaver-show-clock-on-screen-saver", true, ""], ["Start when inactive", "Saved preference · backend pending", "picker", "screensaver-start-when-inactive", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""]]]], "notif-app": [["", [["Allow notifications", "Allow {app} to send notifications · Saved preference · backend pending", "toggle", "notif-app-allow-notifications-{app}", true, ""]]], ["Show on", [["Desktop", "Saved preference · backend pending", "toggle", "notif-app-desktop", true, ""], ["Notification Centre", "Saved preference · backend pending", "toggle", "notif-app-notification-centre", true, ""], ["Lock Screen", "Saved preference · backend pending", "toggle", "notif-app-lock-screen", true, ""]]], ["Alert Style", [["Style", "Temporary banners disappear automatically; persistent stay until dismissed · Saved preference · backend pending", "picker", "notif-app-style", ["Temporary", "Persistent", "None"], ""]]], ["Options", [["Time sensitive notifications", "Break through Focus when urgent · Saved preference · backend pending", "toggle", "notif-app-time-sensitive-notifications", true, ""], ["Badge app icon", "Saved preference · backend pending", "toggle", "notif-app-badge-app-icon", true, ""], ["Play sound for notifications", "Saved preference · backend pending", "toggle", "notif-app-play-sound-for-notifications", true, ""], ["Show previews", "Saved preference · backend pending", "picker", "notif-app-show-previews", ["When unlocked", "Always", "Never"], ""], ["Notification grouping", "Saved preference · backend pending", "picker", "notif-app-notification-grouping", ["Automatic", "By app", "Off"], ""]]]]}
     readonly property var sections: root.sub.length > 0
         ? (root.subpages[root.sub] || []) : (root.pages[root.pane] || [])
@@ -161,6 +205,31 @@ Flickable {
         readonly property string target: rw.row[5] || ""
         readonly property string icon: rw.row[6] || ""
         readonly property string chip: rw.row[7] || "#8e8e93"
+        // Rows the shell actually consumes live in the shared store
+        // (customize/<key>); everything else stays Settings-local and
+        // keeps its "backend pending" detail. Keep in sync with the
+        // shell readers (Dock/MenuBar/WidgetsPanel).
+        readonly property bool shared: [
+            "desktop-dock-size", "desktop-dock-magnification",
+            "desktop-dock-magnification-amount",
+            "desktop-dock-automatically-hide-and-show-the-dock",
+            "desktop-dock-show-indicators-for-open-applications",
+            "desktop-dock-show-widgets-on-desktop",
+            "menu-bar-show-menu-bar-background", "menu-bar-show-date",
+            "menu-bar-show-day-of-the-week", "menu-bar-show-seconds",
+            "menu-bar-wi-fi", "menu-bar-bluetooth", "menu-bar-sound",
+            "menu-bar-battery", "menu-bar-show-battery-percentage",
+            "menu-bar-search"].indexOf(rw.key) >= 0
+        function getPref(fallback) {
+            return rw.shared
+                ? Backend.sharedGet("customize/" + rw.key, fallback)
+                : Backend.prefGet("glass-settings-team1", rw.key, fallback)
+        }
+        function setPref(value) {
+            if (rw.shared) Backend.sharedSet("customize/" + rw.key, value)
+            else Backend.prefSet("glass-settings-team1", rw.key, value)
+            root.prefRev++
+        }
         width: parent ? parent.width : 520
         implicitHeight: Math.max(44, rwText.implicitHeight + 16)
         function realValue(k) {
@@ -232,11 +301,10 @@ Flickable {
             GlassToggle { visible: rw.kind === "toggle"
                 property bool val: { var rev = root.prefRev
                     return rw.kind === "toggle"
-                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def) : false }
+                    ? rw.getPref(rw.def) : false }
                 on: val
                 onToggled: v => {
-                    Backend.prefSet("glass-settings-team1", rw.key, v)
-                    root.prefRev++ } }
+                    rw.setPref(v) } }
             GlassToggle { visible: rw.kind === "realToggle"
                 on: rw.key === "wifi" ? Backend.wifiEnabled
                   : rw.key === "bt" ? Backend.bluetoothPowered
@@ -260,21 +328,19 @@ Flickable {
                 options: rw.kind === "picker" ? rw.def : []
                 property string val: { var rev = root.prefRev
                     return rw.kind === "picker"
-                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def[0]) : "" }
+                    ? rw.getPref(rw.def[0]) : "" }
                 value: val
                 onPicked: v => {
-                    Backend.prefSet("glass-settings-team1", rw.key, v)
-                    root.prefRev++ } }
+                    rw.setPref(v) } }
             GlassSlider { visible: rw.kind === "slider"; width: 150
                 from: 0; to: 1
                 property real val: { var rev = root.prefRev
                     return rw.kind === "slider"
-                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def) : 0 }
+                    ? rw.getPref(rw.def) : 0 }
                 Component.onCompleted: value = val
                 onValChanged: value = val
                 onMoved: v => {
-                    Backend.prefSet("glass-settings-team1", rw.key, v)
-                    root.prefRev++ } }
+                    rw.setPref(v) } }
             GlassSlider { visible: rw.kind === "realSlider"; width: 150
                 from: 0; to: 1
                 property real shown: rw.key === "soundOut"
@@ -290,7 +356,7 @@ Flickable {
                 anchors.verticalCenter: parent.verticalCenter
                 property bool val: { var rev = root.prefRev
                     return rw.kind === "check"
-                    ? Backend.prefGet("glass-settings-team1", rw.key, rw.def) : false }
+                    ? rw.getPref(rw.def) : false }
                 color: val ? Theme.accent : "transparent"
                 border.color: val ? Theme.accent : Theme.hairline
                 border.width: 1
@@ -300,8 +366,7 @@ Flickable {
                     visible: parent.val }
                 MouseArea { anchors.fill: parent
                     onClicked: {
-                        Backend.prefSet("glass-settings-team1", rw.key, !parent.val)
-                        root.prefRev++ } } }
+                        rw.setPref(!parent.val) } } }
             Rectangle { visible: rw.kind === "info"
                                  && rw.def === "Backend pending"
                 anchors.verticalCenter: parent.verticalCenter
@@ -366,6 +431,89 @@ Flickable {
                         row: r.modelData; ctx: sec.ctx
                         last: r.index === sec.rows.length - 1
                         onNavClicked: (t, tg) => sec.navClicked(t, tg) } } } }
+    }
+
+    FileDialog { id: wpFileDialog
+        title: qsTr("Choose a picture")
+        nameFilters: [qsTr("Pictures (*.jpg *.jpeg *.png *.webp *.bmp)")]
+        onAccepted: {
+            var r = Backend.importWallpaper(selectedFile.toString())
+            if (r.ok) {
+                root.wpSet(root.wpTarget + "Custom", r.path)
+                root.wpSet(root.wpTarget + "Id", "custom")
+            } else root.wpError = r.error
+        } }
+
+    // Built-in grid + your-picture tile for one surface (desktop/lock).
+    component WallpaperPicker: Flow {
+        id: wpk
+        property string which: "desktop"
+        width: parent ? parent.width : 520; spacing: 14
+        Repeater { model: { var rev = root.prefRev
+                            return Backend.wallpaperBuiltins() }
+            delegate: Column { id: tile
+                required property var modelData
+                spacing: 5
+                readonly property bool selected:
+                    String(root.wpGet(wpk.which + "Id", "first-light"))
+                    === tile.modelData.id
+                Rectangle { width: 152; height: 95; radius: 12; clip: true
+                    color: Theme.capsule
+                    border.color: tile.selected ? Theme.accent
+                                                : Theme.hairline
+                    border.width: tile.selected ? 2 : 1
+                    Image { anchors.fill: parent; asynchronous: true
+                        fillMode: Image.PreserveAspectCrop
+                        source: root.wpDark() ? tile.modelData.darkUrl
+                                              : tile.modelData.lightUrl }
+                    Text { anchors.centerIn: parent
+                        visible: !tile.modelData.exists
+                        text: tile.modelData.name; color: Theme.muted
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    MouseArea { anchors.fill: parent
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: root.wpSet(wpk.which + "Id",
+                                              tile.modelData.id) } }
+                Text { anchors.horizontalCenter: parent.horizontalCenter
+                    text: tile.modelData.name; color: Theme.text
+                    font.family: Theme.font; font.pixelSize: Theme.fontSize
+                    font.weight: tile.selected ? Font.DemiBold
+                                               : Font.Normal } } }
+        // Your picture (once chosen) + choose tile.
+        Column { spacing: 5
+            visible: String(root.wpGet(wpk.which + "Custom", "")) !== ""
+            readonly property bool selected:
+                String(root.wpGet(wpk.which + "Id", "")) === "custom"
+            Rectangle { width: 152; height: 95; radius: 12; clip: true
+                color: Theme.capsule
+                border.color: parent.selected ? Theme.accent : Theme.hairline
+                border.width: parent.selected ? 2 : 1
+                Image { anchors.fill: parent; asynchronous: true
+                    cache: false; fillMode: Image.PreserveAspectCrop
+                    source: "file://"
+                            + String(root.wpGet(wpk.which + "Custom", "")) }
+                MouseArea { anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: root.wpSet(wpk.which + "Id", "custom") } }
+            Text { anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTr("Your picture"); color: Theme.text
+                font.family: Theme.font; font.pixelSize: Theme.fontSize
+                font.weight: parent.selected ? Font.DemiBold : Font.Normal } }
+        Column { spacing: 5
+            Rectangle { width: 152; height: 95; radius: 12
+                color: Theme.capsule
+                border.color: Theme.hairline; border.width: 1
+                Text { anchors.centerIn: parent; text: "+"
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: 30 }
+                MouseArea { anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: { root.wpTarget = wpk.which
+                                 wpFileDialog.open() } } }
+            Text { anchors.horizontalCenter: parent.horizontalCenter
+                text: qsTr("Choose your own…"); color: Theme.text
+                font.family: Theme.font; font.pixelSize: Theme.fontSize } }
     }
 
     Column { id: col
@@ -1020,25 +1168,144 @@ Flickable {
                    text: qsTr("Review large files and downloads before deleting — review tool backend pending. Nothing is deleted from here.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead } }
-        // Wallpaper preview (saved choice; shell apply pending)
+        // Wallpaper: real choice, applied live to desktop + lock
+        // screen via the shared store (see wpGet/wpSet above).
         Column { visible: root.pane === "Wallpaper" && root.sub.length === 0
-                 width: parent.width; spacing: 10
-            Rectangle { width: parent.width; height: 180; radius: 14
+                 width: parent.width; spacing: 16
+            Rectangle { width: parent.width; height: 190; radius: 14
                 clip: true; border.color: Theme.hairline; border.width: 1
                 gradient: Gradient {
                     GradientStop { position: 0; color: "#2b3a67" }
                     GradientStop { position: 0.55; color: "#5b7fc4" }
                     GradientStop { position: 1; color: "#e8a2b8" } }
-                Rectangle { anchors.bottom: parent.bottom
-                    anchors.bottomMargin: 12
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 180; height: 26; radius: 13
-                    color: Qt.rgba(1,1,1,0.28)
-                    border.color: Qt.rgba(1,1,1,0.4); border.width: 1 }
-                Text { anchors.centerIn: parent; text: qsTr("First Light")
-                       color: "white"; font.family: Theme.font
-                       font.pixelSize: Theme.title2
-                       font.weight: Font.DemiBold } } }
+                Image { id: wpPreview; anchors.fill: parent
+                    asynchronous: true; cache: false
+                    source: root.wpSource("desktop")
+                    fillMode: {
+                        var f = String(root.wpGet("desktopFill", "fill"))
+                        return f === "fit" ? Image.PreserveAspectFit
+                             : f === "stretch" ? Image.Stretch
+                             : f === "centre" ? Image.Pad
+                             : Image.PreserveAspectCrop } }
+                Rectangle { anchors.left: parent.left; anchors.leftMargin: 12
+                    anchors.bottom: parent.bottom; anchors.bottomMargin: 12
+                    width: wpName.implicitWidth + 24; height: 28; radius: 14
+                    color: Qt.rgba(0.05, 0.05, 0.08, 0.45)
+                    border.color: Qt.rgba(1, 1, 1, 0.35); border.width: 1
+                    Text { id: wpName; anchors.centerIn: parent
+                        text: root.wpName("desktop")
+                              + (wpPreview.status === Image.Ready ? ""
+                                 : qsTr(" — picture not found, "
+                                        + "procedural art shows instead"))
+                        color: "white"; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        font.weight: Font.DemiBold } } }
+            Text { text: qsTr("Desktop picture"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold; leftPadding: 14 }
+            WallpaperPicker { which: "desktop" }
+            Rectangle { width: parent.width; radius: 12
+                color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: wpOpts.implicitHeight
+                Column { id: wpOpts; width: parent.width
+                    Item { width: parent.width; height: 52
+                        Text { anchors.left: parent.left
+                            anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Dark and light variant")
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        GlassSegmented { anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            options: [{ label: qsTr("Auto"), value: "auto" },
+                                      { label: qsTr("Dark"), value: "dark" },
+                                      { label: qsTr("Light"),
+                                        value: "light" }]
+                            value: String(root.wpGet("variant", "auto"))
+                            onChanged: v => root.wpSet("variant", v) } }
+                    Item { width: parent.width; height: 52
+                        Text { anchors.left: parent.left
+                            anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Fill"); color: Theme.text
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        Picker { anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            options: ["Fill Screen", "Fit to Screen",
+                                      "Stretch", "Centre"]
+                            value: ({ fill: "Fill Screen",
+                                      fit: "Fit to Screen",
+                                      stretch: "Stretch",
+                                      centre: "Centre" })[
+                                String(root.wpGet("desktopFill", "fill"))]
+                                || "Fill Screen"
+                            onPicked: v => root.wpSet("desktopFill",
+                                ({ "Fill Screen": "fill",
+                                   "Fit to Screen": "fit",
+                                   "Stretch": "stretch",
+                                   "Centre": "centre" })[v]) } }
+                    Item { width: parent.width; height: 52
+                        Text { anchors.left: parent.left
+                            anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Use desktop picture on lock screen")
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        GlassToggle { anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            on: root.wpBool("lockSame", true)
+                            onToggled: v => root.wpSet("lockSame", v) } } } }
+            Column { visible: !root.wpBool("lockSame", true)
+                     width: parent.width; spacing: 16
+                Text { text: qsTr("Lock screen picture")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.subhead
+                       font.weight: Font.DemiBold; leftPadding: 14 }
+                WallpaperPicker { which: "lock" }
+                Rectangle { width: parent.width; radius: 12
+                    color: Theme.grouped
+                    border.color: Theme.separator; border.width: 1
+                    height: 52
+                    Text { anchors.left: parent.left; anchors.leftMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Lock screen fill"); color: Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    Picker { anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        options: ["Fill Screen", "Fit to Screen",
+                                  "Stretch", "Centre"]
+                        value: ({ fill: "Fill Screen",
+                                  fit: "Fit to Screen",
+                                  stretch: "Stretch",
+                                  centre: "Centre" })[
+                            String(root.wpGet("lockFill", "fill"))]
+                            || "Fill Screen"
+                        onPicked: v => root.wpSet("lockFill",
+                            ({ "Fill Screen": "fill",
+                               "Fit to Screen": "fit",
+                               "Stretch": "stretch",
+                               "Centre": "centre" })[v]) } } }
+            Text { visible: root.wpError !== ""
+                   width: parent.width; wrapMode: Text.WordWrap
+                   leftPadding: 14; text: root.wpError
+                   color: Theme.danger; font.family: Theme.font
+                   font.pixelSize: Theme.subhead }
+            Text { width: parent.width; wrapMode: Text.WordWrap
+                   leftPadding: 14
+                   text: qsTr("Applies immediately to the desktop and "
+                              + "lock screen. Your own picture is copied "
+                              + "into Vision, so moving the original "
+                              + "won't break it. Built-ins follow the "
+                              + "dark/light variant above.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead } }
         // Notifications: per-app list, identical page per app
         Column { visible: root.pane === "Notifications" && root.sub.length === 0
                  width: parent.width; spacing: 6
