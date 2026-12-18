@@ -66,6 +66,18 @@ Window {
     property bool showSound: true
     property bool showBattery: true
     property bool showBatteryPct: true
+    // Settings > Devices > Notify if a device has issues
+    // charging (shared customize/*, live): a low-battery
+    // warning capsule in the bar at 20% or below, click to
+    // dismiss until the charge recovers past 25%. The shell
+    // has no per-device charging state, so low charge is the
+    // honest trigger and the Settings row says so.
+    property bool chargingNotify: true
+    property bool batteryWarnDismissed: false
+    Connections { target: System
+        function onChanged() {
+            if (System.battery > 25)
+                win.batteryWarnDismissed = false } }
     property bool showSearch: true
     // Controls row (Settings > Menu Bar): Focus name, Display,
     // Now Playing and Accessibility shortcuts icons; the input
@@ -132,6 +144,8 @@ Window {
         win.showBattery = win.pref("menu-bar-battery", true)
         win.showBatteryPct = win.pref("menu-bar-show-battery-percentage",
                                       true)
+        win.chargingNotify = win.pref(
+            "devices-notify-if-a-device-has-issues-charging", true)
         win.showSearch = win.pref("menu-bar-search", true)
         win.showFocus = win.pref("menu-bar-focus", true)
         win.showDisplay = win.pref("menu-bar-display", false)
@@ -612,6 +626,31 @@ Window {
                 color: Theme.text; visible: System.volume >= 0 && win.showSound
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
+            Rectangle { width: battWarnText.implicitWidth + 16
+                height: 20; radius: 10
+                anchors.verticalCenter: parent.verticalCenter
+                visible: win.chargingNotify
+                         && System.battery >= 0
+                         && System.battery <= 20
+                         && !win.batteryWarnDismissed
+                color: Theme.card
+                border.color: Theme.danger; border.width: 1
+                Text { id: battWarnText; anchors.centerIn: parent
+                    text: qsTr("Battery low · %1%").arg(
+                        System.battery)
+                    color: Theme.danger; font.family: Theme.font
+                    font.pixelSize: Theme.caption
+                    font.weight: Font.DemiBold }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr(
+                    "Battery low, %1 percent. Dismiss warning.")
+                    .arg(System.battery)
+                Accessible.onPressAction:
+                    win.batteryWarnDismissed = true
+                MouseArea { anchors.fill: parent
+                            anchors.margins: -4
+                            onClicked:
+                                win.batteryWarnDismissed = true } }
             Rectangle { width: battRow.implicitWidth + 12; height: 22; radius: 6
                 anchors.verticalCenter: parent.verticalCenter
                 visible: System.battery >= 0 && win.showBattery
