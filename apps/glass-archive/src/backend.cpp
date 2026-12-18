@@ -317,3 +317,172 @@ void ArchiveBackend::list(const QString& path) {
     QString exe; QStringList la, ea;
     if (!QFileInfo(full).isFile()) {
         m_rows.clear(); m_entries.clear(); m_unsafeCount = 0;
+        m_archiveName.clear(); m_archiveInfo.clear();
+        setStatus(QStringLiteral("No such file: ") + full, true);
+        emit changed(); return;
+    }
+    if (!toolFor(full, exe, la, ea, QString())) {
+        m_rows.clear(); m_entries.clear(); m_unsafeCount = 0;
+        setStatus(QStringLiteral("No archive tool installed for this format (need unzip, tar or 7z). Nothing listed."), true);
+        emit changed(); return;
+    }
+    m_pendingArchive = full;
+    runJob(Job::List, exe, la,
+           QStringLiteral("Listing %1").arg(QFileInfo(full).fileName()),
+           QString());
+}
+QString ArchiveBackend::extractDestination(const QString& path,
+                                           bool intoNewFolder) const {
+    QString full = expand(path);
+    QString dest = QFileInfo(full).absolutePath();
+    if (!intoNewFolder) return dest;
+    QString base = QFileInfo(full).completeBaseName();
+    if (base.endsWith(QStringLiteral(".tar"), Qt::CaseInsensitive))
+        base.chop(4);
+    dest += QLatin1Char('/') + base;
+    for (int n = 2; QFileInfo::exists(dest); ++n)
+        dest = QFileInfo(full).absolutePath() + QLatin1Char('/') + base
+             + QStringLiteral(" ") + QString::number(n);
+    return dest;
+}
+bool ArchiveBackend::destinationExists(const QString& path) const {
+    QString full = expand(path);
+    return !full.isEmpty() && QFileInfo::exists(full);
+}
+void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
+    QString full = expand(path);
+    QString exe; QStringList la, ea;
+    if (!QFileInfo(full).isFile()) {
+        setStatus(QStringLiteral("No such file: ") + full, true);
+        emit changed(); return;
+    }
+    QString dest = extractDestination(full, intoNewFolder);
+    if (!toolFor(full, exe, la, ea, dest)) {
+        setStatus(QStringLiteral("No archive tool installed for this format. Nothing extracted."), true);
+        emit changed(); return;
+    }
+    if (m_busy) {
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
+    // Safety: inspect every entry before letting any tool write files.
+    QProcess probe;
+    probe.setStandardInputFile(QProcess::nullDevice());
+    probe.start(exe, la);
+    if (!probe.waitForFinished(30000)) {
+        setStatus(QStringLiteral("Listing timed out; nothing extracted."), true);
+        emit changed(); return;
+    }
+    if (probe.exitStatus() != QProcess::NormalExit || probe.exitCode() != 0) {
+        QString err = QString::fromUtf8(probe.readAllStandardError()).trimmed();
+        setStatus(QStringLiteral("Could not list archive (exit %1)%2; nothing extracted.")
+                      .arg(probe.exitCode())
+                      .arg(err.isEmpty() ? QString()
+                           : QStringLiteral(": ") + err.left(300)), true);
+        emit changed(); return;
+    }
+    QVariantList rows; QStringList names; qint64 total = 0;
+    parseListing(formatOf(full),
+                 QString::fromUtf8(probe.readAllStandardOutput()),
+                 rows, names, total);
+    if (rows.isEmpty()) {
+        setStatus(QStringLiteral("Archive listing came back empty; nothing extracted."), true);
+        emit changed(); return;
+    }
+    // Zip listings do not show link targets, so a zip containing any
+    // symlink entry is refused outright rather than trusted.
+    if (formatOf(full) == QStringLiteral("zip")) {
+        QString unzip = QStandardPaths::findExecutable(QStringLiteral("unzip"));
+        QProcess zipProbe;
+        zipProbe.setStandardInputFile(QProcess::nullDevice());
+        zipProbe.start(unzip, {QStringLiteral("-Z"), QStringLiteral("-l"), full});
+        if (zipProbe.waitForFinished(30000) && zipProbe.exitCode() == 0) {
+            const QStringList zlines = QString::fromUtf8(
+                zipProbe.readAllStandardOutput()).split(QLatin1Char('\n'));
+            for (const QString& line : zlines)
+                if (line.startsWith(QLatin1Char('l'))) {
+                    setStatus(QStringLiteral("Refused: archive contains a symbolic link entry, whose target cannot be verified from a zip listing. Nothing extracted."), true);
+                    emit changed(); return;
+                }
+        }
+    }
+    QString reason = unsafeReason(rows);
+    if (!reason.isEmpty()) {
+        setStatus(QStringLiteral("Refused: %1. Nothing extracted.").arg(reason), true);
+        emit changed(); return;
+    }
+    if (intoNewFolder && !QDir().mkpath(dest)) {
+        setStatus(QStringLiteral("Could not create folder %1. Nothing extracted.").arg(dest), true);
+        emit changed(); return;
+    }
+    runJob(Job::Extract, exe, ea,
+           QStringLiteral("Extracting %1").arg(QFileInfo(full).fileName()),
+           QStringLiteral("Extracted %1 entries into %2").arg(rows.size()).arg(dest));
+}
+void ArchiveBackend::addSources(const QStringList& paths) {
+    int added = 0;
+    for (const QString& p : paths) {
+        QString full = expand(p);
+        if (full.isEmpty() || !QFileInfo::exists(full)) continue;
+        if (!m_sourcePaths.contains(full)) { m_sourcePaths << full; ++added; }
+    }
+    rebuildSourceRows();
+    if (added > 0)
+        setStatus(QStringLiteral("%1 item(s) ready to archive.").arg(m_sourcePaths.size()), false);
+    else
+        setStatus(QStringLiteral("Nothing added — those paths do not exist or are already in the list."), true);
+    emit changed();
+}
+void ArchiveBackend::removeSource(int index) {
+    if (index < 0 || index >= m_sourcePaths.size()) return;
+    m_sourcePaths.removeAt(index);
+    rebuildSourceRows();
+    emit changed();
+}
+void ArchiveBackend::clearSources() {
+    m_sourcePaths.clear();
+    rebuildSourceRows();
+    emit changed();
+}
+void ArchiveBackend::rebuildSourceRows() {
+    m_sourceRows.clear();
+    qint64 total = 0;
+    for (const QString& p : m_sourcePaths) {
+        QFileInfo info(p);
+        qint64 size = info.isDir() ? 0 : info.size();
+        bool partial = false;
+        if (info.isDir()) {
+            QDirIterator it(p, QDir::Files | QDir::NoSymLinks,
+                            QDirIterator::Subdirectories);
+            int count = 0;
+            while (it.hasNext()) {
+                it.next();
+                size += it.fileInfo().size();
+                if (++count > 50000) { partial = true; break; }
+            }
+        }
+        total += size;
+        m_sourceRows << QVariantMap{
+            {QStringLiteral("name"), info.fileName().isEmpty() ? p : info.fileName()},
+            {QStringLiteral("path"), p},
+            {QStringLiteral("kind"), info.isDir() ? QStringLiteral("Folder")
+                                                  : kindOf(p, false, false)},
+            {QStringLiteral("sizeText"), (partial ? QStringLiteral("≥ ") : QString())
+                                         + formatBytes(size)}};
+    }
+    m_sourcesTotalText = formatBytes(total);
+}
+void ArchiveBackend::createFromSources(const QString& archivePath) {
+    create(archivePath, m_sourcePaths);
+}
+void ArchiveBackend::create(const QString& archivePath, const QStringList& sources) {
+    QString dest = expand(archivePath);
+    if (dest.isEmpty()) {
+        setStatus(QStringLiteral("Give the new archive a name first."), true);
+        emit changed(); return;
+    }
+    if (QFileInfo::exists(dest)) {
+        setStatus(QStringLiteral("Refused: %1 already exists — pick a new name (create never overwrites).").arg(dest), true);
+        emit changed(); return;
+    }
+    QStringList clean;
