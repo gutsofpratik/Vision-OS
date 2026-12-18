@@ -828,3 +828,117 @@ GlassWindow {
                         ? qsTr("Face and pet recognition isn't available yet. Nothing is scanned or uploaded.")
                         : qsTr("Deleted photos go to the system trash. Restore them from Files.") }
                 Column { anchors.centerIn: parent; spacing: 14
+                    visible: !win.current && win.section === "collections"
+                             && !win.hasAlbums
+                    EmptyState { icon: "gallery"; title: qsTr("No albums yet")
+                        detail: qsTr("Albums are folders in Pictures. Create one with + beside Albums.") }
+                    GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                        label: qsTr("New Album"); primary: true
+                        onClicked: newAlbumSheet.open() } }
+                // Collections: real album cards
+                Flickable { visible: !win.current && win.section === "collections"
+                    anchors.fill: parent
+                    anchors.topMargin: gridHeader.visible ? 70 : 10; clip: true
+                    contentHeight: collGrid.implicitHeight + 40
+                    Grid { id: collGrid; x: 20; y: 8; spacing: 20
+                        columns: Math.max(1, Math.floor((gridArea.width - 40) / 208))
+                        Repeater { model: Photos.albums
+                            delegate: Column { id: collCard
+                                required property var modelData
+                                visible: collCard.modelData.path !== ""
+                                         && collCard.modelData.path !== "favourites"
+                                         && collCard.modelData.path !== "recents"
+                                width: visible ? 188 : 0; spacing: 8
+                                Rectangle { width: 188; height: 140; radius: 12
+                                    clip: true; color: Theme.capsule
+                                    border.width: 1; border.color: Theme.hairline
+                                    Image { anchors.fill: parent
+                                        fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                        source: collCard.modelData.cover
+                                            ? "file://" + collCard.modelData.cover : "" }
+                                    Icon { anchors.centerIn: parent; kind: "folder"
+                                        visible: !collCard.modelData.cover
+                                        width: 34; height: 34; stroke: Theme.muted }
+                                    MouseArea { anchors.fill: parent
+                                        onClicked: win.setSection("album", collCard.modelData.path) } }
+                                Text { width: parent.width; elide: Text.ElideRight
+                                    text: collCard.modelData.name; color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                    font.weight: Font.DemiBold }
+                                Text { width: parent.width
+                                    text: qsTr("%1 photos").arg(collCard.modelData.count)
+                                    color: Theme.muted; font.family: Theme.font
+                                    font.pixelSize: 12 } } } } }
+                Column { anchors.centerIn: parent; spacing: 14
+                    visible: !win.current && Photos.items.length === 0
+                             && Photos.totalCount > 0 && !win.honestSection
+                             && win.section !== "collections"
+                    EmptyState {
+                        icon: Photos.album === "favourites" ? "star" : "gallery"
+                        title: Photos.album === "favourites"
+                               ? qsTr("No favourites yet")
+                               : qsTr("No photos here")
+                        detail: Photos.album === "favourites"
+                            ? qsTr("Open a photo and tap the heart to keep it here.")
+                            : qsTr("Pictures saved to your Pictures folder appear here.") }
+                    GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                        visible: Photos.album !== "favourites"
+                        label: qsTr("Refresh"); primary: true
+                        onClicked: Photos.refresh() } }
+                EmptyState {
+                    anchors.centerIn: parent
+                    visible: !win.current && Photos.items.length > 0
+                             && win.rows.length === 0 && !win.honestSection
+                             && win.section !== "collections"
+                    icon: "search"; title: qsTr("No matches")
+                    detail: qsTr("No photo name in this album matches “%1”.").arg(win.query)
+                }
+
+                Flickable {
+                    id: gridFlick
+                    visible: !win.current && win.rows.length > 0 && win.section !== "collections" && !win.honestSection
+                    anchors.fill: parent
+                    anchors.topMargin: gridHeader.visible ? 70 : 10
+                    clip: true
+                    contentHeight: win.rowsHeight + 36
+                    Repeater {
+                        model: win.rows
+                        delegate: Item {
+                            id: rowItem
+                            required property var modelData
+                            x: 20; y: 6 + rowItem.modelData.y
+                            width: gridArea.width - 40
+                            height: rowItem.modelData.height
+                            Item {
+                                visible: rowItem.modelData.header.length > 0
+                                anchors.fill: parent
+                                Text { id: groupTitle
+                                       anchors.left: parent.left
+                                       anchors.bottom: parent.bottom
+                                       anchors.bottomMargin: 10
+                                       text: rowItem.modelData.header
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: win.browseMode === "years"
+                                                       ? Theme.title1 : Theme.title2
+                                       font.weight: Font.DemiBold }
+                                Text { anchors.left: groupTitle.right
+                                       anchors.leftMargin: 10
+                                       anchors.baseline: groupTitle.baseline
+                                       text: qsTr("%1 photos").arg(rowItem.modelData.count)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout }
+                                Rectangle { anchors.left: parent.left
+                                            anchors.right: parent.right
+                                            anchors.bottom: parent.bottom
+                                            anchors.bottomMargin: 2
+                                            height: 1; color: Theme.separator }
+                            }
+                            Row {
+                                visible: rowItem.modelData.header.length === 0
+                                spacing: 6
+                                Repeater {
+                                    model: rowItem.modelData.tiles
+                                    delegate: Rectangle {
+                                        id: tile
+                                        required property var modelData
