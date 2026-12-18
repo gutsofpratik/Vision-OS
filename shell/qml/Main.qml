@@ -100,11 +100,17 @@ Item {
         Theme.captionStyle = ["Large text", "Classic",
                 "Transparent background"].indexOf(caption) >= 0
             ? caption : "Default"
-        // Swipe between pages (Mouse): horizontal scrolling in
-        // an open shell panel switches panels (ShellState).
+        // Swipe between pages (Mouse + Trackpad): horizontal
+        // scrolling in an open shell panel switches panels
+        // (ShellState). Wheel events do not say which device
+        // sent them, so the rows share one switch: turning
+        // either row Off disables it; both rows say so.
         Theme.mouseSwipePages = String(ShellPrefs.sharedGet(
             "customize/mouse-swipe-between-pages",
             "Scroll left or right with one finger")) !== "Off"
+            && String(ShellPrefs.sharedGet(
+                "customize/trackpad-swipe-between-pages",
+                "Scroll left or right with two fingers")) !== "Off"
         Theme.tintColour = Theme.tintWithWallpaper
             ? Theme.filtered(
                   ShellPrefs.wallpaperAverageColour(Theme.light))
