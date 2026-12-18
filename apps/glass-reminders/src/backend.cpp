@@ -179,3 +179,180 @@ QVariantMap RemindersBackend::counts() const {
             {QStringLiteral("flagged"), cFlagged},
             {QStringLiteral("all"), cAll},
             {QStringLiteral("completed"), cDone},
+            {QStringLiteral("overdue"), cOverdue}};
+}
+
+bool RemindersBackend::validDue(const QString& due) {
+    const QString d = due.trimmed();
+    if (d.isEmpty()
+        || QDateTime::fromString(d, QStringLiteral("yyyy-MM-dd HH:mm")).isValid()
+        || QDate::fromString(d, Qt::ISODate).isValid())
+        return true;
+    m_error = QStringLiteral("Due date must look like 2026-12-20 or 2026-12-20 09:30.");
+    emit changed();
+    return false;
+}
+
+QString RemindersBackend::initialState() const {
+    return QString::fromLocal8Bit(qgetenv("GLASS_REM_STATE"));
+}
+QString RemindersBackend::addItem(const QString& title, const QString& due,
+                               int priority, const QString& listId,
+                               bool flagged, const QString& notes) {
+    if (title.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Give the reminder a title first.");
+        emit changed();
+        return QString();
+    }
+    if (!validDue(due)) return QString();
+    const QString id = newId();
+    m_items << QVariantMap{
+        {QStringLiteral("id"), id},
+        {QStringLiteral("title"), title.trimmed()},
+        {QStringLiteral("notes"), notes.trimmed()},
+        {QStringLiteral("due"), due.trimmed()},
+        {QStringLiteral("priority"), qBound(0, priority, 3)},
+        {QStringLiteral("flagged"), flagged},
+        {QStringLiteral("done"), false},
+        {QStringLiteral("listId"), listId.isEmpty() ? firstListId() : listId},
+        {QStringLiteral("created"),
+         QDateTime::currentDateTime().toString(Qt::ISODate)},
+        {QStringLiteral("completedAt"), QString()},
+        {QStringLiteral("repeat"), QStringLiteral("Never")},
+        {QStringLiteral("early"), QStringLiteral("None")},
+        {QStringLiteral("location"), QString()},
+        {QStringLiteral("tags"), QString()},
+        {QStringLiteral("url"), QString()}};
+    persist();
+    return m_error.isEmpty() ? id : QString();
+}
+void RemindersBackend::setItemExtras(const QString& id, const QString& repeat,
+                                     const QString& early,
+                                     const QString& location,
+                                     const QString& tags, const QString& url) {
+    for (QVariant& v : m_items) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            m[QStringLiteral("repeat")] = repeat;
+            m[QStringLiteral("early")] = early;
+            m[QStringLiteral("location")] = location.trimmed();
+            m[QStringLiteral("tags")] = tags.trimmed();
+            m[QStringLiteral("url")] = url.trimmed();
+            v = m;
+            break;
+        }
+    }
+    persist();
+}
+
+void RemindersBackend::updateItem(const QString& id, const QString& title,
+                                  const QString& due, int priority,
+                                  const QString& listId, bool flagged,
+                                  const QString& notes) {
+    if (title.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Give the reminder a title first.");
+        emit changed();
+        return;
+    }
+    if (!validDue(due)) return;
+    for (QVariant& v : m_items) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            m[QStringLiteral("title")] = title.trimmed();
+            m[QStringLiteral("notes")] = notes.trimmed();
+            m[QStringLiteral("due")] = due.trimmed();
+            m[QStringLiteral("priority")] = qBound(0, priority, 3);
+            m[QStringLiteral("flagged")] = flagged;
+            if (!listId.isEmpty()) m[QStringLiteral("listId")] = listId;
+            v = m;
+            break;
+        }
+    }
+    persist();
+}
+
+void RemindersBackend::toggleDone(const QString& id) {
+    QVariantMap spawn;
+    for (QVariant& v : m_items) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            const bool done = !m.value(QStringLiteral("done")).toBool();
+            m[QStringLiteral("done")] = done;
+            m[QStringLiteral("completedAt")] =
+                done ? QDateTime::currentDateTime().toString(Qt::ISODate)
+                     : QString();
+            v = m;
+            // Repeating reminder: completing it spawns the next occurrence
+            // (due advanced past now, missed cycles skipped) and keeps the
+            // completed instance in Completed, like macOS Reminders.
+            const QString repeat = m.value(QStringLiteral("repeat")).toString();
+            const QString due = m.value(QStringLiteral("due")).toString();
+            if (done && !due.isEmpty() && repeat != QStringLiteral("Never")
+                && !repeat.isEmpty()) {
+                const bool dateOnly = due.size() == 10;
+                QDateTime next = dueMoment(due);
+                if (dateOnly) next.setTime(QTime(9, 0));
+                const QDateTime now = QDateTime::currentDateTime();
+                for (int guard = 0; next.isValid() && next <= now && guard < 10000; ++guard) {
+                    if (repeat == QStringLiteral("Daily")) next = next.addDays(1);
+                    else if (repeat == QStringLiteral("Weekly")) next = next.addDays(7);
+                    else if (repeat == QStringLiteral("Monthly")) next = next.addMonths(1);
+                    else if (repeat == QStringLiteral("Yearly")) next = next.addYears(1);
+                    else break;
+                }
+                if (next.isValid() && next > now) {
+                    spawn = m;
+                    spawn[QStringLiteral("id")] = newId();
+                    spawn[QStringLiteral("done")] = false;
+                    spawn[QStringLiteral("completedAt")] = QString();
+                    spawn[QStringLiteral("due")] = dateOnly
+                        ? next.date().toString(Qt::ISODate)
+                        : next.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+                    spawn[QStringLiteral("created")] =
+                        QDateTime::currentDateTime().toString(Qt::ISODate);
+                }
+            }
+            break;
+        }
+    }
+    if (!spawn.isEmpty()) m_items.append(spawn);
+    persist();
+}
+void RemindersBackend::toggleFlag(const QString& id) {
+    for (QVariant& v : m_items) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == id) {
+            m[QStringLiteral("flagged")] =
+                !m.value(QStringLiteral("flagged")).toBool();
+            v = m;
+            break;
+        }
+    }
+    persist();
+}
+void RemindersBackend::removeItem(const QString& id) {
+    for (int i = 0; i < m_items.size(); ++i)
+        if (m_items[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            m_items.removeAt(i);
+            break;
+        }
+    persist();
+}
+void RemindersBackend::clearDone() {
+    QVariantList keep;
+    for (const QVariant& v : m_items)
+        if (!v.toMap().value(QStringLiteral("done")).toBool()) keep << v;
+    m_items = keep;
+    persist();
+}
+
+void RemindersBackend::addList(const QString& name, const QString& color) {
+    if (name.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Give the list a name first.");
+        emit changed();
+        return;
+    }
+    m_lists << QVariantMap{{QStringLiteral("id"), newId()},
+                           {QStringLiteral("name"), name.trimmed()},
+                           {QStringLiteral("color"),
+                            color.isEmpty() ? QStringLiteral("#0a84ff") : color}};
