@@ -54,6 +54,7 @@ GlassWindow {
     property var progStack: [] // [{acc, op}] parenthesis contexts
     property bool demoSeed: false // screenshot QA: never persist seed state
     property bool notesReady: false // gate notes persistence until restore
+    property bool qaGraph: false // --graph screenshot hook: open graph sheet
 
     // ---- converter state ----
     property string category: "Length"
@@ -89,6 +90,24 @@ GlassWindow {
     // lines below it (backend evaluateNotes, pure preview).
     function notesAnswers(text) {
         return Calc.evaluateNotes(text, win.degrees)
+    }
+    // Math Notes graphs: "y = x^2" / "f(x) = ..." lines sampled by
+    // the backend (segment breaks at gaps/asymptotes); the sheet
+    // below only draws what it is given.
+    property real graphDomain: 10 // x in [-graphDomain, graphDomain]
+    property string graphReadout: ""
+    readonly property var graphColors: ["#0a84ff", "#ff9f0a", "#30d158",
+                                        "#bf5af2", "#ff375f", "#64d2ff"]
+    function graphData() {
+        return Calc.graphNotes(notesEdit.text, win.degrees,
+                               -win.graphDomain, win.graphDomain)
+    }
+    function graphCount() {
+        // Cheap existence check for the footer button: answers say
+        // "Graph" exactly for graphable lines.
+        var a = win.notesAnswers(notesEdit.text), n = 0
+        for (var i = 0; i < a.length; ++i) if (a[i] === "Graph") ++n
+        return n
     }
     function setMode(m) {
         if (m !== win.mode && !Theme.reduceMotion) modeFade.restart()
@@ -143,6 +162,7 @@ GlassWindow {
             else if (a === "--tape") win.showTape = true
             else if (a === "--rpn") win.rpn = true
             else if (a === "--parens") wantParens = true
+            else if (a === "--graph") win.qaGraph = true
         }
         if (!demo) { // restore last mode/angle/RPN/base/tape + Math Notes
             win.mode = String(Calc.prefGet("mode", "basic"))
@@ -160,7 +180,7 @@ GlassWindow {
                 win.progValue = 305419896; win.progEntry = "12345678"; win.progFresh = false
                 if (wantParens) win.progStack = [{ acc: 2, op: "+" }]
             } else if (win.mode === "notes") {
-                notesEdit.text = "Rent share\n12400 / 4\nGroceries\n2380 + 1450 + 620\n15% of salary\n85000 × 15%\nsqrt(2) × 100"
+                notesEdit.text = "Rent share\n12400 / 4\nGroceries\n2380 + 1450 + 620\n15% of salary\n85000 × 15%\nsqrt(2) × 100\ny = x^2 / 10 - 3"
             } else if (win.rpn) {
                 win.rpnStack = [128, 46]; win.rpnEntry = ""
             } else if (win.mode === "basic") {
@@ -168,6 +188,7 @@ GlassWindow {
             }
         }
         win.notesReady = true
+        if (win.qaGraph) { graphSheet.open(); graphCanvas.requestPaint() }
         win.applySize()
         if (win.menuOpen) win.openMenu()
         if (win.mode === "convert") convertInput.forceActiveFocus()
@@ -1147,7 +1168,7 @@ GlassWindow {
                 Column { anchors.fill: parent; spacing: 10
                     Text { id: notesIntro; width: parent.width
                            wrapMode: Text.Wrap
-                           text: qsTr("Type one calculation per line — answers appear on the right. “rent = 12400” names a variable for the lines below, and “5 km in mi” converts units. Other lines stay as notes.")
+                           text: qsTr("Type one calculation per line — answers appear on the right. “rent = 12400” names a variable for the lines below, “5 km in mi” converts units, and “y = x^2” graphs. Other lines stay as notes.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     Rectangle { width: parent.width
@@ -1191,10 +1212,16 @@ GlassWindow {
                                                font.weight: Font.Medium } } } } } }
                     Row { id: notesFooter; width: parent.width; spacing: 10
                         Text { anchors.verticalCenter: parent.verticalCenter
-                               width: parent.width - 210; elide: Text.ElideRight
+                               width: parent.width - 290; elide: Text.ElideRight
                                text: qsTr("Same parser as the keypad: π, sqrt( ), %, variables, DEG/RAD.")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead }
+                        CapsuleBtn { label: qsTr("Graph")
+                                     visible: win.graphCount() > 0
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onTapped: { win.graphReadout = ""
+                                                 graphSheet.open()
+                                                 graphCanvas.requestPaint() } }
                         CapsuleBtn { label: qsTr("Copy answers")
                                      anchors.verticalCenter: parent.verticalCenter
                             onTapped: {
@@ -1230,6 +1257,157 @@ GlassWindow {
                       if (win.pendingClear === "notes") notesEdit.text = ""
                       else Calc.clearTape()
                   } }
+    // ================= Math Notes graph sheet =================
+    GlassSheet { id: graphSheet; title: qsTr("Graph")
+                 sheetWidth: 520; sheetHeight: 470
+        Column { anchors.fill: parent; spacing: 10
+            Canvas { id: graphCanvas; width: parent.width; height: 300
+                // Repaint when the note, angle mode or domain changes
+                // while the sheet is up (sampling stays backend-side).
+                property string repaintKey: graphSheet.shown
+                    ? notesEdit.text + "|" + win.degrees + "|"
+                      + win.graphDomain + "|" + Theme.dark : ""
+                onRepaintKeyChanged: requestPaint()
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.reset()
+                    if (!graphSheet.shown) return
+                    var g = win.graphData()
+                    var W = width, H = height
+                    var xmin = g.xmin, xmax = g.xmax
+                    var ymin = g.ymin, ymax = g.ymax
+                    function px(x) { return (x - xmin) / (xmax - xmin) * W }
+                    function py(y) { return H - (y - ymin) / (ymax - ymin) * H }
+                    function niceStep(range) {
+                        var steps = [0.01, 0.02, 0.05, 0.1, 0.2, 0.5, 1, 2,
+                                     5, 10, 20, 50, 100, 200, 500, 1000]
+                        for (var i = 0; i < steps.length; ++i)
+                            if (range / steps[i] <= 10) return steps[i]
+                        return 2000
+                    }
+                    var grid = Theme.dark ? "rgba(255,255,255,0.10)"
+                                          : "rgba(0,0,0,0.08)"
+                    var axis = Theme.dark ? "rgba(255,255,255,0.45)"
+                                          : "rgba(0,0,0,0.40)"
+                    var label = Theme.dark ? "rgba(255,255,255,0.65)"
+                                           : "rgba(0,0,0,0.55)"
+                    ctx.font = "10px Inter"
+                    ctx.lineWidth = 1
+                    var sx = niceStep(xmax - xmin), sy = niceStep(ymax - ymin)
+                    ctx.strokeStyle = grid; ctx.fillStyle = label
+                    for (var gx = Math.ceil(xmin / sx) * sx; gx <= xmax; gx += sx) {
+                        ctx.beginPath(); ctx.moveTo(px(gx), 0)
+                        ctx.lineTo(px(gx), H); ctx.stroke()
+                        if (Math.abs(gx) > 1e-9)
+                            ctx.fillText(String(Math.round(gx * 100) / 100),
+                                         px(gx) + 3, H - 4)
+                    }
+                    for (var gy = Math.ceil(ymin / sy) * sy; gy <= ymax; gy += sy) {
+                        ctx.beginPath(); ctx.moveTo(0, py(gy))
+                        ctx.lineTo(W, py(gy)); ctx.stroke()
+                        if (Math.abs(gy) > 1e-9 && py(gy) > 12)
+                            ctx.fillText(String(Math.round(gy * 100) / 100),
+                                         4, py(gy) - 3)
+                    }
+                    ctx.strokeStyle = axis
+                    if (xmin < 0 && xmax > 0) {
+                        ctx.beginPath(); ctx.moveTo(px(0), 0)
+                        ctx.lineTo(px(0), H); ctx.stroke()
+                    }
+                    if (ymin < 0 && ymax > 0) {
+                        ctx.beginPath(); ctx.moveTo(0, py(0))
+                        ctx.lineTo(W, py(0)); ctx.stroke()
+                    }
+                    ctx.save()
+                    ctx.beginPath(); ctx.rect(0, 0, W, H); ctx.clip()
+                    for (var s = 0; s < g.series.length; ++s) {
+                        ctx.strokeStyle = win.graphColors[s % 6]
+                        ctx.lineWidth = 2
+                        ctx.beginPath()
+                        var pts = g.series[s].points
+                        for (var i = 0; i < pts.length; ++i) {
+                            if (pts[i].brk) ctx.moveTo(px(pts[i].x), py(pts[i].y))
+                            else ctx.lineTo(px(pts[i].x), py(pts[i].y))
+                        }
+                        ctx.stroke()
+                    }
+                    // Hover trace: vertical rule + a dot per series.
+                    if (graphHover.containsMouse) {
+                        var hx = xmin + graphHover.mouseX / W * (xmax - xmin)
+                        ctx.strokeStyle = axis; ctx.lineWidth = 1
+                        ctx.beginPath(); ctx.moveTo(px(hx), 0)
+                        ctx.lineTo(px(hx), H); ctx.stroke()
+                        for (var s2 = 0; s2 < g.series.length; ++s2) {
+                            var near = win.nearestPoint(g.series[s2], hx)
+                            if (!near) continue
+                            ctx.fillStyle = win.graphColors[s2 % 6]
+                            ctx.beginPath()
+                            ctx.arc(px(near.x), py(near.y), 3.5, 0, 2 * Math.PI)
+                            ctx.fill()
+                        }
+                    }
+                    ctx.restore()
+                }
+                MouseArea { id: graphHover; anchors.fill: parent
+                            hoverEnabled: true
+                    onPositionChanged: {
+                        var g = win.graphData()
+                        var hx = g.xmin + mouseX / width * (g.xmax - g.xmin)
+                        var parts = ["x = " + Calc.format(
+                            Math.round(hx * 1000) / 1000)]
+                        for (var s = 0; s < g.series.length; ++s) {
+                            var near = win.nearestPoint(g.series[s], hx)
+                            if (near) parts.push(g.series[s].label + " = "
+                                + Calc.format(Math.round(near.y * 1000) / 1000))
+                        }
+                        win.graphReadout = parts.join("   ·   ")
+                        graphCanvas.requestPaint()
+                    }
+                    onExited: { win.graphReadout = ""
+                                graphCanvas.requestPaint() } } }
+            // Legend: colour dot + the real equation from the note.
+            Flow { width: parent.width; spacing: 14
+                Repeater { model: graphSheet.shown
+                                      ? win.graphData().series : []
+                    Row { required property var modelData
+                          required property int index
+                          spacing: 6
+                        Rectangle { width: 9; height: 9; radius: 4.5
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: win.graphColors[parent.index % 6] }
+                        Text { text: parent.modelData.label + " = "
+                                     + parent.modelData.expr
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.callout } } } }
+            Text { width: parent.width; elide: Text.ElideRight
+                   text: win.graphReadout.length > 0 ? win.graphReadout
+                       : graphSheet.shown && win.graphData().truncated
+                         ? qsTr("Showing the first 6 graph lines of %1.")
+                               .arg(win.graphData().total)
+                         : qsTr("Hover the graph to trace values.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+            Row { width: parent.width; spacing: 8
+                Text { anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("x range"); color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout }
+                Repeater { model: [5, 10, 20]
+                    CapsuleBtn { required property int modelData
+                        label: "−" + modelData + " … " + modelData
+                        selected: win.graphDomain === modelData
+                        onTapped: win.graphDomain = modelData } }
+                Item { width: parent.width - 330; height: 1 }
+                GlassButton { label: qsTr("Done"); primary: true
+                              onClicked: graphSheet.close() } } } }
+    function nearestPoint(seriesData, hx) {
+        var pts = seriesData.points, best = null, bestD = 1e18
+        for (var i = 0; i < pts.length; ++i) {
+            var d = Math.abs(pts[i].x - hx)
+            if (d < bestD) { bestD = d; best = pts[i] }
+        }
+        return best
+    }
     GlassContextMenu {
         id: modeMenu
         onDismissed: { win.menuOpen = false; keyCatcher.forceActiveFocus() }
