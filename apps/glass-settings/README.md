@@ -794,3 +794,34 @@ lines. Test hook (inert when unset):
 GLASS_SETTINGS_ZONEINFO_ROOT. Screenshot QA and hardware
 checks (autotz on a real network, snapper rollback,
 pacman dictionary install) remain the coordinator's step.
+
+## Dec 19, 2026 — Connect pending pass (chunk E)
+Connect had no "Backend pending" pill rows left: its remaining
+pref-backed rows all have real consumers (shell menu-bar/notify
+store, join/add/VPN form fields, inactive-services filter,
+known-network order via nmcli priorities). Nine new real rows
+were added instead of relabelling anything, all re-read
+confirmed: Ignore automatic DNS (`ipv4.ignore-auto-dns`),
+IPv6 privacy (`ipv6.ip6-privacy`), Auto-connect priority
+(`connection.autoconnect-priority`) and Reconnect retries
+(`connection.autoconnect-retries`) on the active profile;
+Preferred band (`802-11-wireless.band`) and Wi-Fi power
+saving (`802-11-wireless.powersave`) on the joined Wi-Fi
+profile; Multicast DNS and LLMNR (`resolvectl mdns/llmnr` on
+the primary device, parsed from the same status read as
+DNSSEC; "resolve" counts as on); Allow remote administration
+(`cupsctl --remote-admin`, `_remote_admin` re-read).
+Unrecognised raw values (e.g. retries 0 = forever, a 6 GHz
+band) stay verbatim instead of snapping to a picker entry.
+Still honestly not wired: logind Idle action stays read-only
+in Energy — the idle-logout drop-in (99-…) lexically
+overrides the energy drop-in (98-…), so a picker there would
+fight that setting; per-app VPN selection still needs a
+cgroup tunnel backend.
+Verification: fresh build dir compiles (one pre-existing
+capture warning); qmllint 10 warnings total across the app,
+none on the new rows/keys (pre-existing QVariantMap/callLater
+patterns); `tests/connect-rows-test.py` passes (row/dispatch/
+invokable/re-read contract, QML↔backend label parity, sample
+resolvectl/cupsctl parsing). Hardware checks (real NM
+profile, resolved, CUPS) remain the coordinator's step.
