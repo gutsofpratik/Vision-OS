@@ -107,6 +107,25 @@ public:
             .entryList(QDir::Files | QDir::NoDotAndDotDot);
         return entries.isEmpty() ? 1 : entries.size();
     }
+    // GECOS full name of the current user from /etc/passwd (the
+    // fast-user menu's "Full name" style); empty when unset, in
+    // which case QML falls back to the account name.
+    Q_INVOKABLE QString userFullName() const {
+        const QString user = qEnvironmentVariable("USER");
+        QFile f(QStringLiteral("/etc/passwd"));
+        if (user.isEmpty()
+            || !f.open(QIODevice::ReadOnly | QIODevice::Text))
+            return QString();
+        const QStringList lines = QString::fromUtf8(f.readAll())
+                                      .split(QLatin1Char('\n'));
+        for (const QString& line : lines) {
+            const QStringList fields = line.split(QLatin1Char(':'));
+            if (fields.size() >= 5 && fields.at(0) == user)
+                return fields.at(4).split(QLatin1Char(','))
+                           .first().trimmed();
+        }
+        return QString();
+    }
     // Chosen wallpaper for a surface: file:// URL or "" (procedural
     // fallback). dirOverride is the QA wallpaper dir, "" in sessions.
     Q_INVOKABLE QString wallpaperSource(bool lock, bool light,
