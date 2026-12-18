@@ -51,6 +51,9 @@ public:
     QString sourcesTotalText() const { return m_sourcesTotalText; }
     Q_INVOKABLE void list(const QString& path);
     Q_INVOKABLE void extract(const QString& path, bool intoNewFolder);
+    // Integrity test with the format's own tool (unzip -t / tar read
+    // through / 7z t); on success the status carries the SHA-256.
+    Q_INVOKABLE void verify(const QString& path);
     // Format from extension: .zip, .tar, .tar.gz/.tgz, .tar.xz, .tar.bz2, .7z
     Q_INVOKABLE void create(const QString& archivePath, const QStringList& sources);
     Q_INVOKABLE void createFromSources(const QString& archivePath);
@@ -66,7 +69,7 @@ public:
     Q_INVOKABLE void cancel();
 signals: void changed();
 private:
-    enum class Job { None, List, Extract, Create };
+    enum class Job { None, List, Extract, Create, Verify };
     QString expand(const QString& p) const;
     QString formatOf(const QString& path) const; // zip | tar | 7z
     bool toolFor(const QString& path, QString& exe, QStringList& listArgs,
