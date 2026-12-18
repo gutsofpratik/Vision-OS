@@ -42,8 +42,25 @@
 // like title/folder: visible (and editable) on a locked note, never
 // inside the ciphertext, and they travel with folder sync and
 // duplicates. Invalid or duplicate tags in a hand-edited or synced
-// file are dropped on load/import, never trusted. There are no
-// smart folders / saved searches yet.
+// file are dropped on load/import, never trusted.
+//
+// Smart folders (saved searches, macOS Notes grammar): a named set
+// of criteria -- query text, tag, folder, pinned-only,
+// has-attachments, modified-within-days (0 = any, else 1/7/30/90/
+// 365) -- persisted in smartfolders.json; at least one criterion is
+// required. Selecting one ("smart:<id>" in the folder grammar)
+// lists every non-deleted note matching ALL criteria, live as
+// notes change; the toolbar search narrows it further. Composing
+// from a smart folder applies the criteria a new note can carry
+// (its folder, tag and pin). Renaming a folder/tag rewrites the
+// criteria that point at it; deleting one clears that criterion,
+// and a smart folder left with no criteria is removed rather than
+// silently matching everything. A locked-and-shut note matches on
+// visible metadata only (title/tags/folder/pin/date): its body and
+// attachment names are ciphertext, so it never matches a body query
+// or has-attachments until unlocked in this session. Smart folders
+// travel with folder sync (smartfolders.json, union by id, newer
+// `updated` wins; deletion is not propagated, like folders).
 //
 // Locked notes: the stored map has NO body/attachments. Instead it
 // carries lock{v,kdf,iter,salt,iv,tag,cipher} (base64): AES-256-GCM
@@ -64,6 +81,9 @@ class NotesBackend : public QObject {
     // [{name, count}] for every tag on a non-deleted note, sorted
     // alphabetically (case-insensitive).
     Q_PROPERTY(QVariantList tags READ tags NOTIFY changed)
+    // [{id, name, count, query, tag, folder, pinnedOnly,
+    // hasAttachments, modifiedWithinDays}] in creation order.
+    Q_PROPERTY(QVariantList smartFolders READ smartFolders NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     // Folder-sync state (all NOTIFY changed). syncStatus is the honest
     // one-liner for the sidebar; syncError lists problems from the
@@ -78,6 +98,7 @@ public:
     QVariantList notes() const;
     QStringList folders() const { return m_folders; }
     QVariantList tags() const;
+    QVariantList smartFolders() const;
     QString error() const { return m_error; }
     QString syncFolder() const { return m_syncFolder; }
     bool syncConfigured() const { return !m_syncFolder.isEmpty(); }
@@ -89,6 +110,7 @@ public:
     // "Recently Deleted") or unknown names fall back to "Notes".
     // "tag:<name>" creates the note in "Notes" carrying that tag, so
     // composing from a tag view keeps the new note in view.
+    // "smart:<id>" applies that smart folder's folder/tag/pin.
     Q_INVOKABLE QString createNote(const QString& folder);
     Q_INVOKABLE void updateNote(const QString& id, const QString& title,
                                 const QString& body);
@@ -123,10 +145,27 @@ public:
     Q_INVOKABLE QVariantMap deleteTag(const QString& name);
     Q_INVOKABLE int tagCount(const QString& name) const;
 
+    // ---- smart folders --------------------------------------------------
+    // criteria: {query, tag, folder, pinnedOnly, hasAttachments,
+    // modifiedWithinDays}; folder "" = every folder, tag "" = any.
+    // create/update return {ok, error} (+id on create). Names are
+    // 1-60 chars, unique case-insensitively, and may not shadow a
+    // pseudo-folder. At least one criterion must be set.
+    Q_INVOKABLE QVariantMap createSmartFolder(const QString& name,
+                                              const QVariantMap& criteria);
+    Q_INVOKABLE QVariantMap updateSmartFolder(const QString& id,
+                                              const QString& name,
+                                              const QVariantMap& criteria);
+    Q_INVOKABLE QVariantMap deleteSmartFolder(const QString& id);
+    Q_INVOKABLE int smartFolderCount(const QString& id) const;
+    // One-line human summary of the criteria, for the sidebar/sheet.
+    Q_INVOKABLE QString describeSmartFolder(const QString& id) const;
+
     // folder: "All Notes" | "Pinned" | "Recently Deleted" | real folder
-    // | "tag:<name>". Pinned first, then most recently updated. Query
-    // matches title, the plain-text body (HTML stripped), attachment
-    // names and tag names ("#work" and "work" both find #work).
+    // | "tag:<name>" | "smart:<id>". Pinned first, then most recently
+    // updated. Query matches title, the plain-text body (HTML
+    // stripped), attachment names and tag names ("#work" and "work"
+    // both find #work).
     Q_INVOKABLE QVariantList search(const QString& query, const QString& folder) const;
     Q_INVOKABLE QVariantMap noteById(const QString& id) const;
     Q_INVOKABLE QString plainText(const QString& body) const;
@@ -179,7 +218,8 @@ public:
     //       monospaced|bullet|numbered|checklist|checkdone|quote|table
     Q_INVOKABLE void formatSelection(QObject* document, int selStart,
                                      int selEnd, const QString& kind);
-    // QA hook: GLASS_NOTES_STATE env (empty|all|pinned|deleted|search)
+    // QA hook: GLASS_NOTES_STATE env
+    // (empty|all|pinned|deleted|search|tags|smart|smart-edit)
     // for screenshot states; empty normally.
     Q_INVOKABLE QString initialState() const;
 signals: void changed();
@@ -193,6 +233,20 @@ private:
     void sortNotes();
     void persist();
     void persistFolders();
+    void persistSmartFolders();
+    // Validate + canonicalise one smart-folder map against the real
+    // folders; empty map + *error set when it cannot be used. With
+    // lenient=true (load/sync import) a criterion pointing at a
+    // folder that no longer exists is cleared instead of refused.
+    QVariantMap cleanSmartFolder(const QVariantMap& in, QString* error,
+                                 bool lenient) const;
+    QVariantMap smartFolderById(const QString& id) const;
+    bool matchesQuery(const QVariantMap& stored, const QString& q) const;
+    bool matchesSmartFolder(const QVariantMap& sf,
+                            const QVariantMap& stored) const;
+    // Folder/tag rename/delete keep criteria pointing at live names.
+    void rewriteSmartCriteria(const QString& key, const QString& from,
+                              const QString& to);
     // QML-facing view: strips lock cipher material, hides body/preview/
     // attachments of a locked note that is not session-unlocked.
     QVariantMap enriched(const QVariantMap& m) const;
@@ -209,6 +263,7 @@ private:
     bool saveSyncState();
     void recordTombstone(const QString& id);
     QVariantList m_notes; QStringList m_folders; QString m_error;
+    QVariantList m_smartFolders;
     QHash<QString, SessionUnlock> m_session;
     QString m_syncFolder, m_syncError, m_lastSync, m_lastSummary;
     QHash<QString, QString> m_syncBase, m_tombstones;
