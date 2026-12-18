@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "exif.h"
 #include "livetext.h"
+#include "selection.h"
 #include <QClipboard>
 #include <QFileSystemWatcher>
 #include <QGuiApplication>
@@ -426,6 +427,165 @@ QString PhotosBackend::copyToAlbum(const QString& path, const QString& albumPath
                    .arg(info.fileName(), QFileInfo(albumPath).fileName());
     emit changed();
     return dest;
+}
+// --- Multi-selection bridges + batch actions ----------------------
+// Rules in src/selection.*; batch actions below loop the same
+// primitives the single-photo actions use (uniqueDest copy,
+// QFile::moveToTrash) but refresh/persist once and count partial
+// success instead of claiming the whole selection landed.
+QStringList PhotosBackend::selectionToggle(const QStringList& selection,
+                                           const QString& path) const {
+    return GlassSelection::toggle(selection, path);
+}
+QStringList PhotosBackend::selectionRange(const QStringList& visibleOrder,
+                                          const QString& anchor,
+                                          const QString& target) const {
+    return GlassSelection::range(visibleOrder, anchor, target);
+}
+QStringList PhotosBackend::selectionUnion(const QStringList& selection,
+                                          const QStringList& extra) const {
+    return GlassSelection::unite(selection, extra);
+}
+QStringList PhotosBackend::selectionPrune(const QStringList& selection,
+                                          const QStringList& allowed) const {
+    return GlassSelection::prune(selection, allowed);
+}
+bool PhotosBackend::allFavourites(const QStringList& paths) const {
+    return GlassSelection::allFavourites(m_favourites, paths);
+}
+static QString photosNoun(int n) {
+    return n == 1 ? QStringLiteral("1 photo")
+                  : QStringLiteral("%1 photos").arg(n);
+}
+QVariantMap PhotosBackend::setFavourites(const QStringList& paths,
+                                         bool favourite) {
+    QStringList existing;
+    int missing = 0;
+    for (const QString& p : GlassSelection::dedupe(paths)) {
+        if (QFileInfo::exists(p)) existing.append(p);
+        else ++missing;
+    }
+    const auto result =
+        GlassSelection::setFavourites(m_favourites, existing, favourite);
+    m_favourites = result.favourites;
+    const bool saved = result.changed == 0 || saveFavourites();
+    QString message;
+    if (result.changed > 0)
+        message = favourite
+            ? QStringLiteral("marked %1 as favourite.")
+                  .arg(photosNoun(result.changed))
+            : QStringLiteral("removed %1 from favourites.")
+                  .arg(photosNoun(result.changed));
+    else
+        message = favourite
+            ? QStringLiteral("already favourites — nothing changed.")
+            : QStringLiteral("not favourites — nothing changed.");
+    if (result.unchanged > 0 && result.changed > 0)
+        message += QStringLiteral(" %1 already %2.")
+                       .arg(photosNoun(result.unchanged),
+                            favourite ? QStringLiteral("favourite")
+                                      : QStringLiteral("not favourite"));
+    if (missing > 0)
+        message += QStringLiteral(" %1 no longer exist(s) and were skipped.")
+                       .arg(photosNoun(missing));
+    if (!saved)
+        message += QStringLiteral(
+            " Favourites could not be written to disk, so this "
+            "lasts for this session only.");
+    refresh();
+    m_status = message;
+    emit changed();
+    return {{QStringLiteral("changed"), result.changed},
+            {QStringLiteral("unchanged"), result.unchanged},
+            {QStringLiteral("missing"), missing},
+            {QStringLiteral("saved"), saved},
+            {QStringLiteral("succeeded"), existing}};
+}
+QVariantMap PhotosBackend::copyManyToAlbum(const QStringList& paths,
+                                           const QString& albumPath) {
+    const QStringList wanted = GlassSelection::dedupe(paths);
+    int copied = 0, alreadyThere = 0, failed = 0, missing = 0;
+    QStringList succeeded;
+    if (!QFileInfo(albumPath).isDir()) {
+        m_status = QStringLiteral("could not add to that album — "
+                                  "the folder no longer exists.");
+        emit changed();
+        return {{QStringLiteral("copied"), 0},
+                {QStringLiteral("alreadyThere"), 0},
+                {QStringLiteral("failed"), wanted.size()},
+                {QStringLiteral("missing"), 0},
+                {QStringLiteral("succeeded"), succeeded}};
+    }
+    for (const QString& p : wanted) {
+        const QFileInfo info(p);
+        if (!info.isFile()) { ++missing; continue; }
+        if (info.absolutePath() == albumPath) { ++alreadyThere; continue; }
+        if (QFile::copy(p, uniqueDest(albumPath, info.fileName()))) {
+            ++copied;
+            succeeded.append(p);
+        } else {
+            ++failed;
+        }
+    }
+    const QString album = QFileInfo(albumPath).fileName();
+    QString message = copied > 0
+        ? QStringLiteral("added %1 to %2 (copies; originals kept).")
+              .arg(photosNoun(copied), album)
+        : QStringLiteral("nothing added to %1.").arg(album);
+    if (alreadyThere > 0)
+        message += QStringLiteral(" %1 already in that album.")
+                       .arg(photosNoun(alreadyThere));
+    if (failed > 0)
+        message += QStringLiteral(" %1 could not be copied.")
+                       .arg(photosNoun(failed));
+    if (missing > 0)
+        message += QStringLiteral(" %1 no longer exist(s).")
+                       .arg(photosNoun(missing));
+    refresh();
+    m_status = message;
+    emit changed();
+    return {{QStringLiteral("copied"), copied},
+            {QStringLiteral("alreadyThere"), alreadyThere},
+            {QStringLiteral("failed"), failed},
+            {QStringLiteral("missing"), missing},
+            {QStringLiteral("succeeded"), succeeded}};
+}
+QVariantMap PhotosBackend::moveManyToTrash(const QStringList& paths) {
+    int trashed = 0, failed = 0, missing = 0;
+    QStringList succeeded;
+    for (const QString& p : GlassSelection::dedupe(paths)) {
+        if (!QFileInfo::exists(p)) { ++missing; continue; }
+        QString trashedPath;
+        if (QFile::moveToTrash(p, &trashedPath)) {
+            ++trashed;
+            succeeded.append(p);
+            m_favourites.removeAll(p);
+        } else {
+            ++failed;
+        }
+    }
+    const bool saved = trashed == 0 || saveFavourites();
+    QString message = trashed > 0
+        ? QStringLiteral("moved %1 to the trash.").arg(photosNoun(trashed))
+        : QStringLiteral("nothing moved to the trash.");
+    if (failed > 0)
+        message += QStringLiteral(
+                       " %1 could not be moved — nothing was deleted "
+                       "for those.").arg(photosNoun(failed));
+    if (missing > 0)
+        message += QStringLiteral(" %1 no longer exist(s).")
+                       .arg(photosNoun(missing));
+    if (!saved)
+        message += QStringLiteral(
+            " Favourites could not be updated on disk.");
+    refresh();
+    m_status = message;
+    emit changed();
+    return {{QStringLiteral("trashed"), trashed},
+            {QStringLiteral("failed"), failed},
+            {QStringLiteral("missing"), missing},
+            {QStringLiteral("saved"), saved},
+            {QStringLiteral("succeeded"), succeeded}};
 }
 bool PhotosBackend::revealInFolder(const QString& path) {
     return QDesktopServices::openUrl(
