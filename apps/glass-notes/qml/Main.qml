@@ -341,7 +341,8 @@ GlassWindow {
         property string label: ""; property string icon: ""
         property bool selected: false; property string badge: ""
         signal clicked()
-        width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: 8
+        width: parent ? parent.width : 200; height: Theme.sidebarRow
+        radius: Theme.sidebarRowRadius
         objectName: "localFocus"
         activeFocusOnTab: true
         Keys.onSpacePressed: sr.clicked()
@@ -375,6 +376,8 @@ GlassWindow {
     }
 
     component SectionLabel: Text {
+        width: parent ? parent.width : implicitWidth
+        elide: Text.ElideRight
         color: Theme.muted; font.family: Theme.font
         font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
     }
@@ -395,7 +398,8 @@ GlassWindow {
         property bool enabledRow: true
         property bool danger: false
         signal picked()
-        width: parent ? parent.width : 220; height: 30; radius: 8
+        width: parent ? parent.width : 220; height: 30
+        radius: Theme.radiusRow
         objectName: "localFocus"
         activeFocusOnTab: mrow.enabledRow
         Keys.onSpacePressed: if (mrow.enabledRow) mrow.picked()
@@ -435,13 +439,18 @@ GlassWindow {
         border.color: Theme.hairline; border.width: 1
         height: Math.min(popCol.implicitHeight + 16, win.height - 76)
         opacity: visible ? 1 : 0
-        scale: visible ? 1 : 0.97
+        scale: visible || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
         transformOrigin: Item.TopRight
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
-                                              easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                                         : Theme.popoverInMs } }
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.popoverInMs
+            easing.type: Easing.OutCubic } }
         Flickable { anchors.fill: parent; anchors.margins: 8; clip: true
                     contentHeight: popCol.implicitHeight
+                    boundsBehavior: Flickable.StopAtBounds
+                    flickDeceleration: 2200; maximumFlickVelocity: 4200
             Column { id: popCol; width: parent.width; spacing: 2 } }
     }
     MouseArea { anchors.fill: parent; z: 80; visible: win.menuOpen.length > 0
@@ -466,9 +475,13 @@ GlassWindow {
                     onClicked: win.sidebarOpen = true } }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
                 Text { text: win.folderTitle(); color: Theme.text
+                       width: Math.min(implicitWidth, 240)
+                       elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold }
                 Text { text: win.countLabel(); color: Theme.muted
+                       width: Math.min(implicitWidth, 240)
+                       elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.subhead } } }
         Row { anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
@@ -569,11 +582,13 @@ GlassWindow {
                 { label: qsTr("Body"), kind: "body", size: 13, bold: false, mono: false },
                 { label: qsTr("Monospaced"), kind: "monospaced", size: 12, bold: false, mono: true } ]
             Rectangle { id: styleRow; required property var modelData
-                width: parent.width; height: 34; radius: 8
+                width: parent.width; height: 34; radius: Theme.radiusRow
                 color: styleArea.containsMouse ? Theme.hover : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                 Text { anchors.left: parent.left; anchors.leftMargin: 12
+                       anchors.right: parent.right; anchors.rightMargin: 12
                        anchors.verticalCenter: parent.verticalCenter
+                       elide: Text.ElideRight
                        text: styleRow.modelData.label; color: Theme.text
                        font.family: styleRow.modelData.mono ? Theme.monoFont
                                                             : Theme.font
@@ -775,6 +790,9 @@ GlassWindow {
                 Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.implicitHeight + 24
+                            boundsBehavior: Flickable.DragAndOvershootBounds
+                            flickDeceleration: 2200
+                            maximumFlickVelocity: 4200
                     Column { id: sideCol
                              anchors.left: parent.left
                              anchors.right: parent.right
@@ -920,21 +938,21 @@ GlassWindow {
                                    text: Notes.syncStatus
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.caption
-                                   lineHeight: 1.3 }
+                                   lineHeight: Theme.lineHeightBody }
                             Text { visible: Notes.syncConfigured
                                    width: parent.width; wrapMode: Text.Wrap
                                    leftPadding: 8; rightPadding: 8
                                    text: qsTr("Unlocked notes are readable files in that folder. Locked notes sync encrypted only. Changed on both sides? A conflict copy is kept — nothing is silently overwritten.")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.caption
-                                   lineHeight: 1.3 }
+                                   lineHeight: Theme.lineHeightBody }
                             Text { visible: Notes.syncError.length > 0
                                    width: parent.width; wrapMode: Text.Wrap
                                    leftPadding: 8; rightPadding: 8
                                    text: Notes.syncError; color: Theme.danger
                                    font.family: Theme.font
                                    font.pixelSize: Theme.caption
-                                   lineHeight: 1.3 }
+                                   lineHeight: Theme.lineHeightBody }
                             Column { width: parent.width; spacing: 2
                                 MenuRow { visible: Notes.syncConfigured
                                           label: qsTr("Sync Now")
@@ -981,6 +999,9 @@ GlassWindow {
                 Flickable { width: parent.width
                             height: parent.height - 76; clip: true
                             contentHeight: listCol.implicitHeight
+                            boundsBehavior: Flickable.DragAndOvershootBounds
+                            flickDeceleration: 2200
+                            maximumFlickVelocity: 4200
                     Flow { id: listCol; width: parent.width
                            spacing: win.viewMode === "gallery" ? 10 : 2
                         Item { width: parent.width
@@ -1006,7 +1027,8 @@ GlassWindow {
                                              ? qsTr("Nothing matches “%1”.").arg(win.query)
                                              : qsTr("Deleted notes wait here until restored or erased.")
                                        color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.callout } } }
+                                       font.pixelSize: Theme.callout
+                                       lineHeight: Theme.lineHeightBody } } }
                         Repeater { model: win.listFor(win.rev)
                             Rectangle { id: card; required property var modelData
                                 width: win.viewMode === "gallery"
@@ -1060,7 +1082,8 @@ GlassWindow {
                                            font.pixelSize: Theme.callout
                                            wrapMode: Text.Wrap
                                            maximumLineCount: 2; elide: Text.ElideRight
-                                           width: parent.width; lineHeight: 1.25 }
+                                           width: parent.width
+                                           lineHeight: Theme.lineHeightBody }
                                     Text { visible: win.folder === "All Notes"
                                                   || win.folder === "Pinned"
                                                   || win.query.trim().length > 0
@@ -1125,6 +1148,9 @@ GlassWindow {
                 Flickable { id: editScroll; width: parent.width
                             height: parent.height - 24; clip: true
                             contentHeight: writeCol.implicitHeight + 30
+                            boundsBehavior: Flickable.DragAndOvershootBounds
+                            flickDeceleration: 2200
+                            maximumFlickVelocity: 4200
                     Column { id: writeCol; spacing: 8
                              width: Math.min(680, editScroll.width - 8)
                              anchors.horizontalCenter: parent.horizontalCenter
@@ -1142,7 +1168,7 @@ GlassWindow {
                                    font.family: Theme.font
                                    font.pixelSize: Theme.largeTitle
                                    font.weight: Font.DemiBold } }
-                        Text { width: parent.width; wrapMode: Text.Wrap
+                        Text { width: parent.width; elide: Text.ElideRight
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                text: qsTr("Edited %1  ·  %2  ·  %3 words  ·  %4 characters%5")
@@ -1188,7 +1214,7 @@ GlassWindow {
                                height: Math.max(noteBody.implicitHeight, 320)
                             TextEdit { id: noteBody; anchors.fill: parent
                                 color: Theme.text; font.family: Theme.font
-                                font.pixelSize: 14
+                                font.pixelSize: 14; lineHeight: 1.4
                                 textFormat: TextEdit.RichText
                                 wrapMode: TextEdit.Wrap
                                 selectByMouse: true
@@ -1206,7 +1232,7 @@ GlassWindow {
                                    anchors.top: parent.top; anchors.left: parent.left
                                    text: qsTr("Start writing…")
                                    color: Theme.muted; font.family: Theme.font
-                                   font.pixelSize: 14 } }
+                                   font.pixelSize: 14; lineHeight: 1.4 } }
                     } }
             }
         }
@@ -1245,7 +1271,8 @@ GlassWindow {
         Column { width: parent.width; spacing: 12
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
-                   font.pixelSize: Theme.callout; lineHeight: 1.3
+                   font.pixelSize: Theme.callout
+                   lineHeight: Theme.lineHeightBody
                    text: win.pwMode === "set"
                        ? qsTr("The note body and its attachments are encrypted with this password (AES-256). The title stays visible. If you forget the password, the note cannot be recovered — there is no reset.")
                        : win.pwMode === "unlock"
