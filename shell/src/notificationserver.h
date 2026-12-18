@@ -24,6 +24,12 @@ class NotificationAdaptor;
 // banners are held except allowed apps and (when enabled)
 // time-sensitive categories; critical always banners. hideBadges /
 // dimLockScreen mirror the active mode's options for MenuBar/Lock.
+// Per-app policy (Settings > Notifications > app, shared store
+// notifications/notif-app-<slug>-*): allow / desktop banner / centre /
+// lock screen / alert style / time-sensitive / previews override /
+// grouping, read fresh at notify() so a Settings change applies to
+// the next notification without a shell restart. Badge and sound
+// have no shell subsystem yet and stay labelled pending in Settings.
 // Snoozed items leave the centre list until they wake.
 class NotificationServer : public QObject {
     Q_OBJECT
@@ -96,7 +102,24 @@ private:
         bool resident = false;
         QString category, desktopEntry;
         bool timeSensitive = false;
+        // Per-app policy snapshot taken at notify() (see header note).
+        bool showDesktop = true;   // banner surface allowed
+        bool showCentre = true;    // listed in Notification Centre
+        bool showLock = true;      // listed on the lock screen
+        bool appTimeSensitive = true; // may break through Focus when urgent
+        QString previews;          // "" = inherit the global policy
+        QString grouping = QStringLiteral("Automatic");
     };
+    struct AppPolicy {
+        bool allow = true;
+        bool desktop = true, centre = true, lock = true;
+        bool timeSensitive = true;
+        QString style = QStringLiteral("Temporary"); // Temporary|Persistent|None
+        QString previews;          // "" = inherit global
+        QString grouping = QStringLiteral("Automatic");
+    };
+    AppPolicy appPolicy(const QString& appName,
+                        const QString& desktopEntry) const;
     Item* find(uint id);
     QVariantMap toMap(const Item& it, bool forLock = false) const;
     void addBanner(uint id);
