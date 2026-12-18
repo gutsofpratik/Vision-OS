@@ -16,6 +16,9 @@ Real function, nothing streamed or seeded:
 - Now-playing bar: artwork, title/artist/album, prev/play-pause/next,
   shuffle, repeat-one, seek bar with elapsed/remaining, volume +
   mute (persisted), favourite, queue toggle.
+- Lyrics (button / Ctrl+L): sidecar `.lrc` or embedded tags (below),
+  synced lines highlight + auto-scroll with a Follow toggle, click a
+  synced line to seek.
 
 Playback is real and in-app via QtMultimedia (`QMediaPlayer` +
 `QAudioOutput` in the backend, Arch `qt6-multimedia`): Up Next queue
@@ -44,7 +47,8 @@ repeats the current track; Up/Down/Space/Ctrl+F keyboard; cached
 track/album/artist derivations, view fade + queue fade, album hover
 lift. Filename parsing strips track numbers and uses the
 Artist/Album folder layout. (Superseded below: in-app playback/duration/volume/tags landed with
-QtMultimedia; lyrics, genres/composers, mini player remain.)
+QtMultimedia; genres/composers, mini player remain. Lyrics
+landed later, below.)
 Finisher audit (2026-12-18): keyboard shortcuts no longer fire while
 typing in search/playlist sheets; artwork glyph renders at size
 (not scaled/blurry); dead code removed. Compile + qmllint 0 +
@@ -62,7 +66,8 @@ hover actions fade and Size yields to them; search clear button;
 album hover lift; All Playlists rows right-aligned counts + context
 menu. Sub-dialogs only where mac grammar asks: playlist delete now
 confirms (destructive), create/rename sheets focus the field, disable
-the primary when empty/unchanged, reserved error line. Still missing: lyrics, genres/composers, mini player.
+the primary when empty/unchanged, reserved error line. Still missing: genres/composers, mini player. (Lyrics landed
+later, below.)
 
 QtMultimedia wiring (2026-12-18): backend-owned QMediaPlayer/
 QAudioOutput transport (queue/context/shuffle/repeat-one/history/
@@ -71,3 +76,31 @@ the playing track, MPRIS publisher in src/mpris.{h,cpp} (DBus +
 Multimedia in CMake, qt6-multimedia in the PKGBUILD). Code-only pass
 — not yet compile/run-verified; needs the Arch build + a real audio
 device, and a Control Centre check that the shell picks the player up.
+
+Lyrics (Dec 18, 2026): the dead "Lyrics aren't available" button is
+real. Sources, all local, nothing fetched: a sidecar `.lrc` beside
+the track (`<name>.lrc`, `<name>.LRC` or `<file>.lrc`), or embedded
+tags read by a dependency-free QtCore parser (`src/lyrics.*`, since
+QtMultimedia has no lyrics metadata key) — ID3v2 USLT/SYLT
+(v2.2/2.3/2.4, all text encodings, sniffed by magic so tagged AAC
+works), FLAC Vorbis `LYRICS`/`UNSYNCEDLYRICS`, MP4/M4A `©lyr`
+(UTF-8/UTF-16, moov anywhere). LRC support: timestamps (tenths/
+centis/millis), repeated-line stamps, `[offset:]`, metadata tags,
+enhanced `<mm:ss.xx>` word tags stripped; embedded values carrying
+LRC timestamps are synced too. Precedence: synced beats unsynced,
+sidecar beats embedded between equals. Panel shares the Up Next
+slot (opening one closes the other): synced highlight follows
+playback position, Follow toggle, click-to-seek, source stated in
+the header ("Synced · song.lrc" / "Embedded in the file"), honest
+empty state with the `.lrc` hint; reopening the panel re-reads, so
+a sidecar added mid-playback appears. Harness:
+`tests/run-lyrics-test.sh` (79 checks, crafted ID3/FLAC/MP4/LRC +
+corrupt fixtures). Verified here: harness 79/79, backend+lyrics
+syntax-compile against stub QtMultimedia headers (no
+qt6-multimedia in this sandbox), qmllint with only the pre-existing
+unqualified-`Music` warnings (module not built locally). Still
+needs the Arch build + a real track with lyrics to verify live.
+Honest gaps: OGG/Opus embedded comments and WAV `LIST` lyrics are
+not read (sidecar `.lrc` works for those files), SYLT in
+MPEG-frame timestamps is skipped (USLT fallback), no lyrics
+editing or online lookup.
