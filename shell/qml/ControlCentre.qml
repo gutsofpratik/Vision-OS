@@ -68,8 +68,10 @@ Window {
             onTriggered: win.status = System.setBrightness(pending)
                          ? "" : "Brightness couldn't change" }
     Timer { id: volTimer; interval: 180; property int pending: 0
-            onTriggered: win.status = System.setVolume(pending)
-                         ? "" : "Volume couldn't change" }
+            onTriggered: {
+                var ok = System.setVolume(pending)
+                win.status = ok ? "" : "Volume couldn't change"
+                if (ok) System.playEarcon("volume") } }
     function openSettings(pane) {
         ShellState.closeOverlays()
         Apps.launchExec("glass-settings --pane=" + pane)
