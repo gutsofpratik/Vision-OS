@@ -28,7 +28,15 @@
 #include <unistd.h>
 #include <memory>
 
-SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {}
+SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
+    // Defaults + login items are cheap and shown on several panes;
+    // read them once at startup (deferred: the singleton is created
+    // during QML binding evaluation). Known Wi-Fi stays on-demand.
+    QTimer::singleShot(0, this, [this] {
+        refreshDefaultApps();
+        refreshLoginItems();
+    });
+}
 
 QVariant SettingsBackend::prefGet(const QString& category, const QString& key,
                                   const QVariant& fallback) const {
@@ -217,6 +225,7 @@ QStringList SettingsBackend::search(const QString& query) const {
         {"Wi-Fi › Wi-Fi on/off", "wifi wi-fi internet net network jodna connect"},
         {"Wi-Fi › Networks", "wifi networks ssid internet aas paas nearby"},
         {"Wi-Fi › Join a network", "wifi join password connect jodna"},
+        {"Wi-Fi › Known Networks", "wifi known saved networks forget auto-join autoconnect remembered bhulna"},
         {"Bluetooth › Bluetooth on/off", "bluetooth blue tooth wireless"},
         {"Bluetooth › Devices", "bluetooth devices pair jodna earbuds headphones"},
         {"Bluetooth › Scan for devices", "bluetooth scan search dhundho discover"},
@@ -240,7 +249,7 @@ QStringList SettingsBackend::search(const QString& query) const {
         {"VPN › Add VPN Configuration", "vpn wireguard openvpn ikev2 tunnel private"},
         {"VPN › Kill switch", "vpn kill switch block traffic"},
         {"Family › Add Member", "family members child kids purchase sharing parivar"},
-        {"Apps › Default apps", "apps default browser mail music photos terminal"},
+        {"Apps › Default apps", "apps default browser mail file manager files folder music photos terminal"},
         {"Apps › Open at login", "apps startup login items background"},
         {"Passwords & Keys › Passkeys", "passwords passkeys codes autofill vault chabi"},
         {"Trackpad › Tap to click", "trackpad tap click gestures natural scrolling"},
@@ -1105,11 +1114,15 @@ QString SettingsBackend::trashSize() const {
     return QDir(p).exists() ? fmtGB(dirSizeCapped(p)) : tr("Empty");
 }
 QString SettingsBackend::defaultBrowser() const {
+    if (!m_defaultBrowserName.isEmpty()) return m_defaultBrowserName;
+    // Before the first xdg read lands: the mimeapps.list value, as
+    // before. refreshDefaultApps() replaces this with the xdg truth.
     QString cfg = readTextFile(QDir::homePath()
                                + QStringLiteral("/.config/mimeapps.list"));
     for (const QString& line : cfg.split(QLatin1Char('\n')))
         if (line.startsWith(QStringLiteral("x-scheme-handler/http=")))
-            return line.section(QLatin1Char('='), 1).trimmed();
+            return line.section(QLatin1Char('='), 1).trimmed()
+                       .section(QLatin1Char(';'), 0, 0);
     return tr("Not set");
 }
 
@@ -1241,4 +1254,661 @@ void SettingsBackend::applySystemUpdates() {
                     emit systemUpdateChanged();
                 });
         });
+}
+
+// --- Known Wi-Fi networks (nmcli connection profiles) ---------------------
+// Saved 802-11-wireless profiles: list, forget (connection delete),
+// per-profile auto-join (connection.autoconnect). Every change is
+// confirmed by re-reading nmcli; failures surface nmcli's exact stderr.
+static bool validUuid(const QString& uuid) {
+    static const QRegularExpression re(QStringLiteral(
+        "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+        "[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"));
+    return re.match(uuid).hasMatch();
+}
+void SettingsBackend::refreshKnownWifi() {
+    if (m_knownWifiBusy) return;
+    m_knownWifiBusy = true; m_knownWifiError.clear();
+    emit knownWifiChanged();
+    listKnownWifi();
+}
+void SettingsBackend::listKnownWifi(std::function<void()> done) {
+    // Caller owns m_knownWifiBusy (true on entry); cleared here.
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("NAME,UUID,TYPE,AUTOCONNECT,ACTIVE,DEVICE"),
+         QStringLiteral("connection"), QStringLiteral("show")},
+        10000, kNmHint, [this, done](const CmdResult& r) {
+        if (!r.ok) {
+            m_knownWifiBusy = false; m_knownWifiError = r.error;
+            m_knownWifi.clear(); emit knownWifiChanged();
+            if (done) done();
+            return;
+        }
+        auto rows = std::make_shared<QVariantList>();
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = splitTerse(line);
+            if (f.size() < 6 || f.at(2) != QStringLiteral("802-11-wireless"))
+                continue;
+            QVariantMap m;
+            m[QStringLiteral("name")] = f.at(0);
+            m[QStringLiteral("uuid")] = f.at(1);
+            m[QStringLiteral("ssid")] = QString();
+            m[QStringLiteral("autoconnect")] =
+                f.at(3).trimmed() == QStringLiteral("yes");
+            m[QStringLiteral("active")] =
+                f.at(4).trimmed() == QStringLiteral("yes");
+            m[QStringLiteral("device")] = f.at(5).trimmed();
+            rows->append(m);
+        }
+        // Profile name is not always the SSID; read the real SSID per
+        // profile. A failed SSID read leaves the profile name shown —
+        // the list itself already proved nmcli works.
+        auto step = std::make_shared<std::function<void(int)>>();
+        *step = [this, rows, step, done](int i) {
+            if (i >= rows->size()) {
+                std::sort(rows->begin(), rows->end(),
+                          [](const QVariant& a, const QVariant& b) {
+                    const QVariantMap ma = a.toMap(), mb = b.toMap();
+                    if (ma[QStringLiteral("active")].toBool() !=
+                        mb[QStringLiteral("active")].toBool())
+                        return ma[QStringLiteral("active")].toBool();
+                    return ma[QStringLiteral("name")].toString().toLower() <
+                           mb[QStringLiteral("name")].toString().toLower();
+                });
+                m_knownWifi = *rows;
+                m_knownWifiBusy = false;
+                emit knownWifiChanged();
+                if (done) done();
+                return;
+            }
+            const QString uuid =
+                rows->at(i).toMap()[QStringLiteral("uuid")].toString();
+            run(QStringLiteral("nmcli"),
+                {QStringLiteral("-g"),
+                 QStringLiteral("802-11-wireless.ssid"),
+                 QStringLiteral("connection"), QStringLiteral("show"),
+                 QStringLiteral("uuid"), uuid},
+                8000, kNmHint,
+                [rows, step, i](const CmdResult& r2) {
+                if (r2.ok) {
+                    QString ssid = r2.out.split(QLatin1Char('\n')).first();
+                    if (ssid.endsWith(QLatin1Char('\r'))) ssid.chop(1);
+                    QVariantMap m = rows->at(i).toMap();
+                    m[QStringLiteral("ssid")] = ssid;
+                    (*rows)[i] = m;
+                }
+                (*step)(i + 1);
+            });
+        };
+        (*step)(0);
+    });
+}
+void SettingsBackend::forgetKnownWifi(const QString& uuid) {
+    if (m_knownWifiBusy) return;
+    if (!validUuid(uuid)) {
+        m_knownWifiError = tr("Not a saved-network id: %1").arg(uuid);
+        emit knownWifiChanged(); return;
+    }
+    m_knownWifiBusy = true; m_knownWifiError.clear();
+    emit knownWifiChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("delete"),
+         QStringLiteral("uuid"), uuid},
+        15000, kNmHint, [this, uuid](const CmdResult& r) {
+        const QString deleteError = r.ok ? QString() : r.error;
+        // Re-read either way: the list must show what nmcli now holds.
+        listKnownWifi([this, uuid, deleteError] {
+            if (!deleteError.isEmpty()) {
+                m_knownWifiError = deleteError;
+            } else {
+                for (const QVariant& v : m_knownWifi)
+                    if (v.toMap()[QStringLiteral("uuid")].toString() == uuid)
+                        m_knownWifiError = tr(
+                            "NetworkManager reported the profile deleted, "
+                            "but it is still listed (%1).").arg(uuid);
+                refreshWifi(false); // forgetting the active net drops it
+            }
+            emit knownWifiChanged();
+        });
+    });
+}
+void SettingsBackend::setKnownWifiAutoJoin(const QString& uuid, bool on) {
+    if (m_knownWifiBusy) return;
+    if (!validUuid(uuid)) {
+        m_knownWifiError = tr("Not a saved-network id: %1").arg(uuid);
+        emit knownWifiChanged(); return;
+    }
+    m_knownWifiBusy = true; m_knownWifiError.clear();
+    emit knownWifiChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("modify"),
+         QStringLiteral("uuid"), uuid,
+         QStringLiteral("connection.autoconnect"),
+         on ? QStringLiteral("yes") : QStringLiteral("no")},
+        15000, kNmHint, [this, uuid, on](const CmdResult& r) {
+        if (!r.ok) {
+            const QString modifyError = r.error;
+            listKnownWifi([this, modifyError] {
+                m_knownWifiError = modifyError;
+                emit knownWifiChanged();
+            });
+            return;
+        }
+        // Confirm by re-reading this profile's autoconnect value.
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("-g"),
+             QStringLiteral("connection.autoconnect"),
+             QStringLiteral("connection"), QStringLiteral("show"),
+             QStringLiteral("uuid"), uuid},
+            8000, kNmHint, [this, uuid, on](const CmdResult& r2) {
+            QString confirmError;
+            if (!r2.ok) {
+                confirmError = r2.error;
+            } else {
+                const QString got =
+                    r2.out.split(QLatin1Char('\n')).first().trimmed();
+                if ((got == QStringLiteral("yes")) != on)
+                    confirmError = tr(
+                        "Auto-join was set to %1, but NetworkManager "
+                        "still reports connection.autoconnect=%2.")
+                        .arg(on ? QStringLiteral("yes")
+                                : QStringLiteral("no"), got);
+            }
+            listKnownWifi([this, confirmError] {
+                if (!confirmError.isEmpty())
+                    m_knownWifiError = confirmError;
+                emit knownWifiChanged();
+            });
+        });
+    });
+}
+
+// --- .desktop scanning (default-app candidates + login picker) ------------
+struct DesktopApp {
+    QString id, name, exec, path;
+    QStringList mimeTypes, categories;
+    bool noDisplay = false, hidden = false;
+};
+static QMap<QString, QString> parseDesktopEntry(const QString& path) {
+    QMap<QString, QString> keys;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return keys;
+    bool inEntry = false;
+    for (const QString& raw :
+         QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(QLatin1Char('['))) {
+            inEntry = line == QStringLiteral("[Desktop Entry]");
+            continue;
+        }
+        if (!inEntry || line.startsWith(QLatin1Char('#'))) continue;
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq <= 0) continue;
+        const QString key = line.left(eq).trimmed();
+        if (!keys.contains(key))
+            keys[key] = line.mid(eq + 1).trimmed();
+    }
+    return keys;
+}
+static QString desktopName(const QMap<QString, QString>& keys,
+                           const QString& fallback) {
+    QString name = keys.value(QStringLiteral("Name"));
+    name.replace(QStringLiteral("\\s"), QStringLiteral(" "));
+    return name.isEmpty() ? fallback : name;
+}
+static QStringList xdgDirs(const char* env, const QString& fallback) {
+    const QString v = qEnvironmentVariable(env);
+    return (v.isEmpty() ? fallback : v).split(QLatin1Char(':'),
+                                              Qt::SkipEmptyParts);
+}
+static QMap<QString, DesktopApp> scanApplications() {
+    QStringList dirs;
+    const QString dataHome = qEnvironmentVariable("XDG_DATA_HOME");
+    dirs << (dataHome.isEmpty()
+                 ? QDir::homePath() + QStringLiteral("/.local/share")
+                 : dataHome) + QStringLiteral("/applications");
+    for (const QString& d : xdgDirs("XDG_DATA_DIRS",
+                                    QStringLiteral("/usr/local/share:/usr/share")))
+        dirs << d + QStringLiteral("/applications");
+    QMap<QString, DesktopApp> apps; // first (highest precedence) wins
+    for (const QString& dir : dirs) {
+        QDirIterator it(dir, {QStringLiteral("*.desktop")}, QDir::Files,
+                        QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString path = it.next();
+            QString rel = QDir(dir).relativeFilePath(path);
+            const QString id = rel.replace(QLatin1Char('/'),
+                                           QLatin1Char('-'));
+            if (apps.contains(id)) continue;
+            const auto keys = parseDesktopEntry(path);
+            const QString type = keys.value(QStringLiteral("Type"));
+            if (!type.isEmpty() && type != QStringLiteral("Application"))
+                continue;
+            DesktopApp app;
+            app.id = id; app.path = path;
+            app.name = desktopName(keys, id);
+            app.exec = keys.value(QStringLiteral("Exec"));
+            app.mimeTypes = keys.value(QStringLiteral("MimeType"))
+                                .split(QLatin1Char(';'), Qt::SkipEmptyParts);
+            app.categories = keys.value(QStringLiteral("Categories"))
+                                 .split(QLatin1Char(';'), Qt::SkipEmptyParts);
+            app.noDisplay = keys.value(QStringLiteral("NoDisplay"))
+                                .toLower() == QStringLiteral("true");
+            app.hidden = keys.value(QStringLiteral("Hidden"))
+                             .toLower() == QStringLiteral("true");
+            apps[id] = app;
+        }
+    }
+    return apps;
+}
+static QVariantList candidateList(const QMap<QString, DesktopApp>& apps,
+                                  const std::function<bool(const DesktopApp&)>& match,
+                                  const QString& currentId) {
+    QVariantList out;
+    bool currentListed = false;
+    for (const DesktopApp& app : apps) {
+        if (app.hidden || app.exec.isEmpty()) continue;
+        if (!match(app) && app.id != currentId) continue;
+        if (app.id == currentId) currentListed = true;
+        out.append(QVariantMap{{QStringLiteral("id"), app.id},
+                               {QStringLiteral("name"), app.name}});
+    }
+    if (!currentId.isEmpty() && !currentListed)
+        out.append(QVariantMap{{QStringLiteral("id"), currentId},
+                               {QStringLiteral("name"), currentId}});
+    std::sort(out.begin(), out.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap()[QStringLiteral("name")].toString().toLower() <
+               b.toMap()[QStringLiteral("name")].toString().toLower();
+    });
+    return out;
+}
+
+// --- Default apps (xdg-settings / xdg-mime) --------------------------------
+// Browser via xdg-settings (fallback read: xdg-mime http handler),
+// mail + file manager via xdg-mime. Sets are confirmed by re-reading.
+static const QString kXdgHint = QStringLiteral(
+    "Install xdg-utils (it is in the Vision package list).");
+void SettingsBackend::refreshDefaultApps() {
+    if (m_defaultsBusy) return;
+    m_defaultsBusy = true; m_defaultsError.clear();
+    emit defaultsChanged();
+    readDefaultApps([this] {
+        m_defaultsBusy = false; emit defaultsChanged();
+    });
+}
+void SettingsBackend::readDefaultApps(std::function<void()> done) {
+    // Caller owns m_defaultsBusy. Collects exact tool errors; a role
+    // whose read fails keeps its previous value and says why.
+    auto errors = std::make_shared<QStringList>();
+    auto finish = [this, errors, done] {
+        const auto apps = scanApplications();
+        auto nameFor = [&apps](const QString& id) {
+            if (id.isEmpty()) return tr("Not set");
+            const auto it = apps.constFind(id);
+            return it == apps.constEnd() ? id : it.value().name;
+        };
+        m_defaultBrowserName = nameFor(m_defaultBrowserId);
+        m_defaultMailName = nameFor(m_defaultMailId);
+        m_defaultFileManagerName = nameFor(m_defaultFileManagerId);
+        m_browserApps = candidateList(apps, [](const DesktopApp& a) {
+            return !a.noDisplay && (a.mimeTypes.contains(QStringLiteral("x-scheme-handler/http"))
+                || a.mimeTypes.contains(QStringLiteral("x-scheme-handler/https"))
+                || a.mimeTypes.contains(QStringLiteral("text/html"))
+                || a.categories.contains(QStringLiteral("WebBrowser")));
+        }, m_defaultBrowserId);
+        m_mailApps = candidateList(apps, [](const DesktopApp& a) {
+            return !a.noDisplay && (a.mimeTypes.contains(QStringLiteral("x-scheme-handler/mailto"))
+                || a.categories.contains(QStringLiteral("Email")));
+        }, m_defaultMailId);
+        m_fileManagerApps = candidateList(apps, [](const DesktopApp& a) {
+            return !a.noDisplay && (a.mimeTypes.contains(QStringLiteral("inode/directory"))
+                || a.categories.contains(QStringLiteral("FileManager")));
+        }, m_defaultFileManagerId);
+        m_defaultsError = errors->join(QLatin1Char('\n'));
+        emit defaultsChanged();
+        if (done) done();
+    };
+    auto readMime = [this, errors, finish](const QString& mime,
+                                           QString* slot,
+                                           std::function<void()> next) {
+        run(QStringLiteral("xdg-mime"),
+            {QStringLiteral("query"), QStringLiteral("default"), mime},
+            8000, kXdgHint, [errors, slot, next, mime](const CmdResult& r) {
+            if (r.ok) *slot = r.out.split(QLatin1Char('\n')).first().trimmed();
+            else errors->append(r.error);
+            (void)mime;
+            next();
+        });
+    };
+    auto readFiles = [this, readMime, finish] {
+        readMime(QStringLiteral("inode/directory"),
+                 &m_defaultFileManagerId, finish);
+    };
+    auto readMail = [this, readMime, readFiles] {
+        readMime(QStringLiteral("x-scheme-handler/mailto"),
+                 &m_defaultMailId, readFiles);
+    };
+    run(QStringLiteral("xdg-settings"),
+        {QStringLiteral("get"), QStringLiteral("default-web-browser")},
+        8000, kXdgHint, [this, errors, readMail](const CmdResult& r) {
+        if (r.ok) {
+            m_defaultBrowserId =
+                r.out.split(QLatin1Char('\n')).first().trimmed();
+            readMail();
+            return;
+        }
+        // xdg-settings missing/failing: the http handler is the same
+        // default by another route. Only report if both fail.
+        const QString settingsError = r.error;
+        run(QStringLiteral("xdg-mime"),
+            {QStringLiteral("query"), QStringLiteral("default"),
+             QStringLiteral("x-scheme-handler/http")},
+            8000, kXdgHint,
+            [this, errors, readMail, settingsError](const CmdResult& r2) {
+            if (r2.ok)
+                m_defaultBrowserId =
+                    r2.out.split(QLatin1Char('\n')).first().trimmed();
+            else
+                errors->append(settingsError + QLatin1Char('\n') + r2.error);
+            readMail();
+        });
+    });
+}
+void SettingsBackend::setDefaultApp(const QString& role,
+                                    const QString& desktopId) {
+    const QVariantList* candidates =
+        role == QStringLiteral("browser") ? &m_browserApps
+        : role == QStringLiteral("mail") ? &m_mailApps
+        : role == QStringLiteral("fileManager") ? &m_fileManagerApps
+        : nullptr;
+    if (!candidates) {
+        m_defaultsError = tr("Unknown default-app role: %1").arg(role);
+        emit defaultsChanged(); return;
+    }
+    bool known = false;
+    for (const QVariant& v : *candidates)
+        if (v.toMap()[QStringLiteral("id")].toString() == desktopId)
+            known = true;
+    if (!known) {
+        m_defaultsError = tr("%1 is not an installed app that can be the "
+                             "default %2.").arg(desktopId, role);
+        emit defaultsChanged(); return;
+    }
+    if (m_defaultsBusy) {
+        m_defaultsError = tr("Default apps are still being read — "
+                             "try again in a moment.");
+        emit defaultsChanged(); return;
+    }
+    m_defaultsBusy = true; m_defaultsError.clear();
+    emit defaultsChanged();
+    const QString program = role == QStringLiteral("browser")
+        ? QStringLiteral("xdg-settings") : QStringLiteral("xdg-mime");
+    const QStringList args = role == QStringLiteral("browser")
+        ? QStringList{QStringLiteral("set"),
+                      QStringLiteral("default-web-browser"), desktopId}
+        : QStringList{QStringLiteral("default"), desktopId,
+                      role == QStringLiteral("mail")
+                          ? QStringLiteral("x-scheme-handler/mailto")
+                          : QStringLiteral("inode/directory")};
+    run(program, args, 10000, kXdgHint,
+        [this, role, desktopId](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readDefaultApps([this, role, desktopId, setError] {
+            m_defaultsBusy = false;
+            if (!setError.isEmpty()) {
+                m_defaultsError = m_defaultsError.isEmpty()
+                    ? setError
+                    : setError + QLatin1Char('\n') + m_defaultsError;
+            } else {
+                const QString got =
+                    role == QStringLiteral("browser") ? m_defaultBrowserId
+                    : role == QStringLiteral("mail") ? m_defaultMailId
+                    : m_defaultFileManagerId;
+                if (got != desktopId)
+                    m_defaultsError = tr(
+                        "The default %1 was set to %2, but re-reading "
+                        "still reports %3.")
+                        .arg(role, desktopId,
+                             got.isEmpty() ? tr("(not set)") : got);
+            }
+            emit defaultsChanged();
+        });
+    });
+}
+
+// --- Login items (~/.config/autostart) -------------------------------------
+// User items are enable/disable/remove/add; system items from
+// /etc/xdg/autostart (XDG_CONFIG_DIRS) are listed read-only. A user
+// file shadows a system file of the same name, per the autostart spec.
+static QString userAutostartDir() {
+    const QString cfg = qEnvironmentVariable("XDG_CONFIG_HOME");
+    return (cfg.isEmpty() ? QDir::homePath() + QStringLiteral("/.config")
+                          : cfg) + QStringLiteral("/autostart");
+}
+static QString setDesktopKeys(const QString& content,
+                              const QMap<QString, QString>& set) {
+    QStringList lines = content.split(QLatin1Char('\n'));
+    int header = -1, sectionEnd = lines.size();
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString t = lines.at(i).trimmed();
+        if (header < 0 && t == QStringLiteral("[Desktop Entry]"))
+            header = i;
+        else if (header >= 0 && t.startsWith(QLatin1Char('['))) {
+            sectionEnd = i; break;
+        }
+    }
+    if (header < 0) {
+        QStringList head{QStringLiteral("[Desktop Entry]")};
+        for (auto it = set.constBegin(); it != set.constEnd(); ++it)
+            head << it.key() + QLatin1Char('=') + it.value();
+        return head.join(QLatin1Char('\n')) + QLatin1Char('\n') + content;
+    }
+    QStringList out;
+    for (int i = 0; i < lines.size(); ++i) {
+        if (i > header && i < sectionEnd) {
+            const QString key =
+                lines.at(i).section(QLatin1Char('='), 0, 0).trimmed();
+            if (set.contains(key)) continue; // replaced below
+        }
+        out << lines.at(i);
+        if (i == header)
+            for (auto it = set.constBegin(); it != set.constEnd(); ++it)
+                out << it.key() + QLatin1Char('=') + it.value();
+    }
+    QString joined = out.join(QLatin1Char('\n'));
+    if (!joined.endsWith(QLatin1Char('\n'))) joined += QLatin1Char('\n');
+    return joined;
+}
+static bool readRawFile(const QString& path, QString& content,
+                        QString& error) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        error = QObject::tr("Reading %1 failed: %2")
+                    .arg(path, f.errorString());
+        return false;
+    }
+    content = QString::fromUtf8(f.readAll());
+    if (content.trimmed().isEmpty()) {
+        error = QObject::tr("%1 is empty — refusing to rewrite it.")
+                    .arg(path);
+        return false;
+    }
+    return true;
+}
+static bool writeTextFile(const QString& path, const QString& content,
+                          QString& error) {
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text | QIODevice::Truncate)
+            || f.write(content.toUtf8()) < 0) {
+        error = QObject::tr("Writing %1 failed: %2").arg(path, f.errorString());
+        return false;
+    }
+    f.close();
+    return true;
+}
+void SettingsBackend::refreshLoginItems() {
+    m_loginError.clear();
+    QMap<QString, QVariantMap> byFile; // user shadows system
+    auto scanDir = [&byFile](const QString& dir, const QString& scope) {
+        const QStringList files = QDir(dir).entryList(
+            {QStringLiteral("*.desktop")}, QDir::Files, QDir::Name);
+        for (const QString& file : files) {
+            const auto keys = parseDesktopEntry(dir + QLatin1Char('/') + file);
+            const bool hidden = keys.value(QStringLiteral("Hidden"))
+                                    .toLower() == QStringLiteral("true");
+            const bool enabled = !hidden
+                && keys.value(QStringLiteral("X-GNOME-Autostart-enabled"))
+                       .toLower() != QStringLiteral("false");
+            QVariantMap m;
+            m[QStringLiteral("name")] = desktopName(keys, file);
+            m[QStringLiteral("exec")] = keys.value(QStringLiteral("Exec"));
+            m[QStringLiteral("comment")] =
+                keys.value(QStringLiteral("Comment"));
+            m[QStringLiteral("fileName")] = file;
+            m[QStringLiteral("scope")] = scope;
+            m[QStringLiteral("enabled")] = enabled;
+            byFile[file] = m;
+        }
+    };
+    for (const QString& d : xdgDirs("XDG_CONFIG_DIRS",
+                                    QStringLiteral("/etc/xdg")))
+        scanDir(d + QStringLiteral("/autostart"),
+                QStringLiteral("system"));
+    scanDir(userAutostartDir(), QStringLiteral("user"));
+    QVariantList items;
+    for (const QVariantMap& m : byFile) items.append(m);
+    std::sort(items.begin(), items.end(),
+              [](const QVariant& a, const QVariant& b) {
+        return a.toMap()[QStringLiteral("name")].toString().toLower() <
+               b.toMap()[QStringLiteral("name")].toString().toLower();
+    });
+    m_loginItems = items;
+    m_loginApps = candidateList(scanApplications(),
+        [](const DesktopApp& a) { return !a.noDisplay; }, QString());
+    emit loginChanged();
+}
+static bool validAutostartName(const QString& fileName) {
+    return !fileName.isEmpty() && !fileName.contains(QLatin1Char('/'))
+        && fileName.endsWith(QStringLiteral(".desktop"));
+}
+void SettingsBackend::setLoginItemEnabled(const QString& fileName, bool on) {
+    if (!validAutostartName(fileName)) {
+        m_loginError = tr("Not a login item file: %1").arg(fileName);
+        emit loginChanged(); return;
+    }
+    const QString path = userAutostartDir() + QLatin1Char('/') + fileName;
+    if (!QFile::exists(path)) {
+        m_loginError = tr("%1 is not a user login item — system items "
+                          "in /etc/xdg/autostart are read-only here.")
+                           .arg(fileName);
+        emit loginChanged(); return;
+    }
+    QString content, readError;
+    if (!readRawFile(path, content, readError)) {
+        m_loginError = readError; emit loginChanged(); return;
+    }
+    // Hidden=true is the spec's "treat as deleted" switch and
+    // X-GNOME-Autostart-enabled=false is GNOME's; set both so every
+    // autostart implementation agrees, and clear both to enable.
+    const QString updated = setDesktopKeys(content, {
+        {QStringLiteral("Hidden"), on ? QStringLiteral("false")
+                                      : QStringLiteral("true")},
+        {QStringLiteral("X-GNOME-Autostart-enabled"),
+         on ? QStringLiteral("true") : QStringLiteral("false")}});
+    QString error;
+    if (!writeTextFile(path, updated, error)) {
+        m_loginError = error; emit loginChanged(); return;
+    }
+    refreshLoginItems(); // re-read confirm; error below if it disagrees
+    for (const QVariant& v : m_loginItems) {
+        const QVariantMap m = v.toMap();
+        if (m[QStringLiteral("fileName")].toString() == fileName
+                && m[QStringLiteral("enabled")].toBool() != on) {
+            m_loginError = tr("%1 was written, but re-reading still "
+                              "shows it %2.")
+                               .arg(fileName, on ? tr("disabled")
+                                                 : tr("enabled"));
+            emit loginChanged();
+        }
+    }
+}
+void SettingsBackend::removeLoginItem(const QString& fileName) {
+    if (!validAutostartName(fileName)) {
+        m_loginError = tr("Not a login item file: %1").arg(fileName);
+        emit loginChanged(); return;
+    }
+    const QString path = userAutostartDir() + QLatin1Char('/') + fileName;
+    if (!QFile::exists(path)) {
+        m_loginError = tr("%1 is not a user login item — system items "
+                          "in /etc/xdg/autostart are read-only here.")
+                           .arg(fileName);
+        emit loginChanged(); return;
+    }
+    QFile f(path);
+    if (!f.remove()) {
+        m_loginError = tr("Removing %1 failed: %2")
+                           .arg(path, f.errorString());
+        emit loginChanged(); return;
+    }
+    refreshLoginItems();
+    for (const QVariant& v : m_loginItems) {
+        const QVariantMap m = v.toMap();
+        if (m[QStringLiteral("fileName")].toString() == fileName
+                && m[QStringLiteral("scope")].toString()
+                       == QStringLiteral("user")) {
+            m_loginError = tr("%1 was removed, but re-reading still "
+                              "lists it as a user login item.").arg(fileName);
+            emit loginChanged();
+        }
+    }
+}
+void SettingsBackend::addLoginItem(const QString& desktopId) {
+    const auto apps = scanApplications();
+    const auto it = apps.constFind(desktopId);
+    if (it == apps.constEnd() || it.value().hidden
+            || it.value().noDisplay || it.value().exec.isEmpty()) {
+        m_loginError = tr("%1 is not an installed app that can open "
+                          "at login.").arg(desktopId);
+        emit loginChanged(); return;
+    }
+    const QString dir = userAutostartDir();
+    const QString dest = dir + QLatin1Char('/') + desktopId;
+    if (QFile::exists(dest)) {
+        m_loginError = tr("%1 already opens at login.").arg(it.value().name);
+        emit loginChanged(); return;
+    }
+    if (!QDir().mkpath(dir)) {
+        m_loginError = tr("Could not create %1.").arg(dir);
+        emit loginChanged(); return;
+    }
+    QString source, readError;
+    if (!readRawFile(it.value().path, source, readError)) {
+        m_loginError = readError; emit loginChanged(); return;
+    }
+    const QString updated = setDesktopKeys(source, {
+        {QStringLiteral("Hidden"), QStringLiteral("false")},
+        {QStringLiteral("X-GNOME-Autostart-enabled"),
+         QStringLiteral("true")}});
+    QString error;
+    if (!writeTextFile(dest, updated, error)) {
+        m_loginError = error; emit loginChanged(); return;
+    }
+    refreshLoginItems();
+    bool found = false;
+    for (const QVariant& v : m_loginItems) {
+        const QVariantMap m = v.toMap();
+        if (m[QStringLiteral("fileName")].toString() == desktopId
+                && m[QStringLiteral("scope")].toString()
+                       == QStringLiteral("user")
+                && m[QStringLiteral("enabled")].toBool())
+            found = true;
+    }
+    if (!found) {
+        m_loginError = tr("%1 was written to %2, but re-reading does "
+                          "not list it as an enabled login item.")
+                           .arg(desktopId, dir);
+        emit loginChanged();
+    }
 }
