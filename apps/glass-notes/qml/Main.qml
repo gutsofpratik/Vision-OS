@@ -8,8 +8,9 @@ import GlassNotes
 // Notes — Tahoe grammar: transparent unified toolbar with grouped
 // icon capsules, floating glass folders sidebar, quiet large folder
 // title over the note list, centred rich-text editor with a capsule
-// formatting bar. Pin/folders/search/Recently Deleted, debounced
-// autosave, local JSON, optional folder sync (user-chosen folder
+// formatting bar. Pin/folders/tags/smart folders/search/Recently
+// Deleted, debounced autosave, local JSON, optional folder sync
+// (user-chosen folder
 // mirrored by an external service; conflict copies, never silent
 // overwrite; locked notes sync as ciphertext only). Original design.
 GlassWindow {
@@ -29,6 +30,9 @@ GlassWindow {
         else if (st === "deleted") win.folder = "Recently Deleted"
         else if (st === "tags" && Notes.tags.length > 0)
             win.folder = "tag:" + Notes.tags[0].name
+        else if ((st === "smart" || st === "smart-edit")
+                 && Notes.smartFolders.length > 0)
+            win.folder = "smart:" + Notes.smartFolders[0].id
         else if (st === "gallery") win.viewMode = "gallery"
         else if (st === "style" || st === "table" || st === "note"
                  || st === "list" || st === "share") win.menuOpen = st
@@ -39,6 +43,9 @@ GlassWindow {
         if (list.length > 0) win.openNote(list[0])
         if (st === "lock" && win.selectedId.length > 0)
             win.openPassword(win.selectedLocked() ? "unlock" : "set")
+        if (st === "smart-edit")
+            win.openSmartEditor(Notes.smartFolders.length > 0
+                                ? Notes.smartFolders[0] : null, "")
     }
 
     property string folder: "Notes"
@@ -66,6 +73,15 @@ GlassWindow {
     property string pendingFolderDelete: ""
     property string renamingTag: ""
     property string pendingTagDelete: ""
+    // Smart-folder editor state (sheet below).
+    property string editingSmartId: ""
+    property string pendingSmartDelete: ""
+    property string pendingSmartDeleteName: ""
+    property string sfFolder: ""        // "" = every folder
+    property int sfDays: 0              // 0 = any time
+    property bool sfPinned: false
+    property bool sfAttachments: false
+    property string sfError: ""
     property bool pendingPurge: false
     property string toast: ""
     property string pwMode: "set"   // set | unlock | remove | change
@@ -154,10 +170,59 @@ GlassWindow {
     function tagName() {
         return win.folder.indexOf("tag:") === 0 ? win.folder.slice(4) : ""
     }
+    // Smart-folder views ride in `folder` as "smart:<id>".
+    function smartId() {
+        return win.folder.indexOf("smart:") === 0 ? win.folder.slice(6) : ""
+    }
+    function smartEntry(token) {
+        var id = win.smartId()
+        if (id.length === 0) return null
+        var all = Notes.smartFolders
+        for (var i = 0; i < all.length; ++i)
+            if (all[i].id === id) return all[i]
+        return null
+    }
     function folderTitle() {
         if (win.query.trim().length > 0) return qsTr("Search")
         var t = win.tagName()
-        return t.length > 0 ? "#" + t : qsTr(win.folder)
+        if (t.length > 0) return "#" + t
+        var sf = win.smartEntry(win.rev)
+        if (sf) return sf.name
+        if (win.smartId().length > 0) return qsTr("Smart Folder")
+        return qsTr(win.folder)
+    }
+    // sf: an entry from Notes.smartFolders, or null for a new one
+    // (prefillQuery seeds the rule from the current search text).
+    function openSmartEditor(sf, prefillQuery) {
+        win.editingSmartId = sf ? sf.id : ""
+        win.sfFolder = sf ? (sf.folder || "") : ""
+        win.sfDays = sf ? (sf.modifiedWithinDays || 0) : 0
+        win.sfPinned = sf ? sf.pinnedOnly === true : false
+        win.sfAttachments = sf ? sf.hasAttachments === true : false
+        win.sfError = ""
+        sfNameField.text = sf ? sf.name : ""
+        sfQueryField.text = sf ? (sf.query || "") : (prefillQuery || "")
+        sfTagField.text = sf && sf.tag ? "#" + sf.tag : ""
+        smartSheet.open()
+        sfNameField.forceFocus()
+    }
+    function saveSmartEditor() {
+        var criteria = {
+            query: sfQueryField.text, tag: sfTagField.text,
+            folder: win.sfFolder, pinnedOnly: win.sfPinned,
+            hasAttachments: win.sfAttachments,
+            modifiedWithinDays: win.sfDays }
+        var r = win.editingSmartId.length > 0
+            ? Notes.updateSmartFolder(win.editingSmartId,
+                                      sfNameField.text, criteria)
+            : Notes.createSmartFolder(sfNameField.text, criteria)
+        if (!r.ok) { win.sfError = r.error; return }
+        var id = win.editingSmartId.length > 0 ? win.editingSmartId : r.id
+        smartSheet.close()
+        win.folder = "smart:" + id
+        win.query = ""; searchField.text = ""
+        win.showToast(qsTr("Smart folder “%1” saved")
+                      .arg(sfNameField.text.trim()))
     }
     function addTagFromField(raw) {
         if (win.selectedId.length === 0 || raw.trim().length === 0)
@@ -397,6 +462,29 @@ GlassWindow {
         elide: Text.ElideRight
         color: Theme.muted; font.family: Theme.font
         font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
+    }
+
+    // Single-choice capsule chip (smart-folder rule pickers).
+    component ChoiceChip: Rectangle {
+        id: chip
+        property string label: ""
+        property bool chosen: false
+        signal picked()
+        height: 26; radius: 13
+        width: chipText.implicitWidth + 24
+        color: chip.chosen ? Theme.sidebarSelection
+             : (chipArea.containsMouse ? Theme.capsuleHover : Theme.hover)
+        border.width: 1
+        border.color: chip.chosen ? Theme.accent : Theme.hairline
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Text { id: chipText; anchors.centerIn: parent
+               text: chip.label
+               color: chip.chosen ? Theme.accent : Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               font.weight: chip.chosen ? Font.DemiBold : Font.Normal }
+        MouseArea { id: chipArea; anchors.fill: parent
+                    hoverEnabled: true; onClicked: chip.picked() }
+        Accessible.role: Accessible.Button; Accessible.name: chip.label
     }
 
     // Tag chips for the selected note + add field with suggestions
@@ -654,6 +742,19 @@ GlassWindow {
                   onPicked: { win.viewMode = "list"; win.menuOpen = "" } }
         MenuRow { label: qsTr("View as Gallery"); checked: win.viewMode === "gallery"
                   onPicked: { win.viewMode = "gallery"; win.menuOpen = "" } }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        MenuRow { label: qsTr("New Smart Folder…"); icon: "gear"
+                  onPicked: { win.menuOpen = ""
+                              win.openSmartEditor(null, "") } }
+        MenuRow { label: qsTr("Save Search as Smart Folder…"); icon: "search"
+                  visible: win.query.trim().length > 0
+                  onPicked: { win.menuOpen = ""
+                              win.openSmartEditor(null, win.query) } }
+        MenuRow { label: qsTr("Edit Smart Folder…"); icon: "edit"
+                  visible: win.smartEntry(win.rev) !== null
+                  onPicked: { win.menuOpen = ""
+                              win.openSmartEditor(
+                                  win.smartEntry(win.rev), "") } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
         MenuRow { label: qsTr("Lock All Notes"); icon: "lock"
                   enabledRow: win.anyUnlocked
@@ -999,6 +1100,81 @@ GlassWindow {
                                                     hoverEnabled: true
                                                     onClicked: win.folder = fRow.modelData } } } } }
                         Column { width: parent.width; spacing: 4
+                            SectionLabel { text: qsTr("Smart Folders")
+                                           leftPadding: 8 }
+                            Text { visible: Notes.smartFolders.length === 0
+                                   width: parent.width; wrapMode: Text.Wrap
+                                   leftPadding: 8; rightPadding: 8
+                                   text: qsTr("Saved searches that stay up to date — by text, tag, folder, pin, attachments or date.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.caption
+                                   lineHeight: Theme.lineHeightBody }
+                            Column { width: parent.width; spacing: 2
+                                Repeater { model: Notes.smartFolders
+                                    Rectangle { id: smartRow
+                                        required property var modelData
+                                        width: parent.width
+                                        height: Theme.sidebarRow; radius: 8
+                                        color: win.folder === "smart:" + smartRow.modelData.id
+                                               ? Theme.sidebarSelection
+                                               : (smartArea.containsMouse
+                                                  ? Theme.hover
+                                                  : "transparent")
+                                        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                        GlassIcon { name: "gear"
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 8
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 16; height: 16
+                                            color: Theme.accent }
+                                        Text { anchors.left: parent.left
+                                               anchors.leftMargin: 32
+                                               anchors.right: parent.right
+                                               anchors.rightMargin: 52
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               text: smartRow.modelData.name
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize
+                                               font.weight: win.folder === "smart:" + smartRow.modelData.id
+                                                            ? Font.DemiBold
+                                                            : Font.Normal
+                                               elide: Text.ElideRight }
+                                        Row { anchors.right: parent.right
+                                              anchors.rightMargin: 4
+                                              anchors.verticalCenter: parent.verticalCenter
+                                              spacing: 0
+                                              visible: smartArea.containsMouse
+                                            GlassIconButton {
+                                                icon: "edit"
+                                                label: qsTr("Edit smart folder")
+                                                implicitWidth: 26
+                                                onClicked: win.openSmartEditor(
+                                                    smartRow.modelData, "") }
+                                            GlassIconButton {
+                                                icon: "trash"
+                                                label: qsTr("Delete smart folder")
+                                                implicitWidth: 26
+                                                onClicked: {
+                                                    win.pendingSmartDelete = smartRow.modelData.id
+                                                    win.pendingSmartDeleteName = smartRow.modelData.name
+                                                    smartDialog.open() } } }
+                                        Text { anchors.right: parent.right
+                                               anchors.rightMargin: 10
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               visible: !smartArea.containsMouse
+                                               text: smartRow.modelData.count
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.subhead }
+                                        MouseArea { id: smartArea
+                                                    anchors.fill: parent; z: -1
+                                                    hoverEnabled: true
+                                                    onClicked: win.folder = "smart:" + smartRow.modelData.id } } } }
+                            MenuRow { label: qsTr("New Smart Folder…")
+                                      icon: "plus"
+                                      onPicked: win.openSmartEditor(null, "") } }
+                        Column { width: parent.width; spacing: 4
                             SectionLabel { text: qsTr("Tags")
                                            leftPadding: 8 }
                             Text { visible: Notes.tags.length === 0
@@ -1217,7 +1393,9 @@ GlassWindow {
                                                  ? qsTr("No pinned notes")
                                                  : win.tagName().length > 0
                                                    ? qsTr("No notes tagged #%1").arg(win.tagName())
-                                                   : qsTr("No Notes")
+                                                   : win.smartId().length > 0
+                                                     ? qsTr("No matching notes")
+                                                     : qsTr("No Notes")
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.title3 }
                                 Text { anchors.horizontalCenter: parent.horizontalCenter
@@ -1226,11 +1404,15 @@ GlassWindow {
                                        visible: win.query.trim().length > 0
                                                 || win.folder === "Recently Deleted"
                                                 || win.tagName().length > 0
+                                                || win.smartId().length > 0
                                        text: win.query.trim().length > 0
                                              ? qsTr("Nothing matches “%1”.").arg(win.query)
                                              : win.tagName().length > 0
                                                ? qsTr("Compose here and the new note carries this tag, or add it under an existing note's title.")
-                                               : qsTr("Deleted notes wait here until restored or erased.")
+                                               : win.smartId().length > 0
+                                                 ? qsTr("No note matches %1 yet. Notes appear here on their own as they start to match.")
+                                                       .arg(Notes.describeSmartFolder(win.smartId()))
+                                                 : qsTr("Deleted notes wait here until restored or erased.")
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout
                                        lineHeight: Theme.lineHeightBody } } }
@@ -1476,6 +1658,16 @@ GlassWindow {
                       .arg(win.pendingTagDelete).arg(r.count)
                       .arg(r.count === 1 ? "" : "s")
                 : r.error) } }
+    GlassDialog { id: smartDialog; destructive: true
+        title: qsTr("Delete smart folder “%1”?")
+                   .arg(win.pendingSmartDeleteName)
+        message: qsTr("Only the saved search is deleted. No note is deleted, and notes it matched stay where they are.")
+        confirmLabel: qsTr("Delete smart folder"); cancelLabel: qsTr("Cancel")
+        onConfirmed: {
+            if (win.folder === "smart:" + win.pendingSmartDelete)
+                win.folder = "All Notes"
+            var r = Notes.deleteSmartFolder(win.pendingSmartDelete)
+            win.showToast(r.ok ? qsTr("Smart folder deleted") : r.error) } }
     GlassDialog { id: purgeDialog; destructive: true
         title: qsTr("Delete this note forever?")
         message: qsTr("This cannot be undone.")
@@ -1487,6 +1679,83 @@ GlassWindow {
         message: qsTr("Every note in Recently Deleted is erased forever.")
         confirmLabel: qsTr("Empty"); cancelLabel: qsTr("Cancel")
         onConfirmed: { Notes.emptyTrash(); win.selectAfterRemoval() } }
+
+    // Smart-folder editor: name + rules. Every rule left unset is
+    // "any"; the backend refuses a folder with no rules at all.
+    GlassSheet { id: smartSheet; sheetWidth: 480; sheetHeight: 560
+        title: win.editingSmartId.length > 0
+               ? qsTr("Edit Smart Folder") : qsTr("New Smart Folder")
+        Column { width: parent.width; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   lineHeight: Theme.lineHeightBody
+                   text: qsTr("Notes matching every rule below appear here automatically. Deleted notes never do, and a locked note matches on its title and tags until it is unlocked.") }
+            Field { id: sfNameField; width: parent.width; icon: "gear"
+                    placeholder: qsTr("Smart folder name")
+                    onAccepted: sfQueryField.forceFocus() }
+            Field { id: sfQueryField; width: parent.width; icon: "search"
+                    placeholder: qsTr("Contains text (optional)")
+                    onAccepted: sfTagField.forceFocus() }
+            Field { id: sfTagField; width: parent.width; icon: "tag"
+                    placeholder: qsTr("Tag, e.g. #work (optional)")
+                    onAccepted: win.saveSmartEditor() }
+            Column { width: parent.width; spacing: 6
+                SectionLabel { text: qsTr("Folder") }
+                Flow { width: parent.width; spacing: 6
+                    ChoiceChip { label: qsTr("Every folder")
+                                 chosen: win.sfFolder.length === 0
+                                 onPicked: win.sfFolder = "" }
+                    Repeater { model: Notes.folders
+                        ChoiceChip { required property string modelData
+                                     label: modelData
+                                     chosen: win.sfFolder === modelData
+                                     onPicked: win.sfFolder = modelData } } } }
+            Column { width: parent.width; spacing: 6
+                SectionLabel { text: qsTr("Edited") }
+                Flow { width: parent.width; spacing: 6
+                    Repeater { model: [
+                            { label: qsTr("Any time"), days: 0 },
+                            { label: qsTr("Today"), days: 1 },
+                            { label: qsTr("Last 7 days"), days: 7 },
+                            { label: qsTr("Last 30 days"), days: 30 },
+                            { label: qsTr("Last 90 days"), days: 90 },
+                            { label: qsTr("Last year"), days: 365 } ]
+                        ChoiceChip { required property var modelData
+                                     label: modelData.label
+                                     chosen: win.sfDays === modelData.days
+                                     onPicked: win.sfDays = modelData.days } } } }
+            Row { width: parent.width
+                Text { width: parent.width - 54; height: 26
+                       verticalAlignment: Text.AlignVCenter
+                       elide: Text.ElideRight
+                       text: qsTr("Pinned notes only"); color: Theme.text
+                       font.family: Theme.font
+                       font.pixelSize: Theme.fontSize }
+                GlassToggle { on: win.sfPinned
+                              label: qsTr("Pinned notes only")
+                              onToggled: value => win.sfPinned = value } }
+            Row { width: parent.width
+                Text { width: parent.width - 54; height: 26
+                       verticalAlignment: Text.AlignVCenter
+                       elide: Text.ElideRight
+                       text: qsTr("With attachments"); color: Theme.text
+                       font.family: Theme.font
+                       font.pixelSize: Theme.fontSize }
+                GlassToggle { on: win.sfAttachments
+                              label: qsTr("With attachments")
+                              onToggled: value => win.sfAttachments = value } }
+            Text { visible: win.sfError.length > 0; width: parent.width
+                   wrapMode: Text.Wrap; text: win.sfError
+                   color: Theme.danger; font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+            Row { anchors.right: parent.right; spacing: 10
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: smartSheet.close() }
+                GlassButton { primary: true
+                              label: win.editingSmartId.length > 0
+                                     ? qsTr("Save") : qsTr("Create")
+                              onClicked: win.saveSmartEditor() } } } }
 
     // Password sheet: set / unlock / remove / change. The backend call
     // (PBKDF2, ~0.25 s) is deferred one tick so the busy label paints.
