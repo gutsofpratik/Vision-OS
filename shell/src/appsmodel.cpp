@@ -167,6 +167,52 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
         const QString p=QStandardPaths::writableLocation(loc);
         if(!p.isEmpty()&&!roots.contains(p)) roots << p;
     }
+    // Settings > Search > Search encrypted volumes: also walk
+    // mounted removable/encrypted volumes (/run/media, /media,
+    // /mnt from /proc/mounts; GLASS_SHELL_MOUNTS is the harness
+    // fixture hook, inert when unset). Off = home folders only,
+    // exactly as before. Pseudo-filesystems never count.
+    {
+        const QVariant pref = GlassWallpaper::sharedGet(
+            QStringLiteral("customize/search-search-encrypted-volumes"),
+            QVariant());
+        const bool on = pref.isValid()
+            && (pref.toBool()
+                || pref.toString() == QLatin1String("true")
+                || pref.toString() == QLatin1String("1"));
+        if (on) {
+            QString mountsPath = qEnvironmentVariable(
+                "GLASS_SHELL_MOUNTS");
+            if (mountsPath.isEmpty())
+                mountsPath = QStringLiteral("/proc/mounts");
+            QFile mounts(mountsPath);
+            if (mounts.open(QIODevice::ReadOnly | QIODevice::Text)) {
+                static const QStringList pseudo = {
+                    QStringLiteral("proc"), QStringLiteral("sysfs"),
+                    QStringLiteral("tmpfs"), QStringLiteral("devtmpfs"),
+                    QStringLiteral("cgroup2"), QStringLiteral("overlay"),
+                    QStringLiteral("squashfs"), QStringLiteral("autofs")};
+                for (const QString& line : QString::fromUtf8(
+                         mounts.readAll())
+                         .split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                    const QStringList f = line.split(QLatin1Char(' '));
+                    if (f.size() < 3 || pseudo.contains(f.at(2)))
+                        continue;
+                    // /proc/mounts octal-escapes spaces as \040.
+                    const QString mp = QString(f.at(1))
+                        .replace(QStringLiteral("\\040"),
+                                 QStringLiteral(" "));
+                    const bool volume =
+                        mp.startsWith(QStringLiteral("/run/media/"))
+                        || mp.startsWith(QStringLiteral("/media/"))
+                        || mp.startsWith(QStringLiteral("/mnt/"));
+                    if (volume && !roots.contains(mp)
+                        && QDir(mp).exists())
+                        roots << mp;
+                }
+            }
+        }
+    }
     // Bounded walk: depth <= 4, <= 8000 entries scanned, hidden skipped.
     // Filename match only; no content indexing is claimed anywhere.
     int scanned=0;
@@ -197,6 +243,13 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
 bool AppsModel::openPath(const QString& path) const {
     if(path.isEmpty()||!QFileInfo::exists(path)) return false;
     return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+bool AppsModel::openWebSearch(const QString& term) const {
+    const QString q = term.trimmed();
+    if (q.isEmpty()) return false;
+    return QDesktopServices::openUrl(QUrl(
+        QStringLiteral("https://duckduckgo.com/?q=")
+        + QString::fromUtf8(QUrl::toPercentEncoding(q))));
 }
 bool AppsModel::launchProgram(const QString& program,const QStringList& args) const {
     if(program.isEmpty()) return false;

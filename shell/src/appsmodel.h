@@ -42,6 +42,10 @@ public:
     // Returns [{name,path,detail,isDir}]; empty query or no matches -> [].
     Q_INVOKABLE QVariantList searchFiles(const QString& query, int limit=8) const;
     Q_INVOKABLE bool openPath(const QString& path) const;
+    // Settings > Search > Web suggestions: open a web search for
+    // the term in the default browser. Nothing is sent anywhere
+    // until the user chooses that Search row.
+    Q_INVOKABLE bool openWebSearch(const QString& term) const;
     Q_INVOKABLE bool launch(int row) const;
     Q_INVOKABLE bool launchExec(const QString& exec, bool terminal=false) const;
     // Dock stacks: open the real location in Files (trash:// for Trash,
