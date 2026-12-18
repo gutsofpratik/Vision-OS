@@ -49,3 +49,21 @@ the file's permissions across the atomic replace. UTF-32 and
 truncated UTF-16 are refused honestly. Verified:
 tests/run-format-test.sh 17/17 PASS, byte-exact round trips. Still
 missing: portal file dialogs, undo across replace-all.
+
+Undoable replace (Dec 19, 2026, app-depth chunk B): Replace and
+Replace All now edit the editor's QTextDocument in one backend edit
+block (`Doc.replaceRange` / `Doc.replaceAll`) instead of assigning
+`editor.text`, which wiped the undo stack — a whole Replace All is
+now a single Undo step, Redo replays it, and the menu-bar Edit
+Undo/Redo publish real availability (`canUndo`/`canRedo`) and act on
+the document. Find next/previous and the "n matches" count share the
+same backend search as Replace All (non-overlapping, Unicode case
+folding), so the count always equals what Replace All replaces —
+"aa" in "aaa" is 1 match, not 2. Dirty state is recomputed against
+the last loaded/saved text, so undoing back to the saved content
+clears the unsaved dot. Verified: tests/run-replace-test.sh 22/22 PASS (single-undo
+replace-all, redo, overlap, needle-in-replacement, bounds, find
+wrap), format suite 17/17, targeted compile, qmllint 0. Still
+missing: portal file dialogs; undo history does not survive a tab
+switch (one shared editor surface — switching reloads the text and
+resets the stack, labelled here, not hidden).
