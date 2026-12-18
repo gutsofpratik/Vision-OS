@@ -46,6 +46,7 @@ static void configure(QQuickWindow* w) {
     } else if (name == QLatin1String("notifications")
                || name == QLatin1String("widgets")
                || name == QLatin1String("controlcentre")
+               || name == QLatin1String("accessibility")
                || name == QLatin1String("banners")) {
         // Top-right panels/toasts. Visual offset from the screen edge and
         // menu bar is QML padding inside the surface, so no layer-shell
