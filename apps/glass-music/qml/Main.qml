@@ -1049,3 +1049,136 @@ GlassWindow {
 
                 // Albums grid
                 Flickable {
+                    visible: win.view === "albums"
+                    anchors.fill: parent; anchors.topMargin: 78; clip: true
+                    contentHeight: albumGrid.implicitHeight + 36
+                    Grid {
+                        id: albumGrid
+                        x: 20; y: 8; spacing: 20
+                        columns: Math.max(1, Math.floor((mainArea.width - 20) / 188))
+                        Repeater {
+                            model: win.albumsCache
+                            delegate: Column {
+                                id: albumCard
+                                required property var modelData
+                                width: 168; spacing: 8
+                                Artwork {
+                                    width: 168; height: 168; corner: 12
+                                    seed: albumCard.modelData.name
+                                    scale: albumArea.containsMouse
+                                           && !Theme.reduceMotion ? 1.02 : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.fadeMs
+                                        easing.type: Easing.OutCubic } }
+                                    Rectangle {
+                                        anchors.fill: parent; radius: 12
+                                        color: "transparent"
+                                        border.width: albumArea.containsMouse ? 2 : 1
+                                        border.color: albumArea.containsMouse
+                                                      ? Theme.accent : Theme.hairline
+                                    }
+                                    MouseArea {
+                                        id: albumArea
+                                        anchors.fill: parent; hoverEnabled: true
+                                        onClicked: {
+                                            win.setView("songs")
+                                            win.albumFilter = albumCard.modelData.name
+                                        }
+                                    }
+                                }
+                                Text { width: parent.width
+                                       text: albumCard.modelData.name
+                                       elide: Text.ElideRight
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.weight: Font.DemiBold }
+                                Text { width: parent.width
+                                       text: qsTr("%1 · %2 track(s)")
+                                                 .arg(albumCard.modelData.artist)
+                                                 .arg(albumCard.modelData.count)
+                                       elide: Text.ElideRight
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: 12 }
+                            }
+                        }
+                    }
+                }
+
+                // Artists list
+                Flickable {
+                    visible: win.view === "artists"
+                    anchors.fill: parent; anchors.topMargin: 78; clip: true
+                    contentHeight: artistCol.implicitHeight + 24
+                    Column {
+                        id: artistCol
+                        width: parent.width; spacing: 0
+                        Repeater {
+                            model: win.artistsCache
+                            delegate: Rectangle {
+                                id: artistRow
+                                required property var modelData
+                                x: 12; width: artistCol.width - 24; height: 56
+                                radius: 10
+                                color: artistArea.containsMouse
+                                       ? Theme.hover : "transparent"
+                                Artwork {
+                                    id: artistArt
+                                    width: 40; height: 40; corner: 20
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    seed: artistRow.modelData.name
+                                }
+                                Column {
+                                    anchors.left: artistArt.right
+                                    anchors.leftMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 1
+                                    Text { text: artistRow.modelData.name
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: 14
+                                           font.weight: Font.DemiBold }
+                                    Text { text: qsTr("%1 album(s) · %2 track(s)")
+                                                     .arg(artistRow.modelData.albumCount)
+                                                     .arg(artistRow.modelData.count)
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: 12 }
+                                }
+                                MouseArea {
+                                    id: artistArea
+                                    anchors.fill: parent; hoverEnabled: true
+                                    onClicked: {
+                                        win.setView("songs")
+                                        win.artistFilter = artistRow.modelData.name
+                                    }
+                                }
+                                Rectangle { anchors.bottom: parent.bottom
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 60
+                                            anchors.right: parent.right
+                                            height: 1; color: Theme.separator }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Up Next queue: floating grouped panel
+            GlassPanel {
+                id: queuePanel
+                visible: opacity > 0.01
+                opacity: win.showQueue ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                transform: Translate {
+                    x: win.showQueue ? 0 : 24
+                    Behavior on x { NumberAnimation {
+                        duration: Theme.springMs
+                        easing.type: Easing.OutCubic } } }
+                anchors.top: toolbar.bottom; anchors.bottom: nowBar.top
+                anchors.bottomMargin: 8
+                anchors.right: parent.right; anchors.rightMargin: 8
+                width: 272; radius: 14; color: Theme.grouped; border.width: 0
+                Column {
