@@ -436,3 +436,117 @@ GlassWindow {
         Flickable { anchors.fill: parent; anchors.margins: 20; clip: true
                     contentHeight: panelCol.implicitHeight
             Column { id: panelCol; width: parent.width; spacing: 18
+                Item { width: parent.width; height: 48
+                    GlassTitle { anchors.left: parent.left
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 title: qsTr("Camera")
+                                 subtitle: Camera.deviceDetails.length === 0
+                                     ? qsTr("No camera detected")
+                                     : qsTr("%1 device(s)")
+                                           .arg(Camera.deviceDetails.length)
+                                 size: Theme.title2 }
+                    GlassGroup { anchors.right: parent.right
+                                 anchors.verticalCenter: parent.verticalCenter
+                        GlassIconButton { icon: "x"
+                                          label: qsTr("Close settings")
+                                          onClicked: win.panelOpen = false } } }
+                Column { width: parent.width; spacing: 4
+                    Text { text: qsTr("Devices"); color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold; font.letterSpacing: 0.6 }
+                    Text { visible: Camera.deviceDetails.length === 0
+                           width: parent.width; wrapMode: Text.Wrap
+                           text: qsTr("Connect a camera, then refresh.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout; lineHeight: 1.35 }
+                    Repeater { model: Camera.deviceDetails
+                        delegate: Item { id: devItem
+                            required property var modelData
+                            width: panelCol.width
+                            height: devDetail.implicitHeight + Theme.sidebarRow + 6
+                            SidebarItem { label: devItem.modelData.name
+                                          icon: "camera"
+                                          selected: win.selectedDevice
+                                              === devItem.modelData.path
+                                          badge: devItem.modelData.capture
+                                              ? qsTr("Ready") : ""
+                                          onClicked: win.selectedDevice
+                                              = devItem.modelData.path }
+                            Text { id: devDetail
+                                   anchors.top: parent.top
+                                   anchors.topMargin: Theme.sidebarRow + 2
+                                   anchors.left: parent.left
+                                   anchors.leftMargin: 32
+                                   anchors.right: parent.right
+                                   wrapMode: Text.Wrap
+                                   text: devItem.modelData.error
+                                       ? devItem.modelData.error
+                                       : qsTr("%1 · %2 · %3\n%4")
+                                             .arg(devItem.modelData.path)
+                                             .arg(devItem.modelData.driver || qsTr("unknown driver"))
+                                             .arg(devItem.modelData.formats.join(", "))
+                                             .arg(devItem.modelData.bus || "")
+                                   color: devItem.modelData.error
+                                          ? Theme.danger : Theme.muted
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.subhead
+                                   lineHeight: 1.35 } } }
+                }
+                Column { width: parent.width; spacing: 8
+                    Text { text: qsTr("Mode"); color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold }
+                    Row { spacing: 6
+                        Rectangle { width: photoText.implicitWidth + 26
+                                    height: 28; radius: 14
+                                    color: win.mode === "photo"
+                                        ? Theme.selection : Theme.capsule
+                                    border.color: Theme.hairline; border.width: 1
+                            Text { id: photoText; anchors.centerIn: parent
+                                   text: qsTr("Photo")
+                                   color: win.mode === "photo"
+                                       ? Theme.accent : Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   font.weight: Font.DemiBold }
+                            MouseArea { anchors.fill: parent
+                                        onClicked: win.mode = "photo" } }
+                        Rectangle { width: videoText.implicitWidth + 26
+                                    height: 28; radius: 14; opacity: 0.42
+                                    color: Theme.capsule
+                                    border.color: Theme.hairline; border.width: 1
+                            Text { id: videoText; anchors.centerIn: parent
+                                   text: qsTr("Video"); color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: qsTr("Video is not available yet.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead; lineHeight: 1.35 }
+                }
+                Column { width: parent.width; spacing: 8
+                    Text { text: qsTr("Capture"); color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold }
+                    Text { text: qsTr("Resolution (request)"); color: Theme.text
+                           font.family: Theme.font; font.pixelSize: Theme.callout }
+                    GlassSegmented {
+                        options: [{ label: "640×480", value: "640x480" },
+                                  { label: "720p", value: "1280x720" },
+                                  { label: "1080p", value: "1920x1080" }]
+                        value: win.resolution
+                        onChanged: v => win.resolution = v }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: qsTr("The camera may grant a different size; the saved size is reported after capture.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead; lineHeight: 1.35 }
+                    Item { width: parent.width; height: 30
+                        Text { text: qsTr("Mirror photo"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassToggle { on: win.mirror
