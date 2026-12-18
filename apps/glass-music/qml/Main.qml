@@ -1182,3 +1182,127 @@ GlassWindow {
                 anchors.right: parent.right; anchors.rightMargin: 8
                 width: 272; radius: 14; color: Theme.grouped; border.width: 0
                 Column {
+                    anchors.fill: parent; anchors.margins: 16; spacing: 12
+                    Item { width: parent.width; height: 30
+                        Text { text: qsTr("Up Next"); color: Theme.text
+                               font.family: Theme.font; font.pixelSize: Theme.title3
+                               font.weight: Font.DemiBold
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassButton { label: qsTr("Clear")
+                                      anchors.right: parent.right
+                                      anchors.verticalCenter: parent.verticalCenter
+                                      enabled: win.queue.length > 0
+                                      onClicked: win.queue = [] }
+                    }
+                    Text {
+                        visible: win.queue.length === 0
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: qsTr("Nothing queued. Right-click a track and "
+                                   + "choose Add to Up Next.")
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: 12; lineHeight: 1.3
+                    }
+                    Flickable {
+                        width: parent.width; height: parent.height - 90
+                        clip: true
+                        contentHeight: queueCol.implicitHeight
+                        Column {
+                            id: queueCol; width: parent.width; spacing: 2
+                            Repeater {
+                                model: win.queue
+                                delegate: Rectangle {
+                                    id: queueRow
+                                    required property string modelData
+                                    required property int index
+                                    width: queueCol.width; height: 46; radius: 10
+                                    color: queueArea.containsMouse
+                                           ? Theme.hover : "transparent"
+                                    Artwork {
+                                        id: queueArt
+                                        width: 32; height: 32; corner: 6
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 6
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        seed: win.trackByPath(queueRow.modelData)
+                                              ? win.trackByPath(queueRow.modelData).album : ""
+                                    }
+                                    Column {
+                                        anchors.left: queueArt.right
+                                        anchors.leftMargin: 9
+                                        anchors.right: queueRemove.left
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        spacing: 0
+                                        Text {
+                                            width: parent.width; elide: Text.ElideRight
+                                            text: win.trackByPath(queueRow.modelData)
+                                                  ? win.trackByPath(queueRow.modelData).title
+                                                  : queueRow.modelData
+                                            color: Theme.text; font.family: Theme.font
+                                            font.pixelSize: Theme.fontSize
+                                        }
+                                        Text {
+                                            width: parent.width; elide: Text.ElideRight
+                                            text: win.trackByPath(queueRow.modelData)
+                                                  ? win.trackByPath(queueRow.modelData).artist : ""
+                                            color: Theme.muted; font.family: Theme.font
+                                            font.pixelSize: 11
+                                        }
+                                    }
+                                    IconBtn {
+                                        id: queueRemove
+                                        anchors.right: parent.right
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        kind: "x"; label: qsTr("Remove")
+                                        width: 26; height: 24
+                                        onClicked: {
+                                            var q = win.queue.slice()
+                                            q.splice(queueRow.index, 1)
+                                            win.queue = q
+                                        }
+                                    }
+                                    MouseArea {
+                                        id: queueArea
+                                        anchors.fill: parent; z: -1
+                                        hoverEnabled: true
+                                        onDoubleClicked: win.play(queueRow.modelData)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+    // ---- bottom floating player capsule (ref) -------------------------
+    Rectangle { // soft shadow under the floating pill
+        anchors.horizontalCenter: nowBar.horizontalCenter
+        y: nowBar.y + 5; width: nowBar.width; height: nowBar.height
+        radius: nowBar.radius; color: Theme.shadowSoft; z: 9 }
+    GlassPanel {
+        id: nowBar
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.horizontalCenterOffset: (sidebar.width + 8) / 2
+        width: Math.min(880, parent.width - sidebar.width - 32)
+        Behavior on width { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } }
+        height: 64; radius: 32; color: Theme.glassStrong; z: 10
+        Row { id: transportRow
+              anchors.left: parent.left; anchors.leftMargin: 16
+              anchors.verticalCenter: parent.verticalCenter; spacing: 4
+            IconBtn { kind: "shuffle"; label: qsTr("Shuffle"); tipBelow: false
+                      active: win.shuffle
+                      onClicked: win.shuffle = !win.shuffle }
+            IconBtn { kind: "prev"; label: qsTr("Previous track"); tipBelow: false
+                      btnEnabled: win.currentTracks.length > 0
+                                  || win.history.length > 0
+                      onClicked: win.step(-1) }
+            IconBtn { kind: "play"; label: qsTr("Play in default player")
+                      tipBelow: false; width: 40
+                      btnEnabled: !!(win.selected || win.nowPath)
+                      onClicked: win.play(win.selected || win.nowPath) }
+            IconBtn { kind: "next"; label: qsTr("Next track"); tipBelow: false
+                      btnEnabled: win.currentTracks.length > 0 || win.queue.length > 0
+                      onClicked: win.step(1) }
+            IconBtn { kind: "repeat"; label: qsTr("Repeat"); tipBelow: false
