@@ -4,7 +4,11 @@ import QtQml
 import QtQuick.Window
 import GlassShell
 // Lock screen — desktop Mac grammar, wallpaper as hero.
-// Full-bleed original ribbon-glass art (procedural, no copied assets),
+// The hero is the picture chosen in Settings ▸ Wallpaper (desktop
+// choice, or the separate lock choice when lockSame is off), read
+// from the shared store; the original procedural ribbon-glass art is
+// only the fallback when no real picture resolves. The lock design
+// itself is the login/time/date UI below, not the background.
 // short date + huge glyph-glass clock top-centre (translucent interior,
 // wallpaper shows through, thin white hairline, no box, no OS name),
 // avatar + name + glass password capsule bottom-centre, notifications
@@ -21,9 +25,23 @@ Window {
     property string error: ""
     property int attempts: 0
     property bool revealed: false
-    property bool light: ShellPrefs.getString("appearance/light", "0") === "1"
-    property bool reduceMotion: ShellPrefs.getString("a11y/reduce-motion", "0") === "1"
-    property bool reduceTransparency: ShellPrefs.getString("a11y/reduce-transparency", "0") === "1"
+    property bool light: ShellPrefs.appearanceLight()
+    property string wpSource: ""
+    property string wpFill: "fill"
+    function refreshWallpaper() {
+        win.wpSource = ShellPrefs.wallpaperSource(
+            true, win.light, ShellPrefs.getString("qa/wallpaper-dir", ""))
+        win.wpFill = ShellPrefs.wallpaperFill(true)
+    }
+    onLightChanged: win.refreshWallpaper()
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() {
+                      win.light = ShellPrefs.appearanceLight()
+                      win.refreshWallpaper() } }
+    // Mirrors Theme (shared a11y/* applied in Main.qml); the lock's own
+    // accessibility toggles write the shared keys back below.
+    property bool reduceMotion: Theme.reduceMotion
+    property bool reduceTransparency: Theme.reduceTransparency
     property string confirmAction: ""
     property bool moreOpen: false
     property bool a11yOpen: false
@@ -78,6 +96,8 @@ Window {
             easing.type: Easing.OutQuint }
         Canvas {
             id: art
+            visible: wpImage.status !== Image.Ready
+                     || win.wpFill === "fit" || win.wpFill === "centre"
             width: parent.width * 1.12; height: parent.height * 1.12
             x: -parent.width * 0.06; y: -parent.height * 0.06
             property bool lightSnapshot: win.light
@@ -186,6 +206,15 @@ Window {
                 }
             }
         }
+        // Chosen picture over the ribbons (see header comment).
+        Image { id: wpImage; anchors.fill: parent
+            asynchronous: true; cache: false
+            source: win.wpSource
+            visible: status === Image.Ready
+            fillMode: win.wpFill === "fit" ? Image.PreserveAspectFit
+                    : win.wpFill === "stretch" ? Image.Stretch
+                    : win.wpFill === "centre" ? Image.Pad
+                    : Image.PreserveAspectCrop }
         // Legibility vignettes: top for clock, bottom for login cluster.
         Rectangle { anchors.top: parent.top; width: parent.width; height: parent.height * 0.34
             gradient: Gradient {
@@ -476,9 +505,8 @@ Window {
                 width: 208; height: 36; radius: 18; color: win.panelGlass
                 border.color: win.glassEdge; border.width: 1
                 anchors.right: parent.right
-                property bool on: ShellPrefs.getString(
-                    a11yItem.modelData === "Reduce Motion"
-                        ? "a11y/reduce-motion" : "a11y/reduce-transparency", "0") === "1"
+                property bool on: a11yItem.modelData === "Reduce Motion"
+                    ? win.reduceMotion : win.reduceTransparency
                 Text { anchors.left: parent.left; anchors.leftMargin: 15
                        anchors.verticalCenter: parent.verticalCenter
                        text: a11yItem.modelData; color: win.ink
@@ -491,13 +519,19 @@ Window {
                 MouseArea { anchors.fill: parent
                     onClicked: {
                         a11yItem.on = !a11yItem.on
+                        ShellPrefs.sharedSet(
+                            a11yItem.modelData === "Reduce Motion"
+                                ? "a11y/reduceMotion" : "a11y/reduceTransparency",
+                            a11yItem.on)
                         ShellPrefs.setString(
                             a11yItem.modelData === "Reduce Motion"
                                 ? "a11y/reduce-motion" : "a11y/reduce-transparency",
                             a11yItem.on ? "1" : "0")
+                        // Via Theme, not win.*: win mirrors Theme by
+                        // binding and assigning would break it.
                         if (a11yItem.modelData === "Reduce Motion")
-                            win.reduceMotion = a11yItem.on
-                        else win.reduceTransparency = a11yItem.on } } } }
+                            Theme.reduceMotion = a11yItem.on
+                        else Theme.reduceTransparency = a11yItem.on } } } }
         Row { anchors.right: parent.right; spacing: 10
             Rectangle { width: 42; height: 42; radius: 21; color: win.panelGlass
                 border.color: win.glassEdge; border.width: 1
@@ -540,7 +574,8 @@ Window {
         win.error = ""; win.revealed = false
         win.moreOpen = false; win.a11yOpen = false; win.confirmAction = ""
         win.refreshNotifs()
-        win.light = ShellPrefs.getString("appearance/light", "0") === "1"
+        win.light = ShellPrefs.appearanceLight()
+        win.refreshWallpaper()
         if (ShellPrefs.getString("qa/lock-revealed", "") === "1") win.revealed = true
         if (ShellPrefs.getString("qa/lock-more", "") === "1") {
             win.moreOpen = true; win.a11yOpen = true }
