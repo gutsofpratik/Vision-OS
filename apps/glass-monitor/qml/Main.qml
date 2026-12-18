@@ -379,3 +379,125 @@ GlassWindow {
                                 color: Theme.muted; font.family: Theme.font
                                 font.pixelSize: Theme.fontSize }
                             Text { id: inspVal
+                                anchors.left: parent.left
+                                anchors.leftMargin: 158
+                                anchors.right: parent.right
+                                anchors.rightMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: inspRow.modelData.v
+                                color: Theme.text
+                                font.family: Theme.monoFont
+                                font.pixelSize: Theme.callout
+                                wrapMode: Text.WrapAnywhere
+                                maximumLineCount: 3
+                                elide: Text.ElideRight }
+                            Rectangle { visible: inspRow.index < 5
+                                anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.right: parent.right; height: 1
+                                color: Theme.separator } } } } }
+            Row { width: parent.width; spacing: 8
+                GlassButton { label: qsTr("Suspend")
+                    enabled: win.selectedPid > 0
+                    onClicked: Mon.signalProcess(win.selectedPid, "stop") }
+                GlassButton { label: qsTr("Resume")
+                    enabled: win.selectedPid > 0
+                    onClicked: Mon.signalProcess(win.selectedPid,
+                                                 "continue") }
+                Item { width: parent.width - 340; height: 1 }
+                GlassButton { label: qsTr("Refresh")
+                    enabled: win.selectedPid > 0
+                    onClicked: win.inspector =
+                        Mon.processInfo(win.selectedPid) }
+                GlassButton { label: qsTr("Done"); primary: true
+                    onClicked: inspectorSheet.close() } } } }
+    // ---- Column header: quiet labels, numeric right-aligned ---------
+    Item { id: header
+        anchors.top: parent.top; anchors.topMargin: win.toolbarHeight + 2
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: 20; anchors.rightMargin: 20; height: 28; z: 1
+        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
+                    color: Theme.separator }
+        Row { anchors.fill: parent
+            Repeater { model: win.columns()
+                delegate: Item { id: hcell; required property var modelData
+                    width: hcell.modelData.w > 0 ? hcell.modelData.w
+                        : header.width - win.columns().reduce(
+                              function(s, c) { return s + c.w }, 0)
+                    height: header.height
+                    Row { anchors.verticalCenter: parent.verticalCenter
+                          anchors.right: hcell.modelData.num ? parent.right : undefined
+                          anchors.rightMargin: hcell.modelData.num ? 12 : 0
+                          anchors.left: hcell.modelData.num ? undefined : parent.left
+                          anchors.leftMargin: hcell.modelData.num ? 0 : 12
+                          spacing: 3
+                        Text { text: hcell.modelData.label
+                               color: win.sortKey === hcell.modelData.key
+                                      ? Theme.text : Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               font.weight: Font.DemiBold }
+                        GlassIcon { visible: win.sortKey === hcell.modelData.key
+                                    name: "chevron-down"; width: 11; height: 11
+                                    rotation: win.sortAsc ? 180 : 0
+                                    color: Theme.muted
+                                    anchors.verticalCenter: parent.verticalCenter } }
+                    MouseArea { anchors.fill: parent; onClicked: {
+                        if (win.sortKey === hcell.modelData.key) win.sortAsc = !win.sortAsc
+                        else { win.sortKey = hcell.modelData.key
+                               win.sortAsc = hcell.modelData.key === "name" } } } } } }
+    }
+
+    // ---- Table: alternating rows, no gridlines, tabular numbers -----
+    ListView { id: table
+        anchors.top: header.bottom; anchors.left: parent.left
+        anchors.right: parent.right; anchors.bottom: summary.top
+        anchors.leftMargin: 20; anchors.rightMargin: 20
+        anchors.bottomMargin: 12; clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        opacity: 1
+        Connections { target: win; function onTabChanged() { tableFade.restart() } }
+        SequentialAnimation { id: tableFade
+            NumberAnimation { target: table; property: "opacity"
+                from: 0.3; to: 1; duration: Theme.fadeMs
+                easing.type: Easing.OutCubic } }
+        model: win.rows()
+        delegate: Item { id: row; required property var modelData
+            required property int index
+            width: table.width; height: 27
+            readonly property bool selected: row.modelData.pid !== undefined
+                                             && row.modelData.pid === win.selectedPid
+            Rectangle { anchors.fill: parent; radius: 5
+                color: row.selected ? Theme.selection
+                     : rowArea.containsMouse ? Theme.hover
+                     : row.index % 2 === 1
+                       ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.035)
+                                     : Qt.rgba(0, 0, 0, 0.032))
+                       : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.fadeMs } } }
+            Row { anchors.fill: parent
+                Repeater { model: win.columns()
+                    delegate: Item { id: cell; required property var modelData
+                        width: cell.modelData.w > 0 ? cell.modelData.w
+                            : table.width - win.columns().reduce(
+                                  function(s, c) { return s + c.w }, 0)
+                        height: row.height
+                        Text { anchors.verticalCenter: parent.verticalCenter
+                               anchors.right: cell.modelData.num ? parent.right : undefined
+                               anchors.rightMargin: cell.modelData.num ? 12 : 0
+                               anchors.left: cell.modelData.num ? undefined : parent.left
+                               anchors.leftMargin: cell.modelData.num ? 0 : 12
+                               width: cell.modelData.num ? undefined : parent.width - 16
+                               elide: Text.ElideRight
+                               horizontalAlignment: cell.modelData.num
+                                                    ? Text.AlignRight : Text.AlignLeft
+                               text: win.cellText(row.modelData, cell.modelData.key)
+                               color: cell.modelData.key === "name"
+                                      ? Theme.text : Theme.muted
+                               font.family: cell.modelData.num ? Theme.monoFont
+                                                               : Theme.font
+                               font.pixelSize: Theme.fontSize } } } }
+            MouseArea { id: rowArea; anchors.fill: parent; z: -1
+                        hoverEnabled: true
+                        onDoubleClicked: {
