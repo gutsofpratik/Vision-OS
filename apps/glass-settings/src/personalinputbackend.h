@@ -167,6 +167,25 @@
 //   Close windows on quit        -> ksmserverrc [General]
 //     loginMode (emptySession = windows are not restored at the
 //     next sign-in; restorePreviousLogout = they are).
+//   Auto time zone / manual time -> a system timer
+//     (glass-autotz, 6h) whose root script asks ipapi.co for
+//     the network (IP) location's zone, validates it against
+//     the zoneinfo tree and timedatectl set-timezone's it;
+//     manual set is timedatectl set-ntp false + set-time in
+//     one pkexec, confirmed by NTP re-reading off.
+//   Download dictionaries        -> pkexec pacman -S the
+//     official English hunspell + mythes packages when the
+//     files are missing (Hindi/Marathi have no official Arch
+//     package and are reported, not faked).
+//   Device profiles              -> profile files installed
+//     into /etc/vision/profiles (validated as carrying a
+//     PayloadType/PayloadOrganization, one pkexec); Profiles/
+//     Enrolment/Managed-by read those files live. No
+//     enrolment agent applies payloads yet, rows say so.
+//   Restore a backup             -> pkexec snapper rollback
+//     of the chosen snapshot; it takes effect at the next
+//     restart. Exclude folders stays pending: snapper
+//     snapshots the whole root volume.
 //   Switch to a Space            -> kwinrc [TabBox] DesktopMode
 //     (0 = window switcher includes windows from every Space and
 //     switching to one switches to its Space; 1 = current Space
@@ -312,6 +331,18 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(bool closeWindowsOnQuit READ closeWindowsOnQuit
                NOTIFY changed)
     Q_PROPERTY(bool switchToSpace READ switchToSpace NOTIFY changed)
+    // General subpages (see header): auto time zone timer,
+    // device profiles on disk, snapshot restore picker.
+    Q_PROPERTY(bool autoTimeZone READ autoTimeZone NOTIFY changed)
+    Q_PROPERTY(QString deviceProfiles READ deviceProfiles
+               NOTIFY changed)
+    Q_PROPERTY(QString enrolmentStatus READ enrolmentStatus
+               NOTIFY changed)
+    Q_PROPERTY(QString managedBy READ managedBy NOTIFY changed)
+    Q_PROPERTY(QStringList snapshotOptions READ snapshotOptions
+               NOTIFY changed)
+    Q_PROPERTY(QString snapshotRestore READ snapshotRestore
+               NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -403,6 +434,12 @@ public:
     bool preferTabs() const { return m_preferTabs; }
     bool closeWindowsOnQuit() const { return m_closeWindowsOnQuit; }
     bool switchToSpace() const { return m_switchToSpace; }
+    bool autoTimeZone() const { return m_autoTimeZone; }
+    QString deviceProfiles() const { return m_deviceProfiles; }
+    QString enrolmentStatus() const { return m_enrolmentStatus; }
+    QString managedBy() const { return m_managedBy; }
+    QStringList snapshotOptions() const { return m_snapshotOptions; }
+    QString snapshotRestore() const { return m_snapshotRestore; }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -511,6 +548,18 @@ public:
     Q_INVOKABLE void setPreferTabs(bool on);
     Q_INVOKABLE void setCloseWindowsOnQuit(bool on);
     Q_INVOKABLE void setSwitchToSpace(bool on);
+    // glass-autotz system timer (see header); one pkexec.
+    Q_INVOKABLE void setAutoTimeZone(bool on);
+    // text: "yyyy-MM-dd HH:mm" (seconds optional). Turns
+    // network time off, then sets the clock (one pkexec).
+    Q_INVOKABLE void setManualDateTime(const QString& text);
+    // Install missing official dictionary packages (pacman).
+    Q_INVOKABLE void downloadDictionaries();
+    // Install a .mobileconfig/.plist profile file (one pkexec).
+    Q_INVOKABLE void installProfile(const QString& path);
+    // label from snapshotOptions ("#N · date"); snapper
+    // rollback, effective at the next restart.
+    Q_INVOKABLE void restoreSnapshot(const QString& label);
 signals:
     void changed();
 private:
@@ -556,4 +605,8 @@ private:
     double m_zoomStep = 0.16; // ZoomFactor 1.2 on the 1.05-2.0 map
     bool m_preferTabs = false, m_closeWindowsOnQuit = false;
     bool m_switchToSpace = true; // TabBox DesktopMode default: all
+    bool m_autoTimeZone = false;
+    QString m_deviceProfiles, m_enrolmentStatus, m_managedBy;
+    QStringList m_snapshotOptions;
+    QString m_snapshotRestore;
 };
