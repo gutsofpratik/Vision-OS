@@ -49,6 +49,13 @@ GlassWindow {
     function switchPane() {
         if (dualPane) activatePane(activePane === 0 ? 1 : 0)
     }
+    // After a mutating verb in the active pane, the other pane may
+    // show the same folder (moved-away ghosts, missing arrivals).
+    function refreshOtherPane() {
+        if (!dualPane) return
+        if (activePane === 0) pane2Model.refresh()
+        else Files.refresh()
+    }
     function toggleDualPane() {
         if (!dualPane && !pane2Ready) {
             // Second pane opens where the first one is (Home when the
@@ -95,8 +102,9 @@ GlassWindow {
         const ok = destModel.dropUrls(paths, destDir,
                                       forceCopy ? "copy"
                                       : forceMove ? "move" : "auto")
-        if (!ok) return ""
-        // The other pane may now be stale (moved away / dropped in).
+        // Refresh the other pane and clear the source selection even
+        // when the drop only partly succeeded: some items may have
+        // moved, and a stale pane would show (and act on) ghosts.
         if (destModel !== Files) Files.refresh()
         if (dualPane && destModel !== pane2Model) pane2Model.refresh()
         if (action !== "copy") {
@@ -104,7 +112,7 @@ GlassWindow {
             else if (sourcePane === windowToken + ":1")
                 pane2.setSelection([])
         }
-        return action
+        return ok ? action : ""
     }
     Connections { target: Files as QtObject
         function onError(message) { win.errorText = message; errorTimer.restart() }
@@ -284,7 +292,8 @@ GlassWindow {
         transform: Translate { x: info.visible ? 0 : 16
             Behavior on x { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } } }
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
-        onQuickLookRequested: quickLook.open() }
+        onQuickLookRequested: quickLook.open()
+        onTrashed: win.refreshOtherPane() }
     // ---- Path bar: breadcrumbs + status ----
     GlassPanel { id: pathBar; anchors.bottom: parent.bottom
         anchors.bottomMargin: 8
@@ -326,16 +335,16 @@ GlassWindow {
                                 win.activeModel.pathParts()[crumb.index + 1],
                                 win.activeModel)
                             if (a.length > 0)
-                                drag.accept(a === "copy" ? Qt.CopyAction
-                                                          : Qt.MoveAction)
+                                drag.accept(a === "move" ? Qt.MoveAction
+                                                          : Qt.CopyAction)
                             else drag.accepted = false }
                         onDropped: drop => {
                             const a = win.performDrop("drop", drop,
                                 win.activeModel.pathParts()[crumb.index + 1],
                                 win.activeModel)
                             if (a.length > 0)
-                                drop.accept(a === "copy" ? Qt.CopyAction
-                                                          : Qt.MoveAction)
+                                drop.accept(a === "move" ? Qt.MoveAction
+                                                          : Qt.CopyAction)
                             else drop.accepted = false } } } } }
         Text { anchors.left: parent.left; anchors.leftMargin: 14
             anchors.verticalCenter: parent.verticalCenter
@@ -413,13 +422,13 @@ GlassWindow {
               why: qsTr("Open Trash first") } ]
         onTriggered: (index, id) => {
             if (id === "newfolder") newFolderSheet.open()
-            else if (id === "paste") win.activeModel.pasteHere()
+            else if (id === "paste") { win.activeModel.pasteHere(); win.refreshOtherPane() }
             else if (id === "hidden") win.activeModel.showHidden = !win.activeModel.showHidden
             else if (id === "selectall") win.selectAll()
             else if (id === "dual") win.toggleDualPane()
             else if (id === "goto") goToSheet.open()
             else if (id === "terminal") win.activeModel.openTerminalHere()
-            else if (id === "undo") win.activeModel.undoLast()
+            else if (id === "undo") { win.activeModel.undoLast(); win.refreshOtherPane() }
             else if (id === "emptytrash") emptyTrashAlert.open() } }
     function selectAll() { activePaneItem.selectAll() }
     function fileAction(id) {
@@ -439,6 +448,9 @@ GlassWindow {
         else if (id === "batchrename") batchSheet.open()
         else if (id === "putback") win.activeModel.putBackPaths(selectedPaths())
         else if (id === "trash") win.activeModel.trashPaths(selectedPaths())
+        if (id === "duplicate" || id === "extract" || id === "alias"
+                || id === "putback" || id === "trash")
+            win.refreshOtherPane()
     }
     // ---- Sheets ----
     // Sheet field with real focus + base-name selection (Finder rename
@@ -507,6 +519,7 @@ GlassWindow {
                 onConfirmed: {
                     win.activeModel.createFolder(folderName.text.trim().length > 0
                         ? folderName.text.trim() : qsTr("untitled folder"))
+                    win.refreshOtherPane()
                     folderName.text = ""; newFolderSheet.close() } } } }
     GlassSheet { id: renameSheet; title: qsTr("Rename")
         sheetWidth: 440; sheetHeight: 244
@@ -547,6 +560,7 @@ GlassWindow {
                 onConfirmed: {
                     win.activeModel.renameIndex(win.selected,
                                       renameField.text.trim())
+                    win.refreshOtherPane()
                     renameSheet.close() } } } }
     GlassSheet { id: goToSheet; title: qsTr("Go to Folder")
         sheetWidth: 460; sheetHeight: 216
@@ -630,6 +644,7 @@ GlassWindow {
                     win.activeModel.batchRename(win.selectedPaths(),
                                       batchField.text.trim(),
                                       batchSheet.startAt)
+                    win.refreshOtherPane()
                     batchSheet.close() } } } }
     GlassSheet { id: compressSheet; title: qsTr("Compress")
         sheetWidth: 460; sheetHeight: 284
@@ -672,6 +687,7 @@ GlassWindow {
                 onConfirmed: {
                     win.activeModel.compressPathsAs(win.selectedPaths(),
                                           archiveField.text.trim())
+                    win.refreshOtherPane()
                     compressSheet.close() } } } }
     GlassSheet { id: checksumSheet; title: qsTr("Checksum")
         sheetWidth: 520; sheetHeight: 240
@@ -698,7 +714,7 @@ GlassWindow {
             ? qsTr("1 item will be permanently deleted. This cannot be undone.")
             : qsTr("%1 items will be permanently deleted. This cannot be undone.").arg(win.activeModel.count)
         confirmLabel: qsTr("Empty Trash"); destructive: true
-        onConfirmed: win.activeModel.emptyTrash() }
+        onConfirmed: { win.activeModel.emptyTrash(); win.refreshOtherPane() } }
     // ---- Quick Look ----
     Item { id: quickLook; anchors.fill: parent; visible: false; z: 5000
         property var info: ({})
@@ -800,16 +816,16 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+A"; onActivated: win.selectAll() }
     Shortcut { sequence: "Ctrl+C"; onActivated: if (win.selected >= 0) win.activeModel.copyPaths(win.selectedPaths(), false) }
     Shortcut { sequence: "Ctrl+X"; onActivated: if (win.selected >= 0) win.activeModel.copyPaths(win.selectedPaths(), true) }
-    Shortcut { sequence: "Ctrl+V"; onActivated: win.activeModel.pasteHere() }
-    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.selected >= 0) win.activeModel.duplicateIndex(win.selected) }
+    Shortcut { sequence: "Ctrl+V"; onActivated: { win.activeModel.pasteHere(); win.refreshOtherPane() } }
+    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.selected >= 0) { win.activeModel.duplicateIndex(win.selected); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+I"; onActivated: win.inspectorOn = true }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.activeModel.showHidden = !win.activeModel.showHidden }
-    Shortcut { sequence: "Delete"; onActivated: if (win.selected >= 0) win.activeModel.trashPaths(win.selectedPaths()) }
+    Shortcut { sequence: "Delete"; onActivated: if (win.selected >= 0) { win.activeModel.trashPaths(win.selectedPaths()); win.refreshOtherPane() } }
     Shortcut { sequence: "Space"; onActivated: if (win.selected >= 0 && !quickLook.visible) quickLook.open() }
     Shortcut { sequence: "Return"; onActivated: if (win.selected >= 0) win.activeModel.openIndex(win.selected) }
     Shortcut { sequence: "Backspace"; onActivated: win.activeModel.goUp() }
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.focusInput() }
-    Shortcut { sequence: "Ctrl+Z"; onActivated: win.activeModel.undoLast() }
+    Shortcut { sequence: "Ctrl+Z"; onActivated: { win.activeModel.undoLast(); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: goToSheet.open() }
     Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selected >= 0) win.activeModel.copyPathText(win.selectedPaths()) }
     Shortcut { sequence: "Down"; onActivated: {
