@@ -5,7 +5,9 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <QFileSystemWatcher>
 #include "appstream.h"
+#include "downloadpolicy.h"
 // Store backend: real Flatpak remote search / remote-info / dry-run /
 // per-user install / uninstall (with leftover scan) / update, streamed
 // progress and exact stderr. No fake catalogue, no fake installs.
@@ -20,6 +22,12 @@
 // requested offline (or failed on a network error) queued on disk
 // and retried when connectivity returns. A queued item is never
 // reported as installed; pacman/Flatpak errors stay verbatim.
+// Settings download policy (shared customize/* prefs, enforced
+// here): metered-connection downloads queue instead of downloading
+// when the pref is off and NetworkManager reports a metered
+// connection; offload-unused reconciles a weekly systemd user
+// timer running `flatpak uninstall --unused --user -y` (unused
+// runtimes only). See downloadpolicy.h.
 // Compatibility: local verdict (lane/score/blockers) from file type, then
 // universal routing to the real lane tool when present (flatpak, Wine,
 // Waydroid, Darling-experimental); missing tools are named, never faked.
@@ -62,6 +70,14 @@ class StoreBackend : public QObject {
     Q_PROPERTY(QVariantList queuedActions READ queuedActions NOTIFY changed)
     Q_PROPERTY(QVariant permissions READ permissions NOTIFY changed)
     Q_PROPERTY(bool permissionsBusy READ permissionsBusy NOTIFY changed)
+    // Settings > Apps download policy, as enforced by Store.
+    Q_PROPERTY(bool meteredDownloadsAllowed READ meteredDownloadsAllowed NOTIFY changed)
+    Q_PROPERTY(bool connectionMetered READ connectionMetered NOTIFY changed)
+    Q_PROPERTY(bool meteredStateKnown READ meteredStateKnown NOTIFY changed)
+    Q_PROPERTY(bool downloadsPausedForMetered READ downloadsPausedForMetered NOTIFY changed)
+    Q_PROPERTY(QString meteredText READ meteredText NOTIFY changed)
+    Q_PROPERTY(bool offloadUnusedEnabled READ offloadUnusedEnabled NOTIFY changed)
+    Q_PROPERTY(QString offloadStatus READ offloadStatus NOTIFY changed)
 public:
     explicit StoreBackend(QObject* parent = nullptr);
     QString status() const { return m_status; }
@@ -100,6 +116,19 @@ public:
     QVariantList queuedActions() const { return m_queue; }
     QVariant permissions() const { return QVariant(m_permissions); }
     bool permissionsBusy() const { return m_permBusy; }
+    bool meteredDownloadsAllowed() const { return m_allowMetered; }
+    bool connectionMetered() const {
+        return m_meteredState
+            == StoreDownloadPolicy::MeteredState::Metered; }
+    bool meteredStateKnown() const {
+        return m_meteredState
+            != StoreDownloadPolicy::MeteredState::Unknown; }
+    bool downloadsPausedForMetered() const {
+        return StoreDownloadPolicy::shouldPauseDownloads(
+            m_allowMetered, m_meteredState); }
+    QString meteredText() const;
+    bool offloadUnusedEnabled() const { return m_offloadPref; }
+    QString offloadStatus() const { return m_offloadStatus; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void search(const QString& query);
     Q_INVOKABLE void browseCategory(const QString& category);
@@ -224,6 +253,29 @@ private:
                     bool countAttempt = false);
     void processQueue();
     bool startQueued(const QVariantMap& item);
+    // --- Settings download policy (metered gate + offload timer) ---
+    // Re-read both shared prefs; refresh the metered state via
+    // nmcli (cached briefly unless forced) and reconcile the
+    // offload timer when the pref changed (or on startup).
+    void refreshDownloadPolicy(bool forceMetered = false,
+                               bool reconcileOffload = false);
+    // True when this download must wait: enqueues it (deduped,
+    // persisted) and sets a clear status instead of downloading.
+    bool meteredGate(const QString& kind, const QString& source,
+                     const QString& remote, const QString& appId,
+                     const QString& label);
+    void reconcileOffloadTimer();
+    bool m_allowMetered = false;   // Settings pref, default off
+    bool m_offloadPref = false;    // Settings pref, default off
+    StoreDownloadPolicy::MeteredState m_meteredState =
+        StoreDownloadPolicy::MeteredState::Unknown;
+    QString m_meteredDetail;       // device / why-unknown, verbatim-ish
+    bool m_meteredForced = false;  // GLASS_STORE_METERED QA override
+    qint64 m_meteredCheckedAt = 0; // ms epoch of last nmcli probe
+    bool m_meteredPauseNotified = false;
+    QString m_offloadStatus =
+        QStringLiteral("Offload unused apps: not checked yet.");
+    QFileSystemWatcher m_prefWatcher;
     // --- permissions state (separate process: never blocks installs) ---
     QProcess m_permProc;
     bool m_permBusy = false;
