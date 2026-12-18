@@ -32,7 +32,8 @@ jobs:
           mkdir -p repo/x86_64
           sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
           built=0; failed=""; seen=""
-          VER="0.1.0.$(git -C "$GITHUB_WORKSPACE" -c safe.directory="$GITHUB_WORKSPACE" rev-list --count HEAD)"
+          git config --global --add safe.directory '*'
+          VER="0.1.0.$(git -C "$GITHUB_WORKSPACE" rev-list --count HEAD)"
           [ "$VER" != "0.1.0.0" ] || { echo "::error::version count failed"; exit 1; }
           sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" packaging/*/PKGBUILD
           echo "version=$VER"
