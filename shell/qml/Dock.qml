@@ -12,12 +12,43 @@ Window {
     id: win
     objectName: "dock"; visible: false; color: "transparent"
     flags: Qt.FramelessWindowHint
-    width: 29 + (win.entries.length + 2) * 60
+    width: 29 + (win.entries.length + 2) * win.pitch
     // Surface grows upward (bottom-anchored) for the context menu;
     // plate stays glued to the bottom edge, never moves on screen.
     height: win.contextName !== "" ? 232 : 112
     Behavior on height { SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
+    // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
+    // Defaults reproduce the original 46px icon / 64px plate geometry.
+    property real iconSize: 46
+    readonly property real pitch: win.iconSize + 14
+    property bool magnify: true
+    property real magAmount: 0.5
+    property bool autoHide: false
+    property bool indicators: true
+    property bool revealed: false
+    function asBool(v, fallback) {
+        if (v === undefined || v === null || v === "") return fallback
+        return v === true || v === "true" || v === 1 || v === "1"
+    }
+    function refreshPrefs() {
+        var size = Number(ShellPrefs.sharedGet(
+            "customize/desktop-dock-size", 0.5))
+        win.iconSize = 36 + 20 * Math.min(1, Math.max(0, size))
+        win.magnify = win.asBool(ShellPrefs.sharedGet(
+            "customize/desktop-dock-magnification", ""), true)
+        win.magAmount = Math.min(1, Math.max(0, Number(ShellPrefs.sharedGet(
+            "customize/desktop-dock-magnification-amount", 0.5))))
+        win.autoHide = win.asBool(ShellPrefs.sharedGet(
+            "customize/desktop-dock-automatically-hide-and-show-the-dock",
+            ""), false)
+        win.indicators = win.asBool(ShellPrefs.sharedGet(
+            "customize/desktop-dock-show-indicators-for-open-applications",
+            ""), true)
+        if (!win.autoHide) win.revealed = false
+    }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() { win.refreshPrefs() } }
     property real pointerX: -9999
     property string hoverLabel: ""
     property real hoverCentre: 0
@@ -52,15 +83,19 @@ Window {
                return { name: p.name, exec: "", running: p.name === "Files",
                         icon: win.qaIconDir + "/" + p.icon } }) : [])
     function scaleFor(centreX) {
+        if (!win.magnify) return 1
         var d = centreX - win.pointerX
-        return 1 + 0.38 * Math.exp(-(d / 86) * (d / 86))
+        return 1 + (0.15 + 0.5 * win.magAmount)
+                   * Math.exp(-(d / 86) * (d / 86))
     }
     function cellCentre(index) {
-        return plate.width / 2 - row.width / 2 + index * 60 + 26
+        return plate.width / 2 - row.width / 2 + index * win.pitch
+               + (win.iconSize + 6) / 2
     }
     function stackCentre(index) {
-        return plate.width / 2 - row.width / 2 + win.entries.length * 60 + 17
-               + index * 60 + 26
+        return plate.width / 2 - row.width / 2
+               + win.entries.length * win.pitch + 17
+               + index * win.pitch + (win.iconSize + 6) / 2
     }
     function stackIcon(name) {
         if (win.qaIconDir !== "" && Apps.dock.length === 0)
@@ -91,21 +126,35 @@ Window {
     GlassPanel { id: plate
         anchors.left: parent.left; anchors.right: parent.right
         anchors.bottom: parent.bottom
-        anchors.leftMargin: 4; anchors.rightMargin: 4; anchors.bottomMargin: 8
-        height: 64; radius: 20; color: Theme.chrome
+        anchors.leftMargin: 4; anchors.rightMargin: 4
+        // Auto-hide slides the plate below the surface's bottom edge;
+        // the 6px reveal strip under it brings it back. (The layer
+        // exclusive zone stays reserved — main.cpp owns that; noted
+        // honestly in Settings, windows don't reclaim the space yet.)
+        anchors.bottomMargin: win.autoHide && !win.revealed
+                              && win.contextName === ""
+                              ? -(plate.height + 6) : 8
+        Behavior on anchors.bottomMargin { SpringAnimation {
+            spring: Theme.springPanel; damping: Theme.springDamping
+            epsilon: 0.25 } }
+        height: win.iconSize + 18; radius: 20; color: Theme.chrome
         HoverHandler { id: plateHover
             // Plate coords, same space as cellCentre()/stackCentre():
             // adding plate.x shifted the magnification peak 4px right.
             onPointChanged: win.pointerX = point.position.x
-            onHoveredChanged: if (!hovered) { win.pointerX = -9999
-                                              win.hoverLabel = "" } }
+            onHoveredChanged: { if (hovered) win.revealed = true
+                                else { win.pointerX = -9999
+                                       win.hoverLabel = ""
+                                       hideTimer.restart() } } }
+        Timer { id: hideTimer; interval: 700
+                onTriggered: if (!plateHover.hovered) win.revealed = false }
         Row { id: row; anchors.centerIn: parent; spacing: 8
             Repeater { model: win.entries
                 delegate: Item { id: cell; required property var modelData
                     required property int index
-                    width: 52; height: 48
+                    width: win.iconSize + 6; height: win.iconSize + 2
                     Rectangle { anchors.centerIn: parent
-                        width: 46; height: 46; radius: 12
+                        width: win.iconSize; height: win.iconSize; radius: 12
                         color: iconImg.status === Image.Error
                                || !cell.modelData.icon
                                ? Theme.off : "transparent"
@@ -121,7 +170,7 @@ Window {
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: 18; font.bold: true }
                         Image { id: iconImg; anchors.centerIn: parent
-                                width: 46; height: 46
+                                width: win.iconSize; height: win.iconSize
                                 source: cell.modelData.icon
                                         ? "file://" + cell.modelData.icon : ""
                                 sourceSize.width: 92; sourceSize.height: 92 }
@@ -130,7 +179,7 @@ Window {
                             anchors.horizontalCenter: parent.horizontalCenter
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: -6
-                            visible: cell.modelData.running === true }
+                            visible: win.indicators && cell.modelData.running === true }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -159,13 +208,14 @@ Window {
                         anchors.verticalCenter: parent.verticalCenter }
             Repeater { model: ["Downloads", "Trash"]
                 delegate: Item { id: stackCell; required property string modelData
-                    required property int index; width: 52; height: 48
+                    required property int index
+                    width: win.iconSize + 6; height: win.iconSize + 2
                     Rectangle { anchors.centerIn: parent
-                        width: 46; height: 46; radius: 12
+                        width: win.iconSize; height: win.iconSize; radius: 12
                         color: stackIcon.status === Image.Error
                                ? Theme.off : "transparent"
                         Image { id: stackIcon; anchors.centerIn: parent
-                                width: 46; height: 46
+                                width: win.iconSize; height: win.iconSize
                                 source: win.stackIcon(stackCell.modelData)
                                 sourceSize.width: 92; sourceSize.height: 92 }
                         Text { anchors.centerIn: parent
@@ -253,6 +303,12 @@ Window {
                                      if (exec) Apps.launchExec(exec) } } } }
         }
     }
+    // Auto-hide reveal strip along the bottom edge (only while hidden,
+    // so it never eats Dock clicks).
+    MouseArea { anchors.left: parent.left; anchors.right: parent.right
+        anchors.bottom: parent.bottom; height: 6; hoverEnabled: true
+        visible: win.autoHide && !win.revealed
+        onEntered: win.revealed = true }
     Shortcut { sequence: "Escape"; enabled: win.contextName !== ""
                onActivated: win.closeContext() }
     // Layer-shell dock has no keyboard focus: click-away inside the
@@ -263,6 +319,7 @@ Window {
     Timer { interval: 8000; running: win.contextName !== ""
             onTriggered: win.closeContext() }
     Component.onCompleted: {
+        win.refreshPrefs()
         // QA only: screenshot the context menu enlarged.
         if (ShellPrefs.getString("qa/dock-context", "") === "1"
                 && win.entries.length > 0)
