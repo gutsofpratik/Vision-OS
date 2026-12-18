@@ -1449,3 +1449,14 @@ GlassWindow {
                enabled: !win.current && win.gridSection && win.selected.length > 0
                onActivated: win.openPhoto(win.selected) }
     Shortcut { sequence: "Ctrl+R"; onActivated: Photos.refresh() }
+    Shortcut { sequence: "Left"; enabled: !win.current && win.gridSection
+               onActivated: win.moveSelection(-1) }
+    Shortcut { sequence: "Right"; enabled: !win.current && win.gridSection
+               onActivated: win.moveSelection(1) }
+    Shortcut { sequence: "Space"
+               enabled: !win.current && win.gridSection && win.selected.length > 0
+                        && !searchPill.focused && !newAlbumSheet.visible
+               onActivated: win.openPhoto(win.selected) }
+    Shortcut { sequence: "Ctrl+I"
+               onActivated: win.panel = win.panel === "info" ? "" : "info" }
+}
