@@ -29,8 +29,28 @@ JSON being silently overwritten on next save (moved aside as
 `.corrupt-<ts>`, saves are atomic QSaveFile), folder rename/delete
 hiding a folders.json write error behind the notes save,
 "On My Mac" -> "On My Vision". Still missing (backend-pending,
-labelled): sync, attachments/photos, Lock Note, share/export
-sheet, tables editing depth, smart folders/tags.
+labelled): sync, tables editing depth, smart folders/tags.
+
+Share/export + Lock Note (Dec 18, 2026): share popover (Mail Note
+via mailto:, Email as PDF via `xdg-email --attach`, Copy Note with
+text+HTML mime, Export as PDF via QPdfWriter / Markdown via
+QTextDocument::toMarkdown / Text, save dialog seeded in Documents,
+toast confirmation). No account sync exists, so no invite row.
+Lock Note: password (>=6 chars) -> PBKDF2-HMAC-SHA256 600k ->
+AES-256-GCM (OpenSSL EVP, `src/notecrypto.*`; libsodium is not in
+the image, QPdfWriter is QtGui so no new Qt dep — packaging must
+add `openssl` to depends). Stored note keeps title/folder/dates
+visible (mac grammar); body + attachment metadata are ciphertext
+in notes.json, attachment files are `<aid>.enc` at rest. Unlock is
+session-only (key + plaintext in memory, edits re-encrypt on
+autosave, decrypted attachment copies in a 0700 temp dir swept at
+startup and deleted on relock); Lock Now / Lock All / Ctrl+Shift+L,
+change password (two-phase re-encrypt), remove lock. Locked-shut
+notes show no body/preview/attachment names, don't match body
+search, and refuse edit/share/export in the backend too. Forgotten
+password = unrecoverable, stated in the sheet. Backend verified by
+a 41-check standalone harness (throwaway HOME); in-app QML runtime
++ screenshot still pending parent build.
 
 Polish8 team4 (Dec 18, 2026): Aa style popover rebuilt compact with
 typographic previews (Title is now a real, larger style than Heading;
