@@ -27,6 +27,11 @@
 //                    bundled name; alarmVolume: 0..100 (default 80);
 //                    wakeFromSuspend: bool (default true) -- daemon tries
 //                    to program an RTC wake for the next alarm.
+//                    sleepEnabled/sleepBedtime/sleepWakeTime/sleepDays:
+//                    the Sleep Schedule (see below); its wake alarm is
+//                    an ordinary alarm record with id "sleep-wake" and
+//                    kind "sleep-wake", so the daemon rings it with no
+//                    special case.
 //   snooze.json    {alarmId, label, fireAt ISO} -- written by the app's
 //                  Snooze button and by the daemon's notification action.
 //   alarmd-state.json  daemon bookkeeping {lastRun, fired[], missed[],
@@ -40,6 +45,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QList>
+#include <algorithm>
 #include <QSaveFile>
 #include <QStandardPaths>
 #include <QString>
@@ -233,6 +239,139 @@ inline QDateTime previousOccurrence(const Alarm& a, const QDateTime& at) {
         if (when <= at) return when;
     }
     return {};
+}
+
+
+// --- Sleep Schedule ---------------------------------------------------
+// Bedtime + Wake Up + repeat days, like the iPhone Sleep Schedule but
+// in Clock's own grammar. `days` are WAKE-UP days (1=Mon..7=Sun,
+// "" = every day): a 23:00 bedtime for a Monday wake-up starts Sunday
+// night, and a 01:00 bedtime for a Monday wake-up starts Monday
+// morning. Both fall out of one rule: bedtime instant = wake instant
+// minus the in-bed duration. The wake side is a real alarm record
+// (sleepWakeAlarmId) so glass-alarmd, snooze, missed-alarm recording
+// and RTC wake all apply unchanged; there is no second firing path.
+inline QString sleepWakeAlarmId() { return QStringLiteral("sleep-wake"); }
+
+struct SleepSchedule {
+    bool enabled = false;
+    QTime bedtime{23, 0};
+    QTime wakeTime{7, 0};
+    QString days = QStringLiteral("1,2,3,4,5"); // wake days; "" = daily
+};
+
+// Canonicalise a wake-days CSV: sorted, de-duplicated, all seven -> ""
+// (the alarm record convention). "never"/empty-token/out-of-range is
+// rejected -- a schedule with no wake day would silently never ring.
+inline bool normalizeSleepDays(const QString& csv, QString* out,
+                               QString* error = nullptr) {
+    const QString trimmed = csv.trimmed();
+    if (trimmed.isEmpty()) { *out = QString(); return true; }
+    QList<int> days;
+    for (const QString& token : trimmed.split(QLatin1Char(','))) {
+        bool ok = false;
+        const int day = token.trimmed().toInt(&ok);
+        if (!ok || day < 1 || day > 7) {
+            if (error) *error = QStringLiteral(
+                "Sleep schedule days must be weekdays (Mon–Sun).");
+            return false;
+        }
+        if (!days.contains(day)) days << day;
+    }
+    std::sort(days.begin(), days.end());
+    if (days.size() == 7) { *out = QString(); return true; }
+    QStringList parts;
+    for (int day : days) parts << QString::number(day);
+    *out = parts.join(QLatin1Char(','));
+    return true;
+}
+
+// Minutes in bed, crossing midnight; -1 for invalid/equal times
+// (equal would be 0 or 24 h -- neither is a schedule).
+inline int sleepDurationMinutes(const QTime& bedtime, const QTime& wakeTime) {
+    if (!bedtime.isValid() || !wakeTime.isValid() || bedtime == wakeTime)
+        return -1;
+    int diff = bedtime.secsTo(wakeTime) / 60;
+    if (diff < 0) diff += 24 * 60;
+    return diff;
+}
+
+inline bool validSleepSchedule(const SleepSchedule& s,
+                               QString* error = nullptr) {
+    QString days;
+    if (!normalizeSleepDays(s.days, &days, error)) return false;
+    const int minutes = sleepDurationMinutes(s.bedtime, s.wakeTime);
+    if (minutes < 0) {
+        if (error) *error = QStringLiteral(
+            "Bedtime and Wake Up must be different times (HH:mm).");
+        return false;
+    }
+    // Outside 1–16 h the pair is almost certainly swapped or mistyped;
+    // refuse rather than arm a wake alarm most of a day away.
+    if (minutes < 60 || minutes > 16 * 60) {
+        if (error) *error = QStringLiteral(
+            "That is %1 in bed — check Bedtime and Wake Up "
+            "(schedules run 1 to 16 hours).")
+            .arg(QString::number(minutes / 60.0, 'f', 1));
+        return false;
+    }
+    return true;
+}
+
+inline QString sleepDurationLabel(int minutes) {
+    if (minutes < 0) return QString();
+    const int h = minutes / 60, m = minutes % 60;
+    if (m == 0) return QStringLiteral("%1 hr").arg(h);
+    if (h == 0) return QStringLiteral("%1 min").arg(m);
+    return QStringLiteral("%1 hr %2 min").arg(h).arg(m);
+}
+
+// First wake instant strictly after `from` (invalid if the schedule
+// itself is invalid; `enabled` is the caller's gate, not checked here
+// so the UI can preview a schedule before it is switched on).
+inline QDateTime nextSleepWake(const SleepSchedule& s, const QDateTime& from) {
+    if (!validSleepSchedule(s)) return {};
+    for (int add = 0; add < 8; ++add) {
+        const QDate date = from.date().addDays(add);
+        if (!alarmOnDay(s.days, date.dayOfWeek())) continue;
+        const QDateTime when(date, s.wakeTime);
+        if (when > from) return when;
+    }
+    return {};
+}
+
+// First bedtime instant strictly after `from`: each wake occurrence
+// minus the in-bed duration (this is what puts a 23:00 bedtime on the
+// evening before its wake day). While already in the sleep window
+// this returns the NEXT night's bedtime, never one in the past.
+inline QDateTime nextSleepBedtime(const SleepSchedule& s,
+                                  const QDateTime& from) {
+    if (!validSleepSchedule(s)) return {};
+    const int minutes = sleepDurationMinutes(s.bedtime, s.wakeTime);
+    QDateTime best;
+    for (int add = -1; add < 9; ++add) {
+        const QDate date = from.date().addDays(add);
+        if (!alarmOnDay(s.days, date.dayOfWeek())) continue;
+        const QDateTime bed = QDateTime(date, s.wakeTime)
+                                  .addSecs(-qint64(minutes) * 60);
+        if (bed > from && (!best.isValid() || bed < best)) best = bed;
+    }
+    return best;
+}
+
+// True when `at` falls inside a scheduled sleep window
+// (bedtime <= at < wake-up).
+inline bool inSleepWindow(const SleepSchedule& s, const QDateTime& at) {
+    if (!s.enabled || !validSleepSchedule(s)) return false;
+    const int minutes = sleepDurationMinutes(s.bedtime, s.wakeTime);
+    for (int add = 0; add < 2; ++add) {
+        const QDate date = at.date().addDays(add);
+        if (!alarmOnDay(s.days, date.dayOfWeek())) continue;
+        const QDateTime wake(date, s.wakeTime);
+        const QDateTime bed = wake.addSecs(-qint64(minutes) * 60);
+        if (at >= bed && at < wake) return true;
+    }
+    return false;
 }
 
 inline QString occurrenceKey(const QString& id, const QDateTime& when) {
