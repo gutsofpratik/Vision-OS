@@ -47,7 +47,7 @@ repeats the current track; Up/Down/Space/Ctrl+F keyboard; cached
 track/album/artist derivations, view fade + queue fade, album hover
 lift. Filename parsing strips track numbers and uses the
 Artist/Album folder layout. (Superseded below: in-app playback/duration/volume/tags landed with
-QtMultimedia; genres/composers, mini player remain. Lyrics
+QtMultimedia; mini player remains. Lyrics and genres/composers
 landed later, below.)
 Finisher audit (2026-12-18): keyboard shortcuts no longer fire while
 typing in search/playlist sheets; artwork glyph renders at size
@@ -66,7 +66,7 @@ hover actions fade and Size yields to them; search clear button;
 album hover lift; All Playlists rows right-aligned counts + context
 menu. Sub-dialogs only where mac grammar asks: playlist delete now
 confirms (destructive), create/rename sheets focus the field, disable
-the primary when empty/unchanged, reserved error line. Still missing: genres/composers, mini player. (Lyrics landed
+the primary when empty/unchanged, reserved error line. Still missing: mini player. (Lyrics and genres/composers landed
 later, below.)
 
 QtMultimedia wiring (2026-12-18): backend-owned QMediaPlayer/
@@ -104,3 +104,32 @@ Honest gaps: OGG/Opus embedded comments and WAV `LIST` lyrics are
 not read (sidecar `.lrc` works for those files), SYLT in
 MPEG-frame timestamps is skipped (USLT fallback), no lyrics
 editing or online lookup.
+
+Genres + Composers (Dec 19, 2026, app-depth chunk): the last named
+library gap. Genre/composer are read from each file's embedded tags
+at scan time by a dependency-free QtCore parser (`src/tracktags.*`,
+same pattern as lyrics; QtMultimedia only reports the playing
+track's tags): ID3v2 TCON/TCOM (v2.2 TCO/TCM, all encodings,
+multi-value, ID3v1 numeric refs "(17)"/refinements/"(RX)"/"(CR)",
+unsynchronised tags, compressed frames skipped honestly), ID3v1
+trailer genre fallback, FLAC Vorbis GENRE/COMPOSER (repeated
+entries), MP4 ©gen / gnre index / ©wrt (custom ©gen beats gnre).
+Seek-based walking — cover art and audio are never read, only the
+wanted frame/box bodies (capped), corrupt tags yield nothing.
+Sidebar Genres/Composers rows with counts (macOS Library order),
+grouped list like Artists (albums · tracks), click filters Songs;
+a track with two genres counts in both, casing variants merge,
+untagged tracks stay out and the empty state says tags are the
+source. Search now matches genre/composer too. Harness:
+`tests/run-tracktags-test.sh` (55 checks, crafted ID3/FLAC/MP4 +
+corrupt fixtures; lyrics suite still 79/79). Verified here:
+harness 55/55, backend+tracktags syntax-compile against stub
+QtMultimedia headers (still no qt6-multimedia in this sandbox —
+cmake configure fails on that pre-existing missing package, not
+this change), qmllint warning count 76 vs 75 at HEAD, the +1 being
+the same pre-existing unqualified-`Music` class (GlassMusic module
+not built locally). Still needs the Arch build + a tagged library
+to verify live. Honest gaps: OGG/Opus embedded comments and WAV
+LIST chunks are not read (same gap as lyrics), no tag editing,
+title/artist/album still come from filename/folder except for the
+playing track, mini player still missing.
