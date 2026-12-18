@@ -313,3 +313,138 @@ GlassWindow {
                 c.moveTo(3, 6); c.lineTo(3, 15); c.lineTo(12, 15); c.stroke()
             } else if (k === "map") {
                 c.beginPath(); c.moveTo(6, 3); c.lineTo(12, 5); c.lineTo(16, 3)
+                c.lineTo(16, 15); c.lineTo(12, 13); c.lineTo(6, 15); c.lineTo(2, 13)
+                c.lineTo(2, 3); c.closePath(); c.stroke()
+                c.beginPath(); c.moveTo(6, 3); c.lineTo(6, 15)
+                c.moveTo(12, 5); c.lineTo(12, 13); c.stroke()
+            } else if (k === "video") {
+                c.strokeRect(2.5, 5, 9, 8); c.beginPath()
+                c.moveTo(11.5, 8.5); c.lineTo(15.5, 5.5); c.lineTo(15.5, 12.5)
+                c.lineTo(11.5, 9.5); c.stroke()
+            } else if (k === "screenshot") {
+                c.strokeRect(3, 3, 12, 12); c.beginPath()
+                c.moveTo(3, 7); c.lineTo(7, 3); c.moveTo(15, 7); c.lineTo(11, 3)
+                c.moveTo(3, 11); c.lineTo(7, 15); c.moveTo(15, 11); c.lineTo(11, 15)
+                c.stroke()
+            } else if (k === "people") {
+                c.beginPath(); c.arc(9, 6.5, 3, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(3.5, 15.5)
+                c.bezierCurveTo(4.5, 11.5, 13.5, 11.5, 14.5, 15.5); c.stroke()
+            } else if (k === "play") {
+                c.beginPath(); c.moveTo(6, 3.5); c.lineTo(14.5, 9)
+                c.lineTo(6, 14.5); c.closePath(); c.fill()
+            } else if (k === "pause") {
+                c.fillRect(5, 4, 3, 10); c.fillRect(10.5, 4, 3, 10)
+            } else if (k === "lock") {
+                c.strokeRect(4.5, 8, 9, 7); c.beginPath()
+                c.arc(9, 8, 3, Math.PI, Math.PI * 2); c.stroke()
+                c.beginPath(); c.arc(9, 11.5, 1, 0, Math.PI * 2); c.fill()
+            } else if (k === "sidebar") {
+                c.strokeRect(2.5, 3.5, 13, 11); c.beginPath()
+                c.moveTo(7, 3.5); c.lineTo(7, 14.5); c.stroke()
+            } else if (k === "camera") {
+                c.strokeRect(2, 6, 14, 9); c.beginPath()
+                c.moveTo(6, 6); c.lineTo(7.5, 3.5); c.lineTo(10.5, 3.5)
+                c.lineTo(12, 6); c.stroke()
+                c.beginPath(); c.arc(9, 10.5, 3, 0, Math.PI * 2); c.stroke()
+            } else if (k === "cloud") {
+                c.beginPath(); c.moveTo(5, 14.5); c.lineTo(13, 14.5)
+                c.bezierCurveTo(16.5, 14.5, 16.5, 9.5, 13.2, 9)
+                c.bezierCurveTo(12.4, 5.8, 7.6, 5.4, 6.2, 8.2)
+                c.bezierCurveTo(3.4, 8.8, 2.8, 14.5, 5, 14.5); c.stroke()
+            } else if (k === "drag") {
+                c.setLineDash([2.2, 2]); c.strokeRect(2.5, 2.5, 10, 10)
+                c.setLineDash([]); c.strokeRect(6.5, 6.5, 9, 9)
+                c.beginPath(); c.moveTo(12, 12); c.lineTo(16, 16)
+                c.moveTo(13, 16); c.lineTo(16, 16); c.lineTo(16, 13); c.stroke()
+            } else if (k === "import") {
+                c.strokeRect(3, 3, 12, 12); c.beginPath()
+                c.moveTo(6, 7); c.lineTo(12, 7); c.moveTo(6, 10); c.lineTo(12, 10)
+                c.moveTo(6, 13); c.lineTo(9.5, 13); c.stroke()
+                c.beginPath(); c.moveTo(12.5, 11); c.lineTo(16, 15.5)
+                c.moveTo(13.2, 15.5); c.lineTo(16, 15.5); c.lineTo(16, 12.8); c.stroke()
+            }
+        }
+    }
+    component IconBtn: Rectangle {
+        id: btn
+        property string kind: ""
+        property string label: ""
+        property bool active: false
+        property bool danger: false
+        property bool btnEnabled: true
+        signal clicked()
+        width: 34; height: 28; radius: 14
+        opacity: btn.btnEnabled ? 1 : 0.4
+        scale: btnArea.pressed && btn.btnEnabled && !Theme.reduceMotion ? 0.92 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80
+                                              easing.type: Easing.OutCubic } }
+        color: btn.active && btn.kind !== "heart" ? Theme.selection
+             : (btnArea.containsMouse ? Theme.hover : "transparent")
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Icon { anchors.centerIn: parent; kind: btn.kind
+               stroke: btn.active && btn.kind === "heart" ? "#ff5a6e"
+                     : btn.active ? Theme.accent
+                     : (btn.danger ? Theme.danger : Theme.text)
+               filled: btn.active && btn.kind === "heart" }
+        Rectangle {
+            visible: opacity > 0.01
+            opacity: btnArea.containsMouse && btn.label.length > 0 ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+            anchors.top: parent.bottom; anchors.topMargin: 6
+            anchors.horizontalCenter: parent.horizontalCenter
+            width: tipText.implicitWidth + 16; height: 22; radius: 6; z: 50
+            color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
+            Text { id: tipText; anchors.centerIn: parent; text: btn.label
+                   color: Theme.text; font.family: Theme.font; font.pixelSize: 11 }
+        }
+        MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
+                    enabled: btn.btnEnabled
+                    onClicked: btn.clicked() }
+        Accessible.role: Accessible.Button; Accessible.name: btn.label
+    }
+    component SideRow: Rectangle {
+        id: sideRow
+        property string label: ""
+        property string iconKind: ""
+        property string cover: ""
+        property int count: -1
+        property bool active: false
+        property string trailing: ""
+        signal clicked()
+        width: parent ? parent.width : 184; height: 30; radius: 8
+        color: sideRow.active ? Theme.sidebarSelection
+             : (sideArea.containsMouse ? Theme.hover : "transparent")
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Rectangle {
+            id: coverBox
+            anchors.left: parent.left; anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            width: 24; height: 24; radius: 6; clip: true
+            color: sideRow.cover ? Theme.capsule : "transparent"
+            Image { anchors.fill: parent; fillMode: Image.PreserveAspectCrop
+                    asynchronous: true
+                    source: sideRow.cover ? "file://" + sideRow.cover : "" }
+            Icon { anchors.centerIn: parent; kind: sideRow.iconKind
+                   visible: !sideRow.cover
+                   stroke: sideRow.active ? Theme.accent : Theme.text }
+        }
+        Text { anchors.left: coverBox.right; anchors.leftMargin: 9
+               anchors.right: countText.left; anchors.rightMargin: 6
+               anchors.verticalCenter: parent.verticalCenter
+               text: sideRow.label; elide: Text.ElideRight
+               color: sideRow.active ? Theme.accent : Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize
+               font.weight: sideRow.active ? Font.DemiBold : Font.Normal }
+        Text { id: countText
+               anchors.right: parent.right; anchors.rightMargin: 10
+               anchors.verticalCenter: parent.verticalCenter
+               visible: sideRow.count >= 0
+               text: sideRow.count; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: 11 }
+        Icon { visible: sideRow.trailing.length > 0; kind: sideRow.trailing
+               anchors.right: parent.right; anchors.rightMargin: 10
+               anchors.verticalCenter: parent.verticalCenter
+               width: 18; height: 18; scale: 0.72; stroke: Theme.muted }
+        MouseArea { id: sideArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: sideRow.clicked() }
