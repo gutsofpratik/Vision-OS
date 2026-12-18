@@ -146,14 +146,16 @@ readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatical
             "focus/" + root.focusId(root.subTitle) + "/" + key, [])
         return Array.from(v || []).join(", ") }
     function saveFocusList(key, text) {
-        var out = [], seen = {}
+        var seen = {}, clean = ""
         var parts = String(text).split(",")
         for (var i = 0; i < parts.length; i++) {
             var s = parts[i].trim().substring(0, 80)
             if (s.length > 0 && !seen[s.toLowerCase()]) {
-                seen[s.toLowerCase()] = true; out.push(s) } }
+                seen[s.toLowerCase()] = true
+                clean += (clean.length > 0 ? "\n" : "") + s } }
         Backend.sharedSet(
-            "focus/" + root.focusId(root.subTitle) + "/" + key, out)
+            "focus/" + root.focusId(root.subTitle) + "/" + key,
+            clean.length > 0 ? clean.split("\n") : [])
         root.prefRev++ }
     // [table, object] for portal-mediated capabilities, [] when the
     // portal permission store does not mediate the capability.
