@@ -1,0 +1,11 @@
+archroot/
+out/
+build/
+build-*/
+screenshots/
+build-logs/
+repo/
+*.iso
+*.pkg.tar.*
+__pycache__/
+*.muse-github-snapshot-sync.json*
