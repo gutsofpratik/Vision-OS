@@ -176,3 +176,191 @@ void drawFullscreenQuad()
 
 } // namespace
 
+bool GlassEffect::Target::ensure(const QSize &wanted)
+{
+    if (wanted.isEmpty()) {
+        return false;
+    }
+    if (texture && fbo && fbo->valid() && size == wanted) {
+        return true;
+    }
+    auto tex = KWin::GLTexture::allocate(GL_RGBA8, wanted);
+    if (!tex || tex->isNull()) {
+        return false;
+    }
+    tex->setFilter(GL_LINEAR);
+    tex->setWrapMode(GL_CLAMP_TO_EDGE);
+    auto fb = std::make_unique<KWin::GLFramebuffer>(tex.get());
+    if (!fb->valid()) {
+        return false;
+    }
+    texture = std::move(tex);
+    fbo = std::move(fb);
+    size = wanted;
+    return true;
+}
+
+GlassEffect::GlassEffect()
+{
+    loadConfig();
+    if (!effects) {
+        return;
+    }
+    connect(effects, &KWin::EffectsHandler::windowAdded, this,
+            &GlassEffect::trackWindow);
+    connect(effects, &KWin::EffectsHandler::windowClosed, this,
+            [this](KWin::EffectWindow *w) { m_surfaces.remove(w); });
+    connect(effects, &KWin::EffectsHandler::windowDeleted, this,
+            [this](KWin::EffectWindow *w) { m_surfaces.remove(w); });
+    qCInfo(lcGlass) << "effect constructed; stackingOrder="
+                    << effects->stackingOrder().size()
+                    << "openGL=" << effects->isOpenGLCompositing()
+                    << "screenLocked=" << effects->isScreenLocked();
+    for (KWin::EffectWindow *w : effects->stackingOrder()) {
+        trackWindow(w);
+    }
+    // Best-effort early compile; if no GL context is current yet this
+    // fails soft and ensureShaders() retries on the first paint. It must
+    // not latch m_shadersFailed here — that is reserved for real shader
+    // compile errors observed with a context.
+    if (effects->isOpenGLCompositing()) {
+        ensureShaders();
+    }
+}
+
+GlassEffect::~GlassEffect() = default;
+
+bool GlassEffect::isActive() const
+{
+    // Active while a glass surface exists and shaders have not latched a
+    // compile failure. Do NOT also require m_shadersLoaded: KWin excludes
+    // inactive effects from the paint chain (effect.h isActive docs), and
+    // paintWindow is where ensureShaders() lazily compiles with a current
+    // GL context — requiring loaded shaders here is a chicken-and-egg
+    // that can keep the effect dead forever if the constructor ran
+    // without a context. A latched failure still goes fully inactive.
+    return !m_shadersFailed && !m_surfaces.isEmpty();
+}
+
+bool GlassEffect::blocksDirectScanout() const
+{
+    // Explicit, not just the base-class default: while this effect is
+    // in the current-effects list, no surface may be promoted to a
+    // hardware layer / direct scanout, because ItemView::paint
+    // bypasses the effect chain entirely (see header study). The
+    // handler only consults effects that startPaint put in the
+    // current list, so this costs nothing when we are inactive.
+    return true;
+}
+
+void GlassEffect::loadConfig()
+{
+    const KConfigGroup cfg =
+        KSharedConfig::openConfig(QStringLiteral("kwinrc"))
+            ->group(QStringLiteral("Effect-glass"));
+    m_overrides.reduceTransparency =
+        cfg.readEntry("ReduceTransparency", false);
+    m_overrides.increaseContrast = cfg.readEntry("IncreaseContrast", false);
+    m_overrides.lowPower = cfg.readEntry("LowPower", false);
+    m_tintScale = std::clamp(cfg.readEntry("TintScale", 1.0), 0.0, 2.0);
+    m_darkTint = cfg.readEntry("DarkTint", false);
+    m_lightAngleRad = float(cfg.readEntry("LightAngleDeg", -135.0))
+        * float(M_PI) / 180.0f;
+    m_cornerRadiusPx = float(cfg.readEntry("CornerRadiusPx", 0.0));
+    m_maxDisplaced = std::clamp(cfg.readEntry("MaxDisplacedSurfaces", 3), 0, 8);
+    m_flipBackdropY = cfg.readEntry("FlipBackdropY", true);
+    m_debugSolid = cfg.readEntry("DebugSolid", false);
+    m_maxCapturePixels = std::clamp(
+        cfg.readEntry("MaxCapturePixels", 2000000), 100000, 16000000);
+}
+
+void GlassEffect::reconfigure(KWin::Effect::ReconfigureFlags flags)
+{
+    Q_UNUSED(flags)
+    loadConfig();
+    // A reconfigure is the user's chance to fix a broken setup: allow one
+    // shader retry instead of staying latched-off forever.
+    if (m_shadersFailed) {
+        m_shadersFailed = false;
+    }
+    if (effects) {
+        effects->addRepaintFull();
+    }
+}
+
+QString GlassEffect::debug(const QString &parameter) const
+{
+    Q_UNUSED(parameter)
+    return QStringLiteral(
+               "glass: shaders=%1 failed=%2 surfaces=%3 active=%4 "
+               "prePaintScreen=%5 prePaintWindowTracked=%6 "
+               "paintWindow=%7 paintWindowTracked=%8 drawWindow=%9 "
+               "drawWindowTracked=%10 renders=%11")
+        .arg(m_shadersLoaded)
+        .arg(m_shadersFailed)
+        .arg(m_surfaces.size())
+        .arg(isActive())
+        .arg(m_prePaintScreenCount)
+        .arg(m_prePaintWindowTrackedCount)
+        .arg(m_paintWindowCount)
+        .arg(m_paintWindowTrackedCount)
+        .arg(m_drawWindowCount)
+        .arg(m_drawWindowTrackedCount)
+        .arg(m_renderCount)
+        + QStringLiteral(" renderByKind[dock=%1 capsule=%2 menu=%3 "
+                         "search=%4 cc=%5 lock=%6 generic=%7] "
+                         "bailByKind[dock=%8 capsule=%9 generic=%10]")
+              .arg(m_renderByKind[0]).arg(m_renderByKind[1])
+              .arg(m_renderByKind[2]).arg(m_renderByKind[3])
+              .arg(m_renderByKind[4]).arg(m_renderByKind[5])
+              .arg(m_renderByKind[6]).arg(m_bailByKind[0])
+              .arg(m_bailByKind[1]).arg(m_bailByKind[6]);
+}
+
+bool GlassEffect::isGlassWindow(KWin::EffectWindow *window) const
+{
+    if (!window || window->isDeleted() || window->isDesktop()
+        || window->isLockScreen()) {
+        // Never glass-treat a lock screen: KWin's locker is not ours
+        // (glass-shell owns locking via PAM), and compositing over it
+        // could obscure the unlock prompt. Dec 18 2026: the black
+        // locker in VM tests was kscreenlocker_greet failing on the
+        // missing org.kde.plasma.private.sessions module (no
+        // plasma-workspace in the ISO), not this effect -- but the
+        // guard is correct regardless.
+        return false;
+    }
+    const QString cls = window->windowClass();
+    const QString role = window->windowRole();
+    const QString tag = window->tag();
+    // Per-surface identity if/when the shell exposes it via class/role.
+    if (cls.startsWith(QStringLiteral("glass-"))
+        || role.startsWith(QStringLiteral("glass-"))
+        || tag.startsWith(QStringLiteral("glass-"))) {
+        return true;
+    }
+    // Today's glass-shell: one appId for all layer surfaces.
+    return cls == QStringLiteral("glass-shell")
+        || cls.contains(QStringLiteral("glass-shell"));
+}
+
+SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
+{
+    for (const QString &id :
+         {window->windowClass(), window->windowRole(), window->tag()}) {
+        const SurfaceKind kind = surfaceKindForRole(id.toStdString());
+        if (kind != SurfaceKind::GenericWindow) {
+            return kind;
+        }
+    }
+    // Heuristics for the shared "glass-shell" class (namespace invisible,
+    // see header note). Order matters: dock/menu types first, then the
+    // thin full-width menubar strip, then large centred overlays.
+    if (window->isDock()) {
+        return SurfaceKind::Dock;
+    }
+    if (window->isMenu()) {
+        return SurfaceKind::Menu;
+    }
+    const KWin::RectF geo = window->frameGeometry();
+    if (geo.height() <= 40.0 && geo.width() > geo.height() * 4.0) {
