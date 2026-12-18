@@ -275,7 +275,10 @@ QStringList SettingsBackend::search(const QString& query) const {
         {"Mouse › Tracking speed", "mouse tracking scrolling buttons pointer"},
         {"Accessibility › Zoom", "accessibility zoom magnify screen reader captions"},
         {"Wallpaper › Desktop picture", "wallpaper desktop picture background tasveer"},
-        {"Energy › Low Power Mode", "energy battery low power mode bijli"},
+        {"Energy › Power profile", "energy battery low power mode profile saver bijli"},
+        {"Sound › Balance", "sound balance left right speaker awaz"},
+        {"Bluetooth › Discoverable timeout", "bluetooth discoverable timeout visible"},
+        {"Printers & Scanners › Default printer", "printer default cups print"},
         {"Sound › Alert sound", "sound alert chime effects awaz"},
         {"General › Software Update", "general software update upgrade check"},
         {"General › Storage", "general storage disk space trash"},
@@ -544,6 +547,13 @@ void SettingsBackend::refreshBluetooth() {
         m_btPowerKnown = true;
         m_btPowered = r.out.contains(QStringLiteral("Powered: yes"));
         m_btDiscoverable = r.out.contains(QStringLiteral("Discoverable: yes"));
+        // "DiscoverableTimeout: 0x000000b4 (180)" — seconds in parens.
+        m_btDiscTimeout = -1;
+        static const QRegularExpression discRe(
+            QStringLiteral("DiscoverableTimeout:\\s*0x[0-9a-fA-F]+\\s*\\((\\d+)\\)"));
+        const auto discMatch = discRe.match(r.out);
+        if (discMatch.hasMatch())
+            m_btDiscTimeout = discMatch.captured(1).toInt();
         for (const QString& line : r.out.split(QLatin1Char('\n'))) {
             const QString t = line.trimmed();
             if (t.startsWith(QStringLiteral("Name:")))
@@ -614,12 +624,20 @@ void SettingsBackend::setBluetoothPowered(bool on) {
     m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
     run(QStringLiteral("bluetoothctl"), {QStringLiteral("power"),
         on ? QStringLiteral("on") : QStringLiteral("off")}, 10000, kBtHint,
-        [this](const CmdResult& r) {
+        [this, on](const CmdResult& r) {
         m_btBusy = false;
-        const QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        // bluetoothctl exits 0 and only prints "succeeded" on success;
+        // anything else is shown verbatim rather than assumed on/off.
+        if (fail.isEmpty() &&
+            !r.out.contains(QStringLiteral("succeeded")))
+            fail = r.out.trimmed().isEmpty()
+                ? tr("bluetoothctl did not confirm power %1.")
+                      .arg(on ? tr("on") : tr("off"))
+                : r.out.trimmed();
         if (!fail.isEmpty()) m_btError = fail;
         emit bluetoothChanged();
-        refreshBluetooth();
+        refreshBluetooth(); // toggle settles on re-read state
     });
 }
 void SettingsBackend::setBluetoothDiscoverable(bool on) {
@@ -627,12 +645,118 @@ void SettingsBackend::setBluetoothDiscoverable(bool on) {
     m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
     run(QStringLiteral("bluetoothctl"), {QStringLiteral("discoverable"),
         on ? QStringLiteral("on") : QStringLiteral("off")}, 10000, kBtHint,
-        [this](const CmdResult& r) {
+        [this, on](const CmdResult& r) {
         m_btBusy = false;
-        const QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        if (fail.isEmpty() &&
+            !r.out.contains(QStringLiteral("succeeded")))
+            fail = r.out.trimmed().isEmpty()
+                ? tr("bluetoothctl did not confirm discoverable %1.")
+                      .arg(on ? tr("on") : tr("off"))
+                : r.out.trimmed();
         if (!fail.isEmpty()) m_btError = fail;
         emit bluetoothChanged();
         refreshBluetooth(); // toggle settles on re-read state
+    });
+}
+void SettingsBackend::setBluetoothDiscoverableTimeout(int seconds) {
+    if (m_btBusy || seconds < 0) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    run(QStringLiteral("bluetoothctl"),
+        {QStringLiteral("discoverable-timeout"), QString::number(seconds)},
+        10000, kBtHint, [this, seconds](const CmdResult& r) {
+        QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        if (fail.isEmpty() &&
+            !r.out.contains(QStringLiteral("succeeded")))
+            fail = r.out.trimmed().isEmpty()
+                ? tr("bluetoothctl did not confirm the discoverable "
+                     "timeout.")
+                : r.out.trimmed();
+        if (!fail.isEmpty()) {
+            m_btBusy = false; m_btError = fail;
+            emit bluetoothChanged();
+            refreshBluetooth();
+            return;
+        }
+        // Re-read the controller: the picker settles on the timeout
+        // BlueZ reports, and a mismatch is named, not snapped back.
+        run(QStringLiteral("bluetoothctl"), {QStringLiteral("show")},
+            8000, kBtHint, [this, seconds](const CmdResult& r2) {
+            m_btBusy = false;
+            static const QRegularExpression re(QStringLiteral(
+                "DiscoverableTimeout:\\s*0x[0-9a-fA-F]+\\s*\\((\\d+)\\)"));
+            const auto match = re.match(r2.out);
+            if (match.hasMatch()) {
+                m_btDiscTimeout = match.captured(1).toInt();
+                if (m_btDiscTimeout != seconds)
+                    m_btError = tr("Discoverable timeout is %1s, not "
+                                   "the %2s requested.")
+                                    .arg(m_btDiscTimeout).arg(seconds);
+            }
+            emit bluetoothChanged();
+            refreshBluetooth();
+        });
+    });
+}
+// Parse `bluetoothctl info <addr>` into the details map. Battery is
+// -1 when the device does not report it — never shown as 0%.
+static QVariantMap parseBtInfo(const QString& address, const QString& out) {
+    QVariantMap m;
+    m[QStringLiteral("address")] = address.toUpper();
+    m[QStringLiteral("name")] = QString();
+    m[QStringLiteral("paired")] = false;
+    m[QStringLiteral("bonded")] = false;
+    m[QStringLiteral("trusted")] = false;
+    m[QStringLiteral("connected")] = false;
+    m[QStringLiteral("batteryPercent")] = -1;
+    for (const QString& raw : out.split(QLatin1Char('\n'))) {
+        const QString t = raw.trimmed();
+        auto yes = [&t](const char* key) {
+            return t.startsWith(QLatin1String(key)) &&
+                   t.endsWith(QStringLiteral("yes"));
+        };
+        if (t.startsWith(QStringLiteral("Name:")))
+            m[QStringLiteral("name")] = t.mid(5).trimmed();
+        else if (t.startsWith(QStringLiteral("Alias:")) &&
+                 m[QStringLiteral("name")].toString().isEmpty())
+            m[QStringLiteral("name")] = t.mid(6).trimmed();
+        else if (yes("Paired:")) m[QStringLiteral("paired")] = true;
+        else if (yes("Bonded:")) m[QStringLiteral("bonded")] = true;
+        else if (yes("Trusted:")) m[QStringLiteral("trusted")] = true;
+        else if (yes("Connected:")) m[QStringLiteral("connected")] = true;
+        else if (t.startsWith(QStringLiteral("Battery Percentage:"))) {
+            static const QRegularExpression re(
+                QStringLiteral("\\((\\d+)\\)"));
+            const auto match = re.match(t);
+            if (match.hasMatch())
+                m[QStringLiteral("batteryPercent")] =
+                    match.captured(1).toInt();
+        }
+    }
+    if (m[QStringLiteral("name")].toString().isEmpty())
+        m[QStringLiteral("name")] = address.toUpper();
+    return m;
+}
+void SettingsBackend::refreshBluetoothDevice(const QString& address) {
+    static const QRegularExpression addrRe(
+        QStringLiteral("^[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}$"));
+    if (m_btBusy || !addrRe.match(address).hasMatch()) return;
+    m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
+    run(QStringLiteral("bluetoothctl"), {QStringLiteral("info"), address},
+        8000, kBtHint, [this, address](const CmdResult& r) {
+        m_btBusy = false;
+        const QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        if (!fail.isEmpty()) {
+            m_btDetails.clear(); m_btError = fail;
+        } else if (!r.out.contains(QStringLiteral("Device "))) {
+            m_btDetails.clear();
+            m_btError = r.out.trimmed().isEmpty()
+                ? tr("bluetoothctl reported no device %1.").arg(address)
+                : r.out.trimmed();
+        } else {
+            m_btDetails = parseBtInfo(address, r.out);
+        }
+        emit bluetoothChanged();
     });
 }
 void SettingsBackend::scanBluetooth() {
@@ -653,7 +777,8 @@ void SettingsBackend::bluetoothDeviceAction(const QString& verb,
                                             const QString& address) {
     static const QStringList allowed = {QStringLiteral("connect"),
         QStringLiteral("disconnect"), QStringLiteral("pair"),
-        QStringLiteral("remove")};
+        QStringLiteral("remove"), QStringLiteral("trust"),
+        QStringLiteral("untrust")};
     if (m_btBusy || !allowed.contains(verb) || address.isEmpty()) return;
     m_btBusy = true; m_btError.clear(); emit bluetoothChanged();
     // Pairing may wait on the other device confirming; give it longer.
@@ -661,12 +786,50 @@ void SettingsBackend::bluetoothDeviceAction(const QString& verb,
     // will time out here and say so exactly (see README gap).
     run(QStringLiteral("bluetoothctl"), {verb, address},
         verb == QStringLiteral("pair") ? 30000 : 20000, kBtHint,
-        [this](const CmdResult& r) {
-        m_btBusy = false;
+        [this, verb, address](const CmdResult& r) {
         const QString fail = btFailure(r.ok, r.out, r.err, r.error);
-        if (!fail.isEmpty()) m_btError = fail;
-        emit bluetoothChanged();
-        refreshBluetooth();
+        if (!fail.isEmpty()) {
+            m_btBusy = false; m_btError = fail;
+            emit bluetoothChanged();
+            refreshBluetooth();
+            return;
+        }
+        // Confirm by re-reading the device, not by trusting exit 0:
+        // bluetoothctl prints success lines inconsistently per verb.
+        run(QStringLiteral("bluetoothctl"),
+            {QStringLiteral("info"), address}, 8000, kBtHint,
+            [this, verb, address](const CmdResult& r2) {
+            m_btBusy = false;
+            const bool known =
+                r2.out.contains(QStringLiteral("Device "));
+            const QVariantMap d = known ? parseBtInfo(address, r2.out)
+                                        : QVariantMap();
+            if (known) m_btDetails = d;
+            QString mismatch;
+            if (verb == QStringLiteral("connect") &&
+                !d.value(QStringLiteral("connected")).toBool())
+                mismatch = tr("%1 did not connect.").arg(address);
+            else if (verb == QStringLiteral("disconnect") &&
+                     d.value(QStringLiteral("connected")).toBool())
+                mismatch = tr("%1 is still connected.").arg(address);
+            else if (verb == QStringLiteral("pair") &&
+                     !d.value(QStringLiteral("paired")).toBool())
+                mismatch = tr("%1 did not pair.").arg(address);
+            else if (verb == QStringLiteral("trust") &&
+                     !d.value(QStringLiteral("trusted")).toBool())
+                mismatch = tr("%1 was not trusted.").arg(address);
+            else if (verb == QStringLiteral("untrust") &&
+                     d.value(QStringLiteral("trusted")).toBool())
+                mismatch = tr("%1 is still trusted.").arg(address);
+            else if (verb == QStringLiteral("remove") && known &&
+                     d.value(QStringLiteral("paired")).toBool())
+                mismatch = tr("%1 is still paired.").arg(address);
+            if (verb == QStringLiteral("remove") && !known)
+                m_btDetails.clear(); // forgotten: BlueZ no longer knows it
+            if (!mismatch.isEmpty()) m_btError = mismatch;
+            emit bluetoothChanged();
+            refreshBluetooth();
+        });
     });
 }
 
@@ -680,6 +843,93 @@ static bool parseVolume(const QString& out, double& volume, bool& muted) {
     return true;
 }
 void SettingsBackend::refreshSound() { refreshVolumes(true); }
+// Balance via pactl (PipeWire's PulseAudio compat): wpctl has no
+// per-channel balance. "Volume: front-left: 32768 /  50% / -18.06 dB,
+// front-right: ..." — balance is R/(L+R), 0.5 = centred. A missing
+// pactl only clears the balance, never the wpctl volume state.
+static bool parseBalance(const QString& out, double& balance,
+                         double& leftPct, double& rightPct) {
+    static const QRegularExpression re(QStringLiteral(
+        "(\\d+(?:\\.\\d+)?)%"));
+    const auto matches = re.globalMatch(out);
+    QList<double> pcts;
+    for (const auto& m : matches) pcts.append(m.captured(1).toDouble());
+    if (pcts.size() < 2) return false;
+    leftPct = pcts.at(0); rightPct = pcts.at(1);
+    balance = (leftPct + rightPct) > 0
+        ? rightPct / (leftPct + rightPct) : 0.5;
+    return true;
+}
+void SettingsBackend::readBalance(std::function<void()> done) {
+    run(QStringLiteral("pactl"),
+        {QStringLiteral("get-sink-volume"),
+         QStringLiteral("@DEFAULT_SINK@")}, 8000,
+        QStringLiteral("Install libpulse (pactl) for balance; volume "
+                       "and devices work without it."),
+        [this, done](const CmdResult& r) {
+        double bal = -1, l = 0, rr = 0;
+        if (r.ok && parseBalance(r.out, bal, l, rr)) {
+            m_outputBalance = bal; m_balanceError.clear();
+        } else {
+            m_outputBalance = -1;
+            m_balanceError = r.ok
+                ? tr("pactl gave no channel volumes: %1")
+                      .arg(r.out.trimmed())
+                : r.error;
+        }
+        emit soundChanged();
+        if (done) done();
+    });
+}
+void SettingsBackend::setOutputBalance(double v) {
+    v = qBound(0.0, v, 1.0);
+    if (m_soundBusy) return;
+    m_soundBusy = true; m_balanceError.clear(); emit soundChanged();
+    // Read the current channel total first so balancing preserves
+    // overall loudness instead of resetting volume to a fixed level.
+    run(QStringLiteral("pactl"),
+        {QStringLiteral("get-sink-volume"),
+         QStringLiteral("@DEFAULT_SINK@")}, 8000,
+        QStringLiteral("Install libpulse (pactl) for balance."),
+        [this, v](const CmdResult& r) {
+        double bal = 0, l = 0, rr = 0;
+        if (!r.ok || !parseBalance(r.out, bal, l, rr)) {
+            m_soundBusy = false;
+            m_balanceError = r.ok
+                ? tr("pactl gave no channel volumes: %1")
+                      .arg(r.out.trimmed())
+                : r.error;
+            emit soundChanged(); return;
+        }
+        const double total = qMax(1.0, l + rr);
+        const int newL = qRound(total * (1.0 - v));
+        const int newR = qRound(total * v);
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("set-sink-volume"),
+             QStringLiteral("@DEFAULT_SINK@"),
+             QString::number(newL) + QStringLiteral("%"),
+             QString::number(newR) + QStringLiteral("%")}, 8000,
+            QStringLiteral("Install libpulse (pactl) for balance."),
+            [this, v](const CmdResult& r2) {
+            if (!r2.ok) {
+                m_soundBusy = false; m_balanceError = r2.error;
+                emit soundChanged(); return;
+            }
+            readBalance([this, v] {
+                m_soundBusy = false;
+                if (m_outputBalance >= 0 &&
+                    qAbs(m_outputBalance - v) > 0.03)
+                    m_balanceError =
+                        tr("Balance settled at %1, not the %2 "
+                           "requested.")
+                            .arg(m_outputBalance, 0, 'f', 2)
+                            .arg(v, 0, 'f', 2);
+                emit soundChanged();
+                refreshVolumes(false); // volume readout follows too
+            });
+        });
+    });
+}
 void SettingsBackend::refreshVolumes(bool fullStatus) {
     if (m_soundBusy) return;
     m_soundBusy = true; m_soundError.clear(); emit soundChanged();
@@ -703,6 +953,7 @@ void SettingsBackend::refreshVolumes(bool fullStatus) {
             }
             if (!fullStatus) {
                 m_soundBusy = false; emit soundChanged();
+                readBalance({});
                 if (m_pendingOutputVolume >= 0) {
                     const double v = m_pendingOutputVolume;
                     m_pendingOutputVolume = -1; applyVolume(true, v);
@@ -741,6 +992,7 @@ void SettingsBackend::refreshVolumes(bool fullStatus) {
                 }
                 m_sinks = sinks; m_sources = sources;
                 emit soundChanged();
+                readBalance({});
                 // Drain a slider drag that landed during the refresh.
                 if (m_pendingOutputVolume >= 0) {
                     const double v = m_pendingOutputVolume;
@@ -876,6 +1128,18 @@ void SettingsBackend::setBrightness(const QString& name, int percent) {
         }
         f.close();
         refreshDisplay(); // slider settles on the value read back
+        for (const QVariant& entry : m_backlights) {
+            const QVariantMap m = entry.toMap();
+            if (m.value(QStringLiteral("name")).toString() == name &&
+                qAbs(m.value(QStringLiteral("percent")).toInt() -
+                     percent) > 2) {
+                m_displayError =
+                    tr("Brightness is %1%, not the %2% requested.")
+                        .arg(m.value(QStringLiteral("percent")).toInt())
+                        .arg(percent);
+                emit displayChanged();
+            }
+        }
         return;
     }
     if (!QStandardPaths::findExecutable(QStringLiteral("brightnessctl")).isEmpty()) {
@@ -884,11 +1148,27 @@ void SettingsBackend::setBrightness(const QString& name, int percent) {
         run(QStringLiteral("brightnessctl"),
             {QStringLiteral("-d"), name, QStringLiteral("set"),
              QString::number(percent) + QStringLiteral("%")}, 8000,
-            QStringLiteral("Install brightnessctl."), [this](const CmdResult& r) {
+            QStringLiteral("Install brightnessctl."),
+            [this, name, percent](const CmdResult& r) {
             m_displayBusy = false;
             if (!r.ok) m_displayError = r.error;
             emit displayChanged();
-            refreshDisplay();
+            refreshDisplay(); // slider settles on the value read back
+            if (r.ok)
+                for (const QVariant& entry : m_backlights) {
+                    const QVariantMap m = entry.toMap();
+                    if (m.value(QStringLiteral("name")).toString() ==
+                            name &&
+                        qAbs(m.value(QStringLiteral("percent"))
+                                 .toInt() - percent) > 2) {
+                        m_displayError = tr(
+                            "Brightness is %1%, not the %2% requested.")
+                            .arg(m.value(QStringLiteral("percent"))
+                                     .toInt())
+                            .arg(percent);
+                        emit displayChanged();
+                    }
+                }
         });
         return;
     }
@@ -1911,4 +2191,469 @@ void SettingsBackend::addLoginItem(const QString& desktopId) {
                            .arg(desktopId, dir);
         emit loginChanged();
     }
+}
+
+// --- Energy (powerprofilesctl + upower/sysfs + logind read) -----------------
+static const QString kPowerHint = QStringLiteral(
+    "Install power-profiles-daemon for power profiles; battery "
+    "state below is read directly and works without it.");
+// Sleep policy is read from logind's config (main file, then drop-ins
+// in lexical order, last value wins — same precedence systemd uses
+// closely enough for display). Writing it needs administrator
+// rights, so the pane shows the real value and says so; no fake
+// toggle. Keys not set anywhere report logind's documented default.
+static QVariantMap readSleepSettings() {
+    QMap<QString, QString> values{
+        {QStringLiteral("IdleAction"), QStringLiteral("ignore")},
+        {QStringLiteral("IdleActionSec"), QStringLiteral("30min")},
+        {QStringLiteral("HandleLidSwitch"),
+         QStringLiteral("suspend")},
+        {QStringLiteral("HandlePowerKey"),
+         QStringLiteral("poweroff")}};
+    QMap<QString, bool> configured;
+    QStringList files{QStringLiteral("/etc/systemd/logind.conf")};
+    for (const QString& dir :
+         {QStringLiteral("/etc/systemd/logind.conf.d"),
+          QStringLiteral("/run/systemd/logind.conf.d"),
+          QStringLiteral("/usr/lib/systemd/logind.conf.d")}) {
+        const QStringList drops =
+            QDir(dir).entryList({QStringLiteral("*.conf")},
+                                QDir::Files, QDir::Name);
+        for (const QString& d : drops) files.append(dir + QLatin1Char('/') + d);
+    }
+    for (const QString& file : files) {
+        for (const QString& raw :
+             readTextFile(file).split(QLatin1Char('\n'))) {
+            const QString t = raw.trimmed();
+            if (t.isEmpty() || t.startsWith(QLatin1Char('#')) ||
+                t.startsWith(QLatin1Char(';')) ||
+                t.startsWith(QLatin1Char('[')))
+                continue;
+            const int eq = t.indexOf(QLatin1Char('='));
+            if (eq <= 0) continue;
+            const QString key = t.left(eq).trimmed();
+            if (!values.contains(key)) continue;
+            values[key] = t.mid(eq + 1).trimmed();
+            configured[key] = true;
+        }
+    }
+    QVariantMap out;
+    for (auto it = values.constBegin(); it != values.constEnd(); ++it) {
+        out[it.key()] = it.value();
+        out[it.key() + QStringLiteral("Configured")] =
+            configured.value(it.key(), false);
+    }
+    return out;
+}
+// Battery health from the kernel: charge_full vs design (or energy_*
+// on some hardware). healthPercent/cycleCount stay -1 when the
+// battery does not report them — absent is never shown as 0.
+static QVariantMap readBatterySysfs() {
+    QVariantMap m;
+    m[QStringLiteral("present")] = false;
+    m[QStringLiteral("percent")] = -1;
+    m[QStringLiteral("status")] = QString();
+    m[QStringLiteral("healthPercent")] = -1;
+    m[QStringLiteral("cycleCount")] = -1;
+    m[QStringLiteral("source")] = QStringLiteral("sysfs");
+    QDir ps(QStringLiteral("/sys/class/power_supply"));
+    for (const QString& e :
+         ps.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name)) {
+        const QString base = ps.filePath(e) + QLatin1Char('/');
+        if (readTextFile(base + QStringLiteral("type")) !=
+            QStringLiteral("Battery"))
+            continue;
+        m[QStringLiteral("present")] = true;
+        m[QStringLiteral("name")] = e;
+        bool ok = false;
+        const int cap = readTextFile(base + QStringLiteral("capacity"))
+                            .toInt(&ok);
+        if (ok) m[QStringLiteral("percent")] = cap;
+        m[QStringLiteral("status")] =
+            readTextFile(base + QStringLiteral("status"));
+        auto pair = [&base](const char* full, const char* design) {
+            bool okF = false, okD = false;
+            const double f = readTextFile(base + QLatin1String(full))
+                                 .toDouble(&okF);
+            const double d = readTextFile(base + QLatin1String(design))
+                                 .toDouble(&okD);
+            return (okF && okD && d > 0)
+                ? qRound(100.0 * f / d) : -1;
+        };
+        int health = pair("charge_full", "charge_full_design");
+        if (health < 0) health = pair("energy_full", "energy_full_design");
+        m[QStringLiteral("healthPercent")] = health;
+        const int cycles =
+            readTextFile(base + QStringLiteral("cycle_count")).toInt(&ok);
+        if (ok && cycles > 0) m[QStringLiteral("cycleCount")] = cycles;
+        m[QStringLiteral("technology")] =
+            readTextFile(base + QStringLiteral("technology"));
+        m[QStringLiteral("model")] =
+            readTextFile(base + QStringLiteral("model_name"));
+        break; // first battery; multi-battery machines show battery 1
+    }
+    return m;
+}
+void SettingsBackend::readBattery(std::function<void()> done) {
+    // Kernel state first (always available), then upower refines it
+    // when installed: upower's capacity is the same health figure
+    // GNOME shows, and it knows the display-device aggregate.
+    m_battery = readBatterySysfs();
+    if (QStandardPaths::findExecutable(QStringLiteral("upower"))
+            .isEmpty()) {
+        if (done) done();
+        return;
+    }
+    run(QStringLiteral("upower"), {QStringLiteral("-e")}, 8000,
+        QString(), [this, done](const CmdResult& r) {
+        QString device;
+        if (r.ok)
+            for (const QString& line :
+                 r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+                if (line.contains(QStringLiteral("battery"))) {
+                    device = line.trimmed();
+                    break;
+                }
+        if (device.isEmpty()) { if (done) done(); return; }
+        run(QStringLiteral("upower"),
+            {QStringLiteral("-i"), device}, 8000, QString(),
+            [this, done](const CmdResult& r2) {
+            if (r2.ok) {
+                for (const QString& raw :
+                     r2.out.split(QLatin1Char('\n'))) {
+                    const QString t = raw.trimmed();
+                    auto num = [&t](const char* key, double& v) {
+                        if (!t.startsWith(QLatin1String(key)))
+                            return false;
+                        static const QRegularExpression re(
+                            QStringLiteral("([0-9]+(?:\\.[0-9]+)?)"));
+                        const auto match = re.match(
+                            t.mid(QString::fromLatin1(key).size()));
+                        if (!match.hasMatch()) return false;
+                        v = match.captured(1).toDouble();
+                        return true;
+                    };
+                    double v = 0;
+                    if (num("percentage:", v)) {
+                        m_battery[QStringLiteral("present")] = true;
+                        m_battery[QStringLiteral("percent")] = qRound(v);
+                        m_battery[QStringLiteral("source")] =
+                            QStringLiteral("upower");
+                    } else if (num("capacity:", v) && v > 0) {
+                        m_battery[QStringLiteral("healthPercent")] =
+                            qRound(v);
+                    } else if (t.startsWith(QStringLiteral("state:"))) {
+                        const QString st =
+                            t.mid(6).trimmed();
+                        if (!st.isEmpty())
+                            m_battery[QStringLiteral("status")] =
+                                st.at(0).toUpper() + st.mid(1);
+                    }
+                }
+            }
+            if (done) done();
+        });
+    });
+}
+void SettingsBackend::readPowerProfile(std::function<void()> done) {
+    run(QStringLiteral("powerprofilesctl"), {QStringLiteral("list")},
+        8000, kPowerHint, [this, done](const CmdResult& r) {
+        if (!r.ok) {
+            m_powerProfile.clear(); m_powerProfiles.clear();
+            m_powerError = r.error;
+            if (done) done();
+            return;
+        }
+        // "* balanced:" marks the active profile; "  power-saver:" rest.
+        QStringList profiles;
+        QString active;
+        static const QRegularExpression re(
+            QStringLiteral("^\\s*(\\*)?\\s*([a-z][a-z0-9-]*):\\s*$"));
+        for (const QString& line : r.out.split(QLatin1Char('\n'))) {
+            const auto match = re.match(line);
+            if (!match.hasMatch()) continue;
+            profiles.append(match.captured(2));
+            if (!match.captured(1).isEmpty())
+                active = match.captured(2);
+        }
+        m_powerProfiles = profiles;
+        m_powerProfile = active;
+        if (profiles.isEmpty())
+            m_powerError = tr("powerprofilesctl listed no profiles: %1")
+                               .arg(r.out.trimmed());
+        if (done) done();
+    });
+}
+void SettingsBackend::refreshPower() {
+    if (m_powerBusy) return;
+    m_powerBusy = true; m_powerError.clear(); emit powerChanged();
+    m_sleep = readSleepSettings();
+    readBattery([this] {
+        readPowerProfile([this] {
+            m_powerBusy = false; emit powerChanged();
+        });
+    });
+}
+void SettingsBackend::setPowerProfile(const QString& name) {
+    if (m_powerBusy || !m_powerProfiles.contains(name)) return;
+    m_powerBusy = true; m_powerError.clear(); emit powerChanged();
+    run(QStringLiteral("powerprofilesctl"),
+        {QStringLiteral("set"), name}, 10000, kPowerHint,
+        [this, name](const CmdResult& r) {
+        if (!r.ok) {
+            m_powerBusy = false; m_powerError = r.error;
+            emit powerChanged();
+            return;
+        }
+        readPowerProfile([this, name] {
+            m_powerBusy = false;
+            if (m_powerError.isEmpty() && m_powerProfile != name)
+                m_powerError = tr("Power profile is %1, not the %2 "
+                                  "requested.")
+                                   .arg(m_powerProfile, name);
+            emit powerChanged();
+        });
+    });
+}
+
+// --- Users (getent + id, read-only) ------------------------------------------
+// Human accounts only (uid 1000..59999, plus the signed-in user even
+// outside that range). Administrator = wheel/sudo/admin membership,
+// read from getent group. Creating accounts or changing passwords is
+// privileged: the pane keeps those sheets disabled and labelled.
+void SettingsBackend::refreshUsers() {
+    if (m_usersBusy) return;
+    m_usersBusy = true; m_usersError.clear(); emit usersChanged();
+    run(QStringLiteral("getent"), {QStringLiteral("passwd")}, 8000,
+        QStringLiteral("Install glibc (getent) to list accounts."),
+        [this](const CmdResult& r) {
+        if (!r.ok) {
+            m_usersBusy = false; m_usersError = r.error;
+            m_users.clear(); m_currentUser.clear();
+            emit usersChanged(); return;
+        }
+        const QString me = userName();
+        QVariantList rows;
+        QVariantMap mine;
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = line.split(QLatin1Char(':'));
+            if (f.size() < 7) continue;
+            bool ok = false;
+            const int uid = f.at(2).toInt(&ok);
+            if (!ok) continue;
+            const bool current = f.at(0) == me;
+            if (!current && (uid < 1000 || uid >= 60000)) continue;
+            QVariantMap m;
+            m[QStringLiteral("name")] = f.at(0);
+            m[QStringLiteral("uid")] = uid;
+            m[QStringLiteral("gid")] = f.at(3).toInt();
+            // GECOS: full name is the first comma field.
+            m[QStringLiteral("fullName")] =
+                f.at(4).split(QLatin1Char(',')).first().trimmed();
+            m[QStringLiteral("home")] = f.at(5);
+            m[QStringLiteral("shell")] = f.at(6);
+            m[QStringLiteral("current")] = current;
+            m[QStringLiteral("admin")] = false;
+            rows.append(m);
+            if (current) mine = m;
+        }
+        std::sort(rows.begin(), rows.end(),
+                  [](const QVariant& a, const QVariant& b) {
+            const QVariantMap ma = a.toMap(), mb = b.toMap();
+            if (ma[QStringLiteral("current")].toBool() !=
+                mb[QStringLiteral("current")].toBool())
+                return ma[QStringLiteral("current")].toBool();
+            return ma[QStringLiteral("uid")].toInt() <
+                   mb[QStringLiteral("uid")].toInt();
+        });
+        run(QStringLiteral("getent"), {QStringLiteral("group")}, 8000,
+            QStringLiteral("Install glibc (getent) to list accounts."),
+            [this, rows, mine](const CmdResult& r2) mutable {
+            QSet<QString> admins;
+            if (r2.ok)
+                for (const QString& line :
+                     r2.out.split(QLatin1Char('\n'),
+                                  Qt::SkipEmptyParts)) {
+                    const QStringList f = line.split(QLatin1Char(':'));
+                    if (f.size() < 4) continue;
+                    if (f.at(0) != QStringLiteral("wheel") &&
+                        f.at(0) != QStringLiteral("sudo") &&
+                        f.at(0) != QStringLiteral("admin"))
+                        continue;
+                    for (const QString& member :
+                         f.at(3).split(QLatin1Char(','),
+                                       Qt::SkipEmptyParts))
+                        admins.insert(member.trimmed());
+                }
+            for (QVariant& v : rows) {
+                QVariantMap m = v.toMap();
+                m[QStringLiteral("admin")] =
+                    admins.contains(m[QStringLiteral("name")]
+                                        .toString());
+                v = m;
+                if (m[QStringLiteral("current")].toBool()) mine = m;
+            }
+            // `id` is the authority for the signed-in user's groups
+            // (supplementary groups getent group may not list when
+            // they come from the directory service).
+            run(QStringLiteral("id"), {}, 8000,
+                QStringLiteral("Install coreutils (id)."),
+                [this, rows, mine](const CmdResult& r3) mutable {
+                if (r3.ok) {
+                    mine[QStringLiteral("idLine")] = r3.out.trimmed();
+                    static const QRegularExpression groupsRe(
+                        QStringLiteral("groups=([^\\s]+)"));
+                    const auto match = groupsRe.match(r3.out);
+                    QStringList groups;
+                    if (match.hasMatch())
+                        for (const QString& g :
+                             match.captured(1).split(QLatin1Char(','))) {
+                            static const QRegularExpression nameRe(
+                                QStringLiteral("\\(([^)]+)\\)"));
+                            const auto nm = nameRe.match(g);
+                            if (nm.hasMatch()) groups.append(nm.captured(1));
+                        }
+                    mine[QStringLiteral("groups")] = groups;
+                    if (groups.contains(QStringLiteral("wheel")) ||
+                        groups.contains(QStringLiteral("sudo")) ||
+                        groups.contains(QStringLiteral("admin"))) {
+                        mine[QStringLiteral("admin")] = true;
+                        for (QVariant& v : rows) {
+                            QVariantMap m = v.toMap();
+                            if (m[QStringLiteral("current")].toBool()) {
+                                m[QStringLiteral("admin")] = true;
+                                v = m;
+                            }
+                        }
+                    }
+                }
+                m_usersBusy = false;
+                m_users = rows;
+                m_currentUser = mine;
+                emit usersChanged();
+            });
+        });
+    });
+}
+
+// --- Printers (lpstat + lpoptions) -------------------------------------------
+static const QString kCupsHint = QStringLiteral(
+    "Install CUPS (cups) and make sure cups.service is running to "
+    "list printers.");
+void SettingsBackend::listPrinters(std::function<void()> done) {
+    run(QStringLiteral("lpstat"), {QStringLiteral("-p")}, 10000,
+        kCupsHint, [this, done](const CmdResult& r) {
+        // No destinations is a real empty state, not an error banner:
+        // CUPS exits 1 with exactly this line.
+        const bool none = !r.ok &&
+            (r.error.contains(QStringLiteral("No destinations")) ||
+             r.error.contains(QStringLiteral("no destinations")));
+        if (!r.ok && !none) {
+            m_printers.clear(); m_defaultPrinter.clear();
+            m_printersError = r.error;
+            if (done) done();
+            return;
+        }
+        QMap<QString, QVariantMap> byName;
+        // "printer Office is idle.  enabled since ..."
+        // "printer Office disabled since ... - reason"
+        static const QRegularExpression re(QStringLiteral(
+            "^printer\\s+(\\S+)\\s+(.*)$"));
+        if (!none)
+            for (const QString& line : r.out.split(QLatin1Char('\n'))) {
+                const auto match = re.match(line.trimmed());
+                if (!match.hasMatch()) continue;
+                QVariantMap m;
+                m[QStringLiteral("name")] = match.captured(1);
+                const QString rest = match.captured(2).trimmed();
+                m[QStringLiteral("state")] =
+                    rest.startsWith(QStringLiteral("disabled"))
+                        ? QStringLiteral("disabled")
+                        : rest.startsWith(QStringLiteral("now printing"))
+                            ? QStringLiteral("printing")
+                            : QStringLiteral("idle");
+                m[QStringLiteral("detail")] = rest;
+                m[QStringLiteral("accepting")] = false;
+                m[QStringLiteral("isDefault")] = false;
+                byName[match.captured(1)] = m;
+            }
+        run(QStringLiteral("lpstat"), {QStringLiteral("-a")}, 10000,
+            kCupsHint, [this, done, byName](const CmdResult& r2) mutable {
+            // "Office accepting requests since ..."
+            static const QRegularExpression accRe(QStringLiteral(
+                "^(\\S+)\\s+(accepting|not accepting)\\b"));
+            if (r2.ok)
+                for (const QString& line :
+                     r2.out.split(QLatin1Char('\n'))) {
+                    const auto match = accRe.match(line.trimmed());
+                    if (!match.hasMatch() ||
+                        !byName.contains(match.captured(1)))
+                        continue;
+                    byName[match.captured(1)]
+                          [QStringLiteral("accepting")] =
+                        match.captured(2) == QStringLiteral("accepting");
+                }
+            run(QStringLiteral("lpstat"), {QStringLiteral("-d")}, 10000,
+                kCupsHint,
+                [this, done, byName](const CmdResult& r3) mutable {
+                // "system default destination: Office" or
+                // "no system default destination"
+                QString def;
+                static const QRegularExpression defRe(QStringLiteral(
+                    "default destination:\\s*(\\S+)"));
+                const auto match = defRe.match(r3.out);
+                if (match.hasMatch()) def = match.captured(1);
+                m_defaultPrinter = def;
+                QVariantList rows;
+                for (auto it = byName.begin(); it != byName.end();
+                     ++it) {
+                    it.value()[QStringLiteral("isDefault")] =
+                        it.key() == def;
+                    rows.append(it.value());
+                }
+                m_printers = rows;
+                if (done) done();
+            });
+        });
+    });
+}
+void SettingsBackend::refreshPrinters() {
+    if (m_printersBusy) return;
+    m_printersBusy = true; m_printersError.clear();
+    emit printersChanged();
+    listPrinters([this] {
+        m_printersBusy = false; emit printersChanged();
+    });
+}
+void SettingsBackend::setDefaultPrinter(const QString& name) {
+    bool known = false;
+    for (const QVariant& v : m_printers)
+        if (v.toMap().value(QStringLiteral("name")).toString() == name)
+            known = true;
+    if (m_printersBusy || !known) return;
+    m_printersBusy = true; m_printersError.clear();
+    emit printersChanged();
+    // lpoptions -d sets the per-user default — no administrator
+    // rights, and lpstat -d reports it back for confirmation.
+    run(QStringLiteral("lpoptions"),
+        {QStringLiteral("-d"), name}, 10000, kCupsHint,
+        [this, name](const CmdResult& r) {
+        if (!r.ok) {
+            m_printersBusy = false; m_printersError = r.error;
+            emit printersChanged();
+            return;
+        }
+        listPrinters([this, name] {
+            m_printersBusy = false;
+            if (m_printersError.isEmpty() &&
+                m_defaultPrinter != name)
+                m_printersError =
+                    tr("Default printer is %1, not the %2 requested.")
+                        .arg(m_defaultPrinter.isEmpty()
+                                 ? tr("not set") : m_defaultPrinter,
+                             name);
+            emit printersChanged();
+        });
+    });
 }
