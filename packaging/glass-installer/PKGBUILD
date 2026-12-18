@@ -1,0 +1,21 @@
+# Vision OS glass-installer package. Monorepo PKGBUILD.
+pkgname=glass-installer
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Vision OS custom macOS-style GUI installer (not Calamares)"
+arch=('x86_64')
+url="https://openhorizonlab.org"
+license=('GPL-3.0-or-later')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'util-linux' 'gptfdisk'
+         'dosfstools' 'btrfs-progs' 'arch-install-scripts' 'polkit')
+makedepends=('cmake' 'ninja')
+source=()
+sha256sums=()
+build() {
+  cmake -S "$startdir/../../apps/glass-installer" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
