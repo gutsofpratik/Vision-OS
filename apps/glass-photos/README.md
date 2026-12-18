@@ -101,3 +101,36 @@ pipeline + gate/cancel/timeout/missing-tool; real OCR pass runs
 only where tesseract is installed). Still missing: in-image text
 selection/highlighting (panel text only), faces/people, map view,
 video playback, multi-select, sync.
+Multi-select (Dec 19, 2026, app-depth chunk): the repeated
+"multi-select" gap is closed. macOS grammar in the grid —
+plain click replaces, Cmd/Ctrl-click toggles, Shift-click takes
+the visible-order range from the anchor, Cmd+Shift-click adds
+that range, Ctrl+A selects everything visible, Shift+Left/Right
+grows/shrinks the range, Esc deselects (before it clears the
+search), Ctrl+Delete trashes the selection. Right-click inside
+a multi-selection keeps it and the menu goes plural with the
+real count ("Favourite 4 Photos", "Add 4 Photos to …", "Move 4
+Photos to Trash"); right-click outside starts a fresh single
+selection. Selected tiles ring, with a check badge once more
+than one is selected; the header subtitle reads "N selected"
+and sort/zoom give way to Favourite/Unfavourite (label from
+whether all selected already are), Add to Album…, Move to
+Trash and Deselect. Opening one of a selection keeps the set
+for the return to the grid. Selection only ever holds visible
+photos: narrowing the search prunes it, switching section
+clears it, and survivors of a partial batch trash stay selected
+so the failure is visible. Rules are pure in `src/selection.*`
+(the QML calls them through backend bridges — one definition
+of what a click means); batch favourite/add-to-album/trash in
+the backend refresh and persist once and count partial success
+honestly (already-favourite / already-in-album / missing /
+failed are named in the status line, never claimed as done).
+QA state: `GLASS_PHOTOS_STATE=multiselect` selects the first
+three. Verified: tests/run-selection-test.sh 31/31, full app
+CMake build, qmllint 0 warnings, offscreen smoke in the
+multiselect QA state with a seeded throwaway HOME, plus a
+throwaway backend harness (temp HOME) exercising batch
+favourite/copy/trash incl. missing-file and bad-album counts.
+Still missing: faces/people, map view, video playback, sync,
+rubber-band drag selection, and the shift range follows
+visible (reading) order rather than 2-D tile geometry.
