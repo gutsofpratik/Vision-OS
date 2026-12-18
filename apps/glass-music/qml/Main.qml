@@ -12,6 +12,9 @@ import GlassMusic
 // the folder, overridden for the playing track by embedded tags when
 // the file has them. No audio device / undecodable file is stated in
 // the bar, with Open in Default Player as the explicit fallback.
+// Lyrics (button / Ctrl+L): sidecar .lrc or embedded ID3/FLAC/MP4
+// tags from the backend, synced lines highlight and auto-scroll,
+// click a synced line to seek; no lyrics is stated, never invented.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -43,6 +46,10 @@ GlassWindow {
     readonly property string nowPath: Music.currentPath
     readonly property var queue: Music.queue   // Up Next paths (backend)
     property bool showQueue: false
+    property bool showLyrics: false
+    property bool lyricsFollow: true
+    readonly property int lyricsActive: Music.lyricsSynced
+        ? Music.lyricsIndexAt(Music.positionMs) : -1
     readonly property bool shuffle: Music.shuffle
     readonly property bool repeat: Music.repeatOne
     property real seekDrag: -1      // 0..1 while dragging, else -1
@@ -699,7 +706,8 @@ GlassWindow {
                 anchors.bottomMargin: 8
                 anchors.left: sidebar.right; anchors.leftMargin: 8
                 anchors.right: parent.right
-                anchors.rightMargin: win.showQueue ? 288 : 8
+                anchors.rightMargin: win.showLyrics ? 336
+                                     : win.showQueue ? 288 : 8
                 Behavior on anchors.rightMargin { NumberAnimation {
                     duration: Theme.springMs; easing.type: Easing.OutCubic } }
                 transform: Translate { id: mainShift }
@@ -1318,6 +1326,149 @@ GlassWindow {
                 }
             }
 
+            // Lyrics: floating grouped panel, same slot as Up Next
+            // (opening one closes the other). Synced lines highlight
+            // with playback and auto-scroll while Follow is on;
+            // clicking a synced line seeks to it.
+            GlassPanel {
+                id: lyricsPanel
+                visible: opacity > 0.01
+                opacity: win.showLyrics ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                transform: Translate {
+                    x: win.showLyrics ? 0 : 24
+                    Behavior on x { NumberAnimation {
+                        duration: Theme.springMs
+                        easing.type: Easing.OutCubic } } }
+                anchors.top: toolbar.bottom; anchors.bottom: nowBar.top
+                anchors.bottomMargin: 8
+                anchors.right: parent.right; anchors.rightMargin: 8
+                width: 320; radius: 14; color: Theme.grouped
+                border.width: 1; border.color: Theme.hairline
+                property bool shown: win.showLyrics
+                onShownChanged: if (shown && win.lyricsActive >= 0)
+                    lyricsList.positionViewAtIndex(win.lyricsActive,
+                                                   ListView.Center)
+                Column {
+                    anchors.fill: parent; anchors.margins: 16; spacing: 10
+                    Item { width: parent.width; height: 44
+                        Column { anchors.left: parent.left
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 1
+                            Text { text: qsTr("Lyrics"); color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.title3
+                                   font.weight: Font.DemiBold }
+                            Text { color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: 11
+                                   text: Music.lyricsLines.length === 0 ? ""
+                                       : (Music.lyricsSynced
+                                              ? qsTr("Synced")
+                                              : qsTr("Unsynced"))
+                                         + " \u00b7 "
+                                         + (Music.lyricsSource === "sidecar"
+                                                ? Music.lyricsSourceName
+                                                : qsTr("Embedded in the file")) } }
+                        Rectangle { id: followChip
+                            visible: Music.lyricsSynced
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            width: followText.implicitWidth + 20; height: 24
+                            radius: 12
+                            color: win.lyricsFollow ? Theme.selection
+                                                    : "transparent"
+                            border.width: 1; border.color: Theme.hairline
+                            Text { id: followText
+                                   anchors.centerIn: parent
+                                   text: qsTr("Follow")
+                                   color: win.lyricsFollow ? Theme.accent
+                                                           : Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: 11
+                                   font.weight: Font.DemiBold }
+                            MouseArea { anchors.fill: parent
+                                onClicked: {
+                                    win.lyricsFollow = !win.lyricsFollow
+                                    if (win.lyricsFollow
+                                            && win.lyricsActive >= 0)
+                                        lyricsList.positionViewAtIndex(
+                                            win.lyricsActive,
+                                            ListView.Center) } } }
+                    }
+                    Text { id: lyricsEmpty
+                        visible: Music.lyricsLines.length === 0
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: win.nowPath
+                            ? qsTr("No lyrics for this track. Add a .lrc "
+                                   + "file beside it, or embed lyrics "
+                                   + "in its tags.")
+                            : qsTr("Play a track to see its lyrics.")
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: 12; lineHeight: 1.3
+                    }
+                    ListView {
+                        id: lyricsList
+                        width: parent.width
+                        height: parent.height - 54
+                                - (lyricsEmpty.visible
+                                   ? lyricsEmpty.height + 10 : 0)
+                        clip: true; spacing: 2
+                        boundsBehavior: Flickable.StopAtBounds
+                        model: Music.lyricsLines
+                        currentIndex: win.lyricsActive
+                        highlightFollowsCurrentItem: false
+                        keyNavigationEnabled: false
+                        onCurrentIndexChanged: {
+                            if (win.showLyrics && win.lyricsFollow
+                                    && currentIndex >= 0)
+                                positionViewAtIndex(currentIndex,
+                                                    ListView.Center) }
+                        delegate: Rectangle {
+                            id: lyricRow
+                            required property var modelData
+                            required property int index
+                            readonly property bool isActive:
+                                Music.lyricsSynced
+                                && lyricRow.index === win.lyricsActive
+                            width: lyricsList.width
+                            height: lyricText.implicitHeight + 14
+                            radius: 8
+                            color: lyricArea.containsMouse
+                                       && Music.lyricsSynced
+                                   ? Theme.hover : "transparent"
+                            Text { id: lyricText
+                                x: 10; width: parent.width - 20
+                                anchors.verticalCenter: parent.verticalCenter
+                                wrapMode: Text.Wrap; lineHeight: 1.25
+                                text: lyricRow.modelData.text
+                                      ? lyricRow.modelData.text
+                                      : Music.lyricsSynced ? "\u266a" : ""
+                                color: lyricRow.isActive
+                                       || !Music.lyricsSynced
+                                       ? Theme.text : Theme.muted
+                                opacity: lyricRow.isActive
+                                         || !Music.lyricsSynced ? 1 : 0.75
+                                font.family: Theme.font
+                                font.pixelSize: 16
+                                font.weight: lyricRow.isActive
+                                             ? Font.DemiBold : Font.Normal
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
+                                Behavior on opacity { NumberAnimation {
+                                    duration: Theme.fadeMs } } }
+                            MouseArea { id: lyricArea
+                                anchors.fill: parent; hoverEnabled: true
+                                enabled: Music.lyricsSynced
+                                onClicked: {
+                                    Music.seek(lyricRow.modelData.timeMs)
+                                    win.lyricsFollow = true } }
+                        }
+                    }
+                }
+            }
+
     // ---- bottom floating player capsule (ref) -------------------------
     Rectangle { // soft shadow under the floating pill
         anchors.horizontalCenter: nowBar.horizontalCenter
@@ -1448,9 +1599,19 @@ GlassWindow {
         Row { id: nowActions
               anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            IconBtn { kind: "lyrics"; label: qsTr("Lyrics aren't available")
-                      tipBelow: false; btnEnabled: false
-                      visible: nowBar.width >= 760 }
+            IconBtn { kind: "lyrics"
+                      label: win.showLyrics ? qsTr("Hide lyrics")
+                                            : qsTr("Lyrics")
+                      tipBelow: false; btnEnabled: !!win.nowPath
+                      active: win.showLyrics
+                      visible: nowBar.width >= 760
+                      onClicked: {
+                          win.showLyrics = !win.showLyrics
+                          if (win.showLyrics) {
+                              win.showQueue = false
+                              win.lyricsFollow = true
+                              Music.reloadLyrics()
+                          } } }
             IconBtn { kind: "heart"; label: qsTr("Favourite current track")
                       tipBelow: false; btnEnabled: !!win.nowPath
                       active: win.trackByPath(win.nowPath)
@@ -1458,7 +1619,9 @@ GlassWindow {
                       onClicked: Music.toggleFavourite(win.nowPath) }
             IconBtn { kind: "queue"; label: qsTr("Up Next"); tipBelow: false
                       active: win.showQueue
-                      onClicked: win.showQueue = !win.showQueue }
+                      onClicked: {
+                          win.showQueue = !win.showQueue
+                          if (win.showQueue) win.showLyrics = false } }
             IconBtn { kind: Music.muted || Music.volume === 0
                             ? "mute" : "volume"
                       label: Music.muted ? qsTr("Unmute") : qsTr("Mute")
@@ -1645,8 +1808,18 @@ GlassWindow {
         function onRaiseRequested() { win.show(); win.raise()
                                       win.requestActivate() }
         function onCurrentPathChanged() {
+            win.lyricsFollow = true
             if (Music.currentPath) win.selected = Music.currentPath } }
     Shortcut { sequence: "Ctrl+R"; onActivated: Music.rescan() }
+    Shortcut { sequence: "Ctrl+L"
+               enabled: !!win.nowPath
+               onActivated: {
+                   win.showLyrics = !win.showLyrics
+                   if (win.showLyrics) {
+                       win.showQueue = false
+                       win.lyricsFollow = true
+                       Music.reloadLyrics()
+                   } } }
     Shortcut { sequence: "Escape"
                enabled: win.query.length > 0 && !newPlaylistSheet.visible
                         && !renameSheet.visible
