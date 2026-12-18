@@ -3,6 +3,9 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+concurrency:
+  group: packages-main
+  cancel-in-progress: false
 permissions:
   contents: write
   pages: write
@@ -13,6 +16,8 @@ jobs:
     container: archlinux:latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Enable GitHub Pages
         continue-on-error: true # token cannot create Pages site; enable once in Settings > Pages > GitHub Actions
         uses: actions/configure-pages@v5
@@ -27,6 +32,9 @@ jobs:
           mkdir -p repo/x86_64
           sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
           built=0; failed=""; seen=""
+          VER="0.1.0.$(git rev-list --count HEAD)"
+          sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" packaging/*/PKGBUILD
+          echo "version=$VER"
           # glass-ui first + install it: every app find_package(GlassUI)
           for d in packaging/glass-ui/ packaging/glass-icon-theme/ packaging/*/; do
             [ -f "$d/PKGBUILD" ] || continue
@@ -41,7 +49,7 @@ jobs:
           done
           echo "built=$built failed:$failed"
           ls -la repo/x86_64/
-          [ "$built" -gt 0 ] || { echo "::error::zero packages built"; exit 1; }
+          [ -z "$failed" ] || { echo "::error::failed packages:$failed"; exit 1; }
       - name: Create pacman repo database
         run: |
           cd repo/x86_64
