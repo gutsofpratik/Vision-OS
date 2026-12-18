@@ -198,7 +198,7 @@ Item {
                         text: row.modelData.glyph !== undefined
                               ? String(row.modelData.glyph) : ""
                         font.family: Theme.font; font.pixelSize: Theme.subhead
-                        opacity: row.enabledRow ? 1 : 0.42
+                        opacity: row.enabledRow ? 1 : 0.6
                         color: root.currentIndex === row.index && row.enabledRow
                                ? "white" : Theme.muted
                     }
@@ -211,7 +211,7 @@ Item {
                         anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.label !== undefined ? row.modelData.label : ""
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
-                        opacity: row.enabledRow ? 1 : 0.42
+                        opacity: row.enabledRow ? 1 : 0.6
                         color: root.currentIndex === row.index && row.enabledRow
                                ? "white"
                                : (row.modelData.danger ? Theme.danger : Theme.text)
@@ -226,7 +226,7 @@ Item {
                               ? (row.modelData.shortcut !== undefined ? row.modelData.shortcut : "")
                               : (row.modelData.why !== undefined ? row.modelData.why : "")
                         font.family: Theme.font; font.pixelSize: Theme.callout
-                        opacity: 0.55
+                        opacity: row.enabledRow ? 1 : 0.85
                         color: root.currentIndex === row.index && row.enabledRow
                                ? "white" : Theme.muted
                     }
