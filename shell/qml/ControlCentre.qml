@@ -5,7 +5,7 @@ import QtQuick.Window
 import GlassShell
 // Control Centre, composed to the reference: clear translucent glass
 // panel (~340px, wallpaper through, no grey slab). Row 1: Wi-Fi capsule
-// (white filled circle + blue glyph when ON, name + status) beside a
+// (blue circle + white glyph when ON, grey OFF, name + status) beside a
 // tall Now Playing card spanning rows 1-2 (artwork tile, title, artist,
 // prev/play/next). Row 2 under Wi-Fi: two large glyph-only circles
 // (Bluetooth, Nearby). Row 3: Focus capsule + Stage/Mirroring circles.
@@ -31,7 +31,8 @@ Window {
     height: win.view === "main"
             ? 76 + mainCol.implicitHeight - (win.status === "" ? 12 : 0)
             : 76 + detailCol.implicitHeight
-    Behavior on height { SpringAnimation { spring: Theme.springPanel
+    Behavior on height { enabled: !Theme.reduceMotion
+        SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property string status: ""
     property string view: "main" // main | wifi | bluetooth | hotspot | cast | focus | display | sound | edit
@@ -136,15 +137,13 @@ Window {
     }
 
     // Glyph-only glass circle (connectivity / stage / quick controls).
-    // ON connectivity = white filled + blue glyph (reference); other ON
-    // = blue filled + white glyph; OFF/unavailable = glass + muted.
+    // ON = blue filled + white glyph; OFF/unavailable = grey + muted.
     component CircleBtn: Rectangle {
         id: circ
         property string icon: ""        // SystemIcon name, or…
         property string glyph: ""       // …original Glyph kind
         property bool on: false
         property bool available: true
-        property bool whiteOn: false
         property bool holdable: false
         property bool checkable: true
         property string name: ""
@@ -152,9 +151,8 @@ Window {
         signal clicked()
         signal held()
         width: 66; height: 66; radius: width / 2
-        color: circ.on && circ.available
-               ? (circ.whiteOn ? "white" : Theme.accent)
-               : (circHover.hovered ? Theme.cardHover : Theme.card)
+        color: circ.on && circ.available ? Theme.accent
+               : (circHover.hovered ? Theme.cardHover : Theme.off)
         border.color: circ.activeFocus ? Theme.accent : Theme.hairline
         border.width: circ.activeFocus ? 2 : 1
         opacity: circ.available ? 1.0 : 0.55
@@ -175,8 +173,7 @@ Window {
         activeFocusOnTab: true
         Keys.onSpacePressed: circ.clicked()
         Keys.onReturnPressed: circ.clicked()
-        property color glyphColor: circ.on && circ.available
-            ? (circ.whiteOn ? Theme.accent : "white")
+        property color glyphColor: circ.on && circ.available ? "white"
             : (circ.available ? Theme.text : Theme.muted)
         Item { anchors.fill: parent
             scale: circ.on && circ.available ? 1.0 : 0.9
@@ -224,7 +221,6 @@ Window {
         property string icon: "check"
         property bool on: false
         property bool available: true
-        property bool whiteOn: false
         property bool holdable: false
         signal clicked()
         signal held()
@@ -252,8 +248,7 @@ Window {
         Rectangle { id: circle; width: 42; height: 42; radius: 21
             anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            color: tile.on && tile.available
-                   ? (tile.whiteOn ? "white" : Theme.accent) : Theme.off
+            color: tile.on && tile.available ? Theme.accent : Theme.off
             border.color: Theme.hairline; border.width: 1
             scale: tile.on && tile.available ? 1.0 : 0.92
             Behavior on scale { SpringAnimation { spring: Theme.springSnap
@@ -261,8 +256,7 @@ Window {
             Behavior on color { ColorAnimation { duration: 180 } }
             SystemIcon { anchors.centerIn: parent; name: tile.icon
                    width: 21; height: 21
-                   color: tile.on && tile.available
-                          ? (tile.whiteOn ? Theme.accent : "white")
+                   color: tile.on && tile.available ? "white"
                           : (tile.available ? Theme.text : Theme.muted) } }
         Column { anchors.left: circle.right; anchors.leftMargin: 10
                  anchors.right: parent.right; anchors.rightMargin: 8
@@ -302,12 +296,14 @@ Window {
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
         transform: Translate { y: win.open ? 0 : -14
-            Behavior on y { SpringAnimation { spring: Theme.springPanel
+            Behavior on y { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
         Behavior on opacity { NumberAnimation {
             duration: win.open ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutQuint } }
-        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8; anchors.topMargin: 40
 
@@ -316,9 +312,11 @@ Window {
             Item { id: mainPane; width: viewport.width; height: viewport.height
                 x: win.view === "main" ? 0 : -viewport.width
                 opacity: win.view === "main" ? 1 : 0.35
-                Behavior on x { SpringAnimation { spring: Theme.springPanel
+                Behavior on x { enabled: !Theme.reduceMotion
+                    SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
-                Behavior on opacity { NumberAnimation { duration: 240
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.reduceMotion ? 0 : 240
                     easing.type: Easing.OutQuint } }
                 Column { id: mainCol; anchors.fill: parent; anchors.margins: 14; spacing: 10
                     // Rows 1-2: Wi-Fi + Bluetooth/Nearby circles left,
@@ -330,7 +328,6 @@ Window {
                             width: 160
                             Capsule { width: parent.width; height: 62
                                 label: "Wi-Fi"; icon: "wifi"; holdable: true
-                                whiteOn: true
                                 on: System.wifiOn; available: System.wifiAvailable
                                 subtitle: !System.wifiAvailable ? "Not available"
                                           : System.wifiOn ? "On" : "Off"
@@ -342,8 +339,7 @@ Window {
                             Row { spacing: 10
                                 CircleBtn { width: 75; height: 75
                                     icon: "bluetooth"; holdable: true
-                                    whiteOn: true
-                                    name: "Bluetooth"
+                                        name: "Bluetooth"
                                     description: !System.bluetoothAvailable
                                         ? "Not available"
                                         : System.bluetoothOn ? "On" : "Off"
@@ -361,8 +357,7 @@ Window {
                                 CircleBtn { width: 75; height: 75
                                     visible: win.showNearby
                                     glyph: "nearby"; holdable: true
-                                    whiteOn: true
-                                    name: "Nearby sharing"
+                                        name: "Nearby sharing"
                                     description: "Not available. Hold for Hotspot."
                                     on: false; available: false
                                     onClicked: win.status =
@@ -724,9 +719,11 @@ Window {
             Item { id: detailPane; width: viewport.width; height: viewport.height
                 x: win.view === "main" ? viewport.width : 0
                 opacity: win.view === "main" ? 0.35 : 1
-                Behavior on x { SpringAnimation { spring: Theme.springPanel
+                Behavior on x { enabled: !Theme.reduceMotion
+                    SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
-                Behavior on opacity { NumberAnimation { duration: 240
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.reduceMotion ? 0 : 240
                     easing.type: Easing.OutQuint } }
                 Column { id: detailCol; anchors.fill: parent; anchors.margins: 14; spacing: 12
                     Row { spacing: 10
@@ -771,7 +768,6 @@ Window {
                              : win.view === "bluetooth" ? "Bluetooth" : "Focus"
                         icon: win.view === "wifi" ? "wifi"
                             : win.view === "bluetooth" ? "bluetooth" : "focus"
-                        whiteOn: win.view !== "focus"
                         on: win.view === "wifi" ? System.wifiOn
                           : win.view === "bluetooth" ? System.bluetoothOn
                           : Notifications.focusMode
@@ -790,6 +786,9 @@ Window {
                                 : (System.setBluetooth(!System.bluetoothOn)
                                    ? "" : "Bluetooth couldn't change") } }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           opacity: win.detailStage(2)
+                           transform: Translate {
+                               y: (1 - win.detailStage(2)) * 10 }
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: 12; lineHeight: 1.35
                            text: win.view === "wifi"
@@ -891,10 +890,15 @@ Window {
                             border.color: Theme.hairline; border.width: 1
                             Text { anchors.left: parent.left; anchors.leftMargin: 14
                                    anchors.verticalCenter: parent.verticalCenter
+                                   width: parent.width * 0.42
+                                   elide: Text.ElideRight
                                    text: infoRow.modelData.k; color: Theme.text
                                    font.family: Theme.font; font.pixelSize: 13 }
                             Text { anchors.right: parent.right; anchors.rightMargin: 14
                                    anchors.verticalCenter: parent.verticalCenter
+                                   width: parent.width * 0.52
+                                   elide: Text.ElideRight
+                                   horizontalAlignment: Text.AlignRight
                                    text: infoRow.modelData.v; color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: 12 } } }
                     PillButton { visible: win.view !== "edit"
@@ -947,9 +951,12 @@ Window {
         var qa = ShellPrefs.getString("qa/cc-view", "")
         if (qa !== "") win.view = qa
     }
-    onVisibleChanged: if (visible) {
-        win.status = ""; win.loadPrefs(); System.refresh()
-        cascadeAnim.restart()
-        if (ShellPrefs.getString("qa/cc-view", "") === "") win.view = "main"
+    onVisibleChanged: {
+        if (visible) {
+            win.status = ""; win.loadPrefs(); System.refresh()
+            cascadeAnim.restart()
+        } else if (ShellPrefs.getString("qa/cc-view", "") === "") {
+            win.view = "main"; win.status = ""
+        }
     }
 }
