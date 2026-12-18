@@ -434,3 +434,23 @@ Window {
         enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeVerCursor
         onPressed: win.startSystemResize(Qt.TopEdge) }
     MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
+        anchors.right: parent.right; height: 6; z: 9990
+        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeVerCursor
+        onPressed: win.startSystemResize(Qt.BottomEdge) }
+    MouseArea { anchors.top: parent.top; anchors.left: parent.left
+        width: 14; height: 14; z: 9991
+        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeFDiagCursor
+        onPressed: win.startSystemResize(Qt.TopEdge | Qt.LeftEdge) }
+    MouseArea { anchors.top: parent.top; anchors.right: parent.right
+        width: 14; height: 14; z: 9991
+        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeBDiagCursor
+        onPressed: win.startSystemResize(Qt.TopEdge | Qt.RightEdge) }
+    MouseArea { anchors.bottom: parent.bottom; anchors.left: parent.left
+        width: 14; height: 14; z: 9991
+        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeBDiagCursor
+        onPressed: win.startSystemResize(Qt.BottomEdge | Qt.LeftEdge) }
+    MouseArea { anchors.bottom: parent.bottom; anchors.right: parent.right
+        width: 14; height: 14; z: 9991
+        enabled: win.chromeActive && win.resizable; cursorShape: Qt.SizeFDiagCursor
+        onPressed: win.startSystemResize(Qt.BottomEdge | Qt.RightEdge) }
+}
