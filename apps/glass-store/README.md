@@ -79,3 +79,32 @@ Cancel / Review Install (dry-run) / Install — real Arch+Flatpak
 backend untouched. Expanded result detail fades in with the existing
 height spring instead of popping. Remove keeps its two-step inline
 confirm; no dialog forced onto Open/launch.
+
+AppStream pass (Dec 18, 2026): `src/appstream.{h,cpp}` parses local
+AppStream metadata and merges it into every pacman/Flatpak/AUR row
+(results, installed, updates, system updates): display name (package
+name kept), summary/long description, developer, licence, homepage,
+categories, keywords, icon, screenshots with captions, release
+version, metadata origin/source file. Sources: metainfo/appdata dirs
+(XDG + Flatpak exports), Flatpak catalogs
+(`{user,system}/flatpak/appstream/<remote>/<arch>/active/appstream.xml[.gz]`,
+icons resolved from the sibling `icons/` tree), and app-info caches
+(`/var/cache/app-info/{xmls,yaml}`, `/usr/share/app-info/...` — the
+Arch `appstream-data` package lands there). Both XML and DEP-11 YAML
+catalogs are parsed (hand-rolled YAML subset: block/flow, quoted,
+block scalars, multi-document; no anchors). Gzip catalogs use zlib
+when CMake finds it (`GLASS_HAVE_ZLIB`); without zlib they are
+counted and named as skipped in Sources > AppStream metadata, which
+also shows component/file counts, parse errors and a Rescan button.
+Matching is by component id / pkgname / bundle id / desktop-id /
+provided binary — never by display name alone. Apps without metadata
+keep package data only, with an explicit note in the expanded detail
+(no icon/screenshots/categories invented; gradient tile fallback).
+Category browsing ranks AppStream category matches first and the
+status line reports metadata coverage ("AppStream metadata for X of
+Y"); rows without metadata are ranked, never hidden.
+`GLASS_STORE_APPSTREAM_DIRS` (colon-separated files/dirs) overrides
+the scan for QA fixtures. Still missing: ratings/reviews (no local
+source), per-app permissions editor, offline queue, AUR review.
+Builder note: `zlib` should join the PKGBUILD depends so gzip
+catalogs parse in the ISO; the app still builds/runs without it.
