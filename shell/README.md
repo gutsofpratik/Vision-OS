@@ -12,20 +12,35 @@ the next Arch build + QEMU boot is its proof gate.
 Surfaces (layer-shell Windows configured in `src/main.cpp` by objectName):
 menu bar (28px, exclusive zone, clock, battery only if present, Search/
 Controls), Dock (fixed plate, icons magnify upward, separator before
-Downloads/Trash, real apps from XDG desktop entries), launcher grid
-(real resolved icon files, letter-tile fallback, type-to-filter, keyboard
-navigation), search (prefix grammar below), control centre (blue ON/grey
+Downloads/Trash, real apps from XDG desktop entries; Downloads opens
+the Downloads folder and Trash opens `trash://` in Files — both real
+locations, never Files home; Trash shows empty/full from
+`~/.local/share/Trash/files` with a count badge, and its context menu
+offers Empty Trash behind a confirm step), launcher grid
+(real resolved icon files, letter-tile fallback, type-to-filter, all
+four arrow keys move the selection, Enter launches, Escape closes),
+search (prefix grammar below), control centre (blue ON/grey
 OFF, real nmcli/bluetoothctl/wpctl/brightnessctl via `SystemController`,
 unavailable backends labelled and inert, failures shown not faked), lock
 (desktop-style, date+time top-centre, PAM password verify when libpam was
 present at build time; otherwise a labelled prototype unlock that is
-explicitly not authentication), notification centre (menu-bar clock click;
+explicitly not authentication; Caps Lock indicator reads the keyboard
+LED via `/sys/class/leds` or evdev `EVIOCGLED`, falling back to
+labelled typing inference only when no LED is readable), notification
+centre (menu-bar clock click;
 grouped by app, dismiss/snooze/clear, Focus quiet mode — critical only
 banners — persisted in QSettings), banner toasts (top-right, spring entry,
-sender timeout, click opens centre), widgets panel (clock/calendar/
-weather/battery; Edit hides/removes/reorders/resizes, layout persisted via
+sender timeout, click invokes the sender's default action — opens the
+app — and only opens the centre when there is none; stack changes
+animate via a stable id-diffed model, no delegate-recreation jump),
+widgets panel (clock/calendar/
+weather/battery; Edit — or long-press a card — drag-reorders via the
+grip, removes, and resizes, layout persisted via
 QSettings `ShellPrefs`; weather is an honest no-provider placeholder, no
 invented temperature; battery only when present).
+Dependency outside `shell/`: `glass-files` must honour its argv
+(`trash://` or a folder path) for the Dock stacks to land on the
+right location; the shell passes it, Files currently ignores argv.
 
 Notifications D-Bus: `src/notificationserver.cpp` is a real
 `org.freedesktop.Notifications` server (adaptor: Notify incl. replaces_id,
