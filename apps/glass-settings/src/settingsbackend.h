@@ -41,7 +41,21 @@
 //   Firewall  -> firewalld (firewall-cmd --state) / ufw / nftables
 //                service state; toggle via pkexec systemctl/ufw,
 //                confirmed by re-read. No tool installed is an
-//                honest error, never a fake on/off.
+//                honest error, never a fake on/off. Block-all is
+//                the firewalld default-zone target (DROP) or the
+//                ufw default incoming policy, likewise re-read.
+//   Sharing   -> Samba smb/nmb (file) and the Rygel user service
+//                (media, DLNA) via systemctl; a unit that does not
+//                exist is an honest "not installed", never a fake
+//                off. Hotspot clients come from `ip neigh` on the
+//                hotspot interface. Wi-Fi administrator checks are
+//                a polkit rules file (49-vision-network.rules)
+//                installed/removed with one pkexec, re-read after.
+//   VPN add   -> nmcli connection add (OpenVPN/IKEv2/L2TP plugin
+//                profiles) and nmcli connection import (WireGuard
+//                is built into NetworkManager; OpenVPN import needs
+//                its plugin). 802.1X writes the joined Wi-Fi
+//                profile's 802-1x.* fields through nmcli.
 //   Proxies   -> KDE kioslaverc [Proxy Settings] (ProxyType +
 //                per-protocol servers + PAC + bypass) mirrored to
 //                ~/.config/environment.d for non-KDE apps at next
@@ -142,6 +156,12 @@ class SettingsBackend : public QObject {
     // Stealth = net.ipv4.icmp_echo_ignore_all, read from /proc.
     Q_PROPERTY(bool stealthKnown READ stealthKnown NOTIFY connectChanged)
     Q_PROPERTY(bool stealthEnabled READ stealthEnabled NOTIFY connectChanged)
+    // Block all incoming: firewalld default-zone target == DROP,
+    // or ufw DEFAULT_INPUT_POLICY DROP/REJECT in /etc/default/ufw.
+    // Known=false when neither can be read (no tool, firewalld
+    // stopped, nftables hand-managed) — never a guessed off.
+    Q_PROPERTY(bool blockAllKnown READ blockAllKnown NOTIFY connectChanged)
+    Q_PROPERTY(bool blockAllEnabled READ blockAllEnabled NOTIFY connectChanged)
     // {mode, http, https, socks, pacUrl, noProxy} read live from
     // kioslaverc; servers display as host:port ("" = unset).
     Q_PROPERTY(QVariantMap proxySettings READ proxySettings NOTIFY connectChanged)
@@ -268,6 +288,21 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool printerSharingKnown READ printerSharingKnown NOTIFY networkChanged)
     Q_PROPERTY(bool bluetoothSharing READ bluetoothSharing NOTIFY networkChanged)
     Q_PROPERTY(bool bluetoothSharingKnown READ bluetoothSharingKnown NOTIFY networkChanged)
+    // File sharing = Samba smb.service active; media sharing =
+    // rygel.service (user, DLNA) active. Known=false when the unit
+    // does not exist (package not installed) or cannot be read.
+    Q_PROPERTY(bool fileSharing READ fileSharing NOTIFY networkChanged)
+    Q_PROPERTY(bool fileSharingKnown READ fileSharingKnown NOTIFY networkChanged)
+    Q_PROPERTY(bool mediaSharing READ mediaSharing NOTIFY networkChanged)
+    Q_PROPERTY(bool mediaSharingKnown READ mediaSharingKnown NOTIFY networkChanged)
+    // Hotspot clients from `ip neigh` on the hotspot interface:
+    // "2 device(s) · 10.42.0.23, …", "No devices connected",
+    // "Hotspot is off", or the exact read failure.
+    Q_PROPERTY(QString hotspotClients READ hotspotClients NOTIFY networkChanged)
+    // Wi-Fi administrator requirements, parsed from our polkit
+    // rules file: {known, create, change, toggle}. Absent file =
+    // all unchecked (system defaults apply), known=true.
+    Q_PROPERTY(QVariantMap wifiAdminChecks READ wifiAdminChecks NOTIFY networkChanged)
     // Wired rows: timedatectl / pactl mono / lpoptions paper / sysfs
     // charge limit / systemd user units / kcminputrc / kwinrc.
     Q_PROPERTY(bool wiredBusy READ wiredBusy NOTIFY wiredChanged)
@@ -559,6 +594,13 @@ public:
     // pkexec sets icmp_echo_ignore_all now and persists it in
     // /etc/sysctl.d/99-vision-stealth.conf; /proc re-read confirms.
     Q_INVOKABLE void setStealthMode(bool on);
+    bool blockAllKnown() const { return m_blockAllKnown; }
+    bool blockAllEnabled() const { return m_blockAll; }
+    // firewalld: --set-target DROP|default on the default zone,
+    // runtime + permanent (polkit may ask). ufw: pkexec ufw
+    // default deny|allow incoming. nftables/none: honest error.
+    // Settles on the readFirewall re-read.
+    Q_INVOKABLE void setBlockAllIncoming(bool on);
     QVariantMap proxySettings() const;
     QString proxyError() const { return m_proxyError; }
     Q_INVOKABLE void refreshProxy();
@@ -681,6 +723,45 @@ public:
     Q_INVOKABLE void setPrinterSharing(bool on);
     // systemctl --user start/stop obex; is-active confirms.
     Q_INVOKABLE void setBluetoothSharing(bool on);
+    bool fileSharing() const { return m_fileSharing; }
+    bool fileSharingKnown() const { return m_fileSharingKnown; }
+    bool mediaSharing() const { return m_mediaSharing; }
+    bool mediaSharingKnown() const { return m_mediaSharingKnown; }
+    QString hotspotClients() const { return m_hotspotClients; }
+    QVariantMap wifiAdminChecks() const { return m_wifiAdminChecks; }
+    // pkexec systemctl enable/disable --now smb nmb (Samba);
+    // a missing unit is reported before any password prompt.
+    Q_INVOKABLE void setFileSharing(bool on);
+    // systemctl --user enable/disable --now rygel (DLNA media).
+    Q_INVOKABLE void setMediaSharing(bool on);
+    // key: create|change|toggle. Rewrites the polkit rules file
+    // with exactly the checked actions requiring AUTH_ADMIN_KEEP
+    // (one pkexec install, or rm when none are checked), then
+    // re-reads the file to confirm.
+    Q_INVOKABLE void setWifiAdminCheck(const QString& key, bool on);
+    // VPN creation through NetworkManager. type is the pane label
+    // (WireGuard|OpenVPN|IKEv2|L2TP/IPsec (legacy)); auth is
+    // Password|Certificate|Shared secret. WireGuard cannot be
+    // created from a server address (it needs keys) and says so;
+    // OpenVPN/IKEv2/L2TP need their NetworkManager plugin and
+    // surface nmcli's exact error when it is missing. Confirmed
+    // by the new profile appearing in the re-read VPN list.
+    Q_INVOKABLE void createVpn(const QString& type, const QString& name,
+                               const QString& server,
+                               const QString& account,
+                               const QString& auth);
+    // nmcli connection import type wireguard|openvpn file <path>;
+    // confirmed by the VPN list growing on re-read.
+    Q_INVOKABLE void importVpn(const QString& type, const QString& path);
+    // 802.1X on the joined Wi-Fi profile: label PEAP|TLS
+    // (certificate)|TTLS|LEAP -> 802-1x.eap (+ key-mgmt wpa-eap);
+    // identity/CA-cert path ("" clears, a named file must exist);
+    // auto-join is the profile's connection.autoconnect. All
+    // settle on the readNetwork re-read (networkInfo dot1x*).
+    Q_INVOKABLE void setDot1xAuth(const QString& label);
+    Q_INVOKABLE void applyDot1xIdentity(const QString& username,
+                                        const QString& caCertPath);
+    Q_INVOKABLE void setDot1xAutoJoin(bool on);
     // Active-service actions (nmcli connection up/down/delete on the
     // primary profile). Renew = re-activate, which renegotiates
     // DHCP; the pane says the connection drops briefly. Each settles
@@ -875,6 +956,11 @@ private:
                       std::function<void(const QString&)> done);
     void networkFail(const QString& error);
     void readFirewall(std::function<void()> done);
+    // systemctl show LoadState/ActiveState for one unit (user=true
+    // adds --user): done(known, active); known=false when the unit
+    // does not exist or systemctl cannot answer.
+    void readUnitState(const QString& unit, bool user,
+                       std::function<void(bool, bool)> done);
     // One nmModify on the active profile + readNetwork settle check
     // against networkInfo[infoKey] == label. Shared by the
     // addressing pickers so their honesty rules cannot drift.
@@ -972,6 +1058,14 @@ private:
     int m_vpnAllTrafficCount = 0;
     bool m_printerSharing = false, m_printerSharingKnown = false;
     bool m_bluetoothSharing = false, m_bluetoothSharingKnown = false;
+    bool m_fileSharing = false, m_fileSharingKnown = false;
+    bool m_mediaSharing = false, m_mediaSharingKnown = false;
+    QString m_hotspotClients = QStringLiteral("Hotspot is off");
+    QVariantMap m_wifiAdminChecks{
+        {QStringLiteral("known"), false},
+        {QStringLiteral("create"), false},
+        {QStringLiteral("change"), false},
+        {QStringLiteral("toggle"), false}};
     bool m_wiredBusy = false;
     QString m_wiredError, m_timeSource, m_tzName, m_paperSize;
     QString m_exportStatus, m_capsAction = QStringLiteral("Caps Lock");
@@ -1008,4 +1102,6 @@ private:
     QString m_firewallTool, m_firewallStatus, m_firewallError;
     QString m_proxyError, m_helpError;
     bool m_stealthKnown = false, m_stealth = false;
+    bool m_blockAllKnown = false, m_blockAll = false;
+    QString m_firewallZone; // firewalld default zone, when read
 };
