@@ -308,7 +308,7 @@ GlassWindow {
         color: cardHover.containsMouse ? Qt.rgba(1, 1, 1, 0.22)
                                        : Qt.rgba(1, 1, 1, 0.16)
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        scale: cardHover.containsMouse ? 1.015 : 1
+        scale: cardHover.containsMouse && !Theme.reduceMotion ? 1.015 : 1
         Behavior on scale { NumberAnimation { duration: Theme.springMs
                                               easing.type: Easing.OutCubic } }
         border.width: 1
@@ -327,8 +327,8 @@ GlassWindow {
                    font.weight: Font.Light }
             Text { text: card.sub; color: Qt.rgba(1,1,1,0.8); width: parent.width
                    wrapMode: Text.Wrap; maximumLineCount: 2
-                   elide: Text.ElideRight
-                   font.family: Theme.font; font.pixelSize: 11 } }
+                   elide: Text.ElideRight; lineHeight: Theme.lineHeightBody
+                   font.family: Theme.font; font.pixelSize: Theme.subhead } }
     }
 
     // Pure content ground (white light / near-black dark); glass is
@@ -399,11 +399,15 @@ GlassWindow {
         id: searchPanel
         z: 16; visible: opacity > 0.01
         opacity: win.searchOpen ? 1 : 0
-        scale: win.searchOpen ? 1 : 0.98
+        scale: win.searchOpen || Theme.reduceMotion
+               ? 1 : Theme.popoverScaleFrom
         transformOrigin: Item.TopLeft
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-        Behavior on scale { NumberAnimation { duration: Theme.springMs
-                                              easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                                         : Theme.popoverInMs } }
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.popoverInMs
+            easing.type: Easing.OutCubic } }
         anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 6
         anchors.left: parent.left; anchors.leftMargin: 20
         width: 340; radius: 14; color: Theme.glassStrong
@@ -441,7 +445,7 @@ GlassWindow {
                                width: searchRow.width - 48
                                elide: Text.ElideRight
                                color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: 11 } }
+                               font.pixelSize: Theme.subhead } }
                     GlassIcon { anchors.right: parent.right
                                 anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
@@ -463,7 +467,9 @@ GlassWindow {
                 color: "#0a2233"; border.color: Qt.rgba(1,1,1,0.14)
                 Flickable { anchors.fill: parent; clip: true
                             contentHeight: sideCol.height + 24
-                            boundsBehavior: Flickable.StopAtBounds
+                            boundsBehavior: Flickable.DragAndOvershootBounds
+                            flickDeceleration: 2200
+                            maximumFlickVelocity: 4200
                     Column { id: sideCol; x: 12; y: 12
                              width: parent.width - 24; spacing: 8
                         Item { width: parent.width; height: 28
@@ -507,7 +513,7 @@ GlassWindow {
                         Text { visible: Weather.locationNote.length > 0
                                width: parent.width; wrapMode: Text.Wrap
                                color: Qt.rgba(1,1,1,0.72); font.family: Theme.font
-                               font.pixelSize: 11; lineHeight: 1.3
+                               font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
                                leftPadding: 4; rightPadding: 4
                                text: Weather.locationNote }
                         Item { width: parent.width; height: 16
@@ -525,7 +531,7 @@ GlassWindow {
                         Text { visible: Weather.places.length === 0
                                width: parent.width; wrapMode: Text.Wrap
                                color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                               font.pixelSize: Theme.fontSize; lineHeight: 1.35
+                               font.pixelSize: Theme.fontSize; lineHeight: Theme.lineHeightBody5
                                leftPadding: 4
                                text: qsTr("No places yet. Search to add one.") }
                         Repeater { model: Weather.places
@@ -535,7 +541,8 @@ GlassWindow {
                                 readonly property bool sel:
                                     Weather.selectedIndex === placeCard.index
                                 width: sideCol.width; height: 84; radius: 14; clip: true
-                                scale: cardArea.containsMouse ? 1.02 : 1
+                                scale: cardArea.containsMouse
+                                       && !Theme.reduceMotion ? 1.02 : 1
                                 Behavior on scale { NumberAnimation {
                                     duration: Theme.springMs
                                     easing.type: Easing.OutCubic } }
@@ -630,7 +637,7 @@ GlassWindow {
                                         Text { anchors.verticalCenter: parent.verticalCenter
                                                color: "white"
                                                font.family: Theme.font
-                                               font.pixelSize: 10
+                                               font.pixelSize: Theme.caption
                                                font.weight: Font.DemiBold
                                                text: placeCard.modelData.alerts
                                                    ? placeCard.modelData.alerts.length : "" } } }
@@ -661,7 +668,8 @@ GlassWindow {
         Flickable { id: detailFlick
                     width: parent.width - Theme.sidebarWidth - 16; height: parent.height
                     clip: true; contentHeight: mainCol.height + 24
-                    boundsBehavior: Flickable.StopAtBounds
+                    boundsBehavior: Flickable.DragAndOvershootBounds
+                    flickDeceleration: 2200; maximumFlickVelocity: 4200
             Column { id: mainCol; x: Theme.margin; width: detailFlick.width - Theme.margin * 2
                      spacing: 14
                 SequentialAnimation { id: detailFade
@@ -716,7 +724,7 @@ GlassWindow {
                                    visible: win.place !== null
                                             && win.place.stale === true
                                    color: Qt.rgba(1,1,1,0.75)
-                                   font.family: Theme.font; font.pixelSize: 11
+                                   font.family: Theme.font; font.pixelSize: Theme.subhead
                                    text: qsTr("· from last fetched forecast") } }
                         Repeater { model: win.placeAlerts
                             Column { id: alertRow
@@ -736,7 +744,7 @@ GlassWindow {
                                                       === "watch"
                                                       ? "#1c1c20" : "white"
                                                font.family: Theme.font
-                                               font.pixelSize: 10
+                                               font.pixelSize: Theme.caption
                                                font.weight: Font.DemiBold
                                                text: win.severityLabel(
                                                    alertRow.modelData.severity) } }
@@ -751,26 +759,31 @@ GlassWindow {
                                     Text { anchors.verticalCenter: parent.verticalCenter
                                            color: Qt.rgba(1,1,1,0.75)
                                            font.family: Theme.font
-                                           font.pixelSize: 11
+                                           font.pixelSize: Theme.subhead
+                                           width: Math.min(implicitWidth, 150)
+                                           elide: Text.ElideRight
                                            text: alertRow.modelData.when } }
                                 Text { width: parent.width; wrapMode: Text.Wrap
                                        color: Qt.rgba(1,1,1,0.92)
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
-                                       lineHeight: 1.3
+                                       lineHeight: Theme.lineHeightBody
                                        maximumLineCount: alertRow.expanded ? 40 : 3
                                        elide: Text.ElideRight
                                        text: alertRow.modelData.detail }
-                                Row { spacing: 10
+                                Row { spacing: 10; width: parent.width
                                     Text { color: Qt.rgba(1,1,1,0.65)
                                            font.family: Theme.font
-                                           font.pixelSize: 11
+                                           font.pixelSize: Theme.subhead
+                                           width: Math.min(implicitWidth,
+                                               alertRow.width - 110)
+                                           elide: Text.ElideRight
                                            text: (alertRow.modelData.official
                                                       ? qsTr("Official · ") : "")
                                                + alertRow.modelData.source }
                                     Text { color: "white"
                                            font.family: Theme.font
-                                           font.pixelSize: 11
+                                           font.pixelSize: Theme.subhead
                                            font.weight: Font.DemiBold
                                            font.underline: moreArea.containsMouse
                                            text: alertRow.expanded
@@ -796,7 +809,7 @@ GlassWindow {
                                         && win.place.alertsNote !== undefined
                                width: parent.width; wrapMode: Text.Wrap
                                color: Qt.rgba(1,1,1,0.65)
-                               font.family: Theme.font; font.pixelSize: 11
+                               font.family: Theme.font; font.pixelSize: Theme.subhead
                                text: win.place && win.place.alertsNote
                                      ? win.place.alertsNote : "" } } }
                 // Quiet status when checked and clear (never claimed
@@ -809,7 +822,9 @@ GlassWindow {
                                 anchors.verticalCenter: parent.verticalCenter }
                     Text { anchors.verticalCenter: parent.verticalCenter
                            color: Qt.rgba(1,1,1,0.75)
-                           font.family: Theme.font; font.pixelSize: 11
+                           width: Math.min(implicitWidth, mainCol.width - 30)
+                           elide: Text.ElideRight
+                           font.family: Theme.font; font.pixelSize: Theme.subhead
                            text: qsTr("No severe weather alerts for %1")
                                      .arg(win.place ? win.place.name : "")
                                  + (win.place && win.place.alertsChecked
@@ -844,6 +859,9 @@ GlassWindow {
                              implicitHeight: 190
                     Column { anchors.centerIn: parent; spacing: 8; width: 380
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               width: parent.width
+                               horizontalAlignment: Text.AlignHCenter
+                               elide: Text.ElideRight
                                text: win.place ? win.place.name : ""
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.title1; font.weight: Font.DemiBold }
@@ -873,6 +891,9 @@ GlassWindow {
                                color: "white"; font.family: Theme.font
                                font.pixelSize: 28; font.weight: Font.Medium }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               width: Math.min(implicitWidth, mainCol.width - 40)
+                               horizontalAlignment: Text.AlignHCenter
+                               elide: Text.ElideRight
                                visible: win.place !== null
                                         && win.place.region.length > 0
                                text: win.place
@@ -882,33 +903,45 @@ GlassWindow {
                                               + (win.clockTick, "")
                                         : "") : ""
                                color: Qt.rgba(1,1,1,0.8)
-                               font.family: Theme.font; font.pixelSize: 12 }
+                               font.family: Theme.font; font.pixelSize: Theme.callout }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
                                text: win.hasData ? win.temp(win.place.temp) : ""
                                color: "white"; font.family: Theme.font
                                font.pixelSize: 84; font.weight: Font.Light }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               width: Math.min(implicitWidth, mainCol.width - 40)
+                               horizontalAlignment: Text.AlignHCenter
+                               elide: Text.ElideRight
                                text: win.hasData ? win.place.condition : ""
                                color: "white"; font.family: Theme.font
-                               font.pixelSize: 15; font.weight: Font.DemiBold }
+                               font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               width: Math.min(implicitWidth, mainCol.width - 40)
+                               horizontalAlignment: Text.AlignHCenter
+                               elide: Text.ElideRight
                                color: "white"; font.family: Theme.font
                                font.pixelSize: 14; font.weight: Font.DemiBold
                                text: win.hasData
                                    ? qsTr("H:") + win.temp(win.place.hi)
                                      + qsTr("  L:") + win.temp(win.place.lo) : "" }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               width: Math.min(implicitWidth, mainCol.width - 40)
+                               horizontalAlignment: Text.AlignHCenter
+                               elide: Text.ElideRight
                                color: Qt.rgba(1,1,1,0.7); font.family: Theme.font
-                               font.pixelSize: 11
+                               font.pixelSize: Theme.subhead
                                text: win.hasData
                                    ? (win.place.stale ? qsTr("Stale — last fetched ")
                                                       : qsTr("Updated "))
                                      + win.place.updated : "" }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                               width: Math.min(implicitWidth, mainCol.width - 40)
+                               horizontalAlignment: Text.AlignHCenter
+                               elide: Text.ElideRight
                                visible: win.place !== null
                                         && win.place.isCurrentLocation === true
                                color: Qt.rgba(1,1,1,0.7); font.family: Theme.font
-                               font.pixelSize: 11
+                               font.pixelSize: Theme.subhead
                                text: win.place && win.place.locationStale
                                    ? qsTr("Last known location — tap the location button to update")
                                    : qsTr("Current location via GeoClue2") } } }
@@ -920,16 +953,18 @@ GlassWindow {
                                  radius: 16; color: Qt.rgba(1,1,1,0.16)
                                  border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 16; y: 14; width: parent.width - 32; spacing: 4
-                            Text { text: qsTr("AIR QUALITY")
+                            Text { text: qsTr("AIR QUALITY"); width: parent.width
+                                   elide: Text.ElideRight
                                    color: Qt.rgba(1,1,1,0.65)
-                                   font.family: Theme.font; font.pixelSize: 11
+                                   font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Text { color: "white"; font.family: Theme.font
                                    font.pixelSize: 30; font.weight: Font.Light
                                    text: win.hasData && win.place.aqi !== undefined
                                        ? win.place.aqi : "—" }
                             Text { color: "white"; font.family: Theme.font
-                                   font.pixelSize: 13; font.weight: Font.DemiBold
+                                   width: parent.width; elide: Text.ElideRight
+                                   font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                                    text: win.hasData && win.place.aqi !== undefined
                                        ? win.aqiWord(win.place.aqi)
                                        : qsTr("Not available for this place") }
@@ -949,8 +984,10 @@ GlassWindow {
                                         duration: Theme.springMs
                                         easing.type: Easing.OutCubic } } } }
                             Text { width: parent.width; wrapMode: Text.Wrap
+                                   maximumLineCount: 2; elide: Text.ElideRight
+                                   lineHeight: Theme.lineHeightBody
                                    color: Qt.rgba(1,1,1,0.85)
-                                   font.family: Theme.font; font.pixelSize: 11
+                                   font.family: Theme.font; font.pixelSize: Theme.subhead
                                    text: win.hasData && win.place.aqi !== undefined
                                        ? qsTr("US AQI · PM2.5 ")
                                          + Number(win.place.pm25).toFixed(0)
@@ -963,16 +1000,18 @@ GlassWindow {
                                  border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 16; y: 14; width: parent.width - 32; spacing: 4
                             Text { text: qsTr("AIR QUALITY MAP")
+                                   width: parent.width; elide: Text.ElideRight
                                    color: Qt.rgba(1,1,1,0.65)
-                                   font.family: Theme.font; font.pixelSize: 11
+                                   font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Text { color: "white"; font.family: Theme.font
-                                   font.pixelSize: 15; font.weight: Font.DemiBold
+                                   width: parent.width; elide: Text.ElideRight
+                                   font.pixelSize: Theme.title3; font.weight: Font.DemiBold
                                    text: win.place ? win.place.name : "" }
                             Text { width: parent.width; wrapMode: Text.Wrap
                                    color: Qt.rgba(1,1,1,0.85)
-                                   font.family: Theme.font; font.pixelSize: 12
-                                   lineHeight: 1.35
+                                   font.family: Theme.font; font.pixelSize: Theme.callout
+                                   lineHeight: Theme.lineHeightBody5
                                    text: win.hasData
                                        ? Number(win.place.lat).toFixed(3) + ", "
                                          + Number(win.place.lon).toFixed(3)
@@ -995,6 +1034,8 @@ GlassWindow {
                                     clip: true
                                     contentWidth: hourRow.width
                                     boundsBehavior: Flickable.StopAtBounds
+                                    flickDeceleration: 2200
+                                    maximumFlickVelocity: 4200
                             Row { id: hourRow; spacing: 4
                                 Repeater {
                                     model: win.hasData && win.place.hourly
@@ -1003,12 +1044,15 @@ GlassWindow {
                                              required property int index
                                              width: 56; spacing: 4
                                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                                               width: parent.width
+                                               horizontalAlignment: Text.AlignHCenter
+                                               elide: Text.ElideRight
                                                text: parent.modelData.label
                                                color: parent.index === 0
                                                       ? "white"
                                                       : Qt.rgba(1,1,1,0.75)
                                                font.family: Theme.font
-                                               font.pixelSize: 11
+                                               font.pixelSize: Theme.subhead
                                                font.weight: parent.index === 0 ? Font.DemiBold : Font.Normal }
                                         WeatherGlyph {
                                             anchors.horizontalCenter: parent.horizontalCenter
@@ -1016,19 +1060,25 @@ GlassWindow {
                                             kind: parent.modelData.kind
                                             isDay: parent.modelData.isDay }
                                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                                               width: parent.width
+                                               horizontalAlignment: Text.AlignHCenter
+                                               elide: Text.ElideRight
                                                text: win.temp(parent.modelData.temp)
                                                color: "white"
                                                font.family: Theme.font
                                                font.pixelSize: 14
                                                font.weight: Font.DemiBold }
                                         Text { anchors.horizontalCenter: parent.horizontalCenter
+                                               width: parent.width
+                                               horizontalAlignment: Text.AlignHCenter
+                                               elide: Text.ElideRight
                                                text: parent.modelData.precipProb > 0
                                                    ? parent.modelData.precipProb + "%" : "—"
                                                color: parent.modelData.precipProb >= 30
                                                       ? "#9fd0ff"
                                                       : Qt.rgba(1,1,1,0.6)
                                                font.family: Theme.font
-                                               font.pixelSize: 11 } } } } } } }
+                                               font.pixelSize: Theme.subhead } } } } } } }
 
                 // 7-day
                 GlassPanel { width: parent.width; radius: 16
@@ -1050,7 +1100,8 @@ GlassWindow {
                                    width: dayCol.width; height: 38
                                 Text { anchors.left: parent.left
                                        anchors.verticalCenter: parent.verticalCenter
-                                       width: 58; text: dayRow.modelData.day
+                                       width: 58; elide: Text.ElideRight
+                                       text: dayRow.modelData.day
                                        color: "white"
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
@@ -1073,7 +1124,7 @@ GlassWindow {
                                            ? dayRow.modelData.precipProb + "%" : ""
                                        color: "#bfe0ff"
                                        font.family: Theme.font
-                                       font.pixelSize: 11 }
+                                       font.pixelSize: Theme.subhead }
                                 Text { id: loText; width: 38
                                        anchors.right: rangeTrack.left
                                        anchors.rightMargin: 8
@@ -1174,7 +1225,7 @@ GlassWindow {
                         Column { x: 14; y: 10; width: parent.width - 28; spacing: 2
                             Text { text: qsTr("PRESSURE")
                                    color: Qt.rgba(1,1,1,0.65)
-                                   font.family: Theme.font; font.pixelSize: 11
+                                   font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
                             Canvas { width: parent.width; height: 52
                                 property real val: win.hasData ? win.place.pressure : 1013
@@ -1198,11 +1249,11 @@ GlassWindow {
                             Row { width: parent.width
                                 Text { width: parent.width / 2; text: qsTr("Low")
                                        color: Qt.rgba(1,1,1,0.65)
-                                       font.family: Theme.font; font.pixelSize: 10 }
+                                       font.family: Theme.font; font.pixelSize: Theme.caption }
                                 Text { width: parent.width / 2; text: qsTr("High")
                                        horizontalAlignment: Text.AlignRight
                                        color: Qt.rgba(1,1,1,0.65)
-                                       font.family: Theme.font; font.pixelSize: 10 } } } }
+                                       font.family: Theme.font; font.pixelSize: Theme.caption } } } }
                     DetailCard { width: parent.cardW
                         label: qsTr("CLOUD COVER")
                         value: win.hasData ? win.place.cloudCover + "%" : "—"
@@ -1244,7 +1295,7 @@ GlassWindow {
                     Column { width: footerRow.width - 60; spacing: 4
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                           font.pixelSize: 11; lineHeight: 1.35
+                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody5
                            text: win.hasData
                                ? qsTr("Open-Meteo · ")
                                  + win.place.timezone + " · "
@@ -1255,11 +1306,11 @@ GlassWindow {
                                : qsTr("Open-Meteo") }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                           font.pixelSize: 11; lineHeight: 1.35
+                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody5
                            text: qsTr("Alerts: derived from Open-Meteo forecast thresholds (labelled, not official); US places also get official National Weather Service alerts (api.weather.gov). Severe alerts notify once via desktop notifications. Current location comes from GeoClue2 (the system location service) only — never guessed from your IP address; the place name for a fix is looked up from its coordinates via BigDataCloud.") }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                           font.pixelSize: 11; lineHeight: 1.35
+                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody5
                            text: qsTr("Free Open-Meteo quota is shared by this network (10,000 weighted calls/day, non-commercial). A refresh sends 2 requests per place, a search 1; places refresh one at a time so the app never bursts the limit.") } }
                     GlassGroup {
                         GlassIconButton { icon: "trash"
