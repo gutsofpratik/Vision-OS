@@ -169,24 +169,117 @@ bool ArchiveBackend::isArchivePath(const QString& path) const {
 }
 bool ArchiveBackend::toolFor(const QString& path, QString& exe,
                              QStringList& listArgs, QStringList& extractArgs,
-                             const QString& dest) const {
+                             const QString& dest, bool skipExisting) const {
     QString format = formatOf(path);
     if (format == QStringLiteral("zip")) {
         exe = QStandardPaths::findExecutable(QStringLiteral("unzip"));
         listArgs = {QStringLiteral("-l"), path};
-        extractArgs = {QStringLiteral("-o"), path, QStringLiteral("-d"), dest};
+        // -o overwrite / -n never overwrite (skip existing files).
+        extractArgs = {skipExisting ? QStringLiteral("-n")
+                                    : QStringLiteral("-o"),
+                       path, QStringLiteral("-d"), dest};
     } else if (format == QStringLiteral("tar")) {
         exe = QStandardPaths::findExecutable(QStringLiteral("tar"));
         listArgs = {QStringLiteral("-tvf"), path};
-        extractArgs = {QStringLiteral("-xvf"), path, QStringLiteral("-C"), dest};
+        extractArgs = {QStringLiteral("-xvf"), path,
+                       QStringLiteral("-C"), dest};
+        if (skipExisting)
+            extractArgs << QStringLiteral("--skip-old-files");
     } else {
         exe = QStandardPaths::findExecutable(QStringLiteral("7z"));
         listArgs = {QStringLiteral("l"), QStringLiteral("-slt"), path};
+        // -aoa overwrite all / -aos skip existing files.
         extractArgs = {QStringLiteral("x"), QStringLiteral("-y"),
                        QStringLiteral("-bsp1"),
+                       skipExisting ? QStringLiteral("-aos")
+                                    : QStringLiteral("-aoa"),
                        QStringLiteral("-o") + dest, path};
     }
     return !exe.isEmpty();
+}
+QStringList ArchiveBackend::conflictsIn(const QVariantList& rows,
+                                        const QString& dest) const {
+    QStringList conflicts;
+    QSet<QString> seen;
+    for (const QVariant& v : rows) {
+        QVariantMap row = v.toMap();
+        QString name = row.value(QStringLiteral("name")).toString();
+        while (name.endsWith(QLatin1Char('/'))) name.chop(1);
+        if (name.isEmpty() || seen.contains(name)) continue;
+        seen.insert(name);
+        // An ancestor that is a plain file (or link) blocks every
+        // entry under it, even when the entry itself does not exist.
+        const QStringList parts = name.split(QLatin1Char('/'));
+        QString cur = dest;
+        bool blocked = false;
+        for (int i = 0; i + 1 < parts.size(); ++i) {
+            cur += QLatin1Char('/') + parts.at(i);
+            QFileInfo ancestor(cur);
+            if ((ancestor.exists() || ancestor.isSymbolicLink())
+                && !ancestor.isDir())
+                blocked = true;
+        }
+        QFileInfo target(dest + QLatin1Char('/') + name);
+        bool exists = target.exists() || target.isSymbolicLink();
+        bool folderMerges = row.value(QStringLiteral("folder")).toBool()
+            && target.isDir() && !target.isSymbolicLink();
+        if (blocked || (exists && !folderMerges))
+            conflicts << name;
+    }
+    return conflicts;
+}
+void ArchiveBackend::clearConflict() {
+    m_conflictPending = false;
+    m_extractConflicts.clear();
+    m_pendingExtractPath.clear();
+    m_pendingDest.clear();
+    m_pendingEntryCount = 0;
+    m_pendingIntoNewFolder = false;
+}
+void ArchiveBackend::startExtract(const QString& full, const QString& dest,
+                                  bool intoNewFolder, int entryCount,
+                                  bool skipExisting, int conflictCount) {
+    QString exe; QStringList la, ea;
+    if (!toolFor(full, exe, la, ea, dest, skipExisting)) {
+        setStatus(QStringLiteral("No archive tool installed for this format. Nothing extracted."), true);
+        emit changed(); return;
+    }
+    if (intoNewFolder && !QDir().mkpath(dest)) {
+        setStatus(QStringLiteral("Could not create folder %1. Nothing extracted.").arg(dest), true);
+        emit changed(); return;
+    }
+    QString success;
+    if (conflictCount == 0)
+        success = QStringLiteral("Extracted %1 entries into %2")
+                      .arg(entryCount).arg(dest);
+    else if (skipExisting)
+        success = QStringLiteral("Extracted %1 into %2, skipping %3 existing item(s) — they were kept as they were.")
+                      .arg(QFileInfo(full).fileName()).arg(dest)
+                      .arg(conflictCount);
+    else
+        success = QStringLiteral("Extracted %1 entries into %2, replacing %3 existing item(s).")
+                      .arg(entryCount).arg(dest).arg(conflictCount);
+    runJob(Job::Extract, exe, ea,
+           QStringLiteral("Extracting %1").arg(QFileInfo(full).fileName()),
+           success);
+}
+void ArchiveBackend::resolveExtractConflict(bool replace) {
+    if (!m_conflictPending) return;
+    QString full = m_pendingExtractPath, dest = m_pendingDest;
+    int entries = m_pendingEntryCount;
+    int conflicts = m_extractConflicts.size();
+    bool intoNewFolder = m_pendingIntoNewFolder;
+    startExtract(full, dest, intoNewFolder, entries, !replace, conflicts);
+    // Started: the pause is over. Refused (busy / no tool): keep the
+    // choice pending so it can be retried or cancelled, with the
+    // reason already in the status line.
+    if (m_busy) { clearConflict(); emit changed(); }
+}
+void ArchiveBackend::cancelExtractConflict() {
+    if (!m_conflictPending) return;
+    clearConflict();
+    setStatus(QStringLiteral("Extract cancelled — nothing was written."), false);
+    emit changed();
 }
 int ArchiveBackend::parseListing(const QString& format, const QString& output,
                                  QVariantList& rows, QStringList& names,
@@ -253,8 +346,12 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
         qint64 size = 0;
         bool folder = false;
         auto flush = [&] {
+            // Some 7z builds omit "Folder = +"; the Attributes field
+            // still says it ("D drwxr-xr-x" vs "A -rw-r--r--").
+            bool isFolder = folder || attrs.startsWith(QLatin1Char('D'))
+                || attrs.contains(QStringLiteral(" d"));
             if (!name.isEmpty())
-                addRow(name, size, folder,
+                addRow(name, size, isFolder,
                        attrs.contains(QLatin1Char('l')), QString(),
                        QLatin1Char('-'));
             name.clear(); attrs.clear(); size = 0; folder = false;
@@ -325,6 +422,7 @@ void ArchiveBackend::cancel() {
     m_proc.kill();
 }
 void ArchiveBackend::list(const QString& path) {
+    clearConflict(); // a paused extract belongs to the previous archive
     QString full = expand(path);
     QString exe; QStringList la, ea;
     if (!QFileInfo(full).isFile()) {
@@ -362,6 +460,7 @@ bool ArchiveBackend::destinationExists(const QString& path) const {
     return !full.isEmpty() && QFileInfo::exists(full);
 }
 void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
+    clearConflict(); // superseded by this extract's own conflict check
     QString full = expand(path);
     QString exe; QStringList la, ea;
     if (!QFileInfo(full).isFile()) {
@@ -423,13 +522,23 @@ void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
         setStatus(QStringLiteral("Refused: %1. Nothing extracted.").arg(reason), true);
         emit changed(); return;
     }
-    if (intoNewFolder && !QDir().mkpath(dest)) {
-        setStatus(QStringLiteral("Could not create folder %1. Nothing extracted.").arg(dest), true);
+    // Never overwrite silently: if entries already exist in the
+    // destination, pause with the real list and write nothing until
+    // the user chooses Replace, Skip Existing or Cancel. (A fresh
+    // new-folder destination has no conflicts, so it never pauses.)
+    QStringList conflicts = conflictsIn(rows, dest);
+    if (!conflicts.isEmpty()) {
+        m_extractConflicts = conflicts;
+        m_pendingExtractPath = full;
+        m_pendingDest = dest;
+        m_pendingEntryCount = rows.size();
+        m_pendingIntoNewFolder = intoNewFolder;
+        m_conflictPending = true;
+        setStatus(QStringLiteral("%1 item(s) already exist in %2 — choose Replace, Skip Existing or Cancel. Nothing extracted yet.")
+                      .arg(conflicts.size()).arg(dest), false);
         emit changed(); return;
     }
-    runJob(Job::Extract, exe, ea,
-           QStringLiteral("Extracting %1").arg(QFileInfo(full).fileName()),
-           QStringLiteral("Extracted %1 entries into %2").arg(rows.size()).arg(dest));
+    startExtract(full, dest, intoNewFolder, rows.size(), false, 0);
 }
 void ArchiveBackend::addSources(const QStringList& paths) {
     int added = 0;
@@ -488,6 +597,7 @@ void ArchiveBackend::createFromSources(const QString& archivePath) {
     create(archivePath, m_sourcePaths);
 }
 void ArchiveBackend::create(const QString& archivePath, const QStringList& sources) {
+    clearConflict();
     QString dest = expand(archivePath);
     if (dest.isEmpty()) {
         setStatus(QStringLiteral("Give the new archive a name first."), true);
@@ -568,6 +678,7 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
 }
 
 void ArchiveBackend::verify(const QString& path) {
+    clearConflict();
     QString full = expand(path);
     if (!QFileInfo(full).isFile()) {
         setStatus(QStringLiteral("No such file: ") + full, true);
