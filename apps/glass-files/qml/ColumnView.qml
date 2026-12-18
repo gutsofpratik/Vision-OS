@@ -222,10 +222,14 @@ Item {
                         Repeater { model: root.previewTags
                             delegate: Rectangle { id: chip
                                 required property string modelData
-                                width: chipText.implicitWidth + 30; height: 24
+                                width: Math.min(chipText.implicitWidth + 30, 220)
+                                height: 24
                                 radius: 12; color: Theme.capsule
                                 border.color: Theme.hairline; border.width: 1
                                 Text { id: chipText; anchors.left: parent.left
+                                       anchors.right: parent.right
+                                       anchors.rightMargin: 22
+                                       elide: Text.ElideRight
                                        anchors.leftMargin: 10
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: chip.modelData
