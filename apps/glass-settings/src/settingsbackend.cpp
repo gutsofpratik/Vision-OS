@@ -3562,6 +3562,32 @@ static QString sysRootDir() {
     const QString env = qEnvironmentVariable("GLASS_SETTINGS_SYS_ROOT");
     return env.isEmpty() ? QStringLiteral("/sys") : env;
 }
+// Wi-Fi administrator requirements live in one polkit rules file
+// Settings owns outright. Only checked actions get a rule (they
+// require AUTH_ADMIN_KEEP); unchecked actions have no rule and
+// keep the system default — Settings never weakens a default to
+// YES. Marker comments make the re-read parse exact.
+static const QString kWifiAdminRulesPath = QStringLiteral(
+    "/etc/polkit-1/rules.d/49-vision-network.rules");
+static QVariantMap readWifiAdminChecks() {
+    QVariantMap m{{QStringLiteral("known"), true},
+                  {QStringLiteral("create"), false},
+                  {QStringLiteral("change"), false},
+                  {QStringLiteral("toggle"), false}};
+    QFile f(kWifiAdminRulesPath);
+    if (!f.exists()) return m; // no rule file = nothing checked
+    if (!f.open(QIODevice::ReadOnly)) {
+        m[QStringLiteral("known")] = false;
+        return m;
+    }
+    const QString text = QString::fromUtf8(f.readAll());
+    for (const QString& key : {QStringLiteral("create"),
+                               QStringLiteral("change"),
+                               QStringLiteral("toggle")})
+        m[key] = text.contains(
+            QStringLiteral("// vision-admin-check: ") + key);
+    return m;
+}
 void SettingsBackend::networkFail(const QString& error) {
     m_networkBusy = false; m_networkError = error;
     emit networkChanged();
@@ -3609,6 +3635,7 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                 && !tmp->vpnUuids.isEmpty()
                 && m_vpnAllTrafficCount == tmp->vpnUuids.size();
         }
+        m_wifiAdminChecks = readWifiAdminChecks();
         tmp->errors.removeDuplicates(); // e.g. nmcli absent fails
                                         // every step identically
         m_networkError = tmp->errors.join(QLatin1Char('\n'));
@@ -3618,10 +3645,80 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
     // Sharing + DNSSEC reads follow the SSH rule: a tool that
     // cannot answer marks the row unknown, it does not banner the
     // whole pane (CUPS stopped / resolved inactive are normal).
-    auto readSharing = [this, tmp, finish] {
+    auto readDnssec = [this, tmp, finish] {
+        if (tmp->primaryDevice.isEmpty()) { finish(); return; }
+        run(QStringLiteral("resolvectl"),
+            {QStringLiteral("status"), tmp->primaryDevice},
+            8000,
+            QStringLiteral("Install systemd-resolved for DNSSEC."),
+            [this, finish](const CmdResult& r) {
+            bool known = false, on = false;
+            if (r.ok)
+                for (const QString& line :
+                     r.out.split(QLatin1Char('\n'))) {
+                    const QString t = line.trimmed();
+                    if (!t.startsWith(
+                            QStringLiteral("DNSSEC setting:")))
+                        continue;
+                    const QString v = t.mid(15).trimmed();
+                    known = true;
+                    on = v == QStringLiteral("yes");
+                }
+            m_networkInfo[QStringLiteral("dnssecKnown")] = known;
+            m_networkInfo[QStringLiteral("dnssec")] = on;
+            finish();
+        });
+    };
+    // Hotspot clients from the neighbour table of the hotspot
+    // interface (iw is not in the package list; `ip` is base).
+    // A device that just left can linger as STALE briefly — the
+    // row detail says so instead of claiming a live station list.
+    auto readHotspotClients = [this, readDnssec] {
+        if (!m_hotspotActive) {
+            m_hotspotClients = tr("Hotspot is off");
+            readDnssec(); return;
+        }
+        if (m_wifiDevice.isEmpty()) {
+            m_hotspotClients = tr("Unknown — no Wi-Fi interface");
+            readDnssec(); return;
+        }
+        run(QStringLiteral("ip"),
+            {QStringLiteral("neigh"), QStringLiteral("show"),
+             QStringLiteral("dev"), m_wifiDevice},
+            8000,
+            QStringLiteral("Install iproute2 (it is in the base "
+                           "system) to list hotspot devices."),
+            [this, readDnssec](const CmdResult& r) {
+            if (!r.ok) {
+                m_hotspotClients = tr("Unknown — %1").arg(r.error);
+                readDnssec(); return;
+            }
+            QStringList addrs;
+            for (const QString& line :
+                 r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const QStringList f = line.simplified()
+                    .split(QLatin1Char(' '));
+                // "<ip> lladdr <mac> <STATE>"; FAILED/INCOMPLETE
+                // entries never completed ARP/NDP — not devices.
+                if (f.size() < 4
+                    || !f.contains(QStringLiteral("lladdr"))
+                    || f.last() == QStringLiteral("FAILED")
+                    || f.last() == QStringLiteral("INCOMPLETE"))
+                    continue;
+                if (!addrs.contains(f.first()))
+                    addrs.append(f.first());
+            }
+            m_hotspotClients = addrs.isEmpty()
+                ? tr("No devices connected")
+                : tr("%1 device(s) · %2").arg(addrs.size())
+                      .arg(addrs.join(QStringLiteral(", ")));
+            readDnssec();
+        });
+    };
+    auto readSharing = [this, readHotspotClients] {
         run(QStringLiteral("cupsctl"), {}, 8000,
             QStringLiteral("Install CUPS (cups) for printer sharing."),
-            [this, tmp, finish](const CmdResult& r) {
+            [this, readHotspotClients](const CmdResult& r) {
             m_printerSharingKnown = false;
             if (r.ok)
                 for (const QString& line :
@@ -3639,7 +3736,7 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                 8000, QStringLiteral("Install systemd (it is in the "
                                      "base system) to read service "
                                      "state."),
-                [this, tmp, finish](const CmdResult& r2) {
+                [this, readHotspotClients](const CmdResult& r2) {
                 const QString state = r2.out.trimmed();
                 m_bluetoothSharingKnown =
                     state == QStringLiteral("active")
@@ -3649,28 +3746,20 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                     || state == QStringLiteral("deactivating");
                 m_bluetoothSharing =
                     state == QStringLiteral("active");
-                if (tmp->primaryDevice.isEmpty()) { finish(); return; }
-                run(QStringLiteral("resolvectl"),
-                    {QStringLiteral("status"), tmp->primaryDevice},
-                    8000,
-                    QStringLiteral("Install systemd-resolved for "
-                                   "DNSSEC."),
-                    [this, finish](const CmdResult& r3) {
-                    bool known = false, on = false;
-                    if (r3.ok)
-                        for (const QString& line :
-                             r3.out.split(QLatin1Char('\n'))) {
-                            const QString t = line.trimmed();
-                            if (!t.startsWith(
-                                    QStringLiteral("DNSSEC setting:")))
-                                continue;
-                            const QString v = t.mid(15).trimmed();
-                            known = true;
-                            on = v == QStringLiteral("yes");
-                        }
-                    m_networkInfo[QStringLiteral("dnssecKnown")] = known;
-                    m_networkInfo[QStringLiteral("dnssec")] = on;
-                    finish();
+                // File/media sharing: unit existence is part of
+                // the read — a missing Samba/Rygel unit is
+                // known=false, never a guessed off.
+                readUnitState(QStringLiteral("smb"), false,
+                    [this, readHotspotClients](bool known, bool active) {
+                    m_fileSharingKnown = known;
+                    m_fileSharing = active;
+                    readUnitState(QStringLiteral("rygel"), true,
+                        [this, readHotspotClients](bool known2,
+                                                   bool active2) {
+                        m_mediaSharingKnown = known2;
+                        m_mediaSharing = active2;
+                        readHotspotClients();
+                    });
                 });
             });
         });
@@ -3789,6 +3878,29 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                 if (!v.isEmpty()) m_hotspotSsid = v;
             } else if (pr.key == QStringLiteral("hotspotPsk")) {
                 m_hotspotPassword = v;
+            } else if (pr.key == QStringLiteral("dot1xEap")) {
+                // 802-1x.eap is a list ("peap;"); the pane shows
+                // the first method, empty = not an enterprise
+                // profile yet.
+                const QString eap = v.section(QLatin1Char(';'), 0, 0)
+                                        .trimmed().toLower();
+                m_networkInfo[QStringLiteral("dot1xEap")] =
+                    eap == QStringLiteral("peap") ? tr("PEAP")
+                    : eap == QStringLiteral("tls")
+                        ? tr("TLS (certificate)")
+                    : eap == QStringLiteral("ttls") ? tr("TTLS")
+                    : eap == QStringLiteral("leap") ? tr("LEAP")
+                    : eap;
+                m_networkInfo[QStringLiteral("dot1xKnown")] = r.ok;
+            } else if (pr.key == QStringLiteral("dot1xIdentity")) {
+                m_networkInfo[QStringLiteral("dot1xIdentity")] = v;
+            } else if (pr.key == QStringLiteral("dot1xCaCert")) {
+                m_networkInfo[QStringLiteral("dot1xCaCert")] =
+                    v.startsWith(QStringLiteral("file://"))
+                        ? v.mid(7) : v;
+            } else if (pr.key == QStringLiteral("dot1xAuto")) {
+                m_networkInfo[QStringLiteral("dot1xAutoJoin")] =
+                    v == QStringLiteral("yes");
             } else if (pr.key == QStringLiteral("hotspotBand")) {
                 m_hotspotBand = v == QStringLiteral("a")
                         ? tr("5 GHz")
@@ -3843,6 +3955,19 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             props->append({tmp->wifiUuid,
                            QStringLiteral("802-11-wireless.mode"),
                            QStringLiteral("hotspotMode"), false});
+            // 802.1X fields of the joined Wi-Fi profile.
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-1x.eap"),
+                           QStringLiteral("dot1xEap"), false});
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-1x.identity"),
+                           QStringLiteral("dot1xIdentity"), false});
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-1x.ca-cert"),
+                           QStringLiteral("dot1xCaCert"), false});
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("connection.autoconnect"),
+                           QStringLiteral("dot1xAuto"), false});
         }
         if (!tmp->ethUuid.isEmpty())
             props->append({tmp->ethUuid,
@@ -4777,6 +4902,485 @@ void SettingsBackend::setBluetoothSharing(bool on) {
                                                    : tr("inactive"))
                              : tr("unknown"));
             emit networkChanged();
+        });
+    });
+}
+
+void SettingsBackend::readUnitState(const QString& unit, bool user,
+        std::function<void(bool, bool)> done) {
+    QStringList args;
+    if (user) args << QStringLiteral("--user");
+    args << QStringLiteral("show") << QStringLiteral("-p")
+         << QStringLiteral("LoadState") << QStringLiteral("-p")
+         << QStringLiteral("ActiveState") << unit;
+    run(QStringLiteral("systemctl"), args, 8000,
+        QStringLiteral("Install systemd (it is in the base system) "
+                       "to read service state."),
+        [done](const CmdResult& r) {
+        QString load, active;
+        for (const QString& line : r.out.split(QLatin1Char('\n'))) {
+            const QString t = line.trimmed();
+            if (t.startsWith(QStringLiteral("LoadState=")))
+                load = t.mid(10);
+            else if (t.startsWith(QStringLiteral("ActiveState=")))
+                active = t.mid(12);
+        }
+        // not-found = package absent; masked = present but
+        // administratively blocked (known, and starting it
+        // surfaces systemctl's exact error).
+        done(load == QStringLiteral("loaded")
+                 || load == QStringLiteral("masked"),
+             active == QStringLiteral("active"));
+    });
+}
+void SettingsBackend::setFileSharing(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    // Existence first: no password prompt for a package that is
+    // not installed.
+    readUnitState(QStringLiteral("smb"), false,
+        [this, on](bool known, bool) {
+        if (!known) {
+            networkFail(tr("Samba is not installed (smb.service "
+                           "not found), so there is no file sharing "
+                           "to turn %1. Install samba first.")
+                            .arg(on ? tr("on") : tr("off")));
+            return;
+        }
+        run(QStringLiteral("pkexec"),
+            {QStringLiteral("systemctl"),
+             on ? QStringLiteral("enable") : QStringLiteral("disable"),
+             QStringLiteral("--now"), QStringLiteral("smb"),
+             QStringLiteral("nmb")},
+            120000,
+            tr("Install polkit (it is in the Vision package list) "
+               "so Settings can ask for administrator approval."),
+            [this, on](const CmdResult& r) {
+            const QString setError = r.ok ? QString() : r.error;
+            readNetwork([this, on, setError] {
+                m_networkBusy = false;
+                if (!setError.isEmpty()) m_networkError = setError;
+                else if (!m_fileSharingKnown || m_fileSharing != on)
+                    m_networkError = tr(
+                        "File sharing was turned %1, but smb.service "
+                        "still reports %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             m_fileSharingKnown
+                                 ? (m_fileSharing ? tr("active")
+                                                  : tr("inactive"))
+                                 : tr("unknown"));
+                emit networkChanged();
+            });
+        });
+    });
+}
+void SettingsBackend::setMediaSharing(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    readUnitState(QStringLiteral("rygel"), true,
+        [this, on](bool known, bool) {
+        if (!known) {
+            networkFail(tr("Rygel is not installed (rygel.service "
+                           "not found), so there is no media sharing "
+                           "to turn %1. Install rygel first.")
+                            .arg(on ? tr("on") : tr("off")));
+            return;
+        }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             on ? QStringLiteral("enable") : QStringLiteral("disable"),
+             QStringLiteral("--now"), QStringLiteral("rygel")},
+            30000,
+            QStringLiteral("Install rygel for media sharing."),
+            [this, on](const CmdResult& r) {
+            const QString setError = r.ok ? QString() : r.error;
+            readNetwork([this, on, setError] {
+                m_networkBusy = false;
+                if (!setError.isEmpty()) m_networkError = setError;
+                else if (!m_mediaSharingKnown || m_mediaSharing != on)
+                    m_networkError = tr(
+                        "Media sharing was turned %1, but "
+                        "rygel.service still reports %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             m_mediaSharingKnown
+                                 ? (m_mediaSharing ? tr("active")
+                                                   : tr("inactive"))
+                                 : tr("unknown"));
+                emit networkChanged();
+            });
+        });
+    });
+}
+void SettingsBackend::setWifiAdminCheck(const QString& key, bool on) {
+    if (key != QStringLiteral("create")
+            && key != QStringLiteral("change")
+            && key != QStringLiteral("toggle")) {
+        networkFail(tr("Unknown administrator requirement: %1")
+                        .arg(key));
+        return;
+    }
+    if (m_networkBusy) return;
+    QVariantMap want = readWifiAdminChecks();
+    want[key] = on;
+    // One rule per checked action; unchecked actions get no rule
+    // and keep the system default.
+    static const QMap<QString, QStringList> actions{
+        {QStringLiteral("create"),
+         {QStringLiteral("org.freedesktop.NetworkManager."
+                         "wifi.share.open"),
+          QStringLiteral("org.freedesktop.NetworkManager."
+                         "wifi.share.protected")}},
+        {QStringLiteral("change"),
+         {QStringLiteral("org.freedesktop.NetworkManager."
+                         "network-control")}},
+        {QStringLiteral("toggle"),
+         {QStringLiteral("org.freedesktop.NetworkManager."
+                         "enable-disable-wifi")}}};
+    QString content = QStringLiteral(
+        "// Managed by Vision Settings — Wi-Fi administrator\n"
+        "// requirements. Checked actions require administrator\n"
+        "// authentication; actions without a rule keep the\n"
+        "// system default.\n"
+        "polkit.addRule(function(action, subject) {\n");
+    bool any = false;
+    for (auto it = actions.constBegin(); it != actions.constEnd();
+         ++it) {
+        if (!want.value(it.key()).toBool()) continue;
+        any = true;
+        content += QStringLiteral("    // vision-admin-check: %1\n"
+                                  "    if (")
+                       .arg(it.key());
+        QStringList conds;
+        for (const QString& a : it.value())
+            conds.append(QStringLiteral("action.id == \"%1\"").arg(a));
+        content += conds.join(QStringLiteral(" ||\n        "))
+            + QStringLiteral(")\n        return "
+                             "polkit.Result.AUTH_ADMIN_KEEP;\n");
+    }
+    content += QStringLiteral("});\n");
+    QStringList args;
+    if (any) {
+        const QString dir = QStandardPaths::writableLocation(
+            QStandardPaths::CacheLocation);
+        QDir().mkpath(dir);
+        const QString tmp = dir + QStringLiteral(
+            "/vision-network.rules");
+        QFile f(tmp);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)
+                || f.write(content.toUtf8()) < 0) {
+            networkFail(tr("Could not stage the polkit rules "
+                           "file at %1.").arg(tmp));
+            return;
+        }
+        f.close();
+        args = {QStringLiteral("install"), QStringLiteral("-m"),
+                QStringLiteral("0644"), tmp, kWifiAdminRulesPath};
+    } else {
+        args = {QStringLiteral("rm"), QStringLiteral("-f"),
+                kWifiAdminRulesPath};
+    }
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("pkexec"), args, 120000,
+        tr("Install polkit (it is in the Vision package list) so "
+           "Settings can ask for administrator approval."),
+        [this, key, on, want](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, key, on, want, setError] {
+            m_networkBusy = false;
+            const bool settled =
+                m_wifiAdminChecks.value(QStringLiteral("known"))
+                        .toBool()
+                && m_wifiAdminChecks.value(key).toBool() == on;
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (!settled)
+                m_networkError = tr(
+                    "The administrator requirement was turned %1, "
+                    "but %2 does not confirm it.")
+                    .arg(on ? tr("on") : tr("off"),
+                         kWifiAdminRulesPath);
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::createVpn(const QString& type, const QString& name,
+                                const QString& server,
+                                const QString& account,
+                                const QString& auth) {
+    const QString nm = name.trimmed(), srv = server.trimmed(),
+                  acct = account.trimmed();
+    if (nm.isEmpty() || srv.isEmpty()) {
+        networkFail(tr("A display name and a server address are "
+                       "both needed to create a VPN configuration."));
+        return;
+    }
+    static const QRegularExpression serverRe(QStringLiteral(
+        "^[A-Za-z0-9._:\\[\\]-]+$"));
+    if (!serverRe.match(srv).hasMatch()
+            || acct.contains(QLatin1Char(','))
+            || acct.contains(QLatin1Char('\n'))) {
+        networkFail(tr("Server address or account name contains "
+                       "characters NetworkManager cannot use: %1")
+                        .arg(srv));
+        return;
+    }
+    QString plugin, data;
+    if (type == tr("WireGuard")) {
+        networkFail(tr("WireGuard cannot be created from a server "
+                       "address alone — it needs keys. Import a "
+                       "WireGuard .conf file below instead."));
+        return;
+    } else if (type == tr("OpenVPN")) {
+        if (auth == tr("Shared secret")) {
+            networkFail(tr("OpenVPN shared-secret profiles need a "
+                           "static key file — import an .ovpn "
+                           "configuration below instead."));
+            return;
+        }
+        plugin = QStringLiteral("openvpn");
+        data = QStringLiteral("remote=%1, connection-type=%2")
+                   .arg(srv, auth == tr("Certificate")
+                                 ? QStringLiteral("tls")
+                                 : QStringLiteral("password"));
+        if (!acct.isEmpty())
+            data += QStringLiteral(", username=%1").arg(acct);
+    } else if (type == tr("IKEv2")) {
+        plugin = QStringLiteral("strongswan");
+        data = QStringLiteral("address=%1, method=%2")
+                   .arg(srv, auth == tr("Certificate")
+                                 ? QStringLiteral("cert")
+                             : auth == tr("Shared secret")
+                                 ? QStringLiteral("psk")
+                                 : QStringLiteral("eap"));
+        if (!acct.isEmpty())
+            data += QStringLiteral(", user=%1").arg(acct);
+    } else if (type.startsWith(QStringLiteral("L2TP"))) {
+        if (auth != tr("Password")) {
+            networkFail(tr("L2TP/IPsec here uses account password "
+                           "authentication; choose Password, or "
+                           "import a configuration instead."));
+            return;
+        }
+        plugin = QStringLiteral("l2tp");
+        data = QStringLiteral("gateway=%1, ipsec-enabled=yes")
+                   .arg(srv);
+        if (!acct.isEmpty())
+            data += QStringLiteral(", user=%1").arg(acct);
+    } else {
+        networkFail(tr("Unknown VPN type: %1").arg(type));
+        return;
+    }
+    if (m_networkBusy) return;
+    int before = 0;
+    for (const QVariant& v : m_vpns)
+        if (v.toMap().value(QStringLiteral("name")).toString() == nm)
+            ++before;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("add"),
+         QStringLiteral("type"), QStringLiteral("vpn"),
+         QStringLiteral("vpn-type"), plugin,
+         QStringLiteral("con-name"), nm,
+         QStringLiteral("connection.autoconnect"),
+         QStringLiteral("no"),
+         QStringLiteral("vpn.data"), data},
+        30000, kNmHint,
+        [this, nm, before](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, nm, before, setError] {
+            m_networkBusy = false;
+            int after = 0;
+            for (const QVariant& v : m_vpns)
+                if (v.toMap().value(QStringLiteral("name"))
+                            .toString() == nm)
+                    ++after;
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (after <= before)
+                m_networkError = tr(
+                    "NetworkManager accepted the configuration, "
+                    "but “%1” does not appear in the VPN list.")
+                    .arg(nm);
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::importVpn(const QString& type,
+                                const QString& path) {
+    QString file = path.trimmed();
+    if (file.startsWith(QStringLiteral("file://")))
+        file = QUrl(file).toLocalFile();
+    if (file.startsWith(QStringLiteral("~/")))
+        file = QDir::homePath() + file.mid(1);
+    const QString kind = type == tr("WireGuard")
+            ? QStringLiteral("wireguard")
+        : type == tr("OpenVPN") ? QStringLiteral("openvpn")
+                                : QString();
+    if (kind.isEmpty()) {
+        networkFail(tr("nmcli can only import WireGuard (.conf) "
+                       "and OpenVPN (.ovpn) files; %1 "
+                       "configurations are created above instead.")
+                        .arg(type));
+        return;
+    }
+    if (file.isEmpty() || !QFileInfo::exists(file)) {
+        networkFail(tr("No configuration file at %1.")
+                        .arg(file.isEmpty() ? tr("(empty path)")
+                                            : file));
+        return;
+    }
+    if (m_networkBusy) return;
+    QSet<QString> before;
+    for (const QVariant& v : m_vpns)
+        before.insert(v.toMap().value(QStringLiteral("uuid"))
+                          .toString());
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("import"),
+         QStringLiteral("type"), kind,
+         QStringLiteral("file"), file},
+        30000, kNmHint,
+        [this, before](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, before, setError] {
+            // An imported profile must not auto-connect before
+            // the user has seen it: turn autoconnect off on the
+            // newly appeared profile(s), then re-read to settle.
+            QVector<QStringList> jobs;
+            for (const QVariant& v : m_vpns) {
+                const QString uuid = v.toMap()
+                    .value(QStringLiteral("uuid")).toString();
+                if (!before.contains(uuid))
+                    jobs.append({uuid,
+                        QStringLiteral("connection.autoconnect"),
+                        QStringLiteral("no")});
+            }
+            if (!setError.isEmpty() || jobs.isEmpty()) {
+                m_networkBusy = false;
+                m_networkError = !setError.isEmpty()
+                    ? setError
+                    : tr("NetworkManager imported the file, but no "
+                         "new VPN configuration appears in the "
+                         "list.");
+                emit networkChanged();
+                return;
+            }
+            nmModifyMany(jobs, [this](const QString& writeError) {
+                readNetwork([this, writeError] {
+                    m_networkBusy = false;
+                    if (!writeError.isEmpty())
+                        m_networkError = writeError;
+                    emit networkChanged();
+                });
+            });
+        });
+    });
+}
+void SettingsBackend::setDot1xAuth(const QString& label) {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("wifiUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active Wi-Fi connection — 802.1X is "
+                       "set on the joined network's profile."));
+        return;
+    }
+    const QString eap = label == tr("PEAP")
+            ? QStringLiteral("peap")
+        : label == tr("TLS (certificate)")
+            ? QStringLiteral("tls")
+        : label == tr("TTLS") ? QStringLiteral("ttls")
+        : label == tr("LEAP") ? QStringLiteral("leap") : QString();
+    if (eap.isEmpty()) {
+        networkFail(tr("Unknown 802.1X authentication: %1")
+                        .arg(label));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    nmModifyMany({{uuid,
+                   QStringLiteral("802-11-wireless-security."
+                                  "key-mgmt"),
+                   QStringLiteral("wpa-eap")},
+                  {uuid, QStringLiteral("802-1x.eap"), eap}},
+        [this, label](const QString& setError) {
+        readNetwork([this, label, setError] {
+            m_networkBusy = false;
+            const QString got = m_networkInfo
+                .value(QStringLiteral("dot1xEap")).toString();
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (got != label)
+                m_networkError = tr(
+                    "802.1X authentication was set to %1, but "
+                    "NetworkManager still reports %2.")
+                    .arg(label, got.isEmpty() ? tr("none") : got);
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::applyDot1xIdentity(const QString& username,
+                                         const QString& caCertPath) {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("wifiUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active Wi-Fi connection — 802.1X is "
+                       "set on the joined network's profile."));
+        return;
+    }
+    QString cert = caCertPath.trimmed();
+    if (cert.startsWith(QStringLiteral("file://")))
+        cert = QUrl(cert).toLocalFile();
+    if (cert.startsWith(QStringLiteral("~/")))
+        cert = QDir::homePath() + cert.mid(1);
+    if (!cert.isEmpty() && !QFileInfo::exists(cert)) {
+        networkFail(tr("No CA certificate file at %1.").arg(cert));
+        return;
+    }
+    if (m_networkBusy) return;
+    const QString user = username.trimmed();
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    nmModifyMany({{uuid, QStringLiteral("802-1x.identity"), user},
+                  {uuid, QStringLiteral("802-1x.ca-cert"), cert}},
+        [this, user, cert](const QString& setError) {
+        readNetwork([this, user, cert, setError] {
+            m_networkBusy = false;
+            const QString gotUser = m_networkInfo
+                .value(QStringLiteral("dot1xIdentity")).toString();
+            const QString gotCert = m_networkInfo
+                .value(QStringLiteral("dot1xCaCert")).toString();
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (gotUser != user || gotCert != cert)
+                m_networkError = tr(
+                    "802.1X identity was saved, but NetworkManager "
+                    "reports username “%1” and CA certificate "
+                    "“%2”.").arg(gotUser, gotCert);
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::setDot1xAutoJoin(bool on) {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("wifiUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active Wi-Fi connection — auto-join is "
+                       "set on the joined network's profile."));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    nmModify(uuid, QStringLiteral("connection.autoconnect"),
+             on ? QStringLiteral("yes") : QStringLiteral("no"),
+             [this, on](const QString& setError) {
+        readNetwork([this, on, setError] {
+            m_networkBusy = false;
+            const bool got = m_networkInfo
+                .value(QStringLiteral("dot1xAutoJoin")).toBool();
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (got != on)
+                m_networkError = tr(
+                    "Connect automatically was turned %1, but "
+                    "NetworkManager still reports it %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         got ? tr("on") : tr("off"));
+            emit networkChanged();
+            refreshKnownWifi(); // per-network list must agree
         });
     });
 }
@@ -6985,15 +7589,80 @@ void SettingsBackend::readFirewall(std::function<void()> done) {
         emit connectChanged();
         if (done) done();
     };
+    // Block-all state, read after the tool is known: firewalld
+    // default-zone target (needs the daemon answering), or the
+    // ufw default incoming policy from /etc/default/ufw (ufw
+    // status itself needs root). Anything else stays unknown.
+    auto readBlockAll = [this, tmp, finish] {
+        QString installed;
+        if (!QStandardPaths::findExecutable(
+                QStringLiteral("firewall-cmd")).isEmpty())
+            installed = QStringLiteral("firewalld");
+        else if (!QStandardPaths::findExecutable(
+                     QStringLiteral("ufw")).isEmpty())
+            installed = QStringLiteral("ufw");
+        else if (!QStandardPaths::findExecutable(
+                     QStringLiteral("nft")).isEmpty())
+            installed = QStringLiteral("nftables");
+        const QString tool = !tmp->activeTool.isEmpty()
+            ? tmp->activeTool : installed;
+        m_blockAllKnown = false;
+        m_blockAll = false;
+        m_firewallZone.clear();
+        if (tool == QStringLiteral("ufw")) {
+            QFile f(QStringLiteral("/etc/default/ufw"));
+            if (f.open(QIODevice::ReadOnly)) {
+                for (const QString& line :
+                     QString::fromUtf8(f.readAll())
+                         .split(QLatin1Char('\n'))) {
+                    const QString t = line.trimmed();
+                    if (!t.startsWith(QStringLiteral(
+                            "DEFAULT_INPUT_POLICY=")))
+                        continue;
+                    const QString v = t.mid(21).trimmed()
+                        .remove(QLatin1Char('"'))
+                        .remove(QLatin1Char('\'')).toUpper();
+                    m_blockAllKnown = true;
+                    m_blockAll = v == QStringLiteral("DROP")
+                        || v == QStringLiteral("REJECT");
+                }
+            }
+            finish(); return;
+        }
+        if (tool != QStringLiteral("firewalld")
+                || tmp->activeTool != QStringLiteral("firewalld")) {
+            finish(); return;
+        }
+        run(QStringLiteral("firewall-cmd"),
+            {QStringLiteral("--get-default-zone")}, 8000,
+            tr("Install firewalld for the firewall backend."),
+            [this, finish](const CmdResult& r) {
+            const QString zone = r.out.trimmed();
+            if (!r.ok || zone.isEmpty()) { finish(); return; }
+            m_firewallZone = zone;
+            run(QStringLiteral("firewall-cmd"),
+                {QStringLiteral("--zone=%1").arg(zone),
+                 QStringLiteral("--get-target")}, 8000,
+                tr("Install firewalld for the firewall backend."),
+                [this, finish](const CmdResult& r2) {
+                if (r2.ok) {
+                    m_blockAllKnown = true;
+                    m_blockAll = r2.out.trimmed().toUpper()
+                        == QStringLiteral("DROP");
+                }
+                finish();
+            });
+        });
+    };
     // systemd units, in preference order; is-active exits non-zero
     // for inactive, the word on stdout is the state either way.
     auto checkUnits = std::make_shared<std::function<void(int)>>();
     static const QStringList units = {QStringLiteral("firewalld"),
                                       QStringLiteral("ufw"),
                                       QStringLiteral("nftables")};
-    *checkUnits = [this, tmp, finish, checkUnits](int i) {
+    *checkUnits = [this, tmp, readBlockAll, checkUnits](int i) {
         if (i >= units.size() || !tmp->activeTool.isEmpty()) {
-            finish(); return;
+            readBlockAll(); return;
         }
         run(QStringLiteral("systemctl"),
             {QStringLiteral("is-active"), units.at(i)}, 8000,
@@ -7101,6 +7770,86 @@ void SettingsBackend::setStealthMode(bool on) {
                              ? (m_stealth ? tr("on") : tr("off"))
                              : tr("unknown"));
             emit connectChanged();
+        });
+    });
+}
+
+void SettingsBackend::setBlockAllIncoming(bool on) {
+    if (m_firewallBusy) return;
+    if (m_firewallTool.isEmpty()) {
+        m_firewallError = tr("No firewall tool is installed, so "
+            "incoming connections cannot be blocked. Install "
+            "firewalld or ufw first.");
+        emit connectChanged();
+        return;
+    }
+    if (m_firewallTool == QStringLiteral("nftables")) {
+        m_firewallError = tr("nftables rules are hand-managed on "
+            "this computer, so Settings will not rewrite them. "
+            "Block-all needs firewalld or ufw.");
+        emit connectChanged();
+        return;
+    }
+    if (m_firewallTool == QStringLiteral("firewalld")
+            && !m_firewallEnabled) {
+        m_firewallError = tr("firewalld is off — turn Firewall on "
+            "first, then block-all applies to its default zone.");
+        emit connectChanged();
+        return;
+    }
+    m_firewallBusy = true; m_firewallError.clear();
+    emit connectChanged();
+    auto settle = [this, on](const QString& writeError) {
+        readFirewall([this, on, writeError] {
+            m_firewallBusy = false;
+            if (!writeError.isEmpty())
+                m_firewallError = writeError;
+            else if (!m_blockAllKnown || m_blockAll != on)
+                m_firewallError = tr(
+                    "Block all incoming was turned %1, but %2 "
+                    "still reports it %3.")
+                    .arg(on ? tr("on") : tr("off"), m_firewallTool,
+                         m_blockAllKnown
+                             ? (m_blockAll ? tr("on") : tr("off"))
+                             : tr("unknown"));
+            emit connectChanged();
+        });
+    };
+    if (m_firewallTool == QStringLiteral("ufw")) {
+        run(QStringLiteral("pkexec"),
+            {QStringLiteral("ufw"), QStringLiteral("default"),
+             on ? QStringLiteral("deny") : QStringLiteral("allow"),
+             QStringLiteral("incoming")},
+            120000,
+            tr("Install polkit (it is in the Vision package list) "
+               "so Settings can ask for administrator approval."),
+            [settle](const CmdResult& r) {
+            settle(r.ok ? QString() : r.error);
+        });
+        return;
+    }
+    // firewalld: runtime target now, permanent target so it
+    // survives reload/reboot. firewall-cmd asks polkit itself
+    // (administrator approval may be asked); each failure
+    // surfaces its exact stderr and the re-read settles.
+    const QString zone = m_firewallZone.isEmpty()
+        ? QStringLiteral("public") : m_firewallZone;
+    const QString target = on ? QStringLiteral("DROP")
+                              : QStringLiteral("default");
+    run(QStringLiteral("firewall-cmd"),
+        {QStringLiteral("--zone=%1").arg(zone),
+         QStringLiteral("--set-target=%1").arg(target)},
+        120000, tr("Install firewalld for the firewall backend."),
+        [this, zone, target, settle](const CmdResult& r) {
+        if (!r.ok) { settle(r.error); return; }
+        run(QStringLiteral("firewall-cmd"),
+            {QStringLiteral("--permanent"),
+             QStringLiteral("--zone=%1").arg(zone),
+             QStringLiteral("--set-target=%1").arg(target)},
+            120000,
+            tr("Install firewalld for the firewall backend."),
+            [settle](const CmdResult& r2) {
+            settle(r2.ok ? QString() : r2.error);
         });
     });
 }
