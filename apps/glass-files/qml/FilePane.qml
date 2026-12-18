@@ -46,6 +46,10 @@ Item {
         if (model.specialMode === "recents") return qsTr("Recents")
         if (model.tagFilter.length > 0)
             return qsTr("Tag: %1").arg(model.tagFilter)
+        if (model.path === model.standardPath("trash"))
+            return qsTr("Trash")
+        if (model.path === model.standardPath("home"))
+            return qsTr("Home")
         const parts = model.path.split("/").filter(
                           function(p) { return p.length > 0 })
         return parts.length > 0 ? parts[parts.length - 1]
@@ -156,8 +160,8 @@ Item {
                     ? root.dropHandler("probe", drag, root.model.path,
                                        root.model) : ""
                 if (dropAction.length > 0)
-                    drag.accept(dropAction === "copy" ? Qt.CopyAction
-                                                       : Qt.MoveAction)
+                    drag.accept(dropAction === "move" ? Qt.MoveAction
+                                                       : Qt.CopyAction)
                 else drag.accepted = false }
             onExited: dropAction = ""
             onDropped: drop => {
@@ -166,7 +170,7 @@ Item {
                                        root.model) : ""
                 dropAction = ""
                 if (a.length > 0)
-                    drop.accept(a === "copy" ? Qt.CopyAction : Qt.MoveAction)
+                    drop.accept(a === "move" ? Qt.MoveAction : Qt.CopyAction)
                 else drop.accepted = false }
             Rectangle { anchors.fill: parent; anchors.margins: 6
                 radius: 14; visible: opacity > 0.01
