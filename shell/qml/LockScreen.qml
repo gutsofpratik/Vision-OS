@@ -38,6 +38,7 @@ Window {
     property string clockAppearance: "Glass"
     property string showNamePhoto: "Name and photo"
     property bool showLockMessage: false
+    property string lockMessage: ""
     property bool showHints: false
     property bool showPowerButtons: true
     function lockPref(key, fallback) {
@@ -53,6 +54,8 @@ Window {
             "lock-screen-show-a-message-when-locked", false) === true
             || win.lockPref("lock-screen-show-a-message-when-locked",
                             false) === "true"
+        win.lockMessage = String(win.lockPref(
+            "lock-screen-lock-message", "")).trim()
         win.showHints = win.lockPref(
             "lock-screen-show-password-hints", false) === true
             || win.lockPref("lock-screen-show-password-hints",
@@ -351,7 +354,11 @@ Window {
                    font.letterSpacing: -clockCol.clockSize * 0.04 } }
         Text { visible: win.showLockMessage
                anchors.horizontalCenter: parent.horizontalCenter
-               text: "This computer is locked"
+               width: Math.min(implicitWidth, parent.width - 80)
+               horizontalAlignment: Text.AlignHCenter
+               elide: Text.ElideRight
+               text: win.lockMessage !== "" ? win.lockMessage
+                     : "This computer is locked"
                color: win.inkSoft; font.family: Theme.font
                font.pixelSize: Theme.callout; font.weight: Font.Medium }
         function tick() { var n = new Date()
