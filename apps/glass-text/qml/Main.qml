@@ -49,7 +49,7 @@ GlassWindow {
             else win.openPath(args[i])
         }
     }
-    // docs: [{path, text, dirty, status}]
+    // docs: [{path, text, dirty, status, format}]
     property var docs: []
     property int current: -1
     property int pendingClose: -1
@@ -73,9 +73,10 @@ GlassWindow {
     function untitledPath() {
         if (win.docs.length === 0) return Doc.defaultPath()
         return "~/Documents/untitled-" + (win.docs.length + 1) + ".txt" }
-    function newTab(path, text) {
+    function newTab(path, text, format) {
         win.docs = win.docs.concat([{ path: path, text: text, dirty: false,
-                                       status: qsTr("new document") }])
+                                       status: qsTr("new document"),
+                                       format: format || qsTr("UTF-8 · LF") }])
         win.current = win.docs.length - 1; win.syncEditor() }
     function syncEditor() {
         if (!win.doc) return
@@ -104,7 +105,7 @@ GlassWindow {
             if (win.docs[i].path === path) { win.switchTo(i); return }
         win.stash()
         var r = Doc.loadFile(path)
-        if (r.ok) { win.newTab(r.path, r.text); Doc.noteRecent(r.path)
+        if (r.ok) { win.newTab(r.path, r.text, r.format); Doc.noteRecent(r.path)
                     win.setStatus(win.current, qsTr("opened")) }
         else {
             // No empty tab for a failed open: Save on it would
@@ -122,6 +123,7 @@ GlassWindow {
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current])
         if (r.ok) { copy[win.current].text = r.text; copy[win.current].path = r.path
+                    copy[win.current].format = r.format
                     copy[win.current].dirty = false; copy[win.current].status = qsTr("opened")
                     win.syncing = true; editor.text = r.text; win.syncing = false
                     Doc.noteRecent(r.path) }
@@ -133,7 +135,10 @@ GlassWindow {
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current],
                                           { path: pathField.text, text: editor.text })
-        if (r.ok) { copy[win.current].dirty = false; copy[win.current].status = qsTr("saved")
+        if (r.ok) { copy[win.current].dirty = false
+                    copy[win.current].format = r.format
+                    copy[win.current].status = r.throughLink
+                        ? qsTr("saved through link") : qsTr("saved")
                     Doc.noteRecent(pathField.text) }
         else copy[win.current].status = qsTr("could not save: %1").arg(r.error)
         win.docs = copy; win.syncEditor() }
@@ -494,12 +499,16 @@ GlassWindow {
                     Text { color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: win.language }
+                    Text { color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           text: win.doc && win.doc.format
+                                 ? win.doc.format : "" }
                     Text { color: win.doc && win.doc.dirty
                                ? Theme.accent : Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            elide: Text.ElideRight
-                           width: Math.max(60, parent.width - 360)
+                           width: Math.max(60, parent.width - 486)
                            text: win.doc ? win.doc.status
                                          + (win.doc.dirty
                                             ? qsTr(" · unsaved") : "") : "" } } }
