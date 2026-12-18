@@ -32,7 +32,9 @@ VtGrid& VtGrid::operator=(const VtGrid& o) {
     m_wrapMode = o.m_wrapMode; m_cursorVisible = o.m_cursorVisible;
     m_pen = o.m_pen; m_savedPen = o.m_savedPen;
     m_state = o.m_state; m_csi = o.m_csi; m_osc = o.m_osc;
-    m_events = o.m_events;
+    m_events = o.m_events; m_marks = o.m_marks;
+    m_scrolledTotal = o.m_scrolledTotal;
+    m_trimmedTotal = o.m_trimmedTotal;
     m_decoder = QStringDecoder(QStringDecoder::Utf8);
     return *this;
 }
@@ -45,6 +47,28 @@ void VtGrid::clear() {
     m_scrollback.clear();
     m_screen.fill(blankLine(), m_rows);
     m_cx = m_cy = 0; m_wrapPending = false;
+    // plainText() restarts at the screen: every scrolled line is
+    // now "trimmed" and no mark survives.
+    m_trimmedTotal = m_scrolledTotal;
+    if (!m_marks.isEmpty()) {
+        m_marks.clear();
+        m_events.marksChanged = true;
+    }
+}
+QVector<VtGrid::PromptMark> VtGrid::promptMarks() const {
+    QVector<PromptMark> out;
+    for (const StoredMark& s : m_marks) {
+        const qint64 line = s.line - m_trimmedTotal;
+        if (line < 0) continue; // trimmed out of scrollback
+        PromptMark m;
+        m.line = int(line);
+        m.commandLine = s.commandLine < 0
+            ? -1 : int(qMax<qint64>(0, s.commandLine - m_trimmedTotal));
+        m.exitCode = s.exitCode;
+        m.finished = s.finished;
+        out.append(m);
+    }
+    return out;
 }
 void VtGrid::resize(int cols, int rows) {
     cols = qBound(20, cols, 500); rows = qBound(5, rows, 200);
@@ -67,7 +91,15 @@ void VtGrid::scrollUp(int n, int top, int bottom) {
     n = qMin(n, bottom - top + 1);
     if (!m_alt && top == 0) { // main screen: lines enter scrollback
         for (int i = 0; i < n; ++i) m_scrollback.append(m_screen[top + i]);
-        while (m_scrollback.size() > 2000) m_scrollback.removeFirst();
+        m_scrolledTotal += n;
+        while (m_scrollback.size() > 2000) {
+            m_scrollback.removeFirst();
+            m_trimmedTotal++;
+        }
+        // Trimming shifts every surviving mark's plainText() index:
+        // tell the backend to re-emit them.
+        if (!m_marks.isEmpty() && m_marks.first().line < m_trimmedTotal)
+            m_events.marksChanged = true;
     }
     for (int y = top; y <= bottom - n; ++y) m_screen[y] = m_screen[y + n];
     for (int y = bottom - n + 1; y <= bottom; ++y)
@@ -102,7 +134,17 @@ void VtGrid::eraseInLine(int mode) {
     }
 }
 void VtGrid::eraseInDisplay(int mode) {
-    if (mode == 3) m_scrollback.clear();
+    if (mode == 3) { // clear scrollback; screen (and its marks) stay
+        m_scrollback.clear();
+        m_trimmedTotal = m_scrolledTotal;
+        const int before = int(m_marks.size());
+        m_marks.erase(std::remove_if(m_marks.begin(), m_marks.end(),
+                                     [&](const StoredMark& s) {
+                                         return s.line < m_scrolledTotal;
+                                     }),
+                      m_marks.end());
+        if (int(m_marks.size()) != before) m_events.marksChanged = true;
+    }
     if (mode == 0) {
         eraseInLine(0);
         for (int y = m_cy + 1; y < m_rows; ++y) m_screen[y] = blankLine();
@@ -231,8 +273,7 @@ void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
     default: break; // modes/reports we do not implement: consumed
     }
 }
-void VtGrid::oscDispatch(const QByteArray& body) {
-    const QString osc = QString::fromUtf8(body);
+void VtGrid::oscDispatch(const QString& osc) {
     const int semi = osc.indexOf(QLatin1Char(';'));
     if (semi <= 0) return;
     const QString code = osc.left(semi), payload = osc.mid(semi + 1);
@@ -241,6 +282,47 @@ void VtGrid::oscDispatch(const QByteArray& body) {
         m_events.titles.append(payload.trimmed());
     else if (code == QStringLiteral("7"))
         m_events.cwds.append(QUrl(payload).toLocalFile());
+    else if (code == QStringLiteral("133"))
+        shellMark(payload);
+}
+// OSC 133 shell integration (FinalTerm/iTerm2/kitty/VTE dialect):
+// A = prompt starts here, B = prompt ends / input starts,
+// C = command output starts, D[;exit] = command finished.
+// Extra ;-fields (kitty aid=, cl=, …) are ignored.
+void VtGrid::shellMark(const QString& payload) {
+    if (m_alt) return; // full-screen apps own the screen, not prompts
+    const QStringList fields = payload.split(QLatin1Char(';'));
+    if (fields.isEmpty() || fields[0].isEmpty()) return;
+    const QChar kind = fields[0][0];
+    const qint64 here = cursorEverLine();
+    if (kind == QLatin1Char('A')) {
+        // A redrawn prompt re-emits A on the same line: replace the
+        // unfinished mark there instead of stacking duplicates.
+        if (!m_marks.isEmpty() && !m_marks.last().finished
+            && m_marks.last().line == here)
+            m_marks.removeLast();
+        StoredMark m; m.line = here;
+        m_marks.append(m);
+        while (m_marks.size() > 500) m_marks.removeFirst();
+        m_events.marksChanged = true;
+    } else if (kind == QLatin1Char('C')) {
+        if (m_marks.isEmpty() || m_marks.last().finished) {
+            StoredMark m; m.line = here; // C without A (partial setup)
+            m_marks.append(m);
+            while (m_marks.size() > 500) m_marks.removeFirst();
+        }
+        m_marks.last().commandLine = here;
+        m_events.marksChanged = true;
+    } else if (kind == QLatin1Char('D')) {
+        if (m_marks.isEmpty()) return;
+        StoredMark& m = m_marks.last();
+        bool ok = false;
+        const int code = fields.size() > 1 ? fields[1].toInt(&ok) : -1;
+        m.exitCode = ok ? code : -1; // D may omit the status
+        m.finished = true;
+        m_events.marksChanged = true;
+    }
+    // B (input start) needs no record: the prompt line is the mark.
 }
 void VtGrid::feed(const QByteArray& bytes) {
     const QString text = m_decoder.decode(bytes);
@@ -297,7 +379,7 @@ void VtGrid::feed(const QByteArray& bytes) {
             if (c == QLatin1Char('\a')) {
                 oscDispatch(m_osc); m_state = State::Ground;
             } else if (c == QLatin1Char('\x1b')) m_state = State::OscEsc;
-            else m_osc.append(c.toLatin1());
+            else m_osc.append(c);
             break;
         case State::OscEsc:
             if (c == QLatin1Char('\\')) oscDispatch(m_osc);
