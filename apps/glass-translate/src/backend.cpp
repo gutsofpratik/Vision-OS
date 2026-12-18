@@ -490,3 +490,93 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
                 {QStringLiteral("known"), true}};
             ++known; ++total; continue;
         }
+        out << QStringLiteral("[?") + raw + QStringLiteral("]");
+        unknown << raw;
+        words << QVariantMap{{QStringLiteral("source"), raw},
+            {QStringLiteral("target"), QStringLiteral("[?") + raw + QStringLiteral("]")},
+            {QStringLiteral("roman"), QString()}, {QStringLiteral("known"), false}};
+        ++total;
+    }
+    return QVariant(QVariantMap{
+        {QStringLiteral("result"), out.join(QLatin1Char(' '))},
+        {QStringLiteral("roman"), romanOut.join(QLatin1Char(' '))},
+        {QStringLiteral("known"), known}, {QStringLiteral("total"), total},
+        {QStringLiteral("words"), words}, {QStringLiteral("unknown"), unknown}});
+}
+QVariant TranslateBackend::translate(const QString& text, bool toHindi) const {
+    return translateEx(text, toHindi ? QStringLiteral("en") : QStringLiteral("hi"),
+                       toHindi ? QStringLiteral("hi") : QStringLiteral("en"));
+}
+QVariant TranslateBackend::suggest(const QString& prefix, const QString& lang) const {
+    QVariantList out;
+    QString p = prefix.trimmed().toLower();
+    if (p.isEmpty()) return QVariant(out);
+    for (const Entry& e : entries()) {
+        QString w = field(e, lang);
+        bool hit = w.toLower().startsWith(p)
+            || (lang != QStringLiteral("en") && romanOf(e, lang).startsWith(p));
+        if (!hit) continue;
+        out << QVariantMap{{QStringLiteral("word"), w},
+            {QStringLiteral("gloss"), lang == QStringLiteral("en") ? e.hi : e.en},
+            // gloss is Hindi for English input; roman below matches it
+            {QStringLiteral("roman"), romanOf(e, lang == QStringLiteral("en")
+                                                 ? QStringLiteral("hi") : lang)}};
+        if (out.size() >= 8) break;
+    }
+    return QVariant(out);
+}
+QStringList TranslateBackend::phrasebook() const {
+    return {QStringLiteral("Hello"), QStringLiteral("Thank you"),
+            QStringLiteral("Good morning"), QStringLiteral("How are you"),
+            QStringLiteral("Where is"), QStringLiteral("How much"),
+            QStringLiteral("Please"), QStringLiteral("Help me"),
+            QStringLiteral("I do not understand"), QStringLiteral("Good night")};
+}
+void TranslateBackend::recordHistory(const QString& source, const QString& target,
+                                     const QString& from, const QString& to) {
+    if (source.trimmed().isEmpty() || target.trimmed().isEmpty()) return;
+    if (!m_history.isEmpty()) {
+        QVariantMap top = m_history.first().toMap();
+        if (top.value("source").toString() == source
+            && top.value("from").toString() == from
+            && top.value("to").toString() == to) return;
+    }
+    m_history.prepend(QVariantMap{{QStringLiteral("source"), source},
+        {QStringLiteral("target"), target}, {QStringLiteral("from"), from},
+        {QStringLiteral("to"), to}});
+    while (m_history.size() > 50) m_history.removeLast();
+    save(); emit changed();
+}
+void TranslateBackend::clearHistory() { m_history.clear(); save(); emit changed(); }
+void TranslateBackend::removeHistory(int index) {
+    if (index >= 0 && index < m_history.size()) {
+        m_history.removeAt(index); save(); emit changed(); } }
+bool TranslateBackend::toggleFavourite(const QString& source, const QString& target,
+                                       const QString& from, const QString& to) {
+    for (int i = 0; i < m_favourites.size(); ++i) {
+        QVariantMap m = m_favourites[i].toMap();
+        if (m.value("source").toString() == source
+            && m.value("from").toString() == from
+            && m.value("to").toString() == to) {
+            m_favourites.removeAt(i); save(); emit changed(); return false;
+        }
+    }
+    if (source.trimmed().isEmpty()) return false;
+    m_favourites.prepend(QVariantMap{{QStringLiteral("source"), source},
+        {QStringLiteral("target"), target}, {QStringLiteral("from"), from},
+        {QStringLiteral("to"), to}});
+    save(); emit changed(); return true;
+}
+void TranslateBackend::removeFavourite(int index) {
+    if (index >= 0 && index < m_favourites.size()) {
+        m_favourites.removeAt(index); save(); emit changed(); } }
+bool TranslateBackend::copyText(const QString& text) {
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (!clip) return false;
+    clip->setText(text);
+    return true;
+}
+QString TranslateBackend::clipboardText() const {
+    QClipboard* clip = QGuiApplication::clipboard();
+    return clip ? clip->text() : QString();
+}
