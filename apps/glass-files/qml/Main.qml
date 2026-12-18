@@ -38,8 +38,8 @@ GlassWindow {
         && !newFolderSheet.visible && !renameSheet.visible
         && !goToSheet.visible && !batchSheet.visible
         && !compressSheet.visible && !checksumSheet.visible
-        && !openWithSheet.visible
-        && !emptyTrashAlert.shown
+        && !openWithSheet.visible && !savedSearchSheet.visible
+        && !emptyTrashAlert.shown && !deleteSavedAlert.shown
         && win.focusIsBare()
     property int activePane: 0
     property bool pane2Ready: false
@@ -61,6 +61,7 @@ GlassWindow {
     property string errorText: ""
     property string noticeText: ""
     property var checksum: null
+    property string pendingDeleteSaved: ""
     function setSelection(rows) { activePaneItem.setSelection(rows) }
     function selectedPaths() { return activePaneItem.selectedPaths() }
     function folderTitle() { return activePaneItem.title() }
@@ -203,7 +204,11 @@ GlassWindow {
         anchors.top: parent.top; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.margins: 8
         width: 208
-        model: win.activeModel; dropHandler: win.performDrop }
+        model: win.activeModel; dropHandler: win.performDrop
+        onEditSavedSearch: name => savedSearchSheet.openEdit(name)
+        onDeleteSavedSearch: name => {
+            win.pendingDeleteSaved = name
+            deleteSavedAlert.open() } }
     TrafficLights { id: lights
         anchors.left: sidebar.left; anchors.leftMargin: 14
         anchors.top: sidebar.top; anchors.topMargin: 14
@@ -396,8 +401,17 @@ GlassWindow {
         Text { anchors.left: parent.left; anchors.leftMargin: 14
             anchors.verticalCenter: parent.verticalCenter
             visible: win.activeModel.tagFilter.length > 0 || win.activeModel.specialMode.length > 0
-            text: win.activeModel.specialMode === "recents" ? qsTr("Recently opened files")
-                  : qsTr("Files tagged “%1”").arg(win.activeModel.tagFilter)
+            text: win.activeModel.specialMode === "recents"
+                  ? qsTr("Recently opened files")
+                  : win.activeModel.specialMode === "saved"
+                    ? (win.activeModel.savedSearches,
+                       win.activeModel.savedSearch(
+                           win.activeModel.activeSavedSearch).summary || "")
+                      + (win.activeModel.savedSearchTruncated
+                         ? qsTr(" · showing the first %1 matches — narrow the search to see the rest")
+                               .arg(win.activeModel.count)
+                         : "")
+                    : qsTr("Files tagged “%1”").arg(win.activeModel.tagFilter)
             color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead }
         Text { id: pathStatus
             anchors.right: parent.right; anchors.rightMargin: 14
@@ -464,6 +478,13 @@ GlassWindow {
                                   : qsTr("Show Second Pane"),
               id: "dual", shortcut: "Ctrl+\\", checked: win.dualPane },
             { label: qsTr("Go to Folder…"), id: "goto", shortcut: "Ctrl+Shift+G" },
+            { label: win.activeModel.specialMode === "saved"
+                     ? qsTr("Edit Saved Search…") : qsTr("Save Search…"),
+              id: "savesearch",
+              enabled: win.activeModel.tagFilter.length === 0
+                       && (win.activeModel.specialMode.length === 0
+                           || win.activeModel.specialMode === "saved"),
+              why: qsTr("Open a folder first") },
             { label: qsTr("Open Terminal Here"), id: "terminal" },
             { label: qsTr("Undo %1").arg(win.activeModel.undoLabel), id: "undo",
               shortcut: "Ctrl+Z", enabled: win.activeModel.canUndo,
@@ -478,6 +499,11 @@ GlassWindow {
             else if (id === "selectall") win.selectAll()
             else if (id === "dual") win.toggleDualPane()
             else if (id === "goto") goToSheet.open()
+            else if (id === "savesearch") {
+                if (win.activeModel.specialMode === "saved")
+                    savedSearchSheet.openEdit(
+                        win.activeModel.activeSavedSearch)
+                else savedSearchSheet.openCreate() }
             else if (id === "terminal") win.activeModel.openTerminalHere()
             else if (id === "undo") { win.activeModel.undoLast(); win.refreshOtherPane() }
             else if (id === "emptytrash") emptyTrashAlert.open() } }
@@ -741,6 +767,231 @@ GlassWindow {
                                           archiveField.text.trim())
                     win.refreshOtherPane()
                     compressSheet.close() } } } }
+    // Saved search sheet (Finder smart-folder grammar): criteria
+    // rows with popup buttons, scope named up front, limits stated
+    // plainly — name/kind/date/size/tag only, no content search
+    // (there is no Spotlight index), minimum size excludes folders.
+    GlassSheet { id: savedSearchSheet
+        title: savedSearchSheet.editingName.length > 0
+               ? qsTr("Edit Saved Search") : qsTr("Save Search")
+        sheetWidth: 520; sheetHeight: 580
+        property string editingName: ""
+        property string kind: ""
+        property int modifiedDays: 0
+        property double minSizeBytes: 0
+        property bool recursive: true
+        property string scopeLabel: ""
+        onVisibleChanged: if (visible) savedNameField.focusField()
+        readonly property bool hasCriterion:
+            savedQueryField.text.trim().length > 0
+            || savedSearchSheet.kind.length > 0
+            || savedSearchSheet.modifiedDays > 0
+            || savedSearchSheet.minSizeBytes > 0
+            || savedTagField.text.trim().length > 0
+        function kindLabel() {
+            const labels = { "": qsTr("Any kind"),
+                "folder": qsTr("Folders"), "image": qsTr("Images"),
+                "document": qsTr("Documents"), "audio": qsTr("Audio"),
+                "video": qsTr("Video"), "archive": qsTr("Archives"),
+                "code": qsTr("Code"), "other": qsTr("Other kinds") }
+            return labels[savedSearchSheet.kind] || qsTr("Any kind")
+        }
+        function daysLabel() {
+            if (savedSearchSheet.modifiedDays === 1)
+                return qsTr("Last 24 hours")
+            if (savedSearchSheet.modifiedDays > 1)
+                return qsTr("Last %1 days")
+                           .arg(savedSearchSheet.modifiedDays)
+            return qsTr("Any time")
+        }
+        function sizeLabel() {
+            const mb = savedSearchSheet.minSizeBytes / 1048576
+            if (mb >= 1024) return qsTr("At least 1 GB")
+            if (mb > 0) return qsTr("At least %1 MB").arg(mb)
+            return qsTr("Any size")
+        }
+        function openCreate() {
+            editingName = ""
+            scopeLabel = win.folderTitle()
+            savedNameField.text = win.activeModel.filter
+            savedQueryField.text = win.activeModel.filter
+            kind = ""; modifiedDays = 0; minSizeBytes = 0
+            savedTagField.text = ""
+            recursive = win.activeModel.filter.length > 0
+                        ? win.activeModel.searchRecursive : true
+            open()
+            savedNameField.focusField()
+        }
+        function openEdit(name) {
+            const m = win.activeModel.savedSearch(name)
+            if (!m || !m.name) return
+            editingName = String(m.name)
+            scopeLabel = String(m.scope || "")
+            savedNameField.text = String(m.name)
+            savedQueryField.text = String(m.query || "")
+            kind = String(m.kind || "")
+            modifiedDays = Number(m.modifiedDays || 0)
+            minSizeBytes = Number(m.minSizeBytes || 0)
+            savedTagField.text = String(m.tag || "")
+            recursive = m.recursive !== false
+            open()
+            savedNameField.focusField()
+        }
+        component CriteriaRow: Row {
+            property string label: ""
+            spacing: 10; width: parent ? parent.width : 480
+            Text { width: 128; text: parent.label
+                anchors.verticalCenter: parent.verticalCenter
+                horizontalAlignment: Text.AlignRight
+                color: Theme.text; font.family: Theme.font
+                font.pixelSize: Theme.fontSize }
+        }
+        Column { spacing: 12; width: parent.width
+            Text { width: parent.width; wrapMode: Text.Wrap
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.callout; lineHeight: 1.35
+                text: savedSearchSheet.editingName.length > 0
+                      ? qsTr("Searches in %1. Results update live — nothing is copied or indexed.")
+                            .arg(savedSearchSheet.scopeLabel)
+                      : qsTr("Searches in “%1” and appears in the sidebar. Results update live — nothing is copied or indexed.")
+                            .arg(savedSearchSheet.scopeLabel) }
+            CriteriaRow { label: qsTr("Name")
+                SheetField { id: savedNameField
+                    width: parent.width - 138
+                    placeholder: qsTr("e.g. Big PDFs")
+                    onAccepted: savedSearchBtn.confirmed() } }
+            CriteriaRow { label: qsTr("Name contains")
+                SheetField { id: savedQueryField
+                    width: parent.width - 138
+                    placeholder: qsTr("Optional")
+                    onAccepted: savedSearchBtn.confirmed() } }
+            CriteriaRow { label: qsTr("Kind")
+                GlassButton { id: savedKindBtn
+                    label: savedSearchSheet.kindLabel() + "  ⌄"
+                    onClicked: {
+                        const p = savedKindBtn.mapToItem(
+                            null, 0, savedKindBtn.height)
+                        savedKindMenu.openAt(p.x, p.y + 6) } } }
+            CriteriaRow { label: qsTr("Modified")
+                GlassButton { id: savedDaysBtn
+                    label: savedSearchSheet.daysLabel() + "  ⌄"
+                    onClicked: {
+                        const p = savedDaysBtn.mapToItem(
+                            null, 0, savedDaysBtn.height)
+                        savedDaysMenu.openAt(p.x, p.y + 6) } } }
+            CriteriaRow { label: qsTr("Size")
+                GlassButton { id: savedSizeBtn
+                    label: savedSearchSheet.sizeLabel() + "  ⌄"
+                    onClicked: {
+                        const p = savedSizeBtn.mapToItem(
+                            null, 0, savedSizeBtn.height)
+                        savedSizeMenu.openAt(p.x, p.y + 6) } } }
+            CriteriaRow { label: qsTr("Tag")
+                SheetField { id: savedTagField
+                    width: parent.width - 138
+                    placeholder: win.activeModel.allTags.length > 0
+                        ? qsTr("Exact tag, e.g. %1")
+                              .arg(win.activeModel.allTags[0])
+                        : qsTr("Exact tag name (optional)")
+                    onAccepted: savedSearchBtn.confirmed() } }
+            CriteriaRow { label: ""
+                Row { spacing: 10
+                    GlassToggle { id: savedRecursiveToggle
+                        label: qsTr("Include subfolders")
+                        on: savedSearchSheet.recursive
+                        onToggled: value =>
+                            savedSearchSheet.recursive = value }
+                    Text { text: qsTr("Include subfolders")
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize } } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.subhead; lineHeight: 1.35
+                text: qsTr("Matches name, kind, date, size and tag only — file contents are not searched. A minimum size excludes folders.") }
+            SheetButtons { id: savedSearchBtn
+                anchors.right: parent.right
+                primaryLabel: savedSearchSheet.editingName.length > 0
+                              ? qsTr("Save") : qsTr("Save Search")
+                primaryEnabled:
+                    savedNameField.text.trim().length > 0
+                    && !savedNameField.text.includes("/")
+                    && savedSearchSheet.hasCriterion
+                onCancelled: savedSearchSheet.close()
+                onConfirmed: {
+                    const name = savedNameField.text.trim()
+                    const ok = savedSearchSheet.editingName.length > 0
+                        ? win.activeModel.updateSavedSearch(
+                              savedSearchSheet.editingName, name,
+                              savedQueryField.text.trim(),
+                              savedSearchSheet.kind,
+                              savedSearchSheet.modifiedDays,
+                              savedSearchSheet.minSizeBytes,
+                              savedTagField.text.trim(),
+                              savedSearchSheet.recursive)
+                        : win.activeModel.saveSearch(
+                              name, savedQueryField.text.trim(),
+                              savedSearchSheet.kind,
+                              savedSearchSheet.modifiedDays,
+                              savedSearchSheet.minSizeBytes,
+                              savedTagField.text.trim(),
+                              savedSearchSheet.recursive)
+                    if (ok) {
+                        savedSearchSheet.close()
+                        // Finder opens the smart folder you just
+                        // made, so the criteria prove themselves.
+                        if (savedSearchSheet.editingName.length === 0)
+                            win.activeModel.showSavedSearch(name)
+                    } } } } }
+    GlassContextMenu { id: savedKindMenu
+        model: [
+            { label: qsTr("Any kind"), id: "",
+              checked: savedSearchSheet.kind === "" },
+            { label: qsTr("Folders"), id: "folder",
+              checked: savedSearchSheet.kind === "folder" },
+            { label: qsTr("Images"), id: "image",
+              checked: savedSearchSheet.kind === "image" },
+            { label: qsTr("Documents"), id: "document",
+              checked: savedSearchSheet.kind === "document" },
+            { label: qsTr("Audio"), id: "audio",
+              checked: savedSearchSheet.kind === "audio" },
+            { label: qsTr("Video"), id: "video",
+              checked: savedSearchSheet.kind === "video" },
+            { label: qsTr("Archives"), id: "archive",
+              checked: savedSearchSheet.kind === "archive" },
+            { label: qsTr("Code"), id: "code",
+              checked: savedSearchSheet.kind === "code" },
+            { label: qsTr("Other kinds"), id: "other",
+              checked: savedSearchSheet.kind === "other" } ]
+        onTriggered: (index, id) => savedSearchSheet.kind = id }
+    GlassContextMenu { id: savedDaysMenu
+        model: [
+            { label: qsTr("Any time"), id: "0",
+              checked: savedSearchSheet.modifiedDays === 0 },
+            { label: qsTr("Last 24 hours"), id: "1",
+              checked: savedSearchSheet.modifiedDays === 1 },
+            { label: qsTr("Last 7 days"), id: "7",
+              checked: savedSearchSheet.modifiedDays === 7 },
+            { label: qsTr("Last 30 days"), id: "30",
+              checked: savedSearchSheet.modifiedDays === 30 },
+            { label: qsTr("Last 365 days"), id: "365",
+              checked: savedSearchSheet.modifiedDays === 365 } ]
+        onTriggered: (index, id) =>
+            savedSearchSheet.modifiedDays = Number(id) }
+    GlassContextMenu { id: savedSizeMenu
+        model: [
+            { label: qsTr("Any size"), id: "0",
+              checked: savedSearchSheet.minSizeBytes === 0 },
+            { label: qsTr("At least 1 MB"), id: "1048576",
+              checked: savedSearchSheet.minSizeBytes === 1048576 },
+            { label: qsTr("At least 10 MB"), id: "10485760",
+              checked: savedSearchSheet.minSizeBytes === 10485760 },
+            { label: qsTr("At least 100 MB"), id: "104857600",
+              checked: savedSearchSheet.minSizeBytes === 104857600 },
+            { label: qsTr("At least 1 GB"), id: "1073741824",
+              checked: savedSearchSheet.minSizeBytes === 1073741824 } ]
+        onTriggered: (index, id) =>
+            savedSearchSheet.minSizeBytes = Number(id) }
     // Open With chooser (Finder grammar): recommended apps for the
     // kind first with the current default marked, optional "show
     // all applications", filter, and "always open with" which
@@ -952,6 +1203,13 @@ GlassWindow {
             : qsTr("%1 items will be permanently deleted. This cannot be undone.").arg(win.activeModel.count)
         confirmLabel: qsTr("Empty Trash"); destructive: true
         onConfirmed: { win.activeModel.emptyTrash(); win.refreshOtherPane() } }
+    GlassAlert { id: deleteSavedAlert
+        title: qsTr("Delete Saved Search?")
+        message: qsTr("“%1” will be removed from the sidebar. No files will be deleted.")
+                     .arg(win.pendingDeleteSaved)
+        confirmLabel: qsTr("Delete"); destructive: true
+        onConfirmed: win.activeModel.deleteSavedSearch(
+                         win.pendingDeleteSaved) }
     // ---- Quick Look ----
     Item { id: quickLook; anchors.fill: parent; visible: false; z: 5000
         property var info: ({})
@@ -1044,8 +1302,8 @@ GlassWindow {
         && !newFolderSheet.visible && !renameSheet.visible
         && !goToSheet.visible && !batchSheet.visible
         && !compressSheet.visible && !checksumSheet.visible
-        && !openWithSheet.visible
-        && !emptyTrashAlert.shown
+        && !openWithSheet.visible && !savedSearchSheet.visible
+        && !emptyTrashAlert.shown && !deleteSavedAlert.shown
         onActivated: win.switchPane() }
     Shortcut { sequence: "F6"; enabled: win.dualPane
         onActivated: win.switchPane() }
