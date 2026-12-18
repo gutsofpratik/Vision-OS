@@ -3,6 +3,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QProcess>
 #include <QStringList>
+#include <QHash>
 #include <QVariantList>
 // List / extract / create via the real tools (unzip+zip, tar, 7z).
 // Contents are parsed into table rows (name / kind / size) from each
@@ -21,7 +22,15 @@
 // every format, and refuses a destination inside a source folder.
 // Missing tool or non-zero exit is
 // reported with the tool's own stderr — never a silent success.
-// Password-protected archives are not supported and are not faked.
+// Password-protected zip/7z archives pause with passwordPending
+// (list/extract/verify) until submitPassword()/cancelPassword().
+// The password is fed to 7z on stdin — never on a command line,
+// never logged, never persisted; it is kept in memory per archive
+// path for this session only so list -> extract does not re-ask,
+// and forgotten on cancel or a wrong attempt. Encrypted zip
+// extraction/verification also runs through 7z for the same reason
+// (unzip would need -P on argv). Creating encrypted archives is
+// not offered.
 class ArchiveBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Arc)
@@ -45,6 +54,13 @@ class ArchiveBackend : public QObject {
     Q_PROPERTY(QStringList extractConflicts READ extractConflicts NOTIFY changed)
     Q_PROPERTY(bool extractConflictPending READ extractConflictPending NOTIFY changed)
     Q_PROPERTY(QString extractConflictDestination READ extractConflictDestination NOTIFY changed)
+    // Password pause: an encrypted archive needs its password before
+    // the pending list/extract/verify can run. passwordError is set
+    // when the last attempt was wrong (dialog stays up for a retry).
+    Q_PROPERTY(bool passwordPending READ passwordPending NOTIFY changed)
+    Q_PROPERTY(QString passwordArchiveName READ passwordArchiveName NOTIFY changed)
+    Q_PROPERTY(QString passwordError READ passwordError NOTIFY changed)
+    Q_PROPERTY(bool archiveEncrypted READ archiveEncrypted NOTIFY changed)
 public:
     explicit ArchiveBackend(QObject* parent = nullptr);
     QString status() const { return m_status; }
@@ -64,6 +80,10 @@ public:
     QStringList extractConflicts() const { return m_extractConflicts; }
     bool extractConflictPending() const { return m_conflictPending; }
     QString extractConflictDestination() const { return m_pendingDest; }
+    bool passwordPending() const { return m_passwordPending; }
+    QString passwordArchiveName() const;
+    QString passwordError() const { return m_passwordError; }
+    bool archiveEncrypted() const { return m_archiveEncrypted; }
     Q_INVOKABLE void list(const QString& path);
     // Extracts at once when nothing would be overwritten; otherwise
     // pauses (extractConflictPending) and writes nothing until the
@@ -74,6 +94,10 @@ public:
     // tar --skip-old-files / 7z -aos).
     Q_INVOKABLE void resolveExtractConflict(bool replace);
     Q_INVOKABLE void cancelExtractConflict();
+    // Answer the password pause; retries the pending action. An
+    // empty password is a real attempt (some archives use one).
+    Q_INVOKABLE void submitPassword(const QString& password);
+    Q_INVOKABLE void cancelPassword();
     // Integrity test with the format's own tool (unzip -t / tar read
     // through / 7z t); on success the status carries the SHA-256.
     Q_INVOKABLE void verify(const QString& path);
@@ -93,6 +117,7 @@ public:
 signals: void changed();
 private:
     enum class Job { None, List, Extract, Create, Verify };
+    enum class PwAction { None, List, Extract, Verify };
     QString expand(const QString& p) const;
     QString formatOf(const QString& path) const; // zip | tar | 7z
     bool toolFor(const QString& path, QString& exe, QStringList& listArgs,
@@ -109,15 +134,24 @@ private:
                       bool intoNewFolder, int entryCount,
                       bool skipExisting, int conflictCount);
     void clearConflict();
+    // Pause for a password (wrong=true after a failed attempt).
+    void askPassword(PwAction action, const QString& path,
+                     bool intoNewFolder, bool wrong);
+    void clearPasswordPause();
+    // True when tool output shows a password was needed/wrong.
+    static bool passwordFailure(const QString& output);
     // Parse a verbose listing into rows/entries; returns unsafe count.
     int parseListing(const QString& format, const QString& output,
                      QVariantList& rows, QStringList& names,
                      qint64& totalBytes) const;
     QString unsafeReason(const QVariantList& rows) const; // "" when safe
     void setStatus(const QString& text, bool error);
+    // stdinData (the archive password + newline) is written to the
+    // tool's stdin pipe; empty means stdin is /dev/null as before.
     void runJob(Job job, const QString& exe, const QStringList& args,
                 const QString& what, const QString& successStatus,
-                const QString& workingDirectory = QString());
+                const QString& workingDirectory = QString(),
+                const QString& stdinData = QString());
     void rebuildSourceRows();
     QString m_status, m_job, m_success, m_archiveName, m_archiveInfo;
     QString m_totalText, m_sourcesTotalText, m_pendingArchive;
@@ -130,6 +164,16 @@ private:
     int m_pendingEntryCount = 0;
     bool m_pendingIntoNewFolder = false, m_conflictPending = false;
     bool m_busy = false, m_isError = false, m_cancelled = false;
+    // Password pause + session-only passwords by archive path.
+    bool m_passwordPending = false, m_archiveEncrypted = false;
+    bool m_pwIntoNewFolder = false;
+    PwAction m_pwAction = PwAction::None;
+    // Running job's archive, so a password failure can pause + retry
+    // the exact action (extract keeps its new-folder choice).
+    QString m_jobArchivePath;
+    bool m_jobIntoNewFolder = false, m_jobHadPassword = false;
+    QString m_pwPath, m_passwordError;
+    QHash<QString, QString> m_passwords;
     int m_progressLines = 0, m_progressPercent = -1, m_unsafeCount = 0;
     Job m_jobKind = Job::None;
     QProcess m_proc;
