@@ -23,6 +23,14 @@ Rectangle {
     Accessible.role: Accessible.CheckBox
     Accessible.name: toggle.label
     Accessible.checked: toggle.on
+    Accessible.focusable: toggle.enabled
+    Accessible.onPressAction: if (toggle.enabled) toggle._commit(!toggle.on)
+    // Disabling mid-drag/focus: cancel cleanly, never commit, ring off.
+    onEnabledChanged: if (!toggle.enabled) {
+        toggle._dragging = false
+        toggle._knobW.setTarget(20)
+        toggle._spring.setTarget(toggle.on ? 1 : 0)
+    }
 
     Behavior on color {
         ColorAnimation {
@@ -85,10 +93,11 @@ Rectangle {
         color: "transparent"
         border.width: 2
         border.color: Theme.accent
-        visible: toggle.activeFocus
+        visible: toggle.activeFocus && toggle.enabled
     }
 
     function _commit(value) {
+        if (!toggle.enabled) return // focus can outlive enabled
         // Signal first (state commits frame 1); spring follows when
         // the parent writes `on` back. If the parent declines, the
         // spring returns to the unchanged state — no stuck thumb.
