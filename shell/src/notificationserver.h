@@ -164,6 +164,7 @@ private:
     QString m_showPreviews = QStringLiteral("When unlocked");
     bool m_showOnLock = true;
     bool m_scheduledSummary = false;
+    int m_summaryIntervalHours = 1; // Settings > Summary schedule
     bool m_allowWhileSleeping = false;
     int m_lastSummaryHour = -1;
     QFileSystemWatcher m_autostartWatcher;

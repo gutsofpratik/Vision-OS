@@ -596,6 +596,14 @@ void NotificationServer::reloadFocus() {
     const bool summary = shared.value(
         QStringLiteral("notifications/notifications-scheduled-summary"),
         false).toBool();
+    // Settings > Notifications > Summary schedule (sharedPicker):
+    // held banners deliver at the top of every Nth hour.
+    const QString schedule = shared.value(
+        QStringLiteral("notifications/notifications-summary-schedule"),
+        QStringLiteral("Every hour")).toString();
+    m_summaryIntervalHours =
+        schedule == QLatin1String("Every 4 hours") ? 4
+        : schedule == QLatin1String("Every 2 hours") ? 2 : 1;
     const bool allowSleeping = shared.value(
         QStringLiteral(
             "notifications/notifications-when-the-display-is-sleeping"),
@@ -727,8 +735,9 @@ void NotificationServer::tick() {
     {
         const QDateTime nowDt = QDateTime::currentDateTime();
         // Scheduled summary: held banners deliver together at
-        // the top of the hour.
+        // the top of every scheduled hour (Summary schedule).
         if (m_scheduledSummary && nowDt.time().minute() == 0
+                && nowDt.time().hour() % m_summaryIntervalHours == 0
                 && m_lastSummaryHour != nowDt.time().hour()) {
             m_lastSummaryHour = nowDt.time().hour();
             releaseHeld(true, false);
