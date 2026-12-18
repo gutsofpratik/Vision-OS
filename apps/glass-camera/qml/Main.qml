@@ -1,13 +1,17 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
+import QtMultimedia
 import GlassUI
 import GlassCamera
 // Camera — full-bleed stage, floating glass control capsule, no side
 // slab. Devices are probed with V4L2 (name/driver/formats are the
-// kernel's words); the shutter runs a real V4L2 stream and saves a
-// JPEG into ~/Pictures. No live preview in this build, so the stage
-// stays dark and says so instead of faking a viewfinder.
+// kernel's words) and merged with QtMultimedia's camera list; live
+// preview is a real QCamera -> CaptureSession -> VideoOutput feed,
+// and the shutter captures through QImageCapture into ~/Pictures,
+// falling back to a direct V4L2 stream when Qt has no usable camera
+// for the selected node. No camera / no preview match leaves the
+// stage dark with the reason on it instead of a fake viewfinder.
 GlassWindow {
     id: win
     width: 1120; height: 760; minimumWidth: 760; minimumHeight: 540; visible: true; title: qsTr("Camera")
@@ -18,10 +22,14 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.reduceMotion = Prefs.reduceMotion
         win.pickDefaultDevice()
+        var parts = win.resolution.split("x")
+        Camera.setRequestedResolution(parseInt(parts[0]),
+                                      parseInt(parts[1]))
     }
 
-    property string selectedDevice: ""
-    property string mode: "photo"      // photo | video (video unavailable)
+    property string selectedDevice: "" // /dev/videoN, "" = Qt-only device
+    property string selectedQtId: ""   // matched QCameraDevice id
+    property string mode: "photo"      // photo | video (recording unwired)
     property int timerSeconds: 0       // 0 | 3 | 10
     property int countdown: 0
     property bool showGrid: false
@@ -50,21 +58,34 @@ GlassWindow {
 
     readonly property var device: {
         var list = Camera.deviceDetails
-        for (var i = 0; i < list.length; i++)
-            if (list[i].path === win.selectedDevice) return list[i]
+        for (var i = 0; i < list.length; i++) {
+            if (win.selectedQtId && list[i].qtId === win.selectedQtId)
+                return list[i]
+            if (!win.selectedQtId && win.selectedDevice
+                    && list[i].path === win.selectedDevice)
+                return list[i]
+        }
         return null
+    }
+    function chooseDevice(entry) {
+        win.selectedDevice = entry ? entry.path : ""
+        win.selectedQtId = entry ? entry.qtId : ""
+        Camera.selectDevice(win.selectedDevice, win.selectedQtId)
     }
     readonly property bool canCapture: !!win.device && win.device.capture
                                        && !Camera.capturing
                                        && win.countdown === 0
     function pickDefaultDevice() {
         var list = Camera.deviceDetails
-        // Keep the user's chosen device across refreshes.
-        for (var k = 0; k < list.length; k++)
-            if (list[k].path === win.selectedDevice) return
+        // Keep the user's chosen device across refreshes; re-selecting
+        // is a no-op while it previews and a retry when it does not.
+        if (win.device) {
+            Camera.selectDevice(win.selectedDevice, win.selectedQtId)
+            return
+        }
         for (var i = 0; i < list.length; i++)
-            if (list[i].capture) { win.selectedDevice = list[i].path; return }
-        win.selectedDevice = list.length > 0 ? list[0].path : ""
+            if (list[i].capture) { win.chooseDevice(list[i]); return }
+        win.chooseDevice(list.length > 0 ? list[0] : null)
     }
     function shoot() {
         if (!win.canCapture) return
@@ -135,7 +156,19 @@ GlassWindow {
         id: stage
         anchors.fill: parent; clip: true
         color: "#0b0b0f"
-        // Rule-of-thirds guide (composition aid, not a preview).
+        // Live preview: QCamera -> CaptureSession -> this sink. The
+        // mirror toggle flips the preview to match the saved photo.
+        VideoOutput {
+            id: preview
+            anchors.fill: parent
+            visible: Camera.previewActive
+            fillMode: VideoOutput.PreserveAspectCrop
+            transform: Scale { origin.x: stage.width / 2
+                               xScale: win.mirror ? -1 : 1 }
+            Component.onCompleted: Camera.attachPreview(preview.videoSink)
+            Component.onDestruction: Camera.attachPreview(null)
+        }
+        // Rule-of-thirds guide over the preview (composition aid).
         Item { anchors.fill: parent; visible: opacity > 0.01
             opacity: win.showGrid ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
@@ -152,7 +185,7 @@ GlassWindow {
         }
         Column {
             anchors.centerIn: parent; spacing: 10
-            visible: win.countdown === 0
+            visible: win.countdown === 0 && !Camera.previewActive
             width: Math.min(460, stage.width - 80)
             LocalIcon { anchors.horizontalCenter: parent.horizontalCenter
                         kind: "camera"; width: 47; height: 47
@@ -160,8 +193,11 @@ GlassWindow {
             Item { width: 1; height: 16 }
             Text { anchors.horizontalCenter: parent.horizontalCenter
                    text: !win.device ? qsTr("No camera detected")
-                         : win.device.capture ? qsTr("Camera ready")
-                                              : qsTr("This device cannot capture")
+                         : !win.device.capture
+                           ? qsTr("This device cannot capture")
+                         : Camera.previewError
+                           ? qsTr("Live preview unavailable")
+                           : qsTr("Camera ready")
                    color: "white"; font.family: Theme.font
                    font.pixelSize: Theme.title2; font.weight: Font.DemiBold }
             Text { width: parent.width; wrapMode: Text.Wrap
@@ -169,9 +205,9 @@ GlassWindow {
                    text: !win.device
                        ? qsTr("Connect a camera, then refresh.")
                        : win.device.error ? win.device.error
-                       : qsTr("%1 is ready. The shutter saves a photo to Pictures; "
-                              + "live preview is not available yet.")
-                             .arg(win.device.name)
+                       : Camera.previewError ? Camera.previewError
+                       : qsTr("%1 is ready. The shutter saves a photo "
+                              + "to Pictures.").arg(win.device.name)
                    color: Qt.rgba(1, 1, 1, 0.68)
                    font.family: Theme.font; font.pixelSize: Theme.fontSize
                    lineHeight: 1.4 }
@@ -467,12 +503,17 @@ GlassWindow {
                             height: devDetail.implicitHeight + Theme.sidebarRow + 6
                             SidebarItem { label: devItem.modelData.name
                                           icon: "camera"
-                                          selected: win.selectedDevice
-                                              === devItem.modelData.path
+                                          selected: win.device !== null
+                                              && ((win.selectedQtId
+                                                   && devItem.modelData.qtId
+                                                      === win.selectedQtId)
+                                                  || (!win.selectedQtId
+                                                      && devItem.modelData.path
+                                                         === win.selectedDevice))
                                           badge: devItem.modelData.capture
                                               ? qsTr("Ready") : ""
-                                          onClicked: win.selectedDevice
-                                              = devItem.modelData.path }
+                                          onClicked: win.chooseDevice(
+                                              devItem.modelData) }
                             Text { id: devDetail
                                    anchors.top: parent.top
                                    anchors.topMargin: Theme.sidebarRow + 2
@@ -483,7 +524,8 @@ GlassWindow {
                                    text: devItem.modelData.error
                                        ? devItem.modelData.error
                                        : qsTr("%1 · %2 · %3\n%4")
-                                             .arg(devItem.modelData.path)
+                                             .arg(devItem.modelData.path
+                                                  || devItem.modelData.qtId)
                                              .arg(devItem.modelData.driver || qsTr("unknown driver"))
                                              .arg(devItem.modelData.formats.join(", "))
                                              .arg(devItem.modelData.bus || "")
@@ -522,7 +564,7 @@ GlassWindow {
                                    font.family: Theme.font
                                    font.pixelSize: Theme.callout } } }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           text: qsTr("Video is not available yet.")
+                           text: qsTr("Video recording is not wired yet; photo capture is live.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                 }
@@ -538,7 +580,12 @@ GlassWindow {
                                   { label: "720p", value: "1280x720" },
                                   { label: "1080p", value: "1920x1080" }]
                         value: win.resolution
-                        onChanged: v => win.resolution = v }
+                        onChanged: function(v) {
+                            win.resolution = v
+                            var parts = v.split("x")
+                            Camera.setRequestedResolution(
+                                parseInt(parts[0]), parseInt(parts[1]))
+                        } }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            text: qsTr("The camera may grant a different size; the saved size is reported after capture.")
                            color: Theme.muted; font.family: Theme.font
