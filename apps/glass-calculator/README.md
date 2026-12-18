@@ -73,12 +73,14 @@ format as "1e+15" (999,999,999,999,999 grouped). Still missing
 never faked).
 
 Math Notes graphs (Dec 19, 2026, app-depth chunk C): as above;
-verified tests/run-graph-test.sh 19/19 PASS (points, breaks,
+verified tests/run-graph-test.sh 21/21 PASS (points, breaks,
 DEG/RAD, variable + unit-converted constants, assigned-x,
 truncation honesty), targeted compile, qmllint 0, offscreen
-graph-sheet screenshots dark + light. Still missing: currency
-conversion (rates source), implicit equations (x^2 + y^2 = 9),
-graph export/share image.
+graph-sheet screenshots dark + light. Graph-variable detection
+allows a digit directly before x (`y = 2x`, `y = 2x km in mi`);
+`x2` / `xy` / `ax` stay names, not the variable. Still missing:
+currency conversion (rates source), implicit equations
+(x^2 + y^2 = 9), graph export/share image.
 
 Unit conversion depth (Dec 19, 2026): plain `F`/`C`, attached and
 spelled units, quantity variables/sums/chains, conversion in the
