@@ -677,9 +677,8 @@ Window {
                                         ShellState.toggleSearch()
                                     } else {
                                         Theme.light = !Theme.light
-                                        ShellPrefs.setString(
-                                            "appearance/light",
-                                            Theme.light ? "1" : "0")
+                                        ShellPrefs.setAppearanceLight(
+                                            Theme.light)
                                     } } }
                         }
                     }
@@ -943,7 +942,7 @@ Window {
                onActivated: if (win.view !== "main") win.view = "main"
                             else ShellState.controlCentreOpen = false }
     Component.onCompleted: {
-        Theme.light = ShellPrefs.getString("appearance/light", "0") === "1"
+        Theme.light = ShellPrefs.appearanceLight()
         win.loadPrefs()
         var qa = ShellPrefs.getString("qa/cc-view", "")
         if (qa !== "") win.view = qa
