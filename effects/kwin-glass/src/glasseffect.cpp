@@ -679,3 +679,163 @@ bool GlassEffect::drawWindow(const KWin::RenderTarget &renderTarget,
         }
     }
     return KWin::Effect::drawWindow(renderTarget, viewport, window, mask,
+                                    deviceRegion, data);
+}
+
+void GlassEffect::postPaintScreen()
+{
+    KWin::Effect::postPaintScreen();
+}
+
+bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
+                                      const KWin::RenderViewport &viewport,
+                                      KWin::EffectWindow *window,
+                                      SurfaceKind kind,
+                                      const KWin::Region &deviceRegion,
+                                      float opacity)
+{
+    GlassParams params = applyOverrides(presetFor(kind), m_overrides);
+    if (params.displaced && m_displacedThisFrame >= m_maxDisplaced) {
+        // Perf budget: beyond N displaced surfaces, degrade this one to
+        // Tier A frosted (finished look, no lens) for this frame.
+        params.displaced = false;
+        params.rimShiftPx = 0.0f;
+        params.blurPx = std::max(params.blurPx, 12.0f);
+    }
+
+    const double scale = viewport.scale();
+    const KWin::RectF geo = window->frameGeometry();
+    const qreal margin = params.rimShiftPx + params.blurPx * 2.0 + 4.0;
+    const KWin::RectF expandedGeo(geo.x() - margin, geo.y() - margin,
+                                  geo.width() + margin * 2.0,
+                                  geo.height() + margin * 2.0);
+    const KWin::Rect windowDevice =
+        viewport.mapToDeviceCoordinatesAligned(geo);
+    KWin::Rect captureDevice =
+        viewport.mapToDeviceCoordinatesAligned(expandedGeo);
+    captureDevice = captureDevice.intersected(viewport.deviceRect());
+    if (captureDevice.isEmpty() || windowDevice.isEmpty()) {
+        if (!m_loggedRender) qCInfo(lcGlass) << "render bail: empty capture/window device rect";
+        return false;
+    }
+
+    // Stale-pixel safety: only composite when this frame's repaint region
+    // covers the surface. Otherwise the renderTarget still holds last
+    // frame's final composite (glass window + windows above included)
+    // and capturing it would feed back. prePaintScreen expansion makes
+    // full coverage the normal case; partial damage degrades to the
+    // window's own translucent background for one frame.
+    const KWin::Region covered = deviceRegion.intersected(windowDevice);
+    if (covered.boundingRect().width() < windowDevice.width() - 2
+        || covered.boundingRect().height() < windowDevice.height() - 2) {
+        if (!m_loggedCoverageFail) {
+            m_loggedCoverageFail = true;
+            qCInfo(lcGlass) << "coverage fail: repaint" << deviceRegion.boundingRect().width()
+                            << deviceRegion.boundingRect().height()
+                            << "window" << windowDevice.width() << windowDevice.height()
+                            << "kind" << int(kind);
+        }
+        return false;
+    }
+
+    const QSize captureSize(captureDevice.width(), captureDevice.height());
+    if (qint64(captureSize.width()) * captureSize.height()
+        > m_maxCapturePixels) {
+        // Perf cap: huge surface (e.g. full-width menubar at 4K) gets
+        // Tier A frosted, never an unbounded capture+blur per frame.
+        params.displaced = false;
+        params.rimShiftPx = 0.0f;
+    }
+    if (!m_capture.ensure(captureSize) || !m_blurred.ensure(captureSize)) {
+        if (!m_loggedRender) qCInfo(lcGlass) << "render bail: FBO ensure failed" << captureSize;
+        return false;
+    }
+
+    // 1. Capture the backdrop (everything painted below this window).
+    KWin::GLFramebuffer::pushFramebuffer(m_capture.fbo.get());
+    const bool blitted = m_capture.fbo->blitFromRenderTarget(
+        renderTarget, viewport, captureDevice,
+        KWin::Rect(0, 0, captureSize.width(), captureSize.height()));
+    KWin::GLFramebuffer::popFramebuffer();
+    if (!blitted) {
+        if (!m_loggedRender) qCInfo(lcGlass) << "render bail: backdrop blit failed";
+        return false;
+    }
+
+    // Save GL state we touch; KWin owns the context and expects its
+    // state back exactly as found.
+    const GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
+    GLint blendSrc = GL_ONE, blendDst = GL_ZERO;
+    glGetIntegerv(GL_BLEND_SRC_RGB, &blendSrc);
+    glGetIntegerv(GL_BLEND_DST_RGB, &blendDst);
+    const GLboolean scissorWasEnabled = glIsEnabled(GL_SCISSOR_TEST);
+    GLint viewportWas[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_VIEWPORT, viewportWas);
+    glDisable(GL_BLEND);
+    glDisable(GL_SCISSOR_TEST);
+    glActiveTexture(GL_TEXTURE0);
+
+    // 2. Dual-Kawase chain. Levels halve each step; offset scales with
+    // the preset blur radius. Down into m_levels, up back to full size.
+    const int levels = params.blurPx < 2.0f ? 2
+        : params.blurPx < 6.0f               ? 3
+                                             : 4;
+    const float offset = 1.0f + params.blurPx * 0.25f;
+    if (int(m_levels.size()) < levels) {
+        m_levels.resize(levels);
+    }
+    auto runPass = [](KWin::GLShader *shader, KWin::GLTexture *src,
+                      Target &dst, float passOffset) {
+        KWin::GLFramebuffer::pushFramebuffer(dst.fbo.get());
+        glViewport(0, 0, dst.size.width(), dst.size.height());
+        KWin::ShaderBinder binder(shader);
+        shader->setUniform(KWin::GLShader::Mat4Uniform::ModelViewProjectionMatrix, QMatrix4x4());
+        shader->setUniform("sourceTexture", 0);
+        shader->setUniform("texelSize",
+                           QVector2D(1.0f / float(src->width()),
+                                     1.0f / float(src->height())));
+        shader->setUniform("kawaseOffset", passOffset);
+        src->bind();
+        drawFullscreenQuad();
+        src->unbind();
+        KWin::GLFramebuffer::popFramebuffer();
+    };
+
+    KWin::GLTexture *srcTex = m_capture.texture.get();
+    QSize levelSize = captureSize;
+    int usedLevels = 0;
+    for (int i = 0; i < levels; ++i) {
+        levelSize = QSize(std::max(1, levelSize.width() / 2),
+                          std::max(1, levelSize.height() / 2));
+        if (!m_levels[i].ensure(levelSize)) {
+            break;
+        }
+        runPass(m_kawaseDown.get(), srcTex, m_levels[i], offset);
+        srcTex = m_levels[i].texture.get();
+        ++usedLevels;
+    }
+    for (int i = usedLevels - 2; i >= 0; --i) {
+        runPass(m_kawaseUp.get(), srcTex, m_levels[i], offset);
+        srcTex = m_levels[i].texture.get();
+    }
+    runPass(m_kawaseUp.get(), srcTex, m_blurred, offset);
+
+    // 3. Composite over the surface rect, clipped to the repaint region
+    // so we never paint over windows above that aren't repainting.
+    // CRITICAL: explicitly bind KWin's render target. The Kawase
+    // push/pop pairs above restore whatever framebuffer was current
+    // before the first push; KWin binds its scanout FBO directly
+    // (not via pushFramebuffer), so after the pops the bound FBO is
+    // the default framebuffer and the composite quad lands nowhere
+    // visible -- renders>0 with zero pixel change (round-5 stripes:
+    // on/off diff was clock pixels only, dock diff 0). Push the
+    // render target for the composite, pop after.
+    KWin::GLFramebuffer::pushFramebuffer(renderTarget.framebuffer());
+    glViewport(viewportWas[0], viewportWas[1], viewportWas[2],
+               viewportWas[3]);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    {
+        KWin::ShaderBinder binder(m_composite.get());
+        KWin::GLShader *shader = m_composite.get();
+        const float radiusPx = (m_cornerRadiusPx > 0.0f
