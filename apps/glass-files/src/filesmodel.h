@@ -34,6 +34,7 @@ class FilesModel : public QAbstractListModel {
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
     Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY undoChanged)
     Q_PROPERTY(bool inTrash READ inTrash NOTIFY pathChanged)
+    Q_PROPERTY(bool dualPane READ dualPane WRITE setDualPane NOTIFY dualPaneChanged)
 public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
                  ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole };
@@ -113,6 +114,27 @@ public:
     Q_INVOKABLE bool emptyTrash();
     Q_INVOKABLE bool putBackPaths(const QStringList& paths); // via .trashinfo
     Q_INVOKABLE bool goToPath(const QString& text); // ~ expansion, file -> parent
+    // Drag-and-drop / dual pane. A second pane is a FilesPaneModel
+    // (below): same class, own path/history/filter/selection-facing
+    // state, so panes never share navigation. dropActionFor is the
+    // probe a DropArea runs on entry: "copy", "move", "mixed"
+    // (per-item: same volume moves, other volume copies — Finder
+    // grammar) or "" when the drop must be refused (into itself,
+    // move within the same folder, missing destination). forceCopy
+    // is Option/Alt-drag (or an external source proposing only
+    // Copy); forceMove is an external source proposing only Move.
+    // dropUrls performs it ("copy"/"move"/"auto"), pushes undo,
+    // updates the tag index on moves, and reloads this pane; the
+    // caller refresh()es the source pane.
+    bool dualPane() const { return m_dualPane; }
+    void setDualPane(bool v);
+    Q_INVOKABLE void refresh(); // reload after the other pane acted
+    Q_INVOKABLE QString dropActionFor(const QStringList& urls,
+                                      const QString& destDir,
+                                      bool forceCopy, bool forceMove) const;
+    Q_INVOKABLE bool dropUrls(const QStringList& urls,
+                              const QString& destDir,
+                              const QString& action);
     Q_INVOKABLE QVariantMap checksumPath(const QString& path) const; // SHA-256
     bool canUndo() const { return !m_undo.isEmpty(); }
     QString undoLabel() const { return m_undo.isEmpty() ? QString() : m_undo.last().label; }
@@ -123,6 +145,7 @@ signals:
     void tagsChanged(); void sortChanged(); void showHiddenChanged();
     void clipboardChanged(); void error(const QString& message);
     void undoChanged(); void notice(const QString& message);
+    void dualPaneChanged();
 private:
     void reload();
     void rebuildTagIndex(); // verify index vs xattrs, prune, recompute allTags
@@ -146,4 +169,23 @@ private:
     void sortEntries();
     QString uniquePathIn(const QString& dirPath, const QString& name) const;
     bool copyRecursively(const QString& src, const QString& dst) const;
+    // Shared paste/drop transfer: mode "copy", "move" or "auto"
+    // (auto = same-volume move, cross-volume copy, per item).
+    bool transferPaths(const QStringList& paths, const QString& destDir,
+                       const QString& mode);
+    void retargetTagIndex(const QString& oldPath, const QString& newPath);
+    bool m_dualPane = false;
+};
+
+// Instantiable twin of the Files singleton for the second pane.
+// Inherits every property/verb; each instance owns its directory,
+// history, filter, sort and undo journal. View/sort/hidden/dual
+// preferences persist through the shared QSettings keys (last pane
+// to change one wins on next launch; live panes stay independent).
+class FilesPaneModel : public FilesModel {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(FilesPane)
+public:
+    explicit FilesPaneModel(QObject* parent = nullptr)
+        : FilesModel(parent) {}
 };
