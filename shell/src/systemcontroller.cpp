@@ -3,6 +3,7 @@
 #include <QStandardPaths>
 #include <QClipboard>
 #include <QDir>
+#include <QMap>
 #include <QFile>
 #include <QGuiApplication>
 #include <QMetaObject>
@@ -36,9 +37,20 @@ SystemController::SystemController(QObject* p):QObject(p){
             &SystemController::refreshCapsLock);
     m_capsTimer.start(400);
     refreshCapsLock();
-    if (QClipboard* clip = QGuiApplication::clipboard())
+    if (QClipboard* clip = QGuiApplication::clipboard()) {
         connect(clip, &QClipboard::dataChanged, this,
                 &SystemController::noteClipboard);
+        connect(clip, &QClipboard::selectionChanged, this,
+                &SystemController::noteSelection);
+    }
+    m_speakTimer.setSingleShot(true);
+    m_speakTimer.setInterval(700);
+    connect(&m_speakTimer, &QTimer::timeout, this,
+            &SystemController::speakSelection);
+    connect(&m_deviceTimer, &QTimer::timeout, this,
+            &SystemController::checkDevices);
+    m_deviceTimer.start(4000);
+    checkDevices(); // seed: what is already here never notifies
     // Network poll (VPN menu-bar state + known-network notify).
     // 30s matches NetworkManager's own background scan cadence
     // closely enough without waking the radio ourselves: the scan
@@ -252,7 +264,8 @@ void SystemController::checkKnownWifi(){
     m_knownInRange=inRange; m_netSeeded=true;
     if(!seed && !fresh.isEmpty()) notifyKnownNetworks(fresh);
 }
-void SystemController::notifyKnownNetworks(const QStringList& ssids){
+void SystemController::notifyShell(const QString& summary,
+                                   const QString& body){
     // Through org.freedesktop.Notifications like any app: the
     // shell's own NotificationServer normally owns it (banners +
     // centre + Focus policy all apply); if another daemon owns it,
@@ -263,15 +276,132 @@ void SystemController::notifyKnownNetworks(const QStringList& ssids){
                        QStringLiteral("org.freedesktop.Notifications"),
                        QDBusConnection::sessionBus());
     if(!bus.isValid()) return;
+    bus.asyncCall(QStringLiteral("Notify"),QStringLiteral("Vision"),
+                  uint(0),QString(),summary,body,QStringList(),
+                  QVariantMap(),-1);
+}
+void SystemController::notifyKnownNetworks(const QStringList& ssids){
     const QString summary=ssids.size()==1
         ? tr("Known Wi-Fi network available")
         : tr("Known Wi-Fi networks available");
     const QString body=ssids.size()==1
         ? tr("\u201C%1\u201D is in range.").arg(ssids.first())
         : tr("%1 are in range.").arg(ssids.join(QStringLiteral(", ")));
-    bus.asyncCall(QStringLiteral("Notify"),QStringLiteral("Vision"),
-                  uint(0),QString(),summary,body,QStringList(),
-                  QVariantMap(),-1);
+    notifyShell(summary, body);
+}
+void SystemController::checkDevices(){
+    // USB devices: vendor:product:serial (dir name when no serial).
+    QStringList usbNow;
+    QMap<QString,QString> usbNames;
+    const QDir usbDir(QStringLiteral("/sys/bus/usb/devices"));
+    for(const QString& e:usbDir.entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
+        auto read=[&](const char* f){
+            QFile file(usbDir.filePath(e+QLatin1Char('/')
+                                       +QLatin1String(f)));
+            return file.open(QIODevice::ReadOnly)
+                ? QString::fromUtf8(file.readAll()).trimmed()
+                : QString(); };
+        const QString vendor=read("idVendor");
+        if(vendor.isEmpty()) continue; // interface node, not a device
+        QString key=vendor+QLatin1Char(':')+read("idProduct")
+            +QLatin1Char(':')+read("serial");
+        if(key.endsWith(QLatin1Char(':'))) key+=e;
+        usbNow<<key;
+        const QString product=read("product");
+        usbNames.insert(key, product.isEmpty()
+            ? tr("USB device") : product);
+    }
+    // Removable mounts (udisks2 layout).
+    QStringList mountNow;
+    const QString user=qEnvironmentVariable("USER");
+    for(const QString& base:{QStringLiteral("/run/media/")+user,
+                             QStringLiteral("/media/")+user})
+        for(const QString& e:QDir(base).entryList(
+                QDir::Dirs|QDir::NoDotAndDotDot))
+            mountNow<<base+QLatin1Char('/')+e;
+    if(!m_devicesSeeded){
+        m_devicesSeeded=true;
+        m_usbSeen=usbNow; m_mountSeen=mountNow;
+        return;
+    }
+    if(sharedPrefOn("devices-usb-connection-notifications",true))
+        for(const QString& key:usbNow)
+            if(!m_usbSeen.contains(key))
+                notifyShell(tr("USB device connected"),
+                            tr("%1 is ready to use.")
+                                .arg(usbNames.value(key)));
+    const QVariant actionV=GlassWallpaper::sharedGet(
+        QStringLiteral("customize/apps-removable-media-action"),
+        QVariant());
+    const QString action=actionV.isValid()
+            && !actionV.toString().isEmpty()
+        ? actionV.toString() : QStringLiteral("Ask");
+    for(const QString& path:mountNow){
+        if(m_mountSeen.contains(path)) continue;
+        const QString name=path.section(QLatin1Char('/'),-1);
+        if(action==QStringLiteral("Open in Files")){
+            const QString opener=QStandardPaths::findExecutable(
+                QStringLiteral("xdg-open"));
+            if(!opener.isEmpty())
+                QProcess::startDetached(opener,{path});
+        } else if(action!=QStringLiteral("Do nothing")){
+            notifyShell(tr("Removable volume mounted"),
+                        tr("\u201C%1\u201D is mounted. Open it from "
+                           "Files when you are ready.").arg(name));
+        }
+    }
+    m_usbSeen=usbNow; m_mountSeen=mountNow;
+}
+void SystemController::noteSelection(){
+    const QVariant v=GlassWallpaper::sharedGet(
+        QStringLiteral("a11y/a11y-speech-speak-selection"),QVariant());
+    if(!v.isValid() || !(v.toBool()
+                         || v.toString()==QLatin1String("true")))
+        return;
+    QClipboard* clip=QGuiApplication::clipboard();
+    if(!clip || !clip->supportsSelection()) return;
+    QString text=clip->text(QClipboard::Selection).trimmed();
+    if(text.isEmpty() || text==m_lastSpoken) return;
+    if(text.size()>500) text=text.left(500);
+    m_pendingSpeech=text;
+    m_speakTimer.start(); // debounce a drag-selection
+}
+void SystemController::speakSelection(){
+    const QString text=m_pendingSpeech;
+    m_pendingSpeech.clear();
+    if(text.isEmpty() || text==m_lastSpoken) return;
+    m_lastSpoken=text;
+    const double rate=qBound(0.0,GlassWallpaper::sharedGet(
+        QStringLiteral("a11y/a11y-speech-speaking-rate"),0.5)
+        .toDouble(),1.0);
+    const QString voice=GlassWallpaper::sharedGet(
+        QStringLiteral("a11y/a11y-speech-system-voice"),
+        QStringLiteral("Default")).toString();
+    const QString lang=voice==QStringLiteral("Hindi")
+            ? QStringLiteral("hi")
+        : voice==QStringLiteral("Marathi") ? QStringLiteral("mr")
+                                           : QString();
+    const QString spd=QStandardPaths::findExecutable(
+        QStringLiteral("spd-say"));
+    if(!spd.isEmpty()){
+        QStringList args{QStringLiteral("-r"),
+                         QString::number(int(rate*200-100))};
+        if(!lang.isEmpty()) args<<QStringLiteral("-l")<<lang;
+        args<<text;
+        QProcess::startDetached(spd,args);
+        return;
+    }
+    for(const QString& tool:{QStringLiteral("espeak-ng"),
+                             QStringLiteral("espeak")}){
+        const QString exe=QStandardPaths::findExecutable(tool);
+        if(exe.isEmpty()) continue;
+        QStringList args{QStringLiteral("-s"),
+                         QString::number(int(80+rate*240))};
+        if(!lang.isEmpty()) args<<QStringLiteral("-v")<<lang;
+        args<<text;
+        QProcess::startDetached(exe,args);
+        return;
+    }
 }
 QString SystemController::backlightDir() const {
     const QStringList entries=QDir(QStringLiteral("/sys/class/backlight"))
@@ -427,12 +557,55 @@ bool SystemController::playEarcon(const QString& kind){
     if(file.isEmpty()) return false;
     const double vol=qBound(0.0,
         pref("sound-alert-volume",0.7).toDouble(),1.0);
+    // Settings > Sound > Play sound effects through: "Internal
+    // speakers" routes earcons to the built-in analog sink (found
+    // via pactl, HDMI/Bluetooth/virtual sinks excluded); anything
+    // else, or no such sink, plays on the selected output device.
+    QString device;
+    if(pref("sound-play-sound-effects-through",
+            QStringLiteral("Selected sound output device")).toString()
+           ==QStringLiteral("Internal speakers")){
+        QString sinks;
+        if(run(QStringLiteral("pactl"),
+               {QStringLiteral("list"),QStringLiteral("short"),
+                QStringLiteral("sinks")},&sinks)){
+            QString fallback;
+            for(const QString& line:sinks.split(QLatin1Char('\n'),
+                                                Qt::SkipEmptyParts)){
+                const QString name=line.section(QLatin1Char('\t'),1,1)
+                                       .trimmed();
+                const QString lower=name.toLower();
+                if(name.isEmpty() || lower.contains(QStringLiteral("hdmi"))
+                   || lower.contains(QStringLiteral("bluez"))
+                   || lower.contains(QStringLiteral("virtual"))
+                   || lower.contains(QStringLiteral("combine"))
+                   || lower.contains(QStringLiteral("remap"))
+                   || lower.contains(QStringLiteral("null")))
+                    continue;
+                if(lower.contains(QStringLiteral("analog"))
+                   || lower.contains(QStringLiteral("speaker"))){
+                    device=name; break;
+                }
+                if(fallback.isEmpty()
+                   && lower.startsWith(QStringLiteral("alsa_output")))
+                    fallback=name;
+            }
+            if(device.isEmpty()) device=fallback;
+        }
+    }
     // Detached, argv-only; volume honoured where the player supports it.
-    if(QProcess::startDetached(QStringLiteral("paplay"),
-            {QStringLiteral("--volume=%1").arg(int(vol*65536)),file}))
+    QStringList paplayArgs{QStringLiteral("--volume=%1")
+                               .arg(int(vol*65536))};
+    if(!device.isEmpty())
+        paplayArgs<<QStringLiteral("--device=")+device;
+    paplayArgs<<file;
+    if(QProcess::startDetached(QStringLiteral("paplay"),paplayArgs))
         return true;
-    if(QProcess::startDetached(QStringLiteral("pw-play"),
-            {QStringLiteral("--volume=%1").arg(vol,0,'f',2),file}))
+    QStringList pwArgs{QStringLiteral("--volume=%1").arg(vol,0,'f',2)};
+    if(!device.isEmpty())
+        pwArgs<<QStringLiteral("--target=")+device;
+    pwArgs<<file;
+    if(QProcess::startDetached(QStringLiteral("pw-play"),pwArgs))
         return true;
     return QProcess::startDetached(QStringLiteral("aplay"),{file});
 }
