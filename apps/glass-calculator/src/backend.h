@@ -34,13 +34,19 @@ public:
     QVariantList tapeEntries() const { return m_entries; }
     // degrees: trig input / inverse-trig output in degrees when true.
     // record=false is a pure preview: no tape entry, error untouched
-    // unless it is the recording call.
+    // unless it is the recording call. Unit conversion works here
+    // too ("5 km in mi", "72 F in C"): text carries the canonical
+    // unit, value/ans stay numeric, unknown or cross-category units
+    // and currency (no rates source) are honest errors.
     Q_INVOKABLE QVariant evaluateEx(const QString& expr, bool degrees, bool record);
-    // Math Notes document: one answer string per line ("" = note).
-    // "name = expr" assigns a variable usable on later lines;
-    // redefinition wins from that line down. Reserved names
-    // (pi/e/tau/phi/ans/functions) cannot be assigned. Pure:
-    // never touches tape/ans/error.
+    // Math Notes document: one answer string per line ("" = note,
+    // "⚠ ..." = honest error). "name = expr" assigns a variable
+    // usable on later lines; redefinition wins from that line down.
+    // Reserved names (pi/e/tau/phi/ans/functions/in/to/convert)
+    // cannot be assigned. A quantity assignment ("trip = 5 km")
+    // remembers its unit, so "trip in mi" converts the variable;
+    // plain reassignment clears the unit. Pure: never touches
+    // tape/ans/error.
     Q_INVOKABLE QStringList evaluateNotes(const QString& text, bool degrees);
     // Math Notes graphs: lines "y = <expr in x>" or "f(x) = <expr>"
     // (variables assigned above are constants in the expression;
