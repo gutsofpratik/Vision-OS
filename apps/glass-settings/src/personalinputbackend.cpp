@@ -1,10 +1,12 @@
 #include "personalinputbackend.h"
 #include <QDir>
+#include <QMap>
 #include <QFile>
 #include <QFileInfo>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QSettings>
 #include <QStandardPaths>
 #include <QVector>
 
@@ -81,6 +83,68 @@ static bool iniSet(const QString& path, const QString& section,
     QString content = lines.join(QLatin1Char('\n'));
     if (!content.endsWith(QLatin1Char('\n'))) content += QLatin1Char('\n');
     return writeText(path, content, error);
+}
+static bool iniRemoveKey(const QString& path, const QString& section,
+                         const QString& key, QString& error) {
+    QFile in(path);
+    if (!in.open(QIODevice::ReadOnly)) return true; // absent = removed
+    const QString header = QLatin1Char('[') + section + QLatin1Char(']');
+    QStringList kept;
+    bool inSection = false;
+    for (const QString& line :
+         QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.startsWith(QLatin1Char('['))) inSection = t == header;
+        else if (inSection) {
+            const int eq = t.indexOf(QLatin1Char('='));
+            if (eq > 0 && t.left(eq).trimmed() == key) continue;
+        }
+        kept << line;
+    }
+    return writeText(path, kept.join(QLatin1Char('\n')), error);
+}
+static bool iniRemoveSection(const QString& path,
+                             const QString& section, QString& error) {
+    QFile in(path);
+    if (!in.open(QIODevice::ReadOnly)) return true;
+    const QString header = QLatin1Char('[') + section + QLatin1Char(']');
+    QStringList kept;
+    bool inSection = false;
+    for (const QString& line :
+         QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'))) {
+        const QString t = line.trimmed();
+        if (t.startsWith(QLatin1Char('['))) {
+            inSection = t == header;
+            if (inSection) continue;
+        } else if (inSection) {
+            continue;
+        }
+        kept << line;
+    }
+    return writeText(path, kept.join(QLatin1Char('\n')), error);
+}
+// Entries of one ini section as key -> value (empty if absent).
+static QMap<QString, QString> iniSection(const QString& path,
+                                         const QString& section) {
+    QMap<QString, QString> out;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    const QString header = QLatin1Char('[') + section + QLatin1Char(']');
+    bool in = false;
+    for (const QString& raw :
+         QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(QLatin1Char('['))) {
+            in = line == header;
+            continue;
+        }
+        if (!in) continue;
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq > 0)
+            out.insert(line.left(eq).trimmed(),
+                       line.mid(eq + 1).trimmed());
+    }
+    return out;
 }
 static bool asBool(const QString& v, bool fallback) {
     return v.isEmpty() ? fallback
@@ -360,6 +424,95 @@ void PersonalInputBackend::readAll() {
              QString::fromUtf8(lp.readAll()).split(QLatin1Char('\n')))
             if (line.trimmed().startsWith(QStringLiteral("Default ")))
                 m_manageDefaultPrinter = false;
+
+    const QString kaccess = configDir() + QStringLiteral("/kaccessrc");
+    m_stickyKeys = asBool(iniGet(kaccess, QStringLiteral("Keyboard"),
+                                 QStringLiteral("StickyKeys"), QString()),
+                          false);
+    m_slowKeys = asBool(iniGet(kaccess, QStringLiteral("Keyboard"),
+                               QStringLiteral("SlowKeys"), QString()),
+                        false);
+    m_mouseKeys = asBool(iniGet(kaccess, QStringLiteral("Mouse"),
+                                QStringLiteral("MouseKeys"), QString()),
+                         false);
+    m_flashAlerts = asBool(iniGet(kaccess, QStringLiteral("Bell"),
+                                  QStringLiteral("VisibleBell"),
+                                  QString()),
+                           false);
+    m_zoomEffect = asBool(iniGet(kwin, QStringLiteral("Plugins"),
+                                 QStringLiteral("zoomEnabled"), QString()),
+                          false);
+    m_invertColours = asBool(iniGet(kwin, QStringLiteral("Plugins"),
+                                    QStringLiteral("invertEnabled"),
+                                    QString()),
+                             false);
+    // Screen reader is on only when both halves agree: the
+    // kaccessrc flag and the autostart entry that runs Orca.
+    m_screenReader =
+        asBool(iniGet(kaccess, QStringLiteral("ScreenReader"),
+                      QStringLiteral("Enabled"), QString()), false)
+        && QFile::exists(configDir()
+                         + QStringLiteral(
+                               "/autostart/org.glassos.screen-reader"
+                               ".desktop"));
+    m_announceTime = QFile::exists(
+        configDir()
+        + QStringLiteral("/systemd/user/glass-announce-time.timer"));
+
+    const QString selection = iniGet(
+        configDir() + QStringLiteral("/kdeglobals"),
+        QStringLiteral("Colors:Selection"),
+        QStringLiteral("BackgroundNormal"), QString());
+    m_textHighlight = selection.isEmpty() ? tr("Automatic")
+        : selection == QStringLiteral("128,128,128") ? tr("Graphite")
+                                                      : tr("Accent");
+    const QStringList langs =
+        iniGet(configDir() + QStringLiteral("/plasma-localerc"),
+               QStringLiteral("Translations"), QStringLiteral("LANGUAGE"),
+               QString())
+            .split(QLatin1Char(':'), Qt::SkipEmptyParts);
+    QStringList langNames;
+    for (const QString& code : langs)
+        langNames << (code.startsWith(QStringLiteral("hi")) ? tr("Hindi")
+                      : code.startsWith(QStringLiteral("mr"))
+                          ? tr("Marathi")
+                      : code.startsWith(QStringLiteral("en"))
+                          ? tr("English")
+                          : code);
+    m_preferredLanguages = langNames.isEmpty()
+        ? tr("System default")
+        : langNames.join(QStringLiteral(" · "));
+
+    const QString usershares = QDir::homePath()
+        + QStringLiteral("/.local/share/samba/usershares");
+    const int shares = QDir(usershares)
+                           .entryList(QDir::Files | QDir::NoDotAndDotDot)
+                           .size();
+    m_sharedFolders = shares > 0
+        ? tr("%1 shared folder(s)").arg(shares)
+        : QFile::exists(QStringLiteral("/etc/samba/smb.conf"))
+              ? tr("No shared folders")
+              : tr("Samba not installed");
+    const int services =
+        QDir(configDir() + QStringLiteral("/systemd/user"))
+            .entryList({QStringLiteral("*.service"),
+                        QStringLiteral("*.timer")},
+                       QDir::Files)
+            .size();
+    m_backgroundServices = services > 0
+        ? tr("%1 user service(s)").arg(services)
+        : tr("No user services");
+
+    m_dragStyle =
+        asBool(deviceValue(true, QStringLiteral("TapAndDragLock"),
+                           QString()), false)
+            ? tr("Drag lock")
+            : tr("Standard");
+    QStringList mice;
+    for (const InputDevice& d : inputDevices())
+        if (d.mouse) mice << d.name;
+    m_mouseDevices = mice.isEmpty() ? tr("No mouse found")
+                                    : mice.join(QStringLiteral(", "));
 }
 
 // One verified config write: set, re-read through readAll(), and
@@ -803,4 +956,450 @@ void PersonalInputBackend::resetDefaultApps() {
                  "apply.");
         emit changed();
     }
+}
+
+// --- Accessibility / appearance / language / input rows below ---
+// Same contract as above: write the real store, re-read through
+// readAll(), fail loudly (row keeps the confirmed value) when the
+// store does not re-read as written or a needed program is absent.
+
+static QString kaccessPath() {
+    return configDir() + QStringLiteral("/kaccessrc");
+}
+static QString screenReaderAutostart() {
+    return configDir()
+        + QStringLiteral("/autostart/org.glassos.screen-reader.desktop");
+}
+static QString announceUnit(const QString& ext) {
+    return configDir() + QStringLiteral("/systemd/user/glass-announce-time.")
+        + ext;
+}
+static bool runTool(const QString& program, const QStringList& args,
+                    QString& output, int timeoutMs = 8000) {
+    QProcess p;
+    p.start(program, args);
+    if (!p.waitForFinished(timeoutMs)) {
+        output = QObject::tr("%1 did not finish.").arg(program);
+        return false;
+    }
+    output = QString::fromUtf8(p.readAllStandardError()).trimmed();
+    if (output.isEmpty())
+        output = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+
+void PersonalInputBackend::setA11yToggle(const QString& key, bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    auto boolStr = [](bool v) {
+        return v ? QStringLiteral("true") : QStringLiteral("false");
+    };
+    if (key == QStringLiteral("screenReader")) {
+        if (on) {
+            const QString orca =
+                QStandardPaths::findExecutable(QStringLiteral("orca"));
+            if (orca.isEmpty()) {
+                fail(tr("The Orca screen reader is not installed, so "
+                        "there is nothing to turn on. Install Orca "
+                        "from the Store, then turn this on."));
+                return;
+            }
+            if (!writeText(screenReaderAutostart(),
+                           QStringLiteral(
+                               "[Desktop Entry]\nType=Application\n"
+                               "Name=Screen Reader\nExec=")
+                               + orca
+                               + QStringLiteral(
+                                     "\nX-GNOME-Autostart-enabled=true\n"),
+                           error)
+                || !iniSet(kaccessPath(), QStringLiteral("ScreenReader"),
+                           QStringLiteral("Enabled"),
+                           QStringLiteral("true"), error)) {
+                fail(error); return;
+            }
+            QProcess::startDetached(orca, {});
+        } else {
+            QFile::remove(screenReaderAutostart());
+            if (!iniSet(kaccessPath(), QStringLiteral("ScreenReader"),
+                        QStringLiteral("Enabled"),
+                        QStringLiteral("false"), error)) {
+                fail(error); return;
+            }
+            QString ignored;
+            runTool(QStringLiteral("pkill"),
+                    {QStringLiteral("-x"), QStringLiteral("orca")},
+                    ignored, 3000);
+        }
+        readAll();
+        if (m_screenReader != on)
+            fail(tr("Screen reader did not re-read as written in "
+                    "kaccessrc / autostart."));
+        else emit changed();
+        return;
+    }
+    if (key == QStringLiteral("announceTime")) {
+        if (on) {
+            QString speaker;
+            for (const QString& tool :
+                 {QStringLiteral("spd-say"), QStringLiteral("espeak-ng"),
+                  QStringLiteral("espeak")}) {
+                speaker = QStandardPaths::findExecutable(tool);
+                if (!speaker.isEmpty()) break;
+            }
+            if (speaker.isEmpty()) {
+                fail(tr("No speech tool (spd-say or espeak) is "
+                        "installed, so the time cannot be spoken. "
+                        "Install one from the Store, then turn this "
+                        "on."));
+                return;
+            }
+            // Minimal real consumer: a systemd user timer that
+            // speaks the hour. The service shells out to date so
+            // the spoken text is always the current time.
+            // spd-say/espeak do not expand $(...); wrap in sh.
+            const QString wrapped =
+                QStringLiteral("[Unit]\nDescription=Announce the time\n"
+                               "[Service]\nType=oneshot\n"
+                               "ExecStart=/bin/sh -c \"")
+                + speaker
+                // $$ / %% are systemd escapes: the shell must
+                // receive $(date +%H:%M) literally.
+                + QStringLiteral(" \\\"It is $$(date +%%H:%%M)\\\"\"\n");
+            if (!writeText(announceUnit(QStringLiteral("service")),
+                           wrapped, error)
+                || !writeText(announceUnit(QStringLiteral("timer")),
+                              QStringLiteral(
+                                  "[Unit]\nDescription=Announce the "
+                                  "time hourly\n[Timer]\n"
+                                  "OnCalendar=hourly\n"
+                                  "Persistent=false\n[Install]\n"
+                                  "WantedBy=timers.target\n"),
+                              error)) {
+                fail(error); return;
+            }
+            QString out;
+            if (!runTool(QStringLiteral("systemctl"),
+                         {QStringLiteral("--user"),
+                          QStringLiteral("daemon-reload")}, out)
+                || !runTool(QStringLiteral("systemctl"),
+                            {QStringLiteral("--user"),
+                             QStringLiteral("enable"),
+                             QStringLiteral("--now"),
+                             QStringLiteral("glass-announce-time.timer")},
+                            out)) {
+                QFile::remove(announceUnit(QStringLiteral("service")));
+                QFile::remove(announceUnit(QStringLiteral("timer")));
+                fail(tr("systemd could not enable the announce-time "
+                        "timer: %1").arg(out));
+                return;
+            }
+        } else {
+            QString out;
+            runTool(QStringLiteral("systemctl"),
+                    {QStringLiteral("--user"), QStringLiteral("disable"),
+                     QStringLiteral("--now"),
+                     QStringLiteral("glass-announce-time.timer")}, out);
+            QFile::remove(announceUnit(QStringLiteral("service")));
+            QFile::remove(announceUnit(QStringLiteral("timer")));
+            runTool(QStringLiteral("systemctl"),
+                    {QStringLiteral("--user"),
+                     QStringLiteral("daemon-reload")}, out);
+        }
+        readAll();
+        if (m_announceTime != on)
+            fail(tr("Announce-the-time timer did not re-read as "
+                    "written."));
+        else emit changed();
+        return;
+    }
+    struct Target { const char* file; const char* section;
+                    const char* iniKey; };
+    static const QMap<QString, Target> targets = {
+        {QStringLiteral("stickyKeys"),
+         {"kaccess", "Keyboard", "StickyKeys"}},
+        {QStringLiteral("slowKeys"), {"kaccess", "Keyboard", "SlowKeys"}},
+        {QStringLiteral("mouseKeys"), {"kaccess", "Mouse", "MouseKeys"}},
+        {QStringLiteral("flashAlerts"), {"kaccess", "Bell", "VisibleBell"}},
+        {QStringLiteral("zoomEffect"), {"kwin", "Plugins", "zoomEnabled"}},
+        {QStringLiteral("invertColours"),
+         {"kwin", "Plugins", "invertEnabled"}},
+    };
+    const auto it = targets.constFind(key);
+    if (it == targets.constEnd()) {
+        fail(tr("Unknown accessibility row: %1").arg(key));
+        return;
+    }
+    const QString path = QString::fromLatin1(it->file)
+            == QStringLiteral("kwin") ? kwinPath() : kaccessPath();
+    if (!iniSet(path, QString::fromLatin1(it->section),
+                QString::fromLatin1(it->iniKey), boolStr(on), error)) {
+        fail(error); return;
+    }
+    readAll();
+    kwinReconfigure();
+    const bool confirmed = key == QStringLiteral("stickyKeys") ? m_stickyKeys
+        : key == QStringLiteral("slowKeys") ? m_slowKeys
+        : key == QStringLiteral("mouseKeys") ? m_mouseKeys
+        : key == QStringLiteral("flashAlerts") ? m_flashAlerts
+        : key == QStringLiteral("zoomEffect") ? m_zoomEffect
+                                              : m_invertColours;
+    if (confirmed != on)
+        fail(tr("The setting did not re-read as written in %1.")
+                 .arg(QFileInfo(path).fileName()));
+    else emit changed();
+}
+
+void PersonalInputBackend::setTextHighlight(const QString& label) {
+    m_error.clear(); m_status.clear();
+    const QString path = configDir() + QStringLiteral("/kdeglobals");
+    const QString section = QStringLiteral("Colors:Selection");
+    QString error;
+    if (label == tr("Automatic")) {
+        if (!iniRemoveKey(path, section,
+                          QStringLiteral("BackgroundNormal"), error)
+            || !iniRemoveKey(path, section,
+                             QStringLiteral("ForegroundNormal"), error)) {
+            fail(error); return;
+        }
+    } else {
+        QString colour = QStringLiteral("128,128,128"); // Graphite
+        if (label == tr("Accent")) {
+            colour = iniGet(path, QStringLiteral("General"),
+                            QStringLiteral("AccentColor"), QString());
+            if (colour.isEmpty())
+                colour = QStringLiteral("61,174,233"); // Breeze blue
+        }
+        if (!iniSet(path, section, QStringLiteral("BackgroundNormal"),
+                    colour, error)
+            || !iniSet(path, section,
+                       QStringLiteral("ForegroundNormal"),
+                       QStringLiteral("255,255,255"), error)) {
+            fail(error); return;
+        }
+    }
+    readAll();
+    if (m_textHighlight != label)
+        fail(tr("Text highlight colour was set to %1, but kdeglobals "
+                "still reports %2.").arg(label, m_textHighlight));
+    else emit changed();
+}
+
+void PersonalInputBackend::addPreferredLanguage(const QString& label) {
+    m_error.clear(); m_status.clear();
+    const QString code = label == tr("Hindi") ? QStringLiteral("hi")
+        : label == tr("Marathi") ? QStringLiteral("mr")
+                                 : QStringLiteral("en");
+    const QString path = configDir() + QStringLiteral("/plasma-localerc");
+    QStringList langs =
+        iniGet(path, QStringLiteral("Translations"),
+               QStringLiteral("LANGUAGE"), QString())
+            .split(QLatin1Char(':'), Qt::SkipEmptyParts);
+    if (!langs.contains(code)) langs << code;
+    QString error;
+    if (!iniSet(path, QStringLiteral("Translations"),
+                QStringLiteral("LANGUAGE"),
+                langs.join(QLatin1Char(':')), error)) {
+        fail(error); return;
+    }
+    readAll();
+    if (!m_preferredLanguages.contains(label))
+        fail(tr("%1 was added, but plasma-localerc still reports %2.")
+                 .arg(label, m_preferredLanguages));
+    else {
+        m_status = tr("Preferred languages apply to new sessions: %1")
+                       .arg(m_preferredLanguages);
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setDragStyle(const QString& label) {
+    m_error.clear(); m_status.clear();
+    if (label == tr("Three-finger drag")) {
+        fail(tr("Three-finger drag is not a libinput feature, so it "
+                "cannot be applied to this trackpad. Standard and "
+                "Drag lock are the real choices."));
+        return;
+    }
+    const bool lock = label == tr("Drag lock");
+    QString error;
+    if (!writeDeviceValue(true, QStringLiteral("TapAndDrag"),
+                          QStringLiteral("true"), error)
+        || !writeDeviceValue(true, QStringLiteral("TapAndDragLock"),
+                             lock ? QStringLiteral("true")
+                                  : QStringLiteral("false"),
+                             error)) {
+        fail(error); return;
+    }
+    readAll();
+    kwinReconfigure();
+    if (m_dragStyle != label)
+        fail(tr("Dragging style was set to %1, but kcminputrc still "
+                "reports %2.").arg(label, m_dragStyle));
+    else emit changed();
+}
+
+void PersonalInputBackend::openPrinterAdmin() {
+    m_error.clear(); m_status.clear();
+    const QString opener =
+        QStandardPaths::findExecutable(QStringLiteral("xdg-open"));
+    if (opener.isEmpty()) {
+        fail(tr("xdg-open is not installed, so the CUPS admin page "
+                "cannot be opened."));
+        return;
+    }
+    if (!QProcess::startDetached(
+            opener, {QStringLiteral("http://localhost:631/admin")})) {
+        fail(tr("Could not open the CUPS admin page "
+                "(http://localhost:631/admin)."));
+        return;
+    }
+    m_status = tr("CUPS admin opened in your browser — adding a "
+                  "printer there asks for administrator sign-in.");
+    emit changed();
+}
+
+// Shortcut categories -> kglobalshortcutsrc sections. A single-key
+// category (Overview) restores just that binding; the rest remove
+// the whole section so KGlobalAccel defaults apply again.
+struct ShortcutCategory {
+    QStringList sections;
+    QString singleKey; // in sections.first(), when set
+};
+static ShortcutCategory shortcutCategory(const QString& category) {
+    if (category == QStringLiteral("Overview"))
+        return {{QStringLiteral("kwin")}, QStringLiteral("Overview")};
+    if (category == QStringLiteral("Search"))
+        return {{QStringLiteral("org.kde.krunner.desktop")}, QString()};
+    if (category == QStringLiteral("Screenshots"))
+        return {{QStringLiteral("org.kde.spectacle.desktop")}, QString()};
+    if (category == QStringLiteral("Accessibility"))
+        return {{QStringLiteral("kaccess")}, QString()};
+    if (category == QStringLiteral("Input Sources"))
+        return {{QStringLiteral("Keyboard Layout Switcher")}, QString()};
+    if (category == QStringLiteral("Function Keys"))
+        return {{QStringLiteral("kmix"),
+                 QStringLiteral("org.kde.kmix.desktop"),
+                 QStringLiteral("mediacontrol")},
+                QString()};
+    if (category == QStringLiteral("Launcher & Dock"))
+        return {{QStringLiteral("org.kde.plasmashell"),
+                 QStringLiteral("plasmashell")},
+                QString()};
+    if (category == QStringLiteral("Keyboard"))
+        return {{QStringLiteral("kwin")}, QString()};
+    return {{}, QString()}; // App Shortcuts: per-app sections
+}
+static QString shortcutsPath() {
+    return configDir() + QStringLiteral("/kglobalshortcutsrc");
+}
+
+QString PersonalInputBackend::shortcutSummary(const QString& category) {
+    const ShortcutCategory cat = shortcutCategory(category);
+    if (cat.sections.isEmpty())
+        return tr("Per-app sections in kglobalshortcutsrc");
+    int bound = 0;
+    for (const QString& section : cat.sections) {
+        const QMap<QString, QString> entries =
+            iniSection(shortcutsPath(), section);
+        for (auto it = entries.constBegin(); it != entries.constEnd();
+             ++it) {
+            if (!cat.singleKey.isEmpty() && it.key() != cat.singleKey)
+                continue;
+            const QString binding =
+                it.value().section(QLatin1Char(','), 0, 0).trimmed();
+            if (!binding.isEmpty()
+                && binding != QStringLiteral("none"))
+                ++bound;
+        }
+    }
+    return bound > 0
+        ? tr("%1 custom binding(s)").arg(bound)
+        : tr("System defaults");
+}
+
+void PersonalInputBackend::restoreShortcuts(const QString& category) {
+    m_error.clear(); m_status.clear();
+    const ShortcutCategory cat = shortcutCategory(category);
+    if (cat.sections.isEmpty()) {
+        fail(tr("App shortcuts are stored per app in "
+                "kglobalshortcutsrc; restore them from the app's "
+                "own section there."));
+        return;
+    }
+    QString error;
+    if (!cat.singleKey.isEmpty()) {
+        if (!iniRemoveKey(shortcutsPath(), cat.sections.first(),
+                          cat.singleKey, error)) {
+            fail(error); return;
+        }
+    } else {
+        for (const QString& section : cat.sections)
+            if (!iniRemoveSection(shortcutsPath(), section, error)) {
+                fail(error); return;
+            }
+    }
+    readAll();
+    if (shortcutSummary(category) != tr("System defaults"))
+        fail(tr("%1 shortcuts were restored, but kglobalshortcutsrc "
+                "still reports custom bindings.").arg(category));
+    else {
+        m_status = tr("%1 shortcuts restored to system defaults "
+                      "(kglobalshortcutsrc).").arg(category);
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::importSettings() {
+    m_error.clear(); m_status.clear();
+    QString docs = QStandardPaths::writableLocation(
+        QStandardPaths::DocumentsLocation);
+    if (docs.isEmpty()) docs = QDir::homePath();
+    const QString path =
+        docs + QStringLiteral("/vision-settings-export.txt");
+    QFile in(path);
+    if (!in.open(QIODevice::ReadOnly)) {
+        fail(tr("No export file at %1 — use Export settings first, "
+                "or put an export there.").arg(path));
+        return;
+    }
+    // Format is the one SettingsBackend::exportSettings writes:
+    // two titled sections of "  key = value" lines.
+    QSettings local(QStringLiteral("GlassOS"),
+                    QStringLiteral("glass-settings"));
+    QSettings shared(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-ui"));
+    QSettings* target = nullptr;
+    int applied = 0;
+    for (const QString& raw :
+         QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(QStringLiteral("Settings preferences")))
+            target = &local;
+        else if (line.startsWith(
+                     QStringLiteral("Shared personalisation")))
+            target = &shared;
+        else if (target && line.contains(QStringLiteral(" = "))) {
+            const QString key =
+                line.section(QStringLiteral(" = "), 0, 0).trimmed();
+            const QString value =
+                line.section(QStringLiteral(" = "), 1).trimmed();
+            if (key.isEmpty()) continue;
+            if (value == QStringLiteral("true")
+                || value == QStringLiteral("false"))
+                target->setValue(key, value == QStringLiteral("true"));
+            else
+                target->setValue(key, value);
+            ++applied;
+        }
+    }
+    if (applied == 0) {
+        fail(tr("%1 contains no settings entries to import.")
+                 .arg(path));
+        return;
+    }
+    local.sync();
+    shared.sync();
+    readAll();
+    m_status = tr("Imported %1 setting(s) from %2.").arg(applied).arg(path);
+    emit changed();
 }
