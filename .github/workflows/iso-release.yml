@@ -1,0 +1,122 @@
+name: Build ISO and attach to release
+
+# Release model:
+# - Every push to main: packages.yml builds packages and publishes the
+#   pacman repo (GitHub Pages + packages-latest). Installed systems get
+#   app/system updates automatically via Store / System Update. No ISO.
+# - Every stable release (tag v* pushed, or a GitHub Release published):
+#   this workflow builds a fresh ISO from that exact tagged source and
+#   attaches ISO + sha256 to the release. Big/stable update = new ISO,
+#   generated automatically, never by hand.
+# - workflow_dispatch: manual test build. With a tag input it also
+#   creates/updates that release; without one it only uploads an artifact.
+
+on:
+  release:
+    types: [published]
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to create/update with the ISO (blank = artifact only)"
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: iso-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:latest
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Resolve version
+        id: ver
+        run: |
+          if [ "${{ github.event_name }}" = "release" ]; then
+            TAG="${{ github.event.release.tag_name }}"
+          elif [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${{ github.ref_name }}"
+          else
+            TAG="${{ inputs.tag }}"
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "version=${TAG:-$(date +%Y.%m.%d)-${GITHUB_SHA::7}}" >> "$GITHUB_OUTPUT"
+
+      - name: Install build deps
+        run: |
+          pacman -Syu --noconfirm archiso base-devel git cmake ninja \
+            qt6-base qt6-declarative qt6-multimedia qt6-svg kwin \
+            layer-shell-qt extra-cmake-modules kconfig kcoreaddons \
+            vulkan-headers pam zlib
+
+      - name: Build packages into local [glassos] repo
+        run: |
+          useradd -m builder || true
+          chown -R builder:builder "$GITHUB_WORKSPACE"
+          mkdir -p repo/glassos
+          sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
+          built=0; failed=""; seen=""
+          # glass-ui first + install it: every app find_package(GlassUI)
+          for d in packaging/glass-ui/ packaging/glass-icon-theme/ packaging/*/; do
+            [ -f "$d/PKGBUILD" ] || continue
+            case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
+            echo "== $d"
+            if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
+              if cp "$d"/*.pkg.tar.* repo/glassos/ 2>/dev/null; then built=$((built+1)); fi
+              case "$d" in *glass-ui*|*glass-icon-theme*) pacman -U --noconfirm "$d"/*.pkg.tar.* || true;; esac
+            else
+              echo "::warning::build failed: $d"; failed="$failed $d"
+            fi
+          done
+          echo "built=$built failed:$failed"
+          [ "$built" -gt 0 ] || { echo "::error::zero packages built"; exit 1; }
+          # The ISO package list names glass-* packages; all must exist or
+          # mkarchiso fails later with a cryptic pacstrap error. Fail early.
+          missing=""
+          for p in $(grep -E '^glass-' profile/packages.x86_64); do
+            ls repo/glassos/${p}-*.pkg.tar.* >/dev/null 2>&1 || missing="$missing $p"
+          done
+          [ -z "$missing" ] || { echo "::error::ISO packages missing from local repo:$missing"; exit 1; }
+          repo-add repo/glassos/glassos.db.tar.gz repo/glassos/*.pkg.tar.*
+          ls -la repo/glassos/
+
+      - name: Build ISO (mkarchiso via build.sh)
+        run: |
+          export WORK="$GITHUB_WORKSPACE/work" OUT="$GITHUB_WORKSPACE/out"
+          ./build.sh
+          iso="$(ls -t out/glassos-*.iso | head -1)"
+          final="out/Vision-OS-${{ steps.ver.outputs.version }}-x86_64.iso"
+          mv "$iso" "$final"
+          rm -f out/*.sha256
+          ( cd out && sha256sum "$(basename "$final")" > "$(basename "$final").sha256" )
+          ls -lh out/
+
+      - name: Upload ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Vision-OS-${{ steps.ver.outputs.version }}-iso
+          path: |
+            out/*.iso
+            out/*.iso.sha256
+          if-no-files-found: error
+
+      - name: Attach ISO to GitHub Release
+        if: steps.ver.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.ver.outputs.tag }}
+          name: Vision OS ${{ steps.ver.outputs.tag }}
+          generate_release_notes: true
+          files: |
+            out/*.iso
+            out/*.iso.sha256
