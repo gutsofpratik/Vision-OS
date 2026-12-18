@@ -41,6 +41,13 @@ Window {
     property string lockMessage: ""
     property bool showHints: false
     property bool showPowerButtons: true
+    // Settings > Screen Saver (shared customize/*): style + clock.
+    // Photos = chosen picture (the pre-existing behaviour, and the
+    // unset default); Glass Drift = procedural ribbons only;
+    // Aerials = picture with a slow zoom drift; Clock = plain
+    // field, clock is the hero.
+    property string saverStyle: "Photos"
+    property bool showSaverClock: true
     function lockPref(key, fallback) {
         var v = ShellPrefs.sharedGet("customize/" + key, "")
         return v === undefined || v === null || v === "" ? fallback : v
@@ -65,6 +72,11 @@ Window {
             true)
         win.showPowerButtons = pw === true || pw === "true"
         if (!win.showPowerButtons) win.confirmAction = ""
+        win.saverStyle = String(win.lockPref(
+            "screensaver-style", "Photos"))
+        var sc = win.lockPref(
+            "screensaver-show-clock-on-screen-saver", true)
+        win.showSaverClock = sc === true || sc === "true"
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
@@ -130,8 +142,11 @@ Window {
             easing.type: Easing.OutQuint }
         Canvas {
             id: art
-            visible: wpImage.status !== Image.Ready
-                     || win.wpFill === "fit" || win.wpFill === "centre"
+            visible: win.saverStyle !== "Clock"
+                     && (win.saverStyle === "Glass Drift"
+                         || wpImage.status !== Image.Ready
+                         || win.wpFill === "fit"
+                         || win.wpFill === "centre")
             width: parent.width * 1.12; height: parent.height * 1.12
             x: -parent.width * 0.06; y: -parent.height * 0.06
             property bool lightSnapshot: win.light
@@ -245,6 +260,19 @@ Window {
             asynchronous: true; cache: false
             source: win.wpSource
             visible: status === Image.Ready
+                     && win.saverStyle !== "Glass Drift"
+                     && win.saverStyle !== "Clock"
+            // Aerials: slow zoom drift over the picture.
+            SequentialAnimation on scale {
+                running: win.saverStyle === "Aerials"
+                         && win.visible && !win.reduceMotion
+                onRunningChanged: if (!running) wpImage.scale = 1
+                loops: Animation.Infinite
+                NumberAnimation { from: 1; to: 1.08; duration: 30000
+                                  easing.type: Easing.InOutSine }
+                NumberAnimation { from: 1.08; to: 1; duration: 30000
+                                  easing.type: Easing.InOutSine }
+            }
             fillMode: win.wpFill === "fit" ? Image.PreserveAspectFit
                     : win.wpFill === "stretch" ? Image.Stretch
                     : win.wpFill === "centre" ? Image.Pad
@@ -300,6 +328,7 @@ Window {
             from: 0; to: 1; duration: win.reduceMotion ? 0 : 650
             easing.type: Easing.OutQuint }
         Item { anchors.horizontalCenter: parent.horizontalCenter
+               visible: win.showSaverClock
                width: Math.min(520, win.width - 32)
                height: date.implicitHeight + 4
             Text { text: date.text; x: 1; y: 2; width: parent.width
@@ -318,6 +347,7 @@ Window {
                    font.family: Theme.font; font.pixelSize: 23
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 } }
         Item { anchors.horizontalCenter: parent.horizontalCenter
+               visible: win.showSaverClock
                width: Math.min(640, win.width - 32)
                height: time.implicitHeight
             // Refraction ghost: displaced tinted copy under translucent fill.
