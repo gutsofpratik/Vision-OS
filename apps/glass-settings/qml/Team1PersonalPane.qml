@@ -705,3 +705,118 @@ Flickable {
                                text: qsTr("Reduce motion"); color: Theme.text
                                font.family: Theme.font
                                font.pixelSize: Theme.fontSize }
+                        GlassToggle { anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            on: Prefs.reduceMotion
+                            onToggled: v => { Prefs.reduceMotion = v
+                                              Theme.reduceMotion = v } } } } }
+        // Displays: live screens + backlights
+        Column { visible: root.pane === "Displays" && root.sub.length === 0
+                 width: parent.width; spacing: 22
+            Flow { width: parent.width; spacing: 18
+                Repeater { model: Backend.screens
+                    delegate: Column { id: card
+                        required property var modelData
+                        spacing: 7
+                        Rectangle { width: 196; height: 118; radius: 12
+                            clip: true
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: "#2b3a67" }
+                                GradientStop { position: 0.55; color: "#5b7fc4" }
+                                GradientStop { position: 1; color: "#c8a2c8" } }
+                            border.width: card.modelData.primary ? 2 : 1
+                            border.color: card.modelData.primary
+                                ? Theme.accent : Theme.hairline
+                            Rectangle { x: 14; y: 12; width: 52; height: 94
+                                radius: 8; color: Qt.rgba(1,1,1,0.20)
+                                border.color: Qt.rgba(1,1,1,0.35)
+                                border.width: 1 }
+                            Rectangle { anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 14
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 92; height: 22; radius: 11
+                                color: Qt.rgba(1,1,1,0.28)
+                                border.color: Qt.rgba(1,1,1,0.4)
+                                border.width: 1 } }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                            text: card.modelData.name
+                                + (card.modelData.primary
+                                   ? " · " + qsTr("Main") : "")
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize
+                            font.weight: Font.DemiBold }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                            text: qsTr("%1 × %2 @ %3 Hz")
+                                .arg(card.modelData.width)
+                                .arg(card.modelData.height)
+                                .arg(card.modelData.refreshHz)
+                            color: Theme.muted; font.family: Theme.font
+                            font.pixelSize: Theme.callout } } } }
+            Column { width: parent.width; spacing: 6
+                visible: Backend.backlights.length > 0
+                Text { text: qsTr("Brightness"); color: Theme.muted
+                       font.family: Theme.font; font.pixelSize: Theme.subhead
+                       font.weight: Font.DemiBold; leftPadding: 14 }
+                Rectangle { width: parent.width; radius: 14
+                    color: Theme.grouped; border.color: Theme.separator
+                    border.width: 1; implicitHeight: blCol.implicitHeight
+                    Column { id: blCol; width: parent.width
+                        Repeater { model: Backend.backlights
+                            delegate: Item { id: light
+                                required property var modelData
+                                width: parent ? parent.width : 520
+                                implicitHeight: 48
+                                Column { anchors.left: parent.left
+                                    anchors.leftMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 1
+                                    Text { text: light.modelData.name
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize }
+                                    Text { text: qsTr("%1%").arg(light.modelData.percent)
+                                               + (light.modelData.writable ? ""
+                                                  : " · " + qsTr("not writable by your user"))
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.subhead } }
+                                GlassSlider { anchors.right: parent.right
+                                    anchors.rightMargin: 14; width: 180
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    from: 0.01; to: 1
+                                    value: light.modelData.percent / 100
+                                    onMoved: v => Backend.setBrightness(
+                                        light.modelData.name,
+                                        Math.round(v * 100)) } } } } } }
+            BackendError { message: Backend.displayError }
+            GlassButton { label: Backend.displayBusy ? qsTr("Working…")
+                                                     : qsTr("Refresh")
+                          enabled: !Backend.displayBusy
+                          onClicked: Backend.refreshDisplay() } }
+        // General › Storage (ref: disk + used/total + All Volumes,
+        // segmented bar with free label inside, legend, Recommendations
+        // cards, category rows). All figures are real Backend reads.
+        Column { id: storeSection
+                 visible: root.pane === "General" && root.sub === "storage"
+                 width: parent.width; spacing: 16
+            property bool volumesOpen: false
+            readonly property var nums: Backend.storageSummary.match(/[0-9.]+/g) || []
+            readonly property string freeText: storeSection.nums.length >= 2
+                ? storeSection.nums[0] + " GB" : ""
+            readonly property string usedText: storeSection.nums.length >= 2
+                ? (Math.round((parseFloat(storeSection.nums[1])
+                               - parseFloat(storeSection.nums[0])) * 10) / 10)
+                  + " GB of " + storeSection.nums[1] + " GB used"
+                : Backend.storageSummary
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: storeHead.implicitHeight + 28
+                Column { id: storeHead
+                    anchors.left: parent.left; anchors.leftMargin: 14
+                    anchors.right: parent.right; anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 10
+                    Item { width: parent.width; implicitHeight: 30
+                        Text { anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: Backend.hostName.length > 0
