@@ -146,6 +146,17 @@ QString resourceFingerprint(const QVariantList& events,
     std::sort(parts.begin(), parts.end());
     return parts.join(QLatin1Char('\n'));
 }
+// Multi-day span: endDate is the LAST day (inclusive), "" (or a
+// value on/before the start, e.g. odd server data) = single day.
+// Returns the number of extra days beyond the start date.
+int spanExtraDays(const QVariantMap& m) {
+    const QDate start = QDate::fromString(
+        m.value(QStringLiteral("date")).toString(), Qt::ISODate);
+    const QDate end = QDate::fromString(
+        m.value(QStringLiteral("endDate")).toString(), Qt::ISODate);
+    if (!start.isValid() || !end.isValid() || end <= start) return 0;
+    return int(start.daysTo(end));
+}
 bool eventLess(const QVariant& a, const QVariant& b) {
     const QVariantMap ma = a.toMap(), mb = b.toMap();
     const QString da = ma.value(QStringLiteral("date")).toString();
@@ -704,9 +715,22 @@ QVariantList CalendarBackend::eventsInRange(const QString& from,
         const QString rruleText = m.value(QStringLiteral("rrule")).toString();
         const bool isOverride =
             !m.value(QStringLiteral("recurrenceId")).toString().isEmpty();
+        // An occurrence occupies [occ, occ + span]; it belongs in
+        // the range when those days overlap it, so a multi-day
+        // event shows on every day it covers (eventsOn per cell).
+        const int span = spanExtraDays(m);
+        auto overlaps = [&](const QDate& occ) {
+            return occ <= end && occ.addDays(span) >= fromDate;
+        };
         auto emitOccurrence = [&](const QDate& occ, bool recurring) {
             QVariantMap o = m;
             o[QStringLiteral("date")] = occ.toString(Qt::ISODate);
+            // Occurrence-relative end (a recurring master's stored
+            // endDate is anchored to the series start).
+            o[QStringLiteral("endDate")] = span > 0
+                ? occ.addDays(span).toString(Qt::ISODate) : QString();
+            o[QStringLiteral("spanDays")] = span + 1;
+            o[QStringLiteral("isMultiDay")] = span > 0;
             o[QStringLiteral("seriesId")] = isOverride
                 ? m.value(QStringLiteral("recurrenceId")).toString()
                 : m.value(QStringLiteral("id")).toString();
@@ -719,15 +743,14 @@ QVariantList CalendarBackend::eventsInRange(const QString& from,
             out.append(o);
         };
         if (isOverride || rruleText.isEmpty()) {
-            if (date >= fromDate && date <= end)
-                emitOccurrence(date, isOverride);
+            if (overlaps(date)) emitOccurrence(date, isOverride);
             continue;
         }
         RRule rule; QString error;
         if (!parseRRule(rruleText, rule, error)) {
             // A stored rule that no longer parses (hand-edited file):
             // show the master once on its date rather than vanishing.
-            if (date >= fromDate && date <= end) emitOccurrence(date, false);
+            if (overlaps(date)) emitOccurrence(date, false);
             continue;
         }
         const QTime eventTime = QTime::fromString(
@@ -735,8 +758,12 @@ QVariantList CalendarBackend::eventsInRange(const QString& from,
         const QStringList exdates =
             m.value(QStringLiteral("exdates")).toStringList();
         const QString id = m.value(QStringLiteral("id")).toString();
-        for (const QDate& occ :
-             expandDates(date, eventTime, rule, fromDate, end)) {
+        // Widen the expansion window backwards by the span so an
+        // occurrence that started before the range but is still
+        // running is found; overlaps() trims the rest.
+        for (const QDate& occ : expandDates(date, eventTime, rule,
+                                            fromDate.addDays(-span), end)) {
+            if (!overlaps(occ)) continue;
             const QString iso = occ.toString(Qt::ISODate);
             if (exdates.contains(iso)) continue;              // EXDATE
             if (overridden.contains(id + QLatin1Char('|') + iso)) continue;
@@ -747,7 +774,30 @@ QVariantList CalendarBackend::eventsInRange(const QString& from,
     return out;
 }
 QVariantList CalendarBackend::eventsOn(const QString& date) const {
-    return eventsInRange(date, date);
+    QVariantList out = eventsInRange(date, date);
+    const QDate view = QDate::fromString(date, Qt::ISODate);
+    // Annotate which day of a multi-day span this view is showing,
+    // so pills can mark continuations ("day 2 of 3") honestly.
+    for (QVariant& v : out) {
+        QVariantMap o = v.toMap();
+        const QDate start = QDate::fromString(
+            o.value(QStringLiteral("date")).toString(), Qt::ISODate);
+        const int span = o.value(QStringLiteral("spanDays")).toInt() - 1;
+        const int index = (start.isValid() && view.isValid())
+            ? qBound(0, int(start.daysTo(view)), qMax(0, span)) : 0;
+        o[QStringLiteral("viewDate")] = date;
+        o[QStringLiteral("spanIndex")] = index;
+        o[QStringLiteral("isSpanStart")] = index == 0;
+        o[QStringLiteral("isSpanEnd")] = index >= span;
+        v = o;
+    }
+    return out;
+}
+int CalendarBackend::daysBetween(const QString& from,
+                                 const QString& to) const {
+    const QDate a = QDate::fromString(from, Qt::ISODate);
+    const QDate b = QDate::fromString(to, Qt::ISODate);
+    return (a.isValid() && b.isValid()) ? int(a.daysTo(b)) : 0;
 }
 QVariantList CalendarBackend::upcoming(const QString& fromDate, int limit) const {
     const QDate from = QDate::fromString(fromDate, Qt::ISODate);
@@ -783,12 +833,19 @@ QVariantList CalendarBackend::search(const QString& query) const {
         hit[QStringLiteral("isOccurrence")] = false;
         hit[QStringLiteral("occurrenceDate")] =
             m.value(QStringLiteral("date")).toString();
+        const int span = spanExtraDays(m);
+        hit[QStringLiteral("spanDays")] = span + 1;
+        hit[QStringLiteral("isMultiDay")] = span > 0;
+        if (span == 0) hit[QStringLiteral("endDate")] = QString();
         if (!rruleText.isEmpty()) {
             const QDate start = QDate::fromString(
                 m.value(QStringLiteral("date")).toString(), Qt::ISODate);
             RRule rule; QString error;
             if (start.isValid() && parseRRule(rruleText, rule, error)) {
-                const QDate from = qMax(start, QDate::currentDate());
+                // Include an occurrence still running today even
+                // though it started before today (multi-day span).
+                const QDate todayDate = QDate::currentDate();
+                const QDate from = qMax(start, todayDate.addDays(-span));
                 const QList<QDate> next = expandDates(
                     start,
                     QTime::fromString(m.value(QStringLiteral("time")).toString(),
@@ -797,10 +854,13 @@ QVariantList CalendarBackend::search(const QString& query) const {
                 const QStringList exdates =
                     m.value(QStringLiteral("exdates")).toStringList();
                 for (const QDate& d : next) {
+                    if (d.addDays(span) < todayDate) continue; // over
                     const QString iso = d.toString(Qt::ISODate);
                     if (exdates.contains(iso)) continue;
                     hit[QStringLiteral("date")] = iso;
                     hit[QStringLiteral("occurrenceDate")] = iso;
+                    hit[QStringLiteral("endDate")] = span > 0
+                        ? d.addDays(span).toString(Qt::ISODate) : QString();
                     hit[QStringLiteral("isOccurrence")] = true;
                     break;
                 }
@@ -834,14 +894,36 @@ bool CalendarBackend::hasEvents(const QString& date) const { return !eventsOn(da
 
 bool CalendarBackend::validate(const QString& title, const QString& date,
                                const QString& time, const QString& endTime,
-                               QVariantMap& fields) {
+                               const QString& endDate, QVariantMap& fields) {
     if (title.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the event a title."); emit changed(); return false;
     }
-    if (!QDate::fromString(date, Qt::ISODate).isValid()) {
+    const QDate startDate = QDate::fromString(date, Qt::ISODate);
+    if (!startDate.isValid()) {
         m_error = QStringLiteral("That date is not valid (use YYYY-MM-DD).");
         emit changed(); return false;
     }
+    // endDate is the last day (inclusive); empty or same-day means
+    // a single-day event and is stored as "".
+    QDate lastDate;
+    if (!endDate.trimmed().isEmpty()) {
+        lastDate = QDate::fromString(endDate.trimmed(), Qt::ISODate);
+        if (!lastDate.isValid()) {
+            m_error = QStringLiteral(
+                "That end date is not valid (use YYYY-MM-DD).");
+            emit changed(); return false;
+        }
+        if (lastDate < startDate) {
+            m_error = QStringLiteral("End date is before the start date.");
+            emit changed(); return false;
+        }
+        if (startDate.daysTo(lastDate) > 3662) {
+            m_error = QStringLiteral(
+                "Events can span at most about ten years.");
+            emit changed(); return false;
+        }
+    }
+    const bool multiDay = lastDate.isValid() && lastDate > startDate;
     const QString t = time.trimmed(), e = endTime.trimmed();
     QTime start, end;
     if (!t.isEmpty()) {
@@ -853,7 +935,10 @@ bool CalendarBackend::validate(const QString& title, const QString& date,
     }
     if (!e.isEmpty()) {
         end = QTime::fromString(e, QStringLiteral("HH:mm"));
-        if (!end.isValid() || start.isValid() == false || end <= start) {
+        // Overnight / multi-day: the end clock time may be earlier
+        // than the start when the end DATE is later.
+        if (!end.isValid() || start.isValid() == false
+            || (end <= start && !multiDay)) {
             m_error = QStringLiteral("End time must be after the start (like 10:30).");
             emit changed(); return false;
         }
@@ -862,6 +947,8 @@ bool CalendarBackend::validate(const QString& title, const QString& date,
         end = start >= QTime(23, 0) ? QTime(23, 59) : start.addSecs(3600);
     fields[QStringLiteral("title")] = title.trimmed();
     fields[QStringLiteral("date")] = date;
+    fields[QStringLiteral("endDate")] = multiDay
+        ? lastDate.toString(Qt::ISODate) : QString();
     fields[QStringLiteral("time")] = start.isValid()
         ? start.toString(QStringLiteral("HH:mm")) : QString();
     fields[QStringLiteral("endTime")] = end.isValid()
@@ -898,9 +985,10 @@ QString CalendarBackend::addEventEx(const QString& title, const QString& date,
                                     const QString& time, const QString& endTime,
                                     const QString& location, const QString& notes,
                                     const QString& color, const QString& rrule,
-                                    const QStringList& exdates) {
+                                    const QStringList& exdates,
+                                    const QString& endDate) {
     QVariantMap m;
-    if (!validate(title, date, time, endTime, m)) return QString();
+    if (!validate(title, date, time, endTime, endDate, m)) return QString();
     if (!validateRecurrenceFields(rrule, date, exdates, m)) return QString();
     const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
     m[QStringLiteral("id")] = newId();
@@ -932,7 +1020,7 @@ QString CalendarBackend::addEvent(const QString& title, const QString& date,
                                   const QString& location, const QString& notes,
                                   const QString& color) {
     return addEventEx(title, date, time, endTime, location, notes, color,
-                      QString(), QStringList());
+                      QString(), QStringList(), QString());
 }
 bool CalendarBackend::updateEventEx(const QString& id, const QString& title,
                                     const QString& date, const QString& time,
@@ -942,9 +1030,10 @@ bool CalendarBackend::updateEventEx(const QString& id, const QString& title,
                                     const QString& rrule,
                                     const QStringList& exdates,
                                     const QString& scope,
-                                    const QString& occurrenceDate) {
+                                    const QString& occurrenceDate,
+                                    const QString& endDate) {
     QVariantMap fields;
-    if (!validate(title, date, time, endTime, fields)) return false;
+    if (!validate(title, date, time, endTime, endDate, fields)) return false;
     if (!validateRecurrenceFields(rrule, date, exdates, fields)) return false;
     const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
     auto applyFields = [&](QVariantMap& m, bool withRecurrence) {
@@ -1116,20 +1205,25 @@ bool CalendarBackend::updateEvent(const QString& id, const QString& title,
                                   const QString& date, const QString& time,
                                   const QString& endTime, const QString& location,
                                   const QString& notes, const QString& color) {
-    // Preserve any existing recurrence: the legacy signature has no
-    // rule to give, so it must not silently strip one.
-    QString rrule; QStringList exdates;
+    // Preserve any existing recurrence and multi-day span: the
+    // legacy signature has neither to give, so it must not
+    // silently strip them. A moved start keeps the same span.
+    QString rrule; QStringList exdates; QString endDate;
     for (const QVariant& v : m_events) {
         const QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
             rrule = m.value(QStringLiteral("rrule")).toString();
             exdates = m.value(QStringLiteral("exdates")).toStringList();
+            const int span = spanExtraDays(m);
+            const QDate newStart = QDate::fromString(date, Qt::ISODate);
+            if (span > 0 && newStart.isValid())
+                endDate = newStart.addDays(span).toString(Qt::ISODate);
             break;
         }
     }
     return updateEventEx(id, title, date, time, endTime, location, notes,
                          color, rrule, exdates, QStringLiteral("series"),
-                         QString());
+                         QString(), endDate);
 }
 void CalendarBackend::removeEventEx(const QString& id, const QString& scope,
                                     const QString& occurrenceDate) {
