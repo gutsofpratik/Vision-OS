@@ -1,0 +1,28 @@
+# Glass OS app icon -> MacTahoe upstream icon (category/name, no .svg)
+# Locked by Pratik Dec 18, 2026: use the repo, no recreation.
+# Apple-trademark glyphs in the repo (Finder face, App Store "A",
+# Photos flower, Tue/1 calendar, Apple-logo drive) are NOT used;
+# the targets below are the repo's own generic alternatives,
+# visually verified Dec 18, 2026 (candidates render).
+org.glassos.About	apps/info
+org.glassos.Archive	apps/file-roller
+org.glassos.Calculator	apps/accessories-calculator
+org.glassos.Calendar	apps/calendar-blue-31
+org.glassos.Camera	apps/accessories-camera
+org.glassos.Clock	apps/preferences-system-time
+org.glassos.Disks	devices/drive-harddisk
+org.glassos.Files	places/folder
+org.glassos.ActivityMonitor	apps/utilities-system-monitor
+org.glassos.Music	apps/elisa
+org.glassos.Notes	apps/org.gnome.Notes
+org.glassos.Photos	apps/org.gnome.Loupe
+org.glassos.Reminders	apps/gnome-todo
+org.glassos.Screenshot	apps/accessories-screenshot
+org.glassos.Settings	apps/preferences-system
+org.glassos.Store	apps/synaptic
+org.glassos.Terminal	apps/utilities-terminal
+org.glassos.TextEditor	apps/accessories-text-editor
+org.glassos.Translate	apps/accessories-dictionary
+org.glassos.Weather	apps/org.gnome.Weather
+org.glassos.Downloads	places/folder-download
+org.glassos.Trash	places/user-trash
