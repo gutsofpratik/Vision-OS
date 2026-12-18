@@ -12,6 +12,9 @@
 #include <QCryptographicHash>
 #include <QGuiApplication>
 #include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QUrl>
 #include <QMap>
 #include <QProcess>
@@ -4594,4 +4597,325 @@ QString SettingsBackend::secureBoot() const {
             return data.at(4) != 0 ? tr("On") : tr("Off");
     }
     return tr("Not available (legacy boot or EFI variables hidden)");
+}
+
+// --- Focus (shared focus/* store, shell-enforced) -------------------------
+// The shell notification server watches glass-ui.conf and enforces:
+// active mode (manual or scheduled) holds non-critical banners except
+// allowed apps / time-sensitive categories; hideBadges hides the menu
+// bar count; dimLockScreen dims the lock backdrop. Settings only
+// writes the store and re-reads it — no parallel private state.
+static const QVector<QPair<QString, QString>>& builtinFocusModes() {
+    static const QVector<QPair<QString, QString>> modes = {
+        {QStringLiteral("dnd"), QStringLiteral("Do Not Disturb")},
+        {QStringLiteral("work"), QStringLiteral("Work")},
+        {QStringLiteral("personal"), QStringLiteral("Personal")},
+        {QStringLiteral("sleep"), QStringLiteral("Sleep")}};
+    return modes;
+}
+static bool validFocusMode(const QString& mode) {
+    static const QRegularExpression slug(QStringLiteral("^[a-z0-9][a-z0-9-]{0,40}$"));
+    return slug.match(mode).hasMatch();
+}
+QString SettingsBackend::focusActiveMode() const {
+    return GlassWallpaper::sharedGet(QStringLiteral("focus/activeMode"),
+                                     QString()).toString();
+}
+QVariantList SettingsBackend::focusModes() const {
+    const QString active = focusActiveMode();
+    QVariantList out;
+    for (const auto& m : builtinFocusModes())
+        out.append(QVariantMap{{QStringLiteral("id"), m.first},
+                               {QStringLiteral("name"), m.second},
+                               {QStringLiteral("active"), m.first == active},
+                               {QStringLiteral("custom"), false}});
+    const QStringList custom = GlassWallpaper::sharedGet(
+        QStringLiteral("focus/customModes"), QStringList()).toStringList();
+    for (const QString& entry : custom) {
+        const int sep = entry.indexOf(QLatin1Char('|'));
+        if (sep <= 0) continue;
+        const QString id = entry.left(sep);
+        out.append(QVariantMap{{QStringLiteral("id"), id},
+                               {QStringLiteral("name"), entry.mid(sep + 1)},
+                               {QStringLiteral("active"), id == active},
+                               {QStringLiteral("custom"), true}});
+    }
+    return out;
+}
+void SettingsBackend::refreshFocus() { emit focusChanged(); }
+void SettingsBackend::setFocusActive(const QString& mode, bool on) {
+    m_focusError.clear();
+    if (on && !validFocusMode(mode)) {
+        m_focusError = tr("Invalid Focus mode: %1").arg(mode);
+        emit focusChanged(); return;
+    }
+    GlassWallpaper::sharedSet(QStringLiteral("focus/activeMode"),
+                              on ? mode : QString());
+    // Manual choice wins over a running schedule until it ends; the
+    // shell records the override expiry itself. Clear stale override.
+    GlassWallpaper::sharedSet(QStringLiteral("focus/manualOverrideUntil"),
+                              QString());
+    if (focusActiveMode() != (on ? mode : QString()))
+        m_focusError = tr("Focus change did not save — check ~/.config/GlassOS.");
+    emit focusChanged();
+}
+bool SettingsBackend::addFocusMode(const QString& name) {
+    const QString trimmed = name.trimmed().left(40);
+    QString slug = trimmed.toLower();
+    slug.replace(QRegularExpression(QStringLiteral("[^a-z0-9]+")),
+                 QStringLiteral("-"));
+    slug.remove(QRegularExpression(QStringLiteral("^-+|-+$")));
+    m_focusError.clear();
+    if (trimmed.isEmpty() || !validFocusMode(slug)) {
+        m_focusError = tr("Give the Focus mode a name with letters or numbers.");
+        emit focusChanged(); return false;
+    }
+    for (const QVariant& m : focusModes())
+        if (m.toMap().value(QStringLiteral("id")).toString() == slug) {
+            m_focusError = tr("A Focus mode named %1 already exists.").arg(trimmed);
+            emit focusChanged(); return false;
+        }
+    QStringList custom = GlassWallpaper::sharedGet(
+        QStringLiteral("focus/customModes"), QStringList()).toStringList();
+    custom.append(slug + QLatin1Char('|') + trimmed);
+    GlassWallpaper::sharedSet(QStringLiteral("focus/customModes"), custom);
+    emit focusChanged();
+    return true;
+}
+void SettingsBackend::removeFocusMode(const QString& mode) {
+    QStringList custom = GlassWallpaper::sharedGet(
+        QStringLiteral("focus/customModes"), QStringList()).toStringList();
+    custom.removeIf([&](const QString& e) {
+        return e.startsWith(mode + QLatin1Char('|')); });
+    GlassWallpaper::sharedSet(QStringLiteral("focus/customModes"), custom);
+    if (focusActiveMode() == mode) setFocusActive(mode, false);
+    emit focusChanged();
+}
+QVariant SettingsBackend::focusOption(const QString& mode, const QString& key,
+                                      const QVariant& fallback) const {
+    if (!validFocusMode(mode)) return fallback;
+    return GlassWallpaper::sharedGet(
+        QStringLiteral("focus/") + mode + QLatin1Char('/') + key, fallback);
+}
+void SettingsBackend::setFocusOption(const QString& mode, const QString& key,
+                                     const QVariant& value) {
+    static const QStringList allowed = {
+        QStringLiteral("scheduleEnabled"), QStringLiteral("scheduleStart"),
+        QStringLiteral("scheduleEnd"), QStringLiteral("scheduleDays"),
+        QStringLiteral("timeSensitive"), QStringLiteral("hideBadges"),
+        QStringLiteral("dimLockScreen"), QStringLiteral("shareStatus")};
+    m_focusError.clear();
+    if (!validFocusMode(mode) || !allowed.contains(key)) {
+        m_focusError = tr("Invalid Focus option %1 for %2.").arg(key, mode);
+        emit focusChanged(); return;
+    }
+    if ((key == QLatin1String("scheduleStart")
+         || key == QLatin1String("scheduleEnd"))
+        && !QTime::fromString(value.toString(), QStringLiteral("HH:mm")).isValid()) {
+        m_focusError = tr("Schedule times must look like 22:00.");
+        emit focusChanged(); return;
+    }
+    GlassWallpaper::sharedSet(
+        QStringLiteral("focus/") + mode + QLatin1Char('/') + key, value);
+    emit focusChanged();
+}
+QStringList SettingsBackend::focusAllowedApps(const QString& mode) const {
+    if (!validFocusMode(mode)) return {};
+    return GlassWallpaper::sharedGet(
+        QStringLiteral("focus/") + mode + QStringLiteral("/allowedApps"),
+        QStringList()).toStringList();
+}
+void SettingsBackend::setFocusAllowedApps(const QString& mode,
+                                          const QStringList& apps) {
+    if (!validFocusMode(mode)) return;
+    QStringList clean;
+    for (const QString& a : apps) {
+        const QString t = a.trimmed().left(80);
+        if (!t.isEmpty() && !clean.contains(t, Qt::CaseInsensitive))
+            clean.append(t);
+    }
+    GlassWallpaper::sharedSet(
+        QStringLiteral("focus/") + mode + QStringLiteral("/allowedApps"), clean);
+    emit focusChanged();
+}
+
+// --- Privacy (portal permission ledger via flatpak) -----------------------
+// flatpak permission-list prints TSV: Table Object App Permissions Data.
+// This is the same store xdg-desktop-portal consults for camera,
+// microphone, location, notifications, background and screencast.
+void SettingsBackend::refreshPrivacy() {
+    if (m_privacyBusy) return;
+    m_privacyBusy = true; m_privacyError.clear(); emit privacyChanged();
+    run(QStringLiteral("flatpak"),
+        {QStringLiteral("permission-list")}, 10000,
+        tr("Install flatpak (it is in the Vision ISO package list)."),
+        [this](const CmdResult& r) {
+        m_privacyBusy = false;
+        if (!r.ok) { m_privacyError = r.error; emit privacyChanged(); return; }
+        QVariantList out;
+        for (const QString& line : r.out.split(QLatin1Char('\n'))) {
+            const QStringList f = line.split(QLatin1Char('\t'));
+            if (f.size() < 4 || f[0] == QLatin1String("Table")) continue;
+            out.append(QVariantMap{
+                {QStringLiteral("table"), f[0].trimmed()},
+                {QStringLiteral("object"), f[1].trimmed()},
+                {QStringLiteral("app"), f[2].trimmed()},
+                {QStringLiteral("permissions"), f[3].trimmed()}});
+        }
+        m_privacyPerms = out;
+        emit privacyChanged();
+    });
+}
+void SettingsBackend::setPrivacyPermission(const QString& table,
+        const QString& object, const QString& app, const QString& label) {
+    if (m_privacyBusy) return;
+    if (label == QLatin1String("Ask")) {
+        removePrivacyPermission(table, object, app); return;
+    }
+    const QString value = label == QLatin1String("Allow")
+        ? QStringLiteral("yes") : QStringLiteral("no");
+    m_privacyBusy = true; m_privacyError.clear(); emit privacyChanged();
+    run(QStringLiteral("flatpak"),
+        {QStringLiteral("permission-set"), table, object, app, value},
+        10000, tr("Install flatpak."),
+        [this, table, object, app, value](const CmdResult& r) {
+        m_privacyBusy = false;
+        if (!r.ok) { m_privacyError = r.error; emit privacyChanged(); return; }
+        refreshPrivacy(); // re-read; QML settles on ledger truth
+        Q_UNUSED(table); Q_UNUSED(object); Q_UNUSED(app); Q_UNUSED(value);
+    });
+}
+void SettingsBackend::removePrivacyPermission(const QString& table,
+        const QString& object, const QString& app) {
+    if (m_privacyBusy) return;
+    m_privacyBusy = true; m_privacyError.clear(); emit privacyChanged();
+    run(QStringLiteral("flatpak"),
+        {QStringLiteral("permission-remove"), table, object, app},
+        10000, tr("Install flatpak."),
+        [this](const CmdResult& r) {
+        m_privacyBusy = false;
+        // Removing an absent entry errors in flatpak; that state is
+        // already "Ask", so only surface other failures.
+        if (!r.ok && !r.error.contains(QStringLiteral("No permission"),
+                                       Qt::CaseInsensitive))
+            m_privacyError = r.error;
+        emit privacyChanged();
+        if (m_privacyError.isEmpty()) refreshPrivacy();
+    });
+}
+
+// --- Display via KScreen (kscreen-doctor) ---------------------------------
+void SettingsBackend::refreshKScreen() {
+    if (m_displayBusy) return;
+    m_displayBusy = true; emit displayChanged();
+    run(QStringLiteral("kscreen-doctor"), {QStringLiteral("-j")}, 10000,
+        tr("Install kscreen — display modes need the KScreen backend."),
+        [this](const CmdResult& r) {
+        m_displayBusy = false;
+        if (!r.ok) { m_displayError = r.error; emit displayChanged(); return; }
+        QJsonParseError perr;
+        const QJsonDocument doc = QJsonDocument::fromJson(r.out.toUtf8(), &perr);
+        if (perr.error != QJsonParseError::NoError || !doc.isObject()) {
+            m_displayError = tr("kscreen-doctor returned unreadable output: %1")
+                                 .arg(perr.errorString());
+            emit displayChanged(); return;
+        }
+        QVariantList out;
+        for (const QJsonValue& v : doc.object()
+                 .value(QStringLiteral("outputs")).toArray()) {
+            const QJsonObject o = v.toObject();
+            QVariantList modes;
+            QString currentMode;
+            for (const QJsonValue& mv : o.value(QStringLiteral("modes")).toArray()) {
+                const QJsonObject m = mv.toObject();
+                const QJsonObject size = m.value(QStringLiteral("size")).toObject();
+                const QString id = m.value(QStringLiteral("id")).toString();
+                if (id == o.value(QStringLiteral("currentModeId")).toString())
+                    currentMode = id;
+                modes.append(QVariantMap{
+                    {QStringLiteral("id"), id},
+                    {QStringLiteral("width"), size.value(QStringLiteral("width")).toInt()},
+                    {QStringLiteral("height"), size.value(QStringLiteral("height")).toInt()},
+                    {QStringLiteral("refresh"),
+                     qRound(m.value(QStringLiteral("refreshRate")).toDouble())},
+                    {QStringLiteral("current"), id == currentMode}});
+            }
+            const QJsonObject pos = o.value(QStringLiteral("pos")).toObject();
+            out.append(QVariantMap{
+                {QStringLiteral("name"), o.value(QStringLiteral("name")).toString()},
+                {QStringLiteral("connected"), o.value(QStringLiteral("connected")).toBool()},
+                {QStringLiteral("enabled"), o.value(QStringLiteral("enabled")).toBool()},
+                {QStringLiteral("primary"), o.value(QStringLiteral("priority")).toInt() == 1},
+                {QStringLiteral("scale"), o.value(QStringLiteral("scale")).toDouble(1.0)},
+                {QStringLiteral("rotation"), o.value(QStringLiteral("rotation")).toInt(1)},
+                {QStringLiteral("hdr"), o.value(QStringLiteral("hdr")).toBool()},
+                {QStringLiteral("posX"), pos.value(QStringLiteral("x")).toInt()},
+                {QStringLiteral("posY"), pos.value(QStringLiteral("y")).toInt()},
+                {QStringLiteral("currentMode"), currentMode},
+                {QStringLiteral("modes"), modes}});
+        }
+        m_kscreen = out;
+        m_displayError.clear();
+        emit displayChanged();
+    });
+}
+void SettingsBackend::setKScreen(const QString& output, const QString& verb,
+                                 const QString& value) {
+    if (m_displayBusy) return;
+    static const QRegularExpression nameRe(
+        QStringLiteral("^[A-Za-z0-9._-]{1,40}$"));
+    QString arg;
+    if (!nameRe.match(output).hasMatch()) {
+        m_displayError = tr("Invalid display name: %1").arg(output);
+        emit displayChanged(); return;
+    }
+    const QString base = QStringLiteral("output.") + output;
+    if (verb == QLatin1String("mode")) {
+        if (!nameRe.match(value).hasMatch()) return;
+        arg = base + QStringLiteral(".mode.") + value;
+    } else if (verb == QLatin1String("scale")) {
+        bool ok = false; const double s = value.toDouble(&ok);
+        if (!ok || s < 0.5 || s > 3.0) return;
+        arg = base + QStringLiteral(".scale.")
+              + QString::number(s, 'f', 2);
+    } else if (verb == QLatin1String("rotation")) {
+        if (!QStringList{QStringLiteral("normal"), QStringLiteral("left"),
+                         QStringLiteral("right"), QStringLiteral("inverted")}
+                 .contains(value)) return;
+        arg = base + QStringLiteral(".rotation.") + value;
+    } else if (verb == QLatin1String("enable")) {
+        arg = base + (value == QLatin1String("on")
+                          ? QStringLiteral(".enable")
+                          : QStringLiteral(".disable"));
+    } else if (verb == QLatin1String("primary")) {
+        arg = base + QStringLiteral(".primary");
+    } else if (verb == QLatin1String("hdr")) {
+        arg = base + QStringLiteral(".hdr.")
+              + (value == QLatin1String("on") ? QStringLiteral("enable")
+                                              : QStringLiteral("disable"));
+    } else if (verb == QLatin1String("mirror")) {
+        // Mirror = same position as target; unmirror moves right of it.
+        // Position is read from the last kscreen-doctor snapshot.
+        int x = 0, y = 0; bool found = value.isEmpty();
+        for (const QVariant& e : m_kscreen) {
+            const QVariantMap m = e.toMap();
+            if (m.value(QStringLiteral("name")).toString() == value) {
+                x = m.value(QStringLiteral("posX")).toInt();
+                y = m.value(QStringLiteral("posY")).toInt();
+                found = true;
+            }
+        }
+        if (!found) return;
+        if (value.isEmpty()) x = 1920;
+        arg = base + QStringLiteral(".position.%1,%2").arg(x).arg(y);
+    } else return;
+    m_displayBusy = true; m_displayError.clear(); emit displayChanged();
+    run(QStringLiteral("kscreen-doctor"), {arg}, 15000,
+        tr("Install kscreen — display modes need the KScreen backend."),
+        [this](const CmdResult& r) {
+        m_displayBusy = false;
+        if (!r.ok) m_displayError = r.error;
+        emit displayChanged();
+        refreshKScreen(); // settle on compositor truth
+    });
 }
