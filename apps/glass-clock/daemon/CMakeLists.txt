@@ -23,6 +23,11 @@ install(FILES glass-alarmd.service
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/user)
 install(FILES org.glassos.AlarmDaemon.service
     DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
+# Bundled original alarm tones (synthesised, ../sounds). The daemon and
+# Clock preview resolve them from share/glass-clock/sounds.
+install(FILES ../sounds/glass-dawn.wav ../sounds/glass-chime.wav
+              ../sounds/glass-pulse.wav
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/glass-clock/sounds)
 
 option(GLASS_ALARMD_TESTS "Build the fake notification server used by tests/run-logic-test.sh" OFF)
 if(GLASS_ALARMD_TESTS)
