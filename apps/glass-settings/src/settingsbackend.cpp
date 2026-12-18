@@ -1502,37 +1502,46 @@ void SettingsBackend::applySystemUpdates() {
         m_sysStatus = tr("Snapshot-first: no snapper found, so the update was not applied. Install snapper on Btrfs, then retry.");
         emit systemUpdateChanged(); return;
     }
+    const QString sh = QStandardPaths::findExecutable(QStringLiteral("sh"));
+    if (sh.isEmpty()) {
+        m_sysStatus = tr("sh is not installed — snapshot and update cannot run as one authorised step, update not applied.");
+        emit systemUpdateChanged(); return;
+    }
     m_sysBusy = true;
-    m_sysStatus = tr("Taking a pre-update snapshot…");
+    m_sysStatus = tr("Authorise once: taking a pre-update snapshot, then updating the system (pacman -Syu)…");
     emit systemUpdateChanged();
+    // ONE pkexec for both steps. Two separate pkexec calls prompted
+    // twice whenever polkit did not cache the first authorisation
+    // (auth_admin without _keep). Fixed script, no user input
+    // interpolated — tool paths arrive as positional parameters;
+    // a snapshot failure stops the update and is marked so the
+    // status can still tell the two failures apart.
     run(QStringLiteral("pkexec"),
-        {snapper, QStringLiteral("-c"), QStringLiteral("root"),
-         QStringLiteral("create"), QStringLiteral("--description"),
-         QStringLiteral("Vision pre-update")},
-        300000, tr("pkexec"),
+        {sh, QStringLiteral("-c"),
+         QStringLiteral("\"$1\" -c root create --description 'Vision pre-update' "
+                        "|| { echo vision-snapshot-failed >&2; exit 90; }; "
+                        "exec \"$2\" -Syu --noconfirm"),
+         QStringLiteral("sh"), snapper,
+         QStandardPaths::findExecutable(QStringLiteral("pacman"))},
+        3900000, tr("pkexec"),
         [this](const CmdResult& r) {
+            m_sysBusy = false;
             if (!r.ok) {
-                m_sysBusy = false;
-                m_sysStatus = tr("Snapshot failed, update not applied: %1").arg(r.error);
+                const bool snapshotFailed =
+                    r.err.contains(QStringLiteral("vision-snapshot-failed"));
+                QString detail = r.error;
+                detail.remove(QStringLiteral("vision-snapshot-failed"));
+                detail = detail.trimmed();
+                if (detail.isEmpty())
+                    detail = tr("no message from the tool");
+                m_sysStatus = snapshotFailed
+                    ? tr("Snapshot failed, update not applied: %1").arg(detail)
+                    : tr("System update failed (snapshot kept for rollback): %1").arg(detail);
                 emit systemUpdateChanged(); return;
             }
-            m_sysStatus = tr("Snapshot taken. Updating the system (pacman -Syu)…");
+            m_sysUpdates.clear(); m_sysChecked = false;
+            m_sysStatus = tr("System updated. Restart to use the new kernel/core packages.");
             emit systemUpdateChanged();
-            run(QStringLiteral("pkexec"),
-                {QStandardPaths::findExecutable(QStringLiteral("pacman")),
-                 QStringLiteral("-Syu"), QStringLiteral("--noconfirm")},
-                3600000, tr("pkexec"),
-                [this](const CmdResult& r2) {
-                    m_sysBusy = false;
-                    if (!r2.ok) {
-                        m_sysStatus = tr("System update failed (snapshot kept for rollback): %1")
-                                          .arg(r2.error);
-                        emit systemUpdateChanged(); return;
-                    }
-                    m_sysUpdates.clear(); m_sysChecked = false;
-                    m_sysStatus = tr("System updated. Restart to use the new kernel/core packages.");
-                    emit systemUpdateChanged();
-                });
         });
 }
 
