@@ -1074,3 +1074,49 @@ GlassWindow {
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
                            anchors.verticalCenter: parent.verticalCenter
                            text: ctxRow.modelData.label
+                           color: ctxRow.modelData.id === "delete"
+                                  ? Theme.danger : Theme.text
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    MouseArea { id: ctxArea; anchors.fill: parent; hoverEnabled: true
+                        onClicked: {
+                            win.ctxOpen = false
+                            if (ctxRow.modelData.id === "flag")
+                                Reminders.toggleFlag(win.ctxId)
+                            else if (ctxRow.modelData.id === "done")
+                                Reminders.toggleDone(win.ctxId)
+                            else if (ctxRow.modelData.id === "delete") {
+                                var rows2 = Reminders.filtered("all", "", "")
+                                var t = ""
+                                for (var q = 0; q < rows2.length; ++q)
+                                    if (rows2[q].id === win.ctxId) t = rows2[q].title
+                                win.askDelete(win.ctxId, t) }
+                            else {
+                                var rows = Reminders.filtered("all", "", "")
+                                for (var i = 0; i < rows.length; ++i)
+                                    if (rows[i].id === win.ctxId)
+                                        win.openInspector(rows[i])
+                                var done = Reminders.filtered("completed", "", "")
+                                for (var j = 0; j < done.length; ++j)
+                                    if (done[j].id === win.ctxId)
+                                        win.openInspector(done[j]) } } } } } } }
+    GlassDialog { id: deleteDialog; destructive: true
+        title: win.pendingDeleteTitle.length > 0
+               ? qsTr("Delete “%1”?").arg(win.pendingDeleteTitle)
+               : qsTr("Delete this reminder?")
+        message: qsTr("This cannot be undone.")
+        confirmLabel: qsTr("Delete"); cancelLabel: qsTr("Cancel")
+        onConfirmed: {
+            Reminders.removeItem(win.pendingDeleteId)
+            if (win.selectedId === win.pendingDeleteId) win.selectedId = ""
+            if (win.editingId === win.pendingDeleteId)
+                win.inspectorOpen = false } }
+    GlassDialog { id: clearDialog; destructive: true
+        title: qsTr("Clear completed reminders?")
+        message: qsTr("Every completed reminder in all lists is deleted. This cannot be undone.")
+        confirmLabel: qsTr("Clear"); cancelLabel: qsTr("Cancel")
+        onConfirmed: Reminders.clearDone() }
+    Connections { target: win
+        function onClearConfirmOpenChanged() {
+            if (win.clearConfirmOpen) { clearDialog.open()
+                                        win.clearConfirmOpen = false } } }
+}
