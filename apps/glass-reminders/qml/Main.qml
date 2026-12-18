@@ -746,3 +746,112 @@ GlassWindow {
                                                        font.pixelSize: Theme.callout }
                                                 Row { visible: win.mode !== "list"
                                                       spacing: 4
+                                                    Rectangle { width: 8; height: 8
+                                                                radius: 4
+                                                                anchors.verticalCenter: parent.verticalCenter
+                                                                color: remRow.modelData.listColor }
+                                                    Text { text: remRow.modelData.listName
+                                                           color: Theme.muted
+                                                           font.family: Theme.font
+                                                           font.pixelSize: Theme.callout } } } }
+                                        Row { anchors.right: parent.right
+                                              anchors.rightMargin: 8
+                                              anchors.top: parent.top
+                                              anchors.topMargin: 8; spacing: 2
+                                            Rectangle { width: 28; height: 28
+                                                        radius: 14
+                                                        color: flagArea.containsMouse
+                                                            ? Theme.hover : "transparent"
+                                                GlassIcon { anchors.centerIn: parent
+                                                       name: "star"
+                                                       width: 16; height: 16
+                                                       color: remRow.modelData.flagged
+                                                           ? "#ff9f0a" : Theme.muted
+                                                       opacity: remRow.modelData.flagged
+                                                           || rowArea.containsMouse ? 1 : 0
+                                                       Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } } }
+                                                MouseArea { id: flagArea
+                                                            anchors.fill: parent
+                                                            hoverEnabled: true
+                                                            onClicked: Reminders.toggleFlag(remRow.modelData.id) }
+                                                Accessible.role: Accessible.Button
+                                                Accessible.name: qsTr("Flag") }
+                                            GlassIconButton {
+                                                icon: "info"
+                                                label: qsTr("Details")
+                                                implicitWidth: 28
+                                                implicitHeight: 28
+                                                opacity: rowArea.containsMouse
+                                                    || win.selectedId === remRow.modelData.id
+                                                    ? 1 : 0
+                                                Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+                                                onClicked: win.openInspector(remRow.modelData) } }
+                                        Rectangle { anchors.bottom: parent.bottom
+                                                    anchors.left: parent.left
+                                                    anchors.leftMargin: 46
+                                                    anchors.right: parent.right
+                                                    anchors.rightMargin: 12
+                                                    height: 1
+                                                    color: Theme.separator }
+                                    }
+                                }
+                       }
+                   }
+            }
+            Text { visible: Reminders.error.length > 0
+                   anchors.left: parent.left
+                   anchors.leftMargin: Theme.margin
+                   text: Reminders.error; color: Theme.danger
+                   font.family: Theme.font; font.pixelSize: Theme.callout
+                   width: parent.width - 40; wrapMode: Text.Wrap }
+        }
+
+        // ================= Inspector =================
+        Item {
+            visible: width > 4; clip: true
+            width: win.inspectorOpen ? 302 : 0; height: parent.height
+            Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                  easing.type: Easing.OutCubic } }
+            Rectangle { anchors.left: parent.left; width: 1
+                        height: parent.height; color: Theme.separator }
+            Flickable { anchors.fill: parent; clip: true
+                        contentHeight: inspCol.implicitHeight + 36
+                Column { id: inspCol
+                         anchors.left: parent.left; anchors.right: parent.right
+                         anchors.top: parent.top; anchors.margins: Theme.margin
+                         anchors.topMargin: Theme.toolbarHeight + 14
+                         spacing: 14
+                    Item { width: parent.width; height: 30
+                        Text { text: win.creating ? qsTr("New Reminder")
+                                                  : qsTr("Reminder")
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.title3
+                               font.weight: Font.DemiBold
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassGroup { anchors.right: parent.right
+                                     anchors.verticalCenter: parent.verticalCenter
+                            GlassIconButton { icon: "x"; label: qsTr("Close")
+                                implicitWidth: 28; implicitHeight: 24
+                                onClicked: win.inspectorOpen = false } } }
+                    GroupedSection { title: qsTr("Title")
+                        Item { width: parent.width; height: 48
+                            GlassTextField { id: titleField
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                anchors.right: parent.right
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                placeholder: qsTr("Reminder title")
+                                onAccepted: win.saveInspector() } } }
+                    GroupedSection { title: qsTr("Notes")
+                        Item { width: parent.width; height: 48
+                            GlassTextField { id: notesField
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                anchors.right: parent.right
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                placeholder: qsTr("Add a note") } } }
+                    GroupedSection { title: qsTr("Date & Time")
+                        Column { width: parent.width; spacing: 8
+                                 topPadding: 10; bottomPadding: 10
