@@ -21,8 +21,8 @@ Flickable {
     contentHeight: col.implicitHeight + 48; clip: true
     boundsBehavior: Flickable.DragAndOvershootBounds
     flickDeceleration: 2200; maximumFlickVelocity: 4200
-    readonly property var pages: {"Internet Accounts": [["Accounts", [["No accounts", "Add Mail, Calendar, Contacts and cloud accounts", "info", "", "", ""], ["Add Account…", "Mail, calendar, contacts, notes and files", "nav", "", "", "acct-add"]]], ["Defaults", [["Default web browser", "", "realInfo", "browser", "", ""], ["Default mail app", "Saved preference · backend pending", "picker", "internet-accounts-default-mail-app", ["System default", "None"], ""], ["Default calendar app", "Saved preference · backend pending", "picker", "internet-accounts-default-calendar-app", ["System default", "None"], ""]]]], "Passwords & Keys": [["Vault", [["Passwords are locked", "Unlock with your login password — keyring backend pending, nothing stored here", "info", "", "Backend pending", ""], ["All passwords", "", "info", "", "Backend pending", ""], ["Passkeys", "None yet", "info", "", "", ""], ["Verification codes", "None yet", "info", "", "", ""], ["Wi-Fi passwords", "Reveal needs authentication", "info", "", "Backend pending", ""], ["Deleted", "Recently deleted items", "info", "", "Backend pending", ""]]], ["Safety", [["Security recommendations", "Weak or reused passwords — checked only after unlock", "info", "", "Backend pending", ""], ["AutoFill passwords", "Saved preference · backend pending", "toggle", "passwords-keys-autofill-passwords", true, ""], ["AutoFill verification codes", "Saved preference · backend pending", "toggle", "passwords-keys-autofill-verification-codes", true, ""], ["Share passwords with family / groups", "", "info", "", "Backend pending", ""], ["Import / Export", "Encrypted export only", "info", "", "Backend pending", ""]]]], "Apps": [["Installed", [["Installed applications", "Full list lives in the Store › Installed", "info", "", "", ""], ["Sort by", "Saved preference · backend pending", "picker", "apps-sort-by", ["Name", "Size", "Recently added"], ""], ["Archive unused apps", "Saved preference · backend pending", "toggle", "apps-archive-unused-apps", false, ""], ["Offload unused apps automatically", "Saved preference · backend pending", "toggle", "apps-offload-unused-apps-automatically", false, ""]]], ["Default Apps", [["Web browser", "Current default", "realInfo", "browser", "", ""], ["Mail", "Saved preference · backend pending", "picker", "apps-mail", ["System default", "None"], ""], ["Music", "Saved preference · backend pending", "picker", "apps-music", ["Glass Music", "System default"], ""], ["Photos", "Saved preference · backend pending", "picker", "apps-photos", ["Glass Photos", "System default"], ""], ["Terminal", "Saved preference · backend pending", "picker", "apps-terminal", ["Glass Terminal", "System default"], ""], ["Reset all defaults", "", "info", "", "Backend pending", ""]]], ["Startup & Background", [["Open at Login…", "Login items", "nav", "", "", "login-items2"], ["Allow apps in background", "Per-app list", "info", "", "Backend pending", ""], ["Removable media action", "Saved preference · backend pending", "picker", "apps-removable-media-action", ["Ask", "Open in Files", "Do nothing"], ""], ["Download apps over metered connections", "Saved preference · backend pending", "toggle", "apps-download-apps-over-metered-connections", false, ""]]]], "Devices": [["Nearby Devices", [["No paired phone or tablet", "Pair by QR code — continuity backend pending", "info", "", "Backend pending", ""], ["Pair a device…", "Local network only, no cloud relay", "info", "", "Backend pending", ""]]], ["Continuity", [["Shared clipboard", "Off until a device is paired · Saved preference · backend pending", "toggle", "devices-shared-clipboard", false, ""], ["Notifications from phone", "Saved preference · backend pending", "toggle", "devices-notifications-from-phone", false, ""], ["File transfer", "Saved preference · backend pending", "toggle", "devices-file-transfer", false, ""], ["Handoff", "Saved preference · backend pending", "toggle", "devices-handoff", false, ""], ["Cast / mirror targets", "None found", "info", "", "Backend pending", ""]]], ["Cameras & USB", [["Cameras", "Per-camera controls appear when a camera is connected", "info", "", "", ""], ["USB connection notifications", "Saved preference · backend pending", "toggle", "devices-usb-connection-notifications", true, ""], ["Notify if a device has issues charging", "Saved preference · backend pending", "toggle", "devices-notify-if-a-device-has-issues-charging", true, ""]]]], "Keyboard": [["Keyboard", [["Key repeat rate", "Saved preference · backend pending", "slider", "keyboard-key-repeat-rate", 0.7, ""], ["Delay until repeat", "Saved preference · backend pending", "slider", "keyboard-delay-until-repeat", 0.4, ""], ["Press fn key to", "Saved preference · backend pending", "picker", "keyboard-press-fn-key-to", ["Show Emoji & Symbols", "Change input source", "Start dictation", "Do Nothing"], ""], ["Keyboard navigation", "Move focus with Tab · Saved preference · backend pending", "toggle", "keyboard-keyboard-navigation", false, ""], ["Use F1, F2, etc. as standard function keys", "Saved preference · backend pending", "toggle", "keyboard-use-f1-f2-etc-as-standard-function-keys", false, ""], ["Modifier Keys…", "Remap Caps Lock, Control, Option and Command", "nav", "", "", "modifier-keys"]]], ["Input Sources", [["Input sources", "English · हिन्दी · मराठी", "info", "", "", ""], ["Add input source…", "", "info", "", "Backend pending", ""], ["Show input menu in menu bar", "Saved preference · backend pending", "toggle", "keyboard-show-input-menu-in-menu-bar", true, ""], ["Automatically switch to a document's input source", "Saved preference · backend pending", "toggle", "keyboard-automatically-switch-to-a-document-s-input-source", false, ""], ["Text Replacements…", "Shortcuts that expand as you type", "nav", "", "", "text-replacements"], ["Correct spelling automatically", "Saved preference · backend pending", "toggle", "keyboard-correct-spelling-automatically", true, ""], ["Capitalise words automatically", "Saved preference · backend pending", "toggle", "keyboard-capitalise-words-automatically", true, ""], ["Add full stop with double-space", "Saved preference · backend pending", "toggle", "keyboard-add-full-stop-with-double-space", true, ""], ["Use smart quotes and dashes", "Saved preference · backend pending", "toggle", "keyboard-use-smart-quotes-and-dashes", true, ""]]], ["Dictation", [["Dictation", "Type with your voice · Saved preference · backend pending", "toggle", "keyboard-dictation", false, ""], ["Language", "Saved preference · backend pending", "picker", "keyboard-language", ["English (India)", "हिन्दी", "मराठी"], ""], ["Microphone", "Saved preference · backend pending", "picker", "keyboard-microphone", ["Automatic", "Internal microphone"], ""], ["Shortcut", "Saved preference · backend pending", "picker", "keyboard-shortcut", ["Press fn Twice", "Press Control Twice", "Off"], ""]]], ["Shortcuts", [["Keyboard Shortcuts…", "Launcher, Overview, screenshots and more", "nav", "", "", "shortcuts"]]]], "Trackpad": [["Point & Click", [["Tracking speed", "Saved preference; libinput backend pending", "slider", "trackpad-tracking-speed", 0.5, ""], ["Click pressure", "Saved preference · backend pending", "slider", "trackpad-click-pressure", 0.5, ""], ["Force click and haptic feedback", "Saved preference · backend pending", "toggle", "trackpad-force-click-and-haptic-feedback", true, ""], ["Tap to click", "Saved preference · backend pending", "toggle", "trackpad-tap-to-click", false, ""], ["Look up & data detectors", "Saved preference · backend pending", "picker", "trackpad-look-up-data-detectors", ["Force click with one finger", "Tap with three fingers", "Off"], ""], ["Secondary click", "Saved preference · backend pending", "picker", "trackpad-secondary-click", ["Click or tap with two fingers", "Click in bottom-right corner", "Off"], ""]]], ["Scroll & Zoom", [["Natural scrolling", "Saved preference · backend pending", "toggle", "trackpad-natural-scrolling", true, ""], ["Zoom in or out (pinch)", "Saved preference · backend pending", "toggle", "trackpad-zoom-in-or-out-pinch", true, ""], ["Smart zoom (double-tap with two fingers)", "Saved preference · backend pending", "toggle", "trackpad-smart-zoom-double-tap-with-two-fingers", true, ""], ["Rotate", "Saved preference · backend pending", "toggle", "trackpad-rotate", true, ""]]], ["More Gestures", [["Swipe between pages", "Saved preference · backend pending", "picker", "trackpad-swipe-between-pages", ["Scroll left or right with two fingers", "Swipe with three fingers", "Off"], ""], ["Swipe between full-screen apps", "Saved preference · backend pending", "picker", "trackpad-swipe-between-full-screen-apps", ["Swipe with three fingers", "Swipe with four fingers", "Off"], ""], ["Notification Centre", "Saved preference · backend pending", "picker", "trackpad-notification-centre", ["Swipe left from the right edge with two fingers", "Off"], ""], ["Overview", "Saved preference · backend pending", "picker", "trackpad-mission-control", ["Swipe up with three fingers", "Swipe up with four fingers", "Off"], ""], ["App Exposé", "Saved preference · backend pending", "picker", "trackpad-app-expos", ["Swipe down with three fingers", "Swipe down with four fingers", "Off"], ""], ["Launcher", "Saved preference · backend pending", "picker", "trackpad-launchpad", ["Pinch with thumb and three fingers", "Off"], ""], ["Show Desktop", "Saved preference · backend pending", "picker", "trackpad-show-desktop", ["Spread with thumb and three fingers", "Off"], ""], ["Dragging style", "Saved preference · backend pending", "picker", "trackpad-dragging-style", ["Standard", "Three-finger drag", "Drag lock"], ""]]]], "Mouse": [["Mouse", [["Tracking speed", "Saved preference · backend pending", "slider", "mouse-tracking-speed", 0.5, ""], ["Natural scrolling", "Saved preference · backend pending", "toggle", "mouse-natural-scrolling", true, ""], ["Secondary click", "Saved preference · backend pending", "picker", "mouse-secondary-click", ["Click on right side", "Click on left side", "Off"], ""], ["Smart zoom", "Saved preference · backend pending", "toggle", "mouse-smart-zoom", true, ""], ["Swipe between pages", "Saved preference · backend pending", "picker", "mouse-swipe-between-pages", ["Scroll left or right with one finger", "Off"], ""], ["Swipe between full-screen apps", "Saved preference · backend pending", "picker", "mouse-swipe-between-full-screen-apps", ["Swipe with two fingers", "Off"], ""]]], ["Buttons & Pointer", [["Double-click speed", "Saved preference · backend pending", "slider", "mouse-double-click-speed", 0.5, ""], ["Scrolling speed", "Saved preference · backend pending", "slider", "mouse-scrolling-speed", 0.5, ""], ["Pointer acceleration", "Saved preference · backend pending", "slider", "mouse-pointer-acceleration", 0.5, ""], ["Buttons and DPI", "Per-device options appear for supported mice", "info", "", "Backend pending", ""], ["Set Up Bluetooth Mouse…", "Pair a Bluetooth mouse in Bluetooth settings", "info", "", "", ""], ["Advanced…", "Pointer precision and scrolling behaviour", "nav", "", "", "mouse-advanced"]]]], "Printers & Scanners": [["Printers & Scanners", [["No printers", "Add a printer, scanner or fax below", "info", "", "", ""], ["Add Printer, Scanner or Fax…", "Nearby, by IP address, or shared", "info", "", "Backend pending", ""]]], ["Defaults", [["Default printer", "Saved preference · backend pending", "picker", "printers-scanners-default-printer", ["Last Printer Used", "None"], ""], ["Default paper size", "Saved preference · backend pending", "picker", "printers-scanners-default-paper-size", ["A4", "Letter", "Legal"], ""], ["Share printers on this network", "Saved preference · backend pending", "toggle", "printers-scanners-share-printers-on-this-network", false, ""], ["Let the system manage my default printer", "Saved preference · backend pending", "toggle", "printers-scanners-let-the-system-manage-my-default-printer", true, ""]]]], "Advanced": [["Developer", [["Developer mode", "Sideload and inspect apps · Saved preference · backend pending", "toggle", "advanced-developer-mode", false, ""], ["Diagnostics & usage data", "Off by default; payload is viewable before any send · Saved preference · backend pending", "toggle", "advanced-diagnostics-usage-data", false, ""], ["View diagnostics payload", "Nothing collected while diagnostics are off", "info", "", "", ""], ["Automation", "Scripts and shortcuts that control apps", "info", "", "Backend pending", ""]]], ["Settings Data", [["Export settings", "Human-readable file, secrets excluded", "info", "", "Backend pending", ""], ["Import settings", "Diff preview before applying", "info", "", "Backend pending", ""], ["Settings history", "Who changed what, with undo", "info", "", "Backend pending", ""], ["Device management profiles", "None installed", "info", "", "", ""]]], ["Reset", [["Reset all settings", "Keeps your files — nothing resets yet", "info", "", "Backend pending", ""], ["Transfer or reset this computer", "Migration and erase live in the installer", "info", "", "Backend pending", ""], ["Network reset", "Forget all network profiles", "info", "", "Backend pending", ""]]]]}
-    readonly property var subpages: {"acct-add": [["Add Account", [["Provider", "Saved preference · backend pending", "picker", "acct-add-provider", ["Mail (IMAP)", "Calendar (CalDAV)", "Contacts (CardDAV)", "Google", "Microsoft", "Other"], ""], ["Email address", "", "info", "", "Backend pending", ""], ["Server", "", "info", "", "Backend pending", ""], ["Mail", "Saved preference · backend pending", "check", "acct-add-mail", true, ""], ["Contacts", "Saved preference · backend pending", "check", "acct-add-contacts", true, ""], ["Calendars", "Saved preference · backend pending", "check", "acct-add-calendars", true, ""], ["Reminders", "Saved preference · backend pending", "check", "acct-add-reminders", true, ""], ["Notes", "Saved preference · backend pending", "check", "acct-add-notes", true, ""], ["Sign in", "Account sign-in backend pending — no password is collected here", "info", "", "Backend pending", ""]]]], "login-items2": [["Open at Login", [["No login items", "Add apps to open when you log in", "info", "", "Backend pending", ""], ["Add item…", "", "info", "", "Backend pending", ""]]]], "modifier-keys": [["Modifier Keys", [["Caps Lock", "Saved preference · backend pending", "picker", "modifier-keys-caps-lock", ["Caps Lock", "Control", "Escape", "No Action"], ""], ["Control", "Saved preference · backend pending", "picker", "modifier-keys-control", ["Control", "Command", "Option", "No Action"], ""], ["Option", "Saved preference · backend pending", "picker", "modifier-keys-option", ["Option", "Command", "Control", "No Action"], ""], ["Command", "Saved preference · backend pending", "picker", "modifier-keys-command", ["Command", "Option", "Control", "No Action"], ""], ["Function (fn)", "Saved preference · backend pending", "picker", "modifier-keys-function-fn", ["Function", "Control", "No Action"], ""]]]], "text-replacements": [["Text Replacements", [["No replacements yet", "For example, “omw” → “On my way!”", "info", "", "Backend pending", ""], ["Add replacement…", "", "info", "", "Backend pending", ""]]]], "shortcuts": [["Keyboard Shortcuts", [["Launcher & Dock", "", "nav", "", "", "shortcut-cat"], ["Overview", "", "nav", "", "", "shortcut-cat"], ["Keyboard", "", "nav", "", "", "shortcut-cat"], ["Input Sources", "", "nav", "", "", "shortcut-cat"], ["Screenshots", "", "nav", "", "", "shortcut-cat"], ["Search", "", "nav", "", "", "shortcut-cat"], ["Accessibility", "", "nav", "", "", "shortcut-cat"], ["App Shortcuts", "", "nav", "", "", "shortcut-cat"], ["Function Keys", "", "nav", "", "", "shortcut-cat"]]]], "shortcut-cat": [["{app}", [["Shortcuts", "Bindings appear here — remapping backend pending", "info", "", "Backend pending", ""], ["Restore defaults", "", "info", "", "Backend pending", ""]]]], "mouse-advanced": [["Advanced", [["Pointer precision", "Saved preference · backend pending", "toggle", "mouse-advanced-pointer-precision", true, ""], ["Scroll direction", "Saved preference · backend pending", "picker", "mouse-advanced-scroll-direction", ["Natural", "Traditional"], ""], ["Middle-click paste", "Saved preference · backend pending", "toggle", "mouse-advanced-middle-click-paste", false, ""]]]]}
+    readonly property var pages: {"Internet Accounts": [["Accounts", [["No accounts", "Add Mail, Calendar, Contacts and cloud accounts", "info", "", "", ""], ["Add Account…", "Mail, calendar, contacts, notes and files", "nav", "", "", "acct-add"]]], ["Defaults", [["Default web browser", "Links open in this browser · xdg-settings", "defaultApp", "browser", "", ""], ["Default mail app", "Mail links open in this app · xdg-mime", "defaultApp", "mail", "", ""], ["Default calendar app", "Saved preference · backend pending", "picker", "internet-accounts-default-calendar-app", ["System default", "None"], ""]]]], "Passwords & Keys": [["Vault", [["Passwords are locked", "Unlock with your login password — keyring backend pending, nothing stored here", "info", "", "Backend pending", ""], ["All passwords", "", "info", "", "Backend pending", ""], ["Passkeys", "None yet", "info", "", "", ""], ["Verification codes", "None yet", "info", "", "", ""], ["Wi-Fi passwords", "Reveal needs authentication", "info", "", "Backend pending", ""], ["Deleted", "Recently deleted items", "info", "", "Backend pending", ""]]], ["Safety", [["Security recommendations", "Weak or reused passwords — checked only after unlock", "info", "", "Backend pending", ""], ["AutoFill passwords", "Saved preference · backend pending", "toggle", "passwords-keys-autofill-passwords", true, ""], ["AutoFill verification codes", "Saved preference · backend pending", "toggle", "passwords-keys-autofill-verification-codes", true, ""], ["Share passwords with family / groups", "", "info", "", "Backend pending", ""], ["Import / Export", "Encrypted export only", "info", "", "Backend pending", ""]]]], "Apps": [["Installed", [["Installed applications", "Full list lives in the Store › Installed", "info", "", "", ""], ["Sort by", "Saved preference · backend pending", "picker", "apps-sort-by", ["Name", "Size", "Recently added"], ""], ["Archive unused apps", "Saved preference · backend pending", "toggle", "apps-archive-unused-apps", false, ""], ["Offload unused apps automatically", "Saved preference · backend pending", "toggle", "apps-offload-unused-apps-automatically", false, ""]]], ["Default Apps", [["Web browser", "Links open in this browser · xdg-settings", "defaultApp", "browser", "", ""], ["Mail", "Mail links open in this app · xdg-mime", "defaultApp", "mail", "", ""], ["File manager", "Folders open in this app · xdg-mime", "defaultApp", "fileManager", "", ""], ["Music", "Saved preference · backend pending", "picker", "apps-music", ["Glass Music", "System default"], ""], ["Photos", "Saved preference · backend pending", "picker", "apps-photos", ["Glass Photos", "System default"], ""], ["Terminal", "Saved preference · backend pending", "picker", "apps-terminal", ["Glass Terminal", "System default"], ""], ["Reset all defaults", "", "info", "", "Backend pending", ""]]], ["Startup & Background", [["Open at Login…", "Login items", "nav", "", "", "login-items2"], ["Allow apps in background", "Per-app list", "info", "", "Backend pending", ""], ["Removable media action", "Saved preference · backend pending", "picker", "apps-removable-media-action", ["Ask", "Open in Files", "Do nothing"], ""], ["Download apps over metered connections", "Saved preference · backend pending", "toggle", "apps-download-apps-over-metered-connections", false, ""]]]], "Devices": [["Nearby Devices", [["No paired phone or tablet", "Pair by QR code — continuity backend pending", "info", "", "Backend pending", ""], ["Pair a device…", "Local network only, no cloud relay", "info", "", "Backend pending", ""]]], ["Continuity", [["Shared clipboard", "Off until a device is paired · Saved preference · backend pending", "toggle", "devices-shared-clipboard", false, ""], ["Notifications from phone", "Saved preference · backend pending", "toggle", "devices-notifications-from-phone", false, ""], ["File transfer", "Saved preference · backend pending", "toggle", "devices-file-transfer", false, ""], ["Handoff", "Saved preference · backend pending", "toggle", "devices-handoff", false, ""], ["Cast / mirror targets", "None found", "info", "", "Backend pending", ""]]], ["Cameras & USB", [["Cameras", "Per-camera controls appear when a camera is connected", "info", "", "", ""], ["USB connection notifications", "Saved preference · backend pending", "toggle", "devices-usb-connection-notifications", true, ""], ["Notify if a device has issues charging", "Saved preference · backend pending", "toggle", "devices-notify-if-a-device-has-issues-charging", true, ""]]]], "Keyboard": [["Keyboard", [["Key repeat rate", "Saved preference · backend pending", "slider", "keyboard-key-repeat-rate", 0.7, ""], ["Delay until repeat", "Saved preference · backend pending", "slider", "keyboard-delay-until-repeat", 0.4, ""], ["Press fn key to", "Saved preference · backend pending", "picker", "keyboard-press-fn-key-to", ["Show Emoji & Symbols", "Change input source", "Start dictation", "Do Nothing"], ""], ["Keyboard navigation", "Move focus with Tab · Saved preference · backend pending", "toggle", "keyboard-keyboard-navigation", false, ""], ["Use F1, F2, etc. as standard function keys", "Saved preference · backend pending", "toggle", "keyboard-use-f1-f2-etc-as-standard-function-keys", false, ""], ["Modifier Keys…", "Remap Caps Lock, Control, Option and Command", "nav", "", "", "modifier-keys"]]], ["Input Sources", [["Input sources", "English · हिन्दी · मराठी", "info", "", "", ""], ["Add input source…", "", "info", "", "Backend pending", ""], ["Show input menu in menu bar", "Saved preference · backend pending", "toggle", "keyboard-show-input-menu-in-menu-bar", true, ""], ["Automatically switch to a document's input source", "Saved preference · backend pending", "toggle", "keyboard-automatically-switch-to-a-document-s-input-source", false, ""], ["Text Replacements…", "Shortcuts that expand as you type", "nav", "", "", "text-replacements"], ["Correct spelling automatically", "Saved preference · backend pending", "toggle", "keyboard-correct-spelling-automatically", true, ""], ["Capitalise words automatically", "Saved preference · backend pending", "toggle", "keyboard-capitalise-words-automatically", true, ""], ["Add full stop with double-space", "Saved preference · backend pending", "toggle", "keyboard-add-full-stop-with-double-space", true, ""], ["Use smart quotes and dashes", "Saved preference · backend pending", "toggle", "keyboard-use-smart-quotes-and-dashes", true, ""]]], ["Dictation", [["Dictation", "Type with your voice · Saved preference · backend pending", "toggle", "keyboard-dictation", false, ""], ["Language", "Saved preference · backend pending", "picker", "keyboard-language", ["English (India)", "हिन्दी", "मराठी"], ""], ["Microphone", "Saved preference · backend pending", "picker", "keyboard-microphone", ["Automatic", "Internal microphone"], ""], ["Shortcut", "Saved preference · backend pending", "picker", "keyboard-shortcut", ["Press fn Twice", "Press Control Twice", "Off"], ""]]], ["Shortcuts", [["Keyboard Shortcuts…", "Launcher, Overview, screenshots and more", "nav", "", "", "shortcuts"]]]], "Trackpad": [["Point & Click", [["Tracking speed", "Saved preference; libinput backend pending", "slider", "trackpad-tracking-speed", 0.5, ""], ["Click pressure", "Saved preference · backend pending", "slider", "trackpad-click-pressure", 0.5, ""], ["Force click and haptic feedback", "Saved preference · backend pending", "toggle", "trackpad-force-click-and-haptic-feedback", true, ""], ["Tap to click", "Saved preference · backend pending", "toggle", "trackpad-tap-to-click", false, ""], ["Look up & data detectors", "Saved preference · backend pending", "picker", "trackpad-look-up-data-detectors", ["Force click with one finger", "Tap with three fingers", "Off"], ""], ["Secondary click", "Saved preference · backend pending", "picker", "trackpad-secondary-click", ["Click or tap with two fingers", "Click in bottom-right corner", "Off"], ""]]], ["Scroll & Zoom", [["Natural scrolling", "Saved preference · backend pending", "toggle", "trackpad-natural-scrolling", true, ""], ["Zoom in or out (pinch)", "Saved preference · backend pending", "toggle", "trackpad-zoom-in-or-out-pinch", true, ""], ["Smart zoom (double-tap with two fingers)", "Saved preference · backend pending", "toggle", "trackpad-smart-zoom-double-tap-with-two-fingers", true, ""], ["Rotate", "Saved preference · backend pending", "toggle", "trackpad-rotate", true, ""]]], ["More Gestures", [["Swipe between pages", "Saved preference · backend pending", "picker", "trackpad-swipe-between-pages", ["Scroll left or right with two fingers", "Swipe with three fingers", "Off"], ""], ["Swipe between full-screen apps", "Saved preference · backend pending", "picker", "trackpad-swipe-between-full-screen-apps", ["Swipe with three fingers", "Swipe with four fingers", "Off"], ""], ["Notification Centre", "Saved preference · backend pending", "picker", "trackpad-notification-centre", ["Swipe left from the right edge with two fingers", "Off"], ""], ["Overview", "Saved preference · backend pending", "picker", "trackpad-mission-control", ["Swipe up with three fingers", "Swipe up with four fingers", "Off"], ""], ["App Exposé", "Saved preference · backend pending", "picker", "trackpad-app-expos", ["Swipe down with three fingers", "Swipe down with four fingers", "Off"], ""], ["Launcher", "Saved preference · backend pending", "picker", "trackpad-launchpad", ["Pinch with thumb and three fingers", "Off"], ""], ["Show Desktop", "Saved preference · backend pending", "picker", "trackpad-show-desktop", ["Spread with thumb and three fingers", "Off"], ""], ["Dragging style", "Saved preference · backend pending", "picker", "trackpad-dragging-style", ["Standard", "Three-finger drag", "Drag lock"], ""]]]], "Mouse": [["Mouse", [["Tracking speed", "Saved preference · backend pending", "slider", "mouse-tracking-speed", 0.5, ""], ["Natural scrolling", "Saved preference · backend pending", "toggle", "mouse-natural-scrolling", true, ""], ["Secondary click", "Saved preference · backend pending", "picker", "mouse-secondary-click", ["Click on right side", "Click on left side", "Off"], ""], ["Smart zoom", "Saved preference · backend pending", "toggle", "mouse-smart-zoom", true, ""], ["Swipe between pages", "Saved preference · backend pending", "picker", "mouse-swipe-between-pages", ["Scroll left or right with one finger", "Off"], ""], ["Swipe between full-screen apps", "Saved preference · backend pending", "picker", "mouse-swipe-between-full-screen-apps", ["Swipe with two fingers", "Off"], ""]]], ["Buttons & Pointer", [["Double-click speed", "Saved preference · backend pending", "slider", "mouse-double-click-speed", 0.5, ""], ["Scrolling speed", "Saved preference · backend pending", "slider", "mouse-scrolling-speed", 0.5, ""], ["Pointer acceleration", "Saved preference · backend pending", "slider", "mouse-pointer-acceleration", 0.5, ""], ["Buttons and DPI", "Per-device options appear for supported mice", "info", "", "Backend pending", ""], ["Set Up Bluetooth Mouse…", "Pair a Bluetooth mouse in Bluetooth settings", "info", "", "", ""], ["Advanced…", "Pointer precision and scrolling behaviour", "nav", "", "", "mouse-advanced"]]]], "Printers & Scanners": [["Printers & Scanners", [["No printers", "Add a printer, scanner or fax below", "info", "", "", ""], ["Add Printer, Scanner or Fax…", "Nearby, by IP address, or shared", "info", "", "Backend pending", ""]]], ["Defaults", [["Default printer", "Saved preference · backend pending", "picker", "printers-scanners-default-printer", ["Last Printer Used", "None"], ""], ["Default paper size", "Saved preference · backend pending", "picker", "printers-scanners-default-paper-size", ["A4", "Letter", "Legal"], ""], ["Share printers on this network", "Saved preference · backend pending", "toggle", "printers-scanners-share-printers-on-this-network", false, ""], ["Let the system manage my default printer", "Saved preference · backend pending", "toggle", "printers-scanners-let-the-system-manage-my-default-printer", true, ""]]]], "Advanced": [["Developer", [["Developer mode", "Sideload and inspect apps · Saved preference · backend pending", "toggle", "advanced-developer-mode", false, ""], ["Diagnostics & usage data", "Off by default; payload is viewable before any send · Saved preference · backend pending", "toggle", "advanced-diagnostics-usage-data", false, ""], ["View diagnostics payload", "Nothing collected while diagnostics are off", "info", "", "", ""], ["Automation", "Scripts and shortcuts that control apps", "info", "", "Backend pending", ""]]], ["Settings Data", [["Export settings", "Human-readable file, secrets excluded", "info", "", "Backend pending", ""], ["Import settings", "Diff preview before applying", "info", "", "Backend pending", ""], ["Settings history", "Who changed what, with undo", "info", "", "Backend pending", ""], ["Device management profiles", "None installed", "info", "", "", ""]]], ["Reset", [["Reset all settings", "Keeps your files — nothing resets yet", "info", "", "Backend pending", ""], ["Transfer or reset this computer", "Migration and erase live in the installer", "info", "", "Backend pending", ""], ["Network reset", "Forget all network profiles", "info", "", "Backend pending", ""]]]]}
+    readonly property var subpages: {"acct-add": [["Add Account", [["Provider", "Saved preference · backend pending", "picker", "acct-add-provider", ["Mail (IMAP)", "Calendar (CalDAV)", "Contacts (CardDAV)", "Google", "Microsoft", "Other"], ""], ["Email address", "", "info", "", "Backend pending", ""], ["Server", "", "info", "", "Backend pending", ""], ["Mail", "Saved preference · backend pending", "check", "acct-add-mail", true, ""], ["Contacts", "Saved preference · backend pending", "check", "acct-add-contacts", true, ""], ["Calendars", "Saved preference · backend pending", "check", "acct-add-calendars", true, ""], ["Reminders", "Saved preference · backend pending", "check", "acct-add-reminders", true, ""], ["Notes", "Saved preference · backend pending", "check", "acct-add-notes", true, ""], ["Sign in", "Account sign-in backend pending — no password is collected here", "info", "", "Backend pending", ""]]]], "login-items2": [], "modifier-keys": [["Modifier Keys", [["Caps Lock", "Saved preference · backend pending", "picker", "modifier-keys-caps-lock", ["Caps Lock", "Control", "Escape", "No Action"], ""], ["Control", "Saved preference · backend pending", "picker", "modifier-keys-control", ["Control", "Command", "Option", "No Action"], ""], ["Option", "Saved preference · backend pending", "picker", "modifier-keys-option", ["Option", "Command", "Control", "No Action"], ""], ["Command", "Saved preference · backend pending", "picker", "modifier-keys-command", ["Command", "Option", "Control", "No Action"], ""], ["Function (fn)", "Saved preference · backend pending", "picker", "modifier-keys-function-fn", ["Function", "Control", "No Action"], ""]]]], "text-replacements": [["Text Replacements", [["No replacements yet", "For example, “omw” → “On my way!”", "info", "", "Backend pending", ""], ["Add replacement…", "", "info", "", "Backend pending", ""]]]], "shortcuts": [["Keyboard Shortcuts", [["Launcher & Dock", "", "nav", "", "", "shortcut-cat"], ["Overview", "", "nav", "", "", "shortcut-cat"], ["Keyboard", "", "nav", "", "", "shortcut-cat"], ["Input Sources", "", "nav", "", "", "shortcut-cat"], ["Screenshots", "", "nav", "", "", "shortcut-cat"], ["Search", "", "nav", "", "", "shortcut-cat"], ["Accessibility", "", "nav", "", "", "shortcut-cat"], ["App Shortcuts", "", "nav", "", "", "shortcut-cat"], ["Function Keys", "", "nav", "", "", "shortcut-cat"]]]], "shortcut-cat": [["{app}", [["Shortcuts", "Bindings appear here — remapping backend pending", "info", "", "Backend pending", ""], ["Restore defaults", "", "info", "", "Backend pending", ""]]]], "mouse-advanced": [["Advanced", [["Pointer precision", "Saved preference · backend pending", "toggle", "mouse-advanced-pointer-precision", true, ""], ["Scroll direction", "Saved preference · backend pending", "picker", "mouse-advanced-scroll-direction", ["Natural", "Traditional"], ""], ["Middle-click paste", "Saved preference · backend pending", "toggle", "mouse-advanced-middle-click-paste", false, ""]]]]}
     readonly property var sections: root.sub.length > 0
         ? (root.subpages[root.sub] || []) : (root.pages[root.pane] || [])
     property real slide: 0
@@ -41,6 +41,7 @@ Flickable {
         root.slide = 22; root.fade = 0.25
         root.subTitle = title; root.sub = target
         root.contentY = 0; root.slide = 0; root.fade = 1
+        root.refreshReal()
     }
     function goBack() {
         if (root.stack.length === 0) return
@@ -49,6 +50,7 @@ Flickable {
         root.slide = -22; root.fade = 0.25
         root.sub = prev.sub; root.subTitle = prev.title
         root.contentY = 0; root.slide = 0; root.fade = 1
+        root.refreshReal()
     }
     onPaneChanged: { root.sub = ""; root.subTitle = ""; root.stack = []
                      root.contentY = 0; root.slide = 14; root.slide = 0
@@ -61,12 +63,29 @@ Flickable {
             root.subTitle = Backend.initialSubTitle.length > 0
                 ? Backend.initialSubTitle : Backend.initialSub }
         root.refreshReal() }
+    // Default apps (xdg-settings/xdg-mime via Backend): role is the
+    // row key — "browser" | "mail" | "fileManager".
+    function defaultAppsFor(role) {
+        return role === "browser" ? Backend.browserApps
+             : role === "mail" ? Backend.mailApps
+             : Backend.fileManagerApps
+    }
+    function defaultAppId(role) {
+        return role === "browser" ? Backend.defaultBrowserId
+             : role === "mail" ? Backend.defaultMailId
+             : Backend.defaultFileManagerId
+    }
+    function defaultAppName(role) {
+        var n = role === "browser" ? Backend.defaultBrowser
+              : role === "mail" ? Backend.defaultMail
+              : Backend.defaultFileManager
+        return n.length > 0 ? n : qsTr("Not set")
+    }
     function refreshReal() {
         if (!root.visible) return
-        if (root.pane === "Wi-Fi") Backend.refreshWifi(false)
-        else if (root.pane === "Bluetooth") Backend.refreshBluetooth()
-        else if (root.pane === "Sound") Backend.refreshSound()
-        else if (root.pane === "Displays") Backend.refreshDisplay()
+        if (root.sub === "login-items2") Backend.refreshLoginItems()
+        if (root.pane === "Apps" || root.pane === "Internet Accounts")
+            Backend.refreshDefaultApps()
     }
 
     // macOS popup button: capsule + chevron; click opens a real
@@ -76,8 +95,15 @@ Flickable {
     component Picker: Rectangle {
         id: pk
         property var options: []
+        // Optional parallel ids (default-app / login pickers): the
+        // menu shows option labels but picked() carries the id, so
+        // two apps with the same name cannot be confused.
+        property var optionIds: []
         property string value: ""
+        property string valueId: ""
+        property bool enabled: true
         signal picked(string v)
+        opacity: pk.enabled ? 1 : 0.45
         implicitWidth: pkText.implicitWidth + 40; implicitHeight: 28
         radius: 14
         color: pkArea.containsMouse || pk.activeFocus
@@ -98,11 +124,30 @@ Flickable {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "chevron-down"; width: 11; height: 11
                     color: Theme.muted }
-        function openMenu() {
+        function currentIndex() {
+            var list = pk.optionIds.length > 0 ? pk.optionIds : pk.options
+            var want = pk.optionIds.length > 0 ? pk.valueId : pk.value
+            for (var i = 0; i < list.length; ++i)
+                if (String(list[i]) === want) return i
+            return -1
+        }
+        function pickAt(i) {
             if (pk.options.length === 0) return
-            menu.model = pk.options.map(o => ({
-                label: String(o), id: String(o),
-                checked: String(o) === pk.value }))
+            var n = pk.options.length
+            var idx = ((i % n) + n) % n
+            pk.picked(pk.optionIds.length > idx
+                      ? String(pk.optionIds[idx])
+                      : String(pk.options[idx]))
+        }
+        function openMenu() {
+            if (!pk.enabled || pk.options.length === 0) return
+            menu.model = pk.options.map((o, i) => ({
+                label: String(o),
+                id: pk.optionIds.length > i ? String(pk.optionIds[i])
+                                             : String(o),
+                checked: pk.optionIds.length > i
+                    ? String(pk.optionIds[i]) === pk.valueId
+                    : String(o) === pk.value }))
             var p = pk.mapToItem(pk.Window.contentItem, 0, pk.height + 4)
             menu.openAt(p.x, p.y)
         }
@@ -114,16 +159,14 @@ Flickable {
                 menu.parent = pk.Window.contentItem
                 menu.anchors.fill = menu.parent } }
         MouseArea { id: pkArea; anchors.fill: parent; hoverEnabled: true
+                    enabled: pk.enabled
                     cursorShape: Qt.PointingHandCursor
                     onClicked: pk.openMenu() }
-        activeFocusOnTab: true
+        activeFocusOnTab: pk.enabled
         Keys.onSpacePressed: pk.openMenu()
         Keys.onReturnPressed: pk.openMenu()
-        Keys.onDownPressed: pk.picked(pk.options[
-            (pk.options.indexOf(pk.value) + 1) % pk.options.length])
-        Keys.onUpPressed: pk.picked(pk.options[
-            (pk.options.indexOf(pk.value) - 1 + pk.options.length)
-            % pk.options.length])
+        Keys.onDownPressed: pk.pickAt(pk.currentIndex() + 1)
+        Keys.onUpPressed: pk.pickAt(pk.currentIndex() - 1)
         Accessible.role: Accessible.ComboBox; Accessible.name: pk.value
         Accessible.onPressAction: pk.openMenu()
     }
@@ -233,6 +276,17 @@ Flickable {
                 onPicked: v => {
                     Backend.prefSet("glass-settings-team1", rw.key, v)
                     root.prefRev++ } }
+            Picker { visible: rw.kind === "defaultApp"
+                options: rw.kind === "defaultApp"
+                    ? root.defaultAppsFor(rw.key).map(a => a.name) : []
+                optionIds: rw.kind === "defaultApp"
+                    ? root.defaultAppsFor(rw.key).map(a => a.id) : []
+                value: rw.kind === "defaultApp"
+                    ? root.defaultAppName(rw.key) : ""
+                valueId: rw.kind === "defaultApp"
+                    ? root.defaultAppId(rw.key) : ""
+                enabled: !Backend.defaultsBusy
+                onPicked: v => Backend.setDefaultApp(rw.key, v) }
             GlassSlider { visible: rw.kind === "slider"; width: 150
                 from: 0; to: 1
                 property real val: { var rev = root.prefRev
@@ -308,6 +362,130 @@ Flickable {
             cursorShape: enabled ? Qt.PointingHandCursor : Qt.ArrowCursor
             onClicked: rw.navClicked(rw.label, rw.target) }
         Accessible.role: Accessible.ListItem; Accessible.name: rw.label
+    }
+
+    // Login items (Backend: ~/.config/autostart, system items from
+    // /etc/xdg/autostart read-only). Toggle/remove/add are confirmed
+    // by re-reading the autostart files; errors show verbatim.
+    component LoginItemsSection: Column {
+        id: loginSec
+        spacing: 6
+        property string removeName: ""
+        property string removeFile: ""
+        readonly property var addable: {
+            var have = {}
+            for (var i = 0; i < Backend.loginItems.length; ++i)
+                have[Backend.loginItems[i].fileName] = true
+            return Backend.loginApps.filter(a => !have[a.id])
+        }
+        Row { width: parent.width
+            Text { text: qsTr("Open at Login"); color: Theme.muted
+                   width: parent.width - loginRefresh.width
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold; leftPadding: 14
+                   anchors.verticalCenter: parent.verticalCenter }
+            GlassButton { id: loginRefresh; label: qsTr("Refresh")
+                          onClicked: Backend.refreshLoginItems() } }
+        Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+            border.color: Theme.separator; border.width: 1
+            implicitHeight: loginCol.implicitHeight
+            Column { id: loginCol; width: parent.width
+                Text { visible: Backend.loginItems.length === 0
+                    width: parent.width; leftPadding: 14; rightPadding: 14
+                    topPadding: 14; bottomPadding: 14
+                    wrapMode: Text.WordWrap
+                    text: qsTr("No login items. Add an app below and it will open when you log in.")
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: Theme.fontSize }
+                Repeater { model: Backend.loginItems
+                    delegate: Item { id: li
+                        required property var modelData
+                        required property int index
+                        width: parent ? parent.width : 520
+                        implicitHeight: 52
+                        Column { anchors.left: parent.left
+                            anchors.leftMargin: 14
+                            anchors.right: liBtns.left
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 1
+                            Text { width: parent.width; elide: Text.ElideRight
+                                   text: li.modelData.name
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { width: parent.width; elide: Text.ElideRight
+                                   text: (li.modelData.enabled
+                                          ? qsTr("Opens at login")
+                                          : qsTr("Disabled"))
+                                       + " · " + (li.modelData.scope === "user"
+                                           ? "~/.config/autostart"
+                                           : qsTr("/etc/xdg/autostart · system, read-only"))
+                                       + (li.modelData.exec.length > 0
+                                          ? " · " + li.modelData.exec : "")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        Row { id: liBtns; spacing: 8
+                            anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            Text { visible: li.modelData.scope !== "user"
+                                   text: qsTr("System"); color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead
+                                   font.weight: Font.DemiBold
+                                   anchors.verticalCenter: parent.verticalCenter }
+                            GlassToggle {
+                                visible: li.modelData.scope === "user"
+                                on: li.modelData.enabled
+                                label: li.modelData.name
+                                anchors.verticalCenter: parent.verticalCenter
+                                onToggled: v => Backend.setLoginItemEnabled(
+                                    li.modelData.fileName, v) }
+                            GlassButton {
+                                visible: li.modelData.scope === "user"
+                                label: qsTr("Remove…")
+                                anchors.verticalCenter: parent.verticalCenter
+                                onClicked: {
+                                    loginSec.removeName = li.modelData.name
+                                    loginSec.removeFile =
+                                        li.modelData.fileName
+                                    loginRemoveDialog.open() } } }
+                        Rectangle { anchors.bottom: parent.bottom
+                            anchors.left: parent.left; anchors.leftMargin: 14
+                            anchors.right: parent.right; height: 1
+                            color: Theme.separator
+                            visible: li.index
+                                < Backend.loginItems.length - 1 } } }
+                Item { width: parent.width; implicitHeight: 52
+                    Text { anchors.left: parent.left; anchors.leftMargin: 14
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: qsTr("Add item")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Picker { anchors.right: parent.right
+                        anchors.rightMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        options: loginSec.addable.map(a => a.name)
+                        optionIds: loginSec.addable.map(a => a.id)
+                        value: loginSec.addable.length > 0
+                            ? qsTr("Choose an app…")
+                            : qsTr("No more apps to add")
+                        enabled: loginSec.addable.length > 0
+                        onPicked: v => Backend.addLoginItem(v) }
+                    Rectangle { anchors.top: parent.top
+                        anchors.left: parent.left; anchors.leftMargin: 14
+                        anchors.right: parent.right; height: 1
+                        color: Theme.separator
+                        visible: Backend.loginItems.length > 0 } } } }
+        BackendError { message: Backend.loginError }
+        GlassDialog { id: loginRemoveDialog; destructive: true
+            title: qsTr("Remove “%1” from login items?").arg(loginSec.removeName)
+            message: qsTr("It will no longer open when you log in. The app itself is not removed, and you can add it again here.")
+            confirmLabel: qsTr("Remove")
+            Component.onCompleted: {
+                loginRemoveDialog.parent = loginSec.Window.contentItem
+                loginRemoveDialog.anchors.fill = loginRemoveDialog.parent }
+            onConfirmed: Backend.removeLoginItem(loginSec.removeFile) }
     }
 
     component T1Section: Column {
@@ -391,6 +569,12 @@ Flickable {
                 icon: "printer"; title: qsTr("No printers")
                 detail: qsTr("Printers and scanners on your network appear here when the printing backend lands.") } }
 
+        BackendError { message: root.sub.length === 0
+            && (root.pane === "Apps"
+                || root.pane === "Internet Accounts")
+            ? Backend.defaultsError : "" }
+        LoginItemsSection { width: parent.width
+            visible: root.sub === "login-items2" }
         Repeater { model: root.sections
             delegate: T1Section { id: s
                 required property var modelData
