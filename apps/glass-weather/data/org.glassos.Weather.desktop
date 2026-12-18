@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Weather
+Comment=Live weather for your saved places, from Open-Meteo
+Exec=glass-weather
+Icon=org.glassos.Weather
+Terminal=false
+Categories=Network;Utility;
