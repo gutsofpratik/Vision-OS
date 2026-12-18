@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Terminal
+Comment=Command line, tabs and shell integration
+Exec=glass-terminal
+Icon=org.glassos.Terminal
+Terminal=false
+Categories=System;TerminalEmulator;
