@@ -278,6 +278,17 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool autoEmptyTrash READ autoEmptyTrash NOTIFY wiredChanged)
     Q_PROPERTY(bool autoUpdateCheck READ autoUpdateCheck NOTIFY wiredChanged)
     Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY wiredChanged)
+    // Settings history (Advanced): every prefSet/sharedSet change
+    // recorded locally (key, old/new, time; slider drags coalesce;
+    // password/hint/secret keys never recorded). Summary is the
+    // last change; undoLastSettingChange restores it for real.
+    Q_PROPERTY(QString settingsHistorySummary
+               READ settingsHistorySummary NOTIFY wiredChanged)
+    // Diagnostics payload (Advanced): exactly what would be sent.
+    // No sender ships, so the payload is the opt-in flag only and
+    // nothing is collected -- stated, not implied.
+    Q_PROPERTY(QString diagnosticsSummary
+               READ diagnosticsSummary NOTIFY wiredChanged)
     Q_PROPERTY(QString serialNumber READ serialNumber CONSTANT)
     Q_PROPERTY(QString diskEncryption READ diskEncryption CONSTANT)
     Q_PROPERTY(QString secureBoot READ secureBoot CONSTANT)
@@ -686,6 +697,8 @@ public:
     bool autoEmptyTrash() const { return m_autoTrash; }
     bool autoUpdateCheck() const { return m_autoUpdate; }
     QString exportStatus() const { return m_exportStatus; }
+    QString settingsHistorySummary() const;
+    QString diagnosticsSummary() const;
     QString serialNumber() const;
     QString diskEncryption() const;
     QString secureBoot() const;
@@ -715,6 +728,7 @@ public:
     Q_INVOKABLE void setAutoUpdateCheck(bool on);
     Q_INVOKABLE void emptyTrash();
     Q_INVOKABLE void exportSettings();
+    Q_INVOKABLE void undoLastSettingChange();
     Q_INVOKABLE void setKeyRepeatRate(double v);
     Q_INVOKABLE void setKeyRepeatDelay(double v);
     Q_INVOKABLE void setCapsLockAction(const QString& label);
@@ -941,6 +955,10 @@ private:
     bool m_wiredBusy = false;
     QString m_wiredError, m_timeSource, m_tzName, m_paperSize;
     QString m_exportStatus, m_capsAction = QStringLiteral("Caps Lock");
+    bool m_historySuppress = false; // undo writes are not re-recorded
+    void recordSettingChange(const QString& store, const QString& key,
+                             const QVariant& from, bool fromValid,
+                             const QVariant& to);
     QString m_nightSchedule = QStringLiteral("Off");
     bool m_ntp = false, m_ntpKnown = false;
     bool m_mono = false, m_monoKnown = false;
