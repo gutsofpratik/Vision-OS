@@ -13,18 +13,25 @@ Real function, nothing streamed or seeded:
   three, favourite hearts, right-click menu (Play, Add to Up Next,
   Favourite, Add to <playlist>, Remove from Playlist, Show in Folder).
 - Up Next queue panel: add, remove, clear; Next plays the queue first.
-- Now-playing bar: artwork, title/artist/album, prev/play/next,
-  favourite, queue toggle.
+- Now-playing bar: artwork, title/artist/album, prev/play-pause/next,
+  shuffle, repeat-one, seek bar with elapsed/remaining, volume +
+  mute (persisted), favourite, queue toggle.
 
-Honest limit, stated in the bar itself: QtMultimedia is not in this
-build, so Play opens the track in the system default player. There is
-no in-app progress bar, duration (shown as —:—) or volume, and the
-"Opened in default player" label does not claim playback state.
-Artist/title come from "Artist - Title" filenames and album from the
-folder name; embedded ID3/FLAC tags are not read (no tag reader in
-this build) and the sidebar says so. Adding QtMultimedia (Arch
-`qt6-multimedia` + CMake/QML wiring) is the unlock for real playback,
-duration and tag reading.
+Playback is real and in-app via QtMultimedia (`QMediaPlayer` +
+`QAudioOutput` in the backend, Arch `qt6-multimedia`): Up Next queue
+plays before the view the track was started from, end-of-track
+advances (stopping at the end of the context; manual Next wraps),
+Previous restarts after 3 s then walks play history, and embedded
+tags override the filename guess for the playing track (library rows
+still use "Artist - Title" filenames + folder album; the Time column
+shows the real duration for the playing track, —:— elsewhere). The
+backend publishes MPRIS (`org.mpris.MediaPlayer2.glassmusic`, root +
+Player interfaces, PropertiesChanged/Seeked), so the shell's Control
+Centre Now Playing sees and drives it; no session bus simply leaves
+it unpublished. Honest failures, stated in the bar: no audio output
+device or an undecodable file reports the error and does not fake a
+playing state — right-click → Open in Default Player is the explicit
+fallback.
 
 Build order: `glass-ui` first, then this package.
 
@@ -36,9 +43,8 @@ playlist rename; Previous walks real play history; shuffle never
 repeats the current track; Up/Down/Space/Ctrl+F keyboard; cached
 track/album/artist derivations, view fade + queue fade, album hover
 lift. Filename parsing strips track numbers and uses the
-Artist/Album folder layout. Still missing: in-app playback,
-duration, volume, lyrics, tags, genres/composers, mini player —
-all gated on QtMultimedia / a tag reader.
+Artist/Album folder layout. (Superseded below: in-app playback/duration/volume/tags landed with
+QtMultimedia; lyrics, genres/composers, mini player remain.)
 Finisher audit (2026-12-18): keyboard shortcuts no longer fire while
 typing in search/playlist sheets; artwork glyph renders at size
 (not scaled/blurry); dead code removed. Compile + qmllint 0 +
@@ -56,6 +62,12 @@ hover actions fade and Size yields to them; search clear button;
 album hover lift; All Playlists rows right-aligned counts + context
 menu. Sub-dialogs only where mac grammar asks: playlist delete now
 confirms (destructive), create/rename sheets focus the field, disable
-the primary when empty/unchanged, reserved error line. Still missing:
-in-app playback/duration/volume/lyrics/tags (QtMultimedia + tag
-reader), mini player.
+the primary when empty/unchanged, reserved error line. Still missing: lyrics, genres/composers, mini player.
+
+QtMultimedia wiring (2026-12-18): backend-owned QMediaPlayer/
+QAudioOutput transport (queue/context/shuffle/repeat-one/history/
+seek/volume/mute persisted via QSettings), embedded-tag override for
+the playing track, MPRIS publisher in src/mpris.{h,cpp} (DBus +
+Multimedia in CMake, qt6-multimedia in the PKGBUILD). Code-only pass
+— not yet compile/run-verified; needs the Arch build + a real audio
+device, and a Control Centre check that the shell picks the player up.
