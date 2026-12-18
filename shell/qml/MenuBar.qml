@@ -452,7 +452,7 @@ Window {
                        width: 16; height: 16; color: Theme.text }
                 HoverHandler { id: hoverWidgets }
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleWidgets() } }
-            Text { text: "Focus"; visible: Notifications.focusMode
+            Text { text: Notifications.focusModeName; visible: Notifications.focusMode
                    anchors.verticalCenter: parent.verticalCenter
                    color: Theme.accent; font.family: Theme.font; font.pixelSize: 13; font.bold: true
                    MouseArea { anchors.fill: parent; onClicked: ShellState.toggleNotifications() } }
@@ -469,7 +469,7 @@ Window {
                             onClicked: ShellState.toggleNotifications() }
             Row { id: clockRow; spacing: 5; anchors.centerIn: parent
                 Rectangle { width: 16; height: 16; radius: 8; color: Theme.accent
-                            visible: Notifications.count > 0
+                            visible: Notifications.count > 0 && !Notifications.hideBadges
                             anchors.verticalCenter: parent.verticalCenter
                     Text { anchors.centerIn: parent; color: "white"
                            text: Notifications.count > 9 ? "9+" : Notifications.count
