@@ -539,6 +539,27 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool askToBuyKnown READ askToBuyKnown NOTIFY wiredChanged)
     Q_PROPERTY(bool crashReports READ crashReports NOTIFY wiredChanged)
     Q_PROPERTY(bool crashReportsKnown READ crashReportsKnown NOTIFY wiredChanged)
+    // Communication limits + Always Allowed: {known,on,
+    // duringScreenTime,duringDowntime,alwaysAllowed,
+    // specificApps} from the glass-comm-limits user timer
+    // marker + is-enabled. The watcher freezes (SIGSTOP) known
+    // communication apps that are not exempt for the current
+    // level and resumes (SIGCONT) what it froze when the level
+    // allows them again; it cannot tell people apart inside an
+    // app, and the pane says so.
+    Q_PROPERTY(QVariantMap commLimits READ commLimits NOTIFY wiredChanged)
+    // Bluetooth-device audio processing on this computer (the
+    // headset's own ANC/wear detection stays firmware): noise
+    // control = PipeWire echo-cancel source as default input,
+    // microphone channel = remap-source left/right, pause on
+    // disconnect = user watcher pausing MPRIS players when the
+    // last Bluetooth sink goes away. Labels settle on pactl /
+    // systemctl re-reads; known=false until pactl answers.
+    Q_PROPERTY(QString btNoiseControl READ btNoiseControl NOTIFY bluetoothChanged)
+    Q_PROPERTY(bool btNoiseKnown READ btNoiseKnown NOTIFY bluetoothChanged)
+    Q_PROPERTY(QString btMicChannel READ btMicChannel NOTIFY bluetoothChanged)
+    Q_PROPERTY(bool btPauseOnDisconnect READ btPauseOnDisconnect NOTIFY bluetoothChanged)
+    Q_PROPERTY(bool btPauseKnown READ btPauseKnown NOTIFY bluetoothChanged)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -1431,6 +1452,32 @@ public:
     Q_INVOKABLE void setHostName(const QString& name);
     Q_INVOKABLE void setAskToBuy(bool on);
     Q_INVOKABLE void setCrashReports(bool on);
+    QVariantMap commLimits() const { return m_commLimits; }
+    // Master toggle + levels. duringScreenTime label:
+    // Everyone|Contacts Only|Specific Contacts;
+    // duringDowntime: Specific Contacts|Contacts Only|No One.
+    // Contacts Only exempts Always Allowed communication apps,
+    // Specific Contacts also exempts the specific-apps list,
+    // No One exempts nothing. Turning the master toggle off
+    // resumes every app the watcher froze before the timer is
+    // disabled. Screen Time passcode lock gates these writes.
+    Q_INVOKABLE void setCommLimits(bool on);
+    Q_INVOKABLE void setCommLimitLevel(const QString& which,
+                                       const QString& label);
+    // Comma-separated process names (letters, digits, . _ + -);
+    // anything else is refused, never written into the script.
+    Q_INVOKABLE void setCommLimitApps(const QString& which,
+                                      const QStringList& apps);
+    QString btNoiseControl() const { return m_btNoise; }
+    bool btNoiseKnown() const { return m_btNoiseKnown; }
+    QString btMicChannel() const { return m_btMicChannel; }
+    bool btPauseOnDisconnect() const { return m_btPause; }
+    bool btPauseKnown() const { return m_btPauseKnown; }
+    // label: Off|Noise cancelling (echo-cancel source).
+    Q_INVOKABLE void setBtNoiseControl(const QString& label);
+    // label: Automatic|Left|Right (remap-source channel).
+    Q_INVOKABLE void setBtMicChannel(const QString& label);
+    Q_INVOKABLE void setBtPauseOnDisconnect(bool on);
 signals:
     void connectChanged();
     void focusChanged();
@@ -1783,4 +1830,22 @@ private:
                        std::function<void(const QString&)> done);
     QString m_vpnAppsStatus = QStringLiteral("Not read yet");
     QVariantMap m_privacyServices;
+    QVariantMap m_commLimits{
+        {QStringLiteral("known"), false},
+        {QStringLiteral("on"), false},
+        {QStringLiteral("duringScreenTime"),
+         QStringLiteral("Everyone")},
+        {QStringLiteral("duringDowntime"),
+         QStringLiteral("Specific Contacts")},
+        {QStringLiteral("alwaysAllowed"), QStringList()},
+        {QStringLiteral("specificApps"), QStringList()}};
+    void readCommLimitsSpec(); // sync timer-marker parse
+    void applyCommLimits(bool on);
+    QString m_btNoise = QStringLiteral("Off");
+    bool m_btNoiseKnown = false;
+    QString m_btMicChannel = QStringLiteral("Automatic");
+    bool m_btPause = false, m_btPauseKnown = false;
+    QString m_prevSource; // default input before our modules
+    QString m_btNoiseModule, m_btMicModule, m_btMicMaster;
+    void readBtAudio(std::function<void()> done = {});
 };
