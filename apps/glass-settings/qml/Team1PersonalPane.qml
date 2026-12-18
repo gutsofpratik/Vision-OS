@@ -1027,3 +1027,120 @@ Flickable {
                 clip: true; border.color: Theme.hairline; border.width: 1
                 gradient: Gradient {
                     GradientStop { position: 0; color: "#2b3a67" }
+                    GradientStop { position: 0.55; color: "#5b7fc4" }
+                    GradientStop { position: 1; color: "#e8a2b8" } }
+                Rectangle { anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 12
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 180; height: 26; radius: 13
+                    color: Qt.rgba(1,1,1,0.28)
+                    border.color: Qt.rgba(1,1,1,0.4); border.width: 1 }
+                Text { anchors.centerIn: parent; text: qsTr("First Light")
+                       color: "white"; font.family: Theme.font
+                       font.pixelSize: Theme.title2
+                       font.weight: Font.DemiBold } } }
+        // Notifications: per-app list, identical page per app
+        Column { visible: root.pane === "Notifications" && root.sub.length === 0
+                 width: parent.width; spacing: 6
+            Text { text: qsTr("Application Notifications"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold; leftPadding: 14 }
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: notifCol.implicitHeight
+                Column { id: notifCol; width: parent.width
+                    Repeater { model: ["Files", "Calendar", "Reminders",
+                                       "Music", "Photos", "Store", "Mail",
+                                       "Messages", "Browser", "Notes",
+                                       "Clock", "Weather", "Maps",
+                                       "Terminal", "Passwords", "Health",
+                                       "Wallet", "News"]
+                        delegate: Item { id: appRow
+                            required property string modelData
+                            required property int index
+                            width: parent ? parent.width : 520
+                            implicitHeight: 48
+                            Rectangle { width: 30; height: 30; radius: 8
+                                anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Theme.accent
+                                Text { anchors.centerIn: parent
+                                    text: appRow.modelData.charAt(0)
+                                    color: "white"; font.family: Theme.font
+                                    font.pixelSize: Theme.fontSize
+                                    font.weight: Font.DemiBold } }
+                            Column { anchors.left: parent.left
+                                anchors.leftMargin: 56
+                                anchors.right: parent.right
+                                anchors.rightMargin: 40
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                Text { text: appRow.modelData; color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                Text { text: root.sub.length >= 0
+                                        && Backend.prefGet(
+                                            "glass-settings-team1",
+                                            "notif-app-allow-notifications-"
+                                                + appRow.modelData.toLowerCase(),
+                                            true)
+                                        ? qsTr("Banners, Sounds")
+                                        : qsTr("Off")
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.subhead } }
+                            GlassIcon { name: "chevron-right"; width: 13
+                                height: 13; color: Theme.muted
+                                anchors.right: parent.right
+                                anchors.rightMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter }
+                            Rectangle { anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.leftMargin: 56
+                                anchors.right: parent.right; height: 1
+                                color: Theme.separator
+                                visible: appRow.index < 17 }
+                            MouseArea { anchors.fill: parent
+                                onClicked: root.goSub(appRow.modelData,
+                                                      "notif-app") } } } } } }
+
+        // General › About hero (centred device identity, real facts)
+        Column { visible: root.pane === "General" && root.sub === "about"
+                 width: parent.width; spacing: 6; topPadding: 8; bottomPadding: 4
+            Rectangle { width: 72; height: 72; radius: 18
+                anchors.horizontalCenter: parent.horizontalCenter
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "#aeaeb2" }
+                    GradientStop { position: 1; color: "#48484a" } }
+                border.color: Qt.rgba(1, 1, 1, 0.35); border.width: 1
+                GlassIcon { anchors.centerIn: parent; name: "display"
+                            width: 42; height: 42; color: "white"
+                            strokeWidth: 1.5 } }
+            Text { anchors.horizontalCenter: parent.horizontalCenter
+                   text: Backend.hostName; color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.title1
+                   font.weight: Font.Bold }
+            Text { anchors.horizontalCenter: parent.horizontalCenter
+                   text: Backend.osName + " · " + Backend.kernel
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+            Text { anchors.horizontalCenter: parent.horizontalCenter
+                   text: Backend.processor + " · " + Backend.memory
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout } }
+        // General › Vision Care & Warranty hero (honest: no cover backend)
+        Column { visible: root.pane === "General" && root.sub === "warranty"
+                 width: parent.width; spacing: 6; topPadding: 8; bottomPadding: 4
+            Rectangle { width: 64; height: 64; radius: 16
+                anchors.horizontalCenter: parent.horizontalCenter
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "#ff6961" }
+                    GradientStop { position: 1; color: "#ff3b30" } }
+                border.color: Qt.rgba(1, 1, 1, 0.35); border.width: 1
+                GlassIcon { anchors.centerIn: parent; name: "heart"
+                            width: 36; height: 36; color: "white"
+                            strokeWidth: 1.6 } }
+            Text { anchors.horizontalCenter: parent.horizontalCenter
+                   text: qsTr("Vision Care & Warranty"); color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.title1
