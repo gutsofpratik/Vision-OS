@@ -7,7 +7,8 @@ Rectangle {
     property bool primary: false
     signal clicked()
     width: labelText.implicitWidth + 20; height: 24; radius: 12
-    color: root.primary ? Theme.accent : Theme.off
+    color: root.primary ? Theme.accent
+         : area.containsMouse ? Theme.cardHover : Theme.off
     border.color: root.activeFocus ? Theme.accent : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
     scale: area.pressed ? 0.94 : 1.0
@@ -22,5 +23,6 @@ Rectangle {
     Text { id: labelText; anchors.centerIn: parent; text: root.label
            color: root.primary ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: 11
            font.bold: root.primary }
-    MouseArea { id: area; anchors.fill: parent; onClicked: root.clicked() }
+    MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+                onClicked: root.clicked() }
 }
