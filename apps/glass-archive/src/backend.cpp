@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <QCryptographicHash>
 #include <QDir>
 #include <QDirIterator>
 #include <QFile>
@@ -105,6 +106,17 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
             else
                 setStatus(QStringLiteral("%1 entries, %2 uncompressed. Extract checks every path again before writing.")
                               .arg(m_rows.size()).arg(m_totalText), false);
+        } else if (job == Job::Verify) {
+            QFile f(m_pendingArchive);
+            QString hash;
+            if (f.open(QIODevice::ReadOnly)) {
+                QCryptographicHash h(QCryptographicHash::Sha256);
+                if (h.addData(&f)) hash = QString::fromLatin1(
+                    h.result().toHex());
+            }
+            setStatus(hash.isEmpty() ? m_success
+                : m_success + QStringLiteral(" SHA-256: ") + hash,
+                false);
         } else {
             setStatus(m_success, false);
             if (job == Job::Create) {
@@ -553,4 +565,35 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
            QStringLiteral("Creating %1").arg(QFileInfo(dest).fileName()),
            QStringLiteral("Created %1 from %2 item(s).").arg(dest).arg(clean.size()));
     if (!m_busy) m_partialPath.clear(); // refused because another job runs
+}
+
+void ArchiveBackend::verify(const QString& path) {
+    QString full = expand(path);
+    if (!QFileInfo(full).isFile()) {
+        setStatus(QStringLiteral("No such file: ") + full, true);
+        emit changed(); return;
+    }
+    QString format = formatOf(full), exe;
+    QStringList args;
+    if (format == QStringLiteral("zip")) {
+        exe = QStandardPaths::findExecutable(QStringLiteral("unzip"));
+        args = {QStringLiteral("-t"), full};
+    } else if (format == QStringLiteral("tar")) {
+        exe = QStandardPaths::findExecutable(QStringLiteral("tar"));
+        // Read every member through the decompressor without writing:
+        // a truncated/corrupt stream fails here, before extract.
+        args = {QStringLiteral("-xOf"), full};
+    } else {
+        exe = QStandardPaths::findExecutable(QStringLiteral("7z"));
+        args = {QStringLiteral("t"), QStringLiteral("-bsp1"), full};
+    }
+    if (exe.isEmpty()) {
+        setStatus(QStringLiteral("No archive tool installed for this format (need unzip, tar or 7z). Nothing verified."), true);
+        emit changed(); return;
+    }
+    m_pendingArchive = full;
+    runJob(Job::Verify, exe, args,
+           QStringLiteral("Verifying %1").arg(QFileInfo(full).fileName()),
+           QStringLiteral("%1 passed its integrity test.")
+               .arg(QFileInfo(full).fileName()));
 }
