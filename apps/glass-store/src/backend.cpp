@@ -526,19 +526,31 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                     if (item.value(QStringLiteral("id")).toString() != m_activeQueueId)
                         continue;
                     if (m_cancelledJob) {
+                        // Manual retry only: leaving state "queued" let
+                        // the 5s queue timer restart a job the user had
+                        // just cancelled, over and over.
+                        item[QStringLiteral("state")] = QStringLiteral("failed");
+                        item[QStringLiteral("nextRetryAt")] = 0;
                         item[QStringLiteral("lastError")] =
-                            QStringLiteral("Cancelled by you — still queued.");
-                        queueNote = QStringLiteral(" Still queued for retry.");
+                            QStringLiteral("Cancelled by you — retry manually when ready.");
+                        queueNote = QStringLiteral(" Still in the queue — retry it manually when ready.");
                     } else {
                         const int attempts = item.value(QStringLiteral("attempts")).toInt() + 1;
                         item[QStringLiteral("attempts")] = attempts;
                         item[QStringLiteral("lastError")] = out.trimmed().right(500);
                         if (!netErr || attempts >= 3) {
                             item[QStringLiteral("state")] = QStringLiteral("failed");
+                            item[QStringLiteral("nextRetryAt")] = 0;
                             queueNote = netErr
                                 ? QStringLiteral(" Gave up auto-retrying after %1 attempts — retry or remove it under Updates.").arg(attempts)
                                 : QStringLiteral(" Not auto-retried: this does not look like a network problem. See Updates to retry or remove it.");
                         } else {
+                            // Back off: without this the 5s timer burned
+                            // all 3 attempts within seconds, long before
+                            // a dropped connection could return.
+                            item[QStringLiteral("state")] = QStringLiteral("queued");
+                            item[QStringLiteral("nextRetryAt")] =
+                                QDateTime::currentSecsSinceEpoch() + 30LL * attempts;
                             queueNote = QStringLiteral(" Queued again for when the connection returns (attempt %1).").arg(attempts);
                         }
                     }
@@ -1756,10 +1768,19 @@ QString StoreBackend::enqueue(const QString& kind, const QString& source,
     for (QVariant& v : m_queue) {
         QVariantMap item = v.toMap();
         if (item.value(QStringLiteral("id")).toString() != id) continue;
-        if (countAttempt)
+        // Re-queueing a gave-up/cancelled item is a fresh user ask:
+        // reset its attempt cap, or processQueue would skip it forever
+        // (attempts >= 3) while the UI claimed it was queued.
+        if (item.value(QStringLiteral("state")).toString() == QStringLiteral("failed"))
+            item[QStringLiteral("attempts")] = countAttempt ? 1 : 0;
+        else if (countAttempt)
             item[QStringLiteral("attempts")] =
                 item.value(QStringLiteral("attempts")).toInt() + 1;
         if (!lastError.isEmpty()) item[QStringLiteral("lastError")] = lastError;
+        item[QStringLiteral("remote")] = remote;
+        item[QStringLiteral("label")] = label;
+        item[QStringLiteral("auto")] = source == QStringLiteral("Flatpak");
+        item[QStringLiteral("nextRetryAt")] = 0;
         item[QStringLiteral("state")] = QStringLiteral("queued");
         v = item; saveQueue(); emit changed();
         return id;
@@ -1773,6 +1794,7 @@ QString StoreBackend::enqueue(const QString& kind, const QString& source,
         {QStringLiteral("queuedAtText"),
          prettyTime(QDateTime::currentDateTimeUtc().toString(Qt::ISODate))},
         {QStringLiteral("attempts"), countAttempt ? 1 : 0},
+        {QStringLiteral("nextRetryAt"), 0},
         {QStringLiteral("state"), QStringLiteral("queued")},
         {QStringLiteral("auto"), source == QStringLiteral("Flatpak")},
         {QStringLiteral("lastError"), lastError}});
@@ -1794,7 +1816,7 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
     } else if (kind == QStringLiteral("install") && source == QStringLiteral("Arch")) {
         const QString pk = pkexecPath();
         if (pk.isEmpty() || m_pacman.isEmpty()) {
-            m_activeQueueId.clear();
+            m_activeQueueId.clear(); m_pendingJobKind.clear();
             m_status = QStringLiteral("pkexec/pacman unavailable — the queued Arch "
                                       "install stays queued, nothing faked.");
             emit changed(); return false;
@@ -1816,11 +1838,14 @@ bool StoreBackend::startQueued(const QVariantMap& item) {
         // no-snapper system refuses and says why, item stays queued).
         applySystemUpdate(false);
         if (!m_busy) { // refused (e.g. no snapshot tool): keep queued
-            m_activeQueueId.clear();
+            m_activeQueueId.clear(); m_pendingJobKind.clear();
             return false;
         }
     } else {
-        m_activeQueueId.clear();
+        m_activeQueueId.clear(); m_pendingJobKind.clear();
+        m_status = QStringLiteral("That queued action (%1/%2) is not recognised — remove it and try again.")
+                       .arg(kind, source);
+        emit changed();
         return false;
     }
     return m_busy;
@@ -1833,8 +1858,13 @@ void StoreBackend::processQueue() {
         if (item.value(QStringLiteral("state")).toString() != QStringLiteral("queued"))
             continue;
         if (item.value(QStringLiteral("attempts")).toInt() >= 3) continue;
-        startQueued(item);
-        return; // one at a time; the timer/finish chain picks the next
+        if (item.value(QStringLiteral("nextRetryAt")).toLongLong()
+                > QDateTime::currentSecsSinceEpoch())
+            continue; // backing off after a network failure
+        if (startQueued(item))
+            return; // one at a time; the timer/finish chain picks the next
+        // A head item that cannot start (unknown kind, tool gone) must
+        // not block every later queued action on every timer tick.
     }
 }
 void StoreBackend::retryQueued(const QString& id) {
@@ -1852,6 +1882,7 @@ void StoreBackend::retryQueued(const QString& id) {
         if (item.value(QStringLiteral("id")).toString() != id) continue;
         item[QStringLiteral("state")] = QStringLiteral("queued");
         item[QStringLiteral("attempts")] = 0; // manual retry resets the cap
+        item[QStringLiteral("nextRetryAt")] = 0; // ...and any backoff
         v = item; saveQueue();
         startQueued(item);
         emit changed();
