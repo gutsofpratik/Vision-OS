@@ -13,7 +13,7 @@ qt_add_qml_module(glass-files
     SOURCES src/filesmodel.h
     QML_FILES qml/Main.qml qml/Sidebar.qml qml/FileList.qml qml/GetInfo.qml
               qml/TagDots.qml qml/ColumnView.qml qml/GalleryView.qml
-              qml/FileIcon.qml qml/IconView.qml)
+              qml/FileIcon.qml qml/IconView.qml qml/FilePane.qml)
 set_target_properties(glass-files PROPERTIES
     QT_QML_IMPORT_PATH "${GLASSUI_QML_IMPORT_PATH}")
 target_include_directories(glass-files PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../../common) # QML singleton registration includes backend header
