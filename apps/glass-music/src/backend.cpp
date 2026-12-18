@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "mpris.h"
+#include <QAudioDevice>
 #include <QAudioOutput>
 #include <QMediaDevices>
 #include <QMediaMetaData>
