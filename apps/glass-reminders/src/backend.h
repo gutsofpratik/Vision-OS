@@ -1,0 +1,97 @@
+#pragma once
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+#include <QStringList>
+#include <QVariantList>
+#include <QVariantMap>
+
+// Reminders persisted as JSON (reminders.json + reminder-lists.json) in
+// the app data folder. No notification daemon yet: due/overdue state is
+// computed and shown in-app only (stated in the UI, not faked).
+//
+// Item: {id, title, notes, due "yyyy-MM-dd[ HH:mm]"|"", priority 0..3
+//        (0 none, 1 low, 2 medium, 3 high), flagged, done, listId,
+//        created, completedAt, repeat, early, location, tags, url}
+//        (repeat/early/location are saved preferences; no notification
+//        daemon consumes them yet -- labelled as such in the UI)
+// List: {id, name, color} -- one default "Reminders" list is created on
+//        first run so every item always has a home (structure, not data).
+class RemindersBackend : public QObject {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Reminders)
+    QML_SINGLETON
+    Q_PROPERTY(QVariantList items READ items NOTIFY changed)
+    // Lists decorated with openCount, in user order.
+    Q_PROPERTY(QVariantList lists READ lists NOTIFY changed)
+    // Open counts per smart list (completedCount counts done items).
+    // Today includes overdue, like macOS.
+    Q_PROPERTY(int todayCount READ todayCount NOTIFY changed)
+    Q_PROPERTY(int scheduledCount READ scheduledCount NOTIFY changed)
+    Q_PROPERTY(int flaggedCount READ flaggedCount NOTIFY changed)
+    Q_PROPERTY(int allCount READ allCount NOTIFY changed)
+    Q_PROPERTY(int completedCount READ completedCount NOTIFY changed)
+    Q_PROPERTY(int overdueCount READ overdueCount NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+public:
+    explicit RemindersBackend(QObject* parent = nullptr);
+    QVariantList items() const { return m_items; }
+    QVariantList lists() const;
+    int todayCount() const { return counts().value(QStringLiteral("today")).toInt(); }
+    int scheduledCount() const { return counts().value(QStringLiteral("scheduled")).toInt(); }
+    int flaggedCount() const { return counts().value(QStringLiteral("flagged")).toInt(); }
+    int allCount() const { return counts().value(QStringLiteral("all")).toInt(); }
+    int completedCount() const { return counts().value(QStringLiteral("completed")).toInt(); }
+    int overdueCount() const { return counts().value(QStringLiteral("overdue")).toInt(); }
+    QString error() const { return m_error; }
+
+    // Returns the new id, or "" with `error` set.
+    Q_INVOKABLE QString addItem(const QString& title, const QString& due,
+                             int priority, const QString& listId,
+                             bool flagged, const QString& notes);
+    // Organisation extras (repeat/early/location/tags/url), saved on
+    // the item; empty strings clear them.
+    Q_INVOKABLE void setItemExtras(const QString& id, const QString& repeat,
+                                   const QString& early,
+                                   const QString& location,
+                                   const QString& tags, const QString& url);
+    // QA hook: GLASS_REM_STATE env (today|scheduled|all|flagged|
+    // completed|list|new) for screenshot states; empty normally.
+    Q_INVOKABLE QString initialState() const;
+    Q_INVOKABLE void updateItem(const QString& id, const QString& title,
+                                const QString& due, int priority,
+                                const QString& listId, bool flagged,
+                                const QString& notes);
+    Q_INVOKABLE void toggleDone(const QString& id);
+    Q_INVOKABLE void toggleFlag(const QString& id);
+    Q_INVOKABLE void removeItem(const QString& id);
+    Q_INVOKABLE void clearDone(); // every completed reminder, all lists
+
+    Q_INVOKABLE void addList(const QString& name, const QString& color);
+    Q_INVOKABLE void editList(const QString& id, const QString& name,
+                              const QString& color);
+    // Deleting a list moves its reminders to the first remaining list;
+    // the last list cannot be deleted.
+    Q_INVOKABLE void removeList(const QString& id);
+
+    // mode: today|scheduled|flagged|all|completed|overdue|list
+    // listId applies to mode "list" ("" = first list). query matches
+    // title, notes and list name, case-insensitive. Rows are decorated:
+    // overdue, dueToday, dueLabel, listName, listColor.
+    Q_INVOKABLE QVariantList filtered(const QString& mode,
+                                      const QString& listId,
+                                      const QString& query) const;
+    // Due-date helpers for the editor's quick chips.
+    Q_INVOKABLE QString dueToday() const;     // today 09:00 (or +1h if past)
+    Q_INVOKABLE QString dueTomorrow() const;  // tomorrow 09:00
+    Q_INVOKABLE QString dueNextWeek() const;  // +7 days 09:00
+signals:
+    void changed();
+private:
+    QVariantMap counts() const;
+    void persist();
+    bool validDue(const QString& due);
+    QString firstListId() const;
+    QVariantList m_items;
+    QVariantList m_lists;
+    QString m_error;
+};
