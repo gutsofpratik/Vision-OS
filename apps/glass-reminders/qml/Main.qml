@@ -855,3 +855,106 @@ GlassWindow {
                     GroupedSection { title: qsTr("Date & Time")
                         Column { width: parent.width; spacing: 8
                                  topPadding: 10; bottomPadding: 10
+                            Row { anchors.left: parent.left; anchors.leftMargin: 10
+                                  width: parent.width - 20
+                                Column { width: parent.width - 54; spacing: 1
+                                    Text { text: qsTr("Date"); color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize }
+                                    Text { text: dueField.text.length >= 10
+                                               ? dueField.text.substring(0, 10)
+                                               : qsTr("No date")
+                                           color: "#ff6482"; font.family: Theme.font
+                                           font.pixelSize: 12 } }
+                                GlassToggle { on: win.editDateOn
+                                    onToggled: function(v) {
+                                        win.editDateOn = v
+                                        if (v && dueField.text.length < 10)
+                                            dueField.text = Reminders.dueToday()
+                                        if (!v) win.editTimeOn = false } } }
+                            Row { anchors.left: parent.left; anchors.leftMargin: 10
+                                  width: parent.width - 20
+                                Column { width: parent.width - 54; spacing: 1
+                                    Text { text: qsTr("Time"); color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize }
+                                    Text { text: dueField.text.length > 10
+                                               ? dueField.text.substring(11, 16)
+                                               : qsTr("No time")
+                                           color: Theme.danger; font.family: Theme.font
+                                           font.pixelSize: 12 } }
+                                GlassToggle { on: win.editTimeOn
+                                    onToggled: function(v) {
+                                        if (v) {
+                                            win.editDateOn = true
+                                            if (dueField.text.length < 10)
+                                                dueField.text = Reminders.dueToday()
+                                            if (dueField.text.length === 10)
+                                                dueField.text += " 09:00"
+                                        } else if (dueField.text.length > 10)
+                                            dueField.text = dueField.text.substring(0, 10)
+                                        win.editTimeOn = v } } }
+                            GlassTextField { id: dueField
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                width: parent.width - 20
+                                visible: win.editDateOn
+                                placeholder: qsTr("2026-12-20 09:30")
+                                onTextChanged: {
+                                    win.editDateOn = text.length >= 10
+                                    win.editTimeOn = text.length > 10 } }
+                            GlassSegmented {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 10
+                                width: parent.width - 20
+                                options: [
+                                    { label: qsTr("Today"), value: "today" },
+                                    { label: qsTr("Tomorrow"), value: "tomorrow" },
+                                    { label: qsTr("Week"), value: "week" },
+                                    { label: qsTr("None"), value: "none" } ]
+                                value: win.duePreset()
+                                onChanged: function(v) {
+                                    dueField.text = v === "today"
+                                        ? Reminders.dueToday()
+                                        : v === "tomorrow"
+                                          ? Reminders.dueTomorrow()
+                                          : v === "week"
+                                            ? Reminders.dueNextWeek() : ""
+                                } }
+                            Row { anchors.left: parent.left; anchors.leftMargin: 10
+                                  width: parent.width - 20
+                                Text { width: parent.width - 130; height: 26
+                                       verticalAlignment: Text.AlignVCenter
+                                       text: qsTr("Repeat"); color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                Rectangle { width: 130; height: 26; radius: 8
+                                            color: Theme.hover
+                                    Text { anchors.centerIn: parent; text: win.editRepeat
+                                           color: Theme.text; font.family: Theme.font
+                                           font.pixelSize: 12 }
+                                    MouseArea { id: repeatArea; anchors.fill: parent
+                                        onClicked: win.openPicker(repeatArea.parent,
+                                            "editRepeat",
+                                            win.pickerOpts(["Never","Daily","Weekly","Monthly","Yearly"])) } } }
+                            Row { anchors.left: parent.left; anchors.leftMargin: 10
+                                  width: parent.width - 20
+                                Text { width: parent.width - 130; height: 26
+                                       verticalAlignment: Text.AlignVCenter
+                                       text: qsTr("Early Reminder"); color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                Rectangle { width: 130; height: 26; radius: 8
+                                            color: Theme.hover
+                                    Text { anchors.centerIn: parent; text: win.editEarly
+                                           color: Theme.text; font.family: Theme.font
+                                           font.pixelSize: 12 }
+                                    MouseArea { id: earlyArea; anchors.fill: parent
+                                        onClicked: win.openPicker(earlyArea.parent,
+                                            "editEarly",
+                                            win.pickerOpts(["None","5 minutes before","15 minutes before",
+                                             "1 hour before","1 day before"])) } } }
+                            Text { anchors.left: parent.left; anchors.leftMargin: 10
+                                   width: parent.width - 20; wrapMode: Text.Wrap
+                                   text: qsTr("Completing a repeating reminder schedules its next occurrence. Early-reminder notifications need a daemon — not built yet.")
+                                   color: Theme.muted; font.family: Theme.font
