@@ -1,0 +1,161 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+// GlassToggle: canonical control (formerly Team8Toggle, polish8).
+// No-bounce spring, interruptible, RM0/RM1, keyboard+focus.
+Rectangle {
+    id: toggle
+    property bool on: false
+    property bool enabled: true
+    property string label: ""
+    property bool reduceMotion: Theme.reduceMotion
+    signal toggled(bool value)
+
+    width: 44
+    height: 26
+    implicitWidth: 44
+    implicitHeight: 26
+    radius: 13
+    color: toggle.on ? Theme.accent : Theme.off
+    border.width: 1
+    border.color: Theme.hairline
+    opacity: toggle.enabled ? 1 : 0.45
+    activeFocusOnTab: toggle.enabled
+    Accessible.role: Accessible.CheckBox
+    Accessible.name: toggle.label
+    Accessible.checked: toggle.on
+
+    Behavior on color {
+        ColorAnimation {
+            duration: toggle.reduceMotion ? 80 : 140
+        }
+    }
+    Behavior on opacity {
+        NumberAnimation { duration: 120 }
+    }
+
+    // Knob travel: inset 3, knob 20 (24 while pressed — the glass
+    // stretch), so x in [3, 44-3-knobWidth]. Position is a spring
+    // value in [0,1] so drag, flick and click share one retarget path.
+    property real _pos: toggle.on ? 1 : 0
+    property bool _dragging: false
+    property real _pressX: 0
+    property real _lastX: 0
+    property real _lastT: 0
+    property real _velX: 0    // px/s, for flick commit
+
+    property GlassSpring _spring: GlassSpring {
+        response: 0.18
+        epsilon: 0.002
+        reduceMotion: toggle.reduceMotion
+        onValueChanged: toggle._pos = value
+    }
+    property GlassSpring _knobW: GlassSpring {
+        response: 0.12
+        epsilon: 0.05
+        reduceMotion: toggle.reduceMotion
+        onValueChanged: knob.width = value
+    }
+
+    onOnChanged: {
+        if (!toggle._dragging)
+            toggle._spring.setTarget(toggle.on ? 1 : 0)
+    }
+    Component.onCompleted: {
+        toggle._spring.jumpTo(toggle.on ? 1 : 0)
+        toggle._pos = toggle.on ? 1 : 0
+        toggle._knobW.jumpTo(20)
+    }
+
+    Rectangle {
+        id: knob
+        width: 20
+        height: 20
+        radius: height / 2
+        color: "white"
+        border.width: 1
+        border.color: Theme.hairline
+        anchors.verticalCenter: parent.verticalCenter
+        x: 3 + toggle._pos * (toggle.width - 6 - width)
+    }
+    // Focus ring: instant, outside the track, never animated in.
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: -3
+        radius: 16
+        color: "transparent"
+        border.width: 2
+        border.color: Theme.accent
+        visible: toggle.activeFocus
+    }
+
+    function _commit(value) {
+        // Signal first (state commits frame 1); spring follows when
+        // the parent writes `on` back. If the parent declines, the
+        // spring returns to the unchanged state — no stuck thumb.
+        if (value !== toggle.on)
+            toggle.toggled(value)
+        toggle._spring.setTarget(toggle.on ? 1 : 0,
+                                 toggle._velX / 18)
+    }
+
+    MouseArea {
+        anchors.fill: parent
+        enabled: toggle.enabled
+        onPressed: mouse => {
+            toggle.forceActiveFocus()
+            toggle._pressX = mouse.x
+            toggle._lastX = mouse.x
+            toggle._lastT = Date.now()
+            toggle._velX = 0
+            toggle._dragging = false
+            toggle._knobW.setTarget(24)
+        }
+        onPositionChanged: mouse => {
+            if (!pressed)
+                return
+            var now = Date.now()
+            if (now > toggle._lastT)
+                toggle._velX = (mouse.x - toggle._lastX)
+                    * 1000 / (now - toggle._lastT)
+            toggle._lastX = mouse.x
+            toggle._lastT = now
+            if (!toggle._dragging
+                    && Math.abs(mouse.x - toggle._pressX) > 4)
+                toggle._dragging = true
+            if (toggle._dragging) {
+                // 1:1 under the pointer, clamped to the track.
+                var p = (mouse.x - 3 - knob.width / 2) / 18
+                p = Math.max(0, Math.min(1, p))
+                toggle._spring.jumpTo(p)
+                toggle._pos = p
+            }
+        }
+        onReleased: mouse => {
+            toggle._knobW.setTarget(20)
+            if (toggle._dragging) {
+                toggle._dragging = false
+                // Flick velocity beats position (27-C05).
+                var value = Math.abs(toggle._velX) > 300
+                    ? toggle._velX > 0 : toggle._pos > 0.5
+                toggle._commit(value)
+            } else if (containsMouse) {
+                toggle._velX = 0
+                toggle._commit(!toggle.on)
+            } else {
+                toggle._spring.setTarget(toggle.on ? 1 : 0)
+            }
+        }
+        onCanceled: {
+            toggle._knobW.setTarget(20)
+            toggle._dragging = false
+            toggle._spring.setTarget(toggle.on ? 1 : 0)
+        }
+    }
+    Keys.onSpacePressed: if (toggle.enabled) toggle._commit(!toggle.on)
+    Keys.onReturnPressed: if (toggle.enabled) toggle._commit(!toggle.on)
+    function stepForTest(dtMs) {
+        toggle._spring.stepForTest(dtMs)
+        toggle._knobW.stepForTest(dtMs)
+    }
+
+}
