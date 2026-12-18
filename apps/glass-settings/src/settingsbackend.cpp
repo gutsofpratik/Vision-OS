@@ -3631,6 +3631,11 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
         // all-traffic needs both families at "no" on every profile.
         QMap<QString, int> vpnNeverYes;
         int vpnNeverRead = 0;
+        // Hotspot Share-from: saved Ethernet/Wi-Fi profile uuids
+        // and their ipv4.route-metric answers (normalised:
+        // unset = NM default 100 Ethernet / 600 Wi-Fi).
+        QStringList ethUuids, wifiUuids;
+        QVector<int> ethMetrics, wifiMetrics;
         QStringList errors;
     };
     auto tmp = std::make_shared<Tmp>();
@@ -3651,6 +3656,36 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                 && m_vpnAllTrafficCount == tmp->vpnUuids.size();
         }
         m_wifiAdminChecks = readWifiAdminChecks();
+        // Share-from settles only when every saved profile's
+        // route metric was read; a mixed/overlapping set is
+        // unknown (""), never snapped to a picker entry. A
+        // single saved type is the only possible uplink.
+        if (tmp->ethMetrics.size() == tmp->ethUuids.size()
+            && tmp->wifiMetrics.size() == tmp->wifiUuids.size()
+            && (!tmp->ethUuids.isEmpty()
+                || !tmp->wifiUuids.isEmpty())) {
+            if (tmp->wifiUuids.isEmpty())
+                m_hotspotShareFrom = tr("Ethernet");
+            else if (tmp->ethUuids.isEmpty())
+                m_hotspotShareFrom = tr("Wi-Fi");
+            else {
+                const int ethMax = *std::max_element(
+                    tmp->ethMetrics.begin(), tmp->ethMetrics.end());
+                const int ethMin = *std::min_element(
+                    tmp->ethMetrics.begin(), tmp->ethMetrics.end());
+                const int wifiMax = *std::max_element(
+                    tmp->wifiMetrics.begin(),
+                    tmp->wifiMetrics.end());
+                const int wifiMin = *std::min_element(
+                    tmp->wifiMetrics.begin(),
+                    tmp->wifiMetrics.end());
+                m_hotspotShareFrom = ethMax < wifiMin
+                        ? tr("Ethernet")
+                    : wifiMax < ethMin ? tr("Wi-Fi") : QString();
+            }
+        } else {
+            m_hotspotShareFrom.clear();
+        }
         tmp->errors.removeDuplicates(); // e.g. nmcli absent fails
                                         // every step identically
         m_networkError = tmp->errors.join(QLatin1Char('\n'));
@@ -3916,6 +3951,19 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             } else if (pr.key == QStringLiteral("dot1xAuto")) {
                 m_networkInfo[QStringLiteral("dot1xAutoJoin")] =
                     v == QStringLiteral("yes");
+            } else if (pr.key == QStringLiteral("routeMetricEth")
+                       || pr.key
+                              == QStringLiteral("routeMetricWifi")) {
+                if (r.ok) {
+                    bool ok = false;
+                    const int metric = v.toInt(&ok);
+                    const bool eth = pr.key
+                        == QStringLiteral("routeMetricEth");
+                    // -1/empty = NetworkManager default metric.
+                    (eth ? tmp->ethMetrics : tmp->wifiMetrics)
+                        .append(ok && metric > 0 ? metric
+                                                 : eth ? 100 : 600);
+                }
             } else if (pr.key == QStringLiteral("hotspotBand")) {
                 m_hotspotBand = v == QStringLiteral("a")
                         ? tr("5 GHz")
@@ -3954,6 +4002,14 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             props->append({tmp->primaryUuid, mtuField,
                            QStringLiteral("mtu"), false});
         }
+        for (const QString& uuid : tmp->ethUuids)
+            props->append({uuid,
+                           QStringLiteral("ipv4.route-metric"),
+                           QStringLiteral("routeMetricEth"), false});
+        for (const QString& uuid : tmp->wifiUuids)
+            props->append({uuid,
+                           QStringLiteral("ipv4.route-metric"),
+                           QStringLiteral("routeMetricWifi"), false});
         for (const QString& uuid : tmp->vpnUuids) {
             props->append({uuid,
                            QStringLiteral("ipv4.never-default"),
@@ -4131,9 +4187,14 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                     wifiPrio.append(f.size() >= 7
                                         ? f.at(6).trimmed().toInt() : 0);
                 }
-                if (type == QStringLiteral("802-3-ethernet"))
+                if (type == QStringLiteral("802-3-ethernet")) {
                     ethPrio.append(f.size() >= 7
                                        ? f.at(6).trimmed().toInt() : 0);
+                    tmp->ethUuids.append(uuid);
+                }
+                if (!isHotspot
+                    && type == QStringLiteral("802-11-wireless"))
+                    tmp->wifiUuids.append(uuid);
                 if (type == QStringLiteral("802-3-ethernet")
                     && (tmp->ethUuid.isEmpty() || active))
                     tmp->ethUuid = uuid;
@@ -8726,6 +8787,7 @@ void SettingsBackend::readSharingExtras(std::function<void()> done) {
         emit networkChanged();
         if (done) done();
     };
+    readEnergyByApp();
     readFirmwarePower();
     auto readRemote = [this, finish] {
         readUnitState(QStringLiteral("cockpit.socket"), false,
@@ -11038,12 +11100,23 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
             : allow == 0 ? tr("Deny")
                          : tr("Mixed");
     }
-    readUnitEnabled(QStringLiteral("glass-background-updates.timer"),
-                    false, [this, done](bool known, bool on) {
-        m_bgUpdatesKnown = known;
-        m_bgUpdates = on;
-        emit wiredChanged();
-        if (done) done();
+    readRestrictions();
+    readDowntimeSpec();
+    readUnitEnabled(QStringLiteral("glass-downtime.timer"), true,
+                    [this, done](bool known, bool on) {
+        m_downtime[QStringLiteral("known")] = known;
+        m_downtime[QStringLiteral("on")] = on;
+        readGuestSharedFolders([this, done] {
+            readUnitEnabled(
+                QStringLiteral("glass-background-updates.timer"),
+                false, [this, done](bool known2, bool on2) {
+                m_bgUpdatesKnown = known2;
+                m_bgUpdates = on2;
+                emit wiredChanged();
+                emit usersChanged();
+                if (done) done();
+            });
+        });
     });
 }
 void SettingsBackend::setBackgroundUpdates(bool on) {
@@ -11702,4 +11775,560 @@ void SettingsBackend::setGuestUser(bool on) {
             });
         });
     });
+}
+
+// --- Connect/System pending pass -----------------------------------
+// Hotspot Share-from (NM route metrics), per-app CPU time (/proc),
+// guest shared folders (Samba), Screen Time downtime (user
+// timers), content restrictions (polkit rules) and the LUKS
+// password read. Same honesty rules: writes settle on a re-read,
+// missing tools/packages error before any password prompt, and
+// unknowns are never shown as off.
+void SettingsBackend::setHotspotShareFrom(const QString& label) {
+    if (label != tr("Ethernet") && label != tr("Wi-Fi")) {
+        networkFail(tr("Unknown hotspot uplink: %1").arg(label));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("NAME,UUID,TYPE"),
+         QStringLiteral("connection"), QStringLiteral("show")},
+        10000, kNmHint, [this, label](const CmdResult& r) {
+        if (!r.ok) { networkFail(r.error); return; }
+        QVector<QStringList> jobs;
+        int chosen = 0;
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = splitTerse(line);
+            if (f.size() < 3) continue;
+            const bool eth =
+                f.at(2) == QStringLiteral("802-3-ethernet");
+            const bool wifi =
+                f.at(2) == QStringLiteral("802-11-wireless")
+                && f.at(0) != QStringLiteral("Hotspot");
+            if (!eth && !wifi) continue;
+            const bool isChosen =
+                eth == (label == tr("Ethernet"));
+            if (isChosen) ++chosen;
+            const QString metric = isChosen
+                ? QStringLiteral("50") : QStringLiteral("600");
+            jobs.append({f.at(1),
+                         QStringLiteral("ipv4.route-metric"),
+                         metric});
+            jobs.append({f.at(1),
+                         QStringLiteral("ipv6.route-metric"),
+                         metric});
+        }
+        if (chosen == 0) {
+            networkFail(tr(
+                "No saved %1 profile exists, so the hotspot "
+                "cannot share from %1. Connect %1 once first.")
+                .arg(label));
+            return;
+        }
+        nmModifyMany(jobs, [this, label](const QString& writeError) {
+            readNetwork([this, label, writeError] {
+                m_networkBusy = false;
+                if (!writeError.isEmpty())
+                    m_networkError = writeError;
+                else if (m_hotspotShareFrom != label)
+                    m_networkError = tr(
+                        "Share from was set to %1, but the saved "
+                        "profiles' route metrics still report %2.")
+                        .arg(label,
+                             m_hotspotShareFrom.isEmpty()
+                                 ? tr("a mixed order")
+                                 : m_hotspotShareFrom);
+                emit networkChanged();
+            });
+        });
+    });
+}
+void SettingsBackend::readEnergyByApp() {
+    // CPU time per program from /proc/<pid>/stat (utime+stime,
+    // USER_HZ=100 on Linux). This is a CPU-time ranking, not a
+    // watt meter — the pane detail says exactly that.
+    QString procRoot =
+        qEnvironmentVariable("GLASS_SETTINGS_PROC_ROOT");
+    if (procRoot.isEmpty()) procRoot = QStringLiteral("/proc");
+    QMap<QString, qint64> ticks;
+    const QStringList entries = QDir(procRoot).entryList(
+        QDir::Dirs | QDir::NoDotAndDotDot);
+    for (const QString& e : entries) {
+        bool numeric = false;
+        e.toInt(&numeric);
+        if (!numeric) continue;
+        const QString stat = readTextFile(
+            procRoot + QLatin1Char('/') + e
+            + QStringLiteral("/stat"));
+        const int close = stat.lastIndexOf(QLatin1Char(')'));
+        const int open = stat.indexOf(QLatin1Char('('));
+        if (open < 0 || close <= open) continue;
+        const QString name = stat.mid(open + 1, close - open - 1);
+        // Fields after comm: state is field 3, so utime/stime
+        // (fields 14/15) are indexes 11/12 of the remainder.
+        const QStringList rest = stat.mid(close + 2)
+            .split(QLatin1Char(' '), Qt::SkipEmptyParts);
+        if (rest.size() < 13 || name.isEmpty()) continue;
+        ticks[name] += rest.at(11).toLongLong()
+            + rest.at(12).toLongLong();
+    }
+    QVector<QPair<qint64, QString>> ranked;
+    for (auto it = ticks.constBegin(); it != ticks.constEnd();
+         ++it)
+        if (it.value() > 0) ranked.append({it.value(), it.key()});
+    std::sort(ranked.begin(), ranked.end(),
+              [](const QPair<qint64, QString>& a,
+                 const QPair<qint64, QString>& b) {
+                  return a.first > b.first;
+              });
+    if (ranked.isEmpty()) {
+        m_energyByApp = tr("No process data readable");
+        return;
+    }
+    QStringList parts;
+    for (int i = 0; i < qMin(3, ranked.size()); ++i) {
+        const qint64 secs = ranked.at(i).first / 100;
+        const QString dur = secs >= 3600
+                ? tr("%1h %2m").arg(secs / 3600)
+                      .arg((secs % 3600) / 60)
+            : secs >= 60 ? tr("%1m").arg(secs / 60)
+                         : tr("%1s").arg(secs);
+        parts.append(ranked.at(i).second
+                     + QLatin1Char(' ') + dur);
+    }
+    m_energyByApp = parts.join(QStringLiteral(" · "));
+}
+QString SettingsBackend::diskPasswordRequired() const {
+    const QString enc = diskEncryption();
+    if (enc.startsWith(tr("On")))
+        return tr("Yes — LUKS passphrase at boot");
+    if (enc.startsWith(tr("Encrypted volumes")))
+        return tr("For encrypted volumes — root is not one");
+    if (enc.startsWith(tr("Off")))
+        return tr("No — root volume is not encrypted");
+    return tr("Unknown — root device not readable");
+}
+void SettingsBackend::readGuestSharedFolders(
+        std::function<void()> done) {
+    const QString conf = etcRootDir()
+        + QStringLiteral("/samba/smb.conf");
+    if (!QFile::exists(conf)
+        || QStandardPaths::findExecutable(
+               QStringLiteral("testparm")).isEmpty()) {
+        m_guestFoldersKnown = false;
+        m_guestFolders = false;
+        if (done) done();
+        return;
+    }
+    run(QStringLiteral("testparm"),
+        {QStringLiteral("-s"),
+         QStringLiteral("--parameter-name=map to guest"),
+         QStringLiteral("--section-name=global"), conf},
+        15000,
+        tr("Install samba for shared folders."),
+        [this, done](const CmdResult& r) {
+        if (r.ok) {
+            m_guestFoldersKnown = true;
+            m_guestFolders = r.out.trimmed().toLower()
+                == QStringLiteral("bad user");
+        } else {
+            m_guestFoldersKnown = false;
+            m_guestFolders = false;
+        }
+        if (done) done();
+    });
+}
+void SettingsBackend::setGuestSharedFolders(bool on) {
+    if (m_usersBusy) return;
+    const QString sambaDir = etcRootDir()
+        + QStringLiteral("/samba");
+    const QString conf = sambaDir + QStringLiteral("/smb.conf");
+    const QString guestConf = sambaDir
+        + QStringLiteral("/vision-guest.conf");
+    // Existence first: no password prompt for a package that is
+    // not installed (same rule as file sharing).
+    if (!QFile::exists(conf)
+        || QStandardPaths::findExecutable(
+               QStringLiteral("testparm")).isEmpty()) {
+        m_usersError = tr(
+            "Samba is not installed (no smb.conf/testparm), so "
+            "guests cannot connect to shared folders. Install "
+            "samba and turn on file sharing first.");
+        emit usersChanged();
+        return;
+    }
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmp = dir + QStringLiteral("/vision-guest.conf");
+    QString error;
+    if (on && !writeTextFile(tmp, QStringLiteral(
+            "# Managed by Vision Settings — guest access to\n"
+            "# shared folders. Removing this file (or its\n"
+            "# include line in smb.conf) turns guest access off.\n"
+            "[global]\n"
+            "    map to guest = Bad User\n"
+            "    guest ok = yes\n"
+            "    usershare allow guests = yes\n"), error)) {
+        m_usersError = error;
+        emit usersChanged();
+        return;
+    }
+    // One pkexec: install/remove the guest include, keep the
+    // include line in smb.conf in step, reload smb if it runs
+    // (a stopped server picks the config up at next start; the
+    // testparm re-read below is the settle either way).
+    QStringList args;
+    if (on) {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "install -D -m 0644 \"$1\" \"$2\" && "
+                "{ grep -q 'vision-guest.conf' \"$3\" || "
+                "printf '\\n# Vision Settings guest access\\n"
+                "include = %1\\n' >> \"$3\"; } && "
+                "{ systemctl reload smb 2>/dev/null || true; }")
+                .arg(guestConf),
+            QStringLiteral("sh"), tmp, guestConf, conf};
+    } else {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "rm -f \"$1\" && "
+                "sed -i '/vision-guest.conf/d; "
+                "/Vision Settings guest access/d' \"$2\" && "
+                "{ systemctl reload smb 2>/dev/null || true; }"),
+            QStringLiteral("sh"), guestConf, conf};
+    }
+    m_usersBusy = true;
+    m_usersError.clear();
+    emit usersChanged();
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readGuestSharedFolders([this, on, setError] {
+            m_usersBusy = false;
+            if (!setError.isEmpty())
+                m_usersError = setError;
+            else if (!m_guestFoldersKnown
+                     || m_guestFolders != on)
+                m_usersError = tr(
+                    "Guest access to shared folders was turned "
+                    "%1, but testparm still reports map to "
+                    "guest %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_guestFoldersKnown
+                             ? (m_guestFolders
+                                    ? tr("as Bad User")
+                                    : tr("off"))
+                             : tr("as unknown"));
+            else
+                m_usersStatus = on
+                    ? tr("Guests can connect to shared folders "
+                         "without an account (new connections).")
+                    : tr("Guests can no longer connect to "
+                         "shared folders without an account.");
+            emit usersChanged();
+        });
+    });
+}
+void SettingsBackend::readDowntimeSpec() {
+    const QString timerPath = configBaseDir()
+        + QStringLiteral("/systemd/user/glass-downtime.timer");
+    QFile f(timerPath);
+    if (!f.exists()) return; // defaults stand, known set by caller
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QString text = QString::fromUtf8(f.readAll());
+    static const QRegularExpression marker(QStringLiteral(
+        "# vision-downtime: days=(.+) from=([0-9:]+) "
+        "to=([0-9:]+) block=([01])"));
+    const auto m = marker.match(text);
+    if (!m.hasMatch()) return;
+    m_downtime[QStringLiteral("days")] = m.captured(1).trimmed();
+    m_downtime[QStringLiteral("from")] = m.captured(2);
+    m_downtime[QStringLiteral("to")] = m.captured(3);
+    m_downtime[QStringLiteral("block")] =
+        m.captured(4) == QStringLiteral("1");
+}
+void SettingsBackend::applyDowntime(bool on) {
+    if (m_wiredBusy) {
+        // Queue the latest spec; the in-flight write re-applies
+        // it on settle rather than dropping the edit.
+        m_downtimePending = true;
+        m_downtimePendingOn = on;
+        m_downtimePendingSpec = m_downtime;
+        return;
+    }
+    const QString days =
+        m_downtime.value(QStringLiteral("days")).toString();
+    const QString from =
+        m_downtime.value(QStringLiteral("from")).toString();
+    const QString to =
+        m_downtime.value(QStringLiteral("to")).toString();
+    const bool block =
+        m_downtime.value(QStringLiteral("block")).toBool();
+    const QString calendar = days == tr("Weekdays")
+            ? QStringLiteral("Mon..Fri")
+        : days == tr("Weekends")
+            ? QStringLiteral("Sat,Sun") : QStringLiteral("*-*-*");
+    const QString marker = QStringLiteral(
+        "# vision-downtime: days=%1 from=%2 to=%3 block=%4\n")
+        .arg(days, from, to, block ? QStringLiteral("1")
+                                   : QStringLiteral("0"));
+    // Start: notify, then lock when block is on. The password
+    // still unlocks — no passcode backend exists (pane says so).
+    const QString startService = QStringLiteral(
+        "[Unit]\nDescription=Vision Downtime starts\n\n"
+        "[Service]\nType=oneshot\n"
+        "ExecStart=/bin/sh -c \"%1 'Downtime' "
+        "'Screen Time downtime has started.'%2\"\n")
+        .arg(exeOr(QStringLiteral("notify-send")),
+             block ? QStringLiteral("; ")
+                         + exeOr(QStringLiteral("loginctl"))
+                         + QStringLiteral(" lock-session")
+                   : QString());
+    const QString endService = QStringLiteral(
+        "[Unit]\nDescription=Vision Downtime ends\n\n"
+        "[Service]\nType=oneshot\n"
+        "ExecStart=%1 'Downtime ended' "
+        "'Screen Time downtime is over.'\n")
+        .arg(exeOr(QStringLiteral("notify-send")));
+    // By value: timerFor outlives this call in the async
+    // setUserUnitTimer callbacks below.
+    auto timerFor = [marker, calendar](const QString& what,
+                                       const QString& time) {
+        return marker + QStringLiteral(
+            "[Unit]\nDescription=Vision Downtime %1\n\n"
+            "[Timer]\nOnCalendar=%2 %3:00\nPersistent=false\n\n"
+            "[Install]\nWantedBy=timers.target\n")
+            .arg(what, calendar, time);
+    };
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    setUserUnitTimer(QStringLiteral("glass-downtime.timer"),
+                     startService, timerFor(tr("start"), from), on,
+                     [this, on, endService, timerFor, to](
+                         const QString& startError) {
+        setUserUnitTimer(
+            QStringLiteral("glass-downtime-end.timer"),
+            endService, timerFor(tr("end"), to), on,
+            [this, on, startError](const QString& endError) {
+            readSecurityExtras(
+                [this, on, startError, endError] {
+                m_wiredBusy = false;
+                const QString setError = !startError.isEmpty()
+                    ? startError : endError;
+                const bool known = m_downtime
+                    .value(QStringLiteral("known")).toBool();
+                const bool nowOn = m_downtime
+                    .value(QStringLiteral("on")).toBool();
+                if (!setError.isEmpty())
+                    m_wiredError = setError;
+                else if (!known || nowOn != on)
+                    m_wiredError = tr(
+                        "Downtime was turned %1, but its timer "
+                        "still reports %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             known ? (nowOn ? tr("enabled")
+                                            : tr("disabled"))
+                                   : tr("unknown"));
+                emit wiredChanged();
+                if (m_downtimePending) {
+                    m_downtimePending = false;
+                    // The settle re-read restored the old spec
+                    // from the marker; put the queued spec back.
+                    m_downtime = m_downtimePendingSpec;
+                    applyDowntime(m_downtimePendingOn);
+                }
+            });
+        });
+    });
+}
+void SettingsBackend::setDowntime(bool on) { applyDowntime(on); }
+void SettingsBackend::setDowntimeDays(const QString& label) {
+    if (label != tr("Every day") && label != tr("Weekdays")
+        && label != tr("Weekends")) {
+        wiredFail(tr("Unknown downtime days: %1").arg(label));
+        return;
+    }
+    m_downtime[QStringLiteral("days")] = label;
+    applyDowntime(m_downtime.value(QStringLiteral("on"))
+                      .toBool());
+}
+void SettingsBackend::setDowntimeFrom(const QString& label) {
+    static const QRegularExpression timeRe(
+        QStringLiteral("^([01][0-9]|2[0-3]):[0-5][0-9]$"));
+    if (!timeRe.match(label).hasMatch()) {
+        wiredFail(tr("Not a downtime start time: %1").arg(label));
+        return;
+    }
+    m_downtime[QStringLiteral("from")] = label;
+    applyDowntime(m_downtime.value(QStringLiteral("on"))
+                      .toBool());
+}
+void SettingsBackend::setDowntimeTo(const QString& label) {
+    static const QRegularExpression timeRe(
+        QStringLiteral("^([01][0-9]|2[0-3]):[0-5][0-9]$"));
+    if (!timeRe.match(label).hasMatch()) {
+        wiredFail(tr("Not a downtime end time: %1").arg(label));
+        return;
+    }
+    m_downtime[QStringLiteral("to")] = label;
+    applyDowntime(m_downtime.value(QStringLiteral("on"))
+                      .toBool());
+}
+void SettingsBackend::setDowntimeBlock(bool on) {
+    m_downtime[QStringLiteral("block")] = on;
+    applyDowntime(m_downtime.value(QStringLiteral("on"))
+                      .toBool());
+}
+void SettingsBackend::readRestrictions() {
+    QFile f(etcRootDir() + QStringLiteral(
+        "/polkit-1/rules.d/48-vision-restrictions.rules"));
+    if (!f.exists()) {
+        // No rules file = no restrictions; that is a known
+        // state, not a guess.
+        m_restrictions = QVariantMap{
+            {QStringLiteral("known"), true},
+            {QStringLiteral("on"), false},
+            {QStringLiteral("allowAccount"), true},
+            {QStringLiteral("allowPasscode"), true}};
+        return;
+    }
+    if (!f.open(QIODevice::ReadOnly)) {
+        m_restrictions[QStringLiteral("known")] = false;
+        return;
+    }
+    const QString text = QString::fromUtf8(f.readAll());
+    static const QRegularExpression marker(QStringLiteral(
+        "// vision-restrictions: on=([01]) "
+        "allow-account=([01]) allow-passcode=([01])"));
+    const auto m = marker.match(text);
+    if (!m.hasMatch()) {
+        m_restrictions[QStringLiteral("known")] = false;
+        return;
+    }
+    m_restrictions = QVariantMap{
+        {QStringLiteral("known"), true},
+        {QStringLiteral("on"),
+         m.captured(1) == QStringLiteral("1")},
+        {QStringLiteral("allowAccount"),
+         m.captured(2) == QStringLiteral("1")},
+        {QStringLiteral("allowPasscode"),
+         m.captured(3) == QStringLiteral("1")}};
+}
+void SettingsBackend::applyRestrictions(const QVariantMap& want,
+                                        const QString& what) {
+    if (m_wiredBusy) {
+        m_restrictionsPending = want;
+        m_restrictionsPendingWhat = what;
+        return;
+    }
+    const bool on = want.value(QStringLiteral("on")).toBool();
+    const bool allowAccount =
+        want.value(QStringLiteral("allowAccount")).toBool();
+    const bool allowPasscode =
+        want.value(QStringLiteral("allowPasscode")).toBool();
+    QString content = QStringLiteral(
+        "// Managed by Vision Settings — Content & Privacy\n"
+        "// Restrictions. While on, disallowed changes are\n"
+        "// denied by polkit; terminal passwd bypasses polkit.\n"
+        "// vision-restrictions: on=%1 allow-account=%2 "
+        "allow-passcode=%3\n"
+        "polkit.addRule(function(action, subject) {\n")
+        .arg(on ? QStringLiteral("1") : QStringLiteral("0"),
+             allowAccount ? QStringLiteral("1")
+                          : QStringLiteral("0"),
+             allowPasscode ? QStringLiteral("1")
+                           : QStringLiteral("0"));
+    if (on && !allowAccount)
+        content += QStringLiteral(
+            "    if (action.id == \"org.freedesktop.accounts."
+            "user-administration\")\n"
+            "        return polkit.Result.NO;\n");
+    if (on && !allowPasscode)
+        content += QStringLiteral(
+            "    if (action.id == \"org.freedesktop.accounts."
+            "change-own-password\")\n"
+            "        return polkit.Result.NO;\n");
+    content += QStringLiteral("});\n");
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmp = dir
+        + QStringLiteral("/vision-restrictions.rules");
+    QString error;
+    if (!writeTextFile(tmp, content, error)) {
+        wiredFail(error);
+        return;
+    }
+    const QString dest = etcRootDir() + QStringLiteral(
+        "/polkit-1/rules.d/48-vision-restrictions.rules");
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("install"), QStringLiteral("-D"),
+         QStringLiteral("-m"), QStringLiteral("0644"), tmp, dest},
+        120000, kPkexecHint,
+        [this, want, what](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, want, what, setError] {
+            m_wiredBusy = false;
+            const bool settled = m_restrictions
+                    .value(QStringLiteral("known")).toBool()
+                && m_restrictions.value(QStringLiteral("on"))
+                       == want.value(QStringLiteral("on"))
+                && m_restrictions
+                       .value(QStringLiteral("allowAccount"))
+                       == want.value(
+                              QStringLiteral("allowAccount"))
+                && m_restrictions
+                       .value(QStringLiteral("allowPasscode"))
+                       == want.value(
+                              QStringLiteral("allowPasscode"));
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (!settled)
+                m_wiredError = tr(
+                    "%1 was saved, but the polkit rules file "
+                    "does not confirm it.").arg(what);
+            emit wiredChanged();
+            if (!m_restrictionsPending.isEmpty()) {
+                const QVariantMap pending =
+                    m_restrictionsPending;
+                const QString pendingWhat =
+                    m_restrictionsPendingWhat;
+                m_restrictionsPending.clear();
+                applyRestrictions(pending, pendingWhat);
+            }
+        });
+    });
+}
+void SettingsBackend::setRestrictions(bool on) {
+    QVariantMap want = m_restrictionsPending.isEmpty()
+        ? m_restrictions : m_restrictionsPending;
+    want[QStringLiteral("on")] = on;
+    applyRestrictions(want, tr("Restrictions"));
+}
+void SettingsBackend::setRestrictionAllow(const QString& key,
+                                          bool allow) {
+    if (key != QStringLiteral("account")
+        && key != QStringLiteral("passcode")) {
+        wiredFail(tr("Unknown restriction: %1").arg(key));
+        return;
+    }
+    QVariantMap want = m_restrictionsPending.isEmpty()
+        ? m_restrictions : m_restrictionsPending;
+    want[key == QStringLiteral("account")
+             ? QStringLiteral("allowAccount")
+             : QStringLiteral("allowPasscode")] = allow;
+    applyRestrictions(want,
+                      key == QStringLiteral("account")
+                          ? tr("Allow account changes")
+                          : tr("Allow passcode changes"));
 }
