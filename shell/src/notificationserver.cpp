@@ -9,6 +9,10 @@
 #include <QStandardPaths>
 #include <QDir>
 #include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <memory>
 
 // org.freedesktop.Notifications adaptor (spec 1.2 surface we implement).
 class NotificationAdaptor : public QDBusAbstractAdaptor {
@@ -113,6 +117,7 @@ NotificationServer::NotificationServer(QObject* parent) : QObject(parent) {
     m_tick.setInterval(1000);
     connect(&m_tick, &QTimer::timeout, this, &NotificationServer::tick);
     m_tick.start();
+    pollSharing(); // seed sharing state before the first banner
     seedDemoIfRequested();
 }
 
@@ -211,7 +216,8 @@ QVariantMap NotificationServer::toMap(const Item& it, bool forLock) const {
             {QStringLiteral("summary"), it.summary},
             {QStringLiteral("body"),
              (previews == QLatin1String("Never")
-              || (forLock && previews != QLatin1String("Always")))
+              || (forLock && previews != QLatin1String("Always"))
+              || (m_sharingActive && m_hidePreviewsSharing))
                  ? QString() : it.body},
             {QStringLiteral("actions"), it.actions},
             {QStringLiteral("time"), time},
@@ -335,6 +341,9 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
         } else if (stored && item.showDesktop && item.urgency < 2
                    && !m_allowWhileSleeping && displaySleeping()) {
             stored->sleepHeld = true; // banners on wake, not into dark
+        } else if (stored && item.showDesktop && item.urgency < 2
+                   && m_sharingActive && !m_allowWhileSharing) {
+            stored->sharingHeld = true; // banners when sharing ends
         } else if (item.showDesktop) {
             addBanner(item.id);
         }
@@ -608,8 +617,17 @@ void NotificationServer::reloadFocus() {
         QStringLiteral(
             "notifications/notifications-when-the-display-is-sleeping"),
         false).toBool();
+    const bool hideSharing = shared.value(
+        QStringLiteral(
+            "notifications/notifications-hide-previews-while-screen-sharing"),
+        true).toBool();
+    const bool allowSharing = shared.value(
+        QStringLiteral(
+            "notifications/notifications-when-mirroring-or-sharing-the-display"),
+        false).toBool();
     const bool policyChanged = previews != m_showPreviews
-        || onLock != m_showOnLock;
+        || onLock != m_showOnLock
+        || hideSharing != m_hidePreviewsSharing;
     m_showPreviews = previews; m_showOnLock = onLock;
     if (policyChanged) emit itemsChanged();
     // Turning a hold off delivers what it was holding, now.
@@ -618,6 +636,15 @@ void NotificationServer::reloadFocus() {
         releaseHeld(false, true);
     m_scheduledSummary = summary;
     m_allowWhileSleeping = allowSleeping;
+    m_hidePreviewsSharing = hideSharing;
+    // Update the allow flag before releasing: releaseHeld's
+    // re-hold guard reads it and would re-hold on the stale value.
+    const bool wasAllowSharing = m_allowWhileSharing;
+    m_allowWhileSharing = allowSharing;
+    if (m_sharingActive && !wasAllowSharing && allowSharing)
+        releaseHeld(false, false, true);
+    if (m_sharingActive && wasAllowSharing && !allowSharing)
+        pullSharingBanners();
     const bool changed = mode != m_effectiveMode || name != m_effectiveName
         || allowed != m_allowedApps || ts != m_timeSensitive
         || badges != m_hideBadges || dim != m_dimLock;
@@ -672,15 +699,25 @@ bool NotificationServer::displaySleeping() const {
     }
     return anyConnected;
 }
-void NotificationServer::releaseHeld(bool summary, bool sleep) {
+void NotificationServer::releaseHeld(bool summary, bool sleep,
+                                     bool sharing) {
     const qint64 now = QDateTime::currentMSecsSinceEpoch();
     bool bannersDirty = false;
     for (Item& it : m_items) {
         const bool held = (summary && it.summaryHeld)
-                          || (sleep && it.sleepHeld);
+                          || (sleep && it.sleepHeld)
+                          || (sharing && it.sharingHeld);
         if (!held) continue;
         it.summaryHeld = false;
         it.sleepHeld = false;
+        it.sharingHeld = false;
+        // A summary/sleep release must not banner into an active
+        // share the user asked to keep quiet: re-hold for sharing.
+        if (m_sharingActive && !m_allowWhileSharing
+                && it.urgency < 2) {
+            it.sharingHeld = true;
+            continue;
+        }
         if (it.bannerDeadlineMs != 0)
             it.bannerDeadlineMs = now + 6000;
         if (it.showDesktop && breakthrough(it)
@@ -732,6 +769,12 @@ void NotificationServer::checkLoginItems() {
 }
 void NotificationServer::tick() {
     reloadFocus(); // schedule windows start/end without a file change
+    // Sharing poll: every 5s (pw-dump/kscreen-doctor spawns);
+    // the harness fixture is read every tick so tests settle fast.
+    if (++m_tickCount % 5 == 0
+            || qEnvironmentVariableIsSet(
+                   "GLASS_SHELL_SHARING_FIXTURE"))
+        pollSharing();
     {
         const QDateTime nowDt = QDateTime::currentDateTime();
         // Scheduled summary: held banners deliver together at
@@ -764,7 +807,11 @@ void NotificationServer::tick() {
             if (it.bannerDeadlineMs != 0)
                 it.bannerDeadlineMs = now + 6000;
             itemsDirty = true;
-            if (it.showDesktop && breakthrough(it)) {
+            if (it.showDesktop && breakthrough(it)
+                    && m_sharingActive && !m_allowWhileSharing
+                    && it.urgency < 2) {
+                it.sharingHeld = true; // wake into centre, not share
+            } else if (it.showDesktop && breakthrough(it)) {
                 m_bannerIds.prepend(it.id);
                 bannersDirty = true;
             }
@@ -772,6 +819,176 @@ void NotificationServer::tick() {
     }
     if (itemsDirty) emit itemsChanged();
     if (bannersDirty) emit bannersChanged();
+}
+void NotificationServer::pullSharingBanners() {
+    // Sharing started (or the allow row was switched off during
+    // one): non-critical banners come down and wait for the end.
+    bool bannersDirty = false;
+    QVector<uint> keep;
+    for (uint id : m_bannerIds) {
+        Item* it = find(id);
+        if (it && it->urgency < 2) {
+            it->sharingHeld = true;
+            bannersDirty = true;
+        } else {
+            keep.append(id);
+        }
+    }
+    if (bannersDirty) {
+        m_bannerIds = keep;
+        emit bannersChanged();
+    }
+}
+void NotificationServer::setSharingActive(bool active) {
+    if (active == m_sharingActive) return;
+    m_sharingActive = active;
+    emit itemsChanged();   // previews hide/unhide live
+    emit bannersChanged();
+    if (active && !m_allowWhileSharing) pullSharingBanners();
+    if (!active) releaseHeld(false, false, true);
+}
+static bool screencastNodePresent(const QByteArray& pwDump) {
+    // PipeWire producer node from the compositor/portal. Camera
+    // and virtual-camera producers share the media class, so the
+    // name must also say screencast/kwin/portal.
+    const QJsonDocument doc = QJsonDocument::fromJson(pwDump);
+    if (!doc.isArray()) return false;
+    for (const QJsonValue& v : doc.array()) {
+        const QJsonObject props = v.toObject()
+            .value(QStringLiteral("info")).toObject()
+            .value(QStringLiteral("props")).toObject();
+        if (props.value(QStringLiteral("media.class")).toString()
+                != QLatin1String("Stream/Output/Video"))
+            continue;
+        const QString name =
+            (props.value(QStringLiteral("node.name")).toString()
+             + QLatin1Char(' ')
+             + props.value(QStringLiteral("node.description"))
+                   .toString()
+             + QLatin1Char(' ')
+             + props.value(QStringLiteral("application.name"))
+                   .toString()).toLower();
+        if (name.contains(QLatin1String("screencast"))
+                || name.contains(QLatin1String("screen-cast"))
+                || name.contains(QLatin1String("kwin"))
+                || name.contains(QLatin1String("portal")))
+            return true;
+    }
+    return false;
+}
+static bool mirroredOutputsPresent(const QByteArray& kscreenJson) {
+    // Mirror = two enabled, connected outputs at one position
+    // (the same definition Settings > Displays writes).
+    const QJsonDocument doc = QJsonDocument::fromJson(kscreenJson);
+    if (!doc.isObject()) return false;
+    QStringList positions;
+    for (const QJsonValue& v : doc.object()
+             .value(QStringLiteral("outputs")).toArray()) {
+        const QJsonObject o = v.toObject();
+        if (!o.value(QStringLiteral("connected")).toBool()
+                || !o.value(QStringLiteral("enabled")).toBool())
+            continue;
+        const QJsonObject pos =
+            o.value(QStringLiteral("pos")).toObject();
+        const QString key = QString::number(
+                pos.value(QStringLiteral("x")).toInt())
+            + QLatin1Char(',')
+            + QString::number(pos.value(QStringLiteral("y")).toInt());
+        if (positions.contains(key)) return true;
+        positions.append(key);
+    }
+    return false;
+}
+static bool remoteDesktopServerRunning() {
+    // wayvnc / gnome-remote-desktop: the servers Settings >
+    // Sharing starts. comm is truncated to 15 chars by the kernel.
+    const QDir proc(QStringLiteral("/proc"));
+    for (const QString& entry : proc.entryList(
+             QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool numeric = false;
+        entry.toInt(&numeric);
+        if (!numeric) continue;
+        QFile comm(proc.filePath(entry + QStringLiteral("/comm")));
+        if (!comm.open(QIODevice::ReadOnly)) continue;
+        const QString name =
+            QString::fromUtf8(comm.readAll()).trimmed();
+        if (name == QLatin1String("wayvnc")
+                || name.startsWith(
+                       QLatin1String("gnome-remote-de")))
+            return true;
+    }
+    return false;
+}
+void NotificationServer::pollSharing() {
+    // Harness fixture hook (inert when unset).
+    if (qEnvironmentVariableIsSet("GLASS_SHELL_SHARING_FIXTURE")) {
+        setSharingActive(qEnvironmentVariable(
+                             "GLASS_SHELL_SHARING_FIXTURE")
+                         == QLatin1String("1"));
+        return;
+    }
+    // Neither pref needs the state: never spawn the probes.
+    if (!m_hidePreviewsSharing && m_allowWhileSharing) {
+        setSharingActive(false);
+        return;
+    }
+    if (m_sharingPollBusy) return;
+    m_sharingPollBusy = true;
+    const bool remote = remoteDesktopServerRunning();
+    auto* pw = new QProcess(this);
+    // errorOccurred(Crashed) and finished can both fire after the
+    // timeout kill; the done flag keeps each probe single-shot.
+    auto pwDone = std::make_shared<bool>(false);
+    connect(pw, &QProcess::finished, this,
+            [this, pw, remote, pwDone](int, QProcess::ExitStatus) {
+        if (*pwDone) return;
+        *pwDone = true;
+        const bool cast = screencastNodePresent(pw->readAll());
+        pw->deleteLater();
+        auto* ks = new QProcess(this);
+        auto ksDone = std::make_shared<bool>(false);
+        connect(ks, &QProcess::finished, this,
+                [this, ks, remote, cast, ksDone](
+                    int, QProcess::ExitStatus) {
+            if (*ksDone) return;
+            *ksDone = true;
+            const bool mirror = mirroredOutputsPresent(ks->readAll());
+            ks->deleteLater();
+            m_sharingPollBusy = false;
+            if (!qEnvironmentVariableIsSet(
+                    "GLASS_SHELL_SHARING_FIXTURE"))
+                setSharingActive(remote || cast || mirror);
+        });
+        connect(ks, &QProcess::errorOccurred, this,
+                [this, ks, remote, cast, ksDone](
+                    QProcess::ProcessError) {
+            if (*ksDone) return;
+            *ksDone = true;
+            ks->deleteLater();
+            m_sharingPollBusy = false;
+            // No kscreen-doctor = mirroring unknown, not sharing.
+            if (!qEnvironmentVariableIsSet(
+                    "GLASS_SHELL_SHARING_FIXTURE"))
+                setSharingActive(remote || cast);
+        });
+        QTimer::singleShot(3000, ks, [ks] { ks->kill(); });
+        ks->start(QStringLiteral("kscreen-doctor"),
+                  {QStringLiteral("-j")});
+    });
+    connect(pw, &QProcess::errorOccurred, this,
+            [this, pw, remote, pwDone](QProcess::ProcessError) {
+        if (*pwDone) return;
+        *pwDone = true;
+        pw->deleteLater();
+        m_sharingPollBusy = false;
+        // No pw-dump = screencast unknown, not sharing; the
+        // remote-server check above still counts.
+        if (!qEnvironmentVariableIsSet(
+                "GLASS_SHELL_SHARING_FIXTURE"))
+            setSharingActive(remote);
+    });
+    QTimer::singleShot(3000, pw, [pw] { pw->kill(); });
+    pw->start(QStringLiteral("pw-dump"), {});
 }
 void NotificationServer::seedDemoIfRequested() {
     // Screenshot/QA only, opt-in via env, every item labelled "(demo)" so
