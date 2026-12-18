@@ -385,6 +385,7 @@ GlassWindow {
             // work are always labelled, never passed off as live.
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                         visible: (Store.connectivityKnown && !Store.online)
+                                 || Store.downloadsPausedForMetered
                                  || Store.queuedActions.length > 0
                                  || (win.browsePage && Store.resultsFromCache)
                         height: visible ? bannerRow.implicitHeight + 20 : 0
@@ -406,6 +407,8 @@ GlassWindow {
                            font.pixelSize: Theme.callout; lineHeight: 1.35
                            text: ((Store.connectivityKnown && !Store.online)
                                       ? qsTr("You're offline. ") : "")
+                                 + (Store.downloadsPausedForMetered
+                                      ? qsTr("Metered connection — downloads are paused by Settings > Apps and queue until an unmetered connection. ") : "")
                                  + ((win.browsePage && Store.resultsFromCache)
                                       ? Store.resultsCacheText + " " : "")
                                  + (Store.queuedActions.length > 0
@@ -1244,6 +1247,14 @@ GlassWindow {
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
                                    text: Store.connectivityText }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: Store.meteredText }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: Store.offloadStatus }
                             Text { width: parent.width - 28; wrapMode: Text.Wrap
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout; lineHeight: 1.35
