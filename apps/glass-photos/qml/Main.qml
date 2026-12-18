@@ -582,3 +582,129 @@ GlassWindow {
                           onClicked: Photos.revealInFolder(win.current) }
                 IconBtn { kind: "refresh"; label: qsTr("Refresh")
                           onClicked: Photos.refresh() } } }
+    }
+
+    // ---- sidebar content (ref: Library/Collections/Pinned/Albums) ----
+    Item { anchors.fill: sidebar; z: 5; visible: sidebar.width > 40
+           opacity: win.sidebarOpen ? 1 : 0
+           Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+            Flickable {
+                anchors.fill: parent; clip: true
+                contentHeight: sideCol.implicitHeight + 68
+                Column {
+                    id: sideCol
+                    width: parent.width - 16; x: 8; y: 48; spacing: 1
+                    SideRow { label: qsTr("Library"); iconKind: "library"
+                              active: win.section === "library"
+                              onClicked: win.setSection("library", "") }
+                    SideRow { label: qsTr("Collections"); iconKind: "collections"
+                              active: win.section === "collections"
+                              onClicked: win.setSection("collections", "") }
+                    Item { width: 1; height: 14 }
+                    Text { text: qsTr("Pinned"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold
+                           leftPadding: 10; bottomPadding: 4 }
+                    SideRow { label: qsTr("Favorites"); iconKind: "heart"
+                              count: Photos.favourites.length
+                              active: win.section === "favourites"
+                              onClicked: win.setSection("favourites", "favourites") }
+                    SideRow { label: qsTr("Recently Saved"); iconKind: "clock"
+                              active: win.section === "recent"
+                              onClicked: win.setSection("recent", "recents") }
+                    SideRow { label: qsTr("Map"); iconKind: "map"
+                              active: win.section === "map"
+                              onClicked: win.setSection("map", "") }
+                    SideRow { label: qsTr("Videos"); iconKind: "video"
+                              active: win.section === "videos"
+                              onClicked: win.setSection("videos", "") }
+                    SideRow { label: qsTr("Screenshots"); iconKind: "screenshot"
+                              active: win.section === "screenshots"
+                              onClicked: win.setSection("screenshots", "") }
+                    SideRow { label: qsTr("People & Pets"); iconKind: "people"
+                              active: win.section === "people"
+                              onClicked: win.setSection("people", "") }
+                    SideRow { label: qsTr("Recently Deleted"); iconKind: "trash"
+                              trailing: "lock"
+                              active: win.section === "deleted"
+                              onClicked: win.setSection("deleted", "") }
+                    Item { width: 1; height: 14 }
+                    Item { width: parent.width; height: 28
+                        Text { text: qsTr("Albums"); color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: Theme.subhead
+                               font.weight: Font.DemiBold; leftPadding: 10
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassGroup { pad: 2
+                            anchors.right: parent.right; anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            GlassIconButton { icon: "plus"
+                                label: qsTr("New Album")
+                                implicitWidth: 26; implicitHeight: 24
+                                onClicked: { albumNameField.text = ""
+                                             newAlbumSheet.open()
+                                             albumFieldFocus.restart() } } }
+                    }
+                    Repeater {
+                        model: Photos.albums
+                        delegate: SideRow {
+                            id: albumRow
+                            required property var modelData
+                            visible: albumRow.modelData.path !== ""
+                                     && albumRow.modelData.path !== "favourites"
+                                     && albumRow.modelData.path !== "recents"
+                            height: visible ? 30 : 0
+                            label: albumRow.modelData.name
+                            cover: albumRow.modelData.cover
+                            iconKind: "folder"
+                            count: albumRow.modelData.count
+                            active: win.section === "album"
+                                    && Photos.album === albumRow.modelData.path
+                            onClicked: win.setSection("album", albumRow.modelData.path)
+                        }
+                    }
+                    Item { width: 1; height: 14 }
+                    Text { text: qsTr("Utilities"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold
+                           leftPadding: 10; bottomPadding: 4 }
+                    SideRow { label: qsTr("Imports"); iconKind: "import"
+                              active: win.section === "imports"
+                              onClicked: win.setSection("imports", "recents") }
+                    Item { width: 1; height: 14 }
+                    Text { text: qsTr("Projects"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold
+                           leftPadding: 10; bottomPadding: 4 }
+                    Text { width: parent.width - 16; leftPadding: 10
+                           wrapMode: Text.Wrap
+                           text: qsTr("No projects yet.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead; lineHeight: 1.3 }
+                    Item { width: 1; height: 18 }
+                    Text { width: parent.width - 16; leftPadding: 10
+                           wrapMode: Text.Wrap; text: Photos.status
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead; lineHeight: 1.3 }
+                }
+            }
+    }
+
+    // ---- main: grid or viewer -------------------------------------------
+            Item {
+                id: gridArea
+                anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
+                anchors.bottomMargin: 8
+                anchors.left: sidebar.right; anchors.leftMargin: 8
+                anchors.right: parent.right
+                anchors.rightMargin: win.panel.length > 0 ? 304 : 8
+                Behavior on anchors.rightMargin { NumberAnimation {
+                    duration: Theme.springMs; easing.type: Easing.OutCubic } }
+                onWidthChanged: rowsTimer.restart()
+                DropArea {
+                    anchors.fill: parent; z: 30
+                    onDropped: drop => {
+                        var urls = []
+                        for (var i = 0; i < drop.urls.length; i++)
+                            urls.push(String(drop.urls[i]))
+                        Photos.importFiles(urls)
