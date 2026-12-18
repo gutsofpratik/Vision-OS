@@ -24,6 +24,9 @@ class PhotosBackend : public QObject {
     Q_PROPERTY(QStringList favourites READ favourites NOTIFY changed)
     Q_PROPERTY(int totalCount READ totalCount NOTIFY changed)
     Q_PROPERTY(QString picturesDir READ picturesDir CONSTANT)
+    // QA hook: GLASS_PHOTOS_STATE=info opens the first photo with
+    // the Info inspector showing (screenshot verification only).
+    Q_PROPERTY(QString qaState READ qaState CONSTANT)
 public:
     explicit PhotosBackend(QObject* parent = nullptr);
     QStringList photos() const { return m_photos; }
@@ -34,6 +37,9 @@ public:
     QStringList favourites() const { return m_favourites; }
     int totalCount() const { return m_all.size(); }
     QString picturesDir() const;
+    QString qaState() const {
+        return QString::fromLocal8Bit(qgetenv("GLASS_PHOTOS_STATE"));
+    }
     Q_INVOKABLE void refresh();
     // "" = all, "favourites", "recents", otherwise an album folder path.
     Q_INVOKABLE void setAlbum(const QString& albumPath);
