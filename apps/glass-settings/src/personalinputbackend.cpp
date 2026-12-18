@@ -168,6 +168,24 @@ static void kwinReconfigure() {
     p.startDetached(&pid);
 }
 
+// Run a tool capturing stdout and stderr separately (the read-only
+// secret-service / Wi-Fi / firewall probes below need stdout even
+// when the tool also warns on stderr). False on timeout/non-zero.
+static bool runCapture(const QString& program, const QStringList& args,
+                       QString& out, QString& err,
+                       int timeoutMs = 4000) {
+    QProcess p;
+    p.start(program, args);
+    if (!p.waitForFinished(timeoutMs)) {
+        err = QObject::tr("%1 did not finish.").arg(program);
+        p.kill();
+        return false;
+    }
+    out = QString::fromUtf8(p.readAllStandardOutput()).trimmed();
+    err = QString::fromUtf8(p.readAllStandardError()).trimmed();
+    return p.exitStatus() == QProcess::NormalExit && p.exitCode() == 0;
+}
+
 struct InputDevice {
     QString name, section;
     bool touchpad = false, mouse = false;
@@ -513,6 +531,87 @@ void PersonalInputBackend::readAll() {
         if (d.mouse) mice << d.name;
     m_mouseDevices = mice.isEmpty() ? tr("No mouse found")
                                     : mice.join(QStringLiteral(", "));
+
+    // Firewall block-all: firewalld default zone wins when its CLI
+    // is installed (mirrors SettingsBackend detection); otherwise
+    // the ufw default input policy. Daemon down / no tool = not
+    // blocking, shown as off; the setter fails with the exact error.
+    m_firewallBlockAll = false;
+    if (!QStandardPaths::findExecutable(QStringLiteral("firewall-cmd"))
+             .isEmpty()) {
+        QString out, err;
+        if (runCapture(QStringLiteral("firewall-cmd"),
+                       {QStringLiteral("--get-default-zone")}, out, err,
+                       3000))
+            m_firewallBlockAll = out == QStringLiteral("drop")
+                || out == QStringLiteral("block");
+    } else {
+        // Test hook (inert when unset): fixture /etc/default/ufw.
+        QString path = qEnvironmentVariable("GLASS_SETTINGS_UFW_DEFAULT");
+        if (path.isEmpty()) path = QStringLiteral("/etc/default/ufw");
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly))
+            for (const QString& raw :
+                 QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+                const QString line = raw.trimmed();
+                if (!line.startsWith(QStringLiteral("DEFAULT_INPUT_POLICY")))
+                    continue;
+                const QString v = line.section(QLatin1Char('='), 1)
+                                      .trimmed()
+                                      .remove(QLatin1Char('"'))
+                                      .remove(QLatin1Char('\''));
+                m_firewallBlockAll = v == QStringLiteral("DROP")
+                    || v == QStringLiteral("REJECT");
+            }
+    }
+
+    // Secret service owner (read-only; no secret is ever read).
+    if (QStandardPaths::findExecutable(QStringLiteral("busctl")).isEmpty()) {
+        m_secretService = tr("Unknown — busctl not installed");
+    } else {
+        QString out, err;
+        if (runCapture(QStringLiteral("busctl"),
+                       {QStringLiteral("--user"), QStringLiteral("call"),
+                        QStringLiteral("org.freedesktop.DBus"),
+                        QStringLiteral("/org/freedesktop/DBus"),
+                        QStringLiteral("org.freedesktop.DBus"),
+                        QStringLiteral("GetNameOwner"),
+                        QStringLiteral("s"),
+                        QStringLiteral("org.freedesktop.secrets")},
+                       out, err, 3000)) {
+            const QString owner =
+                out.section(QLatin1Char('"'), 1, 1);
+            m_secretService = owner.isEmpty()
+                ? tr("Running")
+                : tr("Running (%1)").arg(owner);
+        } else {
+            m_secretService = tr("Not running");
+        }
+    }
+
+    // Saved Wi-Fi profiles (count only; secrets are not read).
+    if (QStandardPaths::findExecutable(QStringLiteral("nmcli")).isEmpty()) {
+        m_wifiProfiles = tr("NetworkManager not found");
+    } else {
+        QString out, err;
+        if (runCapture(QStringLiteral("nmcli"),
+                       {QStringLiteral("-t"), QStringLiteral("-f"),
+                        QStringLiteral("TYPE"), QStringLiteral("connection"),
+                        QStringLiteral("show")},
+                       out, err, 4000)) {
+            int n = 0;
+            for (const QString& line :
+                 out.split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+                if (line.trimmed() == QStringLiteral("802-11-wireless"))
+                    ++n;
+            m_wifiProfiles = n == 0 ? tr("No saved networks")
+                                    : tr("%1 saved network(s)").arg(n);
+        } else {
+            m_wifiProfiles = err.isEmpty()
+                ? tr("NetworkManager unreachable")
+                : err.left(120);
+        }
+    }
 }
 
 // One verified config write: set, re-read through readAll(), and
@@ -1345,6 +1444,62 @@ void PersonalInputBackend::restoreShortcuts(const QString& category) {
     else {
         m_status = tr("%1 shortcuts restored to system defaults "
                       "(kglobalshortcutsrc).").arg(category);
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setFirewallBlockAll(bool on) {
+    m_error.clear(); m_status.clear();
+    const bool firewalld =
+        !QStandardPaths::findExecutable(QStringLiteral("firewall-cmd"))
+             .isEmpty();
+    const bool ufw =
+        !QStandardPaths::findExecutable(QStringLiteral("ufw")).isEmpty();
+    if (!firewalld && !ufw) {
+        fail(tr("No firewall tool found (firewalld / ufw), so "
+                "incoming connections cannot be blocked. Install "
+                "one from the Store, then turn this on."));
+        return;
+    }
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+            .isEmpty()) {
+        fail(tr("pkexec is not installed, so administrator approval "
+                "cannot be asked for the firewall change."));
+        return;
+    }
+    // One pkexec, fixed command string (no user input in it).
+    // Turning block-all on also enables the firewall, or the
+    // policy would sit in a config file nothing enforces.
+    const QString script = firewalld
+        ? (on ? QStringLiteral("systemctl enable --now firewalld && "
+                               "firewall-cmd --set-default-zone=drop")
+              : QStringLiteral("firewall-cmd --set-default-zone=public"))
+        : (on ? QStringLiteral("ufw default deny incoming && "
+                               "ufw --force enable")
+              : QStringLiteral("ufw default allow incoming"));
+    QString out, err;
+    if (!runCapture(QStringLiteral("pkexec"),
+                    {QStringLiteral("sh"), QStringLiteral("-c"), script},
+                    out, err, 120000)) {
+        fail(tr("The firewall change failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    if (m_firewallBlockAll != on)
+        fail(tr("Block-all was turned %1, but %2 still reports it %3.")
+                 .arg(on ? tr("on") : tr("off"),
+                      firewalld ? QStringLiteral("firewalld")
+                                : QStringLiteral("ufw"),
+                      m_firewallBlockAll ? tr("on") : tr("off")));
+    else {
+        m_status = on
+            ? tr("Incoming connections are now blocked by default (%1).")
+                  .arg(firewalld ? QStringLiteral("firewalld")
+                                 : QStringLiteral("ufw"))
+            : tr("Incoming connections follow the normal %1 policy again.")
+                  .arg(firewalld ? QStringLiteral("firewalld")
+                                 : QStringLiteral("ufw"));
         emit changed();
     }
 }
