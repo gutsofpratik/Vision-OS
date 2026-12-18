@@ -622,3 +622,117 @@ GlassWindow {
                                 width: alarmCol.width; height: 68
                                 opacity: modelData.enabled ? 1 : 0.45
                                 Rectangle { anchors.fill: parent; radius: 12
+                                    color: alarmArea.containsMouse ? Theme.hover
+                                                                   : "transparent"
+                                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } } }
+                                MouseArea { id: alarmArea; anchors.fill: parent
+                                    z: -1; hoverEnabled: true
+                                    onClicked: win.openEditor(alarmRow.modelData) }
+                                Text { anchors.left: parent.left
+                                       anchors.leftMargin: 18
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       width: 118
+                                       text: parent.modelData.time
+                                       color: Theme.text
+                                       font.family: Theme.font; font.pixelSize: 32
+                                       font.weight: Font.Light }
+                                Column { anchors.left: parent.left
+                                         anchors.leftMargin: 148
+                                         anchors.verticalCenter: parent.verticalCenter
+                                         spacing: 2; width: parent.width - 420
+                                    Text { text: alarmRow.modelData.label
+                                               && alarmRow.modelData.label.length > 0
+                                               ? alarmRow.modelData.label
+                                               : qsTr("Alarm")
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: 14
+                                           font.weight: Font.DemiBold
+                                           width: parent.width
+                                           elide: Text.ElideRight }
+                                    Text { text: win.repeatLabel(alarmRow.modelData.days)
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: 11 } }
+                                Row { anchors.right: parent.right
+                                      anchors.rightMargin: 14
+                                      anchors.verticalCenter: parent.verticalCenter
+                                      spacing: 10
+                                    GlassGroup {
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        GlassIconButton { icon: "edit"
+                                            label: qsTr("Edit alarm")
+                                            implicitWidth: 30; implicitHeight: 26
+                                            onClicked: win.openEditor(alarmRow.modelData) } }
+                                    GlassToggle { on: alarmRow.modelData.enabled
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        onToggled: Clock.toggleAlarm(alarmRow.modelData.id) } }
+                                Rectangle { visible: parent.index < Clock.alarms.length - 1
+                                            anchors.bottom: parent.bottom
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 18
+                                            anchors.right: parent.right
+                                            height: 1; color: Theme.separator }
+                            } }
+                    }
+                }
+            }
+            Row { width: parent.width; spacing: 6
+                Rectangle { width: 7; height: 7; radius: 3.5
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Clock.daemonRunning ? "#34c759" : Theme.muted }
+                Text { width: parent.width - 13; wrapMode: Text.Wrap
+                       color: Theme.muted; font.family: Theme.font; font.pixelSize: 11
+                       text: Clock.daemonRunning
+                           ? qsTr("Alarm daemon running — alarms ring in the background, even if Clock is closed.")
+                           : qsTr("Alarm daemon not running — alarms ring only while Clock is open.") } }
+        }
+
+        // ================= Stopwatch =================
+        // Ref: huge thin 00:00.00, Lap No / Split / Total header,
+        // Lap + solid-green Start pills pinned at the bottom.
+        Column {
+            anchors.fill: parent; spacing: 10
+            visible: win.mode === "stopwatch"
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+            Item { width: parent.width; height: 190
+                Text { anchors.centerIn: parent
+                       text: win.fmtSw(win.swElapsed); color: Theme.text
+                       font.family: Theme.font; font.pixelSize: 92
+                       font.weight: Font.Light } }
+            Item { width: parent.width; height: 26
+                Row { anchors.horizontalCenter: parent.horizontalCenter
+                      width: Math.min(620, parent.width - 80)
+                    Text { width: parent.width * 0.34; text: qsTr("Lap No.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 11 }
+                    Text { width: parent.width * 0.33; text: qsTr("Split")
+                           horizontalAlignment: Text.AlignHCenter
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 11 }
+                    Text { width: parent.width * 0.33; text: qsTr("Total")
+                           horizontalAlignment: Text.AlignRight
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 11 } }
+                Rectangle { anchors.bottom: parent.bottom
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            width: Math.min(620, parent.width - 80); height: 1
+                            color: Theme.separator } }
+            Flickable { width: parent.width
+                        height: parent.height - 190 - 26 - 76
+                        clip: true; contentHeight: lapCol.implicitHeight
+                Column { id: lapCol
+                         anchors.horizontalCenter: parent.horizontalCenter
+                         width: Math.min(620, parent.width - 80)
+                    Repeater { model: win.laps
+                        Item { required property var modelData
+                               required property int index
+                            width: lapCol.width; height: 38
+                            Text { anchors.left: parent.left
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: qsTr("Lap %1").arg(parent.modelData.n)
+                                   color: parent.modelData.n === win.lapExtreme("fast")
+                                       ? "#30d158"
+                                       : parent.modelData.n === win.lapExtreme("slow")
+                                         ? Theme.danger : Theme.text
