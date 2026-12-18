@@ -5,8 +5,11 @@ import GlassUI
 import GlassArchive
 // Archive — drop an archive to inspect its contents, extract beside it
 // or into a fresh folder, or drop files to create one. Create never
-// overwrites; extraction refuses unsafe entry paths before writing.
-// Jobs show progress and can be cancelled; failures show the real error.
+// overwrites; extraction refuses unsafe entry paths before writing and
+// never overwrites silently — existing destination items pause the
+// extract with their real names listed (Replace / Skip Existing /
+// Cancel). Jobs show progress and can be cancelled; failures show the
+// real error.
 GlassWindow {
     id: win
     width: 1020; height: 720; visible: true; title: qsTr("Archive")
@@ -35,22 +38,13 @@ GlassWindow {
                  && !Arc.busy && Arc.unsafeCount === 0)
             win.requestExtract()
     }
-    // Extracting into a new folder always lands in a fresh (suffixed)
-    // folder, so it needs no confirm. Extracting beside the archive
-    // replaces same-named files (unzip -o / tar / 7z -y) -- that is
-    // the destructive case macOS grammar confirms.
+    // No generic confirm: the backend extracts at once when nothing
+    // would be overwritten (always true for a fresh new folder), and
+    // pauses with the real conflict list when same-named items already
+    // exist in the destination -- the dialog below is that pause.
     function requestExtract() {
-        if (win.extractNewFolder) Arc.extract(path.text, true)
-        else extractAlert.open()
+        Arc.extract(path.text, win.extractNewFolder)
     }
-    GlassAlert { id: extractAlert; destructive: true
-        title: qsTr("Extract beside the archive?")
-        message: Arc.archiveName.length > 0
-            ? qsTr("Files extracted next to %1 will replace any existing files with the same names. Extracting into a new folder never overwrites anything.")
-                  .arg(Arc.archiveName)
-            : qsTr("Extracted files will replace any existing files with the same names. Extracting into a new folder never overwrites anything.")
-        confirmLabel: qsTr("Extract")
-        onConfirmed: Arc.extract(path.text, false) }
     minimumWidth: 820; minimumHeight: 560
     color: "transparent"
     Component.onCompleted: {
@@ -65,8 +59,12 @@ GlassWindow {
             var rest = []
             for (var j = 2; j < args.length; j++) rest[rest.length] = args[j]
             if (rest.length > 0) Arc.addSources(rest)
-        } else if (args.length > 1 && args[1] === "--qa-extract-alert") {
-            extractAlert.open() // screenshot QA of the confirm surface
+        } else if (args.length > 2 && args[1] === "--qa-extract-conflict") {
+            // Screenshot QA of the conflict dialog: a real extract
+            // beside the archive, which pauses only if the QA fixture
+            // really has same-named files next to it (else it extracts).
+            path.text = args[2]
+            Arc.extract(args[2], false)
         } else if (args.length > 1 && Arc.isArchivePath(args[1])) {
             path.text = args[1]
             Arc.list(args[1])
@@ -504,6 +502,143 @@ GlassWindow {
                                .arg(Arc.jobLabel)
                          : qsTr("%1 file(s) processed · %2")
                                .arg(Arc.progressLines).arg(Arc.jobLabel) } } }
+
+    // ---- Extract conflict dialog ----
+    // GlassDialog grammar (dim backdrop, centred near-opaque panel,
+    // glyph disc, hairline, soft shadow, fade+scale, Esc cancels) with
+    // the three-way choice a two-button alert cannot express. The safe
+    // choice, Skip Existing, is the default (Return + initial focus);
+    // Replace is red and never the default. Names listed are the real
+    // destination conflicts from the backend, capped with a count.
+    Item { id: conflictDlg; anchors.fill: parent; z: 20000
+        readonly property bool shown: Arc.extractConflictPending
+        visible: shown || panel.opacity > 0.01
+        onShownChanged: if (shown) skipBtn.forceActiveFocus()
+        Accessible.role: Accessible.Dialog
+        Accessible.name: conflictTitle.text
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.35)
+                    opacity: conflictDlg.shown ? 1 : 0
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion
+                            ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
+                    MouseArea { anchors.fill: parent
+                                enabled: conflictDlg.shown
+                                onClicked: skipBtn.forceActiveFocus() } }
+        Rectangle { x: panel.x; y: panel.y + 6; width: panel.width
+                    height: panel.height; radius: Theme.radiusDialog
+                    color: Theme.shadowSoft; opacity: panel.opacity }
+        Rectangle { id: panel; anchors.centerIn: parent
+                    width: Math.max(320, Math.min(460, win.width - 40))
+                    height: Math.min(col.implicitHeight + 44,
+                                     Math.max(200, win.height - 40))
+                    radius: Theme.radiusDialog
+                    color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g,
+                                   Theme.glassStrong.b,
+                                   Math.max(0.96, Theme.glassStrong.a))
+                    border.color: Theme.hairline; border.width: 1
+                    opacity: conflictDlg.shown ? 1 : 0
+                    scale: conflictDlg.shown || Theme.reduceMotion
+                           ? 1 : Theme.dialogScaleFrom
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion
+                            ? Theme.reduceMotionFadeMs
+                            : conflictDlg.shown ? Theme.dialogInMs
+                                                : Theme.dialogOutMs
+                        easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0
+                            : conflictDlg.shown ? Theme.dialogInMs
+                                                : Theme.dialogOutMs
+                        easing.type: Easing.OutCubic } }
+            Column { id: col; anchors.fill: parent; anchors.margins: 22
+                     spacing: 10
+                Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                            width: 52; height: 52; radius: Theme.radiusCard
+                            color: Theme.danger
+                            border.color: Theme.hairline; border.width: 1
+                    Text { anchors.centerIn: parent; text: "!"
+                           color: "white"; font.family: Theme.font
+                           font.pixelSize: 24; font.bold: true } }
+                Text { id: conflictTitle; width: parent.width
+                       wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.title3; font.bold: true
+                       text: Arc.extractConflicts.length === 1
+                           ? qsTr("1 item already exists")
+                           : qsTr("%1 items already exist")
+                                 .arg(Arc.extractConflicts.length) }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize; lineHeight: 1.25
+                       text: qsTr("Extracting into %1 would replace:")
+                                 .arg(Arc.extractConflictDestination) }
+                Rectangle { width: parent.width; radius: 10; clip: true
+                            color: Theme.dark ? Theme.grouped
+                                              : Qt.rgba(0, 0, 0, 0.03)
+                            border.width: 1; border.color: Theme.hairline
+                            height: nameCol.implicitHeight + 16
+                    Column { id: nameCol; anchors.left: parent.left
+                             anchors.right: parent.right
+                             anchors.verticalCenter: parent.verticalCenter
+                             anchors.leftMargin: 14; anchors.rightMargin: 14
+                             spacing: 3
+                        Repeater { model: Array.from(Arc.extractConflicts)
+                                              .slice(0, 6)
+                            Text { required property string modelData
+                                   width: nameCol.width
+                                   elide: Text.ElideMiddle
+                                   text: modelData; color: Theme.text
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.callout } }
+                        Text { visible: Arc.extractConflicts.length > 6
+                               width: nameCol.width; color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               text: qsTr("…and %1 more")
+                                     .arg(Arc.extractConflicts.length - 6) } } }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize; lineHeight: 1.25
+                       text: qsTr("Replace overwrites them. Skip Existing keeps them and extracts everything else. Nothing has been written yet.") }
+                Item { width: 1; height: 4 }
+                Row { anchors.horizontalCenter: parent.horizontalCenter
+                      spacing: 10
+                    GlassButton { id: cancelBtn; label: qsTr("Cancel")
+                                  width: Math.max(96, implicitWidth)
+                                  KeyNavigation.tab: skipBtn
+                                  KeyNavigation.backtab: replaceBtn
+                                  onClicked: Arc.cancelExtractConflict() }
+                    GlassButton { id: skipBtn; label: qsTr("Skip Existing")
+                                  primary: true
+                                  width: Math.max(96, implicitWidth)
+                                  KeyNavigation.tab: replaceBtn
+                                  KeyNavigation.backtab: cancelBtn
+                                  onClicked: Arc.resolveExtractConflict(false) }
+                    GlassButton { id: replaceBtn; label: qsTr("Replace")
+                                  danger: true
+                                  width: Math.max(96, implicitWidth)
+                                  KeyNavigation.tab: cancelBtn
+                                  KeyNavigation.backtab: skipBtn
+                                  onClicked: Arc.resolveExtractConflict(true) } } } }
+        Shortcut { sequence: "Escape"; enabled: conflictDlg.shown
+                   onActivated: Arc.cancelExtractConflict() }
+        // Focused button's Return wins; unfocused Return takes the safe
+        // default, never Replace.
+        Shortcut { sequence: "Return"; enabled: conflictDlg.shown
+                   onActivated: cancelBtn.activeFocus
+                       ? Arc.cancelExtractConflict()
+                       : replaceBtn.activeFocus
+                         ? Arc.resolveExtractConflict(true)
+                         : Arc.resolveExtractConflict(false) }
+        Shortcut { sequence: "Enter"; enabled: conflictDlg.shown
+                   onActivated: cancelBtn.activeFocus
+                       ? Arc.cancelExtractConflict()
+                       : replaceBtn.activeFocus
+                         ? Arc.resolveExtractConflict(true)
+                         : Arc.resolveExtractConflict(false) } }
 
     DropArea { anchors.fill: parent; z: 50
         onDropped: function(drop) {
