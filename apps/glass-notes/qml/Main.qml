@@ -172,3 +172,150 @@ GlassWindow {
                             ? "list" : "gallery" }
 
     // Capsule search / folder field with a drawn leading icon.
+    component Field: Rectangle {
+        id: field
+        property alias text: input.text
+        property string placeholder: ""
+        property string icon: ""
+        signal accepted()
+        function forceFocus() { input.forceActiveFocus() }
+        implicitHeight: 32; radius: 16
+        color: Theme.capsule
+        border.color: input.activeFocus ? Theme.accent : Theme.hairline
+        border.width: 1
+        GlassIcon { visible: field.icon.length > 0; name: field.icon
+                    anchors.left: parent.left; anchors.leftMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 15; height: 15; color: Theme.muted }
+        TextInput { id: input; anchors.fill: parent
+                    anchors.leftMargin: field.icon.length > 0 ? 32 : 12
+                    anchors.rightMargin: 12
+                    verticalAlignment: TextInput.AlignVCenter; clip: true
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.fontSize
+                    onAccepted: field.accepted() }
+        Text { visible: input.text.length === 0
+               anchors.left: parent.left
+               anchors.leftMargin: field.icon.length > 0 ? 32 : 12
+               anchors.verticalCenter: parent.verticalCenter
+               text: field.placeholder; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.fontSize }
+    }
+    // Formatting-bar button: drawn icon, or a typographic label (B/I/U…).
+    component ToolBtn: Rectangle {
+        id: tb
+        property string label: ""
+        property string icon: ""
+        property string tip: ""
+        property bool bold: false
+        property bool italic: false
+        property bool underline: false
+        property bool strike: false
+        signal clicked()
+        width: tb.icon.length > 0 ? 34
+             : Math.max(32, tbText.implicitWidth + 16)
+        height: 28; radius: 14
+        color: tbArea.containsMouse ? Theme.hover : "transparent"
+        GlassIcon { visible: tb.icon.length > 0; name: tb.icon
+                    anchors.centerIn: parent; width: 16; height: 16
+                    color: Theme.text }
+        Text { id: tbText; anchors.centerIn: parent; text: tb.label
+               visible: tb.icon.length === 0
+               color: Theme.text; font.family: Theme.font
+               font.pixelSize: Theme.fontSize; font.bold: tb.bold
+               font.italic: tb.italic; font.underline: tb.underline
+               font.strikeout: tb.strike }
+        MouseArea { id: tbArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: tb.clicked() }
+        Accessible.role: Accessible.Button
+        Accessible.name: tb.tip.length > 0 ? tb.tip : tb.label
+    }
+
+    // Sidebar row: accent-tint selection pill, blue text when selected.
+    component SideRow: Rectangle {
+        id: sr
+        property string label: ""; property string icon: ""
+        property bool selected: false; property string badge: ""
+        signal clicked()
+        width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: 8
+        color: sr.selected ? Theme.selection
+             : (srArea.containsMouse ? Theme.hover : "transparent")
+        GlassIcon { visible: sr.icon.length > 0; name: sr.icon
+            anchors.left: parent.left; anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            width: 16; height: 16; color: Theme.accent }
+        Text { anchors.left: parent.left
+               anchors.leftMargin: sr.icon.length > 0 ? 32 : 10
+               anchors.verticalCenter: parent.verticalCenter
+               text: sr.label
+               color: Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize
+               font.weight: sr.selected ? Font.DemiBold : Font.Normal }
+        Text { visible: sr.badge.length > 0; anchors.right: parent.right
+               anchors.rightMargin: 10; anchors.verticalCenter: parent.verticalCenter
+               text: sr.badge; color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.subhead }
+        MouseArea { id: srArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: sr.clicked() }
+        Accessible.role: Accessible.ListItem; Accessible.name: sr.label
+    }
+
+    component SectionLabel: Text {
+        color: Theme.muted; font.family: Theme.font
+        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
+    }
+
+    // Pure content ground (white light / near-black dark); glass is
+    // chrome only — floating sidebar + toolbar capsules float over it.
+    Rectangle { anchors.fill: parent; radius: Theme.windowRadius
+                color: Theme.content; z: -2 }
+
+    // ---- unified toolbar (ref): folder title + count, … menu,
+    // compose, Aa/checklist/table/attach capsule, share + … capsule,
+    // expanding search. No slab; grouped glass capsules only.
+    component MenuRow: Rectangle {
+        id: mrow
+        property string label: ""
+        property bool checked: false
+        property bool enabledRow: true
+        property bool danger: false
+        signal picked()
+        width: parent ? parent.width : 220; height: 30; radius: 8
+        color: mrowArea.containsMouse && mrow.enabledRow ? Theme.hover : "transparent"
+        opacity: mrow.enabledRow ? 1 : 0.45
+        GlassIcon { visible: mrow.checked; name: "check"; width: 13; height: 13
+            anchors.left: parent.left; anchors.leftMargin: 10
+            anchors.verticalCenter: parent.verticalCenter; color: Theme.text }
+        Text { anchors.left: parent.left; anchors.leftMargin: 30
+               anchors.verticalCenter: parent.verticalCenter
+               text: mrow.label
+               color: mrow.danger ? Theme.danger : Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize }
+        MouseArea { id: mrowArea; anchors.fill: parent; hoverEnabled: true
+                    enabled: mrow.enabledRow
+                    onClicked: mrow.picked() }
+        Accessible.role: Accessible.Button; Accessible.name: mrow.label
+    }
+    component MenuPop: GlassPanel {
+        id: pop
+        property string menuId: ""
+        default property alias content: popCol.children
+        visible: win.menuOpen === pop.menuId
+        anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 6
+        anchors.right: parent.right; anchors.rightMargin: win.menuRight
+        width: 240; radius: Theme.radiusPopover; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a)); z: 90
+        border.color: Theme.hairline; border.width: 1
+        height: Math.min(popCol.implicitHeight + 16, win.height - 76)
+        opacity: visible ? 1 : 0
+        scale: visible ? 1 : 0.97
+        transformOrigin: Item.TopRight
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
+                                              easing.type: Easing.OutCubic } }
+        Flickable { anchors.fill: parent; anchors.margins: 8; clip: true
+                    contentHeight: popCol.implicitHeight
+            Column { id: popCol; width: parent.width; spacing: 2 } }
+    }
+    MouseArea { anchors.fill: parent; z: 80; visible: win.menuOpen.length > 0
+                onClicked: win.menuOpen = "" }
+    GlassToolbar {
