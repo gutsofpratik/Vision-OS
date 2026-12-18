@@ -130,7 +130,7 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString displayError READ displayError NOTIFY displayChanged)
     Q_PROPERTY(QVariantList backlights READ backlights NOTIFY displayChanged)
     Q_PROPERTY(QVariantList screens READ screens NOTIFY displayChanged)
-    Q_PROPERTY(QString hostName READ hostName CONSTANT)
+    Q_PROPERTY(QString hostName READ hostName NOTIFY networkChanged)
     Q_PROPERTY(QString osName READ osName CONSTANT)
     Q_PROPERTY(QString kernel READ kernel CONSTANT)
     Q_PROPERTY(QString cpuArch READ cpuArch CONSTANT)
@@ -179,7 +179,8 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString proxyError READ proxyError NOTIFY connectChanged)
     Q_PROPERTY(QString helpError READ helpError NOTIFY connectChanged)
     Q_PROPERTY(QString energyStatus READ energyStatus CONSTANT)
-    Q_PROPERTY(QString cpuGovernor READ cpuGovernor CONSTANT)
+    Q_PROPERTY(QString cpuGovernor READ cpuGovernor NOTIFY powerChanged)
+    Q_PROPERTY(QStringList cpuGovernorOptions READ cpuGovernorOptions NOTIFY powerChanged)
     Q_PROPERTY(double storageUsedFraction READ storageUsedFraction NOTIFY wiredChanged)
     Q_PROPERTY(QVariantList storageCategories READ storageCategories NOTIFY wiredChanged)
     Q_PROPERTY(QString trashSize READ trashSize NOTIFY wiredChanged)
@@ -527,6 +528,17 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString btPairingAgent READ btPairingAgent NOTIFY bluetoothChanged)
     Q_PROPERTY(QString vpnAppsStatus READ vpnAppsStatus NOTIFY networkChanged)
     Q_PROPERTY(QVariantMap privacySystemServices READ privacySystemServices NOTIFY privacyChanged)
+    // Pending-reduction pass: BlueZ adapter alias (Discoverable
+    // as), ask-to-buy (polkit rule demanding administrator
+    // authentication for PackageKit installs and pacman via
+    // pkexec) and crash-report retention (systemd-coredump
+    // Storage drop-in; kept on this computer, never uploaded —
+    // no sender ships). Known flags stay false until read.
+    Q_PROPERTY(QString bluetoothAlias READ bluetoothAlias NOTIFY bluetoothChanged)
+    Q_PROPERTY(bool askToBuy READ askToBuy NOTIFY wiredChanged)
+    Q_PROPERTY(bool askToBuyKnown READ askToBuyKnown NOTIFY wiredChanged)
+    Q_PROPERTY(bool crashReports READ crashReports NOTIFY wiredChanged)
+    Q_PROPERTY(bool crashReportsKnown READ crashReportsKnown NOTIFY wiredChanged)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -1396,6 +1408,29 @@ public:
     QString vpnAppsStatus() const { return m_vpnAppsStatus; }
     QVariantMap privacySystemServices() const {
         return m_privacyServices; }
+    QStringList cpuGovernorOptions() const {
+        return m_governorOptions; }
+    QString bluetoothAlias() const { return m_btAlias; }
+    bool askToBuy() const { return m_askToBuy; }
+    bool askToBuyKnown() const { return m_askToBuyKnown; }
+    bool crashReports() const { return m_crashReports; }
+    bool crashReportsKnown() const { return m_crashReportsKnown; }
+    // Logind lid/power-key policy (98-vision-energy.conf drop-in,
+    // HUP reload, config re-read); key: lid|powerKey, label:
+    // Sleep|Hibernate|Lock|Do nothing|Shut down.
+    Q_INVOKABLE void setSleepPolicy(const QString& key,
+                                    const QString& label);
+    // scaling_governor on every CPU (pkexec) + /etc/default/
+    // cpupower governor= for boot; sysfs re-read settles it.
+    Q_INVOKABLE void setCpuGovernor(const QString& label);
+    // BlueZ Device1/Adapter1 Alias via busctl, info/show re-read.
+    Q_INVOKABLE void renameBluetoothDevice(const QString& address,
+                                           const QString& name);
+    Q_INVOKABLE void setBluetoothAlias(const QString& name);
+    // hostnamectl set-hostname via pkexec; gethostname re-read.
+    Q_INVOKABLE void setHostName(const QString& name);
+    Q_INVOKABLE void setAskToBuy(bool on);
+    Q_INVOKABLE void setCrashReports(bool on);
 signals:
     void connectChanged();
     void focusChanged();
@@ -1733,6 +1768,19 @@ private:
     QString m_enrolmentStatus = QStringLiteral("Not read yet");
     QString m_btPairingAgent = QStringLiteral("Not read yet");
     QString m_btPairable; // yes|no|"" unknown, from bluetoothctl show
+    QString m_btAlias;
+    QString m_governor;
+    QStringList m_governorOptions;
+    bool m_askToBuy = false, m_askToBuyKnown = false;
+    bool m_crashReports = false, m_crashReportsKnown = false;
+    void readCpuGovernor(); // sync cpufreq sysfs read
+    void readAskToBuy();    // sync polkit rules marker parse
+    void readCrashReports(); // sync coredump drop-in parse
+    // busctl set-property Alias on each adapter until one
+    // accepts; done("") or the last exact error.
+    void setBluezAlias(const QString& suffix, const QString& iface,
+                       const QString& name,
+                       std::function<void(const QString&)> done);
     QString m_vpnAppsStatus = QStringLiteral("Not read yet");
     QVariantMap m_privacyServices;
 };
