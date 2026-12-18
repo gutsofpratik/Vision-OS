@@ -1,0 +1,22 @@
+# Vision OS glass-music package. Monorepo PKGBUILD: builds ../../apps/glass-music in place.
+# Build on Arch:  cd packaging/glass-music && makepkg -f   (glass-ui first)
+pkgname=glass-music
+pkgver=0.1.0
+pkgrel=4
+pkgdesc="Vision OS Music: Local music library"
+arch=('x86_64')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+makedepends=('cmake' 'ninja')
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../../apps/glass-music" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
