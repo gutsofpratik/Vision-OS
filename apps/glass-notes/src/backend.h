@@ -1,4 +1,5 @@
 #pragma once
+#include <QHash>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
@@ -12,7 +13,19 @@
 // until restored or purged.
 //
 // Note map fields: id, title, body, preview (plain, computed), folder,
-// pinned, deleted, created, updated, attachments[{id,name,mime,size,path}].
+// pinned, deleted, created, updated, attachments[{id,name,mime,size,path}],
+// locked, sessionUnlocked (both computed for QML).
+//
+// Locked notes: the stored map has NO body/attachments. Instead it
+// carries lock{v,kdf,iter,salt,iv,tag,cipher} (base64): AES-256-GCM
+// (OpenSSL EVP, see notecrypto.h) over JSON {body, attachments:[{id,
+// name,mime,size,enc}]}, key from PBKDF2-HMAC-SHA256(password). Each
+// attachment file is likewise encrypted at rest as attachments/<id>/
+// <aid>.enc (iv|tag|cipher). Title/folder/dates stay visible, matching
+// macOS Notes; the body and attachment names/contents do not. Unlock
+// is session-only: the derived key + plaintext live in memory, edits
+// re-encrypt on every autosave, and relock/quit drops them. A
+// forgotten password is unrecoverable -- there is no reset.
 class NotesBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Notes)
@@ -54,6 +67,37 @@ public:
     Q_INVOKABLE QVariantMap noteById(const QString& id) const;
     Q_INVOKABLE QString plainText(const QString& body) const;
 
+    // ---- share / export -------------------------------------------------
+    // All return {ok, error} (+path for export). A locked note that is
+    // not unlocked in this session cannot be shared or exported.
+    // format: "txt" | "md" | "pdf" (QPdfWriter). url: FileDialog file URL.
+    Q_INVOKABLE QVariantMap exportNote(const QString& id, const QString& format,
+                                       const QString& url);
+    Q_INVOKABLE QString suggestedExportName(const QString& id,
+                                            const QString& format) const;
+    // file:// URL in Documents with the suggested name (FileDialog seed).
+    Q_INVOKABLE QString suggestedExportUrl(const QString& id,
+                                           const QString& format) const;
+    Q_INVOKABLE QVariantMap copyNote(const QString& id);   // text + HTML mime
+    Q_INVOKABLE QVariantMap mailNote(const QString& id);   // mailto: compose
+    // PDF in a temp file handed to xdg-email --attach (the freedesktop
+    // route to the user's mail client; there is no system share sheet).
+    Q_INVOKABLE QVariantMap emailNotePdf(const QString& id);
+
+    // ---- note lock --------------------------------------------------------
+    // All return {ok, error}. lockNote leaves the note unlocked for this
+    // session (macOS grammar: tap the lock to hide it); relockNote /
+    // lockAll drop the session key + plaintext immediately.
+    Q_INVOKABLE QVariantMap lockNote(const QString& id, const QString& password);
+    Q_INVOKABLE QVariantMap unlockNote(const QString& id, const QString& password);
+    Q_INVOKABLE QVariantMap relockNote(const QString& id);
+    Q_INVOKABLE QVariantMap lockAll();
+    Q_INVOKABLE QVariantMap removeLock(const QString& id, const QString& password);
+    Q_INVOKABLE QVariantMap changeLockPassword(const QString& id,
+                                               const QString& oldPassword,
+                                               const QString& newPassword);
+    Q_INVOKABLE bool anySessionUnlocked() const { return !m_session.isEmpty(); }
+
     // Rich-text formatting on the editor's QQuickTextDocument.
     // kind: bold|italic|underline|strike|code|heading|subheading|body|
     //       monospaced|bullet|numbered|checklist|checkdone|quote|table
@@ -64,9 +108,23 @@ public:
     Q_INVOKABLE QString initialState() const;
 signals: void changed();
 private:
+    // Session-only unlock state: never persisted, cleansed on relock.
+    struct SessionUnlock {
+        QByteArray key;              // derived AES-256 key
+        QString body;                // decrypted rich-text body
+        QVariantList attachments;    // payload metadata {id,name,mime,size,enc}
+    };
     void sortNotes();
     void persist();
     void persistFolders();
+    // QML-facing view: strips lock cipher material, hides body/preview/
+    // attachments of a locked note that is not session-unlocked.
     QVariantMap enriched(const QVariantMap& m) const;
+    static bool isLocked(const QVariantMap& m);
+    // Re-encrypt session plaintext into the stored map (fresh IV).
+    bool sealSession(const QString& id);
+    void dropSession(const QString& id); // cleanse key, delete temp files
+    QString sessionTempDir(const QString& id) const;
     QVariantList m_notes; QStringList m_folders; QString m_error;
+    QHash<QString, SessionUnlock> m_session;
 };
