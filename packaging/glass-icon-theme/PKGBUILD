@@ -1,0 +1,37 @@
+# Vision OS icon theme package: MacTahoe (vinceliuice/MacTahoe-icon-theme,
+# locked by Pratik Dec 18, 2026 — use the repo, no recreation).
+# Upstream clone pinned at assets/icon-theme-src/upstream
+# (commit 839848b9a8a38a92a6936e30c4abe35cc6f2546d, 2026-09-10).
+# Data files only: upstream install.sh is never executed;
+# install-theme.sh copies src/+links/ and adds org.glassos.* aliases
+# (assets/icon-theme-src/aliases.tsv, generic alternatives for
+# Apple-trademark glyphs). GPL-3.0: COPYING/AUTHORS ship in every
+# theme dir + /usr/share/licenses; source = upstream repo + aliases.
+pkgname=glass-icon-theme
+pkgver=0.1.0
+pkgrel=2
+pkgdesc="Vision OS icon theme (MacTahoe upstream, GPL-3.0, org.glassos aliases)"
+arch=('any')
+url="https://github.com/vinceliuice/MacTahoe-icon-theme"
+license=('GPL-3.0-only')
+depends=('hicolor-icon-theme')
+optdepends=('breeze-icons: Inherits fallback named in index.theme'
+            'gtk3: gtk-update-icon-cache')
+source=()
+sha256sums=()
+
+package() {
+  local root="$startdir/../.."
+  bash "$startdir/install-theme.sh" \
+    "$root/assets/icon-theme-src/upstream" \
+    "$pkgdir/usr/share/icons" \
+    "$root/assets/icon-theme-src/aliases.tsv"
+  install -Dm644 "$root/assets/icon-theme-src/upstream/COPYING" \
+    "$pkgdir/usr/share/licenses/$pkgname/COPYING"
+  install -Dm644 "$root/assets/icon-theme-src/upstream/AUTHORS" \
+    "$pkgdir/usr/share/licenses/$pkgname/AUTHORS"
+  install -Dm644 "$root/assets/icon-theme-src/README.md" \
+    "$pkgdir/usr/share/doc/$pkgname/README.md"
+  install -Dm644 "$root/assets/icon-theme-src/aliases.tsv" \
+    "$pkgdir/usr/share/doc/$pkgname/aliases.tsv"
+}
