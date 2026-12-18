@@ -214,6 +214,11 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         : language.startsWith("Hindi") ? "hi_IN.UTF-8"
         : language.startsWith("Marathi") ? "mr_IN.UTF-8"
         : language.contains("India") ? "en_IN.UTF-8" : "en_US.UTF-8";
+    // locale.gen spells Indian locales without the codeset suffix
+    // ("#en_IN UTF-8", "#hi_IN UTF-8"), so uncommenting by the full
+    // "en_IN.UTF-8" name matches nothing and LANG points at a locale
+    // that was never generated. Match either spelling by base code.
+    const QString localeBase = locale.section(QLatin1Char('.'), 0, 0);
     auto sh = [](const QString& script) {
         return QStringList{"bash", "-c", script};
     };
@@ -251,7 +256,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         "arch-chroot /mnt /bin/bash -c '"
         "ln -sf /usr/share/zoneinfo/" + timezone + " /etc/localtime && "
         "hwclock --systohc && "
-        "sed -i \"s/^#" + locale + "/" + locale + "/\" /etc/locale.gen && "
+        "sed -i -E \"s/^#(" + localeBase + "(\\.UTF-8)?[[:space:]])/\\1/\" /etc/locale.gen && "
         "locale-gen && echo LANG=" + locale + " > /etc/locale.conf && "
         "echo vision > /etc/hostname && "
         "printf \"HOOKS=(base systemd autodetect microcode modconf kms keyboard sd-vconsole block filesystems fsck)\\n\" > /etc/mkinitcpio.conf.d/vision.conf && "
