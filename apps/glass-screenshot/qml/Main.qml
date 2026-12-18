@@ -140,16 +140,6 @@ GlassWindow {
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter } }
           }
-          Row { anchors.right: parent.right
-                anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            GlassTextField { id: openField; width: 196; height: 36
-                             placeholder: qsTr("Open an image…")
-                             anchors.verticalCenter: parent.verticalCenter
-                             onAccepted: Shot.openExisting(openField.text) }
-            GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                GlassIconButton { icon: "image"; label: qsTr("Open Image")
-                                  enabled: openField.text.length > 0
-                                  onClicked: Shot.openExisting(openField.text) } } }
         }
         Text { width: parent.width; elide: Text.ElideRight
                color: Theme.muted
@@ -163,7 +153,7 @@ GlassWindow {
 
         // ---- Stage with floating markup capsule ----
         Item { id: stage; width: parent.width
-               height: parent.height - (Shot.recents.length > 0 ? 344 : 226)
+               height: parent.height - (Shot.recents.length > 0 ? 352 : 234)
                Behavior on height { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
             Rectangle { anchors.fill: parent; radius: 14; color: Theme.grouped
@@ -195,6 +185,8 @@ GlassWindow {
                         duration: Theme.reduceMotion ? 0 : 320
                         easing.type: Easing.OutCubic } } }
             Canvas { id: canvas; anchors.fill: parent
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.clearRect(0, 0, width, height)
@@ -205,12 +197,17 @@ GlassWindow {
                     for (var i = 0; i < all.length; i++) {
                         var s = all[i]
                         if (s.points.length === 0) continue
+                        // Points are normalised to the stage.
+                        var pts = []
+                        for (var k = 0; k < s.points.length; k++)
+                            pts.push({ x: s.points[k].x * width,
+                                       y: s.points[k].y * height })
                         if (s.tool === "text") {
                             ctx.globalAlpha = 1
                             ctx.fillStyle = s.color
                             ctx.font = "600 " + (15 + s.width * 3)
                                        + "px sans-serif"
-                            ctx.fillText(s.text, s.points[0].x, s.points[0].y)
+                            ctx.fillText(s.text, pts[0].x, pts[0].y)
                             continue
                         }
                         ctx.globalAlpha = s.tool === "highlight" ? 0.35 : 1
@@ -218,12 +215,12 @@ GlassWindow {
                         ctx.lineWidth = s.tool === "highlight"
                                         ? s.width * 3 : s.width
                         ctx.beginPath()
-                        var a = s.points[0]
-                        var b = s.points[s.points.length - 1]
-                        if (s.tool === "rect" && s.points.length > 1) {
+                        var a = pts[0]
+                        var b = pts[pts.length - 1]
+                        if (s.tool === "rect" && pts.length > 1) {
                             ctx.rect(Math.min(a.x, b.x), Math.min(a.y, b.y),
                                      Math.abs(b.x - a.x), Math.abs(b.y - a.y))
-                        } else if (s.tool === "ellipse" && s.points.length > 1) {
+                        } else if (s.tool === "ellipse" && pts.length > 1) {
                             var cx = (a.x + b.x) / 2, cy = (a.y + b.y) / 2
                             var rx = Math.abs(b.x - a.x) / 2
                             var ry = Math.abs(b.y - a.y) / 2
@@ -236,9 +233,9 @@ GlassWindow {
                             }
                         } else {
                             ctx.moveTo(a.x, a.y)
-                            for (var j = 1; j < s.points.length; j++)
-                                ctx.lineTo(s.points[j].x, s.points[j].y)
-                            if (s.tool === "arrow" && s.points.length > 1) {
+                            for (var j = 1; j < pts.length; j++)
+                                ctx.lineTo(pts[j].x, pts[j].y)
+                            if (s.tool === "arrow" && pts.length > 1) {
                                 var ang2 = Math.atan2(b.y - a.y, b.x - a.x)
                                 var head = 14 + s.width * 2
                                 ctx.moveTo(b.x, b.y)
@@ -267,14 +264,16 @@ GlassWindow {
                         }
                         win.currentStroke = { tool: win.tool, color: win.ink,
                                               width: win.strokeWidth,
-                                              points: [{ x: mouse.x,
-                                                         y: mouse.y }] }
+                                              points: [{ x: mouse.x / canvas.width,
+                                                         y: mouse.y / canvas.height }] }
                         win.redraw()
                     }
                     onPositionChanged: function(mouse) {
                         if (!win.currentStroke) return
                         var s = win.currentStroke
-                        s.points = s.points.concat([{ x: mouse.x, y: mouse.y }])
+                        s.points = s.points.concat(
+                            [{ x: mouse.x / canvas.width,
+                               y: mouse.y / canvas.height }])
                         win.currentStroke = s; win.redraw()
                     }
                     onReleased: {
@@ -297,8 +296,8 @@ GlassWindow {
                             tool: "text", color: win.ink,
                             width: win.strokeWidth,
                             text: textField.text.trim(),
-                            points: [{ x: win.textDraft.x,
-                                       y: win.textDraft.y }] }])
+                            points: [{ x: win.textDraft.x / stage.width,
+                                       y: win.textDraft.y / stage.height }] }])
                         win.redoStack = []
                         win.redraw()
                     }
@@ -368,7 +367,7 @@ GlassWindow {
                                 duration: Theme.fadeMs
                                 easing.type: Easing.OutCubic } }
                             Rectangle { anchors.centerIn: parent
-                                width: 26; height: 26; radius: 13
+                                width: 24; height: 24; radius: 12
                                 color: "transparent"; border.width: 2
                                 border.color: Theme.accent
                                 opacity: win.ink === swatch.modelData ? 1 : 0
@@ -408,7 +407,9 @@ GlassWindow {
 
         // ---- Recents ----
         Column { width: parent.width; spacing: 8
-            Row { width: parent.width; spacing: 8
+            Item { width: parent.width; height: 36
+            Row { anchors.left: parent.left; spacing: 8
+                  anchors.verticalCenter: parent.verticalCenter
                 Text { text: qsTr("Recent Captures"); color: Theme.text
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold
@@ -428,13 +429,24 @@ GlassWindow {
                             onClicked: Shot.refreshRecents() }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Refresh recents") } } }
+            Row { anchors.right: parent.right; spacing: 8
+                  anchors.verticalCenter: parent.verticalCenter
+                GlassTextField { id: openField; width: 196; height: 36
+                                 placeholder: qsTr("Open an image…")
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 onAccepted: Shot.openExisting(openField.text) }
+                GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                    GlassIconButton { icon: "image"; label: qsTr("Open Image")
+                                      enabled: openField.text.length > 0
+                                      onClicked: Shot.openExisting(openField.text) } } }
+            }
             Text { visible: Shot.recents.length === 0
                    width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
                    text: qsTr("No captures in Pictures yet. New captures and annotated copies appear here, newest first.") }
             ListView { width: parent.width
-                       height: Shot.recents.length > 0 ? 118 : 0
+                       height: Shot.recents.length > 0 ? 124 : 0
                        visible: Shot.recents.length > 0
                        orientation: ListView.Horizontal; spacing: 12; clip: true
                        model: Shot.recents
@@ -448,7 +460,7 @@ GlassWindow {
                                               === recent.modelData.path
                                               ? Theme.accent : Theme.hairline
                                 scale: recentArea.containsMouse
-                                       && !Theme.reduceMotion ? 1.02 : 1
+                                       && !Theme.reduceMotion ? 0.98 : 1
                                 Behavior on scale { NumberAnimation {
                                     duration: Theme.fadeMs
                                     easing.type: Easing.OutCubic } }
