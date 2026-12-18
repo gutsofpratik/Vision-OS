@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Calculator
+Comment=Basic and scientific, with tape and memory
+Exec=glass-calculator
+Icon=org.glassos.Calculator
+Terminal=false
+Categories=Utility;Calculator;
