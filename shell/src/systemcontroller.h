@@ -17,6 +17,11 @@ class SystemController : public QObject {
     QML_SINGLETON
     Q_PROPERTY(bool wifiOn READ wifiOn NOTIFY changed)
     Q_PROPERTY(bool wifiAvailable READ wifiAvailable NOTIFY changed)
+    // Active VPN/WireGuard connection from NetworkManager (empty
+    // name = none active). MenuBar shows it only while Settings >
+    // VPN > Show VPN status in menu bar is on.
+    Q_PROPERTY(bool vpnActive READ vpnActive NOTIFY changed)
+    Q_PROPERTY(QString vpnName READ vpnName NOTIFY changed)
     Q_PROPERTY(bool bluetoothOn READ bluetoothOn NOTIFY changed)
     Q_PROPERTY(bool bluetoothAvailable READ bluetoothAvailable NOTIFY changed)
     Q_PROPERTY(int volume READ volume NOTIFY changed)
@@ -43,6 +48,8 @@ public:
     ~SystemController() override;
     bool wifiOn() const { return m_wifi; }
     bool wifiAvailable() const { return m_wifiAvail; }
+    bool vpnActive() const { return !m_vpnName.isEmpty(); }
+    QString vpnName() const { return m_vpnName; }
     bool bluetoothOn() const { return m_bt; }
     bool bluetoothAvailable() const { return m_btAvail; }
     int volume() const { return m_vol; }          // -1 = no sink / wpctl missing
@@ -90,11 +97,29 @@ private:
     QString backlightDir() const;
     void setCapsLock(bool on,bool known,const QString& source);
     void noteClipboard();
+    // 30s network poll: VPN state for the menu bar + the Settings >
+    // Wi-Fi > Notify when a known network is available consumer.
+    // Known = saved 802-11-wireless profile SSID (hotspot excluded);
+    // available = in NetworkManager's cached scan, not the network
+    // already joined. Edge-triggered: one notification when a known
+    // SSID appears, re-armed only after it leaves range (or the
+    // pref is switched on). First poll after start seeds silently
+    // so a shell restart never re-notifies what is already here.
+    void refreshNetwork();
+    void checkKnownWifi();
+    void notifyKnownNetworks(const QStringList& ssids);
     bool m_wifi=false,m_wifiAvail=false,m_bt=false,m_btAvail=false,m_muted=false;
     bool m_authenticating=false;
     bool m_capsLock=false,m_capsKnown=false;
     QString m_capsSource;
     QTimer m_capsTimer;
+    QTimer m_netTimer;
+    QString m_vpnName;
+    QStringList m_knownSsids;      // cached saved-profile SSIDs
+    qint64 m_knownSsidsAt = 0;     // ms epoch of last cache fill
+    QStringList m_knownInRange;    // last poll's available known set
+    bool m_notifyPrefWas = false;
+    bool m_netSeeded = false;
     QVector<int> m_evdevFds;   // readable keyboards with a Caps LED
     int m_capsPolls=0;
     int m_vol=-1,m_bright=-1,m_batt=-1;

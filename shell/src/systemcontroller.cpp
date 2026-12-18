@@ -10,6 +10,9 @@
 #include <QSettings>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QDateTime>
+#include <QDBusInterface>
+#include <QDBusMessage>
 #ifdef __linux__
 #include <fcntl.h>
 #include <linux/input.h>
@@ -36,6 +39,13 @@ SystemController::SystemController(QObject* p):QObject(p){
     if (QClipboard* clip = QGuiApplication::clipboard())
         connect(clip, &QClipboard::dataChanged, this,
                 &SystemController::noteClipboard);
+    // Network poll (VPN menu-bar state + known-network notify).
+    // 30s matches NetworkManager's own background scan cadence
+    // closely enough without waking the radio ourselves: the scan
+    // list read below is NM's cache, never a forced rescan.
+    connect(&m_netTimer,&QTimer::timeout,this,
+            &SystemController::refreshNetwork);
+    m_netTimer.start(30000);
 }
 SystemController::~SystemController(){
 #ifdef __linux__
@@ -121,6 +131,147 @@ bool SystemController::run(const QString& prog,const QStringList& args,QString* 
     if(!pr.waitForFinished(3000)) return false;
     if(out) *out=QString::fromUtf8(pr.readAllStandardOutput()).trimmed();
     return pr.exitStatus()==QProcess::NormalExit && pr.exitCode()==0;
+}
+// nmcli -t escapes ':' and '\' inside fields with a backslash.
+static QStringList splitTerseLine(const QString& line){
+    QStringList fields; QString cur;
+    for(int i=0;i<line.size();++i){
+        const QChar c=line.at(i);
+        if(c==QLatin1Char('\\') && i+1<line.size()){ cur+=line.at(++i); continue; }
+        if(c==QLatin1Char(':')){ fields.append(cur); cur.clear(); continue; }
+        cur+=c;
+    }
+    fields.append(cur);
+    return fields;
+}
+static bool sharedPrefOn(const char* key,bool fallback){
+    const QVariant v=GlassWallpaper::sharedGet(
+        QStringLiteral("customize/")+QLatin1String(key),QVariant());
+    if(!v.isValid() || v.toString().isEmpty()) return fallback;
+    return v.toBool() || v.toString()==QLatin1String("true")
+        || v.toString()==QLatin1String("1");
+}
+void SystemController::refreshNetwork(){
+    QString o;
+    const bool avail=run(QStringLiteral("nmcli"),
+        {QStringLiteral("radio"),QStringLiteral("wifi")},&o);
+    const bool wifi=avail && o==QLatin1String("enabled");
+    QString vpn;
+    if(run(QStringLiteral("nmcli"),
+           {QStringLiteral("-t"),QStringLiteral("-f"),
+            QStringLiteral("NAME,TYPE"),QStringLiteral("connection"),
+            QStringLiteral("show"),QStringLiteral("--active")},&o)){
+        for(const QString& line:o.split(QLatin1Char('\n'),
+                                        Qt::SkipEmptyParts)){
+            const QStringList f=splitTerseLine(line);
+            if(f.size()>=2 && (f.at(1)==QLatin1String("vpn")
+                               || f.at(1)==QLatin1String("wireguard"))){
+                vpn=f.at(0); break;
+            }
+        }
+    }
+    const bool dirty = avail!=m_wifiAvail || wifi!=m_wifi
+        || vpn!=m_vpnName;
+    m_wifiAvail=avail; m_wifi=wifi; m_vpnName=vpn;
+    if(dirty) emit changed();
+    checkKnownWifi();
+}
+void SystemController::checkKnownWifi(){
+    const bool pref=sharedPrefOn(
+        "wi-fi-notify-when-a-known-network-is-available",false);
+    if(!pref){
+        m_notifyPrefWas=false; m_knownInRange.clear();
+        m_netSeeded=true; // enabling later notifies what is here
+        return;
+    }
+    if(!m_notifyPrefWas) m_knownInRange.clear(); // just switched on
+    m_notifyPrefWas=true;
+    if(!m_wifi){ m_knownInRange.clear(); m_netSeeded=true; return; }
+    // Saved-profile SSIDs, cached 5 minutes: profile name is not
+    // always the SSID, and the hotspot profile (mode ap) is our own
+    // network, never a "known network available" to join.
+    const qint64 now=QDateTime::currentMSecsSinceEpoch();
+    if(now-m_knownSsidsAt>300000){
+        QString o;
+        if(!run(QStringLiteral("nmcli"),
+                {QStringLiteral("-t"),QStringLiteral("-f"),
+                 QStringLiteral("NAME,UUID,TYPE"),
+                 QStringLiteral("connection"),
+                 QStringLiteral("show")},&o))
+            return; // NM unreadable: keep last state, never guess
+        QStringList ssids;
+        for(const QString& line:o.split(QLatin1Char('\n'),
+                                        Qt::SkipEmptyParts)){
+            const QStringList f=splitTerseLine(line);
+            if(f.size()<3 || f.at(2)!=QLatin1String("802-11-wireless"))
+                continue;
+            QString g;
+            if(!run(QStringLiteral("nmcli"),
+                    {QStringLiteral("-g"),
+                     QStringLiteral("802-11-wireless.ssid,"
+                                    "802-11-wireless.mode"),
+                     QStringLiteral("connection"),
+                     QStringLiteral("show"),QStringLiteral("uuid"),
+                     f.at(1)},&g))
+                continue;
+            const QStringList vals=g.split(QLatin1Char('\n'));
+            const QString ssid=vals.value(0);
+            if(!ssid.isEmpty()
+               && vals.value(1).trimmed()!=QLatin1String("ap")
+               && !ssids.contains(ssid))
+                ssids.append(ssid);
+        }
+        m_knownSsids=ssids; m_knownSsidsAt=now;
+    }
+    if(m_knownSsids.isEmpty()){
+        m_knownInRange.clear(); m_netSeeded=true; return;
+    }
+    QString o;
+    if(!run(QStringLiteral("nmcli"),
+            {QStringLiteral("-t"),QStringLiteral("-f"),
+             QStringLiteral("SSID,IN-USE"),QStringLiteral("device"),
+             QStringLiteral("wifi"),QStringLiteral("list")},&o))
+        return;
+    QStringList inRange;
+    for(const QString& line:o.split(QLatin1Char('\n'),
+                                    Qt::SkipEmptyParts)){
+        const QStringList f=splitTerseLine(line);
+        if(f.size()<2) continue;
+        const QString ssid=f.at(0);
+        // Already joined is not "available"; hidden (empty) SSIDs
+        // cannot be matched to a saved profile by name.
+        if(ssid.isEmpty() || f.at(1).trimmed()==QLatin1String("*"))
+            continue;
+        if(m_knownSsids.contains(ssid) && !inRange.contains(ssid))
+            inRange.append(ssid);
+    }
+    QStringList fresh;
+    for(const QString& ssid:inRange)
+        if(!m_knownInRange.contains(ssid)) fresh.append(ssid);
+    const bool seed=!m_netSeeded;
+    m_knownInRange=inRange; m_netSeeded=true;
+    if(!seed && !fresh.isEmpty()) notifyKnownNetworks(fresh);
+}
+void SystemController::notifyKnownNetworks(const QStringList& ssids){
+    // Through org.freedesktop.Notifications like any app: the
+    // shell's own NotificationServer normally owns it (banners +
+    // centre + Focus policy all apply); if another daemon owns it,
+    // that daemon shows it instead. No owner = no notification,
+    // never a fake banner drawn behind the server's back.
+    QDBusInterface bus(QStringLiteral("org.freedesktop.Notifications"),
+                       QStringLiteral("/org/freedesktop/Notifications"),
+                       QStringLiteral("org.freedesktop.Notifications"),
+                       QDBusConnection::sessionBus());
+    if(!bus.isValid()) return;
+    const QString summary=ssids.size()==1
+        ? tr("Known Wi-Fi network available")
+        : tr("Known Wi-Fi networks available");
+    const QString body=ssids.size()==1
+        ? tr("\u201C%1\u201D is in range.").arg(ssids.first())
+        : tr("%1 are in range.").arg(ssids.join(QStringLiteral(", ")));
+    bus.asyncCall(QStringLiteral("Notify"),QStringLiteral("Vision"),
+                  uint(0),QString(),summary,body,QStringList(),
+                  QVariantMap(),-1);
 }
 QString SystemController::backlightDir() const {
     const QStringList entries=QDir(QStringLiteral("/sys/class/backlight"))
