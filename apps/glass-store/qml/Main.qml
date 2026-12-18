@@ -495,3 +495,107 @@ GlassWindow {
                                    font.weight: Font.Bold; lineHeight: 1.15 }
                             Text { width: parent.width; wrapMode: Text.Wrap
                                    text: qsTr("Check a Windows, Android or macOS file before you open it.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35 } }
+                        MouseArea { anchors.fill: parent
+                                    onClicked: win.page = "compat" }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Compatibility") } }
+
+                // ---------- Categories chips ----------
+                Flow { visible: win.page === "categories"
+                       width: parent.width; spacing: 8
+                    Repeater { model: Store.categories
+                        delegate: GlassButton { id: catBtn
+                            required property var modelData
+                            label: catBtn.modelData.name; enabled: !Store.busy
+                            primary: win.currentCategory === catBtn.modelData.name
+                            onClicked: { win.currentCategory = catBtn.modelData.name
+                                         win.selected = null
+                                         Store.browseCategory(catBtn.modelData.name) } } } }
+
+                Flow { visible: win.page === "discover" && Store.recentSearches.length > 0
+                       width: parent.width; spacing: 8
+                    Text { text: qsTr("Recent"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.callout
+                           font.weight: Font.DemiBold }
+                    Repeater { model: Store.recentSearches
+                        delegate: GlassButton { id: recentBtn
+                            required property string modelData
+                            label: recentBtn.modelData; enabled: !Store.busy
+                            onClicked: Store.search(recentBtn.modelData) } }
+                    GlassButton { label: qsTr("Clear")
+                                  onClicked: Store.clearRecentSearches() } }
+                // ---------- Results (Discover + categories) ----------
+                Column { visible: win.browsePage; width: parent.width; spacing: 6
+                    Row { width: parent.width; spacing: 12
+                        Column { width: parent.width - 190; spacing: 2
+                            Text { text: win.page === "discover"
+                                         ? qsTr("From Arch + your remotes")
+                                         : (win.currentCategory
+                                            ? win.currentCategory + qsTr(" apps")
+                                            : qsTr("Pick a category"))
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.title2
+                                   font.weight: Font.Bold }
+                            Text { text: Store.results.length > 0
+                                         ? qsTr("%1 real results — review size, runtime and permissions before installing.").arg(Store.results.length)
+                                         : qsTr("Nothing to show yet — search or pick a category.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout } }
+                        GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                            options: [{ label: qsTr("Name"), value: "name" },
+                                      { label: qsTr("Version"), value: "version" }]
+                            value: win.sortMode
+                            onChanged: value => win.sortMode = value } }
+                    Item { width: 1; height: 6 }
+                    Repeater { model: win.displayResults
+                        delegate: Item { id: row; required property var modelData
+                            readonly property bool expanded: win.selected !== null
+                                && win.selected.appId === row.modelData.appId
+                            width: pageCol.width
+                            height: expanded ? 68 + detailCol.implicitHeight + 14 : 68
+                            Behavior on height {
+                                NumberAnimation { duration: Theme.springMs
+                                                  easing.type: Easing.OutCubic } }
+                            Rectangle { anchors.fill: parent; radius: 12
+                                color: row.expanded ? Theme.hover
+                                       : (rowArea.containsMouse ? Theme.hover
+                                                                : "transparent") }
+                            AppTile { x: 6; y: 12; name: row.modelData.name }
+                            Column { anchors.left: parent.left; anchors.leftMargin: 62
+                                     anchors.right: parent.right
+                                     anchors.rightMargin: 150; y: 14; spacing: 2
+                                Row { spacing: 8
+                                    Text { text: row.modelData.name
+                                           color: Theme.text; font.family: Theme.font
+                                           font.pixelSize: Theme.title3
+                                           font.weight: Font.DemiBold }
+                                    LaneBadge { lane: row.modelData.lane
+                                                score: row.modelData.score
+                                                anchors.verticalCenter: parent.verticalCenter } }
+                                Text { width: parent.width; elide: Text.ElideRight
+                                       text: (row.modelData.description
+                                              ? row.modelData.description + " · " : "")
+                                             + row.modelData.version + " · "
+                                             + (row.modelData.source || "Flatpak")
+                                             + (row.modelData.remotes
+                                                ? " · " + row.modelData.remotes : "")
+                                             + (row.modelData.installed
+                                                ? qsTr(" · installed") : "")
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout } }
+                            GetPill { anchors.right: parent.right
+                                      anchors.rightMargin: 6; y: 20
+                                      enabled: !Store.busy
+                                      onClicked: win.askInstall(row.modelData) }
+                            // Expanded detail: description, actions, live output
+                            Column { id: detailCol; visible: row.expanded
+                                     opacity: row.expanded ? 1 : 0
+                                     Behavior on opacity {
+                                         NumberAnimation {
+                                             duration: Theme.fadeMs
+                                             easing.type: Easing.OutCubic } }
+                                     anchors.left: parent.left; anchors.leftMargin: 62
+                                     anchors.right: parent.right
+                                     anchors.rightMargin: 12; y: 68; spacing: 10
