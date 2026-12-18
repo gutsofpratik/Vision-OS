@@ -241,3 +241,19 @@ Window {
                                     onClicked: win.mutate(hiddenRow.modelData.id,
                                         function(w) { w.visible = true }) } } }
                         Text { visible: win.shown().length === 0 && !win.editing
+                               text: "All widgets are hidden."
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: 12; wrapMode: Text.Wrap
+                               width: widgetCol.width }
+                    }
+                }
+            }
+        }
+    }
+    Shortcut { sequence: "Escape"; enabled: win.open
+               onActivated: ShellState.widgetsOpen = false }
+    onVisibleChanged: {
+        if (visible) { win.refreshClock(); System.refresh() }
+        else win.editing = false
+    }
+}
