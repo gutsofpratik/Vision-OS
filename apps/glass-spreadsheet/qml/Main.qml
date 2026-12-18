@@ -126,3 +126,11 @@ GlassWindow {
                                            anchors.verticalCenter: parent.verticalCenter
                                            elide: Text.ElideRight; color: Theme.text
                                            font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                           text: win.shown.length > cellRect.index ? win.shown[cellRect.index] : "" }
+                                    MouseArea { anchors.fill: parent
+                                                onClicked: win.select(cellRect.index)
+                                                onDoubleClicked: formulaField.forceActiveFocus() } } } } } } } }
+        Text { x: 16; width: parent.width - 32; wrapMode: Text.Wrap; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.fontSize
+               text: win.status + qsTr(" 12×20 grid. Formulas: + − * /, parentheses, cell refs, SUM/AVERAGE/MIN/MAX/COUNT over ranges. Arrow keys move, Delete clears.") } }
+}
