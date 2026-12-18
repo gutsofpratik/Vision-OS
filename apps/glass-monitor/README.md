@@ -49,3 +49,29 @@ column with hairline separators (width follows the sheet, no fixed
 520px overflow), Suspend/Resume left, Refresh (re-queries the real
 process) + Done right. No other dialogs added; quit/suspend keep
 their existing paths.
+
+Column chooser (Dec 19, 2026): right-click any column header (or
+View options > Columns…) for a checkmarked per-tab chooser, macOS
+grammar — Process Name/Interface locked ("Always shown"), Reset
+Columns returns to the shipped defaults, hiding the sorted column
+falls back to the tab's default sort. Choices persist per tab in
+QSettings (`columns/<tab>`, src/columns.* owns catalog/defaults/
+sanitize; stored values are never trusted — unknown/duplicate keys
+dropped, locked column re-added, catalog order). Defaults are
+exactly the pre-chooser columns, so nothing changes until touched.
+New optional columns from data the sampler already collects:
+process tabs gain Memory/% Memory/% CPU/CPU Time/Bytes Read/Bytes
+Written/I/O rate cross-tab plus State (Running/Sleeping/… words)
+and Parent PID; Network gains Errors, Dropped (in · out from
+/proc/net/dev), MTU and Link State (sysfs, "—" when absent).
+Header sorting is now by numeric value everywhere (humanised
+strings sorted lexically before: "9 KB/s" beat "10 MB/s") via
+numeric companion keys. With every column on at minimum window
+width the name column keeps 140px and the rightmost columns clip
+until the window widens. Harness: tests/run-columns-test.sh (94 checks). Verified Dec 19:
+harness 94/94, full app build clean (Qt 6.4, against build/prefix
+glass-ui), qmllint 0 warnings, offscreen smoke 5 s with seeded
+column settings (incl. a bogus key) — no QML errors. Right-click
+menu interaction itself still needs a real session.
+Still missing: per-process network/GPU (eBPF/root accounting),
+sample-process stack traces.
