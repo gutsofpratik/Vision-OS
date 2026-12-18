@@ -3,12 +3,19 @@
 # Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-settings
 pkgver=0.1.0
-pkgrel=6
+pkgrel=7
 pkgdesc="Vision OS Settings: System-Settings-like panes with search-to-row"
 arch=('x86_64')
 url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
-depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+# kscreen = kscreen-doctor (display outputs), libpulse = pactl (balance),
+# xdg-utils = xdg-mime/xdg-settings (default apps). Daemon-backed panes
+# (upower, power-profiles-daemon, cups) and the rest of the backend tools
+# (networkmanager, bluez-utils, wireplumber, brightnessctl, flatpak,
+# pacman-contrib, polkit, snapper) ship in profile/packages.x86_64; panes
+# degrade with a labelled hint when a tool is absent.
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'kscreen' 'libpulse'
+         'xdg-utils')
 makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
