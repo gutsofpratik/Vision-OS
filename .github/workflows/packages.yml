@@ -13,22 +13,34 @@ jobs:
     container: archlinux:latest
     steps:
       - uses: actions/checkout@v4
+      - name: Enable GitHub Pages
+        uses: actions/configure-pages@v5
+        with:
+          enablement: true
       - name: Install build deps
-        run: pacman -Syu --noconfirm base-devel git cmake qt6-base qt6-declarative kwin layer-shell-qt || true
+        run: pacman -Syu --noconfirm base-devel git cmake ninja qt6-base qt6-declarative qt6-multimedia qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib
       - name: Build packages
         run: |
           useradd -m builder || true
+          chown -R builder:builder "$GITHUB_WORKSPACE"
           mkdir -p repo/x86_64
+          built=0; failed=""
           for d in packaging/*/; do
             [ -f "$d/PKGBUILD" ] || continue
             echo "== $d"
-            (cd "$d" && su builder -c "makepkg -f --noconfirm --nodeps" ) || echo "WARN build failed: $d"
-            cp "$d"/*.pkg.tar.* repo/x86_64/ 2>/dev/null || true
+            if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
+              cp "$d"/*.pkg.tar.* repo/x86_64/ 2>/dev/null && built=$((built+1))
+            else
+              echo "::warning::build failed: $d"; failed="$failed $d"
+            fi
           done
+          echo "built=$built failed:$failed"
+          ls -la repo/x86_64/
+          [ "$built" -gt 0 ] || { echo "::error::zero packages built"; exit 1; }
       - name: Create pacman repo database
         run: |
           cd repo/x86_64
-          repo-add visionos.db.tar.gz *.pkg.tar.* || repo-add visionos.db.tar.gz
+          repo-add visionos.db.tar.gz *.pkg.tar.*
           ln -sf visionos.db.tar.gz visionos.db
           ln -sf visionos.files.tar.gz visionos.files || true
       - name: Publish repo to GitHub Pages
