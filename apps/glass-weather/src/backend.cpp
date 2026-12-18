@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "placeorder.h"
 #include <algorithm>
 #include <functional>
 #include <QDate>
@@ -575,6 +576,18 @@ void WeatherBackend::removePlace(int index) {
         m_selected = qMax(0, int(m_places.size()) - 1);
     save();
     emit changed();
+}
+
+bool WeatherBackend::movePlace(int from, int to) {
+    if (!weatherplaces::movePlace(m_places, m_selected, from, to))
+        return false;
+    save(); // sidebar order + adjusted selection persist together
+    emit changed();
+    return true;
+}
+
+bool WeatherBackend::movePlaceBy(int index, int delta) {
+    return movePlace(index, index + delta);
 }
 
 void WeatherBackend::refreshAll() {
