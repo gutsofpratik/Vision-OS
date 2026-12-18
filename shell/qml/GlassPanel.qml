@@ -26,10 +26,17 @@ Item {
         anchors.leftMargin: 2; anchors.rightMargin: 2
         radius: root.radius; color: Theme.shadow; opacity: 0.5 }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
-        color: root.color; border.color: root.borderColor; border.width: 1
+        color: root.color; border.width: 1
+        border.color: Theme.reduceTransparency
+                      ? (Theme.light ? Qt.rgba(0,0,0,0.22)
+                                     : Qt.rgba(1,1,1,0.30))
+                      : root.borderColor
         // Diagonal sheen: light entering from the top-left, like the
         // prototype's glass. Kept faint so content stays readable.
         Rectangle { anchors.fill: parent; anchors.margins: 1
+            // Reduce Transparency = flat opaque panel (mac grammar):
+            // no sheen gradient, no specular edge, firmer border.
+            visible: !Theme.reduceTransparency
             radius: root.radius - 1
             gradient: Gradient {
                 orientation: Gradient.Horizontal
@@ -43,6 +50,7 @@ Item {
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
             anchors.left: parent.left; anchors.leftMargin: root.radius
             anchors.right: parent.right; anchors.rightMargin: root.radius
-            height: 1; color: Theme.highlight; opacity: 0.8 }
+            height: 1; color: Theme.highlight; opacity: 0.8
+            visible: !Theme.reduceTransparency }
     }
 }
