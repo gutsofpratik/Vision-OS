@@ -265,3 +265,101 @@ GlassWindow {
                                      spacing: 8
                                 Row { width: parent.width; spacing: 8
                                     Text { id: toTitle
+                                           text: win.langName(win.toLang)
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.title3
+                                           font.weight: Font.DemiBold
+                                           anchors.verticalCenter: parent.verticalCenter }
+                                    Item { width: parent.width - toTitle.width
+                                                  - toActions.width - 16
+                                           height: 1 }
+                                    GlassGroup { id: toActions
+                                        GlassIconButton { icon: "star"
+                                            label: qsTr("Favourite")
+                                            selected: win.isFav(input.text.trim())
+                                            enabled: input.text.trim().length > 0 && win.known > 0
+                                            onClicked: Translator.toggleFavourite(input.text.trim(),
+                                                win.result, win.fromLang, win.toLang) }
+                                        GlassIconButton {
+                                            icon: win.copied ? "check" : "copy"
+                                            label: win.copied ? qsTr("Copied") : qsTr("Copy")
+                                            enabled: win.result.length > 0
+                                            onClicked: { Translator.copyText(win.result)
+                                                         win.copied = true; copiedTimer.restart() } } } }
+                                Item { id: resultPane
+                                       width: parent.width; height: 124
+                                    SequentialAnimation { id: resultFade
+                                        NumberAnimation { target: resultPane
+                                            property: "opacity"; to: 0.3
+                                            duration: Theme.fadeMs / 2 }
+                                        NumberAnimation { target: resultPane
+                                            property: "opacity"; to: 1
+                                            duration: Theme.fadeMs } }
+                                    TextEdit { anchors.fill: parent; clip: true; readOnly: true
+                                               selectByMouse: true; textFormat: TextEdit.RichText
+                                               text: win.resultRich
+                                               color: Theme.text; font.family: Theme.font
+                                               font.pixelSize: 20; wrapMode: TextEdit.Wrap }
+                                    Text { visible: win.result.length === 0
+                                           text: qsTr("Translation appears here")
+                                           color: Theme.muted; font.family: Theme.font; font.pixelSize: 20 } }
+                                Text { width: parent.width; elide: Text.ElideRight
+                                       visible: win.roman.length > 0 && win.toLang !== "en"
+                                       text: win.roman; color: Theme.accent
+                                       font.family: Theme.font; font.pixelSize: 14
+                                       font.italic: true }
+                                Flow { width: parent.width; spacing: 8
+                                    Rectangle { width: covText.implicitWidth + 20
+                                                height: 24; radius: 12
+                                                visible: win.total > 0
+                                                color: win.known === win.total
+                                                       ? Theme.selection
+                                                       : Theme.capsule
+                                                Behavior on color { ColorAnimation {
+                                                    duration: Theme.fadeMs } }
+                                                Behavior on width { NumberAnimation {
+                                                    duration: Theme.springMs
+                                                    easing.type: Easing.OutCubic } }
+                                        Text { id: covText; anchors.centerIn: parent
+                                               text: win.known === win.total
+                                                   ? qsTr("All %1 known").arg(win.total)
+                                                   : qsTr("%1 of %2 known — unknown marked [?word]")
+                                                       .arg(win.known).arg(win.total)
+                                               color: Theme.text; font.family: Theme.font
+                                               font.pixelSize: Theme.subhead } }
+                                    GlassButton { label: qsTr("Copy roman")
+                                        visible: win.roman.length > 0 && win.toLang !== "en"
+                                        onClicked: Translator.copyText(win.roman) } } } } }
+                    // suggestions
+                    Row { width: parent.width; spacing: 8
+                          visible: height > 1; clip: true
+                          height: win.suggestions.length > 0 ? 30 : 0
+                          opacity: win.suggestions.length > 0 ? 1 : 0
+                          Behavior on height { NumberAnimation {
+                              duration: Theme.springMs
+                              easing.type: Easing.OutCubic } }
+                          Behavior on opacity { NumberAnimation {
+                              duration: Theme.fadeMs } }
+                        Text { text: qsTr("Did you mean"); color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: Theme.callout
+                               anchors.verticalCenter: parent.verticalCenter }
+                        Repeater { model: win.suggestions
+                            Chip { required property var modelData
+                                   label: modelData.word; sub: modelData.gloss
+                                   onTapped: {
+                                       var t = input.text.replace(/\S+$/, modelData.word + " ")
+                                       input.text = t; win.run(); input.forceActiveFocus() } } } }
+                    // phrasebook
+                    Column { width: parent.width; spacing: 8
+                        SectionLabel { text: qsTr("Phrasebook") }
+                        Flow { width: parent.width; spacing: 8
+                            Repeater { model: Translator.phrasebook()
+                                Chip { required property string modelData; label: modelData
+                                       onTapped: { win.fromLang = "en"
+                                                   if (win.toLang === "en") win.toLang = "hi"
+                                                   input.text = modelData; win.run()
+                                                   input.forceActiveFocus() } } } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
