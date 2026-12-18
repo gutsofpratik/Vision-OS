@@ -9,22 +9,29 @@ Real device state, nothing simulated:
   name, driver, bus and pixel formats in the inspector are the
   kernel's words. A node that cannot open, or is not a capture device,
   is shown with its error instead of being hidden.
-- Still capture is real: the shutter (or Space) runs a V4L2 mmap
-  stream — MJPEG preferred, YUYV converted by hand — skips warm-up
-  frames, and saves a JPEG into ~/Pictures. Timer (Off/3s/10s) and
-  the rule-of-thirds composition grid work; failures land in the
-  status text verbatim.
+- Live preview is real QtMultimedia: selecting a device opens its
+  QCamera through a QMediaCaptureSession into the stage VideoOutput
+  (mirror toggle flips the preview to match the saved photo), and the
+  resolution request picks the closest QCameraFormat offered.
+- Still capture is real: the shutter (or Space) captures through
+  QImageCapture while the Qt camera is live, and falls back to the
+  direct V4L2 mmap stream — MJPEG preferred, YUYV converted by hand —
+  when Qt has no usable camera for the selected node. Either route
+  saves into ~/Pictures with the same naming/mirror/format rules.
+  Timer (Off/3s/10s) and the rule-of-thirds grid work; failures land
+  in the status text verbatim.
 - Recent photos strip + last-photo thumbnail open a viewer overlay
   with real dimensions/size/date and Open in Default Viewer.
 
-Honest limits, labelled in the UI: live preview and video recording
-need QtMultimedia, which is not in this build — the stage stays dark
-with the reason written on it (no fake viewfinder) and Video mode is
-disabled with its reason. Capture itself does not need QtMultimedia
-and is implemented directly on V4L2; it is compile-verified here but
-needs a real camera on the VM/PC checklist to prove end-to-end (this
-sandbox has no /dev/video device). Adding QtMultimedia (Arch
-`qt6-multimedia`) is the unlock for preview + video.
+Honest limits, labelled in the UI: no camera, no Qt match for the
+selected node, or a camera error leaves the stage dark with the
+reason written on it (no fake viewfinder) while the V4L2 shutter
+fallback stays available; video recording is not wired yet and Video
+mode stays disabled with that reason. Qt device matching is by
+QCameraDevice id (== /dev path on the V4L2 backend) else description
+vs the kernel name; Qt-only devices are listed too. Needs a real
+camera on the VM/PC checklist to prove preview + capture end-to-end
+(this sandbox has no /dev/video device).
 
 Build order: `glass-ui` first, then this package.
 
@@ -54,6 +61,13 @@ button and Esc, Mirror/Format rows anchored right; status is a
 centred glass pill under the toolbar (was over the filmstrip);
 filmstrip centres when it fits, thumbs lift, viewing ring; viewer
 fades/settles with anchored header; refresh spins; format chips wrap.
-No dialogs added (trash confirm stays). Still missing: live preview
-and video (QtMultimedia), burst, effects; capture compile-verified
-only, no camera in sandbox.
+No dialogs added (trash confirm stays). Still missing: video recording, burst, effects.
+
+QtMultimedia wiring (2026-12-18): QMediaDevices merged into the V4L2
+enumeration (qtId per entry, Qt-only devices appended, hotplug
+re-enumeration, selected-camera disconnect stops preview),
+selectDevice/attachPreview/setRequestedResolution on the backend,
+VideoOutput stage, QImageCapture shutter with V4L2 fallback
+(Multimedia in CMake + IMPORTS QtMultimedia, qt6-multimedia in the
+PKGBUILD). Code-only pass — not yet compile/run-verified; needs the
+Arch build + a real camera.
