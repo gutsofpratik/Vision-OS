@@ -7,8 +7,10 @@ import GlassCalendar
 // Calendar — macOS-first: unified glass toolbar (traffic lights,
 // segmented Day/Week/Month, search), sidebar with mini-month +
 // colour calendars + upcoming, hairline month/week/day grids, agenda
-// inspector, attached editor sheet. Local JSON events only; CalDAV
-// sync is not built yet and is labelled as such. Original design.
+// inspector, attached editor sheet. Local JSON events plus optional
+// CalDAV sync (discovery, ETag-guarded push/pull, invitations with
+// RSVP) wired to the backend; offline states are labelled honestly.
+// Original design.
 GlassWindow {
     id: win
     width: 1120; height: 740
@@ -22,6 +24,7 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
         var st = Calendar.initialState()
         if (st === "calendars" || st === "invitations") win.sidebarMode = st
+        else if (st === "account") win.openAccount()
         else if (st === "year" || st === "week") win.viewMode = st
         else if (st === "day" || st === "context" || st === "event" || st === "reminder") {
             win.viewMode = "day"
@@ -43,6 +46,28 @@ GlassWindow {
     property string viewMode: "month"          // day | week | month | year
     property string sidebarMode: "hidden"      // hidden | calendars | invitations
     property string inviteTab: "new"
+    readonly property int newInviteCount: Calendar.invitations.filter(
+        function(inv) { return !inv.selfPartstat
+                             || inv.selfPartstat === "NEEDS-ACTION" }).length
+    function openAccount() {
+        acctServer.text = Calendar.accountServer
+        acctUser.text = Calendar.accountUser
+        acctEmail.text = Calendar.accountEmail
+        acctPassword.text = ""
+        accountSheet.open()
+    }
+    function inviteWhen(inv) {
+        return Calendar.dateLabel(inv.date, "ddd d MMM")
+             + (inv.time ? " · " + win.fmt12(inv.time)
+                           + (inv.endTime ? "–" + win.fmt12(inv.endTime) : "")
+                         : " · " + qsTr("All day"))
+    }
+    function partstatLabel(inv) {
+        if (inv.selfPartstat === "ACCEPTED") return qsTr("Accepted")
+        if (inv.selfPartstat === "DECLINED") return qsTr("Declined")
+        if (inv.selfPartstat === "TENTATIVE") return qsTr("Maybe")
+        return qsTr("Needs reply")
+    }
     property string editorType: "event"        // event | reminder
     property bool inspectorOpen: false
     property bool searchOpen: false
@@ -411,6 +436,7 @@ GlassWindow {
                               if (win.viewMode !== "day") win.viewMode = "day"
                               win.openNew(win.selected, "09:00") } }
     Shortcut { sequence: "Ctrl+F"; onActivated: { win.searchOpen = true; searchField.forceFocus() } }
+    Shortcut { sequence: "Ctrl+,"; onActivated: win.openAccount() }
     Shortcut { sequence: "Ctrl+T"; onActivated: win.goToday() }
     Shortcut { sequence: "Ctrl+1"; onActivated: win.viewMode = "day" }
     Shortcut { sequence: "Ctrl+2"; onActivated: win.viewMode = "week" }
@@ -442,6 +468,7 @@ GlassWindow {
         id: field
         property alias text: input.text
         property string placeholder: ""
+        property int echoMode: TextInput.Normal
         property bool focused: input.activeFocus
         signal accepted()
         function forceFocus() { input.forceActiveFocus() }
@@ -452,6 +479,7 @@ GlassWindow {
         TextInput { id: input; anchors.fill: parent
                     anchors.leftMargin: 10; anchors.rightMargin: 10
                     verticalAlignment: TextInput.AlignVCenter; clip: true
+                    echoMode: field.echoMode
                     color: Theme.text; font.family: Theme.font
                     font.pixelSize: Theme.fontSize
                     onAccepted: field.accepted() }
@@ -535,6 +563,15 @@ GlassWindow {
                             c.beginPath(); c.moveTo(1,5); c.lineTo(4,2); c.lineTo(14,2); c.lineTo(17,5)
                             c.lineTo(17,14); c.lineTo(12,14); c.lineTo(10.5,11); c.lineTo(7.5,11)
                             c.lineTo(6,14); c.lineTo(1,14); c.closePath(); c.stroke() } }
+                    Rectangle { visible: win.newInviteCount > 0
+                        anchors.top: parent.top; anchors.right: parent.right
+                        anchors.topMargin: -4; anchors.rightMargin: -4
+                        width: Math.max(16, badgeText.implicitWidth + 8)
+                        height: 16; radius: 8; color: win.calRed; z: 2
+                        Text { id: badgeText; anchors.centerIn: parent
+                               text: win.newInviteCount; color: "white"
+                               font.family: Theme.font; font.pixelSize: 10
+                               font.weight: Font.Bold } }
                     MouseArea { id: swArea_invitations; anchors.fill: parent; hoverEnabled: true
                         onClicked: win.sidebarMode = win.sidebarMode === "invitations" ? "hidden" : "invitations" }
                     Accessible.role: Accessible.Button; Accessible.name: qsTr("Invitations") } }
@@ -560,7 +597,11 @@ GlassWindow {
             GlassGroup { pad: 3; visible: !win.searchOpen
                 GlassIconButton { icon: "search"; label: qsTr("Search")
                     implicitWidth: 30; implicitHeight: 28
-                    onClicked: { win.searchOpen = true; searchField.forceFocus() } } } }
+                    onClicked: { win.searchOpen = true; searchField.forceFocus() } } }
+            GlassGroup { pad: 3
+                GlassIconButton { icon: "gear"; label: qsTr("Calendar Accounts")
+                    implicitWidth: 30; implicitHeight: 28
+                    onClicked: win.openAccount() } } }
     }
 
     // Search results popover
@@ -740,20 +781,122 @@ GlassWindow {
                                 font.weight: Font.DemiBold }
                             MouseArea { anchors.fill: parent
                                 onClicked: win.inviteTab = invSeg.modelData.value } } } } }
-            Item { width: parent.width; height: 180
-                Text { anchors.centerIn: parent
-                       text: win.inviteTab === "new"
-                             ? qsTr("No new invitations")
-                             : qsTr("Nothing replied to")
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.fontSize }
-                Text { anchors.horizontalCenter: parent.horizontalCenter
-                       anchors.top: parent.verticalCenter; anchors.topMargin: 14
-                       width: parent.width - 16; wrapMode: Text.Wrap
-                       horizontalAlignment: Text.AlignHCenter
-                       text: qsTr("Invitations appear when a calendar account is connected.")
-                       color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.subhead } }
+            // Real invitations: ORGANIZER is someone else and the
+            // account identity is an ATTENDEE. RSVP writes PARTSTAT
+            // and pushes; offline it stays queued and labelled.
+            Flickable { width: parent.width
+                        height: Math.max(150, Math.min(360, win.height - 560))
+                        clip: true; contentHeight: inviteCol.implicitHeight
+                Column { id: inviteCol; width: parent.width; spacing: 8
+                    Repeater { model: Calendar.invitations.filter(function(inv) {
+                                   var isNew = !inv.selfPartstat
+                                       || inv.selfPartstat === "NEEDS-ACTION"
+                                   return win.inviteTab === "new" ? isNew : !isNew })
+                        Rectangle { id: invCard; required property var modelData
+                            width: inviteCol.width; radius: 12
+                            height: invCardCol.implicitHeight + 16
+                            color: Theme.capsule
+                            border.color: Theme.hairline; border.width: 1
+                            Column { id: invCardCol; spacing: 3
+                                anchors.left: parent.left; anchors.right: parent.right
+                                anchors.top: parent.top; anchors.margins: 8
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: invCard.modelData.title
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.weight: Font.DemiBold }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: win.inviteWhen(invCard.modelData)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.caption }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       visible: text.length > 0
+                                       text: (invCard.modelData.organizerName
+                                              || invCard.modelData.organizer || "")
+                                             + (invCard.modelData.location
+                                                ? " · " + invCard.modelData.location : "")
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.caption }
+                                Text { text: win.partstatLabel(invCard.modelData)
+                                             + (invCard.modelData.dirty
+                                                ? qsTr(" · reply not sent yet") : "")
+                                             + (invCard.modelData.conflict
+                                                ? qsTr(" · conflict") : "")
+                                       color: invCard.modelData.selfPartstat === "ACCEPTED"
+                                              ? "#30d158" : Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.caption
+                                       font.weight: Font.DemiBold }
+                                Row { width: parent.width; spacing: 6; topPadding: 4
+                                    Repeater { model: [
+                                            { label: qsTr("Accept"), value: "accepted" },
+                                            { label: qsTr("Maybe"), value: "tentative" },
+                                            { label: qsTr("Decline"), value: "declined" } ]
+                                        Rectangle { id: rsvpBtn; required property var modelData
+                                            width: (invCardCol.width - 12) / 3
+                                            height: 26; radius: 13
+                                            readonly property bool chosen:
+                                                (rsvpBtn.modelData.value === "accepted"
+                                                 && invCard.modelData.selfPartstat === "ACCEPTED")
+                                                || (rsvpBtn.modelData.value === "tentative"
+                                                    && invCard.modelData.selfPartstat === "TENTATIVE")
+                                                || (rsvpBtn.modelData.value === "declined"
+                                                    && invCard.modelData.selfPartstat === "DECLINED")
+                                            color: rsvpBtn.chosen ? Theme.accent
+                                                 : (rsvpArea.containsMouse ? Theme.capsuleHover
+                                                                           : Theme.capsule)
+                                            border.color: Theme.hairline; border.width: 1
+                                            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                            Text { anchors.centerIn: parent
+                                                   text: rsvpBtn.modelData.label
+                                                   color: rsvpBtn.chosen ? "white" : Theme.text
+                                                   font.family: Theme.font
+                                                   font.pixelSize: 11
+                                                   font.weight: Font.DemiBold }
+                                            MouseArea { id: rsvpArea; anchors.fill: parent
+                                                hoverEnabled: true
+                                                enabled: !Calendar.syncing
+                                                onClicked: Calendar.respondToInvitation(
+                                                    invCard.modelData.id,
+                                                    rsvpBtn.modelData.value) }
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: rsvpBtn.modelData.label } } } } } }
+                    Item { width: parent.width; height: 150
+                        visible: Calendar.invitations.filter(function(inv) {
+                            var isNew = !inv.selfPartstat
+                                || inv.selfPartstat === "NEEDS-ACTION"
+                            return win.inviteTab === "new" ? isNew : !isNew
+                        }).length === 0
+                        Text { anchors.centerIn: parent
+                               text: win.inviteTab === "new"
+                                     ? qsTr("No new invitations")
+                                     : qsTr("Nothing replied to")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               anchors.top: parent.verticalCenter; anchors.topMargin: 14
+                               width: parent.width - 16; wrapMode: Text.Wrap
+                               horizontalAlignment: Text.AlignHCenter
+                               text: Calendar.accountConfigured
+                                     ? qsTr("Invitations from your account appear here after a sync.")
+                                     : qsTr("Connect a calendar account to receive invitations.")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead } } } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: Calendar.syncError.length > 0
+                   text: Calendar.syncError; color: Theme.danger
+                   font.family: Theme.font; font.pixelSize: Theme.caption }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: Calendar.accountConfigured
+                   text: Calendar.syncStatus; color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.caption }
+            Row { width: parent.width; spacing: 8
+                GlassButton { label: Calendar.syncing ? qsTr("Syncing…")
+                                                      : qsTr("Sync Now")
+                              enabled: Calendar.accountConfigured && !Calendar.syncing
+                              onClicked: Calendar.syncNow() }
+                GlassButton { label: qsTr("Accounts…")
+                              onClicked: win.openAccount() } }
         }
         // --- Calendars switch state ---
         Column { visible: win.sidebarMode === "calendars"
@@ -810,9 +953,68 @@ GlassWindow {
                            onToggled: win.showSuggestions = !win.showSuggestions }
                 Text { width: parent.width - 16; x: 8; topPadding: 6
                        wrapMode: Text.Wrap
-                       text: qsTr("Birthdays and suggestions need an account — not connected yet.")
+                       text: Calendar.accountConfigured
+                             ? qsTr("Birthdays and suggestions are not provided by CalDAV.")
+                             : qsTr("Birthdays and suggestions need an account — not connected yet.")
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.caption } }
+            // CalDAV account: discovered calendars + sync state.
+            Column { width: parent.width; spacing: 2
+                SectionLabel { text: Calendar.accountConfigured
+                                     ? qsTr("CalDAV Account")
+                                     : qsTr("Account")
+                               leftPadding: 8; bottomPadding: 4 }
+                Repeater { model: Calendar.remoteCalendars
+                    Rectangle { id: remoteCal; required property var modelData
+                        width: parent.width; height: 28; radius: 8
+                        color: remoteCalArea.containsMouse ? Theme.hover
+                                                           : "transparent"
+                        Rectangle { width: 12; height: 12; radius: 6
+                            anchors.left: parent.left; anchors.leftMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: remoteCal.modelData.color
+                                   ? remoteCal.modelData.color : "#0a84ff"
+                            border.color: Theme.hairline; border.width: 1 }
+                        Text { anchors.left: parent.left; anchors.leftMargin: 30
+                               anchors.right: parent.right; anchors.rightMargin: 24
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: remoteCal.modelData.name
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               elide: Text.ElideRight }
+                        GlassIcon { name: "check"; width: 12; height: 12
+                            anchors.right: parent.right; anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.accent
+                            visible: Calendar.defaultCalendarHref
+                                     === remoteCal.modelData.href }
+                        MouseArea { id: remoteCalArea; anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: Calendar.setDefaultCalendar(
+                                           remoteCal.modelData.href) }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: remoteCal.modelData.name } }
+                Text { width: parent.width - 16; x: 8; topPadding: 4
+                       wrapMode: Text.Wrap
+                       visible: Calendar.accountConfigured
+                       text: Calendar.syncStatus
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.caption }
+                Text { width: parent.width - 16; x: 8; topPadding: 2
+                       wrapMode: Text.Wrap
+                       visible: Calendar.syncError.length > 0
+                       text: Calendar.syncError; color: Theme.danger
+                       font.family: Theme.font; font.pixelSize: Theme.caption }
+                Row { leftPadding: 8; topPadding: 6; spacing: 8
+                    GlassButton { visible: Calendar.accountConfigured
+                                  label: Calendar.syncing ? qsTr("Syncing…")
+                                                          : qsTr("Sync Now")
+                                  enabled: !Calendar.syncing
+                                  onClicked: Calendar.syncNow() }
+                    GlassButton { label: Calendar.accountConfigured
+                                         ? qsTr("Accounts…")
+                                         : qsTr("Add Account…")
+                                  onClicked: win.openAccount() } } }
         }
         // Mini-month pinned to the sidebar bottom in both switch states.
         Column { visible: win.sidebarMode !== "hidden"
@@ -2002,6 +2204,139 @@ GlassWindow {
                                      ? qsTr("Save") : qsTr("Add event")
                               primary: true; onClicked: win.saveEvent() } }
         }
+    }
+
+    // ---- calendar account sheet (mac sheet grammar) -------------------
+    GlassSheet {
+        id: accountSheet
+        title: qsTr("Calendar Accounts")
+        sheetWidth: 500; sheetHeight: 660
+        Flickable { width: parent.width; height: parent.height
+                    clip: true; contentHeight: acctCol.implicitHeight
+            Column { id: acctCol; width: parent.width; spacing: 12
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       text: qsTr("Connect a CalDAV account (Nextcloud, iCloud, Fastmail, Radicale…). Calendars, invitations and replies sync both ways; local calendars stay on this device.")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize }
+                Column { width: parent.width; spacing: 4
+                    SectionLabel { text: qsTr("Server") }
+                    Field { id: acctServer; width: parent.width
+                            placeholder: "https://caldav.example.com" } }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       visible: acctServer.text.indexOf("http://") === 0
+                       text: qsTr("This address uses plain http — the password and your events would travel unencrypted.")
+                       color: Theme.danger; font.family: Theme.font
+                       font.pixelSize: Theme.caption }
+                Row { width: parent.width; spacing: 10
+                    Column { width: (parent.width - 10) / 2; spacing: 4
+                        SectionLabel { text: qsTr("Username") }
+                        Field { id: acctUser; width: parent.width
+                                placeholder: qsTr("username") } }
+                    Column { width: (parent.width - 10) / 2; spacing: 4
+                        SectionLabel { text: qsTr("Email (for invitations)") }
+                        Field { id: acctEmail; width: parent.width
+                                placeholder: "you@example.com" } } }
+                Column { width: parent.width; spacing: 4
+                    SectionLabel { text: qsTr("Password") }
+                    Field { id: acctPassword; width: parent.width
+                            echoMode: TextInput.Password
+                            placeholder: Calendar.accountConfigured
+                                         ? qsTr("Stored — leave blank to keep")
+                                         : qsTr("Password or app password") }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: qsTr("Stored in: %1.").arg(Calendar.passwordSource)
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.caption } }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       visible: Calendar.syncError.length > 0
+                       text: Calendar.syncError; color: Theme.danger
+                       font.family: Theme.font; font.pixelSize: 12 }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       visible: Calendar.accountConfigured
+                       text: Calendar.syncStatus; color: Theme.muted
+                       font.family: Theme.font; font.pixelSize: 12 }
+                Column { width: parent.width; spacing: 6
+                         visible: Calendar.remoteCalendars.length > 0
+                    SectionLabel { text: qsTr("Calendars — new events go to the ticked one") }
+                    Repeater { model: Calendar.remoteCalendars
+                        Rectangle { id: acctCal; required property var modelData
+                            width: parent.width; height: 34; radius: 10
+                            color: acctCalArea.containsMouse ? Theme.hover
+                                                             : Theme.capsule
+                            border.color: Theme.hairline; border.width: 1
+                            Rectangle { width: 12; height: 12; radius: 6
+                                anchors.left: parent.left; anchors.leftMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: acctCal.modelData.color
+                                       ? acctCal.modelData.color : "#0a84ff"
+                                border.color: Theme.hairline; border.width: 1 }
+                            Text { anchors.left: parent.left; anchors.leftMargin: 34
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: acctCal.modelData.name
+                                         + (acctCal.modelData.components
+                                            && acctCal.modelData.components.length > 0
+                                            ? "  ·  " + acctCal.modelData.components.join(", ")
+                                            : "")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            GlassIcon { name: "check"; width: 14; height: 14
+                                anchors.right: parent.right; anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Theme.accent
+                                visible: Calendar.defaultCalendarHref
+                                         === acctCal.modelData.href }
+                            MouseArea { id: acctCalArea; anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: Calendar.setDefaultCalendar(
+                                               acctCal.modelData.href) } } } }
+                Column { width: parent.width; spacing: 6
+                         visible: Calendar.conflicts.length > 0
+                    SectionLabel { text: qsTr("Sync conflicts — changed here and on the server") }
+                    Repeater { model: Calendar.conflicts
+                        Rectangle { id: conflictCard; required property var modelData
+                            width: parent.width; radius: 12
+                            height: conflictCol.implicitHeight + 16
+                            color: Theme.capsule
+                            border.color: Theme.danger; border.width: 1
+                            Column { id: conflictCol; spacing: 4
+                                anchors.left: parent.left; anchors.right: parent.right
+                                anchors.top: parent.top; anchors.margins: 8
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: conflictCard.modelData.title
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.weight: Font.DemiBold }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: conflictCard.modelData.conflictKind === "deleted"
+                                             ? qsTr("Deleted on the server, edited here.")
+                                             : qsTr("Edited here and on the server since the last sync.")
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.caption }
+                                Row { spacing: 8; topPadding: 4
+                                    GlassButton { label: qsTr("Keep Mine")
+                                        onClicked: Calendar.resolveConflict(
+                                            conflictCard.modelData.id, true) }
+                                    GlassButton { label: qsTr("Keep Server")
+                                        onClicked: Calendar.resolveConflict(
+                                            conflictCard.modelData.id, false) } } } } } }
+                Row { width: parent.width; spacing: 8
+                    GlassButton { label: qsTr("Remove Account"); danger: true
+                                  visible: Calendar.accountConfigured
+                                  onClicked: { Calendar.removeAccount()
+                                               accountSheet.close() } }
+                    Item { width: Math.max(1, parent.width
+                        - (Calendar.accountConfigured ? 430 : 280)); height: 1 }
+                    GlassButton { label: qsTr("Cancel")
+                                  onClicked: accountSheet.close() }
+                    GlassButton { label: Calendar.syncing ? qsTr("Syncing…")
+                                                          : qsTr("Connect & Sync")
+                                  primary: true; enabled: !Calendar.syncing
+                                  onClicked: {
+                                      if (Calendar.connectAccount(
+                                              acctServer.text, acctUser.text,
+                                              acctEmail.text, acctPassword.text))
+                                          acctPassword.text = "" } } }
+            } }
     }
     GlassDialog {
         id: deleteDialog
