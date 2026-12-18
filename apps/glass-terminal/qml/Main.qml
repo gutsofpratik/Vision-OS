@@ -415,3 +415,119 @@ GlassWindow {
                     Rectangle { visible: paneItem.split && win.gridCols() > 1
                                    && paneItem.index < win.tab.panes.length - 1
                                 anchors.right: parent.right
+                                anchors.top: parent.top
+                                anchors.bottom: parent.bottom; width: 1
+                                color: Qt.rgba(1, 1, 1, 0.14) }
+                    Rectangle { visible: paneItem.split && win.gridRows() > 1
+                                   && paneItem.index < win.tab.panes.length - 1
+                                anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.right: parent.right; height: 1
+                                color: Qt.rgba(1, 1, 1, 0.14) }
+                    Rectangle { visible: paneItem.split && paneItem.isActive
+                                anchors.top: parent.top
+                                anchors.left: parent.left
+                                anchors.right: parent.right; height: 2
+                                color: win.profile.accent; opacity: 0.8 }
+                    TextAreaLike { id: out
+                        anchors.fill: parent
+                        anchors.leftMargin: 12; anchors.rightMargin: 12
+                        anchors.topMargin: 10; anchors.bottomMargin: 10
+                        text: paneItem.modelData.log
+                        readOnly: true; mono: true; fontFamily: win.effectiveFont
+                        bgColor: "transparent"; fgColor: win.profile.fg
+                        selectionColor: win.profile.selection
+                        fontSize: win.fontSize; border.width: 0
+                        onTextChanged: out.scrollToEnd() }
+                    // Input inline right after the shell prompt — the
+                    // small prompt top-left, no command bar, no button.
+                    TextInput { id: cmd
+                        x: Math.min(13 + out.endRect.x,
+                                    Math.max(13, paneItem.width - 92))
+                        y: 10 + out.endRect.y
+                        width: Math.max(40, paneItem.width - cmd.x - 12)
+                        height: Math.round(win.fontSize * 1.35)
+                        verticalAlignment: TextInput.AlignVCenter
+                        clip: true; color: win.profile.fg
+                        font.family: win.effectiveFont
+                        font.pixelSize: win.fontSize
+                        onActiveFocusChanged: if (activeFocus)
+                            win.setActivePane(paneItem.index)
+                        onTextChanged: paneItem.modelData.cmdText = cmd.text
+                        onAccepted: { win.sendLine(paneItem.modelData.sid,
+                                                   cmd.text); cmd.text = "" }
+                        Keys.onPressed: function(event) {
+                            var sid = paneItem.modelData.sid
+                            if (event.key === Qt.Key_Up) {
+                                var h = win.historyStep(sid, -1)
+                                if (h !== null) { cmd.text = h
+                                    cmd.cursorPosition = cmd.text.length }
+                                event.accepted = true }
+                            else if (event.key === Qt.Key_Down) {
+                                var h2 = win.historyStep(sid, 1)
+                                if (h2 !== null) { cmd.text = h2
+                                    cmd.cursorPosition = cmd.text.length }
+                                event.accepted = true }
+                            else if ((event.modifiers & Qt.ControlModifier)
+                                     && event.key === Qt.Key_C
+                                     && cmd.selectedText.length === 0) {
+                                Term.write(sid, "\u0003"); event.accepted = true }
+                            else if ((event.modifiers & Qt.ControlModifier)
+                                     && event.key === Qt.Key_D
+                                     && cmd.text.length === 0) {
+                                Term.write(sid, "\u0004"); event.accepted = true }
+                            else if ((event.modifiers & Qt.ControlModifier)
+                                     && event.key === Qt.Key_L) {
+                                win.clearPane(sid); event.accepted = true } }
+                        cursorDelegate: Rectangle {
+                            width: win.cursorStyle === "bar" ? 2
+                                 : Math.max(7, win.fontSize * 0.62)
+                            height: win.cursorStyle === "underline" ? 2
+                                  : Math.round(win.fontSize * 1.25)
+                            y: win.cursorStyle === "underline"
+                               ? Math.round(win.fontSize * 1.3) : 1
+                            color: win.profile.accent
+                            SequentialAnimation on opacity {
+                                running: cmd.activeFocus && !Theme.reduceMotion
+                                loops: Animation.Infinite
+                                NumberAnimation { from: 0.85; to: 0.15; duration: 530 }
+                                NumberAnimation { from: 0.15; to: 0.85; duration: 530 } } }
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("Command input") }
+                    Text { visible: cmd.text.length === 0
+                               && !(win.revision >= 0 && paneItem.modelData.alive)
+                           x: cmd.x; y: cmd.y; height: cmd.height
+                           verticalAlignment: Text.AlignVCenter
+                           text: qsTr("Shell exited — Ctrl+T for a new tab")
+                           color: win.profile.muted
+                           font.family: Theme.monoFont
+                           font.pixelSize: win.fontSize }
+                    MouseArea { anchors.fill: parent; z: -1
+                                onClicked: { win.setActivePane(paneItem.index)
+                                    cmd.forceActiveFocus() } } } } }
+    }
+
+    // ---- Slim titlebar: traffic left, folder + bold title centred ----
+    Item { id: titlebar; z: 10
+           anchors.top: parent.top; anchors.left: parent.left
+           anchors.right: parent.right; height: win.titlebarH
+        Rectangle { anchors.fill: parent; color: win.titlebarBg
+                    radius: win.chromeActive ? Theme.windowRadius : 0 }
+        Rectangle { anchors.left: parent.left; anchors.right: parent.right
+                    anchors.bottom: parent.bottom; height: 18
+                    color: win.titlebarBg } // square off the bottom corners
+        Rectangle { anchors.left: parent.left; anchors.right: parent.right
+                    anchors.bottom: parent.bottom; height: 1
+                    color: win.titlebarSep }
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        onCloseClicked: win.close()
+                        onMinimiseClicked: win.showMinimized()
+                        onZoomClicked: win.toggleMaximised() }
+        Row { anchors.centerIn: parent; spacing: 6
+            GlassIcon { name: "folder"; width: 15; height: 15
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.dark ? "#7aa2f7" : "#4a90d9" }
+            Text { anchors.verticalCenter: parent.verticalCenter
+                   text: (win.revision, win.width, win.height,
+                          win.fontSize, win.current, win.titleText())
