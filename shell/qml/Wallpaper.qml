@@ -41,20 +41,33 @@ Window {
             GradientStop { position: 1.0
                 color: Theme.light ? "#cfc4d4" : "#10131f" }
         } }
-    Repeater { model: [
-            { x: 0.16, y: 0.10, r: 980, d: "#3a4a86", l: "#f7e3c2", o: 0.55 },
-            { x: 0.86, y: 0.22, r: 820, d: "#5b3f7d", l: "#e8cfe0", o: 0.45 },
-            { x: 0.58, y: 0.92, r: 1080, d: "#1d4e6e", l: "#c9d8e8", o: 0.50 },
-            { x: 0.30, y: 0.62, r: 640, d: "#7a4a3a", l: "#f2d7bd", o: 0.34 } ]
-        delegate: Rectangle { id: pool; required property var modelData
-            visible: art.status !== Image.Ready
-                     || win.fill === "fit" || win.fill === "centre"
-            width: pool.modelData.r; height: pool.modelData.r
-            radius: pool.modelData.r / 2
-            x: win.width * pool.modelData.x - width / 2
-            y: win.height * pool.modelData.y - height / 2
-            opacity: pool.modelData.o
-            color: Theme.light ? pool.modelData.l : pool.modelData.d } }
+    Canvas { anchors.fill: parent
+        visible: art.status !== Image.Ready
+                 || win.fill === "fit" || win.fill === "centre"
+        property bool lightSnapshot: Theme.light
+        onLightSnapshotChanged: requestPaint()
+        onWidthChanged: requestPaint()
+        onHeightChanged: requestPaint()
+        onPaint: {
+            var ctx = getContext("2d"); ctx.reset()
+            var pools = [
+                { x: 0.16, y: 0.10, r: 0.62, d: "58,74,134", l: "247,227,194", o: 0.55 },
+                { x: 0.86, y: 0.22, r: 0.52, d: "91,63,125", l: "232,207,224", o: 0.45 },
+                { x: 0.58, y: 0.92, r: 0.68, d: "29,78,110", l: "201,216,232", o: 0.50 },
+                { x: 0.30, y: 0.62, r: 0.40, d: "122,74,58", l: "242,215,189", o: 0.34 } ]
+            for (var i = 0; i < pools.length; ++i) {
+                var p = pools[i]
+                var cx = width * p.x, cy = height * p.y
+                var r = Math.max(width, height) * p.r
+                var g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r)
+                var rgb = Theme.light ? p.l : p.d
+                g.addColorStop(0, "rgba(" + rgb + "," + p.o + ")")
+                g.addColorStop(1, "rgba(" + rgb + ",0)")
+                ctx.fillStyle = g
+                ctx.fillRect(0, 0, width, height)
+            }
+        }
+    }
     Image { id: art; anchors.fill: parent
         asynchronous: true; cache: false
         source: win.source
