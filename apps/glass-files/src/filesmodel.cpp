@@ -62,6 +62,7 @@ FilesModel::FilesModel(QObject* parent)
     m_sortKey = s.value(QStringLiteral("sortKey"), QStringLiteral("name")).toString();
     m_sortAscending = s.value(QStringLiteral("sortAscending"), true).toBool();
     m_showHidden = s.value(QStringLiteral("showHidden"), false).toBool();
+    m_dualPane = s.value(QStringLiteral("dualPane"), false).toBool();
     rebuildTagIndex();
     reload();
 }
@@ -317,12 +318,7 @@ bool FilesModel::renameIndex(int row, const QString& newName) {
         return false;
     }
     // Tags ride in the xattr, so they survive; only the index moves.
-    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
-    QStringList indexed = s.value(QStringLiteral("taggedPaths")).toStringList();
-    if (indexed.removeAll(oldPath) > 0) {
-        indexed.append(newPath);
-        s.setValue(QStringLiteral("taggedPaths"), indexed);
-    }
+    retargetTagIndex(oldPath, newPath);
     pushUndo(tr("Rename"), {oldPath}, {newPath});
     reload(); return true;
 }
@@ -408,6 +404,7 @@ QString FilesModel::uniquePathIn(const QString& dirPath, const QString& name) co
 }
 bool FilesModel::copyRecursively(const QString& src, const QString& dst) const {
     const QFileInfo fi(src);
+    if (fi.isSymLink()) return QFile::link(fi.symLinkTarget(), dst);
     if (!fi.isDir()) return QFile::copy(src, dst);
     if (!QDir().mkpath(dst)) return false;
     const QFileInfoList kids = QDir(src).entryInfoList(
@@ -466,39 +463,20 @@ void FilesModel::copyPaths(const QStringList& paths, bool cut) {
 bool FilesModel::pasteHere() {
     const QMimeData* md = QGuiApplication::clipboard()->mimeData();
     if (!md || !md->hasUrls()) {
-        emit error(tr("Nothing to paste — copy a file first.")); return false;
+        emit error(tr("Nothing to paste \u2014 copy a file first.")); return false;
     }
     bool cut = m_clipboardCut;
     if (md->hasFormat(QStringLiteral("x-special/gnome-copied-files")))
         cut = md->data(QStringLiteral("x-special/gnome-copied-files"))
                   .startsWith("cut");
-    bool ok = true;
-    const QString here = m_dir.absolutePath();
-    for (const QUrl& u : md->urls()) {
-        const QString src = QFileInfo(u.toLocalFile()).absoluteFilePath();
-        if (src.isEmpty() || !QFileInfo::exists(src)) continue;
-        if (cut && QFileInfo(src).absolutePath() == here) continue; // already here
-        if (QFileInfo(src).isDir()
-            && (here == src || here.startsWith(src + QLatin1Char('/')))) {
-            emit error(tr("Cannot paste %1 into itself.")
-                           .arg(QFileInfo(src).fileName()));
-            ok = false; continue;
-        }
-        const QString dst = uniquePathIn(here, QFileInfo(src).fileName());
-        bool done = cut ? QFile::rename(src, dst) : copyRecursively(src, dst);
-        if (!done && cut && copyRecursively(src, dst)) {
-            // Cross-device move: rename cannot span filesystems.
-            done = QFileInfo(src).isDir() && !QFileInfo(src).isSymLink()
-                ? QDir(src).removeRecursively() : QFile::remove(src);
-            if (!done) emit error(tr("Copied %1, but the original could not be removed.")
-                                       .arg(QFileInfo(src).fileName()));
-        }
-        if (!done) { emit error(tr("Could not paste %1 here.")
-                                    .arg(QFileInfo(src).fileName())); ok = false; }
-    }
+    QStringList paths;
+    for (const QUrl& u : md->urls()) paths.append(u.toString());
+    const bool ok = transferPaths(paths, m_dir.absolutePath(),
+                                  cut ? QStringLiteral("move")
+                                      : QStringLiteral("copy"));
     if (cut) { QGuiApplication::clipboard()->clear(); m_clipboardCut = false;
                emit clipboardChanged(); }
-    reload(); return ok;
+    return ok;
 }
 QVariantMap FilesModel::infoMap(int row) const {
     QVariantMap m;
@@ -682,7 +660,14 @@ bool FilesModel::undoLast() {
             const QString dst = QFileInfo::exists(orig)
                 ? uniquePathIn(QFileInfo(orig).absolutePath(),
                                QFileInfo(orig).fileName()) : orig;
-            if (!QFile::rename(cur, dst)) ok = false;
+            if (!QFile::rename(cur, dst)) {
+                // Cross-volume move undo: copy back, then remove.
+                const bool copied = copyRecursively(cur, dst);
+                const bool removed = copied && (QFileInfo(cur).isDir()
+                    && !QFileInfo(cur).isSymLink()
+                    ? QDir(cur).removeRecursively() : QFile::remove(cur));
+                if (!removed) ok = false;
+            }
         }
     }
     if (!ok) emit error(tr("Undo %1 could not restore everything.").arg(e.label));
@@ -1017,4 +1002,165 @@ QVariantMap FilesModel::checksumPath(const QString& path) const {
     m[QStringLiteral("size")] = QLocale().formattedDataSize(QFileInfo(path).size());
     m[QStringLiteral("name")] = QFileInfo(path).fileName();
     return m;
+}
+
+// --- Drag-and-drop + dual pane ------------------------------------
+// One transfer engine behind Paste and every DropArea (pane, folder,
+// sidebar, breadcrumb): identical guards, unique naming, undo and
+// tag-index behaviour whichever verb the user used.
+void FilesModel::setDualPane(bool v) {
+    if (m_dualPane == v) return;
+    m_dualPane = v;
+    QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-files"))
+        .setValue(QStringLiteral("dualPane"), v);
+    emit dualPaneChanged();
+}
+void FilesModel::refresh() { reload(); }
+void FilesModel::retargetTagIndex(const QString& oldPath,
+                                  const QString& newPath) {
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    QStringList indexed = s.value(QStringLiteral("taggedPaths")).toStringList();
+    if (indexed.removeAll(oldPath) > 0) {
+        indexed.append(newPath);
+        s.setValue(QStringLiteral("taggedPaths"), indexed);
+    }
+}
+static QStringList localPathsFrom(const QStringList& urls) {
+    QStringList out;
+    for (const QString& u : urls) {
+        const QUrl url(u);
+        const QString pth = url.isLocalFile() ? url.toLocalFile()
+            : (u.startsWith(QLatin1Char('/')) ? u : QString());
+        if (pth.isEmpty()) continue;
+        const QString abs = QFileInfo(pth).absoluteFilePath();
+        if (!out.contains(abs)) out.append(abs);
+    }
+    return out;
+}
+static bool sameVolume(const QString& src, const QString& destDir) {
+    const QFileInfo fi(src);
+    const QString srcDir = fi.isDir() && !fi.isSymLink()
+        ? fi.absoluteFilePath() : fi.absolutePath();
+    const QByteArray a = QStorageInfo(srcDir).device();
+    const QByteArray b = QStorageInfo(destDir).device();
+    return !a.isEmpty() && a == b;
+}
+QString FilesModel::dropActionFor(const QStringList& urls,
+                                  const QString& destDir,
+                                  bool forceCopy, bool forceMove) const {
+    const QStringList paths = localPathsFrom(urls);
+    const QFileInfo dest(destDir);
+    if (paths.isEmpty() || !dest.isDir()) return {};
+    const QString destAbs = dest.absoluteFilePath();
+    const bool toTrash = destAbs == standardPath(QStringLiteral("trash"));
+    bool anyCopy = false, anyMove = false;
+    for (const QString& src : paths) {
+        const QFileInfo fi(src);
+        if (!fi.exists() && !fi.isSymLink()) continue;
+        if (src == destAbs) return {}; // a folder onto itself
+        if (fi.isDir() && !fi.isSymLink()
+            && destAbs.startsWith(src + QLatin1Char('/')))
+            return {}; // a folder into its own descendant
+        if (toTrash) {
+            if (fi.absolutePath() == destAbs) return {}; // already trashed
+            anyMove = true;
+        } else if (forceCopy) {
+            anyCopy = true; // same-folder copy = duplicate, allowed
+        } else if (fi.absolutePath() == destAbs) {
+            return {}; // move within the same folder is a no-op
+        } else if (forceMove || sameVolume(src, destAbs)) {
+            anyMove = true;
+        } else {
+            anyCopy = true; // other volume: Finder copies by default
+        }
+    }
+    if (anyCopy && anyMove) return QStringLiteral("mixed");
+    if (anyCopy) return QStringLiteral("copy");
+    if (anyMove) return QStringLiteral("move");
+    return {};
+}
+bool FilesModel::dropUrls(const QStringList& urls, const QString& destDir,
+                          const QString& action) {
+    const QString mode = action == QStringLiteral("copy")
+        ? QStringLiteral("copy")
+        : action == QStringLiteral("move") ? QStringLiteral("move")
+                                           : QStringLiteral("auto");
+    return transferPaths(urls, destDir, mode);
+}
+bool FilesModel::transferPaths(const QStringList& urls,
+                               const QString& destDir,
+                               const QString& mode) {
+    const QStringList paths = localPathsFrom(urls);
+    const QFileInfo dest(destDir);
+    if (paths.isEmpty() || !dest.isDir()) {
+        emit error(tr("That drop destination no longer exists: %1")
+                       .arg(destDir));
+        return false;
+    }
+    const QString destAbs = dest.absoluteFilePath();
+    // Dropping on Trash is a real trash (with .trashinfo + Put Back),
+    // never a bare move into Trash/files.
+    if (destAbs == standardPath(QStringLiteral("trash"))) {
+        QStringList live;
+        for (const QString& src : paths)
+            if (QFileInfo(src).absolutePath() != destAbs) live.append(src);
+        return !live.isEmpty() && trashPaths(live);
+    }
+    bool ok = true;
+    int done = 0, moved = 0, copied = 0;
+    QStringList undoFrom, undoTo;
+    for (const QString& src : paths) {
+        const QFileInfo fi(src);
+        if (!fi.exists() && !fi.isSymLink()) {
+            emit error(tr("That item no longer exists: %1").arg(src));
+            ok = false; continue;
+        }
+        if (fi.isDir() && !fi.isSymLink()
+            && (destAbs == src
+                || destAbs.startsWith(src + QLatin1Char('/')))) {
+            emit error(tr("Cannot move %1 into itself.").arg(fi.fileName()));
+            ok = false; continue;
+        }
+        const bool move = mode == QStringLiteral("move")
+            || (mode == QStringLiteral("auto") && sameVolume(src, destAbs));
+        if (move && fi.absolutePath() == destAbs) continue; // already here
+        const QString dst = uniquePathIn(destAbs, fi.fileName());
+        bool finished = move ? QFile::rename(src, dst)
+                             : copyRecursively(src, dst);
+        if (!finished && move && copyRecursively(src, dst)) {
+            // Cross-device move: rename cannot span filesystems.
+            finished = fi.isDir() && !fi.isSymLink()
+                ? QDir(src).removeRecursively() : QFile::remove(src);
+            if (!finished)
+                emit error(tr("Copied %1, but the original could not be removed.")
+                               .arg(fi.fileName()));
+        }
+        if (!finished) {
+            emit error(move ? tr("Could not move %1 there.").arg(fi.fileName())
+                            : tr("Could not copy %1 there.").arg(fi.fileName()));
+            ok = false; continue;
+        }
+        done++;
+        if (move) { moved++; retargetTagIndex(src, dst); }
+        else copied++;
+        undoFrom.append(move ? src : QString()); // copy undo trashes dst
+        undoTo.append(dst);
+    }
+    if (done > 0) {
+        pushUndo(moved > 0 && copied == 0 ? tr("Move")
+                 : copied > 0 && moved == 0 ? tr("Copy") : tr("Move / Copy"),
+                 undoFrom, undoTo);
+        const QString destName = destAbs == QDir::homePath()
+            ? tr("Home") : QFileInfo(destAbs).fileName();
+        emit notice(moved > 0 && copied == 0
+            ? (done == 1 ? tr("Moved 1 item to %1.").arg(destName)
+                         : tr("Moved %1 items to %2.").arg(done).arg(destName))
+            : copied > 0 && moved == 0
+            ? (done == 1 ? tr("Copied 1 item to %1.").arg(destName)
+                         : tr("Copied %1 items to %2.").arg(done).arg(destName))
+            : tr("Moved %1, copied %2 to %3.").arg(moved).arg(copied)
+                  .arg(destName));
+    }
+    reload();
+    return ok && done > 0;
 }
