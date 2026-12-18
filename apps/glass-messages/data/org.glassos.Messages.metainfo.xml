@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Skeleton metainfo: no screenshots until the real app can reproduce them. -->
+<component type="desktop-application">
+  <id>org.glassos.Messages</id>
+  <name>Messages</name>
+  <summary>Local conversations, stored only on this device</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+  <description><p>Vision Messages (skeleton, not yet released).</p></description>
+  <launchable type="desktop-id">org.glassos.Messages.desktop</launchable>
+</component>
