@@ -15,6 +15,7 @@
 #include <QUrl>
 #include <QMap>
 #include <QProcess>
+#include <QRandomGenerator>
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSet>
@@ -1389,8 +1390,14 @@ QVariantList SettingsBackend::storageCategories() const {
     }
     return out;
 }
+static QString trashDirPath() {
+    const QString data = qEnvironmentVariable("XDG_DATA_HOME");
+    return (data.isEmpty()
+                ? QDir::homePath() + QStringLiteral("/.local/share")
+                : data) + QStringLiteral("/Trash");
+}
 QString SettingsBackend::trashSize() const {
-    QString p = QDir::homePath() + QStringLiteral("/.local/share/Trash");
+    QString p = trashDirPath();
     return QDir(p).exists() ? fmtGB(dirSizeCapped(p)) : tr("Empty");
 }
 QString SettingsBackend::defaultBrowser() const {
@@ -1827,6 +1834,8 @@ void SettingsBackend::refreshDefaultApps() {
         m_defaultsBusy = false; emit defaultsChanged();
     });
 }
+static bool writeTextFile(const QString& path, const QString& content,
+                          QString& error); // defined with login items
 void SettingsBackend::readDefaultApps(std::function<void()> done) {
     // Caller owns m_defaultsBusy. Collects exact tool errors; a role
     // whose read fails keeps its previous value and says why.
@@ -1841,6 +1850,10 @@ void SettingsBackend::readDefaultApps(std::function<void()> done) {
         m_defaultBrowserName = nameFor(m_defaultBrowserId);
         m_defaultMailName = nameFor(m_defaultMailId);
         m_defaultFileManagerName = nameFor(m_defaultFileManagerId);
+        m_defaultCalendarName = nameFor(m_defaultCalendarId);
+        m_defaultMusicName = nameFor(m_defaultMusicId);
+        m_defaultPhotosName = nameFor(m_defaultPhotosId);
+        m_defaultTerminalName = nameFor(m_defaultTerminalId);
         m_browserApps = candidateList(apps, [](const DesktopApp& a) {
             return !a.noDisplay && (a.mimeTypes.contains(QStringLiteral("x-scheme-handler/http"))
                 || a.mimeTypes.contains(QStringLiteral("x-scheme-handler/https"))
@@ -1855,6 +1868,28 @@ void SettingsBackend::readDefaultApps(std::function<void()> done) {
             return !a.noDisplay && (a.mimeTypes.contains(QStringLiteral("inode/directory"))
                 || a.categories.contains(QStringLiteral("FileManager")));
         }, m_defaultFileManagerId);
+        m_calendarApps = candidateList(apps, [](const DesktopApp& a) {
+            return !a.noDisplay
+                && (a.mimeTypes.contains(QStringLiteral("text/calendar"))
+                    || a.categories.contains(QStringLiteral("Calendar")));
+        }, m_defaultCalendarId);
+        m_musicApps = candidateList(apps, [](const DesktopApp& a) {
+            return !a.noDisplay
+                && (a.mimeTypes.contains(QStringLiteral("audio/mpeg"))
+                    || a.mimeTypes.contains(QStringLiteral("audio/flac"))
+                    || a.categories.contains(QStringLiteral("AudioPlayer"))
+                    || a.categories.contains(QStringLiteral("Music")));
+        }, m_defaultMusicId);
+        m_photosApps = candidateList(apps, [](const DesktopApp& a) {
+            return !a.noDisplay
+                && (a.mimeTypes.contains(QStringLiteral("image/png"))
+                    || a.mimeTypes.contains(QStringLiteral("image/jpeg"))
+                    || a.categories.contains(QStringLiteral("Photography")));
+        }, m_defaultPhotosId);
+        m_terminalApps = candidateList(apps, [](const DesktopApp& a) {
+            return !a.noDisplay
+                && a.categories.contains(QStringLiteral("TerminalEmulator"));
+        }, m_defaultTerminalId);
         m_defaultsError = errors->join(QLatin1Char('\n'));
         emit defaultsChanged();
         if (done) done();
@@ -1871,9 +1906,53 @@ void SettingsBackend::readDefaultApps(std::function<void()> done) {
             next();
         });
     };
-    auto readFiles = [this, readMime, finish] {
+    auto readTerminal = [this, finish] {
+        // No xdg standard: xdg-terminals.list (xdg-terminal-exec)
+        // first, then KDE's TerminalApplication in kdeglobals.
+        const QString cfg = qEnvironmentVariable("XDG_CONFIG_HOME");
+        const QString base = cfg.isEmpty()
+            ? QDir::homePath() + QStringLiteral("/.config") : cfg;
+        QString id;
+        for (const QString& line :
+             readTextFile(base + QStringLiteral("/xdg-terminals.list"))
+                 .split(QLatin1Char('\n'))) {
+            const QString t = line.trimmed();
+            if (!t.isEmpty() && !t.startsWith(QLatin1Char('#'))) {
+                id = t; break;
+            }
+        }
+        if (id.isEmpty()) {
+            const QString cmd = QSettings(
+                base + QStringLiteral("/kdeglobals"),
+                QSettings::IniFormat)
+                .value(QStringLiteral("General/TerminalApplication"))
+                .toString().trimmed();
+            if (!cmd.isEmpty())
+                for (const DesktopApp& a : scanApplications())
+                    if (a.exec.section(QLatin1Char(' '), 0, 0)
+                            .section(QLatin1Char('/'), -1) == cmd
+                        || a.id == cmd + QStringLiteral(".desktop")) {
+                        id = a.id; break;
+                    }
+        }
+        m_defaultTerminalId = id;
+        finish();
+    };
+    auto readPhotos = [this, readMime, readTerminal] {
+        readMime(QStringLiteral("image/png"), &m_defaultPhotosId,
+                 readTerminal);
+    };
+    auto readMusic = [this, readMime, readPhotos] {
+        readMime(QStringLiteral("audio/mpeg"), &m_defaultMusicId,
+                 readPhotos);
+    };
+    auto readCalendar = [this, readMime, readMusic] {
+        readMime(QStringLiteral("text/calendar"),
+                 &m_defaultCalendarId, readMusic);
+    };
+    auto readFiles = [this, readMime, readCalendar] {
         readMime(QStringLiteral("inode/directory"),
-                 &m_defaultFileManagerId, finish);
+                 &m_defaultFileManagerId, readCalendar);
     };
     auto readMail = [this, readMime, readFiles] {
         readMime(QStringLiteral("x-scheme-handler/mailto"),
@@ -1911,6 +1990,10 @@ void SettingsBackend::setDefaultApp(const QString& role,
         role == QStringLiteral("browser") ? &m_browserApps
         : role == QStringLiteral("mail") ? &m_mailApps
         : role == QStringLiteral("fileManager") ? &m_fileManagerApps
+        : role == QStringLiteral("calendar") ? &m_calendarApps
+        : role == QStringLiteral("music") ? &m_musicApps
+        : role == QStringLiteral("photos") ? &m_photosApps
+        : role == QStringLiteral("terminal") ? &m_terminalApps
         : nullptr;
     if (!candidates) {
         m_defaultsError = tr("Unknown default-app role: %1").arg(role);
@@ -1932,15 +2015,69 @@ void SettingsBackend::setDefaultApp(const QString& role,
     }
     m_defaultsBusy = true; m_defaultsError.clear();
     emit defaultsChanged();
+    if (role == QStringLiteral("terminal")) {
+        // Write both stores other tools read, then re-read to confirm.
+        const QString cfg = qEnvironmentVariable("XDG_CONFIG_HOME");
+        const QString base = cfg.isEmpty()
+            ? QDir::homePath() + QStringLiteral("/.config") : cfg;
+        QDir().mkpath(base);
+        QString writeError;
+        if (!writeTextFile(base + QStringLiteral("/xdg-terminals.list"),
+                           desktopId + QLatin1Char('\n'), writeError)) {
+            m_defaultsBusy = false; m_defaultsError = writeError;
+            emit defaultsChanged(); return;
+        }
+        QString exec;
+        const auto apps = scanApplications();
+        if (apps.contains(desktopId))
+            exec = apps.value(desktopId).exec
+                       .section(QLatin1Char(' '), 0, 0)
+                       .section(QLatin1Char('/'), -1);
+        if (!exec.isEmpty()) {
+            QSettings kde(base + QStringLiteral("/kdeglobals"),
+                          QSettings::IniFormat);
+            kde.setValue(QStringLiteral("General/TerminalApplication"),
+                         exec);
+            kde.sync();
+        }
+        readDefaultApps([this, desktopId] {
+            m_defaultsBusy = false;
+            if (m_defaultTerminalId != desktopId)
+                m_defaultsError = tr(
+                    "The default terminal was set to %1, but "
+                    "re-reading still reports %2.")
+                    .arg(desktopId, m_defaultTerminalId.isEmpty()
+                                        ? tr("(not set)")
+                                        : m_defaultTerminalId);
+            emit defaultsChanged();
+        });
+        return;
+    }
     const QString program = role == QStringLiteral("browser")
         ? QStringLiteral("xdg-settings") : QStringLiteral("xdg-mime");
-    const QStringList args = role == QStringLiteral("browser")
+    // Music/photos set the whole family; the first mime is the one
+    // re-read for confirmation.
+    const QStringList mimes =
+        role == QStringLiteral("mail")
+            ? QStringList{QStringLiteral("x-scheme-handler/mailto")}
+        : role == QStringLiteral("calendar")
+            ? QStringList{QStringLiteral("text/calendar")}
+        : role == QStringLiteral("music")
+            ? QStringList{QStringLiteral("audio/mpeg"),
+                          QStringLiteral("audio/flac"),
+                          QStringLiteral("audio/ogg"),
+                          QStringLiteral("audio/wav"),
+                          QStringLiteral("audio/x-m4a")}
+        : role == QStringLiteral("photos")
+            ? QStringList{QStringLiteral("image/png"),
+                          QStringLiteral("image/jpeg"),
+                          QStringLiteral("image/gif"),
+                          QStringLiteral("image/webp")}
+            : QStringList{QStringLiteral("inode/directory")};
+    QStringList args = role == QStringLiteral("browser")
         ? QStringList{QStringLiteral("set"),
                       QStringLiteral("default-web-browser"), desktopId}
-        : QStringList{QStringLiteral("default"), desktopId,
-                      role == QStringLiteral("mail")
-                          ? QStringLiteral("x-scheme-handler/mailto")
-                          : QStringLiteral("inode/directory")};
+        : QStringList{QStringLiteral("default"), desktopId} + mimes;
     run(program, args, 10000, kXdgHint,
         [this, role, desktopId](const CmdResult& r) {
         const QString setError = r.ok ? QString() : r.error;
@@ -1954,6 +2091,10 @@ void SettingsBackend::setDefaultApp(const QString& role,
                 const QString got =
                     role == QStringLiteral("browser") ? m_defaultBrowserId
                     : role == QStringLiteral("mail") ? m_defaultMailId
+                    : role == QStringLiteral("calendar")
+                        ? m_defaultCalendarId
+                    : role == QStringLiteral("music") ? m_defaultMusicId
+                    : role == QStringLiteral("photos") ? m_defaultPhotosId
                     : m_defaultFileManagerId;
                 if (got != desktopId)
                     m_defaultsError = tr(
@@ -2665,4 +2806,1792 @@ void SettingsBackend::setDefaultPrinter(const QString& name) {
             emit printersChanged();
         });
     });
+}
+
+// --- Network detail (nmcli + systemctl) ------------------------------------
+// Airplane radios, active addressing, metered/private-MAC profile
+// switches, VPN profiles, hotspot, Wake-on-LAN and the SSH service.
+// Every write is confirmed by re-reading nmcli/systemctl; failures
+// surface the tool's exact stderr. Nothing here invents state: an
+// absent connection/profile/service reads as unknown, not as off.
+static QString configBaseDir() {
+    const QString cfg = qEnvironmentVariable("XDG_CONFIG_HOME");
+    return cfg.isEmpty() ? QDir::homePath() + QStringLiteral("/.config")
+                         : cfg;
+}
+static QString sysRootDir() {
+    // Test hook (inert when unset, like the QA deep links): lets the
+    // fake-tool harness point sysfs reads at a temp tree.
+    const QString env = qEnvironmentVariable("GLASS_SETTINGS_SYS_ROOT");
+    return env.isEmpty() ? QStringLiteral("/sys") : env;
+}
+void SettingsBackend::networkFail(const QString& error) {
+    m_networkBusy = false; m_networkError = error;
+    emit networkChanged();
+}
+void SettingsBackend::wiredFail(const QString& error) {
+    m_wiredBusy = false; m_wiredError = error;
+    emit wiredChanged();
+}
+void SettingsBackend::refreshNetwork() {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear();
+    emit networkChanged();
+    readNetwork([this] {
+        m_networkBusy = false; emit networkChanged();
+    });
+}
+void SettingsBackend::readNetwork(std::function<void()> done) {
+    // Caller owns m_networkBusy. Reads chain sequentially; a failed
+    // step records the exact error and later steps still run, so one
+    // missing tool never blanks the rest of the pane.
+    struct Tmp {
+        QString primaryUuid, primaryDevice, wifiUuid, ethUuid;
+        QString hotspotProfileUuid;
+        QStringList errors;
+    };
+    auto tmp = std::make_shared<Tmp>();
+    auto finish = [this, tmp, done] {
+        m_networkError = tmp->errors.join(QLatin1Char('\n'));
+        emit networkChanged();
+        if (done) done();
+    };
+    auto readSsh = [this, finish] {
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("is-active"), QStringLiteral("sshd")},
+            8000, QStringLiteral("Install systemd (it is in the base "
+                                 "system) to read service state."),
+            [this, finish](const CmdResult& r) {
+            // is-active exits non-zero for inactive: the word on
+            // stdout is the state either way.
+            const QString state = r.out.trimmed();
+            m_sshKnown = state == QStringLiteral("active")
+                || state == QStringLiteral("inactive")
+                || state == QStringLiteral("failed")
+                || state == QStringLiteral("activating")
+                || state == QStringLiteral("deactivating");
+            m_sshActive = state == QStringLiteral("active");
+            finish();
+        });
+    };
+    // Profile properties, one -g read each (order-safe).
+    auto readProps = std::make_shared<std::function<void(int)>>();
+    struct Prop { QString uuid, field, key; bool secret; };
+    auto props = std::make_shared<QVector<Prop>>();
+    *readProps = [this, tmp, props, readProps, readSsh](int i) {
+        if (i >= props->size()) { readSsh(); return; }
+        const Prop pr = props->at(i);
+        QStringList args;
+        if (pr.secret) args << QStringLiteral("-s");
+        args << QStringLiteral("-g") << pr.field
+             << QStringLiteral("connection") << QStringLiteral("show")
+             << QStringLiteral("uuid") << pr.uuid;
+        run(QStringLiteral("nmcli"), args, 8000, kNmHint,
+            [this, tmp, props, readProps, i, pr](const CmdResult& r) {
+            const QString v = r.ok
+                ? r.out.split(QLatin1Char('\n')).first().trimmed()
+                : QString();
+            if (pr.key == QStringLiteral("metered")) {
+                m_networkInfo[QStringLiteral("metered")] =
+                    v == QStringLiteral("yes");
+                m_networkInfo[QStringLiteral("meteredKnown")] =
+                    v == QStringLiteral("yes")
+                    || v == QStringLiteral("no");
+            } else if (pr.key == QStringLiteral("privateAddress")) {
+                m_networkInfo[QStringLiteral("privateAddress")] =
+                    v == QStringLiteral("random")
+                        ? tr("Rotating")
+                    : v.startsWith(QStringLiteral("stable"))
+                        ? tr("Fixed") : tr("Off");
+            } else if (pr.key == QStringLiteral("wakeOnLan")) {
+                m_networkInfo[QStringLiteral("wakeOnLan")] =
+                    v.contains(QStringLiteral("magic"))
+                        ? tr("Magic packet") : tr("Never");
+                m_networkInfo[QStringLiteral("wakeKnown")] = r.ok;
+            } else if (pr.key == QStringLiteral("hotspotMode")) {
+                if (v == QStringLiteral("ap")) {
+                    m_hotspotActive = true;
+                    m_hotspotUuid = pr.uuid;
+                }
+            } else if (pr.key == QStringLiteral("hotspotSsid")) {
+                if (!v.isEmpty()) m_hotspotSsid = v;
+            } else if (pr.key == QStringLiteral("hotspotPsk")) {
+                m_hotspotPassword = v;
+            } else if (pr.key == QStringLiteral("hotspotBand")) {
+                m_hotspotBand = v == QStringLiteral("a")
+                        ? tr("5 GHz")
+                    : v == QStringLiteral("bg") ? tr("2.4 GHz")
+                                                : tr("Automatic");
+            }
+            (*readProps)(i + 1);
+        });
+    };
+    auto queueProps = [this, tmp, props, readProps] {
+        if (!tmp->primaryUuid.isEmpty())
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("connection.metered"),
+                           QStringLiteral("metered"), false});
+        if (!tmp->wifiUuid.isEmpty()) {
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-11-wireless."
+                                          "cloned-mac-address"),
+                           QStringLiteral("privateAddress"), false});
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-11-wireless.mode"),
+                           QStringLiteral("hotspotMode"), false});
+        }
+        if (!tmp->ethUuid.isEmpty())
+            props->append({tmp->ethUuid,
+                           QStringLiteral("802-3-ethernet.wake-on-lan"),
+                           QStringLiteral("wakeOnLan"), false});
+        // Only the Hotspot profile's secrets are read — never the
+        // password of a network this computer merely joined.
+        const QString hs = tmp->hotspotProfileUuid;
+        if (!hs.isEmpty()) {
+            props->append({hs, QStringLiteral("802-11-wireless.ssid"),
+                           QStringLiteral("hotspotSsid"), false});
+            props->append({hs,
+                           QStringLiteral("802-11-wireless-security.psk"),
+                           QStringLiteral("hotspotPsk"), true});
+            props->append({hs, QStringLiteral("802-11-wireless.band"),
+                           QStringLiteral("hotspotBand"), false});
+        }
+        (*readProps)(0);
+    };
+    auto readDevice = [this, tmp, queueProps] {
+        if (tmp->primaryDevice.isEmpty()) { queueProps(); return; }
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("device"), QStringLiteral("show"),
+             tmp->primaryDevice},
+            8000, kNmHint,
+            [this, tmp, queueProps](const CmdResult& r) {
+            if (!r.ok) {
+                tmp->errors.append(r.error);
+                queueProps(); return;
+            }
+            QMap<QString, QString> kv;
+            for (const QString& line : r.out.split(QLatin1Char('\n'))) {
+                const int colon = line.indexOf(QLatin1Char(':'));
+                if (colon <= 0) continue;
+                kv[line.left(colon).trimmed()] =
+                    line.mid(colon + 1).trimmed();
+            }
+            auto put = [this, &kv](const char* key, const char* field) {
+                const QString v = kv.value(QLatin1String(field));
+                if (!v.isEmpty() && v != QStringLiteral("--"))
+                    m_networkInfo[QLatin1String(key)] = v;
+            };
+            const QString addr = kv.value(QStringLiteral("IP4.ADDRESS[1]"));
+            if (!addr.isEmpty()) {
+                m_networkInfo[QStringLiteral("ipv4")] =
+                    addr.section(QLatin1Char('/'), 0, 0);
+                const int prefix =
+                    addr.section(QLatin1Char('/'), 1).toInt();
+                if (prefix > 0 && prefix <= 32) {
+                    const quint32 mask = prefix == 32
+                        ? 0xffffffffu : (0xffffffffu << (32 - prefix));
+                    m_networkInfo[QStringLiteral("subnet")] =
+                        QStringLiteral("%1.%2.%3.%4")
+                            .arg((mask >> 24) & 255).arg((mask >> 16) & 255)
+                            .arg((mask >> 8) & 255).arg(mask & 255);
+                }
+            }
+            put("gateway", "IP4.GATEWAY");
+            put("mac", "GENERAL.HWADDR");
+            put("ipv6", "IP6.ADDRESS[1]");
+            put("domain", "IP4.DOMAIN[1]");
+            QStringList dns;
+            for (int i = 1; i <= 4; ++i) {
+                const QString d = kv.value(
+                    QStringLiteral("IP4.DNS[%1]").arg(i));
+                if (!d.isEmpty() && d != QStringLiteral("--"))
+                    dns << d;
+            }
+            if (!dns.isEmpty())
+                m_networkInfo[QStringLiteral("dns")] =
+                    dns.join(QStringLiteral(", "));
+            queueProps();
+        });
+    };
+    auto readConnections = [this, tmp, readDevice] {
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("-t"), QStringLiteral("-f"),
+             QStringLiteral("NAME,UUID,TYPE,ACTIVE,DEVICE"),
+             QStringLiteral("connection"), QStringLiteral("show")},
+            10000, kNmHint,
+            [this, tmp, readDevice](const CmdResult& r) {
+            if (!r.ok) {
+                tmp->errors.append(r.error);
+                readDevice(); return;
+            }
+            QVariantList vpns;
+            m_hotspotActive = false;
+            m_hotspotProfile = false;
+            m_hotspotUuid.clear();
+            m_hotspotPassword.clear();
+            m_networkInfo = QVariantMap{};
+            for (const QString& line :
+                 r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const QStringList f = splitTerse(line);
+                if (f.size() < 5) continue;
+                const QString name = f.at(0), uuid = f.at(1);
+                const QString type = f.at(2);
+                const bool active =
+                    f.at(3).trimmed() == QStringLiteral("yes");
+                const QString device = f.at(4).trimmed();
+                if (type == QStringLiteral("vpn")
+                    || type == QStringLiteral("wireguard")) {
+                    vpns.append(QVariantMap{
+                        {QStringLiteral("name"), name},
+                        {QStringLiteral("uuid"), uuid},
+                        {QStringLiteral("type"), type},
+                        {QStringLiteral("active"), active},
+                        {QStringLiteral("device"), device}});
+                    continue;
+                }
+                if (type == QStringLiteral("802-3-ethernet")
+                    && (tmp->ethUuid.isEmpty() || active))
+                    tmp->ethUuid = uuid;
+                if (name == QStringLiteral("Hotspot")
+                    && type == QStringLiteral("802-11-wireless")) {
+                    tmp->hotspotProfileUuid = uuid;
+                    m_hotspotProfile = true;
+                }
+                if (!active || device.isEmpty()
+                    || device == QStringLiteral("lo"))
+                    continue;
+                if (type == QStringLiteral("802-11-wireless")) {
+                    tmp->wifiUuid = uuid;
+                    m_wifiDevice = device;
+                }
+                const bool primaryType =
+                    type == QStringLiteral("802-11-wireless")
+                    || type == QStringLiteral("802-3-ethernet");
+                if (primaryType
+                    && (tmp->primaryUuid.isEmpty()
+                        || type == QStringLiteral("802-11-wireless"))) {
+                    tmp->primaryUuid = uuid;
+                    tmp->primaryDevice = device;
+                    m_networkInfo[QStringLiteral("connection")] = name;
+                    m_networkInfo[QStringLiteral("device")] = device;
+                    m_networkInfo[QStringLiteral("type")] = type;
+                }
+            }
+            m_vpns = vpns;
+            m_networkInfo[QStringLiteral("primaryUuid")] =
+                tmp->primaryUuid;
+            m_networkInfo[QStringLiteral("wifiUuid")] = tmp->wifiUuid;
+            m_networkInfo[QStringLiteral("ethUuid")] = tmp->ethUuid;
+            if (m_hotspotSsid.isEmpty())
+                m_hotspotSsid = hostName() + QStringLiteral("-Vision");
+            readDevice();
+        });
+    };
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("WIFI,WWAN"), QStringLiteral("radio")},
+        8000, kNmHint,
+        [this, tmp, readConnections](const CmdResult& r) {
+        if (r.ok) {
+            const QStringList f =
+                splitTerse(r.out.split(QLatin1Char('\n')).first());
+            if (f.size() >= 2) {
+                m_airplaneKnown = true;
+                m_airplane =
+                    f.at(0).trimmed() == QStringLiteral("disabled")
+                    && f.at(1).trimmed() == QStringLiteral("disabled");
+            }
+        } else {
+            m_airplaneKnown = false;
+            tmp->errors.append(r.error);
+        }
+        // Wi-Fi device name even when disconnected (hotspot needs it).
+        run(QStringLiteral("nmcli"),
+            {QStringLiteral("-t"), QStringLiteral("-f"),
+             QStringLiteral("DEVICE,TYPE"),
+             QStringLiteral("device"), QStringLiteral("status")},
+            8000, kNmHint,
+            [this, readConnections](const CmdResult& r2) {
+            if (r2.ok && m_wifiDevice.isEmpty())
+                for (const QString& line :
+                     r2.out.split(QLatin1Char('\n'),
+                                  Qt::SkipEmptyParts)) {
+                    const QStringList f = splitTerse(line);
+                    if (f.size() >= 2
+                        && f.at(1).trimmed() == QStringLiteral("wifi"))
+                        m_wifiDevice = f.at(0).trimmed();
+                }
+            readConnections();
+        });
+    });
+}
+void SettingsBackend::setAirplaneMode(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("radio"), QStringLiteral("all"),
+         on ? QStringLiteral("off") : QStringLiteral("on")},
+        10000, kNmHint, [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (m_airplaneKnown && m_airplane != on)
+                m_networkError = tr(
+                    "Airplane mode was turned %1, but NetworkManager "
+                    "still reports radios %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_airplane ? tr("off") : tr("on"));
+            emit networkChanged();
+            refreshWifi(false);
+            refreshBluetooth();
+        });
+    });
+}
+void SettingsBackend::nmModify(const QString& uuid,
+                               const QString& field,
+                               const QString& value,
+                               std::function<void(const QString&)> done) {
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("modify"),
+         QStringLiteral("uuid"), uuid, field, value},
+        15000, kNmHint,
+        [done](const CmdResult& r) { done(r.ok ? QString() : r.error); });
+}
+void SettingsBackend::setMetered(bool on) {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("primaryUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active connection to mark metered — "
+                       "join a network first."));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    nmModify(uuid, QStringLiteral("connection.metered"),
+             on ? QStringLiteral("yes") : QStringLiteral("no"),
+             [this, on](const QString& setError) {
+        readNetwork([this, on, setError] {
+            m_networkBusy = false;
+            const bool got =
+                m_networkInfo.value(QStringLiteral("metered")).toBool();
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (got != on)
+                m_networkError = tr(
+                    "Metered was set %1, but NetworkManager still "
+                    "reports it %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         got ? tr("on") : tr("off"));
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::setPrivateWifiAddress(const QString& label) {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("wifiUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No active Wi-Fi connection — the private "
+                       "address is set per joined network."));
+        return;
+    }
+    const QString value = label == tr("Rotating")
+            ? QStringLiteral("random")
+        : label == tr("Fixed") ? QStringLiteral("stable")
+                               : QStringLiteral("preserve");
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    nmModify(uuid,
+             QStringLiteral("802-11-wireless.cloned-mac-address"),
+             value, [this, label](const QString& setError) {
+        readNetwork([this, label, setError] {
+            m_networkBusy = false;
+            const QString got = m_networkInfo
+                .value(QStringLiteral("privateAddress")).toString();
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (got != label)
+                m_networkError = tr(
+                    "Private Wi-Fi address was set to %1, but "
+                    "NetworkManager still reports %2.")
+                    .arg(label, got);
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::setWakeOnLan(const QString& label) {
+    const QString uuid =
+        m_networkInfo.value(QStringLiteral("ethUuid")).toString();
+    if (uuid.isEmpty()) {
+        networkFail(tr("No Ethernet connection profile exists, so "
+                       "Wake-on-LAN has nothing to apply to."));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    nmModify(uuid, QStringLiteral("802-3-ethernet.wake-on-lan"),
+             label == tr("Magic packet") ? QStringLiteral("magic")
+                                         : QStringLiteral("ignore"),
+             [this, label](const QString& setError) {
+        readNetwork([this, label, setError] {
+            m_networkBusy = false;
+            const QString got = m_networkInfo
+                .value(QStringLiteral("wakeOnLan")).toString();
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (got != label)
+                m_networkError = tr(
+                    "Wake for network access was set to %1, but "
+                    "NetworkManager still reports %2.")
+                    .arg(label, got);
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::setVpnActive(const QString& uuid, bool on) {
+    if (!validUuid(uuid)) {
+        networkFail(tr("Not a VPN configuration id: %1").arg(uuid));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"),
+         on ? QStringLiteral("up") : QStringLiteral("down"),
+         QStringLiteral("uuid"), uuid},
+        45000, kNmHint, [this, uuid, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, uuid, on, setError] {
+            m_networkBusy = false;
+            bool got = false, found = false;
+            for (const QVariant& v : m_vpns)
+                if (v.toMap().value(QStringLiteral("uuid")).toString()
+                        == uuid) {
+                    found = true;
+                    got = v.toMap()
+                              .value(QStringLiteral("active")).toBool();
+                }
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (!found)
+                m_networkError = tr(
+                    "That VPN configuration is no longer listed.");
+            else if (got != on)
+                m_networkError = tr(
+                    "The VPN was turned %1, but NetworkManager "
+                    "still reports it %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         got ? tr("active") : tr("inactive"));
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::setHotspot(bool on) {
+    if (m_networkBusy) return;
+    if (on && m_wifiDevice.isEmpty()) {
+        networkFail(tr("No Wi-Fi adapter was found, so this computer "
+                       "cannot share a hotspot."));
+        return;
+    }
+    if (!on && m_hotspotUuid.isEmpty()) {
+        networkFail(tr("The hotspot is not running."));
+        return;
+    }
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    QStringList args;
+    if (!on) {
+        args = {QStringLiteral("connection"), QStringLiteral("down"),
+                QStringLiteral("uuid"), m_hotspotUuid};
+    } else if (m_hotspotProfile) {
+        args = {QStringLiteral("connection"), QStringLiteral("up"),
+                QStringLiteral("Hotspot")};
+    } else {
+        // First run: NetworkManager creates the Hotspot profile with
+        // a generated password, read back from the profile after.
+        static const char chars[] =
+            "abcdefghjkmnpqrstuvwxyzABCDEFGHJKMNPQRSTUVWXYZ23456789";
+        QString pw;
+        for (int i = 0; i < 12; ++i)
+            pw += QLatin1Char(chars[QRandomGenerator::global()
+                                        ->bounded(int(sizeof(chars) - 1))]);
+        args = {QStringLiteral("device"), QStringLiteral("wifi"),
+                QStringLiteral("hotspot"),
+                QStringLiteral("ifname"), m_wifiDevice,
+                QStringLiteral("ssid"),
+                hostName() + QStringLiteral("-Vision"),
+                QStringLiteral("password"), pw};
+    }
+    run(QStringLiteral("nmcli"), args, 30000, kNmHint,
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (m_hotspotActive != on)
+                m_networkError = tr(
+                    "The hotspot was turned %1, but NetworkManager "
+                    "still reports it %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_hotspotActive ? tr("running") : tr("stopped"));
+            emit networkChanged();
+            refreshWifi(false);
+        });
+    });
+}
+void SettingsBackend::setHotspotBand(const QString& label) {
+    // Band lives on the Hotspot profile; before the first hotspot
+    // run there is no profile to modify — say so instead of faking.
+    if (!m_hotspotProfile) {
+        networkFail(tr("Turn the hotspot on once first — the band is "
+                       "stored on its NetworkManager profile."));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    const QString value = label == tr("5 GHz") ? QStringLiteral("a")
+        : label == tr("2.4 GHz") ? QStringLiteral("bg") : QString();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("connection"), QStringLiteral("modify"),
+         QStringLiteral("Hotspot"),
+         QStringLiteral("802-11-wireless.band"), value},
+        15000, kNmHint, [this, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, label, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty()) m_networkError = setError;
+            else if (m_hotspotBand != label)
+                m_networkError = tr(
+                    "Hotspot band was set to %1, but NetworkManager "
+                    "still reports %2.").arg(label, m_hotspotBand);
+            emit networkChanged();
+        });
+    });
+}
+void SettingsBackend::setSshActive(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("systemctl"),
+        {on ? QStringLiteral("start") : QStringLiteral("stop"),
+         QStringLiteral("sshd")},
+        30000,
+        QStringLiteral("Install openssh (it is in the Vision "
+                       "package list) for remote login."),
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readNetwork([this, on, setError] {
+            m_networkBusy = false;
+            if (m_sshKnown && m_sshActive == on) {
+                if (!setError.isEmpty()) m_networkError.clear();
+            } else if (!setError.isEmpty()) {
+                m_networkError = setError;
+            } else {
+                m_networkError = tr(
+                    "Remote login was turned %1, but sshd still "
+                    "reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_sshKnown ? (m_sshActive ? tr("active")
+                                                   : tr("inactive"))
+                                    : tr("unknown"));
+            }
+            emit networkChanged();
+        });
+    });
+}
+
+// --- Wired rows (timedatectl / pactl / units / config files) ---------------
+// Config-file backends (kcminputrc, kwinrc, kdeglobals) are the real
+// stores KWin/KDE read; writes are confirmed by re-reading the file
+// and KWin is asked to reconfigure over D-Bus (busctl). If KWin is
+// not running the stored value applies at next sign-in — the row
+// detail says so. systemd user units are real enable/disable state.
+static QString iniGet(const QString& path, const QString& section,
+                      const QString& key, const QString& fallback) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return fallback;
+    const QString header = QLatin1Char('[') + section + QLatin1Char(']');
+    bool in = false;
+    for (const QString& raw :
+         QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line.startsWith(QLatin1Char('['))) {
+            in = line == header;
+            continue;
+        }
+        if (!in) continue;
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq > 0 && line.left(eq).trimmed() == key)
+            return line.mid(eq + 1).trimmed();
+    }
+    return fallback;
+}
+static bool iniSet(const QString& path, const QString& section,
+                   const QString& key, const QString& value,
+                   QString& error) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QStringList lines;
+    QFile in(path);
+    if (in.open(QIODevice::ReadOnly))
+        lines = QString::fromUtf8(in.readAll()).split(QLatin1Char('\n'));
+    const QString header = QLatin1Char('[') + section + QLatin1Char(']');
+    int headerAt = -1, sectionEnd = lines.size(), keyAt = -1;
+    for (int i = 0; i < lines.size(); ++i) {
+        const QString line = lines.at(i).trimmed();
+        if (line.startsWith(QLatin1Char('['))) {
+            if (headerAt < 0 && line == header) headerAt = i;
+            else if (headerAt >= 0) { sectionEnd = i; break; }
+            continue;
+        }
+        if (headerAt >= 0) {
+            const int eq = line.indexOf(QLatin1Char('='));
+            if (eq > 0 && line.left(eq).trimmed() == key) keyAt = i;
+        }
+    }
+    const QString entry = key + QLatin1Char('=') + value;
+    if (keyAt >= 0) lines[keyAt] = entry;
+    else if (headerAt >= 0) lines.insert(sectionEnd, entry);
+    else {
+        if (!lines.isEmpty() && !lines.last().isEmpty())
+            lines << QString();
+        lines << header << entry;
+    }
+    QString content = lines.join(QLatin1Char('\n'));
+    if (!content.endsWith(QLatin1Char('\n'))) content += QLatin1Char('\n');
+    return writeTextFile(path, content, error);
+}
+static QString kcmPath() {
+    return configBaseDir() + QStringLiteral("/kcminputrc");
+}
+struct InputDevice {
+    QString name, section;
+    bool touchpad = false, mouse = false;
+};
+static QVector<InputDevice> inputDevices() {
+    // Test hook: GLASS_SETTINGS_PROC_INPUT points at a fixture file.
+    QString path = qEnvironmentVariable("GLASS_SETTINGS_PROC_INPUT");
+    if (path.isEmpty())
+        path = QStringLiteral("/proc/bus/input/devices");
+    QFile f(path);
+    QVector<InputDevice> out;
+    if (!f.open(QIODevice::ReadOnly)) return out;
+    InputDevice cur;
+    int vendor = 0, product = 0;
+    QString handlers;
+    auto flush = [&] {
+        if (cur.name.isEmpty()) return;
+        const QString lower = cur.name.toLower();
+        cur.touchpad = lower.contains(QStringLiteral("touchpad"))
+            || lower.contains(QStringLiteral("trackpad"))
+            || lower.contains(QStringLiteral("glidepoint"))
+            || lower.contains(QStringLiteral("touch pad"));
+        cur.mouse = !cur.touchpad
+            && handlers.contains(QStringLiteral("mouse"))
+            && !lower.contains(QStringLiteral("keyboard"));
+        if (cur.touchpad || cur.mouse) {
+            cur.section = QStringLiteral("Libinput][%1][%2][%3")
+                              .arg(vendor).arg(product).arg(cur.name);
+            out.append(cur);
+        }
+        cur = InputDevice(); vendor = product = 0; handlers.clear();
+    };
+    for (const QString& line :
+         QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+        if (line.trimmed().isEmpty()) { flush(); continue; }
+        if (line.startsWith(QStringLiteral("I:"))) {
+            static const QRegularExpression vre(
+                QStringLiteral("Vendor=([0-9a-fA-F]+)"));
+            static const QRegularExpression pre(
+                QStringLiteral("Product=([0-9a-fA-F]+)"));
+            vendor = vre.match(line).captured(1).toInt(nullptr, 16);
+            product = pre.match(line).captured(1).toInt(nullptr, 16);
+        } else if (line.startsWith(QStringLiteral("N: Name="))) {
+            cur.name = line.mid(8).trimmed();
+            if (cur.name.startsWith(QLatin1Char('"'))
+                && cur.name.endsWith(QLatin1Char('"')))
+                cur.name = cur.name.mid(1, cur.name.size() - 2);
+        } else if (line.startsWith(QStringLiteral("H: Handlers="))) {
+            handlers = line.mid(12).trimmed();
+        }
+    }
+    flush();
+    return out;
+}
+void SettingsBackend::refreshWired() {
+    if (m_wiredBusy) return;
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    readWired([this] {
+        m_wiredBusy = false; emit wiredChanged();
+    });
+}
+void SettingsBackend::readWired(std::function<void()> done) {
+    // Synchronous config-file state first (always available).
+    const QString kcm = kcmPath();
+    const int rate = iniGet(kcm, QStringLiteral("Keyboard"),
+                            QStringLiteral("RepeatRate"),
+                            QStringLiteral("25")).toInt();
+    m_keyRate = qBound(0.0, (rate - 2) / 48.0, 1.0);
+    const int delay = iniGet(kcm, QStringLiteral("Keyboard"),
+                             QStringLiteral("RepeatDelay"),
+                             QStringLiteral("600")).toInt();
+    m_keyDelay = qBound(0.0, (1000 - delay) / 800.0, 1.0);
+    const QStringList options =
+        iniGet(kcm, QStringLiteral("Keyboard"),
+               QStringLiteral("Options"), QString())
+            .split(QLatin1Char(','), Qt::SkipEmptyParts);
+    m_capsAction = tr("Caps Lock");
+    for (const QString& o : options) {
+        if (o == QStringLiteral("caps:ctrl_modifier"))
+            m_capsAction = tr("Control");
+        else if (o == QStringLiteral("caps:escape"))
+            m_capsAction = tr("Escape");
+        else if (o == QStringLiteral("caps:none"))
+            m_capsAction = tr("No Action");
+    }
+    auto deviceValue = [&kcm](bool touchpad, const QString& key,
+                              const QString& fallback) {
+        for (const InputDevice& d : inputDevices()) {
+            if (d.touchpad != touchpad) continue;
+            const QString v = iniGet(kcm, d.section, key, QString());
+            if (!v.isEmpty()) return v;
+        }
+        return fallback;
+    };
+    auto asBool = [](const QString& v, bool fallback) {
+        return v.isEmpty() ? fallback
+                           : v.toLower() == QStringLiteral("true");
+    };
+    m_tpTap = asBool(deviceValue(true, QStringLiteral("TapToClick"),
+                                 QString()), false);
+    m_tpNatural = asBool(deviceValue(true,
+                                     QStringLiteral("NaturalScroll"),
+                                     QString()), false);
+    m_tpSpeed = qBound(0.0,
+        (deviceValue(true, QStringLiteral("PointerAcceleration"),
+                     QStringLiteral("0")).toDouble() + 1) / 2, 1.0);
+    m_mouseNatural = asBool(deviceValue(false,
+                                        QStringLiteral("NaturalScroll"),
+                                        QString()), false);
+    m_mouseSpeed = qBound(0.0,
+        (deviceValue(false, QStringLiteral("PointerAcceleration"),
+                     QStringLiteral("0")).toDouble() + 1) / 2, 1.0);
+    const double scroll = deviceValue(false,
+                                      QStringLiteral("ScrollFactor"),
+                                      QStringLiteral("1")).toDouble();
+    m_mouseScroll = qBound(0.0, (scroll - 0.2) / 2.8, 1.0);
+    m_precision = deviceValue(false,
+                              QStringLiteral("PointerAccelerationProfile"),
+                              QStringLiteral("1"))
+                      .toInt() != 2;
+    const int dbl = iniGet(configBaseDir() + QStringLiteral("/kdeglobals"),
+                           QStringLiteral("KDE"),
+                           QStringLiteral("DoubleClickInterval"),
+                           QStringLiteral("400")).toInt();
+    m_dblClick = qBound(0.0, (1000 - dbl) / 800.0, 1.0);
+    const QString kwin = configBaseDir() + QStringLiteral("/kwinrc");
+    const bool nightActive =
+        iniGet(kwin, QStringLiteral("NightColor"),
+               QStringLiteral("Active"), QStringLiteral("false"))
+            .toLower() == QStringLiteral("true");
+    const QString nightMode =
+        iniGet(kwin, QStringLiteral("NightColor"),
+               QStringLiteral("Mode"), QStringLiteral("Automatic"));
+    m_nightUntil = nightActive
+        && nightMode == QStringLiteral("Constant");
+    m_nightSchedule = !nightActive ? tr("Off")
+        : nightMode == QStringLiteral("Automatic")
+            ? tr("Sunset to Sunrise")
+        : nightMode == QStringLiteral("Constant") ? tr("Always on")
+                                                  : tr("Custom times");
+    const int cursor = iniGet(kcm, QStringLiteral("Mouse"),
+                              QStringLiteral("cursorSize"),
+                              QStringLiteral("24")).toInt();
+    m_pointerSize = qBound(0.0, (cursor - 16) / 48.0, 1.0);
+    const int temp = iniGet(kwin, QStringLiteral("NightColor"),
+                            QStringLiteral("NightTemperature"),
+                            QStringLiteral("4500")).toInt();
+    m_nightTemp = qBound(0.0, (6500 - temp) / 4000.0, 1.0);
+    // Charge limit (sysfs; absent on desktops/VMs).
+    m_chargeKnown = false;
+    QDir ps(sysRootDir() + QStringLiteral("/class/power_supply"));
+    for (const QString& e :
+         ps.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString f = ps.filePath(e)
+            + QStringLiteral("/charge_control_end_threshold");
+        QFile file(f);
+        if (file.open(QIODevice::ReadOnly)) {
+            bool ok = false;
+            const int v =
+                QString::fromUtf8(file.readAll()).trimmed().toInt(&ok);
+            if (ok && v > 0 && v <= 100) {
+                m_chargeKnown = true;
+                m_chargeLimit = v / 100.0;
+            }
+            break;
+        }
+    }
+    emit wiredChanged();
+    // Async tool state: timedatectl, pactl, lpoptions, user units.
+    auto errors = std::make_shared<QStringList>();
+    auto finish = [this, errors, done] {
+        if (!errors->isEmpty())
+            m_wiredError = errors->join(QLatin1Char('\n'));
+        emit wiredChanged();
+        if (done) done();
+    };
+    auto readUnits = std::make_shared<std::function<void(int)>>();
+    const QStringList units = {
+        QStringLiteral("glass-inhibit-sleep.service"),
+        QStringLiteral("glass-empty-trash.timer"),
+        QStringLiteral("glass-update-check.timer")};
+    *readUnits = [this, units, readUnits, finish](int i) {
+        if (i >= units.size()) { finish(); return; }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"), QStringLiteral("is-enabled"),
+             units.at(i)},
+            8000, QStringLiteral("Install systemd (base system)."),
+            [this, units, readUnits, i](const CmdResult& r) {
+            const bool on =
+                r.out.trimmed() == QStringLiteral("enabled");
+            if (i == 0) m_preventSleep = on;
+            else if (i == 1) m_autoTrash = on;
+            else m_autoUpdate = on;
+            (*readUnits)(i + 1);
+        });
+    };
+    auto readPaper = [this, readUnits] {
+        run(QStringLiteral("lpoptions"), {}, 8000, kCupsHint,
+            [this, readUnits](const CmdResult& r) {
+            m_paperSize.clear();
+            if (r.ok)
+                for (const QString& tok :
+                     r.out.split(QRegularExpression(
+                         QStringLiteral("\\s+")),
+                         Qt::SkipEmptyParts))
+                    if (tok.startsWith(QStringLiteral("media=")))
+                        m_paperSize = tok.mid(6);
+                    else if (m_paperSize.isEmpty()
+                             && tok.startsWith(
+                                    QStringLiteral("PageSize=")))
+                        m_paperSize = tok.mid(9);
+            (*readUnits)(0);
+        });
+    };
+    auto readMono = [this, errors, readPaper] {
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("get-default-sink")}, 8000,
+            QStringLiteral("Install libpulse (pactl) for mono audio."),
+            [this, errors, readPaper](const CmdResult& r) {
+            m_monoKnown = r.ok;
+            m_mono = r.ok && r.out.trimmed()
+                                 == QStringLiteral("glass-mono");
+            // A missing pactl only marks mono unknown; it must not
+            // banner unrelated wired panes (keyboard, Night Shift).
+            readPaper();
+        });
+    };
+    run(QStringLiteral("timedatectl"),
+        {QStringLiteral("show"), QStringLiteral("-p"),
+         QStringLiteral("NTP"), QStringLiteral("-p"),
+         QStringLiteral("NTPSynchronized"), QStringLiteral("-p"),
+         QStringLiteral("Timezone")},
+        8000, QStringLiteral("Install systemd (base system)."),
+        [this, errors, readMono](const CmdResult& r) {
+        if (r.ok) {
+            m_ntpKnown = true;
+            for (const QString& line : r.out.split(QLatin1Char('\n'))) {
+                if (line.startsWith(QStringLiteral("NTP=")))
+                    m_ntp = line.mid(4).trimmed()
+                            == QStringLiteral("yes");
+                else if (line.startsWith(QStringLiteral("Timezone=")))
+                    m_tzName = line.mid(9).trimmed();
+            }
+        } else {
+            m_ntpKnown = false;
+            errors->append(r.error);
+        }
+        run(QStringLiteral("timedatectl"),
+            {QStringLiteral("timesync-status")}, 8000,
+            QStringLiteral("Install systemd (base system)."),
+            [this, readMono](const CmdResult& r2) {
+            m_timeSource.clear();
+            if (r2.ok)
+                for (const QString& line :
+                     r2.out.split(QLatin1Char('\n'))) {
+                    const QString t = line.trimmed();
+                    if (t.startsWith(QStringLiteral("Server:")))
+                        m_timeSource = t.mid(7).trimmed();
+                }
+            if (m_timeSource.isEmpty())
+                m_timeSource = m_ntp ? tr("Network time (no server "
+                                          "reported yet)")
+                                     : tr("Manual");
+            readMono();
+        });
+    });
+}
+static const QString kSystemdHint = QStringLiteral(
+    "Install systemd (it is in the base system).");
+void SettingsBackend::setNtpEnabled(bool on) {
+    if (m_wiredBusy) return;
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("timedatectl"),
+        {QStringLiteral("set-ntp"),
+         on ? QStringLiteral("true") : QStringLiteral("false")},
+        20000, kSystemdHint, [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readWired([this, on, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty()) m_wiredError = setError;
+            else if (m_ntpKnown && m_ntp != on)
+                m_wiredError = tr(
+                    "Automatic date and time was turned %1, but "
+                    "timedatectl still reports NTP %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_ntp ? tr("on") : tr("off"));
+            emit wiredChanged();
+        });
+    });
+}
+void SettingsBackend::setTimeZone(const QString& zone) {
+    static const QRegularExpression re(
+        QStringLiteral("^[A-Za-z_]+(/[A-Za-z_+-]+)+$"));
+    if (!re.match(zone).hasMatch()) {
+        wiredFail(tr("Not a time zone name: %1").arg(zone));
+        return;
+    }
+    if (m_wiredBusy) return;
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("timedatectl"),
+        {QStringLiteral("set-timezone"), zone}, 20000, kSystemdHint,
+        [this, zone](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readWired([this, zone, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty()) m_wiredError = setError;
+            else if (!m_tzName.isEmpty() && m_tzName != zone)
+                m_wiredError = tr(
+                    "Time zone was set to %1, but timedatectl still "
+                    "reports %2.").arg(zone, m_tzName);
+            emit wiredChanged();
+        });
+    });
+}
+void SettingsBackend::setMonoAudio(bool on) {
+    if (m_wiredBusy) return;
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    const QString hint = QStringLiteral(
+        "Install libpulse (pactl) with PipeWire running for mono "
+        "audio.");
+    auto confirm = [this, on](const QString& setError) {
+        readWired([this, on, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty()) m_wiredError = setError;
+            else if (m_monoKnown && m_mono != on)
+                m_wiredError = tr(
+                    "Mono audio was turned %1, but the default sink "
+                    "still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_mono ? tr("mono") : tr("stereo"));
+            emit wiredChanged();
+            refreshSound();
+        });
+    };
+    if (on) {
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("get-default-sink")}, 8000, hint,
+            [this, hint, confirm](const CmdResult& r) {
+            if (!r.ok) { confirm(r.error); return; }
+            const QString master = r.out.trimmed();
+            if (master == QStringLiteral("glass-mono")) {
+                confirm(QString()); return;
+            }
+            prefSet(QStringLiteral("glass-settings-team1"),
+                    QStringLiteral("mono-previous-sink"), master);
+            run(QStringLiteral("pactl"),
+                {QStringLiteral("list"), QStringLiteral("short"),
+                 QStringLiteral("modules")},
+                8000, hint,
+                [this, hint, confirm, master](const CmdResult& r2) {
+                const bool loaded = r2.ok && r2.out.contains(
+                    QStringLiteral("module-remap-sink"));
+                auto setDefault = [this, hint, confirm] {
+                    run(QStringLiteral("pactl"),
+                        {QStringLiteral("set-default-sink"),
+                         QStringLiteral("glass-mono")},
+                        8000, hint,
+                        [confirm](const CmdResult& r3) {
+                        confirm(r3.ok ? QString() : r3.error);
+                    });
+                };
+                if (loaded) { setDefault(); return; }
+                run(QStringLiteral("pactl"),
+                    {QStringLiteral("load-module"),
+                     QStringLiteral("module-remap-sink"),
+                     QStringLiteral("sink_name=glass-mono master=%1 "
+                                    "channels=1 channel_map=mono")
+                         .arg(master)},
+                    10000, hint,
+                    [setDefault, confirm](const CmdResult& r3) {
+                    if (!r3.ok) { confirm(r3.error); return; }
+                    setDefault();
+                });
+            });
+        });
+        return;
+    }
+    // Off: restore the remembered sink (or the first real one),
+    // then unload the remap module so it cannot linger.
+    run(QStringLiteral("pactl"),
+        {QStringLiteral("list"), QStringLiteral("short"),
+         QStringLiteral("sinks")},
+        8000, hint, [this, hint, confirm](const CmdResult& r) {
+        QString restore = prefGet(
+            QStringLiteral("glass-settings-team1"),
+            QStringLiteral("mono-previous-sink"), QString())
+            .toString();
+        QStringList sinks;
+        if (r.ok)
+            for (const QString& line :
+                 r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const QStringList f = line.split(QLatin1Char('\t'));
+                if (f.size() >= 2) sinks << f.at(1).trimmed();
+            }
+        if (!sinks.contains(restore)) {
+            restore.clear();
+            for (const QString& sName : sinks)
+                if (sName != QStringLiteral("glass-mono")) {
+                    restore = sName; break;
+                }
+        }
+        auto unload = [this, hint, confirm] {
+            run(QStringLiteral("pactl"),
+                {QStringLiteral("unload-module"),
+                 QStringLiteral("module-remap-sink")},
+                8000, hint,
+                [confirm](const CmdResult& r2) {
+                // No module loaded is fine; confirm() re-reads.
+                confirm(r2.ok || r2.error.contains(
+                                     QStringLiteral("No such"))
+                            ? QString() : r2.error);
+            });
+        };
+        if (restore.isEmpty()) { unload(); return; }
+        run(QStringLiteral("pactl"),
+            {QStringLiteral("set-default-sink"), restore}, 8000, hint,
+            [unload, confirm](const CmdResult& r2) {
+            if (!r2.ok) { confirm(r2.error); return; }
+            unload();
+        });
+    });
+}
+void SettingsBackend::setPaperSize(const QString& size) {
+    static const QStringList allowed = {
+        QStringLiteral("A4"), QStringLiteral("Letter"),
+        QStringLiteral("Legal"), QStringLiteral("A5")};
+    if (!allowed.contains(size)) {
+        wiredFail(tr("Not a paper size this pane offers: %1").arg(size));
+        return;
+    }
+    if (m_wiredBusy) return;
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("lpoptions"),
+        {QStringLiteral("-o"), QStringLiteral("media=") + size},
+        10000, kCupsHint, [this, size](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readWired([this, size, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty()) m_wiredError = setError;
+            else if (m_paperSize != size)
+                m_wiredError = tr(
+                    "Paper size was set to %1, but lpoptions still "
+                    "reports %2.")
+                    .arg(size, m_paperSize.isEmpty()
+                                   ? tr("no default") : m_paperSize);
+            emit wiredChanged();
+        });
+    });
+}
+void SettingsBackend::setChargeLimit(double v) {
+    const int percent = qBound(50, qRound(v * 100), 100);
+    QDir ps(sysRootDir() + QStringLiteral("/class/power_supply"));
+    QString path;
+    for (const QString& e :
+         ps.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString f = ps.filePath(e)
+            + QStringLiteral("/charge_control_end_threshold");
+        if (QFile::exists(f)) { path = f; break; }
+    }
+    if (path.isEmpty()) {
+        wiredFail(tr("This battery does not expose a charge limit "
+                     "(no charge_control_end_threshold in sysfs)."));
+        return;
+    }
+    QFile file(path);
+    if (!file.open(QIODevice::WriteOnly | QIODevice::Text)
+        || file.write(QByteArray::number(percent)) < 0) {
+        wiredFail(tr("Writing %1 failed: %2. Charge limits usually "
+                     "need an administrator or a udev rule granting "
+                     "your user write access.")
+                      .arg(path, file.errorString()));
+        return;
+    }
+    file.close();
+    m_wiredError.clear();
+    readWired([this, percent] {
+        if (m_chargeKnown
+            && qAbs(m_chargeLimit * 100 - percent) > 1)
+            m_wiredError = tr(
+                "Charge limit was set to %1%, but the battery still "
+                "reports %2%.")
+                .arg(percent).arg(qRound(m_chargeLimit * 100));
+        emit wiredChanged();
+    });
+}
+static QString shellQuote(const QString& s) {
+    QString out = s;
+    out.replace(QLatin1Char('\''), QStringLiteral("'\\''"));
+    return QLatin1Char('\'') + out + QLatin1Char('\'');
+}
+static QString exeOr(const QString& name) {
+    const QString exe = QStandardPaths::findExecutable(name);
+    return exe.isEmpty() ? QStringLiteral("/usr/bin/") + name : exe;
+}
+// kind: preventSleep | autoTrash | autoUpdate
+void SettingsBackend::setPreventSleep(bool on) {
+    const QString unitDir =
+        configBaseDir() + QStringLiteral("/systemd/user");
+    QDir().mkpath(unitDir);
+    QString error;
+    const QString service =
+        QStringLiteral("[Unit]\nDescription=Vision: prevent "
+                       "automatic sleeping\n\n[Service]\nExecStart=%1 "
+                       "--what=sleep:idle --who=Vision "
+                       "--why=\"Prevent automatic sleeping is on in "
+                       "Settings\" %2 infinity\nRestart=on-failure\n\n"
+                       "[Install]\nWantedBy=default.target\n")
+            .arg(exeOr(QStringLiteral("systemd-inhibit")),
+                 exeOr(QStringLiteral("sleep")));
+    if (!writeTextFile(unitDir
+                           + QStringLiteral("/glass-inhibit-sleep.service"),
+                       service, error)) {
+        wiredFail(error); return;
+    }
+    if (m_wiredBusy) return;
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("systemctl"),
+        {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
+        15000, kSystemdHint, [this, on](const CmdResult& r) {
+        if (!r.ok) {
+            readWired([this, r] {
+                m_wiredBusy = false; m_wiredError = r.error;
+                emit wiredChanged();
+            });
+            return;
+        }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             on ? QStringLiteral("enable") : QStringLiteral("disable"),
+             QStringLiteral("--now"),
+             QStringLiteral("glass-inhibit-sleep.service")},
+            20000, kSystemdHint, [this, on](const CmdResult& r2) {
+            const QString setError = r2.ok ? QString() : r2.error;
+            readWired([this, on, setError] {
+                m_wiredBusy = false;
+                if (!setError.isEmpty()) m_wiredError = setError;
+                else if (m_preventSleep != on)
+                    m_wiredError = tr(
+                        "Prevent automatic sleeping was turned %1, "
+                        "but the user unit still reports %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             m_preventSleep ? tr("enabled")
+                                            : tr("disabled"));
+                emit wiredChanged();
+            });
+        });
+    });
+}
+void SettingsBackend::setAutoEmptyTrash(bool on) {
+    const QString unitDir =
+        configBaseDir() + QStringLiteral("/systemd/user");
+    QDir().mkpath(unitDir);
+    QString error;
+    const QString trash = trashDirPath();
+    const QString service =
+        QStringLiteral("[Unit]\nDescription=Vision: erase Trash "
+                       "items older than 30 days\n\n[Service]\n"
+                       "Type=oneshot\nExecStart=/bin/sh -c \"find %1 %2 "
+                       "-mindepth 1 -mtime +30 -exec rm -rf {} + "
+                       "2>/dev/null; true\"\n")
+            .arg(shellQuote(trash + QStringLiteral("/files")),
+                 shellQuote(trash + QStringLiteral("/info")));
+    const QString timer =
+        QStringLiteral("[Unit]\nDescription=Vision: daily Trash "
+                       "cleanup\n\n[Timer]\nOnCalendar=daily\n"
+                       "Persistent=true\n\n[Install]\n"
+                       "WantedBy=timers.target\n");
+    if (!writeTextFile(unitDir
+                           + QStringLiteral("/glass-empty-trash.service"),
+                       service, error)
+        || !writeTextFile(unitDir
+                              + QStringLiteral("/glass-empty-trash.timer"),
+                          timer, error)) {
+        wiredFail(error); return;
+    }
+    if (m_wiredBusy) return;
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("systemctl"),
+        {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
+        15000, kSystemdHint, [this, on](const CmdResult& r) {
+        if (!r.ok) {
+            readWired([this, r] {
+                m_wiredBusy = false; m_wiredError = r.error;
+                emit wiredChanged();
+            });
+            return;
+        }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             on ? QStringLiteral("enable") : QStringLiteral("disable"),
+             QStringLiteral("--now"),
+             QStringLiteral("glass-empty-trash.timer")},
+            20000, kSystemdHint, [this, on](const CmdResult& r2) {
+            const QString setError = r2.ok ? QString() : r2.error;
+            readWired([this, on, setError] {
+                m_wiredBusy = false;
+                if (!setError.isEmpty()) m_wiredError = setError;
+                else if (m_autoTrash != on)
+                    m_wiredError = tr(
+                        "Automatic Trash emptying was turned %1, but "
+                        "the timer still reports %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             m_autoTrash ? tr("enabled")
+                                         : tr("disabled"));
+                emit wiredChanged();
+            });
+        });
+    });
+}
+void SettingsBackend::setAutoUpdateCheck(bool on) {
+    const QString unitDir =
+        configBaseDir() + QStringLiteral("/systemd/user");
+    QDir().mkpath(unitDir);
+    QString cache = qEnvironmentVariable("XDG_CACHE_HOME");
+    if (cache.isEmpty())
+        cache = QDir::homePath() + QStringLiteral("/.cache");
+    QString error;
+    const QString service =
+        QStringLiteral("[Unit]\nDescription=Vision: check for "
+                       "system updates\n\n[Service]\nType=oneshot\n"
+                       "ExecStartPre=/bin/mkdir -p %1\n"
+                       "ExecStart=/bin/sh -c \"%2 > %3 2>/dev/null; "
+                       "true\"\n")
+            .arg(shellQuote(cache),
+                 exeOr(QStringLiteral("checkupdates")),
+                 shellQuote(cache
+                            + QStringLiteral("/glass-updates.txt")));
+    const QString timer =
+        QStringLiteral("[Unit]\nDescription=Vision: daily update "
+                       "check\n\n[Timer]\nOnCalendar=daily\n"
+                       "Persistent=true\n\n[Install]\n"
+                       "WantedBy=timers.target\n");
+    if (!writeTextFile(unitDir
+                           + QStringLiteral("/glass-update-check.service"),
+                       service, error)
+        || !writeTextFile(unitDir
+                              + QStringLiteral("/glass-update-check.timer"),
+                          timer, error)) {
+        wiredFail(error); return;
+    }
+    if (m_wiredBusy) return;
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    run(QStringLiteral("systemctl"),
+        {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
+        15000, kSystemdHint, [this, on](const CmdResult& r) {
+        if (!r.ok) {
+            readWired([this, r] {
+                m_wiredBusy = false; m_wiredError = r.error;
+                emit wiredChanged();
+            });
+            return;
+        }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             on ? QStringLiteral("enable") : QStringLiteral("disable"),
+             QStringLiteral("--now"),
+             QStringLiteral("glass-update-check.timer")},
+            20000, kSystemdHint, [this, on](const CmdResult& r2) {
+            const QString setError = r2.ok ? QString() : r2.error;
+            readWired([this, on, setError] {
+                m_wiredBusy = false;
+                if (!setError.isEmpty()) m_wiredError = setError;
+                else if (m_autoUpdate != on)
+                    m_wiredError = tr(
+                        "Automatic update checks were turned %1, but "
+                        "the timer still reports %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             m_autoUpdate ? tr("enabled")
+                                          : tr("disabled"));
+                emit wiredChanged();
+            });
+        });
+    });
+}
+void SettingsBackend::emptyTrash() {
+    const QString trash = trashDirPath();
+    int removed = 0, failed = 0;
+    for (const QString& sub :
+         {QStringLiteral("files"), QStringLiteral("info")}) {
+        QDir dir(trash + QLatin1Char('/') + sub);
+        for (const QFileInfo& e : dir.entryInfoList(
+                 QDir::AllEntries | QDir::NoDotAndDotDot)) {
+            const bool ok = e.isDir() && !e.isSymLink()
+                ? QDir(e.absoluteFilePath()).removeRecursively()
+                : QFile::remove(e.absoluteFilePath());
+            if (ok) ++removed; else ++failed;
+        }
+    }
+    if (failed > 0)
+        m_wiredError = tr("Emptied %1 Trash item(s); %2 could not "
+                          "be removed.").arg(removed).arg(failed);
+    else
+        m_wiredError.clear();
+    emit wiredChanged(); // trashSize/storage re-read on notify
+}
+void SettingsBackend::exportSettings() {
+    QString docs = QStandardPaths::writableLocation(
+        QStandardPaths::DocumentsLocation);
+    if (docs.isEmpty()) docs = QDir::homePath();
+    QDir().mkpath(docs);
+    const QString path =
+        docs + QStringLiteral("/vision-settings-export.txt");
+    QString out = tr("Vision OS settings export\n"
+                     "Secrets are never stored in Settings, so none "
+                     "are included.\n\n");
+    auto dump = [&out](const QString& title, QSettings& s) {
+        out += title + QLatin1Char('\n');
+        QStringList keys = s.allKeys();
+        keys.sort();
+        if (keys.isEmpty()) out += QStringLiteral("  (nothing saved)\n");
+        for (const QString& k : keys)
+            out += QStringLiteral("  %1 = %2\n")
+                       .arg(k, s.value(k).toString());
+        out += QLatin1Char('\n');
+    };
+    QSettings local(QStringLiteral("GlassOS"),
+                    QStringLiteral("glass-settings"));
+    dump(tr("Settings preferences"), local);
+    QSettings shared(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-ui"));
+    dump(tr("Shared personalisation (shell + lock screen)"), shared);
+    QString error;
+    if (!writeTextFile(path, out, error)) {
+        m_exportStatus.clear();
+        wiredFail(error);
+        return;
+    }
+    m_exportStatus = path;
+    m_wiredError.clear();
+    emit wiredChanged();
+}
+QString SettingsBackend::serialNumber() const {
+    const QString v = readTextFile(
+        sysRootDir() + QStringLiteral("/class/dmi/id/product_serial"));
+    if (v.isEmpty())
+        return tr("Not readable (firmware restricts it)");
+    const QString lower = v.toLower();
+    if (lower.contains(QStringLiteral("to be filled"))
+        || lower == QStringLiteral("none")
+        || lower == QStringLiteral("not specified")
+        || lower.contains(QStringLiteral("default string")))
+        return tr("Not reported by firmware");
+    return v;
+}
+QString SettingsBackend::inputLayout() const {
+    const QString layouts = iniGet(
+        kcmPath(), QStringLiteral("Keyboard"),
+        QStringLiteral("LayoutList"), QString());
+    if (!layouts.isEmpty()) return layouts;
+    const QString one = iniGet(kcmPath(), QStringLiteral("Keyboard"),
+                               QStringLiteral("Layout"), QString());
+    return one.isEmpty() ? tr("System default") : one;
+}
+// Input + Night Shift config writes. Each write re-reads the file to
+// confirm, then asks KWin to reconfigure (ignored if KWin is absent:
+// the stored value then applies at next sign-in, as rows state).
+void SettingsBackend::setKeyRepeatRate(double v) {
+    const int rate = qBound(2, qRound(2 + qBound(0.0, v, 1.0) * 48), 50);
+    QString error;
+    if (!iniSet(kcmPath(), QStringLiteral("Keyboard"),
+                QStringLiteral("RepeatRate"), QString::number(rate),
+                error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, rate] {
+        if (qAbs(m_keyRate - (rate - 2) / 48.0) > 0.03)
+            m_wiredError = tr("Key repeat rate did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setKeyRepeatDelay(double v) {
+    const int delay =
+        qBound(200, qRound(1000 - qBound(0.0, v, 1.0) * 800), 1000);
+    QString error;
+    if (!iniSet(kcmPath(), QStringLiteral("Keyboard"),
+                QStringLiteral("RepeatDelay"), QString::number(delay),
+                error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, delay] {
+        if (qAbs(m_keyDelay - (1000 - delay) / 800.0) > 0.03)
+            m_wiredError = tr("Key repeat delay did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setCapsLockAction(const QString& label) {
+    QStringList options =
+        iniGet(kcmPath(), QStringLiteral("Keyboard"),
+               QStringLiteral("Options"), QString())
+            .split(QLatin1Char(','), Qt::SkipEmptyParts);
+    options.removeIf([](const QString& o) {
+        return o.startsWith(QStringLiteral("caps:"));
+    });
+    if (label == tr("Control"))
+        options << QStringLiteral("caps:ctrl_modifier");
+    else if (label == tr("Escape"))
+        options << QStringLiteral("caps:escape");
+    else if (label == tr("No Action"))
+        options << QStringLiteral("caps:none");
+    QString error;
+    if (!iniSet(kcmPath(), QStringLiteral("Keyboard"),
+                QStringLiteral("Options"),
+                options.join(QLatin1Char(',')), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, label] {
+        if (m_capsAction != label)
+            m_wiredError = tr(
+                "Caps Lock was set to %1, but kcminputrc still "
+                "reports %2.").arg(label, m_capsAction);
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+static bool writeDeviceValue(bool touchpad, const QString& key,
+                             const QString& value, QString& error) {
+    bool any = false;
+    for (const InputDevice& d : inputDevices()) {
+        if (d.touchpad != touchpad) continue;
+        any = true;
+        if (!iniSet(kcmPath(), d.section, key, value, error))
+            return false;
+    }
+    if (!any) {
+        error = touchpad
+            ? QObject::tr("No trackpad was found on this computer, "
+                          "so there is nothing to apply this to.")
+            : QObject::tr("No mouse was found on this computer, so "
+                          "there is nothing to apply this to.");
+        return false;
+    }
+    return true;
+}
+void SettingsBackend::setTrackpadTap(bool on) {
+    QString error;
+    if (!writeDeviceValue(true, QStringLiteral("TapToClick"),
+                          on ? QStringLiteral("true")
+                             : QStringLiteral("false"), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, on] {
+        if (m_tpTap != on)
+            m_wiredError = tr("Tap to click did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setTrackpadNatural(bool on) {
+    QString error;
+    if (!writeDeviceValue(true, QStringLiteral("NaturalScroll"),
+                          on ? QStringLiteral("true")
+                             : QStringLiteral("false"), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, on] {
+        if (m_tpNatural != on)
+            m_wiredError = tr("Natural scrolling did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setTrackpadSpeed(double v) {
+    const double accel = qBound(0.0, v, 1.0) * 2 - 1;
+    QString error;
+    if (!writeDeviceValue(true, QStringLiteral("PointerAcceleration"),
+                          QString::number(accel, 'f', 3), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, v] {
+        if (qAbs(m_tpSpeed - v) > 0.03)
+            m_wiredError = tr("Tracking speed did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setMouseNatural(bool on) {
+    QString error;
+    if (!writeDeviceValue(false, QStringLiteral("NaturalScroll"),
+                          on ? QStringLiteral("true")
+                             : QStringLiteral("false"), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, on] {
+        if (m_mouseNatural != on)
+            m_wiredError = tr("Natural scrolling did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setScrollDirection(const QString& label) {
+    setMouseNatural(label == tr("Natural"));
+}
+void SettingsBackend::setMouseSpeed(double v) {
+    const double accel = qBound(0.0, v, 1.0) * 2 - 1;
+    QString error;
+    if (!writeDeviceValue(false, QStringLiteral("PointerAcceleration"),
+                          QString::number(accel, 'f', 3), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, v] {
+        if (qAbs(m_mouseSpeed - v) > 0.03)
+            m_wiredError = tr("Tracking speed did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setMouseScrollSpeed(double v) {
+    const double factor = 0.2 + qBound(0.0, v, 1.0) * 2.8;
+    QString error;
+    if (!writeDeviceValue(false, QStringLiteral("ScrollFactor"),
+                          QString::number(factor, 'f', 3), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, v] {
+        if (qAbs(m_mouseScroll - v) > 0.03)
+            m_wiredError = tr("Scrolling speed did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setPointerPrecision(bool on) {
+    // PointerAccelerationProfile: 1 = adaptive, 2 = flat (libinput).
+    QString error;
+    if (!writeDeviceValue(false,
+                          QStringLiteral("PointerAccelerationProfile"),
+                          on ? QStringLiteral("1")
+                             : QStringLiteral("2"), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, on] {
+        if (m_precision != on)
+            m_wiredError = tr("Pointer precision did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setDoubleClickSpeed(double v) {
+    const int interval =
+        qBound(200, qRound(1000 - qBound(0.0, v, 1.0) * 800), 1000);
+    QString error;
+    if (!iniSet(configBaseDir() + QStringLiteral("/kdeglobals"),
+                QStringLiteral("KDE"),
+                QStringLiteral("DoubleClickInterval"),
+                QString::number(interval), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, v] {
+        if (qAbs(m_dblClick - v) > 0.03)
+            m_wiredError = tr("Double-click speed did not re-read as "
+                              "written in kdeglobals.");
+        emit wiredChanged();
+    });
+}
+static QString kwinPath() {
+    return configBaseDir() + QStringLiteral("/kwinrc");
+}
+void SettingsBackend::setNightShiftSchedule(const QString& label) {
+    QString error;
+    const bool active = label != tr("Off");
+    const QString mode = label == tr("Sunset to Sunrise")
+            ? QStringLiteral("Automatic")
+        : label == tr("Always on") ? QStringLiteral("Constant")
+                                   : QStringLiteral("Times");
+    if (!iniSet(kwinPath(), QStringLiteral("NightColor"),
+                QStringLiteral("Active"),
+                active ? QStringLiteral("true")
+                       : QStringLiteral("false"), error)
+        || (active
+            && !iniSet(kwinPath(), QStringLiteral("NightColor"),
+                       QStringLiteral("Mode"), mode, error))) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, label] {
+        if (m_nightSchedule != label)
+            m_wiredError = tr(
+                "Night Shift schedule was set to %1, but kwinrc "
+                "still reports %2.").arg(label, m_nightSchedule);
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+void SettingsBackend::setNightShiftUntilTomorrow(bool on) {
+    // One-night override = Constant mode now; turning it off returns
+    // Night Shift to off (choose a schedule to resume one).
+    setNightShiftSchedule(on ? tr("Always on") : tr("Off"));
+}
+void SettingsBackend::setNightShiftTemp(double v) {
+    const int temp =
+        qBound(2500, qRound(6500 - qBound(0.0, v, 1.0) * 4000), 6500);
+    QString error;
+    if (!iniSet(kwinPath(), QStringLiteral("NightColor"),
+                QStringLiteral("NightTemperature"),
+                QString::number(temp), error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, v] {
+        if (qAbs(m_nightTemp - v) > 0.03)
+            m_wiredError = tr("Colour temperature did not re-read as "
+                              "written in kwinrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+
+void SettingsBackend::setPointerSize(double v) {
+    const int size =
+        qBound(16, qRound(16 + qBound(0.0, v, 1.0) * 48), 64);
+    QString error;
+    if (!iniSet(kcmPath(), QStringLiteral("Mouse"),
+                QStringLiteral("cursorSize"), QString::number(size),
+                error)) {
+        wiredFail(error); return;
+    }
+    m_wiredError.clear();
+    readWired([this, v] {
+        if (qAbs(m_pointerSize - v) > 0.03)
+            m_wiredError = tr("Pointer size did not re-read as "
+                              "written in kcminputrc.");
+        emit wiredChanged();
+    });
+    run(QStringLiteral("busctl"),
+        {QStringLiteral("--user"), QStringLiteral("call"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("/KWin"),
+         QStringLiteral("org.kde.KWin"), QStringLiteral("reconfigure")},
+        5000, kSystemdHint, [](const CmdResult&) {});
+}
+
+QString SettingsBackend::diskEncryption() const {
+    // Root on a device-mapper node = LUKS (or LVM-on-LUKS) in this
+    // stack; a plain partition root is not encrypted. crypttab is
+    // the second signal for encrypted non-root volumes.
+    QString rootSource;
+    for (const QString& line :
+         readTextFile(QStringLiteral("/proc/mounts"))
+             .split(QLatin1Char('\n'))) {
+        const QStringList f = line.split(QLatin1Char(' '));
+        if (f.size() >= 2 && f.at(1) == QStringLiteral("/"))
+            rootSource = f.at(0);
+    }
+    if (rootSource.startsWith(QStringLiteral("/dev/mapper/"))
+        || rootSource.startsWith(QStringLiteral("/dev/dm-")))
+        return tr("On (root volume is on device-mapper/LUKS)");
+    const QString crypttab =
+        readTextFile(QStringLiteral("/etc/crypttab"));
+    for (const QString& line : crypttab.split(QLatin1Char('\n')))
+        if (!line.trimmed().isEmpty()
+            && !line.trimmed().startsWith(QLatin1Char('#')))
+            return tr("Encrypted volumes exist, root is not one");
+    return rootSource.isEmpty()
+        ? tr("Unknown (root device not readable)")
+        : tr("Off (root volume is not encrypted)");
+}
+QString SettingsBackend::secureBoot() const {
+    QDir efi(sysRootDir() + QStringLiteral("/firmware/efi/efivars"));
+    for (const QString& name : efi.entryList(
+             {QStringLiteral("SecureBoot-*")}, QDir::Files)) {
+        QFile f(efi.filePath(name));
+        if (!f.open(QIODevice::ReadOnly)) break;
+        const QByteArray data = f.readAll();
+        // EFI variable: 4 attribute bytes, then the value byte.
+        if (data.size() >= 5)
+            return data.at(4) != 0 ? tr("On") : tr("Off");
+    }
+    return tr("Not available (legacy boot or EFI variables hidden)");
 }
