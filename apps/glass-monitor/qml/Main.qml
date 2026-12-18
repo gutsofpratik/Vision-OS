@@ -265,3 +265,117 @@ GlassWindow {
                 GlassIcon { name: "search"; width: 17; height: 17; color: Theme.text
                             x: win.searchOpen ? 12 : (parent.width - width) / 2
                             anchors.verticalCenter: parent.verticalCenter
+                            Behavior on x { NumberAnimation { duration: Theme.springMs
+                                                              easing.type: Easing.OutCubic } } }
+                TextInput { id: searchInput
+                    anchors.left: parent.left; anchors.leftMargin: 37
+                    anchors.right: parent.right; anchors.rightMargin: 30
+                    anchors.verticalCenter: parent.verticalCenter
+                    visible: win.searchOpen; clip: true
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.fontSize
+                    onTextChanged: win.filter = text
+                    Keys.onEscapePressed: { text = ""; win.searchOpen = false }
+                    Text { visible: searchInput.text.length === 0
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: win.tab === "network" ? qsTr("Search interfaces")
+                                                        : qsTr("Search processes")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } }
+                GlassIcon { visible: win.searchOpen && searchInput.text.length > 0
+                            name: "x"; width: 13; height: 13; color: Theme.muted
+                            anchors.right: parent.right; anchors.rightMargin: 11
+                            anchors.verticalCenter: parent.verticalCenter
+                    MouseArea { anchors.fill: parent; anchors.margins: -7
+                                onClicked: { searchInput.text = ""
+                                             searchInput.forceActiveFocus() } } }
+                Accessible.role: Accessible.Button; Accessible.name: qsTr("Search") } }
+    }
+    GlassAlert {
+        id: quitAlert
+        title: qsTr("Quit “%1”?").arg(win.selectedName)
+        message: qsTr("The process (pid %1) will be asked to quit. Unsaved work in it may be lost. Use Force Quit below if it does not respond.").arg(win.selectedPid)
+        confirmLabel: qsTr("Quit"); destructive: true
+        onConfirmed: { Mon.quitProcess(win.selectedPid, false); win.selectedPid = -1 }
+    }
+
+    GlassContextMenu { id: viewMenu
+        model: [
+            { label: qsTr("My Processes"), id: "mine", checked: win.viewFilter === "mine" },
+            { label: qsTr("All Processes"), id: "all", checked: win.viewFilter === "all" },
+            { separator: true },
+            { label: qsTr("Update Every Second"), id: "i1", checked: refreshTimer.interval === 1000 && refreshTimer.running },
+            { label: qsTr("Update Every 2 Seconds"), id: "i2", checked: refreshTimer.interval === 2000 && refreshTimer.running },
+            { label: qsTr("Update Every 5 Seconds"), id: "i5", checked: refreshTimer.interval === 5000 && refreshTimer.running },
+            { label: qsTr("Pause Updates"), id: "pause", checked: !refreshTimer.running },
+            { separator: true },
+            { label: qsTr("Suspend Selected"), id: "stop",
+              enabled: win.selectedPid > 0, why: qsTr("Select a process first") },
+            { label: qsTr("Resume Selected"), id: "continue",
+              enabled: win.selectedPid > 0, why: qsTr("Select a process first") },
+            { label: qsTr("Export Process List (CSV)"), id: "export" } ]
+        onTriggered: (index, id) => {
+            if (id === "mine" || id === "all") win.viewFilter = id
+            else if (id === "i1") { refreshTimer.interval = 1000; refreshTimer.running = true }
+            else if (id === "i2") { refreshTimer.interval = 2000; refreshTimer.running = true }
+            else if (id === "i5") { refreshTimer.interval = 5000; refreshTimer.running = true }
+            else if (id === "pause") refreshTimer.running = false
+            else if (id === "stop" || id === "continue") Mon.signalProcess(win.selectedPid, id)
+            else if (id === "export") Mon.exportCsv() } }
+    GlassSheet { id: inspectorSheet; title: qsTr("Process Inspector")
+        sheetWidth: 560; sheetHeight: 452
+        Column { spacing: 12; width: parent.width
+            Row { width: parent.width; spacing: 10
+                Column { width: parent.width - 118; spacing: 2
+                    Text { width: parent.width; elide: Text.ElideMiddle
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.title3
+                        font.weight: Font.DemiBold
+                        text: win.inspector
+                            ? (win.inspector.name || qsTr("Process")) : "" }
+                    Text { color: Theme.muted; font.family: Theme.monoFont
+                        font.pixelSize: Theme.subhead
+                        text: win.inspector
+                            ? ("pid " + (win.inspector.pid || "")
+                               + "  ·  ppid " + (win.inspector.ppid || "—"))
+                            : "" } }
+                Rectangle { anchors.verticalCenter: parent.verticalCenter
+                    width: stateText.implicitWidth + 22; height: 24
+                    radius: 12; color: Theme.grouped
+                    Text { id: stateText; anchors.centerIn: parent
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.callout
+                        font.weight: Font.DemiBold
+                        text: win.inspector
+                              ? (win.inspector.state || "—") : "—" } } }
+            Rectangle { width: parent.width; radius: 12
+                color: Theme.grouped
+                height: inspCol.implicitHeight + 8
+                Column { id: inspCol; width: parent.width
+                    anchors.verticalCenter: parent.verticalCenter
+                    Repeater { model: win.inspector ? [
+                            { l: qsTr("Threads"), v: win.inspector.threads || "—" },
+                            { l: qsTr("Memory"), v: win.inspector.memory || "—" },
+                            { l: qsTr("Open files"),
+                              v: String(win.inspector.openFiles !== undefined
+                                        ? win.inspector.openFiles : "—") },
+                            { l: qsTr("Executable"),
+                              v: win.inspector.executable || "—" },
+                            { l: qsTr("Working directory"),
+                              v: win.inspector.cwd || "—" },
+                            { l: qsTr("Command"),
+                              v: win.inspector.command
+                                 || win.inspector.error || "—" } ] : []
+                        delegate: Item { id: inspRow
+                            required property var modelData
+                            required property int index
+                            width: inspCol.width
+                            height: Math.max(34,
+                                inspVal.implicitHeight + 16)
+                            Text { anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: 132; text: inspRow.modelData.l
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize }
+                            Text { id: inspVal
