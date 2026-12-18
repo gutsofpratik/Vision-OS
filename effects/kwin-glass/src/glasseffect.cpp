@@ -533,3 +533,149 @@ void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
     // lazily compile them. Gating expansion on m_shadersLoaded was a
     // second chicken-and-egg for static surfaces.
     if (!m_surfaces.isEmpty()) {
+        // Repaint expansion: the backdrop under a glass surface must be
+        // repainted (and recaptured) whenever a frame happens, or the
+        // composite would sample last frame's final pixels — including
+        // the glass window itself. This complements the registered
+        // BackgroundEffectItem (scene-side repaint expansion); both
+        // are kept because the item only expands repaints below
+        // opaque regions. Idle frames don't exist, so this costs
+        // nothing when nothing on screen changes.
+        // VM-VERIFY: data.paint treated as logical-coordinate region.
+        for (auto it = m_surfaces.cbegin(); it != m_surfaces.cend(); ++it) {
+            KWin::EffectWindow *w = it.key();
+            if (w->isDeleted() || w->isMinimized() || !w->isVisible()
+                || !w->isOnCurrentDesktop() || w->isLockScreen()
+                || isFullscreenShellSurface(w)) {
+                continue;
+            }
+            const GlassParams params = applyOverrides(
+                presetFor(it.value().kind), m_overrides);
+            const qreal margin = params.rimShiftPx + params.blurPx * 2.0 + 4.0;
+            const KWin::RectF geo = w->frameGeometry();
+            const KWin::Rect expanded(
+                int(std::floor(geo.x() - margin)),
+                int(std::floor(geo.y() - margin)),
+                int(std::ceil(geo.width() + margin * 2.0)),
+                int(std::ceil(geo.height() + margin * 2.0)));
+            data.paint = data.paint.united(expanded);
+            data.mask |= PAINT_SCREEN_REGION;
+        }
+    }
+    KWin::Effect::prePaintScreen(data);
+}
+
+void GlassEffect::prePaintWindow(KWin::RenderView *view,
+                                 KWin::EffectWindow *window,
+                                 KWin::WindowPrePaintData &data)
+{
+    auto it = m_surfaces.find(window);
+    if (it != m_surfaces.end()) {
+        ++m_prePaintWindowTrackedCount;
+        if (m_prePaintWindowTrackedCount == 1) {
+            qCInfo(lcGlass) << "prePaintWindow first tracked class="
+                            << window->windowClass()
+                            << "visible=" << window->isVisible()
+                            << "minimized=" << window->isMinimized();
+        }
+        // Registration may have been impossible at track time
+        // (no WindowItem yet, geometry unsettled); retry/refresh here.
+        ensureSceneRegistration(window, it.value());
+        // The surface is translucent glass: windows below must be painted
+        // (they are our backdrop), never occlusion-culled.
+        data.setTranslucent();
+        data.mask |= PAINT_WINDOW_TRANSLUCENT;
+    }
+    KWin::Effect::prePaintWindow(view, window, data);
+}
+
+bool GlassEffect::paintWindow(const KWin::RenderTarget &renderTarget,
+                              const KWin::RenderViewport &viewport,
+                              KWin::EffectWindow *window, int mask,
+                              const KWin::Region &deviceRegion,
+                              KWin::WindowPaintData &data)
+{
+    // Diag only. Rendering lives in drawWindow (final-draw stage,
+    // after every effect's paintWindow transforms, before the
+    // window's own content) — the stage blur-class effects use.
+    // paintWindow is the transform stage; compositing a backdrop
+    // there risks capturing a target other effects then transform.
+    ++m_paintWindowCount;
+    if (m_surfaces.contains(window)) {
+        ++m_paintWindowTrackedCount;
+        if (m_paintWindowTrackedCount == 1) {
+            qCInfo(lcGlass) << "paintWindow first tracked class="
+                            << window->windowClass()
+                            << "region=" << deviceRegion.boundingRect().width()
+                            << deviceRegion.boundingRect().height();
+        }
+    } else if (m_paintWindowCount == 1) {
+        qCInfo(lcGlass) << "paintWindow first (untracked) class="
+                        << window->windowClass();
+    }
+    return KWin::Effect::paintWindow(renderTarget, viewport, window, mask,
+                                     deviceRegion, data);
+}
+
+bool GlassEffect::drawWindow(const KWin::RenderTarget &renderTarget,
+                             const KWin::RenderViewport &viewport,
+                             KWin::EffectWindow *window, int mask,
+                             const KWin::Region &deviceRegion,
+                             KWin::WindowPaintData &data)
+{
+    ++m_drawWindowCount;
+    const auto it = m_surfaces.constFind(window);
+    if (it != m_surfaces.cend()) {
+        ++m_drawWindowTrackedCount;
+        if (m_drawWindowTrackedCount == 1) {
+            qCInfo(lcGlass) << "drawWindow first tracked class="
+                            << window->windowClass()
+                            << "fb=" << (renderTarget.framebuffer() != nullptr)
+                            << "transformKind="
+                            << int(viewport.transform().kind())
+                            << "fullscreenShell="
+                            << isFullscreenShellSurface(window)
+                            << "region=" << deviceRegion.boundingRect().width()
+                            << deviceRegion.boundingRect().height();
+        }
+    }
+    // Transform gate: Normal and FlipY only. FlipY is the normal GL
+    // framebuffer case (Dec 18 VM diag: drawWindowTracked=946,
+    // transformNormal=false, renders=0 -- this gate was the sole
+    // blocker). It is safe because every device-space quantity below
+    // (windowDevice, captureDevice, deviceRegion) comes through
+    // viewport.mapToDeviceCoordinatesAligned / the viewport itself,
+    // so they share the transformed space; the composite quad is in
+    // logical coords under viewport.projectionMatrix(), which already
+    // encodes the flip; and glScissor in renderGlassBackdrop uses
+    // clip.y() directly under FlipY (device y already FBO-bottom
+    // origin; the Normal conversion mirrored the scissor and clipped
+    // every quad -- renders=332, zero pixel change, round-5 VM).
+    // Rotated /
+    // FlipX outputs stay gated out until their axis swap is handled
+    // and VM-verified -- plain painting there, never a wrong bend.
+    const auto transformKind = viewport.transform().kind();
+    if (it != m_surfaces.cend() && ensureShaders()
+        && renderTarget.framebuffer()
+        && (transformKind == KWin::OutputTransform::Normal
+            || transformKind == KWin::OutputTransform::FlipY)
+        && !window->isDeleted() && !window->isMinimized()
+        && !window->isLockScreen()
+        && !isFullscreenShellSurface(window)) {
+        // Kind is recomputed per frame: at windowAdded the layer-shell
+        // geometry may not be settled yet, so the cached kind can be
+        // GenericWindow for what is really the Dock.
+        const SurfaceKind kind = kindForWindow(window);
+        // Glass first (backdrop + composite), then the chain draws the
+        // window's own content over it. Any failure inside falls through
+        // to plain window painting — never a broken frame.
+        if (renderGlassBackdrop(renderTarget, viewport, window, kind,
+                                deviceRegion,
+                                float(data.opacity() * window->opacity()))) {
+            ++m_renderCount;
+            ++m_renderByKind[int(kind)];
+        } else {
+            ++m_bailByKind[int(kind)];
+        }
+    }
+    return KWin::Effect::drawWindow(renderTarget, viewport, window, mask,
