@@ -7,6 +7,9 @@
 #include <QGuiApplication>
 #include <QMetaObject>
 #include <QProcess>
+#include <QSettings>
+#include <QJsonArray>
+#include <QJsonDocument>
 #ifdef __linux__
 #include <fcntl.h>
 #include <linux/input.h>
@@ -30,6 +33,9 @@ SystemController::SystemController(QObject* p):QObject(p){
             &SystemController::refreshCapsLock);
     m_capsTimer.start(400);
     refreshCapsLock();
+    if (QClipboard* clip = QGuiApplication::clipboard())
+        connect(clip, &QClipboard::dataChanged, this,
+                &SystemController::noteClipboard);
 }
 SystemController::~SystemController(){
 #ifdef __linux__
@@ -188,6 +194,45 @@ bool SystemController::copyText(const QString& text){
     if(!clip) return false;
     clip->setText(text);
     return true;
+}
+static bool clipboardHistoryEnabled(){
+    auto pref=[](const char* key){
+        const QVariant v=GlassWallpaper::sharedGet(
+            QStringLiteral("customize/")+QLatin1String(key),QVariant());
+        return !v.isValid() || v.toBool(); }; // rows default on
+    return pref("search-clipboard-history-in-search")
+        && pref("search-clipboard-history");
+}
+void SystemController::noteClipboard(){
+    if(!clipboardHistoryEnabled()) return;
+    QClipboard* clip=QGuiApplication::clipboard();
+    if(!clip) return;
+    QString text=clip->text().trimmed();
+    if(text.isEmpty()) return;
+    if(text.size()>500) text=text.left(500);
+    QStringList hist=clipboardHistory();
+    hist.removeAll(text);
+    hist.prepend(text);
+    while(hist.size()>20) hist.removeLast();
+    QJsonArray arr;
+    for(const QString& h:hist) arr.append(h);
+    QSettings settings;
+    settings.setValue(QStringLiteral("search/clipboardHistory"),
+        QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+    settings.sync();
+}
+QStringList SystemController::clipboardHistory() const {
+    const QString raw=QSettings().value(
+        QStringLiteral("search/clipboardHistory")).toString();
+    QStringList out;
+    for(const QJsonValue& v:QJsonDocument::fromJson(raw.toUtf8()).array())
+        if(v.isString() && !v.toString().isEmpty()) out.append(v.toString());
+    return out;
+}
+void SystemController::clearClipboardHistory(){
+    QSettings settings;
+    settings.remove(QStringLiteral("search/clipboardHistory"));
+    settings.sync();
 }
 bool SystemController::lockSession(){ return run(QStringLiteral("loginctl"),{QStringLiteral("lock-session")}); }
 QString SystemController::userName() const {
