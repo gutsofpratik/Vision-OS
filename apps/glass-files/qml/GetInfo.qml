@@ -17,6 +17,7 @@ GlassPanel {
         info = row >= 0 ? root.model.infoMap(row) : ({})
     }
     onRowChanged: refresh()
+    onModelChanged: refresh()
     Component.onCompleted: refresh()
     Connections { target: root.model as QtObject
         function onTagsChanged() { root.refresh() }
