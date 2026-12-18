@@ -323,3 +323,83 @@ Flickable {
                font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
                leftPadding: 14 }
         Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+            border.color: Theme.separator; border.width: 1
+            implicitHeight: secCol.implicitHeight
+            Column { id: secCol; width: parent.width
+                Repeater { model: sec.rows
+                    delegate: T1Row { id: r
+                        required property var modelData
+                        required property int index
+                        row: r.modelData; ctx: sec.ctx
+                        last: r.index === sec.rows.length - 1
+                        onNavClicked: (t, tg) => sec.navClicked(t, tg) } } } }
+    }
+
+    Column { id: col
+        anchors.left: parent.left; anchors.right: parent.right
+        anchors.leftMargin: 28; anchors.rightMargin: 28
+        opacity: root.fade
+        y: 10; spacing: 22; x: root.slide
+        // Back row (subpages only)
+        Row { visible: root.sub.length > 0; spacing: 10
+            GlassButton { label: qsTr("‹ %1").arg(root.pane)
+                          onClicked: root.goBack() }
+            Text { text: root.subTitle; color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.title3
+                   font.weight: Font.DemiBold
+                   anchors.verticalCenter: parent.verticalCenter } }
+        // Hero card
+        Rectangle { visible: root.sub.length === 0
+            width: parent.width; radius: 12; color: Theme.grouped
+            border.color: Theme.separator; border.width: 1
+            implicitHeight: Math.max(76, heroText.implicitHeight + 28)
+            PaneIcon { pane: root.pane; width: 38; height: 38; radius: 10
+                anchors.left: parent.left; anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter }
+            Column { id: heroText
+                anchors.left: parent.left; anchors.leftMargin: 64
+                anchors.right: parent.right; anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                Text { text: root.pane; color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.title3
+                       font.weight: Font.DemiBold }
+                Text { width: parent.width; wrapMode: Text.WordWrap
+                       text: Backend.paneSubtitle(root.pane)
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.callout } } }
+
+        // Trackpad preview
+        Column { visible: root.pane === "Trackpad" && root.sub.length === 0
+                 width: parent.width; spacing: 8
+            Rectangle { width: 340; height: 210; radius: 16
+                anchors.horizontalCenter: parent.horizontalCenter
+                color: Theme.grouped; border.color: Theme.hairline
+                border.width: 1
+                Rectangle { anchors.centerIn: parent; width: 120; height: 80
+                    radius: 12; color: "transparent"
+                    border.color: Theme.separator; border.width: 1 }
+                Text { anchors.bottom: parent.bottom; anchors.bottomMargin: 12
+                       anchors.horizontalCenter: parent.horizontalCenter
+                       text: qsTr("Gesture previews need the libinput backend")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.subhead } } }
+        // Printers empty state
+        Column { visible: root.pane === "Printers & Scanners"
+                          && root.sub.length === 0
+                 width: parent.width; spacing: 8
+            EmptyState { anchors.horizontalCenter: parent.horizontalCenter
+                icon: "printer"; title: qsTr("No printers")
+                detail: qsTr("Printers and scanners on your network appear here when the printing backend lands.") } }
+
+        Repeater { model: root.sections
+            delegate: T1Section { id: s
+                required property var modelData
+                title: s.modelData[0]; rows: s.modelData[1]
+                ctx: root.subTitle
+                onNavClicked: (t, tg) => root.goSub(t, tg) } }
+        Text { width: parent.width; wrapMode: Text.WordWrap
+            text: qsTr("Rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")
+            color: Theme.muted; font.family: Theme.font
+            font.pixelSize: Theme.subhead; leftPadding: 14 }
+    }
+}
