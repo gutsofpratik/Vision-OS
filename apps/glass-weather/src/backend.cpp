@@ -1,5 +1,12 @@
 #include "backend.h"
+#include <algorithm>
 #include <QDate>
+#include <QDBusConnection>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QDBusVariant>
+#include <QDebug>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -27,6 +34,13 @@
 //   hourly: [{label, temp, code, kind, condition, precipProb, isDay}]
 //   daily:  [{day, date, hi, lo, code, kind, condition, precipProb,
 //             precipSum, uvMax, sunrise, sunset, windMax}]
+//   alerts: [{id, severity, title, detail, when, source, official}]
+//             severity: extreme|severe|warning|watch|advisory;
+//             official=true only for National Weather Service alerts,
+//             derived Open-Meteo threshold alerts are official=false.
+//   alertsNote, alertsChecked (source status, shown under the banner)
+//   isCurrentLocation, locationAccuracy (m), locationUpdated,
+//   locationStale (true for a restored fix until GeoClue2 re-runs)
 namespace {
 // WMO weather codes as returned by Open-Meteo.
 QString conditionFor(int code) {
@@ -115,9 +129,218 @@ QNetworkRequest requestFor(const QUrl& url) {
     req.setTransferTimeout(15000);
     return req;
 }
+
+int severityRank(const QString& severity) {
+    if (severity == QStringLiteral("extreme")) return 4;
+    if (severity == QStringLiteral("severe")) return 3;
+    if (severity == QStringLiteral("warning")) return 2;
+    if (severity == QStringLiteral("watch")) return 1;
+    return 0; // advisory / unknown
+}
+QVariantMap makeAlert(const QString& id, const QString& severity,
+                      const QString& title, const QString& detail,
+                      const QString& when, const QString& source,
+                      bool official) {
+    return QVariantMap{{QStringLiteral("id"), id},
+                       {QStringLiteral("severity"), severity},
+                       {QStringLiteral("title"), title},
+                       {QStringLiteral("detail"), detail},
+                       {QStringLiteral("when"), when},
+                       {QStringLiteral("source"), source},
+                       {QStringLiteral("official"), official}};
+}
+void sortAlerts(QVariantList& alerts) {
+    std::stable_sort(alerts.begin(), alerts.end(),
+                     [](const QVariant& a, const QVariant& b) {
+        QVariantMap ma = a.toMap(), mb = b.toMap();
+        int ra = severityRank(ma.value(QStringLiteral("severity")).toString());
+        int rb = severityRank(mb.value(QStringLiteral("severity")).toString());
+        if (ra != rb) return ra > rb;
+        return ma.value(QStringLiteral("official")).toBool()
+            && !mb.value(QStringLiteral("official")).toBool();
+    });
+}
+// Rough US bounding box (CONUS + Alaska + Hawaii + Puerto Rico);
+// api.weather.gov itself rejects points outside its coverage, and
+// that reply is handled honestly, so a generous box is safe.
+bool isUsCoords(double lat, double lon) {
+    bool conus = lat >= 24.0 && lat <= 50.0 && lon >= -125.0 && lon <= -66.0;
+    bool alaska = lat >= 51.0 && lat <= 72.0 && lon >= -180.0 && lon <= -129.0;
+    bool hawaii = lat >= 18.0 && lat <= 23.0 && lon >= -162.0 && lon <= -154.0;
+    bool puertoRico = lat >= 17.5 && lat <= 18.6 && lon >= -68.0 && lon <= -65.0;
+    return conus || alaska || hawaii || puertoRico;
+}
+QString displayIso(const QString& iso) {
+    QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
+    return dt.isValid() ? dt.toString(QStringLiteral("MMM d, HH:mm")) : iso;
+}
+
+// Severe-weather alerts derived from the Open-Meteo forecast already
+// fetched for this place. These are threshold checks on a forecast,
+// NOT official warnings, and every alert says so via its source.
+// Window: current conditions + next 24 h + today/tomorrow daily.
+QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
+                            const QJsonObject& daily, int start) {
+    const QString source = QStringLiteral(
+        "Open-Meteo forecast · derived from thresholds, not an official warning");
+    const QString day = p.value(QStringLiteral("updated")).toString().left(10);
+    const QString coord = QString::number(
+                              p.value(QStringLiteral("lat")).toDouble(), 'f', 2)
+        + QLatin1Char(',') + QString::number(
+                              p.value(QStringLiteral("lon")).toDouble(), 'f', 2);
+    auto idFor = [&](const char* type) {
+        return QStringLiteral("derived:") + QString::fromLatin1(type)
+            + QLatin1Char(':') + coord + QLatin1Char(':') + day;
+    };
+    QJsonArray hTime = hourly.value(QStringLiteral("time")).toArray();
+    QJsonArray hCode = hourly.value(QStringLiteral("weather_code")).toArray();
+    QJsonArray hApparent = hourly.value(QStringLiteral("apparent_temperature")).toArray();
+    QJsonArray hPrecip = hourly.value(QStringLiteral("precipitation")).toArray();
+    QJsonArray hGust = hourly.value(QStringLiteral("wind_gusts_10m")).toArray();
+    const int end = qMin(start + 24, int(hTime.size()));
+    int thunderAt = -1, hailAt = -1;
+    double maxGust = p.value(QStringLiteral("gusts")).toDouble();
+    QString maxGustWhen = QStringLiteral("Now");
+    double maxPrecip = 0; QString maxPrecipWhen;
+    double maxFeels = p.value(QStringLiteral("feels")).toDouble();
+    double minFeels = maxFeels;
+    for (int i = start; i < end; ++i) {
+        int code = int(at(hCode, i));
+        if ((code == 96 || code == 99) && hailAt < 0) hailAt = i;
+        if (code >= 95 && thunderAt < 0) thunderAt = i;
+        if (at(hGust, i) > maxGust) {
+            maxGust = at(hGust, i);
+            maxGustWhen = timeOf(hTime.at(i).toString());
+        }
+        if (at(hPrecip, i) > maxPrecip) {
+            maxPrecip = at(hPrecip, i);
+            maxPrecipWhen = timeOf(hTime.at(i).toString());
+        }
+        maxFeels = qMax(maxFeels, at(hApparent, i, maxFeels));
+        minFeels = qMin(minFeels, at(hApparent, i, minFeels));
+    }
+    QJsonArray dPrecip = daily.value(QStringLiteral("precipitation_sum")).toArray();
+    QJsonArray dSnow = daily.value(QStringLiteral("snowfall_sum")).toArray();
+    QJsonArray dGust = daily.value(QStringLiteral("wind_gusts_10m_max")).toArray();
+    double dayPrecip = 0, daySnow = 0;
+    for (int d = 0; d < qMin(2, int(dPrecip.size())); ++d) {
+        dayPrecip = qMax(dayPrecip, at(dPrecip, d));
+        daySnow = qMax(daySnow, at(dSnow, d));
+        maxGust = qMax(maxGust, at(dGust, d));
+    }
+    QVariantList alerts;
+    int curCode = p.value(QStringLiteral("code")).toInt();
+    if (hailAt >= 0 || curCode == 96 || curCode == 99) {
+        alerts << makeAlert(
+            idFor("hail"), QStringLiteral("severe"),
+            QStringLiteral("Thunderstorm with hail"),
+            QStringLiteral("Open-Meteo forecasts a thunderstorm with hail "
+                           "for this place. Stay indoors and away from "
+                           "windows while it passes."),
+            curCode >= 96 ? QStringLiteral("Now")
+                          : timeOf(hTime.at(hailAt).toString()),
+            source, false);
+    } else if (thunderAt >= 0 || curCode == 95) {
+        alerts << makeAlert(
+            idFor("thunderstorm"), QStringLiteral("warning"),
+            QStringLiteral("Thunderstorm expected"),
+            QStringLiteral("Open-Meteo forecasts thunderstorms for this "
+                           "place within the next 24 hours."),
+            curCode == 95 ? QStringLiteral("Now")
+                          : timeOf(hTime.at(thunderAt).toString()),
+            source, false);
+    }
+    if (maxGust >= 60.0) {
+        alerts << makeAlert(
+            idFor("wind"),
+            maxGust >= 90.0 ? QStringLiteral("extreme")
+                : maxGust >= 75.0 ? QStringLiteral("severe")
+                                  : QStringLiteral("warning"),
+            QStringLiteral("Damaging wind gusts"),
+            QStringLiteral("Forecast gusts reach %1 km/h. Secure loose "
+                           "outdoor items and take care travelling.")
+                .arg(qRound(maxGust)),
+            maxGustWhen, source, false);
+    }
+    if (maxPrecip >= 15.0 || dayPrecip >= 50.0) {
+        alerts << makeAlert(
+            idFor("rain"),
+            (maxPrecip >= 25.0 || dayPrecip >= 75.0)
+                ? QStringLiteral("severe") : QStringLiteral("warning"),
+            QStringLiteral("Heavy rain"),
+            QStringLiteral("Forecast rainfall peaks at %1 mm in an hour "
+                           "and %2 mm in a day. Watch for local flooding "
+                           "and waterlogged roads.")
+                .arg(maxPrecip, 0, 'f', 1).arg(dayPrecip, 0, 'f', 0),
+            maxPrecipWhen, source, false);
+    }
+    if (daySnow >= 15.0) {
+        alerts << makeAlert(
+            idFor("snow"),
+            daySnow >= 25.0 ? QStringLiteral("severe")
+                            : QStringLiteral("warning"),
+            QStringLiteral("Heavy snow"),
+            QStringLiteral("Forecast snowfall reaches %1 cm in a day. "
+                           "Expect disrupted travel.")
+                .arg(daySnow, 0, 'f', 0),
+            QStringLiteral("Today / tomorrow"), source, false);
+    }
+    if (maxFeels >= 40.0) {
+        alerts << makeAlert(
+            idFor("heat"),
+            maxFeels >= 43.0 ? QStringLiteral("severe")
+                             : QStringLiteral("warning"),
+            QStringLiteral("Extreme heat"),
+            QStringLiteral("It will feel like up to %1°C in the next "
+                           "24 hours. Stay hydrated and avoid midday sun.")
+                .arg(qRound(maxFeels)),
+            QStringLiteral("Next 24 hours"), source, false);
+    }
+    if (minFeels <= -18.0) {
+        alerts << makeAlert(
+            idFor("cold"),
+            minFeels <= -25.0 ? QStringLiteral("severe")
+                              : QStringLiteral("warning"),
+            QStringLiteral("Extreme cold"),
+            QStringLiteral("It will feel like down to %1°C in the next "
+                           "24 hours. Dress for frostbite risk outdoors.")
+                .arg(qRound(minFeels)),
+            QStringLiteral("Next 24 hours"), source, false);
+    }
+    double visKm = p.value(QStringLiteral("visibility")).toDouble();
+    if (visKm >= 0.0 && visKm < 0.2) {
+        alerts << makeAlert(
+            idFor("fog"), QStringLiteral("warning"),
+            QStringLiteral("Dense fog"),
+            QStringLiteral("Visibility is about %1 m right now. Drive "
+                           "slowly and use fog lights.")
+                .arg(qRound(visKm * 1000.0)),
+            QStringLiteral("Now"), source, false);
+    }
+    double uv = p.value(QStringLiteral("uvMax")).toDouble();
+    if (uv >= 11.0) {
+        alerts << makeAlert(
+            idFor("uv"), QStringLiteral("warning"),
+            QStringLiteral("Extreme UV"),
+            QStringLiteral("Today's UV index peaks at %1. Seek shade and "
+                           "use sunscreen.")
+                .arg(uv, 0, 'f', 1),
+            QStringLiteral("Today"), source, false);
+    }
+    sortAlerts(alerts);
+    return alerts;
+}
 } // namespace
 
 WeatherBackend::WeatherBackend(QObject* parent) : QObject(parent) {
+    m_locationTimer.setSingleShot(true);
+    m_locationTimer.setInterval(25000);
+    connect(&m_locationTimer, &QTimer::timeout, this, [this] {
+        locationFailed(QStringLiteral(
+            "GeoClue2 did not return a location within 25 seconds. "
+            "Search for a place instead — Weather never guesses your "
+            "location from your IP address."));
+    });
     load();
     refreshAll(); // real forecasts for saved places; no-op if none
 }
@@ -140,6 +363,14 @@ void WeatherBackend::load() {
         arr = root.value(QStringLiteral("places")).toArray();
         m_fahrenheit = root.value(QStringLiteral("fahrenheit")).toBool();
         m_selected = root.value(QStringLiteral("selected")).toInt();
+        QJsonObject notified = root.value(QStringLiteral("notifiedAlerts"))
+                                   .toObject();
+        const qint64 cutoff = QDateTime::currentSecsSinceEpoch()
+            - 14 * 24 * 3600; // prune: old alerts cannot recur
+        for (auto it = notified.begin(); it != notified.end(); ++it)
+            if (it.value().toVariant().toLongLong() >= cutoff)
+                m_notifiedAlerts[it.key()] =
+                    it.value().toVariant().toLongLong();
     }
     for (const QJsonValue& v : arr) {
         QJsonObject o = v.toObject();
@@ -149,6 +380,9 @@ void WeatherBackend::load() {
         // A restored snapshot is last-known data until a refresh lands.
         if (p.value(QStringLiteral("hasData")).toBool())
             p[QStringLiteral("stale")] = true;
+        // A restored fix is last-known, not current, until re-located.
+        if (p.value(QStringLiteral("isCurrentLocation")).toBool())
+            p[QStringLiteral("locationStale")] = true;
         m_places << p;
     }
     if (m_selected < 0 || m_selected >= m_places.size()) m_selected = 0;
@@ -158,9 +392,13 @@ void WeatherBackend::save() const {
     QJsonArray arr;
     for (const QVariant& v : m_places)
         arr << QJsonObject::fromVariantMap(v.toMap());
+    QJsonObject notified;
+    for (auto it = m_notifiedAlerts.begin(); it != m_notifiedAlerts.end(); ++it)
+        notified[it.key()] = double(it.value());
     QJsonObject root{
         {QStringLiteral("fahrenheit"), m_fahrenheit},
         {QStringLiteral("selected"), m_selected},
+        {QStringLiteral("notifiedAlerts"), notified},
         {QStringLiteral("places"), arr}};
     QSaveFile f(storePath());
     if (f.open(QIODevice::WriteOnly)) {
@@ -394,13 +632,15 @@ void WeatherBackend::fetchForecastNow(int index) {
     q.addQueryItem(QStringLiteral("hourly"),
                    QStringLiteral("temperature_2m,weather_code,is_day,"
                                   "precipitation_probability,dew_point_2m,"
-                                  "visibility"));
+                                  "visibility,apparent_temperature,"
+                                  "precipitation,wind_gusts_10m"));
     q.addQueryItem(QStringLiteral("daily"),
                    QStringLiteral("weather_code,temperature_2m_max,"
                                   "temperature_2m_min,sunrise,sunset,"
                                   "uv_index_max,precipitation_sum,"
                                   "precipitation_probability_max,"
-                                  "wind_speed_10m_max"));
+                                  "wind_speed_10m_max,wind_gusts_10m_max,"
+                                  "snowfall_sum"));
     q.addQueryItem(QStringLiteral("forecast_days"), QStringLiteral("10"));
     q.addQueryItem(QStringLiteral("timezone"), QStringLiteral("auto"));
     url.setQuery(q);
@@ -549,6 +789,13 @@ void WeatherBackend::fetchForecastNow(int index) {
             p[QStringLiteral("sunrise")] = today.value(QStringLiteral("sunrise"));
             p[QStringLiteral("sunset")] = today.value(QStringLiteral("sunset"));
         }
+        QVariantList merged = derivedAlerts(p, hourly, daily, start);
+        for (const QVariant& v :
+             p.value(QStringLiteral("alerts")).toList())
+            if (v.toMap().value(QStringLiteral("official")).toBool())
+                merged << v; // replaced by the NWS step below (US only)
+        sortAlerts(merged);
+        p[QStringLiteral("alerts")] = merged;
         m_places[idx] = p;
         m_error.clear();
         save(); // snapshot for an honest offline start
@@ -568,12 +815,12 @@ void WeatherBackend::fetchForecastNow(int index) {
         connect(aqReply, &QNetworkReply::finished, this, [this, aqReply, lat, lon] {
             aqReply->deleteLater(); endRequest();
             if (aqReply->error() != QNetworkReply::NoError) {
-                finishFetch(); return;
+                fetchNwsAlerts(lat, lon); return;
             }
             QJsonObject cur = QJsonDocument::fromJson(aqReply->readAll())
                                   .object().value(QStringLiteral("current")).toObject();
             if (cur.isEmpty() || cur.value(QStringLiteral("us_aqi")).isNull()) {
-                finishFetch(); return;
+                fetchNwsAlerts(lat, lon); return;
             }
             for (int i = 0; i < m_places.size(); ++i) {
                 QVariantMap pp = m_places.at(i).toMap();
@@ -584,10 +831,561 @@ void WeatherBackend::fetchForecastNow(int index) {
                     pp[QStringLiteral("pm25")] = cur.value(QStringLiteral("pm2_5")).toDouble();
                     pp[QStringLiteral("pm10")] = cur.value(QStringLiteral("pm10")).toDouble();
                     m_places[i] = pp; save(); emit changed();
-                    finishFetch(); return;
+                    fetchNwsAlerts(lat, lon); return;
                 }
             }
             finishFetch(); // place removed mid-flight; release the slot
         });
+    });
+}
+
+// ---- Current location (GeoClue2, system bus) -------------------------
+// org.freedesktop.GeoClue2.Manager.GetClient -> Client object; set
+// DesktopId + RequestedAccuracyLevel, Start(), then LocationUpdated
+// (or the cached Location property) gives a Location object whose
+// Latitude/Longitude/Accuracy properties are the fix. Authorisation
+// is GeoClue2's own (a system agent prompts); any failure is shown
+// verbatim-ish in locationNote with the manual-search fallback. The
+// IP address is never used to guess a location.
+
+int WeatherBackend::findPlace(double lat, double lon) const {
+    for (int i = 0; i < m_places.size(); ++i) {
+        QVariantMap p = m_places.at(i).toMap();
+        if (p.value(QStringLiteral("lat")).toDouble() == lat
+            && p.value(QStringLiteral("lon")).toDouble() == lon)
+            return i;
+    }
+    return -1;
+}
+
+namespace {
+QDBusMessage geoClueCall(const QString& path, const QString& iface,
+                         const QString& method) {
+    return QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.GeoClue2"), path, iface, method);
+}
+QString manualFallback() {
+    return QStringLiteral(
+        " Search for a place instead — Weather never guesses your "
+        "location from your IP address.");
+}
+} // namespace
+
+void WeatherBackend::cleanupLocationClient() {
+    m_locationTimer.stop();
+    if (m_clientPath.isEmpty()) return;
+    QDBusConnection bus = QDBusConnection::systemBus();
+    bus.disconnect(QStringLiteral("org.freedesktop.GeoClue2"), m_clientPath,
+                   QStringLiteral("org.freedesktop.GeoClue2.Client"),
+                   QStringLiteral("LocationUpdated"), this,
+                   SLOT(onLocationUpdated(QDBusObjectPath,QDBusObjectPath)));
+    bus.asyncCall(geoClueCall(m_clientPath,
+                              QStringLiteral("org.freedesktop.GeoClue2.Client"),
+                              QStringLiteral("Stop")));
+    QDBusMessage del = geoClueCall(
+        QStringLiteral("/org/freedesktop/GeoClue2"),
+        QStringLiteral("org.freedesktop.GeoClue2.Manager"),
+        QStringLiteral("DeleteClient"));
+    del << QVariant::fromValue(QDBusObjectPath(m_clientPath));
+    bus.asyncCall(del);
+    m_clientPath.clear();
+}
+
+void WeatherBackend::locationFailed(const QString& note) {
+    cleanupLocationClient();
+    m_locating = false;
+    m_locationReading = false;
+    m_locationNote = note;
+    emit changed();
+}
+
+void WeatherBackend::useCurrentLocation() {
+    if (m_locating) return;
+    QDBusConnection bus = QDBusConnection::systemBus();
+    if (!bus.isConnected()) {
+        locationFailed(QStringLiteral(
+            "No system D-Bus, so GeoClue2 location is unavailable.")
+            + manualFallback());
+        return;
+    }
+    m_locating = true;
+    m_locationReading = false;
+    m_locationNote = QStringLiteral("Locating via GeoClue2…");
+    emit changed();
+    m_locationTimer.start();
+    QDBusMessage getClient = geoClueCall(
+        QStringLiteral("/org/freedesktop/GeoClue2"),
+        QStringLiteral("org.freedesktop.GeoClue2.Manager"),
+        QStringLiteral("GetClient"));
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(getClient), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher](QDBusPendingCallWatcher* w) {
+        w->deleteLater();
+        if (!m_locating) return; // timed out meanwhile
+        QDBusPendingReply<QDBusObjectPath> reply = *w;
+        if (reply.isError()) {
+            QString name = reply.error().name();
+            if (name.contains(QStringLiteral("ServiceUnknown"))
+                || name.contains(QStringLiteral("NameHasNoOwner"))
+                || name.contains(QStringLiteral("NoReply")))
+                locationFailed(QStringLiteral(
+                    "The GeoClue2 location service is not available on "
+                    "this system.") + manualFallback());
+            else
+                locationFailed(QStringLiteral("GeoClue2 refused a "
+                                              "location client (")
+                               + name + QStringLiteral(").")
+                               + manualFallback());
+            return;
+        }
+        m_clientPath = reply.value().path();
+        QDBusConnection bus = QDBusConnection::systemBus();
+        bus.connect(QStringLiteral("org.freedesktop.GeoClue2"), m_clientPath,
+                    QStringLiteral("org.freedesktop.GeoClue2.Client"),
+                    QStringLiteral("LocationUpdated"), this,
+                    SLOT(onLocationUpdated(QDBusObjectPath,QDBusObjectPath)));
+        // DesktopId must match the installed .desktop file so the
+        // GeoClue2 agent can name (and authorise) this app.
+        // AccuracyLevel 3 = neighbourhood: enough for weather,
+        // without asking for an exact fix.
+        auto setProp = [this, &bus](const QString& prop, const QVariant& v) {
+            QDBusMessage set = geoClueCall(
+                m_clientPath,
+                QStringLiteral("org.freedesktop.DBus.Properties"),
+                QStringLiteral("Set"));
+            set << QStringLiteral("org.freedesktop.GeoClue2.Client") << prop
+                << QVariant::fromValue(QDBusVariant(v));
+            bus.asyncCall(set);
+        };
+        setProp(QStringLiteral("DesktopId"),
+                QStringLiteral("org.glassos.Weather"));
+        setProp(QStringLiteral("RequestedAccuracyLevel"), QVariant(uint(3)));
+        // Same-connection D-Bus calls are ordered, so Start sees the
+        // properties above.
+        auto* startWatcher = new QDBusPendingCallWatcher(
+            bus.asyncCall(geoClueCall(
+                m_clientPath,
+                QStringLiteral("org.freedesktop.GeoClue2.Client"),
+                QStringLiteral("Start"))), this);
+        connect(startWatcher, &QDBusPendingCallWatcher::finished, this,
+                [this, startWatcher](QDBusPendingCallWatcher* sw) {
+            sw->deleteLater();
+            if (!m_locating) return;
+            QDBusPendingReply<> reply = *sw;
+            if (reply.isError()) {
+                QString name = reply.error().name();
+                if (name.contains(QStringLiteral("NotAuthorized")))
+                    locationFailed(QStringLiteral(
+                        "Location access was not authorised (GeoClue2 "
+                        "needs a system location agent to approve "
+                        "Weather).") + manualFallback());
+                else if (name.contains(
+                             QStringLiteral("NoGeolocationAvailable")))
+                    locationFailed(QStringLiteral(
+                        "GeoClue2 has no location source available on "
+                        "this device.") + manualFallback());
+                else
+                    locationFailed(QStringLiteral("GeoClue2 could not "
+                                                  "start locating (")
+                                   + name + QStringLiteral(").")
+                                   + manualFallback());
+                return;
+            }
+            // A cached fix may already sit in the Location property;
+            // LocationUpdated covers fresh fixes either way.
+            QDBusMessage get = geoClueCall(
+                m_clientPath,
+                QStringLiteral("org.freedesktop.DBus.Properties"),
+                QStringLiteral("Get"));
+            get << QStringLiteral("org.freedesktop.GeoClue2.Client")
+                << QStringLiteral("Location");
+            auto* getWatcher = new QDBusPendingCallWatcher(
+                QDBusConnection::systemBus().asyncCall(get), this);
+            connect(getWatcher, &QDBusPendingCallWatcher::finished, this,
+                    [this, getWatcher](QDBusPendingCallWatcher* gw) {
+                gw->deleteLater();
+                if (!m_locating || m_locationReading) return;
+                QDBusPendingReply<QDBusVariant> reply = *gw;
+                if (reply.isError()) return; // wait for the signal
+                QString path = reply.value().variant()
+                                   .value<QDBusObjectPath>().path();
+                if (!path.isEmpty() && path != QStringLiteral("/"))
+                    readLocation(path);
+            });
+        });
+    });
+}
+
+void WeatherBackend::onLocationUpdated(const QDBusObjectPath&,
+                                       const QDBusObjectPath& newPath) {
+    if (!m_locating || m_locationReading) return;
+    QString path = newPath.path();
+    if (path.isEmpty() || path == QStringLiteral("/")) return;
+    readLocation(path);
+}
+
+void WeatherBackend::readLocation(const QString& locationPath) {
+    m_locationReading = true;
+    QDBusMessage getAll = geoClueCall(
+        locationPath, QStringLiteral("org.freedesktop.DBus.Properties"),
+        QStringLiteral("GetAll"));
+    getAll << QStringLiteral("org.freedesktop.GeoClue2.Location");
+    auto* watcher = new QDBusPendingCallWatcher(
+        QDBusConnection::systemBus().asyncCall(getAll), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher](QDBusPendingCallWatcher* w) {
+        w->deleteLater();
+        if (!m_locating) return;
+        QDBusPendingReply<QVariantMap> reply = *w;
+        if (reply.isError()) {
+            locationFailed(QStringLiteral(
+                "GeoClue2 returned a location that could not be read (")
+                + reply.error().name() + QStringLiteral(").")
+                + manualFallback());
+            return;
+        }
+        QVariantMap props = reply.value();
+        double lat = props.value(QStringLiteral("Latitude")).toDouble();
+        double lon = props.value(QStringLiteral("Longitude")).toDouble();
+        double accuracy = props.value(QStringLiteral("Accuracy")).toDouble();
+        QString description =
+            props.value(QStringLiteral("Description")).toString();
+        if (!props.contains(QStringLiteral("Latitude"))
+            || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+            locationFailed(QStringLiteral(
+                "GeoClue2 returned an invalid location.")
+                + manualFallback());
+            return;
+        }
+        cleanupLocationClient();
+        m_locating = false;
+        m_locationReading = false;
+        m_locationNote.clear();
+        applyLocationFix(lat, lon, accuracy, description);
+    });
+}
+
+void WeatherBackend::applyLocationFix(double lat, double lon,
+                                      double accuracyM,
+                                      const QString& description) {
+    QString region = QStringLiteral("Current Location · GeoClue2");
+    if (accuracyM > 0)
+        region = QStringLiteral("Current Location · ±%1 m · GeoClue2")
+                     .arg(qRound(accuracyM));
+    if (!description.isEmpty())
+        region += QStringLiteral(" · ") + description;
+    int idx = -1;
+    for (int i = 0; i < m_places.size(); ++i)
+        if (m_places.at(i).toMap()
+                .value(QStringLiteral("isCurrentLocation")).toBool()) {
+            idx = i;
+            break;
+        }
+    if (idx >= 0) {
+        QVariantMap p = m_places.at(idx).toMap();
+        bool moved = qAbs(p.value(QStringLiteral("lat")).toDouble() - lat) > 0.05
+            || qAbs(p.value(QStringLiteral("lon")).toDouble() - lon) > 0.05;
+        p[QStringLiteral("lat")] = lat;
+        p[QStringLiteral("lon")] = lon;
+        p[QStringLiteral("name")] = QStringLiteral("Current Location");
+        p[QStringLiteral("region")] = region;
+        p[QStringLiteral("locationAccuracy")] = accuracyM;
+        p[QStringLiteral("locationStale")] = false;
+        p[QStringLiteral("locationUpdated")] =
+            QDateTime::currentDateTime().toString(
+                QStringLiteral("yyyy-MM-dd HH:mm"));
+        if (moved) {
+            // Old forecast/alerts/AQI describe the old place.
+            p.remove(QStringLiteral("alerts"));
+            p.remove(QStringLiteral("alertsNote"));
+            p.remove(QStringLiteral("aqi"));
+            if (p.value(QStringLiteral("hasData")).toBool())
+                p[QStringLiteral("stale")] = true;
+        }
+        m_places[idx] = p;
+    } else {
+        m_places << QVariantMap{
+            {QStringLiteral("name"), QStringLiteral("Current Location")},
+            {QStringLiteral("region"), region},
+            {QStringLiteral("lat"), lat},
+            {QStringLiteral("lon"), lon},
+            {QStringLiteral("hasData"), false},
+            {QStringLiteral("stale"), false},
+            {QStringLiteral("isCurrentLocation"), true},
+            {QStringLiteral("locationAccuracy"), accuracyM},
+            {QStringLiteral("locationStale"), false},
+            {QStringLiteral("locationUpdated"),
+             QDateTime::currentDateTime().toString(
+                 QStringLiteral("yyyy-MM-dd HH:mm"))}};
+        idx = int(m_places.size()) - 1;
+    }
+    m_selected = idx;
+    m_error.clear();
+    save();
+    emit changed();
+    fetchForecast(idx);
+    reverseGeocodeCurrent(lat, lon);
+}
+
+// Name the fix (city/region) via BigDataCloud's keyless client
+// reverse-geocode endpoint; failure simply keeps "Current Location"
+// with coordinates/accuracy — no name is ever invented. Coordinates
+// already go to Open-Meteo for the forecast itself.
+void WeatherBackend::reverseGeocodeCurrent(double lat, double lon) {
+    QUrl url(QStringLiteral(
+        "https://api.bigdatacloud.net/data/reverse-geocode-client"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("latitude"), QString::number(lat, 'f', 5));
+    q.addQueryItem(QStringLiteral("longitude"), QString::number(lon, 'f', 5));
+    q.addQueryItem(QStringLiteral("localityLanguage"),
+                   QStringLiteral("en"));
+    url.setQuery(q);
+    QNetworkReply* reply = m_net.get(requestFor(url));
+    connect(reply, &QNetworkReply::finished, this, [this, reply, lat, lon] {
+        reply->deleteLater();
+        if (reply->error() != QNetworkReply::NoError) return;
+        QJsonObject root = QJsonDocument::fromJson(reply->readAll()).object();
+        QString city = root.value(QStringLiteral("city")).toString();
+        if (city.isEmpty())
+            city = root.value(QStringLiteral("locality")).toString();
+        if (city.isEmpty()) return;
+        QString sub = root.value(QStringLiteral("principalSubdivision"))
+                          .toString();
+        QString country = root.value(QStringLiteral("countryName")).toString();
+        for (int i = 0; i < m_places.size(); ++i) {
+            QVariantMap p = m_places.at(i).toMap();
+            if (!p.value(QStringLiteral("isCurrentLocation")).toBool())
+                continue;
+            if (qAbs(p.value(QStringLiteral("lat")).toDouble() - lat) > 0.1
+                || qAbs(p.value(QStringLiteral("lon")).toDouble() - lon) > 0.1)
+                return; // a newer fix superseded this name lookup
+            QString region = QStringLiteral("Current Location");
+            QStringList parts;
+            if (!sub.isEmpty()) parts << sub;
+            if (!country.isEmpty()) parts << country;
+            if (!parts.isEmpty())
+                region += QStringLiteral(" · ")
+                    + parts.join(QStringLiteral(", "));
+            region += QStringLiteral(" · via BigDataCloud");
+            p[QStringLiteral("name")] = city;
+            p[QStringLiteral("region")] = region;
+            m_places[i] = p;
+            save();
+            emit changed();
+            return;
+        }
+    });
+}
+
+// ---- Official alerts (National Weather Service, US only) -------------
+// Runs as the tail of the serialised fetch chain (forecast -> air
+// quality -> NWS), then notifications, then the queue advances.
+void WeatherBackend::fetchNwsAlerts(double lat, double lon) {
+    int idx = findPlace(lat, lon);
+    if (idx < 0) { finishFetch(); return; }
+    if (!isUsCoords(lat, lon)) {
+        QVariantMap p = m_places.at(idx).toMap();
+        p[QStringLiteral("alertsNote")] = QStringLiteral(
+            "No official alert feed is bundled for this region; any "
+            "alerts above are derived from the Open-Meteo forecast.");
+        p[QStringLiteral("alertsChecked")] =
+            QDateTime::currentDateTimeUtc().toString(
+                QStringLiteral("yyyy-MM-dd HH:mm 'UTC'"));
+        m_places[idx] = p;
+        save();
+        emit changed();
+        notifyNewAlerts(idx);
+        finishFetch();
+        return;
+    }
+    QUrl url(QStringLiteral("https://api.weather.gov/alerts/active"));
+    QUrlQuery q;
+    q.addQueryItem(QStringLiteral("point"),
+                   QString::number(lat, 'f', 4) + QLatin1Char(',')
+                       + QString::number(lon, 'f', 4));
+    url.setQuery(q);
+    QNetworkRequest req = requestFor(url);
+    req.setRawHeader("Accept", "application/geo+json");
+    beginRequest();
+    QNetworkReply* reply = m_net.get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, lat, lon] {
+        reply->deleteLater();
+        endRequest();
+        int idx = findPlace(lat, lon);
+        if (idx < 0) { finishFetch(); return; }
+        QVariantMap p = m_places.at(idx).toMap();
+        if (reply->error() != QNetworkReply::NoError) {
+            // Keep any previous official alerts; say they may be old.
+            int status = reply->attribute(
+                QNetworkRequest::HttpStatusCodeAttribute).toInt();
+            p[QStringLiteral("alertsNote")] =
+                QStringLiteral("National Weather Service alerts could "
+                               "not be checked (")
+                + (status >= 400
+                       ? QStringLiteral("api.weather.gov replied HTTP ")
+                             + QString::number(status)
+                       : QStringLiteral("network error"))
+                + QStringLiteral("); showing derived Open-Meteo "
+                                 "alerts and any last official alerts.");
+            m_places[idx] = p;
+            save();
+            emit changed();
+            notifyNewAlerts(idx);
+            finishFetch();
+            return;
+        }
+        QJsonArray features = QJsonDocument::fromJson(reply->readAll())
+                                  .object()
+                                  .value(QStringLiteral("features"))
+                                  .toArray();
+        QVariantList merged;
+        for (const QJsonValue& v : features) {
+            if (merged.size() >= 10) break;
+            QJsonObject props = v.toObject()
+                                    .value(QStringLiteral("properties"))
+                                    .toObject();
+            QString event = props.value(QStringLiteral("event")).toString();
+            if (event.isEmpty()) continue;
+            QString nwsSeverity =
+                props.value(QStringLiteral("severity")).toString();
+            QString severity = QStringLiteral("advisory");
+            if (nwsSeverity == QStringLiteral("Extreme"))
+                severity = QStringLiteral("extreme");
+            else if (nwsSeverity == QStringLiteral("Severe"))
+                severity = QStringLiteral("severe");
+            else if (nwsSeverity == QStringLiteral("Moderate"))
+                severity = QStringLiteral("warning");
+            else if (nwsSeverity == QStringLiteral("Minor"))
+                severity = QStringLiteral("watch");
+            QString headline =
+                props.value(QStringLiteral("headline")).toString();
+            QString detail =
+                props.value(QStringLiteral("description")).toString()
+                    .trimmed();
+            QString instruction =
+                props.value(QStringLiteral("instruction")).toString()
+                    .trimmed();
+            if (!instruction.isEmpty())
+                detail += QStringLiteral("\n\n") + instruction;
+            if (detail.size() > 2000)
+                detail = detail.left(2000) + QStringLiteral("…");
+            QString onset = props.value(QStringLiteral("onset")).toString();
+            if (onset.isEmpty())
+                onset = props.value(QStringLiteral("effective")).toString();
+            QString expires =
+                props.value(QStringLiteral("expires")).toString();
+            QString when = displayIso(onset);
+            if (!expires.isEmpty())
+                when += QStringLiteral(" – ") + displayIso(expires);
+            QString sender =
+                props.value(QStringLiteral("senderName")).toString();
+            merged << makeAlert(
+                QStringLiteral("nws:")
+                    + props.value(QStringLiteral("id")).toString(),
+                severity, event,
+                headline.isEmpty() ? detail
+                                   : headline + QStringLiteral("\n\n")
+                                         + detail,
+                when,
+                QStringLiteral("National Weather Service")
+                    + (sender.isEmpty()
+                           ? QStringLiteral(" (api.weather.gov)")
+                           : QStringLiteral(" · ") + sender)
+                    + QStringLiteral(" · official"),
+                true);
+        }
+        for (const QVariant& v :
+             p.value(QStringLiteral("alerts")).toList())
+            if (!v.toMap().value(QStringLiteral("official")).toBool())
+                merged << v; // derived alerts stay, labelled derived
+        sortAlerts(merged);
+        p[QStringLiteral("alerts")] = merged;
+        p[QStringLiteral("alertsNote")] = QStringLiteral(
+            "Official alerts: National Weather Service (api.weather.gov), "
+            "checked ")
+            + QDateTime::currentDateTimeUtc().toString(
+                  QStringLiteral("HH:mm 'UTC'"))
+            + QStringLiteral(". Derived Open-Meteo alerts are labelled "
+                             "as such.");
+        p[QStringLiteral("alertsChecked")] =
+            QDateTime::currentDateTimeUtc().toString(
+                QStringLiteral("yyyy-MM-dd HH:mm 'UTC'"));
+        m_places[idx] = p;
+        save();
+        emit changed();
+        notifyNewAlerts(idx);
+        finishFetch();
+    });
+}
+
+// ---- Notifications (org.freedesktop.Notifications) -------------------
+// Severe/extreme alerts (and official Warnings) notify once per alert
+// id; ids persist in places.json, so refreshes/restarts stay quiet.
+void WeatherBackend::notifyNewAlerts(int index) {
+    if (index < 0 || index >= m_places.size()) return;
+    QVariantMap p = m_places.at(index).toMap();
+    if (p.value(QStringLiteral("stale")).toBool()) return; // old data
+    for (const QVariant& v : p.value(QStringLiteral("alerts")).toList()) {
+        QVariantMap alert = v.toMap();
+        QString id = alert.value(QStringLiteral("id")).toString();
+        if (id.isEmpty() || m_notifiedAlerts.contains(id)) continue;
+        int rank = severityRank(
+            alert.value(QStringLiteral("severity")).toString());
+        bool officialWarning =
+            alert.value(QStringLiteral("official")).toBool()
+            && alert.value(QStringLiteral("title")).toString()
+                   .contains(QStringLiteral("Warning"));
+        if (rank < 3 && !officialWarning) continue;
+        // Tentative mark prevents duplicates while the call is in
+        // flight; sendNotification unmarks on delivery failure.
+        m_notifiedAlerts[id] = QDateTime::currentSecsSinceEpoch();
+        sendNotification(alert,
+                         p.value(QStringLiteral("name")).toString());
+    }
+}
+
+void WeatherBackend::sendNotification(const QVariantMap& alert,
+                                      const QString& placeName) {
+    const QString id = alert.value(QStringLiteral("id")).toString();
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.isConnected()) {
+        qWarning() << "Weather: notification not delivered (no session "
+                      "bus) for alert" << id;
+        m_notifiedAlerts.remove(id);
+        return;
+    }
+    QString body = placeName + QStringLiteral(" — ")
+        + alert.value(QStringLiteral("detail")).toString()
+              .section(QLatin1Char('\n'), 0, 0);
+    if (body.size() > 240) body = body.left(240) + QStringLiteral("…");
+    body += QStringLiteral("\n") + alert.value(QStringLiteral("source"))
+                                        .toString();
+    QVariantMap hints;
+    hints[QStringLiteral("urgency")] = QVariant::fromValue<uchar>(
+        severityRank(alert.value(QStringLiteral("severity")).toString()) >= 3
+            ? 2 : 1);
+    hints[QStringLiteral("desktop-entry")] =
+        QStringLiteral("org.glassos.Weather");
+    QDBusMessage msg = QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.Notifications"),
+        QStringLiteral("/org/freedesktop/Notifications"),
+        QStringLiteral("org.freedesktop.Notifications"),
+        QStringLiteral("Notify"));
+    msg << QStringLiteral("Weather") << uint(0)
+        << QStringLiteral("org.glassos.Weather")
+        << alert.value(QStringLiteral("title")).toString() << body
+        << QStringList{} << hints << int(-1); // server default expiry
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(msg), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher, id](QDBusPendingCallWatcher* w) {
+        w->deleteLater();
+        QDBusPendingReply<uint> reply = *w;
+        if (reply.isError()) {
+            qWarning() << "Weather: notification not delivered:"
+                       << reply.error().name() << reply.error().message();
+            m_notifiedAlerts.remove(id); // retry on a later refresh
+        } else {
+            save(); // persist the notified id
+        }
     });
 }
