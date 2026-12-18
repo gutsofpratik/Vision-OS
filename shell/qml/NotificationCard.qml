@@ -58,6 +58,14 @@ Rectangle {
                             anchors.verticalCenter: parent.verticalCenter
                             visible: root.item.urgency !== 1
                             color: root.item.urgency >= 2 ? "#ff453a" : Theme.muted }
+                // Differentiate without colour: urgency is words,
+                // not only a red/grey dot.
+                Text { visible: Theme.differentiateWithoutColour
+                                && root.item.urgency !== 1
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: root.item.urgency >= 2 ? "Critical" : "Low"
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.caption; font.bold: true }
                 Text { id: timeText; text: root.item.time || ""; color: Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.subhead } }
             Text { text: root.item.summary || ""; color: Theme.text; width: parent.width
