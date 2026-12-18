@@ -77,6 +77,13 @@ GlassWindow {
         property bool selected: false
         signal clicked()
         width: 58; height: 62
+        objectName: "localFocus"
+        activeFocusOnTab: ta.enabled
+        Keys.onSpacePressed: if (ta.enabled) ta.clicked()
+        Keys.onReturnPressed: if (ta.enabled) ta.clicked()
+        Rectangle { anchors.fill: parent; radius: 12; color: "transparent"
+                    visible: ta.activeFocus
+                    border.width: 2; border.color: Theme.accent }
         opacity: ta.enabled ? 1 : 0.38
         scale: taArea.pressed && ta.enabled ? 0.93 : 1
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
