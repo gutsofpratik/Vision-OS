@@ -27,26 +27,82 @@ Item {
     // names the wrong destination.
     property int folderDropHover: 0
     property bool dragging: false
+    // Multi-selection lives in one column (Finder grammar):
+    // Cmd-click toggles, Shift-click ranges from the anchor,
+    // plain click drills as before. Paths are reported to the
+    // pane so Copy/Cut/Trash/status act on them like list rows.
+    property var multiPaths: []
+    property int activeColumn: 0
+    property int anchorIndex: -1
+    signal selectionChanged(var paths)
+    function emitSelection() { selectionChanged(multiPaths.slice()) }
+    function selectAll() {
+        const list = entries(columns[activeColumn], refreshTick)
+        multiPaths = list.map(function(e) { return e.path })
+        previewPath = ""; preview = null; previewTags = []
+        emitSelection()
+    }
+    function moveSelection(dir) {
+        const list = entries(columns[activeColumn], refreshTick)
+        if (list.length === 0) return
+        let at = -1
+        for (let i = 0; i < list.length; ++i)
+            if (list[i].path === selections[activeColumn]) at = i
+        const next = Math.max(0, Math.min(list.length - 1,
+                                          at < 0 ? 0 : at + dir))
+        select(activeColumn, list[next], 0, next)
+    }
     property bool dragForceCopy: false
     function dragMimeFor(path) {
-        // Payload line is a file URL (see FileList.dragMime).
-        return { "text/uri-list": model.fileUrl(path),
-                 "text/plain": path,
+        // Dragging a member of the multi-selection drags it all.
+        const paths = multiPaths.indexOf(path) >= 0 ? multiPaths : [path]
+        let urls = []
+        for (let i = 0; i < paths.length; ++i)
+            urls.push(model.fileUrl(paths[i]))
+        return { "text/uri-list": urls.join("\r\n"),
+                 "text/plain": paths.join("\n"),
                  "application/x-vision-files": paneId + "\n"
                      + (dragForceCopy ? "copy" : "auto") + "\n"
-                     + model.fileUrl(path) }
+                     + urls.join("\n") }
     }
     function reset() {
         rootPath = root.model.path
         columns = [root.model.path]; selections = [""]
+        multiPaths = []; activeColumn = 0; anchorIndex = -1
         previewPath = ""; preview = null; previewTags = []
+        emitSelection()
     }
     function entries(path, tick) {
         // tick is a dependency only: bump it to re-read a column after
         // tags/filter change without losing the drill-down.
         return tick >= 0 ? root.model.entriesFor(path) : []
     }
-    function select(colIndex, entry) {
+    function select(colIndex, entry, modifiers, rowIndex) {
+        modifiers = modifiers || 0
+        const cmd = (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) !== 0
+        const shift = (modifiers & Qt.ShiftModifier) !== 0
+        if ((cmd || shift) && colIndex === activeColumn
+                && multiPaths.length > 0) {
+            const list = entries(columns[colIndex], refreshTick)
+            if (shift && anchorIndex >= 0) {
+                multiPaths = []
+                for (let i = Math.min(anchorIndex, rowIndex);
+                     i <= Math.max(anchorIndex, rowIndex); ++i)
+                    multiPaths.push(list[i].path)
+            } else if (cmd) {
+                const at = multiPaths.indexOf(entry.path)
+                let next = multiPaths.slice()
+                if (at >= 0) next.splice(at, 1); else next.push(entry.path)
+                multiPaths = next; anchorIndex = rowIndex
+            }
+            selections = selections.slice(0, colIndex).concat([entry.path])
+            columns = columns.slice(0, colIndex + 1)
+            previewPath = ""; preview = null; previewTags = []
+            emitSelection()
+            return
+        }
+        activeColumn = colIndex; anchorIndex = rowIndex
+        multiPaths = [entry.path]
         selections = selections.slice(0, colIndex).concat([entry.path])
         if (entry.isDir) {
             columns = columns.slice(0, colIndex + 1).concat([entry.path])
@@ -55,6 +111,28 @@ Item {
             columns = columns.slice(0, colIndex + 1)
             previewPath = entry.path; preview = entry
             previewTags = root.model.tagsForPath(entry.path)
+        }
+        emitSelection()
+    }
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Down) { moveSelection(1); event.accepted = true }
+        else if (event.key === Qt.Key_Up) { moveSelection(-1); event.accepted = true }
+        else if (event.key === Qt.Key_Left && activeColumn > 0) {
+            activeColumn--
+            const list = entries(columns[activeColumn], refreshTick)
+            for (let i = 0; i < list.length; ++i)
+                if (list[i].path === selections[activeColumn])
+                    select(activeColumn, list[i], 0, i)
+            event.accepted = true
+        } else if (event.key === Qt.Key_Right
+                   && activeColumn + 1 < columns.length) {
+            const list = entries(columns[activeColumn + 1], refreshTick)
+            if (list.length > 0) select(activeColumn + 1, list[0], 0, 0)
+            event.accepted = true
+        } else if ((event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter)
+                   && multiPaths.length === 1) {
+            root.model.openPath(multiPaths[0]); event.accepted = true
         }
     }
     Component.onCompleted: reset()
@@ -105,9 +183,13 @@ Item {
                         model: root.entries(column.colPath, root.refreshTick)
                         delegate: Rectangle { id: entryRow
                             required property var modelData
+                            required property int index
                             width: list.width; height: 30; radius: 8
-                            color: root.selections[column.colIndex]
+                            color: (root.selections[column.colIndex]
                                        === entryRow.modelData.path
+                                    || (column.colIndex === root.activeColumn
+                                        && root.multiPaths.indexOf(
+                                               entryRow.modelData.path) >= 0))
                                    ? (root.paneActive ? Theme.selection
                                                       : Theme.sidebarSelection)
                                    : (area.containsMouse ? Theme.hover : "transparent")
@@ -143,10 +225,13 @@ Item {
                                 hoverEnabled: true
                                 onPressed: mouse => {
                                     root.paneActivated()
+                                    root.forceActiveFocus()
                                     root.dragForceCopy =
                                         (mouse.modifiers & Qt.AltModifier) !== 0
                                     root.select(column.colIndex,
-                                                entryRow.modelData) }
+                                                entryRow.modelData,
+                                                mouse.modifiers,
+                                                entryRow.index) }
                                 onDoubleClicked: root.model.openPath(
                                                      entryRow.modelData.path) }
                             DragHandler { id: dragHandler; target: null
