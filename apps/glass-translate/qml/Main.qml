@@ -158,3 +158,110 @@ GlassWindow {
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        onCloseClicked: win.close()
+                        onMinimiseClicked: win.showMinimized()
+                        onZoomClicked: win.toggleMaximised() }
+        Column { anchors.left: parent.left; anchors.leftMargin: 92
+                 anchors.verticalCenter: parent.verticalCenter; spacing: 0
+            Text { text: qsTr("Translate"); color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.title3
+                   font.weight: Font.DemiBold }
+            Text { text: qsTr("Offline dictionary")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead } }
+        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 16
+                     anchors.verticalCenter: parent.verticalCenter
+            GlassIconButton { icon: "clock"; label: qsTr("History")
+                selected: win.sideTab === "history"
+                onClicked: win.sideTab = "history" }
+            GlassIconButton { icon: "star"; label: qsTr("Favourites")
+                selected: win.sideTab === "favourites"
+                onClicked: win.sideTab = "favourites" } }
+    }
+
+    Row {
+        anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
+        // ================= main =================
+        Item {
+            width: parent.width - 296; height: parent.height
+                Column { anchors.fill: parent; anchors.margins: Theme.margin
+                         anchors.topMargin: 14; spacing: 14
+                    // language bar: segmented pickers + swap disc
+                    Item { width: parent.width; height: 40
+                        GlassSegmented { anchors.left: parent.left
+                                         anchors.verticalCenter: parent.verticalCenter
+                            options: win.langOptions; value: win.fromLang
+                            onChanged: function(v) { win.setFrom(v) } }
+                        Rectangle { anchors.centerIn: parent
+                                    width: 40; height: 40; radius: 20
+                                    color: Theme.accent
+                                    scale: swapArea.pressed ? 0.93 : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.fadeMs
+                                        easing.type: Easing.OutCubic } }
+                            GlassIcon { anchors.centerIn: parent
+                                        name: "translate"
+                                        rotation: win.swapRot
+                                        Behavior on rotation { NumberAnimation {
+                                            duration: Theme.springMs
+                                            easing.type: Easing.OutCubic } }
+                                        width: 19; height: 19; color: "white" }
+                            MouseArea { id: swapArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: win.swap() }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Swap languages") }
+                        GlassSegmented { anchors.right: parent.right
+                                         anchors.verticalCenter: parent.verticalCenter
+                            options: win.langOptions; value: win.toLang
+                            onChanged: function(v) { win.setTo(v) } } }
+                    // panes as grouped inset cards
+                    Row { width: parent.width; spacing: 12
+                        GlassPanel { width: (parent.width - 12) / 2; height: 258
+                                     radius: 16; color: Theme.grouped
+                                     border.width: 1; border.color: Theme.separator
+                            Column { anchors.fill: parent; anchors.margins: 16
+                                     spacing: 8
+                                Row { width: parent.width; spacing: 8
+                                    Text { id: fromTitle
+                                           text: win.langName(win.fromLang)
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.title3
+                                           font.weight: Font.DemiBold
+                                           anchors.verticalCenter: parent.verticalCenter }
+                                    Item { width: parent.width - fromTitle.width
+                                                  - fromActions.width - 16
+                                           height: 1 }
+                                    GlassGroup { id: fromActions
+                                        GlassIconButton { icon: "copy"
+                                            label: qsTr("Paste")
+                                            onClicked: { input.text = Translator.clipboardText(); win.run() } }
+                                        GlassIconButton { icon: "x"
+                                            label: qsTr("Clear")
+                                            enabled: input.text.length > 0
+                                            onClicked: { input.text = ""; win.run(); input.forceActiveFocus() } } } }
+                                Item { width: parent.width; height: 164
+                                    TextEdit { id: input; anchors.fill: parent; clip: true
+                                               color: Theme.text; font.family: Theme.font
+                                               font.pixelSize: 20; wrapMode: TextEdit.Wrap
+                                               selectByMouse: true
+                                               onTextChanged: win.run()
+                                               Keys.onEscapePressed: { input.text = ""; win.run() } }
+                                    Text { visible: input.text.length === 0
+                                           text: win.fromLang === "en" ? qsTr("Type English words or a phrase…")
+                                               : win.fromLang === "hi" ? "हिंदी शब्द लिखें… (romanised works too)"
+                                               : "मराठी शब्द लिहा… (romanised works too)"
+                                           color: Theme.muted; font.family: Theme.font; font.pixelSize: 20 } }
+                                Text { text: qsTr("%1 characters").arg(input.text.length)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.subhead } } }
+                        GlassPanel { width: (parent.width - 12) / 2; height: 258
+                                     radius: 16; color: Theme.grouped
+                                     border.width: 1; border.color: Theme.separator
+                            Column { anchors.fill: parent; anchors.margins: 16
+                                     spacing: 8
+                                Row { width: parent.width; spacing: 8
+                                    Text { id: toTitle
