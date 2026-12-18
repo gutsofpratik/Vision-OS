@@ -459,3 +459,47 @@ void AboutBackend::refresh() {
                                     QStringLiteral("Session"),
                                     QStringLiteral("Signed-in user"),
                                     QStringLiteral("Home folder"),
+                                    QStringLiteral("Uptime")});
+    m_tree << node(QStringLiteral("Software"), swOverview, QVariantList{
+        node(QStringLiteral("Applications"),
+             QVariantList{row(QStringLiteral("Installed applications"),
+                              QString::number(appCount)
+                                  + QStringLiteral(" .desktop entries"))}),
+        node(QStringLiteral("Fonts"),
+             QVariantList{row(QStringLiteral("Font files"),
+                              QString::number(fontCount)
+                                  + QStringLiteral(" in /usr/share/fonts"))}),
+        node(QStringLiteral("Session"),
+             rows({QStringLiteral("Session"),
+                   QStringLiteral("Signed-in user"),
+                   QStringLiteral("Home folder")})),
+    });
+
+    // Copyable support report (same facts, plain text, timestamped).
+    QStringList lines;
+    lines << QStringLiteral("Vision OS — About this device");
+    lines << QStringLiteral("Generated: ")
+                 + QDateTime::currentDateTime().toString(
+                       QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+    QString lastSection;
+    for (const QVariant& v : m_info) {
+        QVariantMap row = v.toMap();
+        QString sec = row.value(QStringLiteral("section")).toString();
+        if (sec != lastSection) {
+            lines << QString() << sec;
+            lastSection = sec;
+        }
+        lines << row.value(QStringLiteral("label")).toString()
+                     + QStringLiteral(": ")
+                     + row.value(QStringLiteral("value")).toString();
+    }
+    m_summary = lines.join(QLatin1Char('\n'));
+    emit changed();
+}
+
+bool AboutBackend::copySummary() {
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (!clip) return false;
+    clip->setText(m_summary);
+    return true;
+}
