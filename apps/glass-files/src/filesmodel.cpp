@@ -1,5 +1,6 @@
 #include "filesmodel.h"
 #include "openwith.h"
+#include "savedsearch.h"
 #include <QClipboard>
 #include <QMimeDatabase>
 #include <QDesktopServices>
@@ -15,6 +16,8 @@
 #include <QVariantMap>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QProcess>
 #include <QStandardPaths>
 #include <QStorageInfo>
@@ -217,10 +220,102 @@ QVariant FilesModel::data(const QModelIndex& index, int role) const {
     default: return {};
     }
 }
+// ---- Saved searches: storage helpers ----
+// One QSettings key holding the JSON array SavedSearch::toJson
+// writes. Reading goes through fromJson, which drops anything
+// invalid, so a hand-edited settings file degrades to fewer
+// searches, never to a crash or a phantom sidebar row.
+static QList<SavedSearch::Criteria> loadSavedSearches() {
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    const QByteArray raw =
+        s.value(QStringLiteral("savedSearches")).toByteArray();
+    if (raw.isEmpty()) return {};
+    return SavedSearch::fromJson(QJsonDocument::fromJson(raw).array());
+}
+static void storeSavedSearches(const QList<SavedSearch::Criteria>& list) {
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    s.setValue(QStringLiteral("savedSearches"),
+               QJsonDocument(SavedSearch::toJson(list))
+                   .toJson(QJsonDocument::Compact));
+    s.sync();
+}
+static QVariantMap savedSearchMap(const SavedSearch::Criteria& c) {
+    QVariantMap m;
+    m[QStringLiteral("name")] = c.name;
+    m[QStringLiteral("scope")] = c.scope;
+    m[QStringLiteral("query")] = c.query;
+    m[QStringLiteral("kind")] = c.kind;
+    m[QStringLiteral("modifiedDays")] = c.modifiedDays;
+    m[QStringLiteral("minSizeBytes")] = double(c.minSizeBytes);
+    m[QStringLiteral("tag")] = c.tag;
+    m[QStringLiteral("recursive")] = c.recursive;
+    m[QStringLiteral("summary")] = SavedSearch::summary(c);
+    return m;
+}
 void FilesModel::reload() {
+    // Resolve the open saved search before the model reset: if it
+    // was deleted under us (other pane) or its scope vanished, this
+    // pane falls back to the folder it was showing.
+    SavedSearch::Criteria savedCriteria;
+    if (m_special == QStringLiteral("saved")) {
+        bool found = false;
+        for (const SavedSearch::Criteria& c : loadSavedSearches()) {
+            if (c.name.compare(m_activeSavedSearch,
+                               Qt::CaseInsensitive) == 0) {
+                savedCriteria = c; found = true; break;
+            }
+        }
+        if (!found || !QDir(savedCriteria.scope).exists()) {
+            m_special.clear(); m_activeSavedSearch.clear();
+        }
+    }
     beginResetModel();
     m_entries.clear();
-    if (m_special == QStringLiteral("recents")) {
+    m_savedSearchTruncated = false;
+    if (m_special == QStringLiteral("saved")) {
+        // Live evaluation: walk the scope now, every reload, so a
+        // file created a second ago already matches. Caps keep a
+        // huge scope (Home, Computer) from hanging the window; the
+        // truncated flag makes the cap visible instead of silent.
+        const SavedSearch::Criteria& criteria = savedCriteria;
+        const QDateTime now = QDateTime::currentDateTime();
+        const QString scopePrefix = criteria.scope.endsWith(QLatin1Char('/'))
+            ? criteria.scope : criteria.scope + QLatin1Char('/');
+        QDirIterator it(criteria.scope,
+                        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
+                        criteria.recursive
+                            ? QDirIterator::Subdirectories
+                            : QDirIterator::NoIteratorFlags);
+        // No FollowSymlinks: a symlinked folder is listed as an
+        // item but never descended into (cycles, scope escape).
+        qint64 scanned = 0;
+        while (it.hasNext()) {
+            it.next();
+            if (++scanned > 200000) { m_savedSearchTruncated = true; break; }
+            const QFileInfo fi = it.fileInfo();
+            if (!m_showHidden) {
+                // Any hidden component under the scope hides the
+                // item (a file inside ~/.cache is hidden too).
+                const QString rel =
+                    fi.absoluteFilePath().mid(scopePrefix.size());
+                bool hidden = false;
+                for (const QString& part : rel.split(QLatin1Char('/')))
+                    if (part.startsWith(QLatin1Char('.'))) hidden = true;
+                if (hidden) continue;
+            }
+            if (!m_filter.isEmpty() &&
+                !fi.fileName().contains(m_filter, Qt::CaseInsensitive))
+                continue;
+            const QStringList tags = criteria.tag.isEmpty()
+                ? QStringList() : readTags(fi.absoluteFilePath());
+            if (!SavedSearch::matches(fi, criteria, now, tags)) continue;
+            m_entries.append(fi);
+            if (m_entries.size() >= 2000) {
+                m_savedSearchTruncated = it.hasNext();
+                break;
+            }
+        }
+    } else if (m_special == QStringLiteral("recents")) {
         QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
         for (const QString& pth : s.value(QStringLiteral("recentPaths")).toStringList()) {
             QFileInfo fi(pth);
@@ -297,7 +392,7 @@ void FilesModel::navigate(const QString& path) {
         m_forward.clear();
     }
     m_dir = next;
-    m_tagFilter.clear(); m_special.clear();
+    m_tagFilter.clear(); m_special.clear(); m_activeSavedSearch.clear();
     reload();
 }
 void FilesModel::openIndex(int row) {
@@ -463,14 +558,14 @@ bool FilesModel::openWithPaths(const QStringList& paths,
 }
 void FilesModel::goUp() {
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
-        m_tagFilter.clear(); m_special.clear(); reload(); return;
+        m_tagFilter.clear(); m_special.clear(); m_activeSavedSearch.clear(); reload(); return;
     }
     QDir up = m_dir;
     if (up.cdUp()) navigate(up.absolutePath());
 }
 void FilesModel::goBack() {
     if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
-        m_tagFilter.clear(); m_special.clear(); reload(); return;
+        m_tagFilter.clear(); m_special.clear(); m_activeSavedSearch.clear(); reload(); return;
     }
     if (m_back.isEmpty()) return;
     m_forward.append(m_dir.absolutePath());
@@ -480,10 +575,11 @@ void FilesModel::goForward() {
     if (m_forward.isEmpty()) return;
     m_back.append(m_dir.absolutePath());
     m_dir = QDir(m_forward.takeLast());
-    m_tagFilter.clear(); m_special.clear(); reload();
+    m_tagFilter.clear(); m_special.clear(); m_activeSavedSearch.clear(); reload();
 }
 void FilesModel::showRecents() {
-    m_special = QStringLiteral("recents"); m_tagFilter.clear(); reload();
+    m_special = QStringLiteral("recents"); m_tagFilter.clear();
+    m_activeSavedSearch.clear(); reload();
 }
 void FilesModel::setSortKey(const QString& k) {
     if (m_sortKey == k) return; m_sortKey = k;
@@ -1011,7 +1107,9 @@ bool FilesModel::setTagsForPath(const QString& path, const QStringList& tags) {
     rebuildTagIndexAll();
     for (FilesModel* other : allInstances()) {
         if (other == this || other->m_entries.isEmpty()) continue;
-        if (!other->m_tagFilter.isEmpty()) other->reload();
+        if (!other->m_tagFilter.isEmpty()
+            || other->m_special == QStringLiteral("saved"))
+            other->reload(); // tag/saved-search membership may change
         else emit other->dataChanged(other->index(0),
                                      other->index(int(other->m_entries.size()) - 1),
                                      {TagsRole});
@@ -1020,8 +1118,9 @@ bool FilesModel::setTagsForPath(const QString& path, const QStringList& tags) {
         // Refresh dots in place (appending here duplicated every row).
         if (!m_entries.isEmpty())
             emit dataChanged(index(0), index(int(m_entries.size()) - 1), {TagsRole});
-    } else if (!m_tagFilter.isEmpty()) {
-        reload(); // tag-mode membership may have changed
+    } else if (!m_tagFilter.isEmpty()
+               || m_special == QStringLiteral("saved")) {
+        reload(); // tag/saved-search membership may have changed
     } else if (!m_entries.isEmpty()) {
         // Refresh tag dots in place; a full reload would reset the
         // selection and close the inspector mid-edit.
@@ -1039,13 +1138,169 @@ bool FilesModel::setTagsForRow(int row, const QStringList& tags) {
     return setTagsForPath(m_entries.at(row).absoluteFilePath(), tags);
 }
 void FilesModel::showTag(const QString& tag) {
+    // One virtual view at a time: a tag list replaces Recents / a
+    // saved search instead of silently stacking under it.
     m_tagFilter = tag;
+    m_special.clear(); m_activeSavedSearch.clear();
     reload();
 }
 void FilesModel::clearTag() {
-    if (m_tagFilter.isEmpty()) return;
+    // Leaves any virtual view (tag list or saved search) for the
+    // folder underneath — the Columns button relies on this, as
+    // Miller columns need a real folder.
+    if (m_tagFilter.isEmpty()
+        && m_special != QStringLiteral("saved")) return;
     m_tagFilter.clear();
+    if (m_special == QStringLiteral("saved")) {
+        m_special.clear(); m_activeSavedSearch.clear();
+    }
     reload();
+}
+QVariantList FilesModel::savedSearches() const {
+    QVariantList out;
+    for (const SavedSearch::Criteria& c : loadSavedSearches())
+        out.append(savedSearchMap(c));
+    return out;
+}
+QVariantMap FilesModel::savedSearch(const QString& name) const {
+    for (const SavedSearch::Criteria& c : loadSavedSearches())
+        if (c.name.compare(name, Qt::CaseInsensitive) == 0)
+            return savedSearchMap(c);
+    return {};
+}
+void FilesModel::savedSearchesChangedAll(const QString& affectedName) {
+    for (FilesModel* m : allInstances()) {
+        emit m->savedSearchesChanged();
+        if (m->m_special == QStringLiteral("saved")
+            && m->m_activeSavedSearch.compare(affectedName,
+                                              Qt::CaseInsensitive) == 0)
+            // Edited: re-run with the new criteria (and follow a
+            // rename). Deleted: reload() finds nothing and falls
+            // back to the folder.
+            m->reload();
+    }
+}
+bool FilesModel::saveSearch(const QString& name, const QString& query,
+                            const QString& kind, int modifiedDays,
+                            double minSizeBytes, const QString& tag,
+                            bool recursive) {
+    if (!m_tagFilter.isEmpty() || !m_special.isEmpty()) {
+        emit error(tr("Open a folder first — a saved search needs a "
+                      "folder to search in."));
+        return false;
+    }
+    SavedSearch::Criteria c;
+    c.name = name; c.scope = m_dir.absolutePath(); c.query = query;
+    c.kind = kind; c.modifiedDays = modifiedDays;
+    c.minSizeBytes = qint64(minSizeBytes); c.tag = tag;
+    c.recursive = recursive;
+    QString problem;
+    if (!SavedSearch::sanitize(&c, &problem)) {
+        emit error(problem); return false;
+    }
+    QList<SavedSearch::Criteria> list = loadSavedSearches();
+    for (const SavedSearch::Criteria& existing : list) {
+        if (existing.name.compare(c.name, Qt::CaseInsensitive) == 0) {
+            emit error(tr("A saved search named “%1” already exists. "
+                          "Edit it from the sidebar, or choose "
+                          "another name.").arg(existing.name));
+            return false;
+        }
+    }
+    list.append(c);
+    storeSavedSearches(list);
+    savedSearchesChangedAll(c.name);
+    emit notice(tr("Saved search “%1” added to the sidebar.").arg(c.name));
+    return true;
+}
+bool FilesModel::updateSavedSearch(const QString& oldName,
+                                   const QString& name,
+                                   const QString& query,
+                                   const QString& kind, int modifiedDays,
+                                   double minSizeBytes, const QString& tag,
+                                   bool recursive) {
+    QList<SavedSearch::Criteria> list = loadSavedSearches();
+    int at = -1;
+    for (int i = 0; i < list.size(); ++i)
+        if (list.at(i).name.compare(oldName, Qt::CaseInsensitive) == 0)
+            at = i;
+    if (at < 0) {
+        emit error(tr("That saved search no longer exists: %1").arg(oldName));
+        return false;
+    }
+    SavedSearch::Criteria c = list.at(at); // scope is kept
+    c.name = name; c.query = query; c.kind = kind;
+    c.modifiedDays = modifiedDays;
+    c.minSizeBytes = qint64(minSizeBytes); c.tag = tag;
+    c.recursive = recursive;
+    QString problem;
+    if (!SavedSearch::sanitize(&c, &problem)) {
+        emit error(problem); return false;
+    }
+    for (int i = 0; i < list.size(); ++i) {
+        if (i != at
+            && list.at(i).name.compare(c.name, Qt::CaseInsensitive) == 0) {
+            emit error(tr("A saved search named “%1” already exists.")
+                           .arg(list.at(i).name));
+            return false;
+        }
+    }
+    list[at] = c;
+    storeSavedSearches(list);
+    // A pane showing it under the old name follows the rename.
+    for (FilesModel* m : allInstances())
+        if (m->m_special == QStringLiteral("saved")
+            && m->m_activeSavedSearch.compare(oldName,
+                                              Qt::CaseInsensitive) == 0)
+            m->m_activeSavedSearch = c.name;
+    savedSearchesChangedAll(c.name);
+    emit notice(tr("Saved search “%1” updated.").arg(c.name));
+    return true;
+}
+bool FilesModel::deleteSavedSearch(const QString& name) {
+    QList<SavedSearch::Criteria> list = loadSavedSearches();
+    QString removed;
+    for (int i = 0; i < list.size(); ++i) {
+        if (list.at(i).name.compare(name, Qt::CaseInsensitive) == 0) {
+            removed = list.at(i).name;
+            list.removeAt(i);
+            break;
+        }
+    }
+    if (removed.isEmpty()) {
+        emit error(tr("That saved search no longer exists: %1").arg(name));
+        return false;
+    }
+    storeSavedSearches(list);
+    savedSearchesChangedAll(removed);
+    emit notice(tr("Saved search “%1” removed. No files were "
+                   "deleted.").arg(removed));
+    return true;
+}
+bool FilesModel::showSavedSearch(const QString& name) {
+    for (const SavedSearch::Criteria& c : loadSavedSearches()) {
+        if (c.name.compare(name, Qt::CaseInsensitive) != 0) continue;
+        if (!QDir(c.scope).exists()) {
+            emit error(tr("The folder “%1” searches in no longer "
+                          "exists: %2").arg(c.name, c.scope));
+            return false;
+        }
+        // The scope becomes the pane's folder underneath, so Back /
+        // Go Up / clearing the view lands in the searched folder.
+        if (m_tagFilter.isEmpty() && m_special.isEmpty()
+            && c.scope != m_dir.absolutePath()) {
+            m_back.append(m_dir.absolutePath());
+            m_forward.clear();
+        }
+        m_dir = QDir(c.scope);
+        m_tagFilter.clear();
+        m_special = QStringLiteral("saved");
+        m_activeSavedSearch = c.name;
+        reload();
+        return true;
+    }
+    emit error(tr("That saved search no longer exists: %1").arg(name));
+    return false;
 }
 void FilesModel::rebuildTagIndex() {
     QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
