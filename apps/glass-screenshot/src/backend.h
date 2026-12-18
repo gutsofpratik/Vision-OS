@@ -39,6 +39,17 @@ public:
     Q_INVOKABLE bool openExisting(const QString& path); // annotate an existing image
     Q_INVOKABLE QString annotatedPath() const;          // free "-annotated" name beside lastFile
     Q_INVOKABLE void noteSaved(const QString& path, bool ok);
+    // Crop export: free "-cropped" name beside lastFile, then crop a
+    // normalised rect (0..1 of the source image) out of srcPath into
+    // destPath at source resolution. The source is never modified;
+    // deleteSource removes a throwaway intermediate (the annotated
+    // stage grab) only after a successful crop.
+    Q_INVOKABLE QString croppedPath() const;
+    Q_INVOKABLE bool cropToFile(const QString& srcPath,
+                                const QString& destPath,
+                                double nx, double ny, double nw, double nh,
+                                bool deleteSource = false);
+    Q_INVOKABLE void noteCropped(const QString& path, bool ok);
     Q_INVOKABLE void refreshRecents();
     Q_INVOKABLE void openPictures();
     // Copy an image file to the system clipboard (real QClipboard).
