@@ -1,0 +1,23 @@
+# Vision OS glass-calculator package. Monorepo PKGBUILD: builds ../../apps/glass-calculator in place.
+# Build on Arch:  cd packaging/glass-calculator && makepkg -f   (glass-ui first)
+# Skeleton: never compiled yet — first Arch build is the real test.
+pkgname=glass-calculator
+pkgver=0.1.0
+pkgrel=7
+pkgdesc="Vision OS Calculator: Basic and scientific, with tape and memory"
+arch=('x86_64')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+makedepends=('cmake' 'ninja')
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../../apps/glass-calculator" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
