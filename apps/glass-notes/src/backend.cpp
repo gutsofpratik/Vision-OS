@@ -363,3 +363,136 @@ void NotesBackend::formatSelection(QObject* document, int selStart,
         QTextCharFormat fmt;
         if (kind == QStringLiteral("title")) {
             fmt.setFontPointSize(20);
+            fmt.setFontWeight(QFont::Bold);
+            fmt.setFontFamilies(QStringList{QStringLiteral("Inter")});
+        } else if (kind == QStringLiteral("heading")) {
+            fmt.setFontPointSize(15);
+            fmt.setFontWeight(QFont::Bold);
+            fmt.setFontFamilies(QStringList{QStringLiteral("Inter")});
+        } else {
+            fmt.setFontPointSize(10.5); // ~14px at 96dpi, matches editor
+            fmt.setFontWeight(QFont::Normal);
+            fmt.setFontFamilies(QStringList{QStringLiteral("Inter")});
+        }
+        cursor.mergeCharFormat(fmt);
+    } else if (kind == QStringLiteral("bullet")) {
+        if (cursor.currentList()) {
+            QTextBlockFormat blockFmt;
+            blockFmt.setObjectIndex(-1);
+            cursor.mergeBlockFormat(blockFmt);
+        } else {
+            QTextListFormat listFmt;
+            listFmt.setStyle(QTextListFormat::ListDisc);
+            listFmt.setIndent(1);
+            cursor.createList(listFmt);
+        }
+    } else if (kind == QStringLiteral("quote")) {
+        QTextBlockFormat blockFmt = cursor.blockFormat();
+        const bool quoted = blockFmt.leftMargin() > 0;
+        blockFmt.setLeftMargin(quoted ? 0 : 18);
+        blockFmt.setRightMargin(quoted ? 0 : 18);
+        cursor.mergeBlockFormat(blockFmt);
+        QTextCharFormat fmt;
+        fmt.setFontItalic(!quoted);
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        cursor.mergeCharFormat(fmt);
+    } else if (kind == QStringLiteral("checklist")
+               || kind == QStringLiteral("checkdone")) {
+        cursor.setPosition(lo);
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        const QString line = cursor.block().text();
+        const QString open = QStringLiteral("☐ ");
+        const QString done = QStringLiteral("☑ ");
+        if (kind == QStringLiteral("checklist")) {
+            if (line.startsWith(open) || line.startsWith(done)) {
+                cursor.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, 2);
+                cursor.removeSelectedText();
+            } else {
+                cursor.insertText(open);
+            }
+        } else if (line.startsWith(open)) {
+            cursor.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, 2);
+            cursor.insertText(done);
+        } else if (line.startsWith(done)) {
+            cursor.movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, 2);
+            cursor.insertText(open);
+        } else {
+            cursor.insertText(done);
+        }
+    } else if (kind == QStringLiteral("table")) {
+        // Real 2x2 table at the cursor (macOS Notes inserts a table;
+        // cells are editable rich text and round-trip through HTML).
+        cursor.setPosition(hi);
+        cursor.insertBlock();
+        QTextTableFormat tableFmt;
+        tableFmt.setBorder(1);
+        tableFmt.setBorderBrush(QColor(0x8e, 0x8e, 0x93, 140));
+        tableFmt.setCellPadding(7);
+        tableFmt.setCellSpacing(0);
+        tableFmt.setWidth(QTextLength(QTextLength::PercentageLength, 100));
+        tableFmt.setColumnWidthConstraints(
+            {QTextLength(QTextLength::PercentageLength, 50),
+             QTextLength(QTextLength::PercentageLength, 50)});
+        QTextTable* table = cursor.insertTable(2, 2, tableFmt);
+        if (table) {
+            for (int col = 0; col < 2; ++col) {
+                QTextTableCell cell = table->cellAt(0, col);
+                QTextCharFormat cellFmt = cell.format();
+                cellFmt.setBackground(QColor(0x8e, 0x8e, 0x93, 36));
+                cell.setFormat(cellFmt);
+                QTextCharFormat fmt;
+                fmt.setFontWeight(QFont::Bold);
+                cell.firstCursorPosition().insertText(
+                    QStringLiteral("Header"), fmt);
+            }
+        }
+        cursor.insertBlock();
+    } else if (kind.startsWith(QStringLiteral("table-"))) {
+        // Row/column edits act on the table under the cursor; outside a
+        // table they are a no-op (the menu labels say so).
+        cursor.setPosition(lo);
+        QTextTable* table = cursor.currentTable();
+        if (!table) return;
+        const QTextTableCell cell = table->cellAt(cursor);
+        if (!cell.isValid()) return;
+        if (kind == QStringLiteral("table-add-row"))
+            table->insertRows(cell.row() + 1, 1);
+        else if (kind == QStringLiteral("table-add-col"))
+            table->insertColumns(cell.column() + 1, 1);
+        else if (kind == QStringLiteral("table-del-row")
+                 && table->rows() > 1)
+            table->removeRows(cell.row(), 1);
+        else if (kind == QStringLiteral("table-del-col")
+                 && table->columns() > 1)
+            table->removeColumns(cell.column(), 1);
+    } else if (kind == QStringLiteral("numbered")) {
+        if (cursor.currentList()) {
+            QTextBlockFormat blockFmt;
+            blockFmt.setObjectIndex(-1);
+            cursor.mergeBlockFormat(blockFmt);
+        } else {
+            QTextListFormat listFmt;
+            listFmt.setStyle(QTextListFormat::ListDecimal);
+            listFmt.setIndent(1);
+            cursor.createList(listFmt);
+        }
+    } else if (kind == QStringLiteral("subheading")
+               || kind == QStringLiteral("monospaced")) {
+        cursor.movePosition(QTextCursor::StartOfBlock);
+        cursor.movePosition(QTextCursor::EndOfBlock, QTextCursor::KeepAnchor);
+        QTextCharFormat fmt;
+        if (kind == QStringLiteral("subheading")) {
+            fmt.setFontPointSize(13.5);
+            fmt.setFontWeight(QFont::Bold);
+        } else {
+            fmt.setFontFamilies(QStringList{QStringLiteral("JetBrains Mono")});
+            fmt.setFontPointSize(10.5);
+        }
+        cursor.mergeCharFormat(fmt);
+    }
+}
+
+QString NotesBackend::initialState() const {
+    return QString::fromLocal8Bit(qgetenv("GLASS_NOTES_STATE"));
+}
