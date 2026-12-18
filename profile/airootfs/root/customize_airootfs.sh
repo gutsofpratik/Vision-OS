@@ -58,7 +58,17 @@ if command -v snapper >/dev/null 2>&1; then
 fi
 
 # Flathub remote pre-registered (apps install in-session, not baked in).
+# The Store works in --user scope, so the remote must exist for the
+# live user, not just system-wide: this script runs as root in the
+# mkarchiso chroot, where a bare `--user` add would register Flathub
+# for root (invisible to the Store) and a `--system` add without the
+# repo URL fails outright under `set -e`. Register both properly.
 if command -v flatpak >/dev/null 2>&1; then
-  flatpak remote-add --system --if-not-exists flathub
-  flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo || true
+  flatpak remote-add --system --if-not-exists flathub \
+    https://dl.flathub.org/repo/flathub.flatpakrepo
+  if id glass >/dev/null 2>&1; then
+    runuser -u glass -- env HOME=/home/glass flatpak remote-add \
+      --user --if-not-exists flathub \
+      https://dl.flathub.org/repo/flathub.flatpakrepo
+  fi
 fi
