@@ -1,4 +1,6 @@
 #include "appsmodel.h"
+#include "glasswallpaper.h"
+#include <QDateTime>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
@@ -102,6 +104,9 @@ void AppsModel::reload(){
                         +s.value(QStringLiteral("GenericName")).toString()).trimmed();
             a.categories=listValue(s.value(QStringLiteral("Categories")));
             a.terminal=s.value(QStringLiteral("Terminal")).toBool();
+            a.desktopPath=QDir(d).filePath(f);
+            a.addedMs=QFileInfo(a.desktopPath).lastModified()
+                          .toMSecsSinceEpoch();
             if(!a.name.isEmpty()&&!a.exec.isEmpty()) m_apps.push_back(a);
         }
     }
@@ -110,8 +115,38 @@ void AppsModel::reload(){
     emit countChanged();
 }
 QVariantList AppsModel::entries() const {
+    // Settings > Apps > Sort by (shared customize/*, re-read on
+    // every call so Launcher/Search pick it up live): Name is the
+    // scan order; Size = program file size, largest first;
+    // Recently added = .desktop mtime, newest first.
+    const QString sortBy = GlassWallpaper::sharedGet(
+        QStringLiteral("customize/apps-sort-by"),
+        QStringLiteral("Name")).toString();
+    QVector<int> order;
+    for (int i = 0; i < m_apps.size(); ++i) order.append(i);
+    if (sortBy == QLatin1String("Recently added")) {
+        std::sort(order.begin(), order.end(), [this](int x, int y) {
+            return m_apps[x].addedMs != m_apps[y].addedMs
+                ? m_apps[x].addedMs > m_apps[y].addedMs
+                : m_apps[x].name.localeAwareCompare(m_apps[y].name) < 0;
+        });
+    } else if (sortBy == QLatin1String("Size")) {
+        auto progSize = [this](int i) {
+            const QString prog = QProcess::splitCommand(
+                m_apps[i].exec).value(0);
+            const QString path = prog.startsWith(QLatin1Char('/'))
+                ? prog : QStandardPaths::findExecutable(prog);
+            return path.isEmpty() ? qint64(0) : QFileInfo(path).size();
+        };
+        QHash<int, qint64> sizes;
+        for (int i : order) sizes.insert(i, progSize(i));
+        std::sort(order.begin(), order.end(), [&](int x, int y) {
+            return sizes[x] != sizes[y] ? sizes[x] > sizes[y]
+                : m_apps[x].name.localeAwareCompare(m_apps[y].name) < 0;
+        });
+    }
     QVariantList out;
-    for(int i=0;i<m_apps.size();++i){
+    for(int i : order){
         const auto& a=m_apps[i];
         out.push_back(QVariantMap{{QStringLiteral("index"),i},{QStringLiteral("name"),a.name},
             {QStringLiteral("exec"),a.exec},{QStringLiteral("icon"),a.icon},
@@ -174,7 +209,20 @@ bool AppsModel::launchExec(const QString& exec,bool terminal) const {
     QStringList parts=QProcess::splitCommand(cmd.trimmed());
     if(parts.isEmpty()) return false;
     if(terminal){ parts.prepend(QStringLiteral("-e")); parts.prepend(QStringLiteral("konsole")); }
-    return launchProgram(parts.takeFirst(),parts);
+    const bool ok = launchProgram(parts.takeFirst(),parts);
+    if (ok) recordRecent(exec);
+    return ok;
+}
+void AppsModel::recordRecent(const QString& exec) const {
+    if (exec.trimmed().isEmpty()) return;
+    QSettings store;
+    QStringList recent = store.value(
+        QStringLiteral("dock/recentExecs")).toStringList();
+    recent.removeAll(exec);
+    recent.prepend(exec);
+    store.setValue(QStringLiteral("dock/recentExecs"),
+                   recent.mid(0, 8));
+    store.sync();
 }
 // --- Trash / Downloads stacks -------------------------------------------
 // Freedesktop trash home: $XDG_DATA_HOME/Trash (usually
@@ -269,13 +317,46 @@ QVariantList AppsModel::dock() const {
         QStringLiteral("glass-terminal"),QStringLiteral("glass-text"),QStringLiteral("glass-calculator"),
         QStringLiteral("glass-photos"),QStringLiteral("glass-store"),QStringLiteral("glass-monitor")};
     QVariantList out;
+    QStringList pinnedExecs;
     for (const QString& bin : pinned)
         for (const auto& a : m_apps)
             if (a.exec.split(QLatin1Char(' ')).first().endsWith(bin)) {
+                pinnedExecs.append(a.exec);
                 out.push_back(QVariantMap{{QStringLiteral("name"),a.name},
                     {QStringLiteral("exec"),a.exec},{QStringLiteral("icon"),a.icon},
-                    {QStringLiteral("running"),running.contains(bin)}});
+                    {QStringLiteral("running"),running.contains(bin)},
+                    {QStringLiteral("recent"),false}});
                 break;
             }
+    // Settings > Desktop & Dock > Show suggested and recent apps
+    // (default on): up to three most recently launched non-pinned
+    // apps after the pinned set, marked recent for the Dock
+    // separator/tooltip. No launch history = no extra icons.
+    const QVariant pref = GlassWallpaper::sharedGet(
+        QStringLiteral(
+            "customize/desktop-dock-show-suggested-and-recent-apps-in-dock"),
+        QVariant());
+    const bool showRecent = !pref.isValid() || pref.toBool()
+        || pref.toString() == QLatin1String("true")
+        || pref.toString() == QLatin1String("1");
+    if (showRecent) {
+        const QStringList recent = QSettings().value(
+            QStringLiteral("dock/recentExecs")).toStringList();
+        int added = 0;
+        for (const QString& exec : recent) {
+            if (added >= 3 || pinnedExecs.contains(exec)) continue;
+            for (const auto& a : m_apps) {
+                if (a.exec != exec) continue;
+                const QString bin = a.exec.split(QLatin1Char(' '))
+                                        .first().section(QLatin1Char('/'), -1);
+                out.push_back(QVariantMap{{QStringLiteral("name"),a.name},
+                    {QStringLiteral("exec"),a.exec},{QStringLiteral("icon"),a.icon},
+                    {QStringLiteral("running"),running.contains(bin)},
+                    {QStringLiteral("recent"),true}});
+                ++added;
+                break;
+            }
+        }
+    }
     return out;
 }
