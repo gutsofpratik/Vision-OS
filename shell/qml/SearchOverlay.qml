@@ -426,6 +426,15 @@ Window {
                     list.positionViewAtIndex(list.currentIndex,
                                             ListView.Contain)
                 }
+                // ~7 rows visible in the capped list: page by that.
+                onPageNavigate: dir => {
+                    if (win.results.length === 0) return
+                    list.currentIndex = Math.max(0, Math.min(
+                        win.results.length - 1,
+                        list.currentIndex + dir * 7))
+                    list.positionViewAtIndex(list.currentIndex,
+                                            ListView.Contain)
+                }
                 onEscapePressed: ShellState.closeOverlays() }
             // Prefix grammar chips: tap inserts the prefix (discoverable,
             // no forced dialog). Active chip = current mode.
@@ -553,7 +562,18 @@ Window {
                                    ? Qt.rgba(1,1,1,0.78) : Theme.muted
                             font.family: Theme.font; font.pixelSize: 11 }
                         MouseArea { anchors.fill: parent; hoverEnabled: true
-                            onEntered: list.currentIndex = row.index
+                            // Select on real pointer motion only:
+                            // keyboard-scrolling the list under a
+                            // stationary cursor fired onEntered and
+                            // yanked the selection back to the mouse.
+                            property real lastX: -1
+                            property real lastY: -1
+                            onPositionChanged: mouse => {
+                                var p = mapToItem(list, mouse.x, mouse.y)
+                                if (Math.abs(p.x - lastX) > 2
+                                        || Math.abs(p.y - lastY) > 2)
+                                    list.currentIndex = row.index
+                                lastX = p.x; lastY = p.y }
                             onClicked: win.activate(row.modelData) }
                     }
                 }
@@ -564,8 +584,10 @@ Window {
                        text: win.emptyText(); color: Theme.muted
                        font.family: Theme.font; font.pixelSize: 13 }
             }
+            // Status is feedback (Copied / couldn't launch), not
+            // decoration: full text colour, not muted.
             Text { text: win.status; height: 14
-                   color: Theme.muted; elide: Text.ElideRight
+                   color: Theme.text; elide: Text.ElideRight
                    width: parent.width
                    font.family: Theme.font; font.pixelSize: 12 }
         }
