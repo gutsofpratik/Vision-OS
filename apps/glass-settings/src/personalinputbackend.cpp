@@ -1053,6 +1053,83 @@ void PersonalInputBackend::readAll() {
                "%3 login item(s)")
                 .arg(units).arg(menus).arg(login);
     }
+
+    // KWin effects / window behaviour (kwinrc). Absent keys read
+    // as KWin's own defaults: colour filters, focus tracking,
+    // autogroup and per-output desktops off; the scroll gesture
+    // is Meta+Ctrl until explicitly emptied; ZoomFactor 1.2.
+    m_colourFilters = asBool(
+        iniGet(kwin, QStringLiteral("Plugins"),
+               QStringLiteral("colorblindnesscorrectionEnabled"),
+               QString()), false);
+    m_zoomFocusTracking = asBool(
+        iniGet(kwin, QStringLiteral("Effect-zoom"),
+               QStringLiteral("EnableFocusTracking"), QString()),
+        false);
+    {
+        const QString mods = iniGet(
+            kwin, QStringLiteral("Effect-zoom"),
+            QStringLiteral("ScrollGestureModKeys"),
+            QStringLiteral("Meta+Ctrl"));
+        m_zoomScrollGesture = !mods.trimmed().isEmpty();
+        bool ok = false;
+        const double factor = iniGet(
+            kwin, QStringLiteral("Effect-zoom"),
+            QStringLiteral("ZoomFactor"), QStringLiteral("1.2"))
+            .toDouble(&ok);
+        const double clamped = qBound(1.05, ok ? factor : 1.2, 2.0);
+        m_zoomStep = (clamped - 1.05) / 0.95;
+    }
+    const bool magnifier = asBool(
+        iniGet(kwin, QStringLiteral("Plugins"),
+               QStringLiteral("magnifierEnabled"), QString()), false);
+    m_zoomStyle = m_zoomEffect ? tr("Full screen")
+        : magnifier ? tr("Magnify region") : tr("Off");
+    m_groupWindows = asBool(
+        iniGet(kwin, QStringLiteral("Windows"),
+               QStringLiteral("AutogroupSimilarWindows"), QString()),
+        false);
+    m_separateSpaces = asBool(
+        iniGet(kwin, QStringLiteral("Desktops"),
+               QStringLiteral("perOutputVirtualDesktops"),
+               QString()), false)
+        || asBool(iniGet(kwin, QStringLiteral("Windows"),
+                         QStringLiteral("PerOutputVirtualDesktops"),
+                         QString()), false);
+    m_overviewGesture = asBool(
+        iniGet(kwin, QStringLiteral("Plugins"),
+               QStringLiteral("overviewEnabled"), QString()), true)
+        ? tr("Swipe up with four fingers") : tr("Off");
+    // Per-app window rules (kwinrulesrc groups; [General] holds
+    // the rule count/list, every other group is one rule).
+    {
+        QFile rules(configDir() + QStringLiteral("/kwinrulesrc"));
+        int count = 0;
+        if (rules.open(QIODevice::ReadOnly))
+            for (const QString& raw : QString::fromUtf8(
+                     rules.readAll()).split(QLatin1Char('\n'))) {
+                const QString line = raw.trimmed();
+                if (line.startsWith(QLatin1Char('['))
+                    && line != QStringLiteral("[General]"))
+                    ++count;
+            }
+        m_perAppRules = count > 0
+            ? tr("%1 per-app rule(s)").arg(count)
+            : tr("No per-app rules");
+    }
+    // Trackpad guard timer (glass-trackpad-guard, see header).
+    m_trackpadGuard = false;
+    if (QFile::exists(configDir()
+                      + QStringLiteral("/systemd/user/"
+                                       "glass-trackpad-guard.timer"))) {
+        QString out, err;
+        m_trackpadGuard = runCapture(
+            QStringLiteral("systemctl"),
+            {QStringLiteral("--user"), QStringLiteral("is-enabled"),
+             QStringLiteral("glass-trackpad-guard.timer")},
+            out, err, 3000)
+            && out == QStringLiteral("enabled");
+    }
 }
 
 // One verified config write: set, re-read through readAll(), and
@@ -2718,4 +2795,330 @@ void PersonalInputBackend::resetNetwork() {
             : tr("No saved network profiles to forget.");
         emit changed();
     }
+}
+
+void PersonalInputBackend::setKwinToggle(const QString& key, bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    const QString boolStr = on ? QStringLiteral("true")
+                               : QStringLiteral("false");
+    bool ok = false;
+    if (key == QStringLiteral("colourFilters"))
+        ok = iniSet(kwinPath(), QStringLiteral("Plugins"),
+                    QStringLiteral("colorblindnesscorrectionEnabled"),
+                    boolStr, error);
+    else if (key == QStringLiteral("zoomFocusTracking"))
+        ok = iniSet(kwinPath(), QStringLiteral("Effect-zoom"),
+                    QStringLiteral("EnableFocusTracking"), boolStr,
+                    error);
+    else if (key == QStringLiteral("zoomScrollGesture"))
+        // Empty modifier set = no scroll gesture; Meta+Ctrl is
+        // KWin's own default combination.
+        ok = iniSet(kwinPath(), QStringLiteral("Effect-zoom"),
+                    QStringLiteral("ScrollGestureModKeys"),
+                    on ? QStringLiteral("Meta+Ctrl") : QString(),
+                    error);
+    else if (key == QStringLiteral("groupWindows"))
+        ok = iniSet(kwinPath(), QStringLiteral("Windows"),
+                    QStringLiteral("AutogroupSimilarWindows"), boolStr,
+                    error);
+    else if (key == QStringLiteral("separateSpaces"))
+        // Both spellings KWin 6.7+ reads/writes for per-output
+        // virtual desktops; older KWin ignores both (row says so).
+        ok = iniSet(kwinPath(), QStringLiteral("Desktops"),
+                    QStringLiteral("perOutputVirtualDesktops"),
+                    boolStr, error)
+            && iniSet(kwinPath(), QStringLiteral("Windows"),
+                      QStringLiteral("PerOutputVirtualDesktops"),
+                      boolStr, error);
+    else {
+        fail(tr("Unknown window row: %1").arg(key));
+        return;
+    }
+    if (!ok) { fail(error); return; }
+    readAll();
+    kwinReconfigure();
+    const bool confirmed =
+        key == QStringLiteral("colourFilters") ? m_colourFilters
+        : key == QStringLiteral("zoomFocusTracking")
+            ? m_zoomFocusTracking
+        : key == QStringLiteral("zoomScrollGesture")
+            ? m_zoomScrollGesture
+        : key == QStringLiteral("groupWindows") ? m_groupWindows
+                                                : m_separateSpaces;
+    if (confirmed != on)
+        fail(tr("The setting did not re-read as written in kwinrc."));
+    else emit changed();
+}
+
+void PersonalInputBackend::setZoomStyle(const QString& label) {
+    m_error.clear(); m_status.clear();
+    // Full screen = zoom effect, Magnify region = magnifier
+    // effect; KWin treats them as mutually exclusive, so both
+    // plugin flags are written every time.
+    const bool zoom = label == tr("Full screen");
+    const bool magnifier = label == tr("Magnify region");
+    if (!zoom && !magnifier && label != tr("Off")) {
+        fail(tr("Unknown zoom style: %1").arg(label));
+        return;
+    }
+    QString error;
+    if (!iniSet(kwinPath(), QStringLiteral("Plugins"),
+                QStringLiteral("zoomEnabled"),
+                zoom ? QStringLiteral("true")
+                     : QStringLiteral("false"), error)
+        || !iniSet(kwinPath(), QStringLiteral("Plugins"),
+                   QStringLiteral("magnifierEnabled"),
+                   magnifier ? QStringLiteral("true")
+                             : QStringLiteral("false"), error)) {
+        fail(error); return;
+    }
+    readAll();
+    kwinReconfigure();
+    if (m_zoomStyle != label)
+        fail(tr("Zoom style was set to %1, but kwinrc still "
+                "reports %2.").arg(label, m_zoomStyle));
+    else emit changed();
+}
+
+void PersonalInputBackend::setZoomStep(double value) {
+    m_error.clear(); m_status.clear();
+    const double clamped = qBound(0.0, value, 1.0);
+    const double factor = 1.05 + 0.95 * clamped;
+    QString error;
+    if (!iniSet(kwinPath(), QStringLiteral("Effect-zoom"),
+                QStringLiteral("ZoomFactor"),
+                QString::number(factor, 'f', 3), error)) {
+        fail(error); return;
+    }
+    readAll();
+    kwinReconfigure();
+    if (qAbs(m_zoomStep - clamped) > 0.01)
+        fail(tr("Zoom step did not re-read as written in kwinrc."));
+    else emit changed();
+}
+
+void PersonalInputBackend::setOverviewGesture(const QString& label) {
+    m_error.clear(); m_status.clear();
+    const bool on = label == tr("Swipe up with four fingers");
+    if (!on && label != tr("Off")) {
+        fail(tr("Unknown Overview gesture: %1").arg(label));
+        return;
+    }
+    QString error;
+    if (!iniSet(kwinPath(), QStringLiteral("Plugins"),
+                QStringLiteral("overviewEnabled"),
+                on ? QStringLiteral("true")
+                   : QStringLiteral("false"), error)) {
+        fail(error); return;
+    }
+    readAll();
+    kwinReconfigure();
+    if (m_overviewGesture != label)
+        fail(tr("Overview gesture was set to %1, but kwinrc still "
+                "reports %2.").arg(label, m_overviewGesture));
+    else emit changed();
+}
+
+// Trackpad guard: the timer script below is the consumer. It
+// re-checks /proc/bus/input/devices every 20s and flips each
+// detected trackpad's kcminputrc [Libinput] Enabled flag, then
+// asks KWin to reconfigure. Env hooks match the backend's own
+// (GLASS_SETTINGS_PROC_INPUT / XDG_CONFIG_HOME) so the harness
+// can run the exact shipped script against fixtures.
+static QString trackpadGuardUnit(const QString& ext) {
+    return configDir()
+        + QStringLiteral("/systemd/user/glass-trackpad-guard.")
+        + ext;
+}
+static QString trackpadGuardScriptPath() {
+    QString data = qEnvironmentVariable("XDG_DATA_HOME");
+    if (data.isEmpty())
+        data = QDir::homePath() + QStringLiteral("/.local/share");
+    return data + QStringLiteral("/vision-os/glass-trackpad-guard.py");
+}
+static const char* trackpadGuardScript() {
+    return R"PY(#!/usr/bin/env python3
+# Vision OS trackpad guard: disable the built-in trackpad in
+# kcminputrc while a mouse is present, re-enable it otherwise.
+import os, re, subprocess, sys
+
+proc = os.environ.get("GLASS_SETTINGS_PROC_INPUT",
+                      "/proc/bus/input/devices")
+cfg = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser(
+    "~/.config")
+path = os.path.join(cfg, "kcminputrc")
+
+devices, cur = [], {}
+try:
+    lines = open(proc).read().splitlines()
+except OSError:
+    lines = []
+for line in lines + [""]:
+    if not line.strip():
+        if cur.get("name"):
+            devices.append(cur)
+        cur = {}
+    elif line.startswith("I:"):
+        v = re.search(r"Vendor=([0-9a-fA-F]+)", line)
+        p = re.search(r"Product=([0-9a-fA-F]+)", line)
+        cur["vendor"] = int(v.group(1), 16) if v else 0
+        cur["product"] = int(p.group(1), 16) if p else 0
+    elif line.startswith("N: Name="):
+        cur["name"] = line[8:].strip().strip('"')
+    elif line.startswith("H: Handlers="):
+        cur["handlers"] = line[12:].strip()
+
+def is_pad(d):
+    n = d["name"].lower()
+    return any(k in n for k in
+               ("touchpad", "trackpad", "glidepoint", "touch pad"))
+
+pads = [d for d in devices if is_pad(d)]
+mouse = any(not is_pad(d) and "mouse" in d.get("handlers", "")
+            and "keyboard" not in d["name"].lower()
+            for d in devices)
+if not pads:
+    sys.exit(0)
+want = "false" if mouse else "true"
+
+try:
+    text = open(path).read()
+except OSError:
+    text = ""
+out, changed = text, False
+for d in pads:
+    header = "[Libinput][%d][%d][%s]" % (
+        d.get("vendor", 0), d.get("product", 0), d["name"])
+    lines = out.split("\n")
+    start = next((i for i, l in enumerate(lines)
+                  if l.strip() == header), None)
+    if start is None:
+        if out and not out.endswith("\n"):
+            out += "\n"
+        out += header + "\nEnabled=" + want + "\n"
+        changed = True
+        continue
+    end = next((i for i in range(start + 1, len(lines))
+                if lines[i].strip().startswith("[")), len(lines))
+    key = next((i for i in range(start + 1, end)
+                if lines[i].split("=", 1)[0].strip() == "Enabled"),
+               None)
+    if key is None:
+        lines.insert(end, "Enabled=" + want)
+        changed = True
+    elif lines[key].split("=", 1)[1].strip() != want:
+        lines[key] = "Enabled=" + want
+        changed = True
+    out = "\n".join(lines)
+if changed:
+    os.makedirs(cfg, exist_ok=True)
+    with open(path, "w") as f:
+        f.write(out)
+    subprocess.run(["busctl", "--user", "call", "org.kde.KWin",
+                    "/KWin", "org.kde.KWin", "reconfigure"],
+                   stdout=subprocess.DEVNULL,
+                   stderr=subprocess.DEVNULL)
+)PY";
+}
+
+void PersonalInputBackend::setTrackpadGuard(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    if (on) {
+        const QString python =
+            QStandardPaths::findExecutable(QStringLiteral("python3"));
+        if (python.isEmpty()) {
+            fail(tr("python3 is not installed, so the trackpad "
+                    "guard cannot run."));
+            return;
+        }
+        bool havePad = false;
+        for (const InputDevice& d : inputDevices())
+            havePad = havePad || d.touchpad;
+        if (!havePad) {
+            fail(tr("No trackpad was found on this computer, so "
+                    "there is nothing to guard."));
+            return;
+        }
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision trackpad guard\n\n"
+            "[Service]\nType=oneshot\nExecStart=%1 %2\n")
+            .arg(python, trackpadGuardScriptPath());
+        const QString timer = QStringLiteral(
+            "[Unit]\nDescription=Vision trackpad guard check\n\n"
+            "[Timer]\nOnBootSec=20s\nOnUnitActiveSec=20s\n\n"
+            "[Install]\nWantedBy=timers.target\n");
+        if (!writeText(trackpadGuardScriptPath(),
+                       QString::fromUtf8(trackpadGuardScript()),
+                       error)
+            || !writeText(trackpadGuardUnit(QStringLiteral("service")),
+                          service, error)
+            || !writeText(trackpadGuardUnit(QStringLiteral("timer")),
+                          timer, error)) {
+            fail(error); return;
+        }
+        QString out;
+        if (!runTool(QStringLiteral("systemctl"),
+                     {QStringLiteral("--user"),
+                      QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral("glass-trackpad-guard.timer")},
+                        out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("start"),
+                         QStringLiteral("glass-trackpad-guard.service")},
+                        out)) {
+            QFile::remove(trackpadGuardUnit(QStringLiteral("service")));
+            QFile::remove(trackpadGuardUnit(QStringLiteral("timer")));
+            fail(tr("systemd could not enable the trackpad guard "
+                    "timer: %1").arg(out));
+            return;
+        }
+    } else {
+        QString out;
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"), QStringLiteral("disable"),
+                 QStringLiteral("--now"),
+                 QStringLiteral("glass-trackpad-guard.timer")}, out);
+        QFile::remove(trackpadGuardUnit(QStringLiteral("service")));
+        QFile::remove(trackpadGuardUnit(QStringLiteral("timer")));
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out);
+        // Restore the trackpad: the guard may have left it off.
+        QString ignored;
+        writeDeviceValue(true, QStringLiteral("Enabled"),
+                         QStringLiteral("true"), ignored);
+        kwinReconfigure();
+    }
+    readAll();
+    if (m_trackpadGuard != on)
+        fail(tr("Trackpad guard timer did not re-read as written."));
+    else emit changed();
+}
+
+void PersonalInputBackend::openInstaller() {
+    m_error.clear(); m_status.clear();
+    // Transfer and erase live in the installer; Settings only
+    // opens it and never touches accounts, apps or files itself.
+    const QString path = QStandardPaths::findExecutable(
+        QStringLiteral("glass-installer"));
+    if (path.isEmpty()) {
+        fail(tr("The Vision OS installer (glass-installer) is not "
+                "installed, so transfer and erase cannot be "
+                "opened from here."));
+        return;
+    }
+    if (!QProcess::startDetached(path, {})) {
+        fail(tr("Could not start the Vision OS installer."));
+        return;
+    }
+    m_status = tr("Installer opened — transfer and erase are "
+                  "there, nothing has been changed yet.");
+    emit changed();
 }
