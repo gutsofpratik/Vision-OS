@@ -39,12 +39,92 @@ bool PhotosBackend::saveFavourites() {
 QString PhotosBackend::picturesDir() const {
     return QDir::homePath() + QStringLiteral("/Pictures");
 }
+
+// Capture date from EXIF (JPEG APP1): DateTimeOriginal (0x9003 in
+// the Exif IFD), else IFD0 DateTime (0x0132). Grouping by file
+// mtime put every imported/copied photo in the import month;
+// the camera's own timestamp is the honest group key. Returns an
+// invalid QDateTime when absent/unparseable (caller falls back
+// to mtime and labels the source).
+static QDateTime exifCaptureDate(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QByteArray head = f.read(256 * 1024);
+    if (head.size() < 4 || uchar(head[0]) != 0xFF || uchar(head[1]) != 0xD8)
+        return {}; // not JPEG
+    int pos = 2;
+    while (pos + 4 <= head.size()) {
+        if (uchar(head[pos]) != 0xFF) return {};
+        const int marker = uchar(head[pos + 1]);
+        const int len = (uchar(head[pos + 2]) << 8) | uchar(head[pos + 3]);
+        if (len < 2 || pos + 2 + len > head.size()) return {};
+        if (marker == 0xE1 && head.mid(pos + 4, 6) == QByteArray("Exif\0\0", 6)) {
+            const int tiff = pos + 10;
+            const bool le = head.mid(tiff, 2) == "II";
+            if (!le && head.mid(tiff, 2) != "MM") return {};
+            auto u16 = [&](int off) -> quint32 {
+                if (off < 0 || tiff + off + 2 > head.size()) return 0;
+                const uchar a = uchar(head[tiff + off]);
+                const uchar b = uchar(head[tiff + off + 1]);
+                return le ? quint32(a | (b << 8)) : quint32((a << 8) | b);
+            };
+            auto u32 = [&](int off) -> quint32 {
+                if (off < 0 || tiff + off + 4 > head.size()) return 0;
+                quint32 v = 0;
+                for (int i = 0; i < 4; ++i) {
+                    const uchar c = uchar(head[tiff + off + i]);
+                    v |= le ? (quint32(c) << (8 * i))
+                            : (quint32(c) << (8 * (3 - i)));
+                }
+                return v;
+            };
+            if (u16(2) != 42) return {};
+            // Walk an IFD; return the ASCII value of `tag` or "".
+            auto tagString = [&](quint32 ifdOff, quint32 tag) -> QString {
+                const quint32 count = u16(int(ifdOff));
+                for (quint32 i = 0; i < count; ++i) {
+                    const int e = int(ifdOff) + 2 + int(i) * 12;
+                    if (u16(e) != tag) continue;
+                    const quint32 n = u32(e + 4); // byte count
+                    const int at = n <= 4 ? tiff + e + 8
+                                          : tiff + int(u32(e + 8));
+                    if (at < 0 || at >= head.size()) return {};
+                    return QString::fromLatin1(
+                        head.mid(at, qMin<quint32>(n, 32))).trimmed();
+                }
+                return {};
+            };
+            auto tagLong = [&](quint32 ifdOff, quint32 tag) -> quint32 {
+                const quint32 count = u16(int(ifdOff));
+                for (quint32 i = 0; i < count; ++i) {
+                    const int e = int(ifdOff) + 2 + int(i) * 12;
+                    if (u16(e) == tag) return u32(e + 8);
+                }
+                return 0;
+            };
+            const quint32 ifd0 = u32(4);
+            QString stamp;
+            const quint32 exifIfd = tagLong(ifd0, 0x8769);
+            if (exifIfd) stamp = tagString(exifIfd, 0x9003);
+            if (stamp.isEmpty()) stamp = tagString(ifd0, 0x0132);
+            const QDateTime dt = QDateTime::fromString(
+                stamp, QStringLiteral("yyyy:MM:dd HH:mm:ss"));
+            return dt.isValid() ? dt : QDateTime();
+        }
+        if (marker == 0xDA) break; // start of scan: no more metadata
+        pos += 2 + len;
+    }
+    return {};
+}
 void PhotosBackend::rebuildItems() {
     m_items.clear();
     for (const QString& path : m_photos) {
         QFileInfo info(path);
         QImageReader reader(path);
         QSize size = reader.size();
+        const QDateTime exif = exifCaptureDate(path);
+        const bool fromExif = exif.isValid();
+        const QDateTime captured = fromExif ? exif : info.lastModified();
         double aspect = (size.width() > 0 && size.height() > 0)
             ? double(size.width()) / double(size.height()) : 1.0;
         m_items.append(QVariantMap{
@@ -57,6 +137,9 @@ void PhotosBackend::rebuildItems() {
             {QStringLiteral("sizeKb"), qint64(info.size() / 1024)},
             {QStringLiteral("modified"), info.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm"))},
             {QStringLiteral("modifiedEpoch"), info.lastModified().toSecsSinceEpoch()},
+            {QStringLiteral("capturedEpoch"), captured.toSecsSinceEpoch()},
+            {QStringLiteral("dateSource"), fromExif
+                 ? QStringLiteral("exif") : QStringLiteral("file")},
             {QStringLiteral("favourite"), m_favourites.contains(path)},
             {QStringLiteral("format"), QString::fromLatin1(reader.format()).toUpper()}});
     }
@@ -142,6 +225,9 @@ QVariantMap PhotosBackend::metadata(const QString& path) const {
             {QStringLiteral("folder"), info.absolutePath()},
             {QStringLiteral("sizeKb"), qint64(info.size() / 1024)},
             {QStringLiteral("modified"), info.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm"))},
+            {QStringLiteral("captured"), (exifCaptureDate(path).isValid()
+                 ? exifCaptureDate(path) : info.lastModified())
+                 .toString(QStringLiteral("yyyy-MM-dd HH:mm"))},
             {QStringLiteral("width"), size.width()}, {QStringLiteral("height"), size.height()},
             {QStringLiteral("format"), QString::fromLatin1(reader.format()).toUpper()},
             {QStringLiteral("readable"), reader.canRead()},
