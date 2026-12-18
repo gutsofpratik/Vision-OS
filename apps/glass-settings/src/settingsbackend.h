@@ -15,7 +15,13 @@
 //                changing it is privileged and stays labelled)
 //   Users     -> getent passwd/group + id (read-only; creating or
 //                changing accounts is privileged, stays labelled)
-//   Printers  -> lpstat (list/default) + lpoptions -d (user default)
+//   Printers  -> lpstat (list/default) + lpoptions -d/-o media
+//   Network   -> nmcli (airplane, addressing, metered, private MAC,
+//                VPN list, hotspot, Wake-on-LAN) + systemctl (SSH)
+//   Wired     -> timedatectl (NTP/time zone), pactl (mono remap),
+//                systemd user units (sleep inhibitor, trash/update
+//                timers), sysfs charge limit, kcminputrc/kwinrc
+//                (keyboard/trackpad/mouse/Night Shift, KWin reconfigure)
 //   Display   -> /sys/class/backlight (+ brightnessctl if installed;
 //                it is NOT in the ISO package list yet) and QScreen
 //   General   -> QSysInfo / environment, read-only facts
@@ -94,9 +100,9 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString firewallStatus READ firewallStatus CONSTANT)
     Q_PROPERTY(QString energyStatus READ energyStatus CONSTANT)
     Q_PROPERTY(QString cpuGovernor READ cpuGovernor CONSTANT)
-    Q_PROPERTY(double storageUsedFraction READ storageUsedFraction CONSTANT)
-    Q_PROPERTY(QVariantList storageCategories READ storageCategories CONSTANT)
-    Q_PROPERTY(QString trashSize READ trashSize CONSTANT)
+    Q_PROPERTY(double storageUsedFraction READ storageUsedFraction NOTIFY wiredChanged)
+    Q_PROPERTY(QVariantList storageCategories READ storageCategories NOTIFY wiredChanged)
+    Q_PROPERTY(QString trashSize READ trashSize NOTIFY wiredChanged)
     Q_PROPERTY(QString defaultBrowser READ defaultBrowser NOTIFY defaultsChanged)
     // Known Wi-Fi networks: saved NetworkManager profiles
     // [{name, uuid, ssid, autoconnect, active, device}].
@@ -115,6 +121,18 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QVariantList browserApps READ browserApps NOTIFY defaultsChanged)
     Q_PROPERTY(QVariantList mailApps READ mailApps NOTIFY defaultsChanged)
     Q_PROPERTY(QVariantList fileManagerApps READ fileManagerApps NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultCalendarId READ defaultCalendarId NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultCalendar READ defaultCalendar NOTIFY defaultsChanged)
+    Q_PROPERTY(QVariantList calendarApps READ calendarApps NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultMusicId READ defaultMusicId NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultMusic READ defaultMusic NOTIFY defaultsChanged)
+    Q_PROPERTY(QVariantList musicApps READ musicApps NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultPhotosId READ defaultPhotosId NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultPhotos READ defaultPhotos NOTIFY defaultsChanged)
+    Q_PROPERTY(QVariantList photosApps READ photosApps NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultTerminalId READ defaultTerminalId NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultTerminal READ defaultTerminal NOTIFY defaultsChanged)
+    Q_PROPERTY(QVariantList terminalApps READ terminalApps NOTIFY defaultsChanged)
     // Login items: [{name, exec, fileName, scope ("user"|"system"),
     // enabled}] plus installed apps that can be added [{id, name}].
     Q_PROPERTY(QString loginError READ loginError NOTIFY loginChanged)
@@ -146,6 +164,56 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString printersError READ printersError NOTIFY printersChanged)
     Q_PROPERTY(QVariantList printers READ printers NOTIFY printersChanged)
     Q_PROPERTY(QString defaultPrinter READ defaultPrinter NOTIFY printersChanged)
+    // Network detail (nmcli): active addressing + profile switches,
+    // VPN profiles, hotspot, airplane radios, SSH service state.
+    Q_PROPERTY(bool networkBusy READ networkBusy NOTIFY networkChanged)
+    Q_PROPERTY(QString networkError READ networkError NOTIFY networkChanged)
+    Q_PROPERTY(QVariantMap networkInfo READ networkInfo NOTIFY networkChanged)
+    Q_PROPERTY(bool airplaneMode READ airplaneMode NOTIFY networkChanged)
+    Q_PROPERTY(bool airplaneKnown READ airplaneKnown NOTIFY networkChanged)
+    Q_PROPERTY(QVariantList vpnConnections READ vpnConnections NOTIFY networkChanged)
+    Q_PROPERTY(bool hotspotActive READ hotspotActive NOTIFY networkChanged)
+    Q_PROPERTY(QString hotspotSsid READ hotspotSsid NOTIFY networkChanged)
+    Q_PROPERTY(QString hotspotPassword READ hotspotPassword NOTIFY networkChanged)
+    Q_PROPERTY(QString hotspotBand READ hotspotBand NOTIFY networkChanged)
+    Q_PROPERTY(bool sshActive READ sshActive NOTIFY networkChanged)
+    Q_PROPERTY(bool sshKnown READ sshKnown NOTIFY networkChanged)
+    // Wired rows: timedatectl / pactl mono / lpoptions paper / sysfs
+    // charge limit / systemd user units / kcminputrc / kwinrc.
+    Q_PROPERTY(bool wiredBusy READ wiredBusy NOTIFY wiredChanged)
+    Q_PROPERTY(QString wiredError READ wiredError NOTIFY wiredChanged)
+    Q_PROPERTY(bool ntpEnabled READ ntpEnabled NOTIFY wiredChanged)
+    Q_PROPERTY(bool ntpKnown READ ntpKnown NOTIFY wiredChanged)
+    Q_PROPERTY(QString timeSource READ timeSource NOTIFY wiredChanged)
+    Q_PROPERTY(QString timeZoneName READ timeZoneName NOTIFY wiredChanged)
+    Q_PROPERTY(bool monoAudio READ monoAudio NOTIFY wiredChanged)
+    Q_PROPERTY(bool monoKnown READ monoKnown NOTIFY wiredChanged)
+    Q_PROPERTY(QString paperSize READ paperSize NOTIFY wiredChanged)
+    Q_PROPERTY(double chargeLimit READ chargeLimit NOTIFY wiredChanged)
+    Q_PROPERTY(bool chargeLimitKnown READ chargeLimitKnown NOTIFY wiredChanged)
+    Q_PROPERTY(bool preventSleep READ preventSleep NOTIFY wiredChanged)
+    Q_PROPERTY(bool autoEmptyTrash READ autoEmptyTrash NOTIFY wiredChanged)
+    Q_PROPERTY(bool autoUpdateCheck READ autoUpdateCheck NOTIFY wiredChanged)
+    Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY wiredChanged)
+    Q_PROPERTY(QString serialNumber READ serialNumber CONSTANT)
+    Q_PROPERTY(QString diskEncryption READ diskEncryption CONSTANT)
+    Q_PROPERTY(QString secureBoot READ secureBoot CONSTANT)
+    Q_PROPERTY(QString inputLayout READ inputLayout NOTIFY wiredChanged)
+    Q_PROPERTY(double keyRepeatRate READ keyRepeatRate NOTIFY wiredChanged)
+    Q_PROPERTY(double keyRepeatDelay READ keyRepeatDelay NOTIFY wiredChanged)
+    Q_PROPERTY(QString capsLockAction READ capsLockAction NOTIFY wiredChanged)
+    Q_PROPERTY(bool trackpadTap READ trackpadTap NOTIFY wiredChanged)
+    Q_PROPERTY(bool trackpadNatural READ trackpadNatural NOTIFY wiredChanged)
+    Q_PROPERTY(double trackpadSpeed READ trackpadSpeed NOTIFY wiredChanged)
+    Q_PROPERTY(bool mouseNatural READ mouseNatural NOTIFY wiredChanged)
+    Q_PROPERTY(double mouseSpeed READ mouseSpeed NOTIFY wiredChanged)
+    Q_PROPERTY(double mouseScrollSpeed READ mouseScrollSpeed NOTIFY wiredChanged)
+    Q_PROPERTY(double doubleClickSpeed READ doubleClickSpeed NOTIFY wiredChanged)
+    Q_PROPERTY(bool pointerPrecision READ pointerPrecision NOTIFY wiredChanged)
+    Q_PROPERTY(QString nightShiftSchedule READ nightShiftSchedule NOTIFY wiredChanged)
+    Q_PROPERTY(double nightShiftTemp READ nightShiftTemp NOTIFY wiredChanged)
+    Q_PROPERTY(bool nightShiftUntilTomorrow READ nightShiftUntilTomorrow NOTIFY wiredChanged)
+    Q_PROPERTY(double pointerSize READ pointerSize NOTIFY wiredChanged)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -206,8 +274,21 @@ public:
     QVariantList browserApps() const { return m_browserApps; }
     QVariantList mailApps() const { return m_mailApps; }
     QVariantList fileManagerApps() const { return m_fileManagerApps; }
+    QString defaultCalendarId() const { return m_defaultCalendarId; }
+    QString defaultCalendar() const { return m_defaultCalendarName; }
+    QVariantList calendarApps() const { return m_calendarApps; }
+    QString defaultMusicId() const { return m_defaultMusicId; }
+    QString defaultMusic() const { return m_defaultMusicName; }
+    QVariantList musicApps() const { return m_musicApps; }
+    QString defaultPhotosId() const { return m_defaultPhotosId; }
+    QString defaultPhotos() const { return m_defaultPhotosName; }
+    QVariantList photosApps() const { return m_photosApps; }
+    QString defaultTerminalId() const { return m_defaultTerminalId; }
+    QString defaultTerminal() const { return m_defaultTerminalName; }
+    QVariantList terminalApps() const { return m_terminalApps; }
     Q_INVOKABLE void refreshDefaultApps();
-    // role: "browser" | "mail" | "fileManager"; desktopId must be one
+    // role: browser|mail|fileManager|calendar|music|photos|terminal;
+    // desktopId must be one
     // of that role's candidate .desktop ids. Re-reads to confirm.
     Q_INVOKABLE void setDefaultApp(const QString& role,
                                    const QString& desktopId);
@@ -327,6 +408,93 @@ public:
     Q_INVOKABLE void refreshPrinters();
     // User default via lpoptions -d; re-read via lpstat -d confirms.
     Q_INVOKABLE void setDefaultPrinter(const QString& name);
+
+    bool networkBusy() const { return m_networkBusy; }
+    QString networkError() const { return m_networkError; }
+    QVariantMap networkInfo() const { return m_networkInfo; }
+    bool airplaneMode() const { return m_airplane; }
+    bool airplaneKnown() const { return m_airplaneKnown; }
+    QVariantList vpnConnections() const { return m_vpns; }
+    bool hotspotActive() const { return m_hotspotActive; }
+    QString hotspotSsid() const { return m_hotspotSsid; }
+    QString hotspotPassword() const { return m_hotspotPassword; }
+    QString hotspotBand() const { return m_hotspotBand; }
+    bool sshActive() const { return m_sshActive; }
+    bool sshKnown() const { return m_sshKnown; }
+    Q_INVOKABLE void refreshNetwork();
+    Q_INVOKABLE void setAirplaneMode(bool on);
+    // Metered + private address act on the active connection /
+    // active Wi-Fi profile; confirmed by nmcli re-read.
+    Q_INVOKABLE void setMetered(bool on);
+    Q_INVOKABLE void setPrivateWifiAddress(const QString& label);
+    Q_INVOKABLE void setWakeOnLan(const QString& label);
+    Q_INVOKABLE void setVpnActive(const QString& uuid, bool on);
+    Q_INVOKABLE void setHotspot(bool on);
+    Q_INVOKABLE void setHotspotBand(const QString& label);
+    // systemctl start/stop sshd (polkit may ask); is-active confirms.
+    Q_INVOKABLE void setSshActive(bool on);
+
+    bool wiredBusy() const { return m_wiredBusy; }
+    QString wiredError() const { return m_wiredError; }
+    bool ntpEnabled() const { return m_ntp; }
+    bool ntpKnown() const { return m_ntpKnown; }
+    QString timeSource() const { return m_timeSource; }
+    QString timeZoneName() const { return m_tzName; }
+    bool monoAudio() const { return m_mono; }
+    bool monoKnown() const { return m_monoKnown; }
+    QString paperSize() const { return m_paperSize; }
+    double chargeLimit() const { return m_chargeLimit; }
+    bool chargeLimitKnown() const { return m_chargeKnown; }
+    bool preventSleep() const { return m_preventSleep; }
+    bool autoEmptyTrash() const { return m_autoTrash; }
+    bool autoUpdateCheck() const { return m_autoUpdate; }
+    QString exportStatus() const { return m_exportStatus; }
+    QString serialNumber() const;
+    QString diskEncryption() const;
+    QString secureBoot() const;
+    QString inputLayout() const;
+    double keyRepeatRate() const { return m_keyRate; }
+    double keyRepeatDelay() const { return m_keyDelay; }
+    QString capsLockAction() const { return m_capsAction; }
+    bool trackpadTap() const { return m_tpTap; }
+    bool trackpadNatural() const { return m_tpNatural; }
+    double trackpadSpeed() const { return m_tpSpeed; }
+    bool mouseNatural() const { return m_mouseNatural; }
+    double mouseSpeed() const { return m_mouseSpeed; }
+    double mouseScrollSpeed() const { return m_mouseScroll; }
+    double doubleClickSpeed() const { return m_dblClick; }
+    bool pointerPrecision() const { return m_precision; }
+    QString nightShiftSchedule() const { return m_nightSchedule; }
+    double nightShiftTemp() const { return m_nightTemp; }
+    bool nightShiftUntilTomorrow() const { return m_nightUntil; }
+    Q_INVOKABLE void refreshWired();
+    Q_INVOKABLE void setNtpEnabled(bool on);
+    Q_INVOKABLE void setTimeZone(const QString& zone);
+    Q_INVOKABLE void setMonoAudio(bool on);
+    Q_INVOKABLE void setPaperSize(const QString& size);
+    Q_INVOKABLE void setChargeLimit(double v);
+    Q_INVOKABLE void setPreventSleep(bool on);
+    Q_INVOKABLE void setAutoEmptyTrash(bool on);
+    Q_INVOKABLE void setAutoUpdateCheck(bool on);
+    Q_INVOKABLE void emptyTrash();
+    Q_INVOKABLE void exportSettings();
+    Q_INVOKABLE void setKeyRepeatRate(double v);
+    Q_INVOKABLE void setKeyRepeatDelay(double v);
+    Q_INVOKABLE void setCapsLockAction(const QString& label);
+    Q_INVOKABLE void setTrackpadTap(bool on);
+    Q_INVOKABLE void setTrackpadNatural(bool on);
+    Q_INVOKABLE void setTrackpadSpeed(double v);
+    Q_INVOKABLE void setMouseNatural(bool on);
+    Q_INVOKABLE void setMouseSpeed(double v);
+    Q_INVOKABLE void setMouseScrollSpeed(double v);
+    Q_INVOKABLE void setDoubleClickSpeed(double v);
+    Q_INVOKABLE void setPointerPrecision(bool on);
+    Q_INVOKABLE void setScrollDirection(const QString& label);
+    Q_INVOKABLE void setNightShiftSchedule(const QString& label);
+    Q_INVOKABLE void setNightShiftTemp(double v);
+    Q_INVOKABLE void setNightShiftUntilTomorrow(bool on);
+    double pointerSize() const { return m_pointerSize; }
+    Q_INVOKABLE void setPointerSize(double v);
 signals:
     void wifiChanged();
     void knownWifiChanged();
@@ -339,6 +507,8 @@ signals:
     void powerChanged();
     void usersChanged();
     void printersChanged();
+    void networkChanged();
+    void wiredChanged();
 private:
     struct CmdResult {
         bool ok = false; // exit 0, no timeout, tool present
@@ -359,6 +529,13 @@ private:
     void readPowerProfile(std::function<void()> done);
     void readBattery(std::function<void()> done);
     void listPrinters(std::function<void()> done);
+    void readNetwork(std::function<void()> done);
+    void readWired(std::function<void()> done);
+    void wiredFail(const QString& error);
+    void nmModify(const QString& uuid, const QString& field,
+                  const QString& value,
+                  std::function<void(const QString&)> done);
+    void networkFail(const QString& error);
     void applyVolume(bool output, double v);
 
     bool m_wifiBusy = false, m_wifiStateKnown = false, m_wifiEnabled = false;
@@ -374,6 +551,11 @@ private:
     QString m_defaultMailId, m_defaultMailName;
     QString m_defaultFileManagerId, m_defaultFileManagerName;
     QVariantList m_browserApps, m_mailApps, m_fileManagerApps;
+    QString m_defaultCalendarId, m_defaultCalendarName;
+    QString m_defaultMusicId, m_defaultMusicName;
+    QString m_defaultPhotosId, m_defaultPhotosName;
+    QString m_defaultTerminalId, m_defaultTerminalName;
+    QVariantList m_calendarApps, m_musicApps, m_photosApps, m_terminalApps;
     QString m_loginError;
     QVariantList m_loginItems, m_loginApps;
 
@@ -409,4 +591,29 @@ private:
     bool m_printersBusy = false;
     QString m_printersError, m_defaultPrinter;
     QVariantList m_printers;
+    bool m_networkBusy = false;
+    QString m_networkError;
+    QVariantMap m_networkInfo;
+    bool m_airplane = false, m_airplaneKnown = false;
+    QVariantList m_vpns;
+    bool m_hotspotActive = false, m_hotspotProfile = false;
+    QString m_hotspotSsid, m_hotspotPassword;
+    QString m_hotspotBand = QStringLiteral("Automatic");
+    QString m_hotspotUuid, m_wifiDevice;
+    bool m_sshActive = false, m_sshKnown = false;
+    bool m_wiredBusy = false;
+    QString m_wiredError, m_timeSource, m_tzName, m_paperSize;
+    QString m_exportStatus, m_capsAction = QStringLiteral("Caps Lock");
+    QString m_nightSchedule = QStringLiteral("Off");
+    bool m_ntp = false, m_ntpKnown = false;
+    bool m_mono = false, m_monoKnown = false;
+    double m_chargeLimit = 0.8;
+    bool m_chargeKnown = false;
+    bool m_preventSleep = false, m_autoTrash = false, m_autoUpdate = false;
+    double m_keyRate = 0.48, m_keyDelay = 0.5;
+    bool m_tpTap = false, m_tpNatural = false, m_mouseNatural = false;
+    double m_tpSpeed = 0.5, m_mouseSpeed = 0.5, m_mouseScroll = 0.29;
+    double m_dblClick = 0.75;
+    bool m_precision = true, m_nightUntil = false;
+    double m_nightTemp = 0.5, m_pointerSize = 0.17;
 };
