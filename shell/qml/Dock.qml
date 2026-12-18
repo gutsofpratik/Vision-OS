@@ -15,7 +15,9 @@ Window {
     width: 29 + (win.entries.length + 2) * win.pitch
     // Surface grows upward (bottom-anchored) for the context menu;
     // plate stays glued to the bottom edge, never moves on screen.
-    height: win.contextName !== "" ? 232 : 112
+    // Height fits the actual menu (Trash has more rows than an app).
+    height: win.contextName !== ""
+            ? Math.max(232, contextPanel.height + win.iconSize + 42) : 112
     Behavior on height { SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
@@ -53,17 +55,83 @@ Window {
     property string hoverLabel: ""
     property real hoverCentre: 0
     // Right-click context menu (mac Dock grammar): Open + honest
-    // running state. No pin/quit fakes -- no backend for either yet.
+    // running state for apps; Open + item count + Empty Trash (with
+    // a confirm step, it is permanent) for Trash. No pin/quit fakes
+    // -- no backend for either yet.
     property string contextName: ""
     property string contextExec: ""
     property bool contextRunning: false
     property real contextCentre: 0
-    function openContext(name, exec, running, centre) {
+    property string contextKind: "app" // app | downloads | trash
+    property bool contextConfirmEmpty: false
+    property string contextMessage: ""
+    property var contextItems: []
+    function trashStatus() {
+        return Apps.trashEmpty ? "Empty"
+            : Apps.trashCount + (Apps.trashCount === 1 ? " item" : " items")
+    }
+    function rebuildContext() {
+        if (win.contextKind === "trash") {
+            win.contextItems = [
+                { label: "Open", action: "open" },
+                { label: win.contextMessage !== "" ? win.contextMessage
+                         : win.trashStatus(),
+                  action: "", enabled: false },
+                { label: win.contextConfirmEmpty
+                         ? "Empty Trash permanently?" : "Empty Trash…",
+                  action: win.contextConfirmEmpty ? "confirm-empty" : "empty",
+                  enabled: !Apps.trashEmpty } ]
+        } else if (win.contextKind === "downloads") {
+            win.contextItems = [
+                { label: "Open", action: "open" },
+                { label: "Downloads folder", action: "", enabled: false } ]
+        } else {
+            win.contextItems = [
+                { label: "Open", action: "open" },
+                { label: win.contextRunning ? "Running" : "Not running",
+                  action: "", enabled: false } ]
+        }
+    }
+    function openContext(name, exec, running, centre, kind) {
         win.contextName = name; win.contextExec = exec
         win.contextRunning = running; win.contextCentre = centre
-        win.hoverLabel = ""
+        win.contextKind = kind || "app"
+        win.contextConfirmEmpty = false; win.contextMessage = ""
+        win.hoverLabel = ""; win.hoverStack = ""
+        if (win.contextKind === "trash") Apps.refreshTrash()
+        win.rebuildContext()
     }
-    function closeContext() { win.contextName = "" }
+    function closeContext() {
+        win.contextName = ""; win.contextConfirmEmpty = false
+        win.contextMessage = ""
+    }
+    function contextAction(action) {
+        if (action === "empty") {
+            // First click only arms the confirm row; nothing deleted.
+            win.contextConfirmEmpty = true; win.contextMessage = ""
+            win.rebuildContext(); return
+        }
+        if (action === "confirm-empty") {
+            if (Apps.emptyTrash()) { win.closeContext(); return }
+            win.contextConfirmEmpty = false
+            win.contextMessage = "Couldn't empty Trash"
+            win.rebuildContext(); return
+        }
+        if (action !== "open") return
+        var kind = win.contextKind, exec = win.contextExec
+        win.closeContext()
+        if (kind === "trash") Apps.openTrash()
+        else if (kind === "downloads") Apps.openDownloads()
+        else if (exec) Apps.launchExec(exec)
+    }
+    property string hoverStack: ""
+    Connections { target: Apps
+        function onTrashChanged() {
+            if (win.hoverStack === "Trash")
+                win.hoverLabel = "Trash — " + win.trashStatus()
+            if (win.contextName !== "" && win.contextKind === "trash")
+                win.rebuildContext()
+        } }
     // QA only (sandbox has no installed Glass apps / icon theme): when
     // qa/icon-dir points at the MacTahoe tree, show the pinned set with
     // those icons so the desktop can be screenshot-judged. Inert in a
@@ -106,8 +174,23 @@ Window {
                   ? (Theme.light ? "user-trash.svg" : "user-trash-dark.svg")
                   : "folder-download.svg")
     }
+    // Full-trash variant, layered over the empty icon only when it
+    // actually loads: a theme without user-trash-full must degrade to
+    // the empty icon + count badge, never a letter tile.
+    function stackIconFull(name) {
+        if (name !== "Trash" || Apps.trashEmpty) return ""
+        if (win.qaIconDir !== "" && Apps.dock.length === 0)
+            return "file://" + win.qaIconDir
+                   + "/places/scalable/user-trash-full.svg"
+        return "file:///usr/share/icons/MacTahoe/places/scalable/"
+               + (Theme.light ? "user-trash-full.svg"
+                              : "user-trash-full-dark.svg")
+    }
+    function stackLabel(name) {
+        return name === "Trash" ? "Trash — " + win.trashStatus() : name
+    }
     Timer { interval: 3000; running: true; repeat: true
-            onTriggered: Apps.refreshRunning() }
+            onTriggered: { Apps.refreshRunning(); Apps.refreshTrash() } }
     Rectangle { visible: opacity > 0.01
         opacity: win.hoverLabel !== "" && win.contextName === "" ? 1 : 0
         scale: win.hoverLabel !== "" ? 1 : 0.94
@@ -197,7 +280,8 @@ Window {
                                     win.openContext(cell.modelData.name,
                                         cell.modelData.exec || "",
                                         cell.modelData.running === true,
-                                        win.cellCentre(cell.index) + plate.x)
+                                        win.cellCentre(cell.index) + plate.x,
+                                        "app")
                                 else { win.closeContext()
                                     if (cell.modelData.exec)
                                         Apps.launchExec(cell.modelData.exec) } } }
@@ -218,6 +302,26 @@ Window {
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIcon(stackCell.modelData)
                                 sourceSize.width: 92; sourceSize.height: 92 }
+                        // Full state: full-trash icon when the theme
+                        // ships one (see stackIconFull), count badge
+                        // always -- empty vs full is never ambiguous.
+                        Image { anchors.centerIn: parent
+                                width: win.iconSize; height: win.iconSize
+                                source: win.stackIconFull(stackCell.modelData)
+                                sourceSize.width: 92; sourceSize.height: 92
+                                visible: status === Image.Ready }
+                        Rectangle { visible: stackCell.modelData === "Trash"
+                                             && !Apps.trashEmpty
+                            anchors.right: parent.right; anchors.top: parent.top
+                            anchors.rightMargin: -3; anchors.topMargin: -3
+                            width: Math.max(16, badgeText.implicitWidth + 8)
+                            height: 16; radius: 8; color: Theme.accent
+                            border.color: Theme.glassStrong; border.width: 1
+                            Text { id: badgeText; anchors.centerIn: parent
+                                   text: Apps.trashCount > 99 ? "99+"
+                                                              : Apps.trashCount
+                                   color: "white"; font.family: Theme.font
+                                   font.pixelSize: 10; font.bold: true } }
                         Text { anchors.centerIn: parent
                                text: stackCell.modelData.charAt(0)
                                color: Theme.text
@@ -232,20 +336,38 @@ Window {
                         MouseArea { id: stackMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
-                            onEntered: { win.hoverLabel = stackCell.modelData
+                            onEntered: {
+                                if (stackCell.modelData === "Trash")
+                                    Apps.refreshTrash()
+                                win.hoverStack = stackCell.modelData
+                                win.hoverLabel =
+                                    win.stackLabel(stackCell.modelData)
                                 win.hoverCentre =
                                     win.stackCentre(stackCell.index) + plate.x }
-                            onExited: if (win.hoverLabel
-                                          === stackCell.modelData)
-                                          win.hoverLabel = "" 
+                            onExited: if (win.hoverStack
+                                          === stackCell.modelData) {
+                                          win.hoverStack = ""
+                                          // Only clear our own label: the
+                                          // next icon may have set its
+                                          // tooltip already.
+                                          if (win.hoverLabel.indexOf(
+                                                  stackCell.modelData) === 0)
+                                              win.hoverLabel = "" }
                             onClicked: mouse => {
                                 if (mouse.button === Qt.RightButton)
                                     win.openContext(stackCell.modelData,
-                                        "glass-files", false,
+                                        "", false,
                                         win.stackCentre(stackCell.index)
-                                        + plate.x)
+                                        + plate.x,
+                                        stackCell.modelData === "Trash"
+                                            ? "trash" : "downloads")
                                 else { win.closeContext()
-                                       Apps.launchExec("glass-files") } } }
+                                       // Real locations, not Files home:
+                                       // Trash -> trash:// in Files,
+                                       // Downloads -> the folder itself.
+                                       if (stackCell.modelData === "Trash")
+                                           Apps.openTrash()
+                                       else Apps.openDownloads() } } }
                     }
                 }
             }
@@ -276,11 +398,7 @@ Window {
                    leftPadding: 10; topPadding: 4; bottomPadding: 4
                    font.family: Theme.font; font.pixelSize: 11
                    font.bold: true }
-            Repeater { model: [
-                    { label: win.contextRunning ? "Open" : "Open",
-                      action: "open" },
-                    { label: win.contextRunning ? "Running" : "Not running",
-                      action: "", enabled: false } ]
+            Repeater { model: win.contextItems
                 Item { id: ctxItem; required property var modelData
                     width: contextCol.width; height: 28
                     Rectangle { anchors.fill: parent; radius: 6
@@ -298,9 +416,8 @@ Window {
                     HoverHandler { id: ctxHover }
                     MouseArea { anchors.fill: parent
                         enabled: ctxItem.modelData.enabled !== false
-                        onClicked: { var exec = win.contextExec
-                                     win.closeContext()
-                                     if (exec) Apps.launchExec(exec) } } } }
+                        onClicked: win.contextAction(
+                                       ctxItem.modelData.action) } } }
         }
     }
     // Auto-hide reveal strip along the bottom edge (only while hidden,
