@@ -5,6 +5,10 @@ import QtQuick.Window
 import GlassUI
 import GlassSettings
 // Team1 System: Sound, Focus, Screen Time, Lock Screen, Family, Users, Privacy, Security.
+// Real here: background updates (weekly snapper+pacman system
+// timer), administrator polkit rules, USB accessory default,
+// per-app firewall ports, and local accounts (pkexec
+// useradd/chpasswd, secret in a 0600 file, getent re-read).
 // Grouped inset mac grammar: hero card, floating grouped cards,
 // 13px Inter, hairline separators, blue-ON toggles, pickers,
 // subpages with interruptible slide. Real backend rows call only
@@ -21,8 +25,8 @@ Flickable {
     contentHeight: col.implicitHeight + 48; clip: true
     boundsBehavior: Flickable.DragAndOvershootBounds
     flickDeceleration: 2200; maximumFlickVelocity: 4200
-    readonly property var pages: {"Sound": [["Sound Effects", [["Alert sound", "Alert earcon the shell plays, applied live", "picker", "sound-alert-sound", ["Glass", "Chime", "None"], ""], ["Alert volume", "Alert earcon loudness, applied live", "slider", "sound-alert-volume", 0.7, ""], ["Play sound effects through", "Shell earcons play on this device · enforced by the shell", "picker", "sound-play-sound-effects-through", ["Selected sound output device", "Internal speakers"], ""], ["Play user interface sound effects", "Shell interface earcons on or off, applied live", "toggle", "sound-play-user-interface-sound-effects", true, ""], ["Play feedback when volume is changed", "Tick when the volume changes, applied live", "toggle", "sound-play-feedback-when-volume-is-changed", true, ""], ["Play sound on startup", "Play the startup earcon when the shell starts", "toggle", "sound-play-sound-on-startup", false, ""]]], ["Output", [["Output volume", "Live output level", "realSlider", "soundOut", "", ""], ["Mute output", "", "realToggle", "soundOutMute", "", ""]]], ["Input", [["Input volume", "Live microphone level", "realSlider", "soundIn", "", ""], ["Mute input", "", "realToggle", "soundInMute", "", ""], ["Input level meter", "Microphone peak, sampled while this page is open", "realInfo", "inputLevel", "", ""]]], ["More", [["Balance", "Left–right output balance, confirmed by the audio server", "realSlider", "soundBalance", "", ""], ["Spatial audio", "Virtual-surround sink for headphones (PipeWire module-virtual-surround-sink) · not head-tracked", "realToggle", "spatial", "", ""]]]], "Focus": [["Across Devices", [["Share across devices", "No paired devices — Focus applies to this computer only", "info", "", "", ""], ["Focus status", "Apps can read the shared Focus status while a mode is on", "realInfo", "focusStatus", "", ""]]]], "Screen Time": [["Usage", [["Usage graphs", "Time per app and category, pickups and notifications", "info", "", "Backend pending", ""], ["Share across devices", "Saved to shared settings · backend pending", "toggle", "screen-time-share-across-devices", false, ""]]], ["Limits", [["Downtime…", "Time away from the screen", "nav", "", "", "st-downtime"], ["App Limits…", "Daily limits per app or category", "nav", "", "", "st-limits"], ["Communication Limits…", "Who can be contacted, and when", "nav", "", "", "st-comms"], ["Always Allowed…", "Apps available even during Downtime", "nav", "", "", "st-always"], ["Content & Privacy Restrictions…", "Store, web and feature restrictions", "nav", "", "", "st-restrictions"]]], ["Lock", [["Screen Time passcode", "Protect these settings with a passcode", "info", "", "Backend pending", ""], ["Lock Screen Time settings", "Saved to shared settings · backend pending", "toggle", "screen-time-lock-screen-time-settings", false, ""]]]], "Lock Screen": [["Display", [["Screen Saver…", "Saver style and clock", "nav", "", "", "screensaver2"], ["Start screen saver when inactive", "KDE screen locker (kscreenlockerrc) · Never disables automatic locking", "realPicker", "screenSaverIdle", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""], ["Turn display off on battery when inactive", "PowerDevil display timeout on battery (powerdevilrc)", "realPicker", "displayOffBattery", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""], ["Turn display off on power adapter when inactive", "PowerDevil display timeout on power adapter (powerdevilrc)", "realPicker", "displayOffAc", ["Never", "10 minutes", "20 minutes", "60 minutes"], ""]]], ["Password", [["Require password after screen saver begins or display is turned off", "Grace period before the locker asks for your password (kscreenlockerrc)", "realPicker", "requirePasswordAfter", ["Immediately", "5 seconds", "1 minute", "5 minutes", "Never"], ""], ["Show password hints", "Show your saved hint after a failed attempt", "toggle", "lock-screen-show-password-hints", false, ""], ["Show a message when locked", "Show the lock message under the clock, applied live", "toggle", "lock-screen-show-a-message-when-locked", false, ""], ["Lock message", "Text shown on the Lock Screen · empty shows the default notice", "text", "lock-screen-lock-message", "", ""]]], ["Login Window", [["Show user name and photo", "What the lock screen shows above the password field, applied live", "picker", "lock-screen-show-user-name-and-photo", ["Name and photo", "Name only", "Hidden"], ""], ["Show the Sleep, Restart and Shut Down buttons", "Power actions in the lock screen corner menu", "toggle", "lock-screen-show-the-sleep-restart-and-shut-down-buttons", true, ""], ["Show password hints at login", "Password hint on the lock screen after a failed attempt, applied live by the shell", "toggle", "lock-screen-show-password-hints-at-login", false, ""], ["Fast user switching menu", "User menu at the right of the menu bar · click for lock, sleep and shut down, applied live", "picker", "lock-screen-fast-user-switching-menu", ["Icon", "Full name", "Account name", "Off"], ""], ["Show fast user switching menu", "Show the user menu in the menu bar, applied live", "toggle", "lock-screen-show-fast-user-switching-menu", true, ""], ["Accessibility Options…", "Accessibility at the login window", "info", "", "Backend pending", ""], ["Clock appearance", "Glass, bold or thin lock clock, applied live", "picker", "lock-screen-clock-appearance", ["Glass", "Bold", "Thin"], ""]]]], "Family": [["Family", [["No family members yet", "Invite people to share purchases, location and Screen Time", "info", "", "", ""], ["Add Member…", "Account backend pending", "info", "", "Backend pending", ""], ["Purchase sharing", "Saved to shared settings · backend pending", "toggle", "family-purchase-sharing", false, ""], ["Location sharing", "Per-member, off by default · Saved to shared settings · backend pending", "toggle", "family-location-sharing", false, ""], ["Subscription sharing", "Saved to shared settings · backend pending", "toggle", "family-subscription-sharing", false, ""]]], ["Children", [["Child Account Controls…", "Screen Time, communication limits and ask-to-buy", "nav", "", "", "family-child"], ["Ask to buy", "Saved to shared settings · backend pending", "toggle", "family-ask-to-buy", true, ""]]]], "Users": [["Current User", [["Signed in as", "", "realInfo", "user", "", ""], ["Home folder", "", "realInfo", "home", "", ""], ["Change Password…", "Password change needs an accounts backend", "action", "", "", "sheet:change-password"], ["Administrator", "wheel/sudo group membership · changing it needs an administrator", "realInfo", "adminStatus", "", ""]]], ["Other Users", [["Accounts on this computer", "Human accounts reported by the system", "realInfo", "userCount", "", ""], ["Add User…", "Name, account name, password and hint", "action", "", "", "sheet:add-user"], ["Guest user", "Allow guests to log in to this computer · Saved to shared settings · backend pending", "toggle", "users-guest-user", false, ""], ["Allow guests to connect to shared folders", "Saved to shared settings · backend pending", "toggle", "users-allow-guests-to-connect-to-shared-folders", false, ""]]], ["Login Options", [["Automatic login", "SDDM signs this user in at startup · administrator approval may be asked · applies at the next sign-in screen", "realPicker", "autoLogin", ["Off", "Current user"], ""], ["Display login window as", "Saved to shared settings · backend pending", "picker", "users-display-login-window-as", ["List of users", "Name and password"], ""], ["Show password hints", "Password hint on the lock screen after a failed attempt, applied live by the shell", "toggle", "users-show-password-hints", false, ""], ["Show fast user switching menu as", "User menu at the right of the menu bar, applied live", "picker", "users-show-fast-user-switching-menu-as", ["Icon", "Full name", "Account name", "Off"], ""], ["Show the Sleep, Restart and Shut Down buttons", "Power buttons on the lock screen, applied live by the shell", "toggle", "users-show-the-sleep-restart-and-shut-down-buttons", true, ""]]]], "Privacy": [["Privacy", [["App permissions", "Choose a capability — every capability gets the identical page", "info", "", "", ""], ["Location Services", "Which apps may use your location", "nav", "", "", "privacy-cap"], ["Contacts", "", "nav", "", "", "privacy-cap"], ["Calendars", "", "nav", "", "", "privacy-cap"], ["Reminders", "", "nav", "", "", "privacy-cap"], ["Photos", "", "nav", "", "", "privacy-cap"], ["Bluetooth", "", "nav", "", "", "privacy-cap"], ["Microphone", "", "nav", "", "", "privacy-cap"], ["Camera", "", "nav", "", "", "privacy-cap"], ["Home", "", "nav", "", "", "privacy-cap"], ["Media & Music", "", "nav", "", "", "privacy-cap"], ["Files and Folders", "", "nav", "", "", "privacy-cap"], ["Full Disk Access", "", "nav", "", "", "privacy-cap"], ["Screen & System Audio Recording", "", "nav", "", "", "privacy-cap"], ["Accessibility (control)", "", "nav", "", "", "privacy-cap"], ["Input Monitoring", "", "nav", "", "", "privacy-cap"], ["Automation", "", "nav", "", "", "privacy-cap"], ["App Management", "", "nav", "", "", "privacy-cap"], ["Developer Tools", "", "nav", "", "", "privacy-cap"], ["Focus", "", "nav", "", "", "privacy-cap"], ["Passkeys", "", "nav", "", "", "privacy-cap"], ["Local Network", "", "nav", "", "", "privacy-cap"], ["Clipboard", "", "nav", "", "", "privacy-cap"]]], ["Analytics & Advertising", [["Share analytics", "Opt-in recorded in the shared privacy store · no telemetry sender ships yet", "sharedToggle", "privacy-share-analytics", false, ""], ["Share crash reports", "Opt-in recorded · no crash sender ships yet", "sharedToggle", "privacy-share-crash-reports", false, ""], ["Personalised advertising", "Off means no ad personalisation anywhere in Vision", "sharedToggle", "privacy-personalised-advertising", false, ""], ["Sensitive content warning", "Shared privacy preference for Vision apps", "sharedToggle", "privacy-sensitive-content-warning", true, ""]]]], "Security": [["Firewall", [["Firewall", "Current firewall state", "realInfo", "firewall", "", ""], ["Firewall Options…", "Block all, stealth mode and per-app rules", "nav", "", "", "firewall"], ["Automatically allow signed software", "Saved to shared settings · backend pending", "toggle", "security-automatically-allow-signed-software", true, ""]]], ["Disk Encryption", [["Encryption (LUKS)", "Root volume encryption, read from the mount table", "realInfo", "diskEncryption", "", ""], ["Secure Boot", "Firmware Secure Boot state, read from EFI variables", "realInfo", "secureBoot", "", ""], ["Recovery key", "Rotate after authentication", "info", "", "Backend pending", ""], ["Require password to unlock the disk", "Saved to shared settings · backend pending", "toggle", "security-require-password-to-unlock-the-disk", true, ""]]], ["Protection", [["Allow applications from", "Saved to shared settings · backend pending", "picker", "security-allow-applications-from", ["Store & known developers", "Store only", "Anywhere"], ""], ["Allow accessories to connect", "Saved to shared settings · backend pending", "picker", "security-allow-accessories-to-connect", ["Ask", "Allow", "Deny"], ""], ["Lockdown mode", "Extreme protection for targeted attacks · Saved to shared settings · backend pending", "toggle", "security-lockdown-mode", false, ""], ["Background security updates", "Saved to shared settings · backend pending", "toggle", "security-background-security-updates", true, ""], ["Find this device", "Off — no account, nothing leaves this computer", "info", "", "", ""], ["Require administrator password for system-wide preferences", "Saved to shared settings · backend pending", "toggle", "security-require-administrator-password-for-system-wide-preferences", true, ""], ["Log out automatically after inactivity", "logind idle action · administrator approval may be asked", "realPicker", "idleLogout", ["Never", "30 minutes", "1 hour"], ""], ["Require password for software updates", "Saved to shared settings · backend pending", "toggle", "security-require-password-for-software-updates", true, ""], ["Device Management…", "Profiles installed by an organisation", "nav", "", "", "profiles2"]]]]}
-    readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatically", "Turns on at the schedule below · enforced by the shell", "focusToggle", "scheduleEnabled", false, ""], ["Schedule days", "Days the schedule runs · enforced by the shell", "focusPicker", "scheduleDays", ["everyday", "weekdays", "weekends"], ""], ["Schedule starts", "Time this Focus turns on · enforced by the shell", "focusPicker", "scheduleStart", ["20:00", "21:00", "22:00", "23:00", "00:00"], ""], ["Schedule ends", "Time this Focus turns off · enforced by the shell", "focusPicker", "scheduleEnd", ["05:00", "06:00", "07:00", "08:00", "09:00"], ""], ["Allowed people", "People whose notifications break through", "info", "", "Backend pending", ""], ["Allowed apps", "Edit the list below — those apps break through this Focus", "info", "", "", ""], ["Time sensitive notifications", "Allow urgent notifications to break through · enforced by the shell", "focusToggle", "timeSensitive", true, ""], ["Share Focus status", "Apps that read the shared store can see this Focus is on · enforced by the shell", "focusToggle", "shareStatus", true, ""], ["Dim Lock Screen", "Extra dimming on the Lock Screen while this Focus is on · enforced by the shell", "focusToggle", "dimLockScreen", false, ""], ["Hide notification badges", "Hides the menu-bar notification count while this Focus is on · enforced by the shell", "focusToggle", "hideBadges", false, ""], ["Focus filters", "Per-app filters while this Focus is on", "info", "", "Backend pending", ""]]]], "st-downtime": [["Downtime", [["Downtime", "Saved to shared settings · backend pending", "toggle", "st-downtime-downtime", false, ""], ["Days", "Saved to shared settings · backend pending", "picker", "st-downtime-days", ["Every day", "Weekdays", "Custom"], ""], ["From / To", "Start and end times", "info", "", "Backend pending", ""], ["Block at Downtime", "Saved to shared settings · backend pending", "toggle", "st-downtime-block-at-downtime", true, ""]]]], "st-limits": [["App Limits", [["No limits yet", "Add a limit per app or category", "info", "", "Backend pending", ""], ["Block at end of limit", "Saved to shared settings · backend pending", "toggle", "st-limits-block-at-end-of-limit", true, ""]]]], "st-comms": [["Communication Limits", [["During Screen Time", "Saved to shared settings · backend pending", "picker", "st-comms-during-screen-time", ["Everyone", "Contacts Only", "Specific Contacts"], ""], ["During Downtime", "Saved to shared settings · backend pending", "picker", "st-comms-during-downtime", ["Specific Contacts", "Contacts Only", "No One"], ""]]]], "st-always": [["Always Allowed", [["Apps", "Apps allowed during Downtime and limits", "info", "", "Backend pending", ""]]]], "st-restrictions": [["Content & Privacy Restrictions", [["Restrictions", "Saved to shared settings · backend pending", "toggle", "st-restrictions-restrictions", false, ""], ["Allowed store content", "Saved to shared settings · backend pending", "picker", "st-restrictions-allowed-store-content", ["All", "Age-appropriate", "None"], ""], ["Web content", "Saved to shared settings · backend pending", "picker", "st-restrictions-web-content", ["Unrestricted", "Limit adult websites", "Allowed websites only"], ""], ["Allow account changes", "Saved to shared settings · backend pending", "toggle", "st-restrictions-allow-account-changes", true, ""], ["Allow passcode changes", "Saved to shared settings · backend pending", "toggle", "st-restrictions-allow-passcode-changes", true, ""]]]], "screensaver2": [["Screen Saver", [["Style", "Lock-screen saver style · enforced by the shell", "picker", "screensaver2-style", ["Photos", "Glass Drift", "Aerials", "Clock"], ""], ["Show clock on screen saver", "Date and time on the Lock Screen · enforced by the shell", "toggle", "screensaver2-show-clock-on-screen-saver", true, ""]]]], "family-child": [["Child Controls", [["Screen Time", "Limits for this child", "info", "", "Backend pending", ""], ["Communication limits", "", "info", "", "Backend pending", ""], ["Ask to buy", "Approve purchases before they complete · Saved to shared settings · backend pending", "toggle", "family-child-ask-to-buy", true, ""], ["Location sharing", "Saved to shared settings · backend pending", "toggle", "family-child-location-sharing", false, ""]]]], "privacy-cap": [["{app}", [["Allow apps to request {app}", "Master switch for this capability · Saved to shared settings · backend pending", "toggle", "privacy-cap-allow-apps-to-request-app-{app}", true, ""], ["No apps have requested access", "Apps appear here with Allow / Ask / Deny, last used and usage history — portal backend pending", "info", "", "Backend pending", ""], ["System services", "System services using this capability", "info", "", "Backend pending", ""]]]], "profiles2": [["Device Management", [["Profiles", "None installed", "info", "", "", ""], ["Enrolment status", "Not managed", "info", "", "", ""]]]], "firewall": [["Firewall", [["Status", "Current firewall state", "realInfo", "firewall", "", ""], ["Block all incoming connections", "Default-deny incoming via ufw · administrator approval may be asked", "realToggle", "firewallBlockAll", "", ""], ["Stealth mode", "Do not respond to ping probes (icmp_echo_ignore_all, persisted) · administrator approval may be asked", "realToggle", "stealth", "", ""], ["Automatically allow signed software", "Saved to shared settings · backend pending", "toggle", "firewall-automatically-allow-signed-software", true, ""], ["Per-app Rules…", "Allow or block incoming connections per app", "nav", "", "", "fw-apps"]]]], "fw-apps": [["Per-app Rules", [["No rules yet", "Rules appear here when an app first asks to accept connections — enforcement backend pending", "info", "", "Backend pending", ""]]]]}
+readonly property var pages: {"Sound": [["Sound Effects", [["Alert sound", "Alert earcon the shell plays, applied live", "picker", "sound-alert-sound", ["Glass", "Chime", "None"], ""], ["Alert volume", "Alert earcon loudness, applied live", "slider", "sound-alert-volume", 0.7, ""], ["Play sound effects through", "Shell earcons play on this device · enforced by the shell", "picker", "sound-play-sound-effects-through", ["Selected sound output device", "Internal speakers"], ""], ["Play user interface sound effects", "Shell interface earcons on or off, applied live", "toggle", "sound-play-user-interface-sound-effects", true, ""], ["Play feedback when volume is changed", "Tick when the volume changes, applied live", "toggle", "sound-play-feedback-when-volume-is-changed", true, ""], ["Play sound on startup", "Play the startup earcon when the shell starts", "toggle", "sound-play-sound-on-startup", false, ""]]], ["Output", [["Output volume", "Live output level", "realSlider", "soundOut", "", ""], ["Mute output", "", "realToggle", "soundOutMute", "", ""]]], ["Input", [["Input volume", "Live microphone level", "realSlider", "soundIn", "", ""], ["Mute input", "", "realToggle", "soundInMute", "", ""], ["Input level meter", "Microphone peak, sampled while this page is open", "realInfo", "inputLevel", "", ""]]], ["More", [["Balance", "Left–right output balance, confirmed by the audio server", "realSlider", "soundBalance", "", ""], ["Spatial audio", "Virtual-surround sink for headphones (PipeWire module-virtual-surround-sink) · not head-tracked", "realToggle", "spatial", "", ""]]]], "Focus": [["Across Devices", [["Share across devices", "No paired devices — Focus applies to this computer only", "info", "", "", ""], ["Focus status", "Apps can read the shared Focus status while a mode is on", "realInfo", "focusStatus", "", ""]]]], "Screen Time": [["Usage", [["Usage graphs", "Time per app and category, pickups and notifications", "info", "", "Backend pending", ""], ["Share across devices", "Saved to shared settings · backend pending", "toggle", "screen-time-share-across-devices", false, ""]]], ["Limits", [["Downtime…", "Time away from the screen", "nav", "", "", "st-downtime"], ["App Limits…", "Daily limits per app or category", "nav", "", "", "st-limits"], ["Communication Limits…", "Who can be contacted, and when", "nav", "", "", "st-comms"], ["Always Allowed…", "Apps available even during Downtime", "nav", "", "", "st-always"], ["Content & Privacy Restrictions…", "Store, web and feature restrictions", "nav", "", "", "st-restrictions"]]], ["Lock", [["Screen Time passcode", "Protect these settings with a passcode", "info", "", "Backend pending", ""], ["Lock Screen Time settings", "Saved to shared settings · backend pending", "toggle", "screen-time-lock-screen-time-settings", false, ""]]]], "Lock Screen": [["Display", [["Screen Saver…", "Saver style and clock", "nav", "", "", "screensaver2"], ["Start screen saver when inactive", "KDE screen locker (kscreenlockerrc) · Never disables automatic locking", "realPicker", "screenSaverIdle", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""], ["Turn display off on battery when inactive", "PowerDevil display timeout on battery (powerdevilrc)", "realPicker", "displayOffBattery", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""], ["Turn display off on power adapter when inactive", "PowerDevil display timeout on power adapter (powerdevilrc)", "realPicker", "displayOffAc", ["Never", "10 minutes", "20 minutes", "60 minutes"], ""]]], ["Password", [["Require password after screen saver begins or display is turned off", "Grace period before the locker asks for your password (kscreenlockerrc)", "realPicker", "requirePasswordAfter", ["Immediately", "5 seconds", "1 minute", "5 minutes", "Never"], ""], ["Show password hints", "Show your saved hint after a failed attempt", "toggle", "lock-screen-show-password-hints", false, ""], ["Show a message when locked", "Show the lock message under the clock, applied live", "toggle", "lock-screen-show-a-message-when-locked", false, ""], ["Lock message", "Text shown on the Lock Screen · empty shows the default notice", "text", "lock-screen-lock-message", "", ""]]], ["Login Window", [["Show user name and photo", "What the lock screen shows above the password field, applied live", "picker", "lock-screen-show-user-name-and-photo", ["Name and photo", "Name only", "Hidden"], ""], ["Show the Sleep, Restart and Shut Down buttons", "Power actions in the lock screen corner menu", "toggle", "lock-screen-show-the-sleep-restart-and-shut-down-buttons", true, ""], ["Show password hints at login", "Password hint on the lock screen after a failed attempt, applied live by the shell", "toggle", "lock-screen-show-password-hints-at-login", false, ""], ["Fast user switching menu", "User menu at the right of the menu bar · click for lock, sleep and shut down, applied live", "picker", "lock-screen-fast-user-switching-menu", ["Icon", "Full name", "Account name", "Off"], ""], ["Show fast user switching menu", "Show the user menu in the menu bar, applied live", "toggle", "lock-screen-show-fast-user-switching-menu", true, ""], ["Accessibility Options…", "Accessibility at the login window", "info", "", "Backend pending", ""], ["Clock appearance", "Glass, bold or thin lock clock, applied live", "picker", "lock-screen-clock-appearance", ["Glass", "Bold", "Thin"], ""]]]], "Family": [["Family", [["No family members yet", "Invite people to share purchases, location and Screen Time", "info", "", "", ""], ["Add Member…", "Account backend pending", "info", "", "Backend pending", ""], ["Purchase sharing", "Saved to shared settings · backend pending", "toggle", "family-purchase-sharing", false, ""], ["Location sharing", "Per-member, off by default · Saved to shared settings · backend pending", "toggle", "family-location-sharing", false, ""], ["Subscription sharing", "Saved to shared settings · backend pending", "toggle", "family-subscription-sharing", false, ""]]], ["Children", [["Child Account Controls…", "Screen Time, communication limits and ask-to-buy", "nav", "", "", "family-child"], ["Ask to buy", "Saved to shared settings · backend pending", "toggle", "family-ask-to-buy", true, ""]]]], "Users": [["Current User", [["Signed in as", "", "realInfo", "user", "", ""], ["Home folder", "", "realInfo", "home", "", ""], ["Change Password…", "Administrator approval may be asked", "action", "", "", "sheet:change-password"], ["Administrator", "wheel/sudo group membership · changing it needs an administrator", "realInfo", "adminStatus", "", ""]]], ["Other Users", [["Accounts on this computer", "Human accounts reported by the system", "realInfo", "userCount", "", ""], ["Add User…", "Name, account name and password · administrator approval may be asked", "action", "", "", "sheet:add-user"], ["Guest user", "Allow guests to log in to this computer · Saved to shared settings · backend pending", "toggle", "users-guest-user", false, ""], ["Allow guests to connect to shared folders", "Saved to shared settings · backend pending", "toggle", "users-allow-guests-to-connect-to-shared-folders", false, ""]]], ["Login Options", [["Automatic login", "SDDM signs this user in at startup · administrator approval may be asked · applies at the next sign-in screen", "realPicker", "autoLogin", ["Off", "Current user"], ""], ["Display login window as", "Saved to shared settings · backend pending", "picker", "users-display-login-window-as", ["List of users", "Name and password"], ""], ["Show password hints", "Password hint on the lock screen after a failed attempt, applied live by the shell", "toggle", "users-show-password-hints", false, ""], ["Show fast user switching menu as", "User menu at the right of the menu bar, applied live", "picker", "users-show-fast-user-switching-menu-as", ["Icon", "Full name", "Account name", "Off"], ""], ["Show the Sleep, Restart and Shut Down buttons", "Power buttons on the lock screen, applied live by the shell", "toggle", "users-show-the-sleep-restart-and-shut-down-buttons", true, ""]]]], "Privacy": [["Privacy", [["App permissions", "Choose a capability — every capability gets the identical page", "info", "", "", ""], ["Location Services", "Which apps may use your location", "nav", "", "", "privacy-cap"], ["Contacts", "", "nav", "", "", "privacy-cap"], ["Calendars", "", "nav", "", "", "privacy-cap"], ["Reminders", "", "nav", "", "", "privacy-cap"], ["Photos", "", "nav", "", "", "privacy-cap"], ["Bluetooth", "", "nav", "", "", "privacy-cap"], ["Microphone", "", "nav", "", "", "privacy-cap"], ["Camera", "", "nav", "", "", "privacy-cap"], ["Home", "", "nav", "", "", "privacy-cap"], ["Media & Music", "", "nav", "", "", "privacy-cap"], ["Files and Folders", "", "nav", "", "", "privacy-cap"], ["Full Disk Access", "", "nav", "", "", "privacy-cap"], ["Screen & System Audio Recording", "", "nav", "", "", "privacy-cap"], ["Accessibility (control)", "", "nav", "", "", "privacy-cap"], ["Input Monitoring", "", "nav", "", "", "privacy-cap"], ["Automation", "", "nav", "", "", "privacy-cap"], ["App Management", "", "nav", "", "", "privacy-cap"], ["Developer Tools", "", "nav", "", "", "privacy-cap"], ["Focus", "", "nav", "", "", "privacy-cap"], ["Passkeys", "", "nav", "", "", "privacy-cap"], ["Local Network", "", "nav", "", "", "privacy-cap"], ["Clipboard", "", "nav", "", "", "privacy-cap"]]], ["Analytics & Advertising", [["Share analytics", "Opt-in recorded in the shared privacy store · no telemetry sender ships yet", "sharedToggle", "privacy-share-analytics", false, ""], ["Share crash reports", "Opt-in recorded · no crash sender ships yet", "sharedToggle", "privacy-share-crash-reports", false, ""], ["Personalised advertising", "Off means no ad personalisation anywhere in Vision", "sharedToggle", "privacy-personalised-advertising", false, ""], ["Sensitive content warning", "Shared privacy preference for Vision apps", "sharedToggle", "privacy-sensitive-content-warning", true, ""]]]], "Security": [["Firewall", [["Firewall", "Current firewall state", "realInfo", "firewall", "", ""], ["Firewall Options…", "Block all, stealth mode and per-app rules", "nav", "", "", "firewall"], ["Automatically allow signed software", "Saved to shared settings · backend pending", "toggle", "security-automatically-allow-signed-software", true, ""]]], ["Disk Encryption", [["Encryption (LUKS)", "Root volume encryption, read from the mount table", "realInfo", "diskEncryption", "", ""], ["Secure Boot", "Firmware Secure Boot state, read from EFI variables", "realInfo", "secureBoot", "", ""], ["Recovery key", "Rotate after authentication", "info", "", "Backend pending", ""], ["Require password to unlock the disk", "Saved to shared settings · backend pending", "toggle", "security-require-password-to-unlock-the-disk", true, ""]]], ["Protection", [["Allow applications from", "Saved to shared settings · backend pending", "picker", "security-allow-applications-from", ["Store & known developers", "Store only", "Anywhere"], ""], ["Allow accessories to connect", "New USB devices are authorised automatically, or held unauthorised · already-connected devices are untouched · administrator approval may be asked", "realPicker", "usbAccessories", ["Allow", "Deny"], ""], ["Lockdown mode", "Extreme protection for targeted attacks · Saved to shared settings · backend pending", "toggle", "security-lockdown-mode", false, ""], ["Background security updates", "Weekly system timer: snapshot first, then a full pacman update (Arch has no security-only channel) · administrator approval may be asked to enable", "realToggle", "backgroundUpdates", "", ""], ["Find this device", "Off — no account, nothing leaves this computer", "info", "", "", ""], ["Require administrator password for system-wide preferences", "Polkit rule requiring administrator authentication for network, login, time, hostname, locale and disk actions · off restores system defaults", "realToggle", "adminPrefs", "", ""], ["Log out automatically after inactivity", "logind idle action · administrator approval may be asked", "realPicker", "idleLogout", ["Never", "30 minutes", "1 hour"], ""], ["Require password for software updates", "Polkit rule requiring administrator authentication when pacman runs via pkexec · off restores the system default, which may still ask", "realToggle", "adminUpdates", "", ""], ["Device Management…", "Profiles installed by an organisation", "nav", "", "", "profiles2"]]]]}
+readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatically", "Turns on at the schedule below · enforced by the shell", "focusToggle", "scheduleEnabled", false, ""], ["Schedule days", "Days the schedule runs · enforced by the shell", "focusPicker", "scheduleDays", ["everyday", "weekdays", "weekends"], ""], ["Schedule starts", "Time this Focus turns on · enforced by the shell", "focusPicker", "scheduleStart", ["20:00", "21:00", "22:00", "23:00", "00:00"], ""], ["Schedule ends", "Time this Focus turns off · enforced by the shell", "focusPicker", "scheduleEnd", ["05:00", "06:00", "07:00", "08:00", "09:00"], ""], ["Allowed people", "People whose notifications break through", "info", "", "Backend pending", ""], ["Allowed apps", "Edit the list below — those apps break through this Focus", "info", "", "", ""], ["Time sensitive notifications", "Allow urgent notifications to break through · enforced by the shell", "focusToggle", "timeSensitive", true, ""], ["Share Focus status", "Apps that read the shared store can see this Focus is on · enforced by the shell", "focusToggle", "shareStatus", true, ""], ["Dim Lock Screen", "Extra dimming on the Lock Screen while this Focus is on · enforced by the shell", "focusToggle", "dimLockScreen", false, ""], ["Hide notification badges", "Hides the menu-bar notification count while this Focus is on · enforced by the shell", "focusToggle", "hideBadges", false, ""], ["Focus filters", "Per-app filters while this Focus is on", "info", "", "Backend pending", ""]]]], "st-downtime": [["Downtime", [["Downtime", "Saved to shared settings · backend pending", "toggle", "st-downtime-downtime", false, ""], ["Days", "Saved to shared settings · backend pending", "picker", "st-downtime-days", ["Every day", "Weekdays", "Custom"], ""], ["From / To", "Start and end times", "info", "", "Backend pending", ""], ["Block at Downtime", "Saved to shared settings · backend pending", "toggle", "st-downtime-block-at-downtime", true, ""]]]], "st-limits": [["App Limits", [["No limits yet", "Add a limit per app or category", "info", "", "Backend pending", ""], ["Block at end of limit", "Saved to shared settings · backend pending", "toggle", "st-limits-block-at-end-of-limit", true, ""]]]], "st-comms": [["Communication Limits", [["During Screen Time", "Saved to shared settings · backend pending", "picker", "st-comms-during-screen-time", ["Everyone", "Contacts Only", "Specific Contacts"], ""], ["During Downtime", "Saved to shared settings · backend pending", "picker", "st-comms-during-downtime", ["Specific Contacts", "Contacts Only", "No One"], ""]]]], "st-always": [["Always Allowed", [["Apps", "Apps allowed during Downtime and limits", "info", "", "Backend pending", ""]]]], "st-restrictions": [["Content & Privacy Restrictions", [["Restrictions", "Saved to shared settings · backend pending", "toggle", "st-restrictions-restrictions", false, ""], ["Allowed store content", "Saved to shared settings · backend pending", "picker", "st-restrictions-allowed-store-content", ["All", "Age-appropriate", "None"], ""], ["Web content", "Saved to shared settings · backend pending", "picker", "st-restrictions-web-content", ["Unrestricted", "Limit adult websites", "Allowed websites only"], ""], ["Allow account changes", "Saved to shared settings · backend pending", "toggle", "st-restrictions-allow-account-changes", true, ""], ["Allow passcode changes", "Saved to shared settings · backend pending", "toggle", "st-restrictions-allow-passcode-changes", true, ""]]]], "screensaver2": [["Screen Saver", [["Style", "Lock-screen saver style · enforced by the shell", "picker", "screensaver2-style", ["Photos", "Glass Drift", "Aerials", "Clock"], ""], ["Show clock on screen saver", "Date and time on the Lock Screen · enforced by the shell", "toggle", "screensaver2-show-clock-on-screen-saver", true, ""]]]], "family-child": [["Child Controls", [["Screen Time", "Limits for this child", "info", "", "Backend pending", ""], ["Communication limits", "", "info", "", "Backend pending", ""], ["Ask to buy", "Approve purchases before they complete · Saved to shared settings · backend pending", "toggle", "family-child-ask-to-buy", true, ""], ["Location sharing", "Saved to shared settings · backend pending", "toggle", "family-child-location-sharing", false, ""]]]], "privacy-cap": [["{app}", [["Allow apps to request {app}", "Master switch for this capability · Saved to shared settings · backend pending", "toggle", "privacy-cap-allow-apps-to-request-app-{app}", true, ""], ["Per-app choices", "Allow / Ask / Deny choices are listed below when apps have requested access", "info", "", "", ""], ["System services", "System services using this capability", "info", "", "Backend pending", ""]]]], "profiles2": [["Device Management", [["Profiles", "None installed", "info", "", "", ""], ["Enrolment status", "Not managed", "info", "", "", ""]]]], "firewall": [["Firewall", [["Status", "Current firewall state", "realInfo", "firewall", "", ""], ["Block all incoming connections", "Default-deny incoming via ufw · administrator approval may be asked", "realToggle", "firewallBlockAll", "", ""], ["Stealth mode", "Do not respond to ping probes (icmp_echo_ignore_all, persisted) · administrator approval may be asked", "realToggle", "stealth", "", ""], ["Automatically allow signed software", "Saved to shared settings · backend pending", "toggle", "firewall-automatically-allow-signed-software", true, ""], ["Per-app Rules…", "Allow or block incoming connections per app", "nav", "", "", "fw-apps"]]]], "fw-apps": [["Per-app Rules", [["Listening apps", "Listed below — Allow opens that app's port in the firewalld default zone, Block closes it", "info", "", "", ""]]]]}
     readonly property var sections: root.sub.length > 0
         ? (root.subpages[root.sub] || []) : (root.pages[root.pane] || [])
     property real slide: 0
@@ -117,7 +121,9 @@ Flickable {
                  || root.pane === "Users") Backend.refreshWired()
         if (root.sub === "firewall") {
             Backend.refreshFirewall(); PersonalInput.refresh() }
-        if (root.pane === "Security") PersonalInput.refresh()
+        if (root.sub === "fw-apps") Backend.refreshFirewallApps()
+        if (root.pane === "Security") {
+            PersonalInput.refresh(); Backend.refreshSecurityExtras() }
     }
 
     // macOS popup button: capsule + chevron; click opens a real
@@ -249,6 +255,8 @@ Flickable {
             else Backend.prefSet("glass-settings-team1", rw.key, value)
             root.prefRev++
         }
+        function adminOn(key) {
+            var m = Backend.adminChecks; return m[key] === true }
         function realValue(k) {
             if (k === "firewall") return Backend.firewallStatus
             if (k === "inputLevel") return Backend.inputLevel
@@ -342,6 +350,12 @@ Flickable {
                   : rw.key === "stealth" ? Backend.stealthEnabled
                   : rw.key === "firewallBlockAll"
                       ? PersonalInput.firewallBlockAll
+                  : rw.key === "backgroundUpdates"
+                      ? Backend.backgroundUpdates
+                  : rw.key === "adminPrefs"
+                      ? rw.adminOn("prefs")
+                  : rw.key === "adminUpdates"
+                      ? rw.adminOn("updates")
                   : rw.key === "reduceMotion" ? Prefs.reduceMotion
                   : rw.key === "reduceTransparency" ? Prefs.reduceTransparency
                   : Backend.inputMuted
@@ -354,6 +368,12 @@ Flickable {
                     else if (rw.key === "stealth") Backend.setStealthMode(v)
                     else if (rw.key === "firewallBlockAll")
                         PersonalInput.setFirewallBlockAll(v)
+                    else if (rw.key === "backgroundUpdates")
+                        Backend.setBackgroundUpdates(v)
+                    else if (rw.key === "adminPrefs")
+                        Backend.setAdminCheck("prefs", v)
+                    else if (rw.key === "adminUpdates")
+                        Backend.setAdminCheck("updates", v)
                     else if (rw.key === "reduceMotion") {
                         Prefs.reduceMotion = v; Theme.reduceMotion = v }
                     else if (rw.key === "reduceTransparency") {
@@ -409,7 +429,9 @@ Flickable {
                     onEditingFinished: rw.setPref(text.trim()) } }
             Picker { visible: rw.kind === "realPicker"
                 options: rw.kind === "realPicker" ? rw.def : []
-                value: rw.key === "screenSaverIdle"
+                value: rw.key === "usbAccessories"
+                    ? Backend.usbAccessories
+                  : rw.key === "screenSaverIdle"
                     ? Backend.screenSaverIdle
                   : rw.key === "displayOffBattery"
                     ? Backend.displayOffBattery
@@ -418,7 +440,9 @@ Flickable {
                   : rw.key === "idleLogout" ? Backend.idleLogout
                   : Backend.requirePasswordAfter
                 onPicked: v => {
-                    if (rw.key === "screenSaverIdle")
+                    if (rw.key === "usbAccessories")
+                        Backend.setUsbAccessories(v)
+                    else if (rw.key === "screenSaverIdle")
                         Backend.setScreenSaverIdle(v)
                     else if (rw.key === "displayOffBattery")
                         Backend.setDisplayOffBattery(v)
@@ -657,9 +681,9 @@ Flickable {
                           enabled: !Backend.soundBusy
                           onClicked: Backend.refreshSound() } }
 
-        // Users: real accounts (getent + id via Backend). Creating
-        // accounts / changing passwords stays in the disabled
-        // sheets below — privileged, labelled, no secret collected.
+        // Users: real accounts (getent + id via Backend). The
+        // sheets below create accounts / change the password via
+        // one pkexec each; status and exact errors land here.
         Column { visible: root.pane === "Users" && root.sub.length === 0
                  width: parent.width; spacing: 6
             Text { text: qsTr("Accounts"); color: Theme.muted
@@ -720,6 +744,12 @@ Flickable {
                                 color: Theme.separator
                                 visible: acct.index
                                     < Backend.userAccounts.length - 1 } } } } }
+            Text { visible: Backend.usersStatus.length > 0
+                   width: parent.width; leftPadding: 14
+                   rightPadding: 14; wrapMode: Text.WordWrap
+                   text: Backend.usersStatus
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead }
             BackendError { message: Backend.usersError }
             GlassButton { label: Backend.usersBusy ? qsTr("Working…")
                                                    : qsTr("Refresh")
@@ -941,7 +971,96 @@ Flickable {
                           enabled: !Backend.privacyBusy
                           onClicked: Backend.refreshPrivacy() } }
 
+        // Per-app firewall rules: listening apps (ss) crossed with
+        // the firewalld default zone's open ports.
+        Column { visible: root.sub === "fw-apps"
+                 width: parent.width; spacing: 6
+            Row { width: parent.width
+                Text { text: qsTr("Listening Apps"); color: Theme.muted
+                       width: parent.width - fwRefresh.width
+                       font.family: Theme.font
+                       font.pixelSize: Theme.subhead
+                       font.weight: Font.DemiBold; leftPadding: 14
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassButton { id: fwRefresh
+                    label: Backend.firewallBusy ? qsTr("Working…")
+                                                : qsTr("Refresh")
+                    enabled: !Backend.firewallBusy
+                    onClicked: Backend.refreshFirewallApps() } }
+            Rectangle { width: parent.width; radius: 14
+                color: Theme.grouped; border.color: Theme.separator
+                border.width: 1; implicitHeight: fwCol.implicitHeight
+                Column { id: fwCol; width: parent.width
+                    Text { visible: Backend.firewallAppRules.length === 0
+                        width: parent.width; leftPadding: 14
+                        rightPadding: 14; topPadding: 14
+                        bottomPadding: 14; wrapMode: Text.WordWrap
+                        text: Backend.firewallBusy
+                            ? qsTr("Reading listening apps and firewalld ports…")
+                            : Backend.firewallError.length > 0
+                              ? qsTr("Per-app rules could not be read — see the error below.")
+                              : qsTr("No apps are listening for incoming connections.")
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    Repeater { model: Backend.firewallAppRules
+                        delegate: Item { id: fwApp
+                            required property var modelData
+                            required property int index
+                            width: parent ? parent.width : 520
+                            implicitHeight: 52
+                            Column { anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.right: fwBtns.left
+                                anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                Text { width: parent.width
+                                       elide: Text.ElideRight
+                                       text: fwApp.modelData.app
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                Text { width: parent.width
+                                       elide: Text.ElideRight
+                                       text: qsTr("Port %1/%2 · %3")
+                                           .arg(fwApp.modelData.port)
+                                           .arg(fwApp.modelData.proto)
+                                           .arg(fwApp.modelData.allowed
+                                               ? qsTr("Allowed")
+                                               : qsTr("Blocked"))
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.subhead } }
+                            Row { id: fwBtns; spacing: 8
+                                anchors.right: parent.right
+                                anchors.rightMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                Text { text: qsTr("Allow")
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.subhead
+                                       anchors.verticalCenter: parent.verticalCenter }
+                                GlassToggle {
+                                    on: fwApp.modelData.allowed
+                                    enabled: !Backend.firewallBusy
+                                    label: qsTr("Allow %1")
+                                        .arg(fwApp.modelData.app)
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    onToggled: v =>
+                                        Backend.setFirewallAppAllowed(
+                                            fwApp.modelData.port,
+                                            fwApp.modelData.proto, v) } }
+                            Rectangle { anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.right: parent.right; height: 1
+                                color: Theme.separator
+                                visible: fwApp.index
+                                    < Backend.firewallAppRules.length - 1 } } } } }
+            BackendError { message: Backend.firewallError } }
+
         BackendError { message: root.pane === "Lock Screen"
+                                || root.pane === "Security"
                                 ? Backend.wiredError : "" }
         BackendError { message: root.pane === "Security"
                                 || root.sub === "firewall"
@@ -958,11 +1077,11 @@ Flickable {
             font.pixelSize: Theme.subhead; leftPadding: 14
             rightPadding: 14; lineHeight: Theme.lineHeightBody }
     }
-    // macOS Add User sheet. The accounts backend is pending, so
-    // password fields are disabled and Create stays off — no secret
-    // is collected for an account that cannot be created yet.
+    // macOS Add User sheet. Create runs one pkexec (useradd +
+    // chpasswd from a 0600 file); the secret is cleared from the
+    // fields on submit and never stored by Settings.
     GlassSheet { id: addUserSheet; title: qsTr("Add User")
-        sheetWidth: 460; sheetHeight: 356
+        sheetWidth: 460; sheetHeight: 316
         Component.onCompleted: {
             addUserSheet.parent = root.Window.contentItem
             addUserSheet.anchors.fill = addUserSheet.parent }
@@ -1029,12 +1148,12 @@ Flickable {
                         color: Theme.capsule; border.width: 1
                         border.color: auPw.activeFocus ? Theme.accent
                                                       : Theme.hairline
-                        opacity: 0.45
+                        opacity: 1
                         TextInput { id: auPw; anchors.fill: parent
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             verticalAlignment: TextInput.AlignVCenter
-                            clip: true; enabled: false
+                            clip: true; enabled: true
                             echoMode: TextInput.Password
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.fontSize }
@@ -1042,7 +1161,7 @@ Flickable {
                             anchors.left: parent.left
                             anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Backend pending"); color: Theme.muted
+                            text: qsTr("Password"); color: Theme.muted
                             font.family: Theme.font
                             font.pixelSize: Theme.fontSize } } }
                 Row { spacing: 12
@@ -1055,12 +1174,12 @@ Flickable {
                         color: Theme.capsule; border.width: 1
                         border.color: auPw2.activeFocus ? Theme.accent
                                                       : Theme.hairline
-                        opacity: 0.45
+                        opacity: 1
                         TextInput { id: auPw2; anchors.fill: parent
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             verticalAlignment: TextInput.AlignVCenter
-                            clip: true; enabled: false
+                            clip: true; enabled: true
                             echoMode: TextInput.Password
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.fontSize }
@@ -1068,76 +1187,33 @@ Flickable {
                             anchors.left: parent.left
                             anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Backend pending"); color: Theme.muted
-                            font.family: Theme.font
-                            font.pixelSize: Theme.fontSize } } }
-                Row { spacing: 12
-                    Text { text: qsTr("Password hint"); color: Theme.text; width: 118
-                           horizontalAlignment: Text.AlignRight
-                           anchors.verticalCenter: parent.verticalCenter
-                           font.family: Theme.font
-                           font.pixelSize: Theme.fontSize }
-                    Rectangle { width: 232; height: 30; radius: 15
-                        color: Theme.capsule; border.width: 1
-                        border.color: auHint.activeFocus ? Theme.accent
-                                                      : Theme.hairline
-                        opacity: 0.45
-                        TextInput { id: auHint; anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            verticalAlignment: TextInput.AlignVCenter
-                            clip: true; enabled: false
-                            echoMode: TextInput.Normal
-                            color: Theme.text; font.family: Theme.font
-                            font.pixelSize: Theme.fontSize }
-                        Text { visible: auHint.text.length === 0
-                            anchors.left: parent.left
-                            anchors.leftMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Backend pending"); color: Theme.muted
+                            text: qsTr("Password"); color: Theme.muted
                             font.family: Theme.font
                             font.pixelSize: Theme.fontSize } } }
             Text { width: parent.width; wrapMode: Text.WordWrap
-                   text: qsTr("Creating accounts needs the accounts backend, which is not wired yet. Nothing entered here is saved.")
+                   text: qsTr("Administrator approval may be asked. The password is passed to chpasswd in a private file and is not saved by Settings.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.18 }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
                               onClicked: addUserSheet.close() }
                 GlassButton { label: qsTr("Create User"); primary: true
-                              enabled: false; opacity: 0.45 } } } }
+                              enabled: auAcct.text.length > 0
+                                       && auPw.text.length > 0
+                                       && auPw.text === auPw2.text
+                                       && !Backend.usersBusy
+                              onClicked: {
+                                  Backend.addUser(auName.text.trim(),
+                                                  auAcct.text.trim(),
+                                                  auPw.text)
+                                  auPw.text = ""; auPw2.text = ""
+                                  addUserSheet.close() } } } } }
     GlassSheet { id: changePwSheet; title: qsTr("Change Password")
-        sheetWidth: 460; sheetHeight: 316
+        sheetWidth: 460; sheetHeight: 276
         Component.onCompleted: {
             changePwSheet.parent = root.Window.contentItem
             changePwSheet.anchors.fill = changePwSheet.parent }
         Column { anchors.fill: parent; spacing: 12
-                Row { spacing: 12
-                    Text { text: qsTr("Current password"); color: Theme.text; width: 118
-                           horizontalAlignment: Text.AlignRight
-                           anchors.verticalCenter: parent.verticalCenter
-                           font.family: Theme.font
-                           font.pixelSize: Theme.fontSize }
-                    Rectangle { width: 232; height: 30; radius: 15
-                        color: Theme.capsule; border.width: 1
-                        border.color: cpCur.activeFocus ? Theme.accent
-                                                      : Theme.hairline
-                        opacity: 0.45
-                        TextInput { id: cpCur; anchors.fill: parent
-                            anchors.leftMargin: 12
-                            anchors.rightMargin: 12
-                            verticalAlignment: TextInput.AlignVCenter
-                            clip: true; enabled: false
-                            echoMode: TextInput.Password
-                            color: Theme.text; font.family: Theme.font
-                            font.pixelSize: Theme.fontSize }
-                        Text { visible: cpCur.text.length === 0
-                            anchors.left: parent.left
-                            anchors.leftMargin: 12
-                            anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Backend pending"); color: Theme.muted
-                            font.family: Theme.font
-                            font.pixelSize: Theme.fontSize } } }
                 Row { spacing: 12
                     Text { text: qsTr("New password"); color: Theme.text; width: 118
                            horizontalAlignment: Text.AlignRight
@@ -1148,12 +1224,12 @@ Flickable {
                         color: Theme.capsule; border.width: 1
                         border.color: cpNew.activeFocus ? Theme.accent
                                                       : Theme.hairline
-                        opacity: 0.45
+                        opacity: 1
                         TextInput { id: cpNew; anchors.fill: parent
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             verticalAlignment: TextInput.AlignVCenter
-                            clip: true; enabled: false
+                            clip: true; enabled: true
                             echoMode: TextInput.Password
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.fontSize }
@@ -1161,7 +1237,7 @@ Flickable {
                             anchors.left: parent.left
                             anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Backend pending"); color: Theme.muted
+                            text: qsTr("Password"); color: Theme.muted
                             font.family: Theme.font
                             font.pixelSize: Theme.fontSize } } }
                 Row { spacing: 12
@@ -1174,12 +1250,12 @@ Flickable {
                         color: Theme.capsule; border.width: 1
                         border.color: cpNew2.activeFocus ? Theme.accent
                                                       : Theme.hairline
-                        opacity: 0.45
+                        opacity: 1
                         TextInput { id: cpNew2; anchors.fill: parent
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             verticalAlignment: TextInput.AlignVCenter
-                            clip: true; enabled: false
+                            clip: true; enabled: true
                             echoMode: TextInput.Password
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.fontSize }
@@ -1187,17 +1263,23 @@ Flickable {
                             anchors.left: parent.left
                             anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            text: qsTr("Backend pending"); color: Theme.muted
+                            text: qsTr("Password"); color: Theme.muted
                             font.family: Theme.font
                             font.pixelSize: Theme.fontSize } } }
             Text { width: parent.width; wrapMode: Text.WordWrap
-                   text: qsTr("Changing your password needs the accounts backend, which is not wired yet. No password is collected here.")
+                   text: qsTr("Administrator approval replaces the current-password check. The new password is passed to chpasswd in a private file and is not saved by Settings.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.18 }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
                               onClicked: changePwSheet.close() }
                 GlassButton { label: qsTr("Change Password")
-                              primary: true; enabled: false
-                              opacity: 0.45 } } } }
+                              primary: true
+                              enabled: cpNew.text.length > 0
+                                       && cpNew.text === cpNew2.text
+                                       && !Backend.usersBusy
+                              onClicked: {
+                                  Backend.changePassword(cpNew.text)
+                                  cpNew.text = ""; cpNew2.text = ""
+                                  changePwSheet.close() } } } } }
 }
