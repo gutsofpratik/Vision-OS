@@ -122,3 +122,16 @@ Flickable {
             SettingsRow { label: qsTr("Night Shift")
                 detail: qsTr("Saved preference; compositor integration pending")
                 GlassToggle { on: dprefs.nightShift
+                    onToggled: v => dprefs.nightShift = v } }
+            SettingsRow { label: qsTr("True Tone")
+                detail: qsTr("Saved preference; sensor integration pending")
+                last: true
+                GlassToggle { on: dprefs.trueTone
+                    onToggled: v => dprefs.trueTone = v } } }
+        Text { text: qsTr("Resolution and arrangement aren't available yet.")
+               color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead
+               wrapMode: Text.WordWrap; width: parent.width }
+        GlassButton { label: Backend.displayBusy ? qsTr("Working…") : qsTr("Refresh")
+                      enabled: !Backend.displayBusy
+                      onClicked: Backend.refreshDisplay() } }
+}
