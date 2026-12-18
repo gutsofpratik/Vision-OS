@@ -39,6 +39,9 @@ Window {
                                         ? win.submenu : win.lastSubmenu
     property real menuX: 14
     property int highlight: -1
+    property int highlightRow: 0
+    onHighlightChanged: if (win.highlight >= 0)
+                            win.highlightRow = win.highlight
     readonly property var titles: {
         var t = ["Vision", FocusedApp.appName]
         var menus = FocusedApp.menus
@@ -89,6 +92,9 @@ Window {
     property var submenu: []
     property string submenuFor: ""
     property int subHighlight: -1
+    property int subHighlightRow: 0
+    onSubHighlightChanged: if (win.subHighlight >= 0)
+                               win.subHighlightRow = win.subHighlight
     property real submenuY: 32
     onOpenMenuChanged: { if (win.openMenu !== "")
                              win.lastMenu = win.openMenu
@@ -294,7 +300,7 @@ Window {
                 anchors.verticalCenter: parent.verticalCenter
                 color: win.openMenu === title.modelData ? Theme.off
                      : titleHover.hovered ? Theme.card : "transparent"
-                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Text { id: titleText; anchors.centerIn: parent; text: title.modelData
                        color: Theme.text; font.family: Theme.font; font.pixelSize: 13
                        font.bold: title.modelData === "Vision" || title.modelData === FocusedApp.appName }
@@ -355,29 +361,43 @@ Window {
                 color: Theme.text; visible: System.volume >= 0 && win.showSound
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
-            SystemIcon { name: "battery"; width: 20; height: 16
+            Rectangle { width: battRow.implicitWidth + 12; height: 22; radius: 6
                 anchors.verticalCenter: parent.verticalCenter
-                color: Theme.text; visible: System.battery >= 0 && win.showBattery }
-            Text { text: System.battery >= 0 ? System.battery + "%" : ""
-                   visible: System.battery >= 0 && win.showBattery
-                            && win.showBatteryPct
-                   anchors.verticalCenter: parent.verticalCenter
-                   color: Theme.text; font.family: Theme.font; font.pixelSize: 13 }
+                visible: System.battery >= 0 && win.showBattery
+                color: hoverBattery.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                Row { id: battRow; anchors.centerIn: parent; spacing: 4
+                    SystemIcon { name: "battery"; width: 20; height: 16
+                        level: System.battery
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: System.battery <= 20 ? Theme.danger
+                                                     : Theme.text }
+                    Text { text: System.battery + "%"
+                           visible: win.showBatteryPct
+                           anchors.verticalCenter: parent.verticalCenter
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: 13 } }
+                HoverHandler { id: hoverBattery }
+                MouseArea { anchors.fill: parent
+                            onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showSearch
                 color: hoverSearch.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "search"
                        width: 16; height: 16; color: Theme.text }
                 HoverHandler { id: hoverSearch }
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleSearch() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 color: hoverControlCentre.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "control-centre"
                        width: 16; height: 16; color: Theme.text }
                 HoverHandler { id: hoverControlCentre }
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 color: hoverWidgets.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "widgets"
                        width: 16; height: 16; color: Theme.text }
                 HoverHandler { id: hoverWidgets }
@@ -390,7 +410,14 @@ Window {
             // badge counts centre items; referencing Notifications here
             // also instantiates the singleton (and its D-Bus server)
             // at shell startup.
-            Row { spacing: 5; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: clockRow.implicitWidth + 12; height: 22; radius: 6
+                anchors.verticalCenter: parent.verticalCenter
+                color: hoverClock.hovered ? Theme.off : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+                HoverHandler { id: hoverClock }
+                MouseArea { anchors.fill: parent
+                            onClicked: ShellState.toggleNotifications() }
+            Row { id: clockRow; spacing: 5; anchors.centerIn: parent
                 Rectangle { width: 16; height: 16; radius: 8; color: Theme.accent
                             visible: Notifications.count > 0
                             anchors.verticalCenter: parent.verticalCenter
@@ -409,8 +436,7 @@ Window {
                        Timer { interval: win.clockSeconds ? 1000 : 10000
                                running: true; repeat: true
                                onTriggered: clock.tick() }
-                       MouseArea { anchors.fill: parent
-                                   onClicked: ShellState.toggleNotifications() } } }
+                       } } }
         }
     GlassPanel { id: menuPanel
         visible: win.openMenu !== "" || opacity > 0.01
@@ -420,28 +446,37 @@ Window {
         opacity: win.openMenu !== "" ? 1 : 0
         scale: win.openMenu !== "" ? 1 : 0.97
         transformOrigin: Item.TopLeft
-        Behavior on x { SpringAnimation { spring: Theme.springPanel
+        Behavior on x { enabled: menuPanel.opacity > 0.5
+                        && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.1 } }
-        Behavior on height { SpringAnimation { spring: Theme.springPanel
+        Behavior on height { enabled: menuPanel.opacity > 0.5
+                             && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.1 } }
         Behavior on opacity { NumberAnimation {
             duration: win.openMenu !== "" ? Theme.popInMs : Theme.popOutMs
             easing.type: Easing.OutQuint } }
-        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         // Sliding highlight pill (one pill glides between rows).
-        Rectangle { x: 6; width: menuPanel.width - 12; height: 28; radius: 6
+        Rectangle { id: menuPill; x: 6; width: menuPanel.width - 12
+            height: 28; radius: 6
             color: Theme.accent
             y: 6 + win.itemY(win.itemsFor(win.shownMenu),
-                              Math.max(0, win.highlight))
+                              win.highlightRow)
             opacity: win.openMenu !== "" && win.highlight >= 0
                      && win.itemsFor(win.shownMenu)[win.highlight]
                      && !win.itemsFor(win.shownMenu)[win.highlight].sep
                      && win.itemsFor(win.shownMenu)[win.highlight].enabled !== false
                      ? 1 : 0
-            Behavior on y { SpringAnimation { spring: Theme.springSnap
+            Behavior on y { enabled: menuPill.opacity > 0.5
+                            && !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.1 } }
-            Behavior on opacity { NumberAnimation { duration: 90 } } }
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.reduceMotion ? 0 : 90 } } }
         Column { id: menuCol; anchors.left: parent.left; anchors.right: parent.right
                  anchors.top: parent.top; anchors.margins: 6; spacing: 0
             Repeater { model: win.itemsFor(win.shownMenu)
@@ -461,6 +496,10 @@ Window {
                                   ? "white" : Theme.text
                            font.family: Theme.font; font.pixelSize: 12 }
                     Text { anchors.left: parent.left; anchors.leftMargin: 26
+                           anchors.right: parent.right
+                           anchors.rightMargin: menuItem.modelData.submenu
+                                                ? 30 : 64
+                           elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            visible: !menuItem.modelData.sep
                            text: menuItem.modelData.label || ""
@@ -509,30 +548,40 @@ Window {
 
     GlassPanel { id: submenuPanel
         visible: win.submenu.length > 0 || opacity > 0.01
-        x: Math.min(menuPanel.x + menuPanel.width - 4,
-                    Math.max(6, win.width - width - 6))
+        x: menuPanel.x + menuPanel.width - 4 + width <= win.width - 6
+           ? menuPanel.x + menuPanel.width - 4
+           : Math.max(6, menuPanel.x - width + 4)
         y: win.submenuY
         width: 220; height: subCol.implicitHeight + 12; radius: 14
         color: Theme.glassStrong
         opacity: win.submenu.length > 0 ? 1 : 0
         scale: win.submenu.length > 0 ? 1 : 0.97
         transformOrigin: Item.TopLeft
-        Behavior on y { SpringAnimation { spring: Theme.springPanel
+        Behavior on y { enabled: submenuPanel.opacity > 0.5
+                        && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.1 } }
-        Behavior on height { SpringAnimation { spring: Theme.springPanel
+        Behavior on height { enabled: submenuPanel.opacity > 0.5
+                             && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.1 } }
         Behavior on opacity { NumberAnimation {
             duration: win.submenu.length > 0 ? Theme.popInMs : Theme.popOutMs
             easing.type: Easing.OutQuint } }
-        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
-        Rectangle { x: 6; width: submenuPanel.width - 12; height: 28
+        Rectangle { id: subPill; x: 6; width: submenuPanel.width - 12
+            height: 28
             radius: 6; color: Theme.accent
-            y: 6 + Math.max(0, win.subHighlight) * 28
+            y: 6 + win.subHighlightRow * 28
             opacity: win.submenu.length > 0 && win.subHighlight >= 0 ? 1 : 0
-            Behavior on y { SpringAnimation { spring: Theme.springSnap
+            Behavior on y { enabled: subPill.opacity > 0.5
+                            && !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.1 } }
-            Behavior on opacity { NumberAnimation { duration: 90 } } }
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.reduceMotion ? 0 : 90 } } }
         Column { id: subCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
                  anchors.margins: 6; spacing: 0
@@ -547,6 +596,8 @@ Window {
                                   ? "white" : Theme.text
                            font.family: Theme.font; font.pixelSize: 12 }
                     Text { anchors.left: parent.left; anchors.leftMargin: 26
+                           anchors.right: parent.right
+                           anchors.rightMargin: 10; elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: subItem.modelData.label || ""
                            color: win.subHighlight === subItem.index
