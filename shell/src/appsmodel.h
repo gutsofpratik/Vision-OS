@@ -1,6 +1,7 @@
 #pragma once
 #include <QAbstractListModel>
 #include <QtQml/qqmlregistration.h>
+#include <QFileSystemWatcher>
 #include <QHash>
 #include <QVector>
 #include <QVariantList>
@@ -14,10 +15,19 @@ class AppsModel : public QAbstractListModel {
     QML_SINGLETON
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(QVariantList dock READ dock NOTIFY countChanged)
+    // Freedesktop Trash (~/.local/share/Trash): real on-disk state so the
+    // Dock can show empty/full and offer Empty Trash. trashCount counts
+    // entries in Trash/files (the items a file manager would list).
+    Q_PROPERTY(int trashCount READ trashCount NOTIFY trashChanged)
+    Q_PROPERTY(bool trashEmpty READ trashEmpty NOTIFY trashChanged)
+    Q_PROPERTY(QString trashPath READ trashPath CONSTANT)
 public:
     enum Roles { NameRole=Qt::UserRole+1, ExecRole, IconRole, CommentRole, TerminalRole,
                  KeywordsRole, CategoriesRole };
     explicit AppsModel(QObject* parent=nullptr);
+    int trashCount() const { return m_trashCount; }
+    bool trashEmpty() const { return m_trashCount <= 0; }
+    QString trashPath() const;
     int rowCount(const QModelIndex& = {}) const override { return m_apps.size(); }
     QVariant data(const QModelIndex& i, int role) const override;
     QHash<int,QByteArray> roleNames() const override;
@@ -32,10 +42,27 @@ public:
     Q_INVOKABLE bool openPath(const QString& path) const;
     Q_INVOKABLE bool launch(int row) const;
     Q_INVOKABLE bool launchExec(const QString& exec, bool terminal=false) const;
+    // Dock stacks: open the real location in Files (trash:// for Trash,
+    // the Downloads folder path for Downloads), never bare Files home.
+    // Falls back to the system handler for trash:/// only when the
+    // glass-files binary cannot be started at all.
+    Q_INVOKABLE bool openTrash() const;
+    Q_INVOKABLE bool openDownloads() const;
+    Q_INVOKABLE void refreshTrash();
+    // Permanently delete everything in Trash/files + Trash/info.
+    // Only ever touches those two directories; symlinks are unlinked,
+    // never followed. Returns false if anything could not be removed.
+    Q_INVOKABLE bool emptyTrash();
 signals:
     void countChanged();
+    void trashChanged();
 private:
     QString resolveIcon(const QString& icon);
+    QString trashFilesDir() const;
+    QString trashInfoDir() const;
+    bool launchProgram(const QString& program, const QStringList& args) const;
     QVector<AppEntry> m_apps;
+    int m_trashCount = 0;
+    QFileSystemWatcher m_trashWatcher;
     QHash<QString,QString> m_iconCache;
 };
