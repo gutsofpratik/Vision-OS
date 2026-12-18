@@ -195,7 +195,6 @@ Flickable {
             "sound-play-user-interface-sound-effects",
             "sound-play-feedback-when-volume-is-changed",
             "sound-play-sound-on-startup",
-            "notif-app-play-sound-for-notifications"
             ].indexOf(rw.key) >= 0
         function getPref(fallback) {
             if (rw.shared) {
