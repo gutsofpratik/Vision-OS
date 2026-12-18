@@ -8,6 +8,7 @@
 #include <QVariantMap>
 #include <cmath>
 #include <cstdio>
+#include <limits>
 
 static int failures = 0;
 static void check(bool ok, const QString& what) {
@@ -25,6 +26,17 @@ static QVariantList points(const QVariantMap& g, int i = 0) {
     return series(g).at(i).toMap().value("points").toList();
 }
 static bool near(double a, double b) { return std::fabs(a - b) < 1e-9; }
+// y of the sampled point at exactly x (NaN when absent). Look up by
+// x value, never by index: undefined samples are dropped, so indices
+// shift (DEG tan drops the +-90 endpoints: 239 points, not 241).
+static double yAtX(const QVariantList& pts, double x) {
+    for (const QVariant& v : pts) {
+        const QVariantMap p = v.toMap();
+        if (near(p.value("x").toDouble(), x))
+            return p.value("y").toDouble();
+    }
+    return std::numeric_limits<double>::quiet_NaN();
+}
 
 int main(int argc, char* argv[]) {
     QCoreApplication app(argc, argv);
@@ -103,11 +115,10 @@ int main(int argc, char* argv[]) {
     // tan in degrees vs radians really uses the angle mode.
     QVariantMap gd = graph(calc, "y = tan(x)", true, -90, 90);
     QVariantMap gr = graph(calc, "y = tan(x)", false, -90, 90);
-    check(std::fabs(points(gd).at(160).toMap().value("y").toDouble()
+    check(std::fabs(yAtX(points(gd), 30)
                     - std::tan(30 * M_PI / 180)) < 1e-6,
           "tan(x) honours DEG mode at x=30");
-    check(std::fabs(points(gr).at(160).toMap().value("y").toDouble()
-                    - std::tan(30.0)) < 1e-6,
+    check(std::fabs(yAtX(points(gr), 30) - std::tan(30.0)) < 1e-6,
           "tan(x) honours RAD mode at x=30");
 
     // Multiple series share one range; cap at 6 with honest total.
@@ -118,6 +129,15 @@ int main(int argc, char* argv[]) {
     check(g.value("total").toInt() == 8 && series(g).size() == 6
               && g.value("truncated").toBool(),
           "8 graph lines: 6 series, total/truncated honest");
+
+    // Digit-before-x counts as the variable (above: 1x..8x), also in
+    // a conversion; x glued into a longer name does not.
+    check(graph(calc, "y = 2x km in mi").value("total").toInt() == 1,
+          "y=2x km in mi graphs (digit before x in a conversion)");
+    check(graph(calc, "y = x2").value("total").toInt() == 0
+              && graph(calc, "y = xy").value("total").toInt() == 0
+              && graph(calc, "y = ax").value("total").toInt() == 0,
+          "x2 / xy / ax are names, not the graph variable");
 
     // Bad domain falls back to [-10, 10].
     g = graph(calc, "y = x", false, 5, 5);
