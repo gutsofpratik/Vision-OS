@@ -2,6 +2,7 @@
 #include <QCryptographicHash>
 #include <QFile>
 
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
@@ -44,6 +45,7 @@ void restrictFile(const QString& path) {
 
 PasswordsBackend::PasswordsBackend(QObject* parent) : QObject(parent) {
     m_entries = loadList(QStringLiteral("vault.json"));
+    m_deleted = loadList(QStringLiteral("deleted.json"));
 }
 QString PasswordsBackend::vaultPath() const { return dataFile(QStringLiteral("vault.json")); }
 bool PasswordsBackend::hasPassphrase() const { return QFile::exists(passFile()); }
@@ -70,8 +72,12 @@ bool PasswordsBackend::unlock(const QString& pass) {
 }
 void PasswordsBackend::lock() { m_locked = true; m_error.clear(); emit changed(); }
 void PasswordsBackend::persist() {
-    bool ok = saveList(QStringLiteral("vault.json"), m_entries);
-    if (ok) restrictFile(vaultPath());
+    bool ok = saveList(QStringLiteral("vault.json"), m_entries)
+        && saveList(QStringLiteral("deleted.json"), m_deleted);
+    if (ok) {
+        restrictFile(vaultPath());
+        restrictFile(dataFile(QStringLiteral("deleted.json")));
+    }
     m_error = ok ? QString()
         : QStringLiteral("Could not write vault.json in the app data folder.");
     emit changed();
@@ -90,6 +96,27 @@ void PasswordsBackend::removeEntry(const QString& id) {
     if (m_locked) return;
     for (int i = 0; i < m_entries.size(); ++i)
         if (m_entries[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            QVariantMap gone = m_entries[i].toMap();
+            gone[QStringLiteral("deletedAt")] =
+                QDateTime::currentDateTime().toString(Qt::ISODate);
+            m_deleted.prepend(gone);
             m_entries.removeAt(i); break; }
+    persist();
+}
+void PasswordsBackend::restoreEntry(const QString& id) {
+    if (m_locked) return;
+    for (int i = 0; i < m_deleted.size(); ++i)
+        if (m_deleted[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            QVariantMap back = m_deleted[i].toMap();
+            back.remove(QStringLiteral("deletedAt"));
+            m_entries.prepend(back);
+            m_deleted.removeAt(i); break; }
+    persist();
+}
+void PasswordsBackend::purgeDeleted(const QString& id) {
+    if (m_locked) return;
+    for (int i = 0; i < m_deleted.size(); ++i)
+        if (m_deleted[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            m_deleted.removeAt(i); break; }
     persist();
 }

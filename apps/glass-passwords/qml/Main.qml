@@ -16,6 +16,7 @@ GlassWindow {
     }
 
     property string selectedId: ""
+    property string deletedId: ""
     property bool reveal: false
     function tryUnlock() {
         const ok = Passwords.hasPassphrase ? Passwords.unlock(passInput.text)
@@ -43,7 +44,7 @@ GlassWindow {
     }
     GlassAlert { id: deleteAlert; destructive: true
         title: qsTr("Delete this entry?")
-        message: qsTr("The saved entry will be removed from this device. This cannot be undone.")
+        message: qsTr("The entry moves to Recently Deleted in the sidebar, where it can be restored or deleted permanently.")
         confirmLabel: qsTr("Delete")
         onConfirmed: { Passwords.removeEntry(win.selectedId)
                        win.selectedId = ""; win.reveal = false } }
@@ -125,7 +126,18 @@ GlassWindow {
                     SidebarItem { required property var modelData
                         label: modelData.title
                         selected: win.selectedId === modelData.id
-                        onClicked: { win.selectedId = modelData.id; win.reveal = false } } } } }
+                        onClicked: { win.selectedId = modelData.id; win.reveal = false } } }
+                Text { visible: Passwords.deletedEntries.length > 0
+                       x: 16; topPadding: 14; bottomPadding: 4
+                       text: qsTr("Recently Deleted")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: 12; font.weight: Font.DemiBold }
+                Repeater { model: Passwords.deletedEntries
+                    SidebarItem { required property var modelData
+                        label: modelData.title
+                        selected: win.deletedId === modelData.id
+                        onClicked: { win.deletedId = modelData.id
+                                     win.selectedId = "" } } } } }
         Rectangle { width: 1; height: parent.height; color: Theme.hairline }
         Column { width: parent.width - 301; height: parent.height; spacing: 10
             Item { width: 1; height: 8 }
@@ -149,7 +161,15 @@ GlassWindow {
                               onClicked: win.reveal = !win.reveal }
                 GlassButton { label: qsTr("Delete entry")
                               enabled: win.selectedId.length > 0
-                              onClicked: deleteAlert.open() } }
+                              onClicked: deleteAlert.open() }
+                GlassButton { label: qsTr("Restore deleted")
+                              visible: win.deletedId.length > 0
+                              onClicked: { Passwords.restoreEntry(win.deletedId)
+                                           win.deletedId = "" } }
+                GlassButton { label: qsTr("Delete permanently")
+                              visible: win.deletedId.length > 0
+                              onClicked: { Passwords.purgeDeleted(win.deletedId)
+                                           win.deletedId = "" } } }
             Text { x: 16; width: parent.width - 32; wrapMode: Text.Wrap
                    color: Theme.text; font.family: Theme.monoFont; font.pixelSize: Theme.fontSize
                    text: win.detailText() }

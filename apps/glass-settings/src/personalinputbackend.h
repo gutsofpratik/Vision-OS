@@ -295,6 +295,10 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(QString secretService READ secretService NOTIFY changed)
     Q_PROPERTY(QString wifiProfiles READ wifiProfiles NOTIFY changed)
+    // Passwords & Keys > Deleted: count in glass-passwords'
+    // deleted.json (titles/secrets are not read here).
+    Q_PROPERTY(QString deletedPasswords READ deletedPasswords
+               NOTIFY changed)
     Q_PROPERTY(QString dragStyle READ dragStyle NOTIFY changed)
     Q_PROPERTY(QString mouseDevices READ mouseDevices NOTIFY changed)
     Q_PROPERTY(QString castTargets READ castTargets NOTIFY changed)
@@ -408,6 +412,7 @@ public:
     bool fnStandardKeys() const { return m_fnStandardKeys; }
     QString secretService() const { return m_secretService; }
     QString wifiProfiles() const { return m_wifiProfiles; }
+    QString deletedPasswords() const { return m_deletedPasswords; }
     QString dragStyle() const { return m_dragStyle; }
     QString castTargets() const { return m_castTargets; }
     QString automationSummary() const { return m_automationSummary; }
@@ -584,7 +589,7 @@ private:
     QString m_backgroundServices, m_dragStyle, m_mouseDevices;
     QString m_castTargets, m_automationSummary;
     bool m_firewallBlockAll = false;
-    QString m_secretService, m_wifiProfiles;
+    QString m_secretService, m_wifiProfiles, m_deletedPasswords;
     QString m_calendarSystem, m_searchShortcut, m_addedExtensions;
     QString m_privateFolders;
     QString m_backupAuto, m_lastBackup, m_oldestBackup, m_rootVolume;

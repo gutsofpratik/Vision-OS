@@ -5,6 +5,8 @@
 #include <QMap>
 #include <QFile>
 #include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QProcess>
 #include <QRegularExpression>
 #include <QSaveFile>
@@ -1066,6 +1068,26 @@ void PersonalInputBackend::readAll() {
             m_wifiProfiles = err.isEmpty()
                 ? tr("NetworkManager unreachable")
                 : err.left(120);
+        }
+    }
+
+    // Deleted passwords: glass-passwords moves removed entries
+    // to deleted.json in its app-data folder (org GlassOS, app
+    // glass-passwords). Count only; nothing in the file is
+    // shown here. Missing file = nothing deleted yet.
+    {
+        const QString path = QStandardPaths::writableLocation(
+                                 QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/GlassOS/glass-passwords/deleted.json");
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly)) {
+            m_deletedPasswords = tr("None");
+        } else {
+            const QJsonDocument doc =
+                QJsonDocument::fromJson(f.readAll());
+            const int n = doc.isArray() ? doc.array().size() : 0;
+            m_deletedPasswords = n == 0 ? tr("None")
+                : tr("%1 in Recently Deleted").arg(n);
         }
     }
 
