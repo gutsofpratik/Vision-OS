@@ -451,3 +451,23 @@ the backup/startup-disk/language/dictionary/login-items
 subpages: stays running, only the known missing-wallpaper-asset
 lines. Screenshot QA and hardware checks (snapper config,
 BootNext, hid_apple) remain the coordinator's step.
+
+## Dec 19, 2026 — 1675 chunk (Connect + Personal pending, Weather depth)
+Connect pending mentions 20 → 13, Personal 110 → 103. Newly
+wired, all re-read confirmed, never faked: Ask to join hotspots
+(5-min user timer, SSID name match stated honestly, Ask/Automatic),
+Allow VPN over metered (timer downs VPNs on metered links when
+off), Bluetooth internet sharing (NetworkManager NAP profile),
+Bluetooth audio automatic switching (module-switch-on-connect),
+Optimise video streaming on battery (timer), Restart after power
+failure + Start up on lid open (firmware-attributes sysfs, honest
+unknown when firmware exposes neither). Personal/shell: Hide
+previews while screen sharing + When mirroring/sharing (shell
+detects PipeWire screencast, mirrored outputs, remote-desktop
+servers; holds non-critical banners, blanks previews), Speak
+typing feedback (shell text fields → gated speech). Weather:
+saved-place reorder (chevrons, menu, Ctrl+Shift+Up/Down,
+selection follows, persisted). Still honestly pending: Limit IP
+tracking (no relay), ear detection/mic side/noise control (no
+device API), Stage/Spaces, AutoFill, Handoff/AirPlay servers,
+dictation/gestures. VM/Arch session proof still owed.
