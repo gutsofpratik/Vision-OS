@@ -26,7 +26,9 @@ Programmer, Convert, RPN Mode, Math Notes…** with checkmarks.
 - **Math Notes**: one calculation per line, answers live on the right
   from the same parser; `rent = 12400` assigns a variable usable on
   later lines (redefinition wins downward, reserved names rejected);
-  non-calculation lines stay as notes.
+  unit conversion inside expressions (`5 km in mi`, `100 °C in °F`,
+  assignable, same exact factors as Convert; cross-category lines
+  stay notes); non-calculation lines stay as notes.
 - **Parser** (C++, no eval): implicit multiplication (`2π`, `3(1+2)`),
   factorial, percent-postfix vs modulo, scientific notation, `ans`,
   DEG/RAD, named domain errors (never NaN), grouped formatting.
@@ -49,5 +51,4 @@ Debugging team 2 (Dec 18, 2026): macOS percent context
 named domain error instead of 1.6e16, large integers no longer
 format as "1e+15" (999,999,999,999,999 grouped). Still missing
 (backend-pending): currency conversion (needs a rates source,
-never faked), Math Notes graphs, unit conversion
-inside expressions.
+never faked), Math Notes graphs.
