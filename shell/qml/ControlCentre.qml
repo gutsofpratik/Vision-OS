@@ -747,3 +747,110 @@ Window {
                                 color: Theme.text }
                             HoverHandler { id: backHover }
                             MouseArea { id: backArea; anchors.fill: parent
+                                anchors.margins: -4
+                                onClicked: win.view = "main" } }
+                        Text { anchors.verticalCenter: parent.verticalCenter
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 17; font.bold: true
+                               opacity: win.detailStage(2)
+                           transform: Translate { y: (1 - win.detailStage(2)) * 10 }
+                           text: win.view === "wifi" ? "Wi-Fi"
+                                   : win.view === "bluetooth" ? "Bluetooth"
+                                   : win.view === "hotspot" ? "Hotspot"
+                                   : win.view === "cast" ? "Screen Cast"
+                                   : win.view === "focus" ? "Focus"
+                                   : win.view === "display" ? "Display"
+                                   : win.view === "sound" ? "Sound"
+                                   : "Edit Controls" } }
+                    // Wi-Fi / Bluetooth detail: real toggle + Settings deep link.
+                    Capsule { width: parent.width
+                        opacity: win.detailStage(1)
+                        transform: Translate { y: (1 - win.detailStage(1)) * 10 }
+                        visible: win.view === "wifi" || win.view === "bluetooth"
+                                 || win.view === "focus"
+                        label: win.view === "wifi" ? "Wi-Fi"
+                             : win.view === "bluetooth" ? "Bluetooth" : "Focus"
+                        icon: win.view === "wifi" ? "wifi"
+                            : win.view === "bluetooth" ? "bluetooth" : "focus"
+                        whiteOn: win.view !== "focus"
+                        on: win.view === "wifi" ? System.wifiOn
+                          : win.view === "bluetooth" ? System.bluetoothOn
+                          : Notifications.focusMode
+                        available: win.view === "wifi" ? System.wifiAvailable
+                                 : win.view === "bluetooth"
+                                   ? System.bluetoothAvailable : true
+                        subtitle: !available ? "Not available"
+                                  : on ? "On" : "Off"
+                        onClicked: {
+                            if (win.view === "focus")
+                                Notifications.setFocusMode(
+                                    !Notifications.focusMode)
+                            else win.status = win.view === "wifi"
+                                ? (System.setWifi(!System.wifiOn) ? ""
+                                   : "Wi-Fi couldn't change")
+                                : (System.setBluetooth(!System.bluetoothOn)
+                                   ? "" : "Bluetooth couldn't change") } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 12; lineHeight: 1.35
+                           text: win.view === "wifi"
+                               ? "Choose a network, see known networks and advanced options in Settings."
+                               : win.view === "bluetooth"
+                               ? "Pair and manage nearby devices in Settings."
+                               : win.view === "hotspot"
+                               ? "Hotspot isn't available on this device yet. Nothing is being shared."
+                               : win.view === "cast"
+                               ? "Screen mirroring isn't available yet. No display is being shared."
+                               : win.view === "focus"
+                               ? "Focus holds banners and quiets Notification Centre until you turn it off. Notifications are kept, never deleted."
+                               : win.view === "display"
+                               ? "Brightness applies immediately. Resolution, refresh rate and colour live in Settings."
+                               : win.view === "sound"
+                               ? "Volume and mute apply immediately. Output devices live in Settings."
+                               : "Choose which controls appear in Control Centre. Changes save immediately." }
+                    Rectangle { width: parent.width; height: 74
+                        visible: win.view === "display" || win.view === "sound"
+                        opacity: win.detailStage(2)
+                        transform: Translate { y: (1 - win.detailStage(2)) * 10 }
+                        radius: 23; color: Theme.card
+                        border.color: Theme.hairline; border.width: 1
+                        Text { anchors.left: parent.left; anchors.leftMargin: 16
+                               anchors.top: parent.top; anchors.topMargin: 11
+                               text: win.view === "display" ? "Brightness" : "Volume"
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 13; font.bold: true }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 16
+                               anchors.top: parent.top; anchors.topMargin: 12
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: 11
+                               text: win.view === "display"
+                                   ? (System.brightness >= 0
+                                      ? System.brightness + "%" : "Not available")
+                                   : (System.volume < 0 ? "Not available"
+                                      : System.volumeMuted ? "Muted"
+                                      : System.volume + "%") }
+                        SliderLike { anchors.left: parent.left
+                            anchors.leftMargin: 16
+                            anchors.right: parent.right; anchors.rightMargin: 16
+                            anchors.bottom: parent.bottom; anchors.bottomMargin: 7
+                            icon: win.view === "display" ? "sun"
+                                  : System.volumeMuted ? "sound-mute" : "sound"
+                            iconRight: win.view === "display" ? "sun" : "sound"
+                            label: win.view === "display"
+                                   ? "Display brightness" : "Sound volume"
+                            enabled: win.view === "display"
+                                     ? System.brightness >= 0 : System.volume >= 0
+                            value: win.view === "display"
+                                   ? Math.max(0, System.brightness)
+                                   : Math.max(0, System.volume)
+                            onMoved: v => {
+                                if (win.view === "display") {
+                                    brightTimer.pending = v; brightTimer.restart()
+                                } else { volTimer.pending = v
+                                         volTimer.restart() } }
+                            onReleased: v => {
+                                if (win.view === "display") {
+                                    brightTimer.stop()
+                                    win.status = System.setBrightness(v)
+                                        ? "" : "Brightness couldn't change"
+                                } else { volTimer.stop()
