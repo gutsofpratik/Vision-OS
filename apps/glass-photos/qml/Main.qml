@@ -942,3 +942,123 @@ GlassWindow {
                                     delegate: Rectangle {
                                         id: tile
                                         required property var modelData
+                                        width: tile.modelData.w
+                                        height: rowItem.modelData.height
+                                        radius: 8; clip: true
+                                        color: Theme.capsule
+                                        Image {
+                                            anchors.fill: parent
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            sourceSize.width: 640
+                                            source: "file://" + tile.modelData.item.path
+                                        }
+                                        Rectangle {
+                                            anchors.fill: parent
+                                            opacity: tileArea.containsMouse ? 1 : 0
+                                            Behavior on opacity { NumberAnimation {
+                                                duration: Theme.fadeMs } }
+                                            gradient: Gradient {
+                                                GradientStop { position: 0.55; color: "transparent" }
+                                                GradientStop { position: 1; color: Qt.rgba(0, 0, 0, 0.55) }
+                                            }
+                                        }
+                                        Text {
+                                            opacity: tileArea.containsMouse ? 1 : 0
+                                            Behavior on opacity { NumberAnimation {
+                                                duration: Theme.fadeMs } }
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 10
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 30
+                                            anchors.bottom: parent.bottom
+                                            anchors.bottomMargin: 8
+                                            text: tile.modelData.item.name
+                                            elide: Text.ElideRight
+                                            color: "white"
+                                            font.family: Theme.font
+                                            font.pixelSize: 12
+                                        }
+                                        Icon {
+                                            visible: tile.modelData.item.favourite
+                                            anchors.top: parent.top
+                                            anchors.right: parent.right
+                                            anchors.margins: 8
+                                            kind: "heart"; filled: true
+                                            stroke: "#ff5a6e"
+                                        }
+                                        Rectangle { anchors.fill: parent
+                                            radius: 8; color: "transparent"
+                                            border.width: 3
+                                            border.color: Theme.accent
+                                            opacity: win.selected
+                                                === tile.modelData.item.path ? 1 : 0
+                                            Behavior on opacity { NumberAnimation {
+                                                duration: Theme.fadeMs } } }
+                                        MouseArea {
+                                            id: tileArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                            onClicked: mouse => {
+                                                win.selected = tile.modelData.item.path
+                                                win.meta = Photos.metadata(tile.modelData.item.path)
+                                                if (mouse.button === Qt.RightButton) {
+                                                    var p = tile.mapToItem(win, mouse.x, mouse.y)
+                                                    tileMenu.path = tile.modelData.item.path
+                                                    tileMenu.rebuild()
+                                                    tileMenu.openAt(p.x, p.y)
+                                                }
+                                            }
+                                            onDoubleClicked: win.openPhoto(tile.modelData.item.path)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Viewer
+                Item {
+                    visible: !!win.current
+                    anchors.fill: parent
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.leftMargin: 4; anchors.rightMargin: 4
+                        anchors.topMargin: 4; anchors.bottomMargin: 96
+                        radius: 14; clip: true
+                        color: Theme.dark ? "#0c0c10" : "#e4e4ea"
+                        TapHandler {
+                            onDoubleTapped: win.zoomScale =
+                                win.zoomScale > 0 ? 0 : 1
+                        }
+                        ParallelAnimation {
+                            id: imgFade
+                            NumberAnimation { target: stageImg; property: "opacity"
+                                from: 0.35; to: 1; duration: Theme.fadeMs
+                                easing.type: Easing.OutCubic }
+                            NumberAnimation { target: stageImg; property: "scale"
+                                from: Theme.reduceMotion ? 1 : 0.988; to: 1
+                                duration: Theme.springMs
+                                easing.type: Easing.OutCubic } }
+                        Flickable {
+                            id: stage
+                            anchors.fill: parent; clip: true
+                            contentWidth: Math.max(width, stageImg.width)
+                            contentHeight: Math.max(height, stageImg.height)
+                            Image {
+                                id: stageImg
+                                x: Math.max(0, (stage.width - width) / 2)
+                                y: Math.max(0, (stage.height - height) / 2)
+                                fillMode: Image.PreserveAspectFit
+                                asynchronous: true
+                                source: win.current ? "file://" + win.current : ""
+                                width: win.zoomScale > 0 && win.meta.width
+                                    ? win.meta.width * win.zoomScale
+                                    : stage.width - 48
+                                height: win.zoomScale > 0 && win.meta.height
+                                    ? win.meta.height * win.zoomScale
+                                    : stage.height - 48
+                            }
+                        }
