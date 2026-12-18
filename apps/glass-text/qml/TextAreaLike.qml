@@ -12,6 +12,10 @@ Rectangle {
     property alias selectionStart: area.selectionStart
     property alias selectionEnd: area.selectionEnd
     property alias textDocument: area.textDocument
+    property alias canUndo: area.canUndo
+    property alias canRedo: area.canRedo
+    function undo() { area.undo() }
+    function redo() { area.redo() }
     property bool readOnly: false
     property bool mono: false
     property bool wrap: true

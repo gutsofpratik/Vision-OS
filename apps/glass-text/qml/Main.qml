@@ -29,6 +29,12 @@ GlassWindow {
         return true
     }
     color: "transparent"
+    // Edit-menu Undo/Redo (menu bar) act on the document, with real
+    // availability published to the shell.
+    canUndo: editor.canUndo
+    canRedo: editor.canRedo
+    onUndoRequested: editor.undo()
+    onRedoRequested: editor.redo()
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
         Theme.glassAlpha = Prefs.glassAlpha
@@ -49,7 +55,10 @@ GlassWindow {
             else win.openPath(args[i])
         }
     }
-    // docs: [{path, text, dirty, status, format}]
+    // docs: [{path, text, savedText, dirty, status, format}]
+    // savedText is the last loaded/saved content; dirty is always
+    // "editor differs from savedText", so undoing back to the saved
+    // text clears the unsaved dot instead of leaving it stuck on.
     property var docs: []
     property int current: -1
     property int pendingClose: -1
@@ -74,7 +83,8 @@ GlassWindow {
         if (win.docs.length === 0) return Doc.defaultPath()
         return "~/Documents/untitled-" + (win.docs.length + 1) + ".txt" }
     function newTab(path, text, format) {
-        win.docs = win.docs.concat([{ path: path, text: text, dirty: false,
+        win.docs = win.docs.concat([{ path: path, text: text,
+                                       savedText: text, dirty: false,
                                        status: qsTr("new document"),
                                        format: format || qsTr("UTF-8 · LF") }])
         win.current = win.docs.length - 1; win.syncEditor() }
@@ -124,6 +134,7 @@ GlassWindow {
         copy[win.current] = Object.assign({}, copy[win.current])
         if (r.ok) { copy[win.current].text = r.text; copy[win.current].path = r.path
                     copy[win.current].format = r.format
+                    copy[win.current].savedText = r.text
                     copy[win.current].dirty = false; copy[win.current].status = qsTr("opened")
                     win.syncing = true; editor.text = r.text; win.syncing = false
                     Doc.noteRecent(r.path) }
@@ -135,7 +146,8 @@ GlassWindow {
         var copy = win.docs.slice()
         copy[win.current] = Object.assign({}, copy[win.current],
                                           { path: pathField.text, text: editor.text })
-        if (r.ok) { copy[win.current].dirty = false
+        if (r.ok) { copy[win.current].savedText = editor.text
+                    copy[win.current].dirty = false
                     copy[win.current].format = r.format
                     copy[win.current].status = r.throughLink
                         ? qsTr("saved through link") : qsTr("saved")
@@ -173,23 +185,17 @@ GlassWindow {
         return items }
     function matchCount() {
         if (!findField.text) return 0
-        var hay = win.matchCase ? editor.text : editor.text.toLowerCase()
-        var ndl = win.matchCase ? findField.text : findField.text.toLowerCase()
-        var n = 0, at = hay.indexOf(ndl)
-        while (at >= 0) { n++; at = hay.indexOf(ndl, at + 1) }
-        return n }
+        return Doc.countMatches(editor.textDocument, findField.text,
+                                win.matchCase) }
     function findNext(backwards) {
         var needle = findField.text
         if (!needle) { win.findStatus = qsTr("Type something to find"); return }
-        var hay = win.matchCase ? editor.text : editor.text.toLowerCase()
-        var ndl = win.matchCase ? needle : needle.toLowerCase()
-        var at
-        if (backwards) {
-            at = hay.lastIndexOf(ndl, Math.max(0, editor.selectionStart - 1))
-            if (at < 0) at = hay.lastIndexOf(ndl) }
-        else {
-            at = hay.indexOf(ndl, editor.cursorPosition)
-            if (at < 0) at = hay.indexOf(ndl, 0) }
+        // Same backend search as the count and Replace All, so the
+        // highlighted match is always one of the counted matches.
+        var at = Doc.findMatch(editor.textDocument, needle,
+                               backwards ? editor.selectionStart
+                                         : editor.cursorPosition,
+                               backwards, win.matchCase)
         if (at < 0) { win.findStatus = qsTr("Not found"); return }
         editor.selectAndShow(at, at + needle.length)
         win.findStatus = qsTr("%1 matches").arg(win.matchCount()) }
@@ -200,28 +206,33 @@ GlassWindow {
                                     : sel.toLowerCase() === findField.text.toLowerCase()
         if (!matches) { win.findNext(false); return }
         var at = editor.selectionStart
-        editor.text = editor.text.substring(0, at) + replaceField.text
-                    + editor.text.substring(editor.selectionEnd)
+        // Edit the document, never assign editor.text: assignment
+        // would wipe the undo stack.
+        var r = Doc.replaceRange(editor.textDocument, at,
+                                 editor.selectionEnd, replaceField.text)
+        if (!r.ok) { win.findStatus = qsTr("could not replace: %1").arg(r.error); return }
         editor.selectAndShow(at, at + replaceField.text.length)
-        win.markDirty(); win.findNext(false) }
+        win.findNext(false) }
     function replaceAll() {
         if (!findField.text) { win.findStatus = qsTr("Type something to find"); return }
-        var count = 0, out = "", hay = editor.text, i = 0
-        var hayCmp = win.matchCase ? hay : hay.toLowerCase()
-        var ndl = win.matchCase ? findField.text : findField.text.toLowerCase()
-        while (true) {
-            var at = hayCmp.indexOf(ndl, i)
-            if (at < 0) { out += hay.substring(i); break }
-            out += hay.substring(i, at) + replaceField.text; i = at + ndl.length; count++ }
-        if (count > 0) { editor.text = out; win.markDirty() }
-        win.findStatus = count === 1 ? qsTr("replaced 1 occurrence")
-                                     : qsTr("replaced %1 occurrences").arg(count) }
-    function markDirty() {
+        // One backend edit block over the real document: the whole
+        // Replace All is a single Undo step (Edit menu / Ctrl+Z).
+        var r = Doc.replaceAll(editor.textDocument, findField.text,
+                               replaceField.text, win.matchCase)
+        if (!r.ok) { win.findStatus = qsTr("could not replace: %1").arg(r.error); return }
+        win.findStatus = r.count === 0 ? qsTr("Not found")
+            : r.count === 1 ? qsTr("replaced 1 occurrence — undo to revert")
+            : qsTr("replaced %1 occurrences — undo to revert").arg(r.count) }
+    function refreshDirty() {
         // Highlighter/format passes can emit textChanged without an
-        // edit; only a real difference from the stored text is dirty.
-        if (!win.doc || win.doc.dirty || editor.text === win.doc.text) return
+        // edit, and undo can return to the saved text: dirty is
+        // recomputed against savedText, never latched on.
+        if (!win.doc) return
+        var dirty = editor.text !== win.doc.savedText
+        if (dirty === win.doc.dirty) return
         var copy = win.docs.slice()
-        copy[win.current] = Object.assign({}, copy[win.current], { dirty: true })
+        copy[win.current] = Object.assign({}, copy[win.current],
+                                          { dirty: dirty })
         win.docs = copy }
     function cursorLineCol() {
         var before = editor.text.substring(0, editor.cursorPosition)
@@ -484,7 +495,7 @@ GlassWindow {
                                mono: win.mono; wrap: win.wrap
                                fontSize: win.fontSize
                                onTextEdited: if (!win.syncing) {
-                                   win.markDirty(); outlineTimer.restart()
+                                   win.refreshDirty(); outlineTimer.restart()
                                } }
                 Row { width: parent.width; height: 20; spacing: 16
                     Text { color: Theme.muted; font.family: Theme.font
@@ -649,7 +660,7 @@ GlassWindow {
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
-                   text: qsTr("Documents are UTF-8 plain text. Preferences apply immediately and are saved for next time.") }
+                   text: qsTr("Documents are plain text; each file's encoding and line endings are preserved on save. Preferences apply immediately and are saved for next time.") }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: prefsSheet.close() } } } }
