@@ -396,3 +396,114 @@ Flickable {
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: wifiCol.implicitHeight
                 Column { id: wifiCol; width: parent.width
+                    Text { visible: Backend.wifiNetworks.length === 0
+                        width: parent.width; leftPadding: 14
+                        topPadding: 14; bottomPadding: 14
+                        text: !Backend.wifiStateKnown
+                            ? qsTr("Wi-Fi state unknown — see error below.")
+                            : Backend.wifiEnabled
+                              ? qsTr("No networks listed. Rescan, or check that a Wi-Fi adapter exists.")
+                              : qsTr("Wi-Fi is off.")
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    Repeater { model: Backend.wifiNetworks
+                        delegate: Column { id: net
+                            required property var modelData
+                            required property int index
+                            width: parent ? parent.width : 520
+                            Item { width: parent.width; implicitHeight: 48
+                                Column { anchors.left: parent.left
+                                    anchors.leftMargin: 14
+                                    anchors.right: netBtns.left
+                                    anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 1
+                                    Text { width: parent.width
+                                        elide: Text.ElideRight
+                                        text: net.modelData.ssid.length > 0
+                                            ? net.modelData.ssid
+                                            : qsTr("(hidden network)")
+                                        color: Theme.text
+                                        font.family: Theme.font
+                                        font.pixelSize: Theme.fontSize
+                                        font.weight: net.modelData.inUse
+                                            ? Font.DemiBold : Font.Normal }
+                                    Text { width: parent.width
+                                        elide: Text.ElideRight
+                                        text: qsTr("Signal %1%").arg(net.modelData.signal)
+                                            + (net.modelData.secured
+                                               ? " · " + net.modelData.security
+                                               : " · " + qsTr("Open"))
+                                            + (net.modelData.inUse
+                                               ? " · " + qsTr("Connected") : "")
+                                        color: Theme.muted
+                                        font.family: Theme.font
+                                        font.pixelSize: Theme.subhead } }
+                                Row { id: netBtns; spacing: 8
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 14
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    GlassIcon { visible: net.modelData.inUse
+                                        name: "check"; width: 15; height: 15
+                                        color: Theme.accent
+                                        anchors.verticalCenter: parent.verticalCenter }
+                                    GlassIcon { visible: net.modelData.secured
+                                        name: "lock"; width: 14; height: 14
+                                        color: Theme.muted
+                                        anchors.verticalCenter: parent.verticalCenter }
+                                    GlassIcon { name: "wifi"; width: 16; height: 16
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        color: net.modelData.signal >= 60
+                                            ? Theme.text
+                                            : net.modelData.signal >= 35
+                                              ? Theme.muted : Theme.danger }
+                                    GlassButton {
+                                        visible: net.modelData.ssid.length > 0
+                                        label: net.modelData.inUse
+                                            ? qsTr("Disconnect") : qsTr("Join…")
+                                        enabled: !Backend.wifiBusy
+                                        onClicked: {
+                                            if (net.modelData.inUse)
+                                                Backend.disconnectWifi()
+                                            else {
+                                                root.joinSsid =
+                                                    net.modelData.ssid
+                                                root.joinSecured =
+                                                    net.modelData.secured
+                                                joinSheet.open() } } }
+                                    GlassButton { label: qsTr("Details…")
+                                        onClicked: root.goSub(
+                                            net.modelData.ssid.length > 0
+                                                ? net.modelData.ssid
+                                                : qsTr("Hidden network"),
+                                            "wifi-details") } }
+                                Rectangle { anchors.bottom: parent.bottom
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 14
+                                    anchors.right: parent.right; height: 1
+                                    color: Theme.separator
+                                    visible: net.index < Backend.wifiNetworks.length - 1 } }
+                            } } } }
+            Row { spacing: 10
+                GlassButton { label: qsTr("Rescan"); enabled: !Backend.wifiBusy
+                              onClicked: Backend.refreshWifi(true) }
+                GlassButton { label: qsTr("Advanced…")
+                              onClicked: root.goSub(qsTr("Advanced"),
+                                                    "wifi-advanced") } }
+            BackendError { message: Backend.wifiError } }
+        // Join other network: real join by name
+        Column { visible: root.sub === "join-other"
+                 width: parent.width; spacing: 10
+            Row { spacing: 8
+                Rectangle { width: 240; height: 32; radius: 16
+                    color: Theme.capsule; border.width: 1
+                    border.color: ssidInput.activeFocus ? Theme.accent
+                                                         : Theme.hairline
+                    TextInput { id: ssidInput; anchors.fill: parent
+                        anchors.leftMargin: 10; anchors.rightMargin: 10
+                        verticalAlignment: TextInput.AlignVCenter; clip: true
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    Text { visible: ssidInput.text.length === 0
+                        anchors.left: parent.left; anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
