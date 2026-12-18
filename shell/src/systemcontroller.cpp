@@ -392,6 +392,180 @@ bool SystemController::speakTypingFeedback(const QString& word){
     if(text.isEmpty() || text.size()>64) return false;
     return speakText(text);
 }
+bool SystemController::speakTyped(const QString& text){
+    const QVariant v=GlassWallpaper::sharedGet(
+        QStringLiteral("a11y/accessibility-type-to-speak"),
+        QVariant());
+    if(!v.isValid() || !(v.toBool()
+                         || v.toString()==QLatin1String("true")))
+        return false;
+    const QString trimmed=text.trimmed();
+    if(trimmed.isEmpty()) return false;
+    return speakText(trimmed.left(500));
+}
+namespace {
+// Config root for kwinrc/kaccessrc/autostart. GLASS_SHELL_CONFIG_ROOT
+// is the harness fixture hook (inert when unset), same pattern as
+// GLASS_SHELL_BACKLIGHT_ROOT above.
+QString a11yConfigRoot(){
+    const QString root=qEnvironmentVariable("GLASS_SHELL_CONFIG_ROOT");
+    return root.isEmpty()
+        ? QStandardPaths::writableLocation(
+              QStandardPaths::ConfigLocation)
+        : root;
+}
+QString iniGet(const QString& path,const QString& section,
+               const QString& key){
+    QFile f(path);
+    if(!f.open(QIODevice::ReadOnly|QIODevice::Text)) return QString();
+    QString current;
+    for(const QString& raw:QString::fromUtf8(f.readAll())
+                               .split(QLatin1Char('\n'))){
+        const QString line=raw.trimmed();
+        if(line.startsWith(QLatin1Char('['))
+           && line.endsWith(QLatin1Char(']'))){
+            current=line.mid(1,line.size()-2); continue;
+        }
+        if(current!=section) continue;
+        const int eq=line.indexOf(QLatin1Char('='));
+        if(eq>0 && line.left(eq).trimmed()==key)
+            return line.mid(eq+1).trimmed();
+    }
+    return QString();
+}
+// Rewrite one key in place, preserving every other line; appends
+// the section/key when absent. False only on a real I/O failure.
+bool iniSet(const QString& path,const QString& section,
+            const QString& key,const QString& value){
+    QStringList lines;
+    QFile in(path);
+    if(in.open(QIODevice::ReadOnly|QIODevice::Text))
+        lines=QString::fromUtf8(in.readAll())
+                  .split(QLatin1Char('\n'));
+    QString current;
+    bool done=false, sectionSeen=false;
+    for(QString& raw:lines){
+        const QString line=raw.trimmed();
+        if(line.startsWith(QLatin1Char('['))
+           && line.endsWith(QLatin1Char(']'))){
+            if(current==section && !done){
+                raw=key+QLatin1Char('=')+value
+                    +QStringLiteral("\n[")
+                    +line.mid(1,line.size()-2)
+                    +QLatin1Char(']');
+                done=true;
+            }
+            current=line.mid(1,line.size()-2);
+            if(current==section) sectionSeen=true;
+            continue;
+        }
+        if(current==section && !done){
+            const int eq=line.indexOf(QLatin1Char('='));
+            if(eq>0 && line.left(eq).trimmed()==key){
+                raw=key+QLatin1Char('=')+value; done=true;
+            }
+        }
+    }
+    if(!done){
+        if(!sectionSeen)
+            lines<<QStringLiteral("[")+section+QLatin1Char(']');
+        lines<<key+QLatin1Char('=')+value;
+    }
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QFile out(path);
+    if(!out.open(QIODevice::WriteOnly|QIODevice::Truncate
+                 |QIODevice::Text))
+        return false;
+    out.write(lines.join(QLatin1Char('\n')).toUtf8());
+    if(!lines.isEmpty() && !lines.last().isEmpty())
+        out.write("\n");
+    return out.error()==QFileDevice::NoError;
+}
+void kwinReconfigure(){
+    // Detached and silenced: no session bus / no KWin is a normal
+    // state (value applies at next sign-in), not a panel error.
+    QProcess p;
+    p.setProgram(QStringLiteral("busctl"));
+    p.setArguments({QStringLiteral("--user"),QStringLiteral("call"),
+                    QStringLiteral("org.kde.KWin"),
+                    QStringLiteral("/KWin"),
+                    QStringLiteral("org.kde.KWin"),
+                    QStringLiteral("reconfigure")});
+    p.setStandardOutputFile(QProcess::nullDevice());
+    p.setStandardErrorFile(QProcess::nullDevice());
+    qint64 pid=0;
+    p.startDetached(&pid);
+}
+QString screenReaderAutostart(){
+    return a11yConfigRoot()
+        +QStringLiteral("/autostart/org.glassos.screen-reader.desktop");
+}
+} // namespace
+bool SystemController::screenReaderEnabled() const{
+    // On only when both halves agree, as in Settings: the
+    // kaccessrc flag and the autostart entry that runs Orca.
+    return iniGet(a11yConfigRoot()+QStringLiteral("/kaccessrc"),
+                  QStringLiteral("ScreenReader"),
+                  QStringLiteral("Enabled"))
+               .toLower()==QLatin1String("true")
+        && QFile::exists(screenReaderAutostart());
+}
+bool SystemController::setScreenReader(bool on){
+    if(on){
+        const QString orca=
+            QStandardPaths::findExecutable(QStringLiteral("orca"));
+        if(orca.isEmpty()) return false; // nothing to turn on
+        QDir().mkpath(QFileInfo(screenReaderAutostart())
+                          .absolutePath());
+        QFile f(screenReaderAutostart());
+        if(!f.open(QIODevice::WriteOnly|QIODevice::Truncate
+                   |QIODevice::Text))
+            return false;
+        f.write(QStringLiteral("[Desktop Entry]\nType=Application\n"
+                               "Name=Screen Reader\nExec=")
+                    .toUtf8()
+                +orca.toUtf8()
+                +QStringLiteral("\nX-GNOME-Autostart-enabled=true\n")
+                     .toUtf8());
+        f.close();
+        if(f.error()!=QFileDevice::NoError) return false;
+        if(!iniSet(a11yConfigRoot()+QStringLiteral("/kaccessrc"),
+                   QStringLiteral("ScreenReader"),
+                   QStringLiteral("Enabled"),QStringLiteral("true")))
+            return false;
+        QProcess::startDetached(orca,{});
+    }else{
+        QFile::remove(screenReaderAutostart());
+        if(!iniSet(a11yConfigRoot()+QStringLiteral("/kaccessrc"),
+                   QStringLiteral("ScreenReader"),
+                   QStringLiteral("Enabled"),QStringLiteral("false")))
+            return false;
+        const QString pkill=
+            QStandardPaths::findExecutable(QStringLiteral("pkill"));
+        if(!pkill.isEmpty()){
+            QProcess p;
+            p.start(pkill,{QStringLiteral("-x"),
+                           QStringLiteral("orca")});
+            p.waitForFinished(3000);
+        }
+    }
+    return screenReaderEnabled()==on;
+}
+bool SystemController::zoomEffectEnabled() const{
+    return iniGet(a11yConfigRoot()+QStringLiteral("/kwinrc"),
+                  QStringLiteral("Plugins"),
+                  QStringLiteral("zoomEnabled"))
+               .toLower()==QLatin1String("true");
+}
+bool SystemController::setZoomEffect(bool on){
+    if(!iniSet(a11yConfigRoot()+QStringLiteral("/kwinrc"),
+               QStringLiteral("Plugins"),
+               QStringLiteral("zoomEnabled"),
+               on?QStringLiteral("true"):QStringLiteral("false")))
+        return false;
+    kwinReconfigure();
+    return zoomEffectEnabled()==on;
+}
 bool SystemController::speakText(const QString& text){
     const double rate=qBound(0.0,GlassWallpaper::sharedGet(
         QStringLiteral("a11y/a11y-speech-speaking-rate"),0.5)
