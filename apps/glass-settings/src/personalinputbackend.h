@@ -74,6 +74,9 @@
 //     last/oldest, pkexec create for Back up now, and a system
 //     timer (glass-backup.timer, one pkexec) for automatic
 //     hourly/daily snapshots. Root volume from /proc/mounts.
+//   Startup disk                 -> efibootmgr BootNext (one-time
+//     next boot, one pkexec, re-read confirmed); not-EFI or a
+//     missing efibootmgr shows as Not available with its error.
 //   Import settings              -> applies the file Export settings
 //     writes (~/Documents/vision-settings-export.txt) back into
 //     the two QSettings stores it was dumped from.
@@ -168,6 +171,9 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(QString oldestBackup READ oldestBackup
                NOTIFY changed)
     Q_PROPERTY(QString rootVolume READ rootVolume NOTIFY changed)
+    Q_PROPERTY(QStringList efiBootOptions READ efiBootOptions
+               NOTIFY changed)
+    Q_PROPERTY(QString efiBootNext READ efiBootNext NOTIFY changed)
     Q_PROPERTY(QString secretService READ secretService NOTIFY changed)
     Q_PROPERTY(QString wifiProfiles READ wifiProfiles NOTIFY changed)
     Q_PROPERTY(QString dragStyle READ dragStyle NOTIFY changed)
@@ -226,6 +232,8 @@ public:
     QString lastBackup() const { return m_lastBackup; }
     QString oldestBackup() const { return m_oldestBackup; }
     QString rootVolume() const { return m_rootVolume; }
+    QStringList efiBootOptions() const { return m_efiBootOptions; }
+    QString efiBootNext() const { return m_efiBootNext; }
     QString secretService() const { return m_secretService; }
     QString wifiProfiles() const { return m_wifiProfiles; }
     QString dragStyle() const { return m_dragStyle; }
@@ -284,6 +292,9 @@ public:
     // label: Hourly | Daily | Manually (system timer, see header).
     Q_INVOKABLE void setBackupAuto(const QString& label);
     Q_INVOKABLE void backupNow();
+    // label from efiBootOptions ("Default (BootOrder)" clears
+    // BootNext; "Boot0001 · Name" sets it for the next boot only).
+    Q_INVOKABLE void setEfiBootNext(const QString& label);
     // Apply ~/Documents/vision-settings-export.txt (see header).
     Q_INVOKABLE void importSettings();
 signals:
@@ -313,5 +324,7 @@ private:
     QString m_calendarSystem, m_searchShortcut, m_addedExtensions;
     QString m_privateFolders;
     QString m_backupAuto, m_lastBackup, m_oldestBackup, m_rootVolume;
+    QStringList m_efiBootOptions;
+    QString m_efiBootNext, m_efiError;
     bool m_tiledMargins = false;
 };

@@ -741,6 +741,53 @@ void PersonalInputBackend::readAll() {
             }
     }
 
+    // EFI boot entries / one-time BootNext (efibootmgr, read-only
+    // here; the setter goes through one pkexec).
+    m_efiBootOptions = {tr("Not available")};
+    m_efiBootNext = tr("Not available");
+    m_efiError.clear();
+    if (QStandardPaths::findExecutable(QStringLiteral("efibootmgr"))
+            .isEmpty()) {
+        m_efiError = tr("efibootmgr is not installed, so the "
+                        "next-boot entry cannot be read or set.");
+    } else {
+        QString out, err;
+        if (!runCapture(QStringLiteral("efibootmgr"), {}, out, err,
+                        5000)) {
+            m_efiError = (err.isEmpty() ? out : err)
+                             .section(QLatin1Char('\n'), 0, 0);
+            if (m_efiError.isEmpty())
+                m_efiError = tr("efibootmgr could not read the "
+                                "EFI boot entries.");
+        } else {
+            QStringList options = {tr("Default (BootOrder)")};
+            QString bootNext;
+            static const QRegularExpression entryRe(
+                QStringLiteral("^Boot([0-9A-Fa-f]{4})\\*?\\s+(.*)$"));
+            for (const QString& line :
+                 out.split(QLatin1Char('\n'))) {
+                if (line.startsWith(QStringLiteral("BootNext:")))
+                    bootNext = line.section(QLatin1Char(':'), 1)
+                                   .trimmed();
+                const auto match = entryRe.match(line);
+                if (!match.hasMatch()) continue;
+                QString name = match.captured(2)
+                                   .section(QLatin1Char('\t'), 0, 0)
+                                   .trimmed();
+                options << tr("Boot%1 · %2")
+                               .arg(match.captured(1).toUpper(), name);
+            }
+            m_efiBootOptions = options;
+            m_efiBootNext = options.first();
+            for (const QString& option : options)
+                if (!bootNext.isEmpty()
+                    && option.startsWith(
+                           QStringLiteral("Boot")
+                           + bootNext.toUpper()))
+                    m_efiBootNext = option;
+        }
+    }
+
     // Secret service owner (read-only; no secret is ever read).
     if (QStandardPaths::findExecutable(QStringLiteral("busctl")).isEmpty()) {
         m_secretService = tr("Unknown — busctl not installed");
@@ -1983,6 +2030,54 @@ void PersonalInputBackend::backupNow() {
     else {
         m_status = tr("Snapshot %1 created. Last backup: %2.")
                        .arg(number).arg(m_lastBackup);
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setEfiBootNext(const QString& label) {
+    m_error.clear(); m_status.clear();
+    readAll();
+    if (m_efiBootOptions == QStringList{tr("Not available")}) {
+        fail(m_efiError.isEmpty()
+                 ? tr("EFI boot entries are not available here.")
+                 : m_efiError);
+        return;
+    }
+    if (!m_efiBootOptions.contains(label)) {
+        fail(tr("Unknown boot entry: %1").arg(label));
+        return;
+    }
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+            .isEmpty()) {
+        fail(tr("pkexec is not installed, so administrator "
+                "approval cannot be asked for the boot change."));
+        return;
+    }
+    const QString efibootmgr =
+        QStandardPaths::findExecutable(QStringLiteral("efibootmgr"));
+    QStringList args = {efibootmgr};
+    if (label == tr("Default (BootOrder)")) {
+        args << QStringLiteral("-N"); // delete BootNext
+    } else {
+        // "Boot0001 · Name" -> -n 0001
+        args << QStringLiteral("-n") << label.mid(4, 4);
+    }
+    QString out, err;
+    if (!runCapture(QStringLiteral("pkexec"), args, out, err,
+                    120000)) {
+        fail(tr("Setting the next boot entry failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    if (m_efiBootNext != label)
+        fail(tr("Next boot was set to %1, but efibootmgr still "
+                "reports %2.").arg(label, m_efiBootNext));
+    else {
+        m_status = label == tr("Default (BootOrder)")
+            ? tr("The next boot follows the normal EFI BootOrder.")
+            : tr("The next boot only will start %1; after that "
+                 "the normal BootOrder applies again.").arg(label);
         emit changed();
     }
 }
