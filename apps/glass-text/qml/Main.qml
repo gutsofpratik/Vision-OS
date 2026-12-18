@@ -402,3 +402,113 @@ GlassWindow {
                                     required property int index
                                     width: pillLabel.implicitWidth + 56
                                     height: 30; radius: 15
+                                    color: pill.index === win.current
+                                        ? Theme.capsuleHover
+                                        : (pillHover.containsMouse
+                                           ? Theme.hover : Theme.capsule)
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.fadeMs } }
+                                    border.width: 1
+                                    border.color: pill.index === win.pendingClose
+                                        ? Theme.danger : Theme.hairline
+                                    Behavior on border.color { ColorAnimation {
+                                        duration: Theme.fadeMs } }
+                                    Rectangle { visible: pill.modelData.dirty
+                                                width: 7; height: 7; radius: 3.5
+                                                color: Theme.accent
+                                                anchors.left: parent.left
+                                                anchors.leftMargin: 12
+                                                anchors.verticalCenter: parent.verticalCenter }
+                                    Text { id: pillLabel
+                                           anchors.left: parent.left
+                                           anchors.leftMargin: 24
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           text: win.baseName(pill.modelData.path)
+                                           color: pill.index === win.current
+                                               ? Theme.accent : Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout
+                                           font.weight: pill.index === win.current
+                                               ? Font.DemiBold : Font.Normal }
+                                    Rectangle { anchors.right: parent.right
+                                                anchors.rightMargin: 6
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 20; height: 20; radius: 10
+                                                color: pillCloseArea.containsMouse
+                                                    ? Theme.hover : "transparent"
+                                        GlassIcon { anchors.centerIn: parent
+                                                    name: "x"; width: 11; height: 11
+                                                    color: Theme.muted }
+                                        MouseArea { id: pillCloseArea
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                            onClicked: win.closeTab(pill.index) } }
+                                    MouseArea { id: pillHover
+                                        anchors.fill: parent; z: -1
+                                        hoverEnabled: true
+                                        onClicked: win.switchTo(pill.index) } } } } }
+                    GlassTextField { id: pathField; width: 240
+                                     placeholder: qsTr("~/Documents/untitled.txt")
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onAccepted: win.openCurrent() }
+                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                        GlassIconButton { icon: "folder"; label: qsTr("Open")
+                            onClicked: win.openCurrent() }
+                        GlassIconButton { icon: "check"; label: qsTr("Save")
+                            onClicked: win.saveCurrent() } } }
+                TextAreaLike { id: editor; width: parent.width
+                               // Crossfade on tab switch (see switchTo).
+                               SequentialAnimation { id: editorFade
+                                   NumberAnimation { target: editor
+                                       property: "opacity"; to: 0.3
+                                       duration: Theme.fadeMs / 2 }
+                                   NumberAnimation { target: editor
+                                       property: "opacity"; to: 1
+                                       duration: Theme.fadeMs } }
+                               height: parent.height - 72
+                               mono: win.mono; wrap: win.wrap
+                               fontSize: win.fontSize
+                               onTextEdited: if (!win.syncing) win.markDirty() }
+                Row { width: parent.width; height: 20; spacing: 16
+                    Text { color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           text: qsTr("%1 words · %2 characters · %3 lines")
+                               .arg(win.wordCount()).arg(editor.text.length)
+                               .arg(editor.text.length
+                                    ? editor.text.split("\n").length : 0) }
+                    Text { color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.subhead
+                           text: win.cursorLineCol() }
+                    Text { color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           text: win.language }
+                    Text { color: win.doc && win.doc.dirty
+                               ? Theme.accent : Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           text: win.doc ? win.doc.status
+                                         + (win.doc.dirty
+                                            ? qsTr(" · unsaved") : "") : "" } } }
+
+            // Find & replace — floating glass capsule.
+            Rectangle { visible: opacity > 0.01; z: 30
+                        opacity: win.findOpen ? 1 : 0
+                        scale: win.findOpen ? 1 : 0.97
+                        Behavior on opacity { NumberAnimation {
+                            duration: Theme.fadeMs } }
+                        Behavior on scale { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                        anchors.top: parent.top
+                        anchors.topMargin: Theme.toolbarHeight + 48
+                                           + (win.findOpen ? 0 : -8)
+                        Behavior on anchors.topMargin { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: findRow.implicitWidth + 16; height: 46; radius: 23
+                        Behavior on width { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                        color: Theme.sidebarGlass
+                        border.color: Theme.hairline; border.width: 1
