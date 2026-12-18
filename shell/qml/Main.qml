@@ -11,6 +11,7 @@ Item {
     ControlCentre {}
     NotificationCentre {}
     WidgetsPanel {}
+    AccessibilityPanel {}
     BannerToasts {}
     LockScreen { id: lockScreen }
     // Shared personalisation (Settings writes ~/.config/GlassOS/
@@ -58,8 +59,15 @@ Item {
         Theme.scrollBarClick = String(ShellPrefs.sharedGet(
             "customize/appearance-click-in-the-scroll-bar-to",
             "Jump to the next page"))
+        // Full Keyboard Access (Accessibility > Keyboard) and
+        // Keyboard navigation (Keyboard pane) both turn on Tab
+        // access to shell panels/controls + the strong focus ring.
         Theme.keyboardNavigation = asBool(ShellPrefs.sharedGet(
             "customize/keyboard-keyboard-navigation", ""), false)
+            || asBool(ShellPrefs.sharedGet(
+                "a11y/a11y-keyboard-full-keyboard-access", ""), false)
+        Theme.dwellControl = asBool(ShellPrefs.sharedGet(
+            "a11y/a11y-pointer-dwell-control", ""), false)
         Theme.autoPlayAnimated = asBool(ShellPrefs.sharedGet(
             "a11y/a11y-display-auto-play-animated-images", ""), true)
         Theme.tintColour = Theme.tintWithWallpaper
