@@ -10,11 +10,21 @@ Item {
     property int radius: Theme.radius
     property color borderColor: Theme.hairline
     property alias border: body.border
-    // Soft shadow: two offset translucent rounds, no blur shader needed.
-    Rectangle { anchors.fill: parent; anchors.topMargin: 10
-        radius: root.radius; color: Theme.shadow; opacity: 0.55 }
-    Rectangle { anchors.fill: parent; anchors.topMargin: 4
-        radius: root.radius; color: Theme.shadow; opacity: 0.45 }
+    // Soft shadow: layered rounds offset downward + inset at the
+    // sides, so the falloff reads below the panel instead of as a
+    // hard dark band showing through the translucent body.
+    Rectangle { anchors.fill: parent
+        anchors.topMargin: 10; anchors.bottomMargin: -10
+        anchors.leftMargin: 7; anchors.rightMargin: 7
+        radius: root.radius; color: Theme.shadow; opacity: 0.32 }
+    Rectangle { anchors.fill: parent
+        anchors.topMargin: 6; anchors.bottomMargin: -6
+        anchors.leftMargin: 4; anchors.rightMargin: 4
+        radius: root.radius; color: Theme.shadow; opacity: 0.42 }
+    Rectangle { anchors.fill: parent
+        anchors.topMargin: 3; anchors.bottomMargin: -3
+        anchors.leftMargin: 2; anchors.rightMargin: 2
+        radius: root.radius; color: Theme.shadow; opacity: 0.5 }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
         color: root.color; border.color: root.borderColor; border.width: 1
         // Diagonal sheen: light entering from the top-left, like the
