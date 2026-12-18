@@ -1,4 +1,5 @@
 #pragma once
+#include <QDateTime>
 #include <QDBusObjectPath>
 #include <QHash>
 #include <QNetworkAccessManager>
@@ -91,12 +92,23 @@ private:
     void fetchForecastNow(int index);
     void processFetchQueue();
     void finishFetch();
-    // GeoClue2 client lifecycle (system bus).
-    void locationFailed(const QString& note);
-    void cleanupLocationClient();
-    void readLocation(const QString& locationPath);
+    // GeoClue2 client lifecycle (system bus). One client object is
+    // kept and Stop()ed between sessions (DeleteClient + immediate
+    // GetClient races: GetClient can hand back the client being
+    // deleted). Every session carries a generation; watchers from
+    // a timed-out session must not apply into, or kill, the next.
+    void locationFailed(const QString& note, int generation);
+    void stopLocationClient();
+    void beginLocationSession(int generation, bool freshClientRetry);
+    void startLocationClient(int generation, bool freshClientRetry);
+    // fromCache: the Client.Location property may hold an old fix;
+    // it is only accepted when its Timestamp is fresh, otherwise we
+    // keep waiting for LocationUpdated.
+    void readLocation(const QString& locationPath, int generation,
+                      bool fromCache);
     void applyLocationFix(double lat, double lon, double accuracyM,
-                          const QString& description);
+                          const QString& description,
+                          const QDateTime& fixTime, bool fixStale);
     void reverseGeocodeCurrent(double lat, double lon);
     // Alert chain tail: NWS official alerts (US only), then notify.
     int findPlace(double lat, double lon) const;
@@ -120,7 +132,9 @@ private:
     bool m_locating = false;
     bool m_locationReading = false; // a fix is being read; ignore repeats
     QString m_locationNote;
-    QString m_clientPath; // GeoClue2 client object path, while locating
+    QString m_clientPath; // GeoClue2 client object path (kept, stopped)
+    bool m_clientConfigured = false; // DesktopId/accuracy already set
+    int m_locationGeneration = 0;
     QTimer m_locationTimer;
     // Alert ids already notified (id -> epoch seconds), persisted so
     // refreshes and restarts do not repeat a notification.
