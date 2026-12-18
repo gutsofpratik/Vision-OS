@@ -527,3 +527,25 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+1"; onActivated: win.mode = "full" }
     Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = "window" }
     Shortcut { sequence: "Ctrl+3"; onActivated: win.mode = "region" }
+    Shortcut { sequence: "Return"
+               enabled: !Shot.busy && Shot.available
+                        && win.textDraft === null && openField.text.length === 0
+               onActivated: win.startCapture() }
+    Item { anchors.left: parent.left; anchors.right: parent.right
+           anchors.bottom: parent.bottom; height: 44
+        Rectangle { anchors.top: parent.top; anchors.left: parent.left
+                    anchors.leftMargin: 20; anchors.right: parent.right
+                    anchors.rightMargin: 20; height: 1; color: Theme.separator }
+        Rectangle { id: statusDot
+               anchors.left: parent.left; anchors.leftMargin: 20
+               anchors.verticalCenter: parent.verticalCenter
+               width: 7; height: 7; radius: 3.5
+               color: Shot.isError ? Theme.danger : "#46b96a"
+               Behavior on color { ColorAnimation { duration: Theme.fadeMs } } }
+        Text { anchors.left: statusDot.right; anchors.leftMargin: 8
+               anchors.right: parent.right; anchors.rightMargin: 20
+               anchors.verticalCenter: parent.verticalCenter
+               elide: Text.ElideRight; text: Shot.status
+               color: Shot.isError ? Theme.danger : Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.callout } }
+}
