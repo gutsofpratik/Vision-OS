@@ -11,6 +11,8 @@
 #include <QFileInfo>
 #include <QCryptographicHash>
 #include <QGuiApplication>
+#include <QClipboard>
+#include <QHostInfo>
 #include <QHostAddress>
 #include <QImageReader>
 #include <QJsonArray>
@@ -8091,4 +8093,1570 @@ void SettingsBackend::openHelp() {
     }
     m_helpError.clear();
     emit connectChanged();
+}
+
+// --- Connect/System extras -------------------------------------------------
+// Known-Wi-Fi password copy, Samba share list, hotspot idle-off,
+// VPN kill switch, disk runtime sleep, energy schedule, per-app
+// firewall ports, background updates, admin polkit rules, USB
+// accessory default and local accounts. Same honesty rules as the
+// rest of the backend: writes settle on a re-read, failures surface
+// the tool's exact stderr, unknowns are never shown as off.
+static QString etcRootDir() {
+    // Test hook (inert when unset, like GLASS_SETTINGS_SYS_ROOT):
+    // lets the fake-tool harness point /etc writes at a temp tree.
+    const QString env = qEnvironmentVariable("GLASS_SETTINGS_ETC_ROOT");
+    return env.isEmpty() ? QStringLiteral("/etc") : env;
+}
+static const QString kPkexecHint = QStringLiteral(
+    "Install polkit (it is in the Vision package list) so Settings "
+    "can ask for administrator approval.");
+static const QString kSystemdHint2 = QStringLiteral(
+    "Install systemd (it is in the base system).");
+void SettingsBackend::readUnitEnabled(
+        const QString& unit, bool user,
+        std::function<void(bool, bool)> done) {
+    QStringList args;
+    if (user) args << QStringLiteral("--user");
+    args << QStringLiteral("is-enabled") << unit;
+    run(QStringLiteral("systemctl"), args, 8000, kSystemdHint2,
+        [done](const CmdResult& r) {
+        const QString state = r.out.trimmed();
+        if (state == QStringLiteral("enabled")
+            || state == QStringLiteral("enabled-runtime"))
+            done(true, true);
+        else if (state == QStringLiteral("disabled")
+                 || state == QStringLiteral("static")
+                 || state == QStringLiteral("masked")
+                 || r.error.contains(QStringLiteral("No such file"))
+                 || r.error.contains(
+                        QStringLiteral("does not exist")))
+            done(true, false);
+        else
+            done(false, false);
+    });
+}
+void SettingsBackend::setUserUnitTimer(
+        const QString& timerUnit, const QString& service,
+        const QString& timer, bool on,
+        std::function<void(const QString&)> done) {
+    const QString unitDir =
+        configBaseDir() + QStringLiteral("/systemd/user");
+    QDir().mkpath(unitDir);
+    QString base = timerUnit;
+    base.chop(QStringLiteral(".timer").size());
+    QString error;
+    if (!writeTextFile(unitDir + QLatin1Char('/') + base
+                           + QStringLiteral(".service"),
+                       service, error)
+        || !writeTextFile(unitDir + QLatin1Char('/') + timerUnit,
+                          timer, error)) {
+        done(error);
+        return;
+    }
+    run(QStringLiteral("systemctl"),
+        {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
+        15000, kSystemdHint2, [this, timerUnit, on, done](
+                                  const CmdResult& r) {
+        if (!r.ok) { done(r.error); return; }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             on ? QStringLiteral("enable") : QStringLiteral("disable"),
+             QStringLiteral("--now"), timerUnit},
+            20000, kSystemdHint2,
+            [done](const CmdResult& r2) {
+                done(r2.ok ? QString() : r2.error);
+            });
+    });
+}
+
+void SettingsBackend::copyKnownWifiPassword(const QString& uuid,
+                                            const QString& name) {
+    if (m_knownWifiBusy) return;
+    if (!validUuid(uuid)) {
+        m_knownWifiError = tr("Not a saved-network id: %1").arg(uuid);
+        emit knownWifiChanged();
+        return;
+    }
+    m_knownWifiBusy = true;
+    m_knownWifiError.clear();
+    m_knownWifiPwStatus.clear();
+    emit knownWifiChanged();
+    // -s asks NetworkManager for the secret; it may prompt through
+    // the polkit/agent path, and a refusal surfaces verbatim. The
+    // secret goes only to the clipboard, never to a property.
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-s"), QStringLiteral("-g"),
+         QStringLiteral("802-11-wireless-security.psk,"
+                        "802-11-wireless-security.wep-key0"),
+         QStringLiteral("connection"), QStringLiteral("show"),
+         QStringLiteral("uuid"), uuid},
+        30000, kNmHint, [this, name](const CmdResult& r) {
+        m_knownWifiBusy = false;
+        if (!r.ok) {
+            m_knownWifiError = r.error;
+            emit knownWifiChanged();
+            return;
+        }
+        QString secret;
+        for (const QString& line : r.out.split(QLatin1Char('\n'))) {
+            QString v = line;
+            if (v.endsWith(QLatin1Char('\r'))) v.chop(1);
+            if (!v.isEmpty()) { secret = v; break; }
+        }
+        if (secret.isEmpty()) {
+            m_knownWifiError = tr(
+                "No saved password for %1 — it is an open network "
+                "or uses enterprise sign-in, so there is nothing "
+                "to copy.").arg(name);
+            emit knownWifiChanged();
+            return;
+        }
+        QClipboard* clip = QGuiApplication::clipboard();
+        if (!clip) {
+            m_knownWifiError = tr(
+                "No clipboard is available in this session, so "
+                "the password was not copied.");
+            emit knownWifiChanged();
+            return;
+        }
+        clip->setText(secret);
+        const bool confirmed = clip->text() == secret;
+        secret.fill(QLatin1Char('\0'));
+        secret.clear();
+        if (confirmed)
+            m_knownWifiPwStatus = tr(
+                "Password for %1 copied to the clipboard.").arg(name);
+        else
+            m_knownWifiError = tr(
+                "The clipboard did not hold the password for %1 "
+                "after copying — nothing was copied.").arg(name);
+        emit knownWifiChanged();
+    });
+}
+
+void SettingsBackend::refreshSharingExtras() {
+    readSharingExtras({});
+}
+void SettingsBackend::readSharingExtras(std::function<void()> done) {
+    auto finish = [this, done] {
+        emit networkChanged();
+        if (done) done();
+    };
+    auto readKill = [this, finish] {
+        readUnitEnabled(
+            QStringLiteral("glass-vpn-killswitch.service"), false,
+            [this, finish](bool known, bool on) {
+                m_vpnKillSwitchKnown = known;
+                m_vpnKillSwitch = on;
+                finish();
+            });
+    };
+    auto readHotspotTimer = [this, readKill] {
+        readUnitEnabled(
+            QStringLiteral("glass-hotspot-idle.timer"), true,
+            [this, readKill](bool known, bool on) {
+                m_hotspotPowerSavingKnown = known;
+                m_hotspotPowerSaving = on;
+                readKill();
+            });
+    };
+    // Samba shares: testparm dumps smb.conf sections; usershares
+    // (net usershare) live outside smb.conf, so merge both lists.
+    run(QStringLiteral("testparm"),
+        {QStringLiteral("-s"), QStringLiteral("--suppress-prompt")},
+        10000, QStringLiteral("Install Samba (samba) for file sharing."),
+        [this, readHotspotTimer](const CmdResult& r) {
+        QStringList shares;
+        if (r.ok) {
+            static const QRegularExpression secRe(
+                QStringLiteral("^\\[([^\\]]+)\\]\\s*$"));
+            for (const QString& line : r.out.split(QLatin1Char('\n'))) {
+                const auto m = secRe.match(line.trimmed());
+                if (!m.hasMatch()) continue;
+                const QString name = m.captured(1).trimmed();
+                if (name == QStringLiteral("global")
+                    || name == QStringLiteral("homes")
+                    || name == QStringLiteral("printers")
+                    || name == QStringLiteral("print$"))
+                    continue;
+                if (!shares.contains(name)) shares.append(name);
+            }
+        }
+        const bool testparmMissing =
+            r.error.contains(QStringLiteral("is not installed"));
+        run(QStringLiteral("net"),
+            {QStringLiteral("usershare"), QStringLiteral("list")},
+            10000,
+            QStringLiteral("Install Samba (samba) for file sharing."),
+            [this, readHotspotTimer, shares, testparmMissing](
+                const CmdResult& r2) mutable {
+            if (r2.ok)
+                for (const QString& line :
+                     r2.out.split(QLatin1Char('\n'),
+                                  Qt::SkipEmptyParts)) {
+                    const QString name = line.trimmed();
+                    if (!name.isEmpty() && !shares.contains(name))
+                        shares.append(name);
+                }
+            shares.sort(Qt::CaseInsensitive);
+            m_sharedFolders = !shares.isEmpty()
+                ? shares.join(QStringLiteral(", "))
+                : testparmMissing && !r2.ok
+                    ? tr("Samba not installed")
+                    : tr("No folders shared");
+            readHotspotTimer();
+        });
+    });
+}
+
+void SettingsBackend::setHotspotPowerSaving(bool on) {
+    if (m_networkBusy) return;
+    // Every 5 minutes: if the Hotspot profile is active and its
+    // neighbour table has no device with a link-layer address,
+    // bring the hotspot down. FAILED/INCOMPLETE neighbours carry
+    // no lladdr, so they never count as a connected device.
+    // $$ is systemd's escape for a literal $ in unit files; a
+    // bare $dev would be substituted by systemd before sh runs.
+    // No double quotes inside: the whole script is one quoted
+    // ExecStart argument.
+    const QString script =
+        QStringLiteral(
+            "dev=$$(%1 -t -f NAME,DEVICE connection show --active "
+            "| awk -F: -v h=Hotspot '$$1==h{print $$2; exit}'); "
+            "[ -n $$dev ] || exit 0; "
+            "clients=$$(%2 neigh show dev $$dev "
+            "| grep -c lladdr || true); "
+            "if [ $$clients -eq 0 ]; then "
+            "%1 connection down Hotspot; fi; true")
+            .arg(exeOr(QStringLiteral("nmcli")),
+                 exeOr(QStringLiteral("ip")));
+    const QString service =
+        QStringLiteral("[Unit]\nDescription=Vision: turn the "
+                       "hotspot off when no device is connected\n\n"
+                       "[Service]\nType=oneshot\n"
+                       "ExecStart=/bin/sh -c \"%1\"\n")
+            .arg(script);
+    const QString timer =
+        QStringLiteral("[Unit]\nDescription=Vision: hotspot "
+                       "idle check\n\n[Timer]\nOnBootSec=5min\n"
+                       "OnUnitActiveSec=5min\n\n[Install]\n"
+                       "WantedBy=timers.target\n");
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    setUserUnitTimer(QStringLiteral("glass-hotspot-idle.timer"),
+                     service, timer, on,
+                     [this, on](const QString& setError) {
+        readSharingExtras([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (!m_hotspotPowerSavingKnown
+                     || m_hotspotPowerSaving != on)
+                m_networkError = tr(
+                    "Hotspot power saving was turned %1, but its "
+                    "timer still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_hotspotPowerSavingKnown
+                             ? (m_hotspotPowerSaving
+                                    ? tr("enabled") : tr("disabled"))
+                             : tr("unknown"));
+            emit networkChanged();
+        });
+    });
+}
+
+void SettingsBackend::setVpnKillSwitch(bool on) {
+    if (m_networkBusy) return;
+    const QString rulesPath = etcRootDir()
+        + QStringLiteral("/nftables/vision-killswitch.nft");
+    const QString unitPath = etcRootDir()
+        + QStringLiteral("/systemd/system/"
+                         "glass-vpn-killswitch.service");
+    auto settle = [this, on](const QString& setError) {
+        readSharingExtras([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (!m_vpnKillSwitchKnown || m_vpnKillSwitch != on)
+                m_networkError = tr(
+                    "The VPN kill switch was turned %1, but its "
+                    "boot unit still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_vpnKillSwitchKnown
+                             ? (m_vpnKillSwitch ? tr("enabled")
+                                                : tr("disabled"))
+                             : tr("unknown"));
+            emit networkChanged();
+        });
+    };
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    if (!on) {
+        // Remove the live table first so traffic flows again even
+        // if a later step fails; every step is best-effort except
+        // the final daemon-reload, and the re-read settles truth.
+        run(QStringLiteral("pkexec"),
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral(
+                 "\"$1\" delete table inet vision_killswitch "
+                 "2>/dev/null; systemctl disable --now "
+                 "glass-vpn-killswitch.service 2>/dev/null; "
+                 "rm -f \"$2\" \"$3\"; systemctl daemon-reload"),
+             QStringLiteral("sh"),
+             exeOr(QStringLiteral("nft")), unitPath, rulesPath},
+            120000, kPkexecHint,
+            [settle](const CmdResult& r) {
+                settle(r.ok ? QString() : r.error);
+            });
+        return;
+    }
+    if (QStandardPaths::findExecutable(QStringLiteral("nft"))
+            .isEmpty()) {
+        m_networkBusy = false;
+        m_networkError = tr(
+            "nftables (nft) is not installed, so the kill switch "
+            "cannot be enforced. Install nftables first.");
+        emit networkChanged();
+        return;
+    }
+    // Endpoints come from the saved profiles themselves. Without
+    // one, enabling would block the VPN handshake too — refuse
+    // honestly instead of locking the user out.
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("NAME,UUID,TYPE"),
+         QStringLiteral("connection"), QStringLiteral("show")},
+        10000, kNmHint, [this, settle, rulesPath, unitPath](
+                            const CmdResult& r) {
+        if (!r.ok) {
+            m_networkBusy = false;
+            m_networkError = r.error;
+            emit networkChanged();
+            return;
+        }
+        QStringList uuids;
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = splitTerse(line);
+            if (f.size() >= 3
+                && (f.at(2) == QStringLiteral("vpn")
+                    || f.at(2) == QStringLiteral("wireguard")))
+                uuids.append(f.at(1));
+        }
+        if (uuids.isEmpty()) {
+            m_networkBusy = false;
+            m_networkError = tr(
+                "No VPN configurations yet — add one first, then "
+                "the kill switch can allow its server through.");
+            emit networkChanged();
+            return;
+        }
+        auto hosts = std::make_shared<QStringList>();
+        auto step = std::make_shared<std::function<void(int)>>();
+        *step = [this, settle, rulesPath, unitPath, uuids, hosts,
+                 step](int i) {
+            if (i >= uuids.size()) {
+                if (hosts->isEmpty()) {
+                    m_networkBusy = false;
+                    m_networkError = tr(
+                        "No VPN server endpoint could be read from "
+                        "the saved configurations, so the kill "
+                        "switch was not enabled — it would block "
+                        "the VPN itself.");
+                    emit networkChanged();
+                    return;
+                }
+                // Resolve every endpoint now and bake the addresses
+                // into the rules; a server that moves needs the
+                // toggle cycled, which the pane detail states.
+                auto ips4 = std::make_shared<QStringList>();
+                auto ips6 = std::make_shared<QStringList>();
+                auto pending = std::make_shared<int>(hosts->size());
+                auto resolved = [this, settle, rulesPath, unitPath,
+                                 ips4, ips6] {
+                    if (ips4->isEmpty() && ips6->isEmpty()) {
+                        m_networkBusy = false;
+                        m_networkError = tr(
+                            "The VPN server name could not be "
+                            "resolved, so the kill switch was not "
+                            "enabled.");
+                        emit networkChanged();
+                        return;
+                    }
+                    QString rules = QStringLiteral(
+                        "table inet vision_killswitch {\n"
+                        "    chain output {\n"
+                        "        type filter hook output "
+                        "priority 0; policy drop;\n"
+                        "        oifname \"lo\" accept\n"
+                        "        oifname { \"tun*\", \"wg*\", "
+                        "\"ppp*\", \"tailscale*\" } accept\n"
+                        "        udp sport 68 udp dport 67 accept\n"
+                        "        udp sport 546 udp dport 547 "
+                        "accept\n");
+                    if (!ips4->isEmpty())
+                        rules += QStringLiteral(
+                            "        ip daddr { %1 } accept\n")
+                            .arg(ips4->join(QStringLiteral(", ")));
+                    if (!ips6->isEmpty())
+                        rules += QStringLiteral(
+                            "        ip6 daddr { %1 } accept\n")
+                            .arg(ips6->join(QStringLiteral(", ")));
+                    rules += QStringLiteral("    }\n}\n");
+                    const QString unit = QStringLiteral(
+                        "[Unit]\nDescription=Vision VPN kill "
+                        "switch (nftables)\n"
+                        "DefaultDependencies=no\n"
+                        "Before=network-pre.target\n"
+                        "Wants=network-pre.target\n\n"
+                        "[Service]\nType=oneshot\n"
+                        "RemainAfterExit=yes\n"
+                        "ExecStart=%1 -f %2\n"
+                        "ExecStop=%1 delete table inet "
+                        "vision_killswitch\n\n"
+                        "[Install]\nWantedBy=multi-user.target\n")
+                        .arg(exeOr(QStringLiteral("nft")), rulesPath);
+                    const QString dir =
+                        QStandardPaths::writableLocation(
+                            QStandardPaths::CacheLocation);
+                    QDir().mkpath(dir);
+                    const QString tmpRules = dir + QStringLiteral(
+                        "/vision-killswitch.nft");
+                    const QString tmpUnit = dir + QStringLiteral(
+                        "/glass-vpn-killswitch.service");
+                    QString error;
+                    if (!writeTextFile(tmpRules, rules, error)
+                        || !writeTextFile(tmpUnit, unit, error)) {
+                        m_networkBusy = false;
+                        m_networkError = error;
+                        emit networkChanged();
+                        return;
+                    }
+                    run(QStringLiteral("pkexec"),
+                        {QStringLiteral("sh"), QStringLiteral("-c"),
+                         QStringLiteral(
+                             "install -D -m 0644 \"$1\" \"$3\" && "
+                             "install -D -m 0644 \"$2\" \"$4\" && "
+                             "\"$5\" -c -f \"$3\" && "
+                             "(\"$5\" delete table inet "
+                             "vision_killswitch 2>/dev/null; true) && "
+                             "\"$5\" -f \"$3\" && "
+                             "systemctl daemon-reload && "
+                             "systemctl enable "
+                             "glass-vpn-killswitch.service"),
+                         QStringLiteral("sh"), tmpRules, tmpUnit,
+                         rulesPath, unitPath,
+                         exeOr(QStringLiteral("nft"))},
+                        120000, kPkexecHint,
+                        [settle](const CmdResult& r2) {
+                            settle(r2.ok ? QString() : r2.error);
+                        });
+                };
+                for (const QString& host : *hosts) {
+                    const QHostAddress literal(host);
+                    if (!literal.isNull()) {
+                        QStringList& dst =
+                            literal.protocol()
+                                    == QAbstractSocket::IPv6Protocol
+                                ? *ips6 : *ips4;
+                        if (!dst.contains(host)) dst.append(host);
+                        if (--*pending == 0) resolved();
+                        continue;
+                    }
+                    QHostInfo::lookupHost(host, this,
+                        [ips4, ips6, pending, resolved](
+                            const QHostInfo& info) {
+                        for (const QHostAddress& a :
+                             info.addresses()) {
+                            QStringList& dst =
+                                a.protocol()
+                                        == QAbstractSocket::IPv6Protocol
+                                    ? *ips6 : *ips4;
+                            const QString s = a.toString();
+                            if (!dst.contains(s)) dst.append(s);
+                        }
+                        if (--*pending == 0) resolved();
+                    });
+                }
+                return;
+            }
+            run(QStringLiteral("nmcli"),
+                {QStringLiteral("connection"), QStringLiteral("show"),
+                 QStringLiteral("uuid"), uuids.at(i)},
+                10000, kNmHint,
+                [hosts, step, i](const CmdResult& r2) {
+                if (r2.ok) {
+                    // WireGuard peers dump endpoint=host:port;
+                    // OpenVPN/strongSwan/L2TP vpn.data carries
+                    // remote=/address=/gateway= host[,port].
+                    static const QRegularExpression re(
+                        QStringLiteral(
+                            "(?:endpoint|remote|gateway|address)"
+                            "\\s*=\\s*([^,}\\s]+)"));
+                    auto it = re.globalMatch(r2.out);
+                    while (it.hasNext()) {
+                        QString host = it.next().captured(1).trimmed();
+                        if (host.startsWith(QLatin1Char('['))) {
+                            const int close =
+                                host.indexOf(QLatin1Char(']'));
+                            if (close > 0)
+                                host = host.mid(1, close - 1);
+                        } else if (host.count(QLatin1Char(':')) == 1) {
+                            bool portOk = false;
+                            host.section(QLatin1Char(':'), 1)
+                                .toInt(&portOk);
+                            if (portOk)
+                                host = host.section(
+                                    QLatin1Char(':'), 0, 0);
+                        }
+                        if (!host.isEmpty()
+                            && !hosts->contains(host))
+                            hosts->append(host);
+                    }
+                }
+                (*step)(i + 1);
+            });
+        };
+        (*step)(0);
+    });
+}
+
+void SettingsBackend::readDiskSleepState() {
+    QDir block(sysRootDir() + QStringLiteral("/block"));
+    int rotational = 0, autosuspend = 0;
+    for (const QString& e :
+         block.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile rot(block.filePath(e)
+                  + QStringLiteral("/queue/rotational"));
+        if (!rot.open(QIODevice::ReadOnly)
+            || QString::fromUtf8(rot.readAll()).trimmed()
+                   != QStringLiteral("1"))
+            continue;
+        QFile control(block.filePath(e)
+                      + QStringLiteral("/device/power/control"));
+        if (!control.open(QIODevice::ReadOnly)) continue;
+        ++rotational;
+        if (QString::fromUtf8(control.readAll()).trimmed()
+                == QStringLiteral("auto"))
+            ++autosuspend;
+    }
+    m_diskSleepKnown = rotational > 0;
+    m_diskSleep = rotational > 0 && autosuspend == rotational;
+}
+void SettingsBackend::setDiskSleep(bool on) {
+    if (m_wiredBusy) return;
+    QDir block(sysRootDir() + QStringLiteral("/block"));
+    QStringList powerDirs;
+    for (const QString& e :
+         block.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QFile rot(block.filePath(e)
+                  + QStringLiteral("/queue/rotational"));
+        if (!rot.open(QIODevice::ReadOnly)
+            || QString::fromUtf8(rot.readAll()).trimmed()
+                   != QStringLiteral("1"))
+            continue;
+        const QString dir = block.filePath(e)
+            + QStringLiteral("/device/power");
+        if (QFile::exists(dir + QStringLiteral("/control")))
+            powerDirs.append(dir);
+    }
+    if (powerDirs.isEmpty()) {
+        wiredFail(tr("No rotational hard disk was found, so there "
+                     "is nothing to put to sleep. SSDs manage "
+                     "their own power states."));
+        return;
+    }
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    // Runtime power management: control=auto lets the disk spin
+    // down after the autosuspend delay; control=on keeps it
+    // spinning. Paths are enumerated from sysfs, never typed.
+    QStringList args = {QStringLiteral("sh"), QStringLiteral("-c"),
+        on ? QStringLiteral(
+                 "for d in \"$@\"; do echo auto > \"$d/control\" || "
+                 "exit 1; echo 30000 > "
+                 "\"$d/autosuspend_delay_ms\" 2>/dev/null || true; "
+                 "done")
+           : QStringLiteral(
+                 "for d in \"$@\"; do echo on > \"$d/control\" || "
+                 "exit 1; done"),
+        QStringLiteral("sh")};
+    args += powerDirs;
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, on](const CmdResult& r) {
+        m_wiredBusy = false;
+        readDiskSleepState();
+        if (!r.ok)
+            m_wiredError = r.error;
+        else if (!m_diskSleepKnown || m_diskSleep != on)
+            m_wiredError = tr(
+                "Hard-disk sleep was turned %1, but sysfs still "
+                "reports runtime power management %2.")
+                .arg(on ? tr("on") : tr("off"),
+                     m_diskSleepKnown
+                         ? (m_diskSleep ? tr("on") : tr("off"))
+                         : tr("unknown"));
+        emit wiredChanged();
+    });
+}
+
+void SettingsBackend::refreshEnergySchedule() {
+    readEnergySchedule();
+    readDiskSleepState();
+    emit wiredChanged();
+    // The power-schedule action must match its timer: if the
+    // timer was disabled outside Settings, the row settles to Off
+    // instead of claiming a schedule that will not fire.
+    readUnitEnabled(QStringLiteral("glass-power-schedule.timer"),
+                    true, [this](bool known, bool on) {
+        if (known && !on
+            && m_powerAction != QStringLiteral("Off")) {
+            m_powerAction = QStringLiteral("Off");
+            prefSet(QStringLiteral("glass-settings-team1"),
+                    QStringLiteral("energy-schedule-then"),
+                    m_powerAction);
+            emit wiredChanged();
+        }
+    });
+}
+void SettingsBackend::readEnergySchedule() {
+    auto pref = [this](const QString& key, const QString& fallback,
+                       const QStringList& allowed) {
+        const QString v = prefGet(
+            QStringLiteral("glass-settings-team1"), key, fallback)
+            .toString();
+        return allowed.contains(v) ? v : fallback;
+    };
+    m_wakeDays = pref(QStringLiteral("energy-schedule-wake-on"),
+                      QStringLiteral("Weekdays"),
+                      {QStringLiteral("Weekdays"),
+                       QStringLiteral("Every day"),
+                       QStringLiteral("Weekends")});
+    m_wakeTime = pref(QStringLiteral("energy-schedule-wake-time"),
+                      QStringLiteral("07:00"),
+                      {QStringLiteral("06:00"),
+                       QStringLiteral("07:00"),
+                       QStringLiteral("08:00"),
+                       QStringLiteral("09:00"),
+                       QStringLiteral("12:00"),
+                       QStringLiteral("18:00"),
+                       QStringLiteral("20:00"),
+                       QStringLiteral("22:00")});
+    m_powerAction = pref(QStringLiteral("energy-schedule-then"),
+                         QStringLiteral("Off"),
+                         {QStringLiteral("Off"),
+                          QStringLiteral("Sleep"),
+                          QStringLiteral("Restart"),
+                          QStringLiteral("Shut Down")});
+    m_powerTime = pref(QStringLiteral("energy-schedule-time"),
+                       QStringLiteral("23:00"),
+                       {QStringLiteral("22:00"),
+                        QStringLiteral("23:00"),
+                        QStringLiteral("00:00"),
+                        QStringLiteral("01:00"),
+                        QStringLiteral("06:00"),
+                        QStringLiteral("07:00"),
+                        QStringLiteral("08:00")});
+    QFile alarm(sysRootDir()
+                + QStringLiteral("/class/rtc/rtc0/wakealarm"));
+    m_wakeOn = false;
+    if (!alarm.exists()) {
+        m_wakeSchedule = tr("No RTC wake alarm on this computer");
+        return;
+    }
+    qint64 epoch = 0;
+    if (alarm.open(QIODevice::ReadOnly))
+        epoch = QString::fromUtf8(alarm.readAll()).trimmed()
+                    .toLongLong();
+    if (epoch > QDateTime::currentSecsSinceEpoch()) {
+        m_wakeOn = true;
+        m_wakeSchedule = tr("Next wake %1").arg(
+            QDateTime::fromSecsSinceEpoch(epoch)
+                .toString(QStringLiteral("ddd d MMM HH:mm")));
+    } else {
+        m_wakeSchedule = tr("No wake alarm set");
+    }
+}
+static QDateTime nextWakeSlot(const QString& days,
+                              const QString& time) {
+    const QTime t = QTime::fromString(time, QStringLiteral("HH:mm"));
+    QDateTime slot(QDate::currentDate(), t);
+    for (int add = 0; add < 8; ++add) {
+        const QDateTime cand = slot.addDays(add);
+        const int dow = cand.date().dayOfWeek(); // Mon=1..Sun=7
+        const bool match =
+            days == QStringLiteral("Every day")
+            || (days == QStringLiteral("Weekdays") && dow <= 5)
+            || (days == QStringLiteral("Weekends") && dow >= 6);
+        if (match && cand > QDateTime::currentDateTime())
+            return cand;
+    }
+    return slot.addDays(1);
+}
+void SettingsBackend::armWakeSchedule() {
+    readEnergySchedule();
+    const QDateTime slot = nextWakeSlot(m_wakeDays, m_wakeTime);
+    const qint64 epoch = slot.toSecsSinceEpoch();
+    if (m_wiredBusy) return;
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    run(QStringLiteral("pkexec"),
+        {exeOr(QStringLiteral("rtcwake")), QStringLiteral("-m"),
+         QStringLiteral("no"), QStringLiteral("-t"),
+         QString::number(epoch)},
+        120000, kPkexecHint,
+        [this, epoch](const CmdResult& r) {
+        m_wiredBusy = false;
+        readEnergySchedule();
+        QFile alarm(sysRootDir()
+                    + QStringLiteral("/class/rtc/rtc0/wakealarm"));
+        qint64 got = 0;
+        if (alarm.open(QIODevice::ReadOnly))
+            got = QString::fromUtf8(alarm.readAll()).trimmed()
+                      .toLongLong();
+        if (!r.ok)
+            m_wiredError = r.error;
+        else if (got != epoch)
+            m_wiredError = tr(
+                "The wake alarm was set for %1, but the RTC "
+                "reports %2.")
+                .arg(QDateTime::fromSecsSinceEpoch(epoch)
+                         .toString(QStringLiteral("ddd d MMM HH:mm")),
+                     got > 0
+                         ? QDateTime::fromSecsSinceEpoch(got)
+                               .toString(
+                                   QStringLiteral("ddd d MMM HH:mm"))
+                         : tr("no alarm"));
+        emit wiredChanged();
+    });
+}
+void SettingsBackend::setWakeSchedule(bool on) {
+    if (!on) {
+        const QString path = sysRootDir()
+            + QStringLiteral("/class/rtc/rtc0/wakealarm");
+        if (!QFile::exists(path)) {
+            wiredFail(tr("No RTC wake alarm on this computer, so "
+                         "there is nothing to clear."));
+            return;
+        }
+        if (m_wiredBusy) return;
+        m_wiredBusy = true;
+        m_wiredError.clear();
+        emit wiredChanged();
+        run(QStringLiteral("pkexec"),
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral("echo 0 > \"$1\""), QStringLiteral("sh"),
+             path},
+            120000, kPkexecHint, [this](const CmdResult& r) {
+            m_wiredBusy = false;
+            readEnergySchedule();
+            if (!r.ok)
+                m_wiredError = r.error;
+            else if (m_wakeOn)
+                m_wiredError = tr(
+                    "The wake alarm was cleared, but the RTC "
+                    "still reports %1.").arg(m_wakeSchedule);
+            emit wiredChanged();
+        });
+        return;
+    }
+    armWakeSchedule();
+}
+void SettingsBackend::setWakeScheduleDays(const QString& label) {
+    static const QStringList allowed = {
+        QStringLiteral("Weekdays"), QStringLiteral("Every day"),
+        QStringLiteral("Weekends")};
+    if (!allowed.contains(label)) {
+        wiredFail(tr("Not a wake schedule this pane offers: %1")
+                      .arg(label));
+        return;
+    }
+    prefSet(QStringLiteral("glass-settings-team1"),
+            QStringLiteral("energy-schedule-wake-on"), label);
+    readEnergySchedule();
+    emit wiredChanged();
+    if (m_wakeOn) armWakeSchedule(); // re-arm to the new slot
+}
+void SettingsBackend::setWakeScheduleTime(const QString& label) {
+    static const QStringList allowed = {
+        QStringLiteral("06:00"), QStringLiteral("07:00"),
+        QStringLiteral("08:00"), QStringLiteral("09:00"),
+        QStringLiteral("12:00"), QStringLiteral("18:00"),
+        QStringLiteral("20:00"), QStringLiteral("22:00")};
+    if (!allowed.contains(label)) {
+        wiredFail(tr("Not a wake time this pane offers: %1")
+                      .arg(label));
+        return;
+    }
+    prefSet(QStringLiteral("glass-settings-team1"),
+            QStringLiteral("energy-schedule-wake-time"), label);
+    readEnergySchedule();
+    emit wiredChanged();
+    if (m_wakeOn) armWakeSchedule();
+}
+void SettingsBackend::setPowerScheduleAction(const QString& label) {
+    static const QStringList allowed = {
+        QStringLiteral("Off"), QStringLiteral("Sleep"),
+        QStringLiteral("Restart"), QStringLiteral("Shut Down")};
+    if (!allowed.contains(label)) {
+        wiredFail(tr("Not a power schedule this pane offers: %1")
+                      .arg(label));
+        return;
+    }
+    readEnergySchedule();
+    applyPowerSchedule(label, m_powerTime);
+}
+void SettingsBackend::setPowerScheduleTime(const QString& label) {
+    static const QStringList allowed = {
+        QStringLiteral("22:00"), QStringLiteral("23:00"),
+        QStringLiteral("00:00"), QStringLiteral("01:00"),
+        QStringLiteral("06:00"), QStringLiteral("07:00"),
+        QStringLiteral("08:00")};
+    if (!allowed.contains(label)) {
+        wiredFail(tr("Not a power-schedule time this pane offers: "
+                     "%1").arg(label));
+        return;
+    }
+    readEnergySchedule();
+    applyPowerSchedule(m_powerAction, label);
+}
+void SettingsBackend::applyPowerSchedule(const QString& action,
+                                         const QString& time) {
+    if (m_wiredBusy) return;
+    const QString verb =
+        action == QStringLiteral("Sleep")
+            ? QStringLiteral("suspend")
+        : action == QStringLiteral("Restart")
+            ? QStringLiteral("reboot")
+        : action == QStringLiteral("Shut Down")
+            ? QStringLiteral("poweroff")
+            : QString();
+    const QString service =
+        QStringLiteral("[Unit]\nDescription=Vision: scheduled "
+                       "%1\n\n[Service]\nType=oneshot\n"
+                       "ExecStart=%2 %3\n")
+            .arg(action.toLower(),
+                 exeOr(QStringLiteral("systemctl")),
+                 verb.isEmpty() ? QStringLiteral("true") : verb);
+    const QString timer =
+        QStringLiteral("[Unit]\nDescription=Vision: daily power "
+                       "schedule\n\n[Timer]\n"
+                       "OnCalendar=*-*-* %1:00\n\n[Install]\n"
+                       "WantedBy=timers.target\n").arg(time);
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    setUserUnitTimer(QStringLiteral("glass-power-schedule.timer"),
+                     service, timer, !verb.isEmpty(),
+                     [this, action, time](const QString& setError) {
+        readUnitEnabled(
+            QStringLiteral("glass-power-schedule.timer"), true,
+            [this, action, time, setError](bool known, bool on) {
+            m_wiredBusy = false;
+            const bool wantOn = action != QStringLiteral("Off");
+            if (!setError.isEmpty()) {
+                m_wiredError = setError;
+            } else if (!known || on != wantOn) {
+                m_wiredError = tr(
+                    "The power schedule was set to %1, but its "
+                    "timer still reports %2.")
+                    .arg(action,
+                         known ? (on ? tr("enabled")
+                                     : tr("disabled"))
+                               : tr("unknown"));
+            } else {
+                // Only a confirmed timer earns the stored spec.
+                prefSet(QStringLiteral("glass-settings-team1"),
+                        QStringLiteral("energy-schedule-then"),
+                        action);
+                prefSet(QStringLiteral("glass-settings-team1"),
+                        QStringLiteral("energy-schedule-time"), time);
+            }
+            readEnergySchedule();
+            emit wiredChanged();
+        });
+    });
+}
+
+void SettingsBackend::refreshFirewallApps() {
+    if (m_firewallBusy) return;
+    m_firewallBusy = true;
+    emit connectChanged();
+    readFirewallApps([this] {
+        m_firewallBusy = false;
+        emit connectChanged();
+    });
+}
+void SettingsBackend::readFirewallApps(std::function<void()> done) {
+    // Caller owns m_firewallBusy. Listening sockets from ss (own
+    // processes always; other users' need privileges ss does not
+    // have here, so those rows show the port without an app name
+    // rather than a guessed one) crossed with the firewalld
+    // default zone's open ports.
+    run(QStringLiteral("firewall-cmd"),
+        {QStringLiteral("--get-default-zone")}, 8000,
+        QStringLiteral("Install firewalld for per-app firewall "
+                       "rules."),
+        [this, done](const CmdResult& r) {
+        const QString zone = r.out.trimmed();
+        if (!r.ok || zone.isEmpty()) {
+            m_fwAppRules.clear();
+            m_firewallError = r.ok
+                ? tr("firewalld did not report a default zone, so "
+                     "per-app rules cannot be read. Is firewalld "
+                     "running?")
+                : r.error;
+            if (done) done();
+            return;
+        }
+        m_firewallZone = zone;
+        run(QStringLiteral("firewall-cmd"),
+            {QStringLiteral("--zone=%1").arg(zone),
+             QStringLiteral("--list-ports")},
+            8000,
+            QStringLiteral("Install firewalld for per-app "
+                           "firewall rules."),
+            [this, done](const CmdResult& r2) {
+            if (!r2.ok) {
+                m_fwAppRules.clear();
+                m_firewallError = r2.error;
+                if (done) done();
+                return;
+            }
+            QSet<QString> open;
+            for (const QString& tok :
+                 r2.out.simplified().split(QLatin1Char(' '),
+                                           Qt::SkipEmptyParts))
+                open.insert(tok);
+            run(QStringLiteral("ss"),
+                {QStringLiteral("-tulnp")}, 8000,
+                QStringLiteral("Install iproute2 (it is in the "
+                               "base system) to list listening "
+                               "apps."),
+                [this, done, open](const CmdResult& r3) {
+                if (!r3.ok) {
+                    m_fwAppRules.clear();
+                    m_firewallError = r3.error;
+                    if (done) done();
+                    return;
+                }
+                QMap<QString, QVariantMap> byKey;
+                static const QRegularExpression procRe(
+                    QStringLiteral(
+                        "users:\\(\\(\\\"([^\\\"]+)\\\""));
+                for (const QString& line :
+                     r3.out.split(QLatin1Char('\n'),
+                                  Qt::SkipEmptyParts)) {
+                    const QStringList f =
+                        line.simplified().split(QLatin1Char(' '));
+                    if (f.size() < 5) continue;
+                    const QString proto = f.at(0).toLower();
+                    if (proto != QStringLiteral("tcp")
+                        && proto != QStringLiteral("udp"))
+                        continue;
+                    if (proto == QStringLiteral("tcp")
+                        && f.at(1) != QStringLiteral("LISTEN"))
+                        continue;
+                    const QString local = f.at(4);
+                    const int colon = local.lastIndexOf(
+                        QLatin1Char(':'));
+                    if (colon < 0) continue;
+                    const QString addr = local.left(colon);
+                    bool portOk = false;
+                    const int port =
+                        local.mid(colon + 1).toInt(&portOk);
+                    if (!portOk || port <= 0 || port > 65535)
+                        continue;
+                    // Loopback-only listeners are not reachable
+                    // from the network; a firewall toggle for
+                    // them would claim an effect it cannot have.
+                    if (addr.startsWith(QStringLiteral("127."))
+                        || addr == QStringLiteral("[::1]")
+                        || addr == QStringLiteral("::1"))
+                        continue;
+                    const QString key =
+                        QString::number(port) + QLatin1Char('/')
+                        + proto;
+                    if (byKey.contains(key)) continue;
+                    const auto pm = procRe.match(line);
+                    QVariantMap m;
+                    m[QStringLiteral("app")] = pm.hasMatch()
+                        ? pm.captured(1)
+                        : tr("Unknown app");
+                    m[QStringLiteral("port")] = port;
+                    m[QStringLiteral("proto")] = proto;
+                    m[QStringLiteral("allowed")] =
+                        open.contains(key);
+                    byKey[key] = m;
+                }
+                QVariantList rows;
+                for (auto it = byKey.begin(); it != byKey.end();
+                     ++it)
+                    rows.append(it.value());
+                std::sort(rows.begin(), rows.end(),
+                          [](const QVariant& a, const QVariant& b) {
+                    const QVariantMap ma = a.toMap(), mb = b.toMap();
+                    const int cmp = ma[QStringLiteral("app")]
+                        .toString().compare(
+                            mb[QStringLiteral("app")].toString(),
+                            Qt::CaseInsensitive);
+                    if (cmp != 0) return cmp < 0;
+                    return ma[QStringLiteral("port")].toInt()
+                        < mb[QStringLiteral("port")].toInt();
+                });
+                m_fwAppRules = rows;
+                m_firewallError.clear();
+                if (done) done();
+            });
+        });
+    });
+}
+void SettingsBackend::setFirewallAppAllowed(int port,
+                                            const QString& proto,
+                                            bool on) {
+    if (m_firewallBusy) return;
+    if (port <= 0 || port > 65535
+        || (proto != QStringLiteral("tcp")
+            && proto != QStringLiteral("udp"))) {
+        m_firewallError = tr("Not a listening port this pane "
+                             "offers: %1/%2").arg(port).arg(proto);
+        emit connectChanged();
+        return;
+    }
+    m_firewallBusy = true;
+    m_firewallError.clear();
+    emit connectChanged();
+    const QString spec = QString::number(port) + QLatin1Char('/')
+        + proto;
+    auto settle = [this, spec, on](const QString& setError) {
+        readFirewallApps([this, spec, on, setError] {
+            m_firewallBusy = false;
+            if (!setError.isEmpty()) {
+                m_firewallError = setError;
+            } else {
+                bool found = false, allowed = false;
+                for (const QVariant& v : m_fwAppRules) {
+                    const QVariantMap m = v.toMap();
+                    if (QString::number(
+                            m[QStringLiteral("port")].toInt())
+                            + QLatin1Char('/')
+                            + m[QStringLiteral("proto")].toString()
+                        == spec) {
+                        found = true;
+                        allowed =
+                            m[QStringLiteral("allowed")].toBool();
+                    }
+                }
+                if (found && allowed != on)
+                    m_firewallError = tr(
+                        "Port %1 was %2, but firewalld still "
+                        "reports it %3.")
+                        .arg(spec,
+                             on ? tr("allowed") : tr("blocked"),
+                             allowed ? tr("allowed")
+                                     : tr("blocked"));
+            }
+            emit connectChanged();
+        });
+    };
+    run(QStringLiteral("firewall-cmd"),
+        {QStringLiteral("--get-default-zone")}, 8000,
+        QStringLiteral("Install firewalld for per-app firewall "
+                       "rules."),
+        [this, spec, on, settle](const CmdResult& r) {
+        const QString zone = r.out.trimmed();
+        if (!r.ok || zone.isEmpty()) {
+            settle(r.ok ? tr("firewalld did not report a default "
+                             "zone. Is firewalld running?")
+                        : r.error);
+            return;
+        }
+        run(QStringLiteral("firewall-cmd"),
+            {QStringLiteral("--zone=%1").arg(zone),
+             QStringLiteral("--list-ports")},
+            8000,
+            QStringLiteral("Install firewalld for per-app "
+                           "firewall rules."),
+            [this, zone, spec, on, settle](const CmdResult& r2) {
+            if (!r2.ok) { settle(r2.error); return; }
+            const bool already =
+                r2.out.simplified()
+                    .split(QLatin1Char(' '), Qt::SkipEmptyParts)
+                    .contains(spec);
+            if (already == on) { settle(QString()); return; }
+            const QString verb = on
+                ? QStringLiteral("--add-port=%1").arg(spec)
+                : QStringLiteral("--remove-port=%1").arg(spec);
+            // Runtime now, permanent so it survives reload/reboot.
+            // firewall-cmd asks polkit itself.
+            run(QStringLiteral("firewall-cmd"),
+                {QStringLiteral("--zone=%1").arg(zone), verb},
+                120000,
+                QStringLiteral("Install firewalld for per-app "
+                               "firewall rules."),
+                [this, zone, verb, settle](const CmdResult& r3) {
+                if (!r3.ok) { settle(r3.error); return; }
+                run(QStringLiteral("firewall-cmd"),
+                    {QStringLiteral("--permanent"),
+                     QStringLiteral("--zone=%1").arg(zone), verb},
+                    120000,
+                    QStringLiteral("Install firewalld for "
+                                   "per-app firewall rules."),
+                    [settle](const CmdResult& r4) {
+                        settle(r4.ok ? QString() : r4.error);
+                    });
+            });
+        });
+    });
+}
+
+void SettingsBackend::refreshSecurityExtras() {
+    readSecurityExtras({});
+}
+void SettingsBackend::readSecurityExtras(std::function<void()> done) {
+    // Admin polkit markers + USB default are sync file reads.
+    {
+        QVariantMap m{{QStringLiteral("known"), true},
+                      {QStringLiteral("prefs"), false},
+                      {QStringLiteral("updates"), false}};
+        QFile f(etcRootDir() + QStringLiteral(
+                    "/polkit-1/rules.d/49-vision-admin.rules"));
+        if (f.exists()) {
+            if (f.open(QIODevice::ReadOnly)) {
+                const QString text =
+                    QString::fromUtf8(f.readAll());
+                m[QStringLiteral("prefs")] = text.contains(
+                    QStringLiteral("// vision-admin-check: prefs"));
+                m[QStringLiteral("updates")] = text.contains(
+                    QStringLiteral(
+                        "// vision-admin-check: updates"));
+            } else {
+                m[QStringLiteral("known")] = false;
+            }
+        }
+        m_adminChecks = m;
+    }
+    {
+        QDir usb(sysRootDir() + QStringLiteral("/bus/usb/devices"));
+        int buses = 0, allow = 0;
+        for (const QString& e :
+             usb.entryList({QStringLiteral("usb*")},
+                           QDir::Dirs | QDir::NoDotAndDotDot)) {
+            QFile f(usb.filePath(e)
+                    + QStringLiteral("/authorized_default"));
+            if (!f.open(QIODevice::ReadOnly)) continue;
+            ++buses;
+            if (QString::fromUtf8(f.readAll()).trimmed()
+                    == QStringLiteral("1"))
+                ++allow;
+        }
+        m_usbAccessories = buses == 0 ? tr("Unknown")
+            : allow == buses ? tr("Allow")
+            : allow == 0 ? tr("Deny")
+                         : tr("Mixed");
+    }
+    readUnitEnabled(QStringLiteral("glass-background-updates.timer"),
+                    false, [this, done](bool known, bool on) {
+        m_bgUpdatesKnown = known;
+        m_bgUpdates = on;
+        emit wiredChanged();
+        if (done) done();
+    });
+}
+void SettingsBackend::setBackgroundUpdates(bool on) {
+    if (m_wiredBusy) return;
+    if (on && QStandardPaths::findExecutable(
+                  QStringLiteral("snapper")).isEmpty()) {
+        wiredFail(tr("Snapshot-first: no snapper found, so "
+                     "background updates were not enabled. Install "
+                     "snapper on Btrfs, then retry."));
+        return;
+    }
+    if (on && QStandardPaths::findExecutable(
+                  QStringLiteral("pacman")).isEmpty()) {
+        wiredFail(tr("pacman is not installed, so background "
+                     "updates cannot run."));
+        return;
+    }
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision background system update\n"
+        "After=network-online.target\n"
+        "Wants=network-online.target\n\n"
+        "[Service]\nType=oneshot\n"
+        "ExecStart=/bin/sh -c \"%1 -c root create --description "
+        "'Vision background update' && %2 -Syu --noconfirm\"\n")
+        .arg(exeOr(QStringLiteral("snapper")),
+             exeOr(QStringLiteral("pacman")));
+    const QString timer = QStringLiteral(
+        "[Unit]\nDescription=Vision weekly background update\n\n"
+        "[Timer]\nOnCalendar=weekly\nPersistent=true\n"
+        "RandomizedDelaySec=1h\n\n"
+        "[Install]\nWantedBy=timers.target\n");
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmpService =
+        dir + QStringLiteral("/glass-background-updates.service");
+    const QString tmpTimer =
+        dir + QStringLiteral("/glass-background-updates.timer");
+    QString error;
+    if (!writeTextFile(tmpService, service, error)
+        || !writeTextFile(tmpTimer, timer, error)) {
+        wiredFail(error);
+        return;
+    }
+    const QString destDir = etcRootDir()
+        + QStringLiteral("/systemd/system");
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    QStringList args;
+    if (on) {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "install -D -m 0644 \"$1\" \"$3/"
+                "glass-background-updates.service\" && "
+                "install -D -m 0644 \"$2\" \"$3/"
+                "glass-background-updates.timer\" && "
+                "systemctl daemon-reload && "
+                "systemctl enable --now "
+                "glass-background-updates.timer"),
+            QStringLiteral("sh"), tmpService, tmpTimer, destDir};
+    } else {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "systemctl disable --now "
+                "glass-background-updates.timer 2>/dev/null; "
+                "rm -f \"$1/glass-background-updates.service\" "
+                "\"$1/glass-background-updates.timer\"; "
+                "systemctl daemon-reload"),
+            QStringLiteral("sh"), destDir};
+    }
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, on, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (!m_bgUpdatesKnown || m_bgUpdates != on)
+                m_wiredError = tr(
+                    "Background updates were turned %1, but "
+                    "their timer still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_bgUpdatesKnown
+                             ? (m_bgUpdates ? tr("enabled")
+                                            : tr("disabled"))
+                             : tr("unknown"));
+            emit wiredChanged();
+        });
+    });
+}
+void SettingsBackend::setAdminCheck(const QString& key, bool on) {
+    if (key != QStringLiteral("prefs")
+        && key != QStringLiteral("updates")) {
+        wiredFail(tr("Unknown administrator requirement: %1")
+                      .arg(key));
+        return;
+    }
+    if (m_wiredBusy) return;
+    readSecurityExtras({});
+    QVariantMap want = m_adminChecks;
+    want[key] = on;
+    // Only checked requirements get a rule; unchecked ones keep
+    // the system default. Settings never weakens a default to YES.
+    QString content = QStringLiteral(
+        "// Managed by Vision Settings — administrator\n"
+        "// requirements. Checked requirements demand\n"
+        "// administrator authentication; without a rule the\n"
+        "// system default applies.\n"
+        "polkit.addRule(function(action, subject) {\n");
+    bool any = false;
+    if (want.value(QStringLiteral("prefs")).toBool()) {
+        any = true;
+        content += QStringLiteral(
+            "    // vision-admin-check: prefs\n"
+            "    if (action.id.indexOf("
+            "\"org.freedesktop.NetworkManager.\") == 0 ||\n"
+            "        action.id.indexOf("
+            "\"org.freedesktop.login1.\") == 0 ||\n"
+            "        action.id.indexOf("
+            "\"org.freedesktop.timedate1.\") == 0 ||\n"
+            "        action.id.indexOf("
+            "\"org.freedesktop.hostname1.\") == 0 ||\n"
+            "        action.id.indexOf("
+            "\"org.freedesktop.locale1.\") == 0 ||\n"
+            "        action.id.indexOf("
+            "\"org.freedesktop.udisks2.\") == 0)\n"
+            "        return polkit.Result.AUTH_ADMIN_KEEP;\n");
+    }
+    if (want.value(QStringLiteral("updates")).toBool()) {
+        any = true;
+        content += QStringLiteral(
+            "    // vision-admin-check: updates\n"
+            "    if (action.id == "
+            "\"org.freedesktop.policykit.exec\" &&\n"
+            "        action.lookup(\"program\") == "
+            "\"/usr/bin/pacman\")\n"
+            "        return polkit.Result.AUTH_ADMIN_KEEP;\n");
+    }
+    content += QStringLiteral("});\n");
+    const QString dest = etcRootDir() + QStringLiteral(
+        "/polkit-1/rules.d/49-vision-admin.rules");
+    QStringList args;
+    if (any) {
+        const QString dir = QStandardPaths::writableLocation(
+            QStandardPaths::CacheLocation);
+        QDir().mkpath(dir);
+        const QString tmp =
+            dir + QStringLiteral("/vision-admin.rules");
+        QString error;
+        if (!writeTextFile(tmp, content, error)) {
+            wiredFail(error);
+            return;
+        }
+        args = {QStringLiteral("install"), QStringLiteral("-D"),
+                QStringLiteral("-m"), QStringLiteral("0644"),
+                tmp, dest};
+    } else {
+        args = {QStringLiteral("rm"), QStringLiteral("-f"), dest};
+    }
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, key, on](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, key, on, setError] {
+            m_wiredBusy = false;
+            const bool settled =
+                m_adminChecks.value(QStringLiteral("known"))
+                        .toBool()
+                && m_adminChecks.value(key).toBool() == on;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (!settled)
+                m_wiredError = tr(
+                    "The administrator requirement was turned "
+                    "%1, but the polkit rules file does not "
+                    "confirm it.").arg(on ? tr("on") : tr("off"));
+            emit wiredChanged();
+        });
+    });
+}
+void SettingsBackend::setUsbAccessories(const QString& label) {
+    if (label != QStringLiteral("Allow")
+        && label != QStringLiteral("Deny")) {
+        wiredFail(tr("Not an accessory policy this pane offers: "
+                     "%1").arg(label));
+        return;
+    }
+    if (m_wiredBusy) return;
+    QDir usb(sysRootDir() + QStringLiteral("/bus/usb/devices"));
+    QStringList paths;
+    for (const QString& e :
+         usb.entryList({QStringLiteral("usb*")},
+                       QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString path = usb.filePath(e)
+            + QStringLiteral("/authorized_default");
+        if (QFile::exists(path)) paths.append(path);
+    }
+    if (paths.isEmpty()) {
+        wiredFail(tr("No USB bus exposes authorized_default on "
+                     "this computer, so the accessory policy "
+                     "cannot be changed here."));
+        return;
+    }
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    QStringList args = {QStringLiteral("sh"), QStringLiteral("-c"),
+        QStringLiteral("v=\"$1\"; shift; for p in \"$@\"; do "
+                       "echo \"$v\" > \"$p\" || exit 1; done"),
+        QStringLiteral("sh"),
+        label == QStringLiteral("Allow") ? QStringLiteral("1")
+                                         : QStringLiteral("0")};
+    args += paths;
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, label, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (m_usbAccessories != label)
+                m_wiredError = tr(
+                    "Accessories were set to %1, but the USB "
+                    "buses still report %2.")
+                    .arg(label, m_usbAccessories);
+            emit wiredChanged();
+        });
+    });
+}
+
+static QString stageSecretFile(const QString& content,
+                               QString& error) {
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString path = dir + QStringLiteral(
+        "/vision-secret-%1").arg(
+            QString::number(QRandomGenerator::global()->generate(),
+                            16));
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        error = QObject::tr("Could not stage the password file: %1")
+                    .arg(f.errorString());
+        return QString();
+    }
+    f.setPermissions(QFileDevice::ReadOwner
+                     | QFileDevice::WriteOwner);
+    if (f.write(content.toUtf8()) < 0) {
+        error = QObject::tr("Could not stage the password file: %1")
+                    .arg(f.errorString());
+        f.close();
+        QFile::remove(path);
+        return QString();
+    }
+    f.close();
+    return path;
+}
+void SettingsBackend::addUser(const QString& fullName,
+                              const QString& account,
+                              const QString& password) {
+    static const QRegularExpression acctRe(
+        QStringLiteral("^[a-z_][a-z0-9_-]{0,31}$"));
+    if (!acctRe.match(account).hasMatch()) {
+        m_usersError = tr(
+            "Account names use lowercase letters, digits, - and "
+            "_, starting with a letter or _.");
+        emit usersChanged();
+        return;
+    }
+    if (fullName.contains(QLatin1Char(':'))
+        || fullName.contains(QLatin1Char('\n'))) {
+        m_usersError = tr("The full name cannot contain : or a "
+                          "line break.");
+        emit usersChanged();
+        return;
+    }
+    if (password.isEmpty() || password.contains(QLatin1Char('\n'))) {
+        m_usersError = tr("Enter a password without a line break.");
+        emit usersChanged();
+        return;
+    }
+    if (m_usersBusy) return;
+    QString error;
+    const QString secret = stageSecretFile(
+        account + QLatin1Char(':') + password
+            + QLatin1Char('\n'),
+        error);
+    if (secret.isEmpty()) {
+        m_usersError = error;
+        emit usersChanged();
+        return;
+    }
+    m_usersBusy = true;
+    m_usersError.clear();
+    m_usersStatus.clear();
+    emit usersChanged();
+    // One pkexec: create the account, then set its password from
+    // the 0600 file (never argv). The file is removed inside the
+    // script either way, and again here in case pkexec itself
+    // was dismissed before the script ran.
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"),
+         QStringLiteral(
+             "\"$1\" -m -c \"$5\" \"$4\"; rc=$?; "
+             "if [ $rc -eq 0 ]; then \"$2\" < \"$3\"; rc=$?; fi; "
+             "rm -f \"$3\"; exit $rc"),
+         QStringLiteral("sh"),
+         exeOr(QStringLiteral("useradd")),
+         exeOr(QStringLiteral("chpasswd")),
+         secret, account, fullName},
+        120000, kPkexecHint,
+        [this, account, secret](const CmdResult& r) {
+        QFile::remove(secret);
+        const QString setError = r.ok ? QString() : r.error;
+        run(QStringLiteral("getent"),
+            {QStringLiteral("passwd"), account}, 8000,
+            QStringLiteral("Install glibc (getent) to list "
+                           "accounts."),
+            [this, account, setError](const CmdResult& r2) {
+            m_usersBusy = false;
+            const bool exists = r2.ok
+                && r2.out.startsWith(account + QLatin1Char(':'));
+            if (!setError.isEmpty())
+                m_usersError = exists
+                    ? tr("Account %1 exists, but setting it up "
+                         "failed: %2").arg(account, setError)
+                    : setError;
+            else if (!exists)
+                m_usersError = tr(
+                    "Account %1 was created, but getent does "
+                    "not list it yet.").arg(account);
+            else
+                m_usersStatus = tr("Account %1 created.")
+                                    .arg(account);
+            emit usersChanged();
+            refreshUsers();
+        });
+    });
+}
+void SettingsBackend::changePassword(const QString& password) {
+    if (password.isEmpty() || password.contains(QLatin1Char('\n'))) {
+        m_usersError = tr("Enter a password without a line break.");
+        emit usersChanged();
+        return;
+    }
+    if (m_usersBusy) return;
+    const QString me = userName();
+    QString error;
+    const QString secret = stageSecretFile(
+        me + QLatin1Char(':') + password + QLatin1Char('\n'),
+        error);
+    if (secret.isEmpty()) {
+        m_usersError = error;
+        emit usersChanged();
+        return;
+    }
+    m_usersBusy = true;
+    m_usersError.clear();
+    m_usersStatus.clear();
+    emit usersChanged();
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"),
+         QStringLiteral("\"$1\" < \"$2\"; rc=$?; rm -f \"$2\"; "
+                        "exit $rc"),
+         QStringLiteral("sh"),
+         exeOr(QStringLiteral("chpasswd")), secret},
+        120000, kPkexecHint,
+        [this, me, secret](const CmdResult& r) {
+        QFile::remove(secret);
+        const QString setError = r.ok ? QString() : r.error;
+        run(QStringLiteral("getent"),
+            {QStringLiteral("passwd"), me}, 8000,
+            QStringLiteral("Install glibc (getent) to list "
+                           "accounts."),
+            [this, me, setError](const CmdResult& r2) {
+            m_usersBusy = false;
+            if (!setError.isEmpty())
+                m_usersError = setError;
+            else if (!r2.ok
+                     || !r2.out.startsWith(me + QLatin1Char(':')))
+                m_usersError = tr(
+                    "The password was changed, but getent does "
+                    "not list %1.").arg(me);
+            else
+                m_usersStatus = tr("Password changed for %1.")
+                                    .arg(me);
+            emit usersChanged();
+            refreshUsers();
+        });
+    });
 }
