@@ -1,0 +1,161 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQml
+import QtQuick.Window
+import GlassShell
+// Accessibility Shortcuts panel (Settings > Accessibility >
+// Accessibility Shortcut + Type to speak, shared a11y/*, live via
+// watcher). Only features checked in Settings appear, and every
+// toggle drives the real store: Screen reader = kaccessrc + Orca
+// autostart (System), Zoom = KWin zoom effect (kwinrc, System),
+// Reduce motion = the shared a11y key Theme reads. Type to speak
+// shows its field only while that row is on; Enter/Speak speaks
+// via spd-say/espeak (System.speakTyped, gated there too).
+// Opened from the menu-bar accessibility icon or Search actions.
+Window {
+    id: win
+    objectName: "accessibility"
+    property bool open: ShellState.accessibilityOpen
+    visible: open || panel.opacity > 0.01
+    color: "transparent"; flags: Qt.FramelessWindowHint
+    width: 356
+    height: 84 + mainCol.implicitHeight
+    Behavior on height { enabled: !Theme.reduceMotion
+        SpringAnimation { spring: Theme.springPanel
+        damping: Theme.springDamping; epsilon: 0.25 } }
+    property bool showScreenReader: false
+    property bool showZoom: true
+    property bool showReduceMotion: false
+    property bool typeToSpeak: false
+    property bool screenReaderOn: false
+    property bool zoomOn: false
+    property string status: ""
+    readonly property bool anyShortcut: win.showScreenReader
+        || win.showZoom || win.showReduceMotion
+    function asBool(v, fallback) {
+        if (v === undefined || v === null || v === "") return fallback
+        return v === true || v === "true" || v === 1 || v === "1"
+    }
+    function pref(key, fallback) {
+        return win.asBool(ShellPrefs.sharedGet("a11y/" + key, ""),
+                          fallback)
+    }
+    function refreshPrefs() {
+        win.showScreenReader = win.pref(
+            "a11y-shortcut-screen-reader", false)
+        win.showZoom = win.pref("a11y-shortcut-zoom", true)
+        win.showReduceMotion = win.pref(
+            "a11y-shortcut-reduce-motion", false)
+        win.typeToSpeak = win.pref("accessibility-type-to-speak",
+                                   false)
+        win.screenReaderOn = System.screenReaderEnabled()
+        win.zoomOn = System.zoomEffectEnabled()
+    }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() {
+                      win.refreshPrefs() } }
+    Component.onCompleted: win.refreshPrefs()
+    onVisibleChanged: if (visible) {
+        win.refreshPrefs(); win.status = ""
+        if (win.typeToSpeak) field.forceActiveFocus()
+    }
+    function speak() {
+        if (field.text.trim() === "") return
+        win.status = System.speakTyped(field.text) ? ""
+            : "Couldn't speak — no speech tool (spd-say/espeak) "
+              + "is installed"
+    }
+
+    GlassPanel { id: panel
+        opacity: win.open ? 1 : 0
+        scale: win.open ? 1 : 0.96
+        transformOrigin: Item.TopRight
+        transform: Translate { y: win.open ? 0 : -14
+            Behavior on y { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springPanel
+                damping: Theme.springDamping; epsilon: 0.1 } } }
+        Behavior on opacity { NumberAnimation {
+            duration: win.open ? Theme.panelInMs : Theme.panelOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        anchors.fill: parent; anchors.margins: 12
+        anchors.topMargin: 40 // clear the 28px menu bar
+        Column { id: mainCol
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.top: parent.top; anchors.margins: 16; spacing: 10
+            Row { width: parent.width; spacing: 8
+                SystemIcon { name: "accessibility"; width: 20
+                             height: 20; color: Theme.text
+                             anchors.verticalCenter:
+                                 parent.verticalCenter }
+                Text { text: "Accessibility"; color: Theme.text
+                       font.family: Theme.font
+                       font.pixelSize: Theme.title2; font.bold: true
+                       anchors.verticalCenter: parent.verticalCenter } }
+            ToggleTile { width: parent.width
+                visible: win.showScreenReader
+                label: "Screen reader"; subtitle: "Orca"
+                icon: "sound"; on: win.screenReaderOn
+                onToggled: value => {
+                    if (!System.setScreenReader(value))
+                        win.status = "Screen reader couldn't change "
+                            + "— Orca may not be installed"
+                    else win.status = ""
+                    win.refreshPrefs() } }
+            ToggleTile { width: parent.width
+                visible: win.showZoom
+                label: "Zoom"
+                subtitle: "Meta + = / Meta + −"
+                icon: "expand"; on: win.zoomOn
+                onToggled: value => {
+                    if (!System.setZoomEffect(value))
+                        win.status = "Zoom couldn't change"
+                    else win.status = ""
+                    win.refreshPrefs() } }
+            ToggleTile { width: parent.width
+                visible: win.showReduceMotion
+                label: "Reduce motion"
+                subtitle: "Calmer shell animations"
+                icon: "focus"; on: Theme.reduceMotion
+                onToggled: value => {
+                    ShellPrefs.sharedSet("a11y/reduceMotion", value)
+                    ShellPrefs.setString("a11y/reduce-motion",
+                                         value ? "1" : "0")
+                    Theme.reduceMotion = value } }
+            Text { width: parent.width; wrapMode: Text.WordWrap
+                   visible: !win.anyShortcut && !win.typeToSpeak
+                   text: "Choose shortcut features in Settings "
+                       + "> Accessibility > Accessibility Shortcut."
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+            Column { width: parent.width; spacing: 8
+                     visible: win.typeToSpeak
+                Text { text: "Type to speak"; color: Theme.text
+                       font.family: Theme.font
+                       font.pixelSize: Theme.fontSize; font.bold: true }
+                Row { width: parent.width; spacing: 8
+                    TextFieldLike { id: field; showIcon: false
+                        width: parent.width - speakPill.width - 8
+                        height: 40; placeholder: "Type, then Enter"
+                        onAccepted: win.speak() }
+                    PillButton { id: speakPill; label: "Speak"
+                                 primary: true
+                                 anchors.verticalCenter:
+                                     parent.verticalCenter
+                                 onClicked: win.speak() } } }
+            Text { width: parent.width; wrapMode: Text.WordWrap
+                   visible: win.status !== ""; text: win.status
+                   color: Theme.danger; font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+            PillButton { label: "Accessibility Settings…"
+                onClicked: {
+                    ShellState.accessibilityOpen = false
+                    Apps.launchExec(
+                        "glass-settings --pane=Accessibility") } }
+        }
+    }
+    Shortcut { sequence: "Escape"; enabled: win.open
+               onActivated: ShellState.accessibilityOpen = false }
+}
