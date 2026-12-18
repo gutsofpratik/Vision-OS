@@ -104,6 +104,7 @@ int TerminalBackend::createSessionIn(int cols, int rows, const QString& cwd) {
     ::fcntl(master, F_SETFL, flags | O_NONBLOCK);
     int id = m_nextId++;
     Session sess; sess.master = master; sess.pid = pid;
+    sess.grid.resize(cols, rows);
     sess.notifier = new QSocketNotifier(master, QSocketNotifier::Read, this);
     m_sessions.insert(id, sess);
     connect(sess.notifier, &QSocketNotifier::activated, this, [this, id] { drain(id); });
@@ -136,6 +137,8 @@ void TerminalBackend::resize(int id, int cols, int rows) {
     if (it == m_sessions.end() || it->master < 0) return;
     winsize ws{}; ws.ws_col = ushort(qBound(20, cols, 500)); ws.ws_row = ushort(qBound(5, rows, 200));
     ::ioctl(it->master, TIOCSWINSZ, &ws); // kernel sends SIGWINCH to fg group
+    it->grid.resize(cols, rows);
+    emitScreen(id);
 }
 void TerminalBackend::closeSession(int id) {
     auto it = m_sessions.find(id);
@@ -145,59 +148,44 @@ void TerminalBackend::closeSession(int id) {
     delete it->notifier;
     m_sessions.erase(it); // reap() collects the zombie by pid sweep below
 }
+void TerminalBackend::emitScreen(int id) {
+    auto it = m_sessions.find(id);
+    if (it == m_sessions.end()) return;
+    const VtGrid& g = it->grid;
+    emit screenChanged(id, g.richText(m_fg, m_bg), g.plainText(),
+                       g.scrollbackLines() + g.cursorRow(),
+                       g.cursorCol(), g.alternate());
+}
+void TerminalBackend::setProfileColors(const QString& fg,
+                                       const QString& bg) {
+    m_fg = fg; m_bg = bg;
+    for (auto it = m_sessions.begin(); it != m_sessions.end(); ++it)
+        emitScreen(it.key());
+}
+void TerminalBackend::clearSession(int id) {
+    auto it = m_sessions.find(id);
+    if (it == m_sessions.end()) return;
+    it->grid.clear();
+    emitScreen(id);
+}
 void TerminalBackend::drain(int id) {
     auto it = m_sessions.find(id);
     if (it == m_sessions.end()) return;
+    QByteArray chunk;
     char buf[8192];
     while (true) {
         ssize_t n = ::read(it->master, buf, sizeof(buf));
-        if (n > 0) { it->pending.append(buf, int(n)); if (n < ssize_t(sizeof(buf))) break; continue; }
-        if (n < 0 && (errno == EAGAIN || errno == EINTR)) break;
-        break; // EOF/EIO: shell exited; reap() emits finished
+        if (n > 0) { chunk.append(buf, int(n));
+                     if (n < ssize_t(sizeof(buf))) break; continue; }
+        break; // EAGAIN: drained. EOF/EIO: reap() emits finished.
     }
-    if (it->pending.isEmpty()) return;
-    // Strip escape sequences; keep an incomplete trailing sequence buffered.
-    QByteArray in = it->pending; it->pending.clear();
-    QString out; int i = 0;
-    while (i < in.size()) {
-        unsigned char c = uchar(in[i]);
-        if (c == 0x1b) {
-            if (i + 1 >= in.size()) { it->pending = in.mid(i); break; }
-            char kind = in[i + 1];
-            if (kind == '[') { // CSI ... final byte 0x40-0x7e
-                int j = i + 2; while (j < in.size() && !(uchar(in[j]) >= 0x40 && uchar(in[j]) <= 0x7e)) j++;
-                if (j >= in.size()) { it->pending = in.mid(i); break; }
-                i = j + 1; continue;
-            }
-            if (kind == ']') { // OSC ... BEL or ST; harvest title (0/2) + cwd (7)
-                int j = i + 2; bool done = false;
-                while (j < in.size()) { if (in[j] == '\a') { done = true; break; }
-                    if (in[j] == 0x1b && j + 1 < in.size() && in[j + 1] == '\\') { j++; done = true; break; } j++; }
-                if (!done) { it->pending = in.mid(i); break; }
-                int end = (in[j] == '\a') ? j : j - 1;
-                QString osc = QString::fromUtf8(in.mid(i + 2, end - (i + 2)));
-                int semi = osc.indexOf(QLatin1Char(';'));
-                if (semi > 0) {
-                    QString code = osc.left(semi), payload = osc.mid(semi + 1);
-                    if ((code == QStringLiteral("0") || code == QStringLiteral("2"))
-                        && !payload.trimmed().isEmpty())
-                        emit titleChanged(id, payload.trimmed());
-                    else if (code == QStringLiteral("7"))
-                        emit cwdChanged(id, QUrl(payload).toLocalFile());
-                }
-                i = j + 1; continue;
-            }
-            i += 2; continue; // two-byte escape
-        }
-        if (c == '\r') { if (i + 1 < in.size() && in[i + 1] == '\n') i++; out += QLatin1Char('\n'); i++; continue; }
-        if (c == '\b') { if (!out.isEmpty() && !out.endsWith(QLatin1Char('\n'))) out.chop(1); i++; continue; }
-        if (c == '\a') { emit bell(id); i++; continue; }
-        // Copy one UTF-8 sequence (or single byte) verbatim.
-        int len = (c >= 0xf0) ? 4 : (c >= 0xe0) ? 3 : (c >= 0xc0) ? 2 : 1;
-        if (i + len > in.size()) { it->pending = in.mid(i); break; }
-        out += QString::fromUtf8(in.mid(i, len)); i += len;
-    }
-    if (!out.isEmpty()) emit output(id, out);
+    if (chunk.isEmpty()) return;
+    it->grid.feed(chunk);
+    const VtGrid::Events ev = it->grid.takeEvents();
+    for (const QString& title : ev.titles) emit titleChanged(id, title);
+    for (const QString& cwd : ev.cwds) emit cwdChanged(id, cwd);
+    for (int i = 0; i < ev.bells; ++i) emit bell(id);
+    emitScreen(id);
 }
 void TerminalBackend::reap() {
     int status = 0; pid_t pid;
