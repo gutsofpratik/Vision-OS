@@ -1,0 +1,188 @@
+# Vision OS v0.1 live ISO package list (x86_64, official repos only).
+# One package per line; # = comment. AUR-only items are commented out at the
+# bottom with the reason — mkarchiso cannot pull from the AUR.
+
+# --- Base system -----------------------------------------------------------
+base
+linux
+linux-firmware
+intel-ucode
+amd-ucode
+mkinitcpio
+mkinitcpio-archiso
+mkinitcpio-nfs-utils
+nbd
+syslinux
+efibootmgr
+dosfstools
+e2fsprogs
+btrfs-progs
+sudo
+bash-completion
+man-db
+less
+nano
+vim
+git
+curl
+wget
+openssh
+reflector
+
+# --- Networking / Bluetooth ------------------------------------------------
+networkmanager
+iwd
+bluez
+bluez-utils
+wireless_tools
+wpa_supplicant
+dhcpcd
+
+# --- Audio (PipeWire) ------------------------------------------------------
+pipewire
+pipewire-alsa
+pipewire-pulse
+pipewire-jack
+wireplumber
+brightnessctl
+alsa-utils
+sof-firmware
+
+# --- Wayland session: KWin compositor + SDDM greeter -----------------------
+kwin
+sddm
+xorg-xwayland
+xorg-xrandr
+qt6-base
+qt6-declarative
+qt6-svg
+qt6-wayland
+layer-shell-qt
+# First-party shell, built from ../../shell via packaging/glass-shell
+kwin-effect-glass
+# PKGBUILD into the local [glassos] repo (scripts/build-local-repo.sh).
+glass-shell
+# glass-ui + apps: compiled+packaged on Arch 2026-12-17 (Qt 6.12.1);
+# VM boot checklist still pending. KDE placeholders below stay labelled.
+glass-ui
+glass-files
+glass-settings
+glass-terminal
+glass-text
+glass-calculator
+glass-screenshot
+glass-monitor
+glass-store
+glass-photos
+glass-archive
+# Round-3 apps (Dec 18 2026): compiled qmllint-0 + screenshots;
+# honest limits in each app (no QtMultimedia/WebEngine in this build).
+glass-calendar
+glass-notes
+glass-clock
+glass-music
+glass-camera
+glass-reminders
+# Translate (word-dictionary only, labelled in-app).
+glass-translate
+# Weather/Disks/About. ELIMINATION (Pratik, Dec 18 2026 10:02 IST):
+# Books/Browser/Code/Contacts/Dictionary/Font Book/Help/Mail/Maps/
+# Messages/Passwords/Podcasts/Presentation/Voice Memos/Spreadsheet/
+# Stickies/Writer removed from the shipped set (source archived in
+# tree, not packaged). Shipped first-party apps = 20. No 57 parity.
+glass-weather
+glass-disks
+glass-about
+# MacTahoe icon theme (locked Dec 18 2026) + org.glassos aliases.
+glass-icon-theme
+glass-apps
+libinput
+libdrm
+mesa
+vulkan-intel
+vulkan-radeon
+# RTX 5070 (Blackwell) needs the open kernel modules. In a VM these are
+# inert; the session must still come up on virtio/llvmpipe. Verify on real
+# hardware via USB live boot before trusting this line.
+nvidia-open
+nvidia-utils
+lib32-nvidia-utils
+lib32-mesa
+
+# --- Fonts: original/legally licensed only ---------------------------------
+# Inter (OFL) UI, Noto (OFL) coverage incl. Devanagari, JetBrains Mono (OFL)
+# terminal — same legal set as the prototype. No Apple/Microsoft fonts.
+inter-font
+noto-fonts
+noto-fonts-emoji
+ttf-jetbrains-mono
+ttf-dejavu
+
+# --- Interim first-party placeholders --------------------------------------
+# Until the Qt6/QML Glass apps land, these keep the live session usable.
+# They are placeholders, not the product; each gets replaced by a Glass app.
+dolphin
+konsole
+kate
+ark
+gwenview
+okular
+kcalc
+spectacle
+plasma-systemmonitor
+
+# --- Compatibility lanes (see docs/COMPATIBILITY.md) -----------------------
+flatpak
+wine-staging
+winetricks
+steam
+gamemode
+mangohud
+# Bottles is Flatpak-distributed upstream; install via Flatpak in-session,
+# not baked into the ISO.
+
+# --- Utilities --------------------------------------------------------------
+htop
+fastfetch
+usbutils
+pciutils
+lshw
+smartmontools
+parted
+gparted
+ntfs-3g
+exfatprogs
+unzip
+zip
+p7zip
+rsync
+ffmpeg
+imagemagick
+
+# --- AUR-only: NOT installable by mkarchiso, needs a Vision OS repo ---------
+waydroid
+wine-gecko
+wine-mono
+vkd3d
+vulkan-icd-loader
+lib32-vulkan-icd-loader
+lib32-gnutls
+lib32-libpulse
+lib32-alsa-plugins
+gst-plugins-base-libs
+cabextract
+icoutils
+msitools
+protontricks
+gamescope
+fuse2
+fuse3
+xdg-desktop-portal
+xdg-desktop-portal-kde
+libappimage
+appstream
+lib32-vulkan-intel
+intel-media-driver
+egl-wayland
+# darling-bin     # macOS experimental lane; CLI tools mainly, see docs
+# bottles         # prefer Flatpak route above
