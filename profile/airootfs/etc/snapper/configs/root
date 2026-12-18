@@ -1,0 +1,64 @@
+# Vision OS snapper "root" config.
+#
+# Shipped statically in the profile instead of running
+# `snapper -c root create-config /` in customize_airootfs.sh: during
+# mkarchiso the airootfs chroot "/" is a build-tree directory, not the
+# installed Btrfs "@" subvolume, so create-config would fail (or, on a
+# Btrfs build host, create a stray ".snapshots" subvolume inside the
+# build tree). The installer creates "@snapshots" and mounts it at
+# "/.snapshots" (docs/INSTALLER.md disk layout); with this file plus
+# /etc/conf.d/snapper, `snapper -c root ...` works on the installed
+# system with no first-boot setup step. On the live ISO (squashfs +
+# overlay, not Btrfs) snapshot creation simply cannot succeed; the
+# timeline/cleanup units are conditioned on /.snapshots being a
+# mountpoint so they skip cleanly there instead of failing hourly.
+#
+# Retention follows docs/INSTALLER.md: 5 hourly / 7 daily / 4 weekly.
+
+# subvolume to snapshot
+SUBVOLUME="/"
+
+# filesystem type
+FSTYPE="btrfs"
+
+# qgroup for space aware cleanup algorithms
+QGROUP=""
+
+# users and groups allowed to work with config
+# (wheel = the admin group; Store/Settings list snapshots as the user,
+# snapshot creation for updates still goes through pkexec/root)
+ALLOW_USERS=""
+ALLOW_GROUPS="wheel"
+
+# sync users and groups from ALLOW_USERS/ALLOW_GROUPS to .snapshots
+SYNC_ACL="yes"
+
+# start comparing pre- and post-snapshot in background after creating
+# post-snapshot
+BACKGROUND_COMPARISON="yes"
+
+# run number cleanup (pre/post pairs from snap-pac / updates)
+NUMBER_CLEANUP="yes"
+
+# limit for number cleanup
+NUMBER_MIN_AGE="1800"
+NUMBER_LIMIT="50"
+NUMBER_LIMIT_IMPORTANT="10"
+
+# create hourly timeline snapshots
+TIMELINE_CREATE="yes"
+
+# cleanup timeline snapshots
+TIMELINE_CLEANUP="yes"
+
+# limits for timeline cleanup
+TIMELINE_MIN_AGE="1800"
+TIMELINE_LIMIT_HOURLY="5"
+TIMELINE_LIMIT_DAILY="7"
+TIMELINE_LIMIT_WEEKLY="4"
+TIMELINE_LIMIT_MONTHLY="0"
+TIMELINE_LIMIT_YEARLY="0"
+
+# cleanup empty pre-post-pairs
+EMPTY_PRE_POST_CLEANUP="yes"
+EMPTY_PRE_POST_MIN_AGE="1800"
