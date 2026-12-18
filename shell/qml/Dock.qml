@@ -3,24 +3,40 @@ import QtQuick
 import QtQml
 import QtQuick.Window
 import GlassShell
-// Prototype Dock: floating clear-glass plate centred at the bottom,
-// real app icons, separator before Downloads/Trash, running dots,
-// warped-ruler magnification upward from a fixed plate (Dec 16 rule:
-// plate height/top/bottom never move). Pixel centring: plate 64px,
-// icon 46px => 9px top and bottom gaps exactly, dot in the bottom gap.
+// Prototype Dock: floating clear-glass plate centred on the edge
+// Settings > Desktop & Dock > Position on screen chose (bottom /
+// left / right, shared customize/*, live; main.cpp re-anchors the
+// layer surface to match), real app icons, separator before
+// Downloads/Trash, running dots, warped-ruler magnification inward
+// from a fixed plate (Dec 16 rule: plate thickness/edge never
+// move). Pixel centring: plate 64px, icon 46px => 9px gaps exactly
+// on both sides, dot in the edge gap. All geometry below is
+// along-axis (cellCentre/pointerX/hoverCentre run along the plate,
+// whichever edge it is on) with the cross-axis derived from
+// vertical/dockLeft, so one delegate set serves all three edges.
 Window {
     id: win
     objectName: "dock"; visible: false; color: "transparent"
     flags: Qt.FramelessWindowHint
-    width: 29 + (win.entries.length + 2) * win.pitch
-    // Surface grows upward (bottom-anchored) for the context menu;
-    // plate stays glued to the bottom edge, never moves on screen.
-    // Height fits the actual menu (Trash has more rows than an app).
-    // 124: plate (64) + bottom margin (8) + room for the tooltip
-    // above a fully magnified icon without clipping at the surface top.
-    height: win.contextName !== ""
-            ? Math.max(244, contextPanel.height + win.iconSize + 54) : 124
+    // Along-axis length; cross-axis surface grows inward (away
+    // from the anchored edge) for tooltip/context menu while the
+    // plate stays glued to its edge, never moving on screen.
+    // 124: plate (64) + edge margin (8) + room for the tooltip
+    // beside a fully magnified icon without clipping.
+    readonly property real dockLength:
+        29 + (win.entries.length + 2) * win.pitch
+    readonly property real dockThickness: win.contextName !== ""
+            ? Math.max(244, (win.vertical ? contextPanel.width
+                                          : contextPanel.height)
+                            + win.iconSize + 54)
+            : win.vertical && tooltip.opacity > 0.01
+              ? Math.max(124, tooltip.width + win.iconSize + 30)
+              : 124
+    width: win.vertical ? win.dockThickness : win.dockLength
+    height: win.vertical ? win.dockLength : win.dockThickness
     Behavior on height { SpringAnimation { spring: Theme.springPanel
+        damping: Theme.springDamping; epsilon: 0.25 } }
+    Behavior on width { SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
     // Defaults reproduce the original 46px icon / 64px plate geometry.
@@ -31,6 +47,17 @@ Window {
     property bool autoHide: false
     property bool indicators: true
     property bool animateOpening: true
+    // Position on screen: "bottom" | "left" | "right" (picker
+    // values). Unknown values fall back to bottom, never a
+    // half-anchored plate.
+    property string position: "bottom"
+    readonly property bool vertical: win.position !== "bottom"
+    readonly property bool dockLeft: win.position === "left"
+    // Deferred: applying anchors in the change handler itself
+    // raced the vertical/dockLeft and margin bindings settling
+    // (offscreen smoke: "Cannot anchor to a null item" on side
+    // edges, gone when the apply ran a tick later).
+    onPositionChanged: Qt.callLater(win.applyPlateAnchors)
     // Settings > Appearance > Folder colour (Downloads stack).
     property string folderColour: "Automatic"
     property bool revealed: false
@@ -59,6 +86,10 @@ Window {
         if (!win.autoHide) win.revealed = false
         win.folderColour = String(ShellPrefs.sharedGet(
             "customize/appearance-folder-colour", "Automatic"))
+        var pos = String(ShellPrefs.sharedGet(
+            "customize/desktop-dock-position-on-screen", "bottom"))
+        win.position = (pos === "left" || pos === "right")
+                       ? pos : "bottom"
         // Accessibility > Hover text (a11y/*): holding Option
         // while hovering a Dock icon shows its label large.
         win.hoverTextOn = win.asBool(ShellPrefs.sharedGet(
@@ -258,14 +289,38 @@ Window {
     property string launchingName: ""
     Timer { id: launchTimer; interval: 2400
             onTriggered: win.launchingName = "" }
+    // Along-axis centres in plate coordinates (x for bottom,
+    // y for left/right); scaleFor/shiftFor/pointerX share the axis.
     function cellCentre(index) {
-        return plate.width / 2 - row.width / 2 + index * win.pitch
+        var plateLen = win.vertical ? plate.height : plate.width
+        var rowLen = win.vertical ? row.height : row.width
+        return plateLen / 2 - rowLen / 2 + index * win.pitch
                + (win.iconSize + 6) / 2
     }
     function stackCentre(index) {
-        return plate.width / 2 - row.width / 2
+        var plateLen = win.vertical ? plate.height : plate.width
+        var rowLen = win.vertical ? row.height : row.width
+        return plateLen / 2 - rowLen / 2
                + win.entries.length * win.pitch + 17
                + index * win.pitch + (win.iconSize + 6) / 2
+    }
+    // Plate cross-axis thickness per edge (anchors themselves
+    // are declarative on the plate): imperative because opposing
+    // anchors own the along-axis dimension and kill any
+    // width/height binding on it (verified: a bound width stayed
+    // at the bottom-dock length after switching to a side edge).
+    // Read position directly: onPositionChanged can fire before
+    // the vertical/dockLeft bindings re-evaluate.
+    function applyPlateAnchors() {
+        if (!plate) return
+        if (win.position !== "bottom")
+            plate.width = win.iconSize + 18
+        else plate.height = win.iconSize + 18
+    }
+    onIconSizeChanged: {
+        if (!plate) return
+        if (win.vertical) plate.width = win.iconSize + 18
+        else plate.height = win.iconSize + 18
     }
     function stackIcon(name) {
         if (win.qaIconDir !== "" && Apps.dock.length === 0)
@@ -308,14 +363,23 @@ Window {
                  && (win.tipReady || win.hoverLarge)
                  && win.contextName === "" ? 1 : 0
         scale: win.hoverLabel !== "" ? 1 : 0.94
-        transformOrigin: Item.Bottom
+        transformOrigin: win.vertical
+                         ? (win.dockLeft ? Item.Left : Item.Right)
+                         : Item.Bottom
         Behavior on opacity { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : 140
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
-        x: Math.max(2, Math.min(win.hoverCentre - width / 2, win.width - width - 2))
+        // Bottom: centred over the icon. Side: beside the plate,
+        // on the inward side (surface grows to fit, see
+        // dockThickness).
+        x: win.vertical
+           ? (win.dockLeft ? plate.x + plate.width + 10
+                           : plate.x - width - 10)
+           : Math.max(2, Math.min(win.hoverCentre - width / 2,
+                                  win.width - width - 2))
         // Glide between icons only while shown; a fresh tooltip must
         // appear at its icon, not slide in from the previous one.
         Behavior on x { enabled: tooltip.opacity > 0.5
@@ -326,10 +390,15 @@ Window {
                             && !Theme.reduceMotion
             SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.1 } }
-        // Above the magnified icon top, whatever the magnification.
-        y: plate.y + (plate.height + win.iconSize) / 2
-           - win.iconSize * win.scaleFor(win.hoverCentre - plate.x)
-           - 30 - (win.hoverLarge ? 22 : 0)
+        // Bottom: above the magnified icon top, whatever the
+        // magnification. Side: centred on the icon along the
+        // plate, clamped inside the surface.
+        y: win.vertical
+           ? Math.max(2, Math.min(win.hoverCentre - height / 2,
+                                  win.height - height - 2))
+           : plate.y + (plate.height + win.iconSize) / 2
+             - win.iconSize * win.scaleFor(win.hoverCentre - plate.x)
+             - 30 - (win.hoverLarge ? 22 : 0)
         Behavior on y { enabled: tooltip.opacity > 0.5
                         && !Theme.reduceMotion
             SpringAnimation { spring: Theme.springDock
@@ -345,24 +414,49 @@ Window {
                font.pixelSize: win.hoverLarge ? 28 : Theme.callout
                font.bold: win.hoverLarge } }
     GlassPanel { id: plate
-        anchors.left: parent.left; anchors.right: parent.right
+        // Stretched along the chosen edge, fixed thickness
+        // across it (applyPlateAnchors sets that dimension).
+        anchors.left: (!win.vertical || win.dockLeft)
+                      ? parent.left : undefined
+        anchors.right: (!win.vertical || !win.dockLeft)
+                       ? parent.right : undefined
+        anchors.top: win.vertical ? parent.top : undefined
         anchors.bottom: parent.bottom
-        anchors.leftMargin: 4; anchors.rightMargin: 4
-        // Auto-hide slides the plate below the surface's bottom edge;
-        // the 6px reveal strip under it brings it back. (The layer
-        // exclusive zone stays reserved — main.cpp owns that; noted
-        // honestly in Settings, windows don't reclaim the space yet.)
-        anchors.bottomMargin: win.autoHide && !win.revealed
-                              && win.contextName === ""
-                              ? -(plate.height + 6) : 8
+        // Along-edge end margins 4; edge margin 8, or auto-hide
+        // slides the plate past its edge and the 6px reveal strip
+        // on that edge brings it back. (The layer exclusive zone
+        // stays reserved — main.cpp owns that; noted honestly in
+        // Settings, windows don't reclaim the space yet.)
+        readonly property bool plateHidden: win.autoHide
+            && !win.revealed && win.contextName === ""
+        anchors.leftMargin: win.vertical && win.dockLeft
+            ? (plate.plateHidden ? -(plate.width + 6) : 8) : 4
+        anchors.rightMargin: win.vertical && !win.dockLeft
+            ? (plate.plateHidden ? -(plate.width + 6) : 8) : 4
+        anchors.topMargin: 4
+        anchors.bottomMargin: win.vertical ? 4
+            : plate.plateHidden ? -(plate.height + 6) : 8
         Behavior on anchors.bottomMargin { SpringAnimation {
             spring: Theme.springPanel; damping: Theme.springDamping
             epsilon: 0.25 } }
-        height: win.iconSize + 18; radius: 20; color: Theme.stylePlate
+        Behavior on anchors.leftMargin { SpringAnimation {
+            spring: Theme.springPanel; damping: Theme.springDamping
+            epsilon: 0.25 } }
+        Behavior on anchors.rightMargin { SpringAnimation {
+            spring: Theme.springPanel; damping: Theme.springDamping
+            epsilon: 0.25 } }
+        // Cross-axis thickness for the bottom starting state;
+        // applyPlateAnchors()/onIconSizeChanged keep it exact
+        // on side edges (see there for why it is imperative).
+        height: win.iconSize + 18
+        radius: 20; color: Theme.stylePlate
         HoverHandler { id: plateHover
-            // Plate coords, same space as cellCentre()/stackCentre():
-            // adding plate.x shifted the magnification peak 4px right.
-            onPointChanged: win.pointerX = point.position.x
+            // Plate coords along the plate, same space as
+            // cellCentre()/stackCentre(): adding the plate offset
+            // shifted the magnification peak 4px along.
+            onPointChanged: win.pointerX = win.vertical
+                                           ? point.position.y
+                                           : point.position.x
             onHoveredChanged: { if (hovered) win.revealed = true
                                 else { win.pointerX = -9999
                                        win.hoverLabel = ""
@@ -370,16 +464,23 @@ Window {
                                        hideTimer.restart() } } }
         Timer { id: hideTimer; interval: 700
                 onTriggered: if (!plateHover.hovered) win.revealed = false }
-        Row { id: row; anchors.centerIn: parent; spacing: 8
+        // One column on a side edge, one row on the bottom;
+        // delegates are square cells either way.
+        Grid { id: row; anchors.centerIn: parent; spacing: 8
+            columns: win.vertical ? 1 : 100
             Repeater { model: win.entries
                 delegate: Item { id: cell; required property var modelData
                     required property int index
                     width: win.iconSize + 6; height: win.iconSize + 2
-                    // Separator before the recent-apps group.
-                    Rectangle { width: 1; height: win.iconSize - 6
+                    // Separator before the recent-apps group,
+                    // across the plate at the group's first cell.
+                    Rectangle {
+                        width: win.vertical ? win.iconSize - 6 : 1
+                        height: win.vertical ? 1 : win.iconSize - 6
+                        x: win.vertical ? (parent.width - width) / 2 : -4
+                        y: win.vertical ? -4
+                                        : (parent.height - height) / 2
                         color: Theme.hairline
-                        anchors.left: parent.left; anchors.leftMargin: -4
-                        anchors.verticalCenter: parent.verticalCenter
                         visible: cell.modelData.recent === true
                             && (cell.index === 0
                                 || win.entries[cell.index - 1].recent
@@ -392,10 +493,22 @@ Window {
                                ? Theme.off : "transparent"
                         scale: win.scaleFor(win.cellCentre(cell.index))
                                * (cellMouse.pressed ? 0.96 : 1.0)
-                        transformOrigin: Item.Bottom
+                        transformOrigin: win.vertical
+                            ? (win.dockLeft ? Item.Left : Item.Right)
+                            : Item.Bottom
                         transform: Translate {
-                            x: win.shiftFor(win.cellCentre(cell.index))
-                            y: bounce.y
+                            // Shift runs along the plate; bounce
+                            // hops inward from the edge (bounce.y
+                            // is the signed hop, negative = inward
+                            // for bottom/right, flipped for left).
+                            x: win.vertical
+                               ? (win.dockLeft ? -bounce.y : bounce.y)
+                               : win.shiftFor(
+                                     win.cellCentre(cell.index))
+                            y: win.vertical
+                               ? win.shiftFor(
+                                     win.cellCentre(cell.index))
+                               : bounce.y
                             Behavior on x { SpringAnimation {
                                 spring: Theme.springDock
                                 damping: Theme.springDamping
@@ -448,7 +561,7 @@ Window {
                                 + (cell.modelData.recent === true
                                    ? " (Recent)" : "")
                                 win.hoverCentre = win.cellCentre(cell.index)
-                                                  + plate.x
+                                    + (win.vertical ? plate.y : plate.x)
                                 var dwellName = cell.modelData.name
                                 var dwellExec = cell.modelData.exec
                                 var dwellRunning =
@@ -472,7 +585,9 @@ Window {
                                     win.openContext(cell.modelData.name,
                                         cell.modelData.exec || "",
                                         cell.modelData.running === true,
-                                        win.cellCentre(cell.index) + plate.x,
+                                        win.cellCentre(cell.index)
+                                        + (win.vertical ? plate.y
+                                                        : plate.x),
                                         "app")
                                 else win.activateEntry(
                                     cell.modelData.name,
@@ -482,31 +597,45 @@ Window {
                     // Running dot: fixed size/place, never magnified.
                     Rectangle {
                         // Differentiate without colour: running is a
-                        // bar, not just a dot.
-                        width: Theme.differentiateWithoutColour ? 14 : 4
-                        height: 4; radius: 2
+                        // bar, not just a dot. Sits in the edge gap
+                        // beside the icon, never magnified.
+                        width: win.vertical ? 4
+                            : Theme.differentiateWithoutColour ? 14 : 4
+                        height: win.vertical
+                            ? (Theme.differentiateWithoutColour
+                               ? 14 : 4) : 4
+                        radius: 2
                         color: Theme.text; opacity: 0.85
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: -5
+                        x: win.vertical
+                           ? (win.dockLeft ? -5 : parent.width + 1)
+                           : (parent.width - width) / 2
+                        y: win.vertical
+                           ? (parent.height - height) / 2
+                           : parent.height + 1
                         visible: win.indicators
                                  && cell.modelData.running === true }
                     // Dwell pause filling under the icon.
-                    Rectangle { height: 3; radius: 1.5
+                    Rectangle { radius: 1.5
                         color: Theme.accent
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        anchors.bottom: parent.bottom
-                        anchors.bottomMargin: -5
-                        width: win.iconSize * win.dwellProgress
+                        width: win.vertical ? 3
+                               : win.iconSize * win.dwellProgress
+                        height: win.vertical
+                                ? win.iconSize * win.dwellProgress : 3
+                        x: win.vertical
+                           ? (win.dockLeft ? -5 : parent.width + 1)
+                           : (parent.width - width) / 2
+                        y: win.vertical
+                           ? (parent.height - height) / 2
+                           : parent.height + 2
                         visible: win.dwellKey
                                      === "app:" + cell.modelData.name
                                  && win.dwellProgress > 0
                                  && !win.dwellDone }
                 }
             }
-            Rectangle { width: 1; height: win.iconSize - 6
-                        color: Theme.hairline
-                        anchors.verticalCenter: parent.verticalCenter }
+            Rectangle { width: win.vertical ? win.iconSize - 6 : 1
+                        height: win.vertical ? 1 : win.iconSize - 6
+                        color: Theme.hairline }
             Repeater { model: ["Downloads", "Trash"]
                 delegate: Item { id: stackCell; required property string modelData
                     required property int index
@@ -558,9 +687,17 @@ Window {
                                font.family: Theme.font; font.pixelSize: 18 }
                         scale: win.scaleFor(win.stackCentre(stackCell.index))
                                * (stackMouse.pressed ? 0.96 : 1.0)
-                        transformOrigin: Item.Bottom
+                        transformOrigin: win.vertical
+                            ? (win.dockLeft ? Item.Left : Item.Right)
+                            : Item.Bottom
                         transform: Translate {
-                            x: win.shiftFor(win.stackCentre(stackCell.index))
+                            x: win.vertical ? 0
+                               : win.shiftFor(
+                                     win.stackCentre(stackCell.index))
+                            y: win.vertical
+                               ? win.shiftFor(
+                                     win.stackCentre(stackCell.index))
+                               : 0
                             Behavior on x { SpringAnimation {
                                 spring: Theme.springDock
                                 damping: Theme.springDamping
@@ -569,12 +706,18 @@ Window {
                             spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         // Dwell pause filling under the icon.
-                        Rectangle { height: 3; radius: 1.5
+                        Rectangle { radius: 1.5
                             color: Theme.accent
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: -5
-                            width: win.iconSize * win.dwellProgress
+                            width: win.vertical ? 3
+                                   : win.iconSize * win.dwellProgress
+                            height: win.vertical
+                                ? win.iconSize * win.dwellProgress : 3
+                            x: win.vertical
+                               ? (win.dockLeft ? -5 : parent.width + 1)
+                               : (parent.width - width) / 2
+                            y: win.vertical
+                               ? (parent.height - height) / 2
+                               : parent.height + 2
                             visible: win.dwellKey
                                          === "stack:"
                                              + stackCell.modelData
@@ -595,7 +738,8 @@ Window {
                                 win.hoverLabel =
                                     win.stackLabel(stackCell.modelData)
                                 win.hoverCentre =
-                                    win.stackCentre(stackCell.index) + plate.x
+                                    win.stackCentre(stackCell.index)
+                                    + (win.vertical ? plate.y : plate.x)
                                 var dwellStack = stackCell.modelData
                                 win.dwellStart(
                                     "stack:" + dwellStack,
@@ -619,7 +763,8 @@ Window {
                                     win.openContext(stackCell.modelData,
                                         "", false,
                                         win.stackCentre(stackCell.index)
-                                        + plate.x,
+                                        + (win.vertical ? plate.y
+                                                        : plate.x),
                                         stackCell.modelData === "Trash"
                                             ? "trash" : "downloads")
                                 // Real locations, not Files home:
@@ -633,12 +778,16 @@ Window {
         }
     }
 
-    // Context menu panel above the plate, spring in, Esc closes.
+    // Context menu panel inward of the plate (above it on the
+    // bottom edge, beside it on a side edge), spring in, Esc
+    // closes.
     GlassPanel { id: contextPanel
         visible: opacity > 0.01
         opacity: win.contextName !== "" ? 1 : 0
         scale: win.contextName !== "" ? 1 : 0.96
-        transformOrigin: Item.Bottom
+        transformOrigin: win.vertical
+                         ? (win.dockLeft ? Item.Left : Item.Right)
+                         : Item.Bottom
         Behavior on opacity { NumberAnimation { duration: Theme.popInMs
             easing.type: Easing.OutQuint } }
         Behavior on scale { enabled: !Theme.reduceMotion
@@ -646,13 +795,23 @@ Window {
             damping: Theme.springDamping; epsilon: 0.002 } }
         width: 200; height: contextCol.implicitHeight + 12; radius: 14
         color: Theme.glassStrong
-        x: Math.max(2, Math.min(win.contextCentre - width / 2,
-                                win.width - width - 2))
+        x: win.vertical
+           ? (win.dockLeft ? plate.x + plate.width + 10
+                           : plate.x - width - 10)
+           : Math.max(2, Math.min(win.contextCentre - width / 2,
+                                  win.width - width - 2))
         Behavior on x { enabled: contextPanel.opacity > 0.5
                         && !Theme.reduceMotion
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.1 } }
-        y: plate.y - height - 10
+        y: win.vertical
+           ? Math.max(2, Math.min(win.contextCentre - height / 2,
+                                  win.height - height - 2))
+           : plate.y - height - 10
+        Behavior on y { enabled: contextPanel.opacity > 0.5
+                        && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.1 } }
         Column { id: contextCol; anchors.left: parent.left
                  anchors.right: parent.right; anchors.top: parent.top
                  anchors.margins: 6; spacing: 0
@@ -696,10 +855,13 @@ Window {
                                        ctxItem.modelData.action) } } }
         }
     }
-    // Auto-hide reveal strip along the bottom edge (only while hidden,
-    // so it never eats Dock clicks).
-    MouseArea { anchors.left: parent.left; anchors.right: parent.right
-        anchors.bottom: parent.bottom; height: 6; hoverEnabled: true
+    // Auto-hide reveal strip along the dock's edge (only while
+    // hidden, so it never eats Dock clicks).
+    MouseArea { hoverEnabled: true
+        x: win.vertical && !win.dockLeft ? win.width - 6 : 0
+        y: win.vertical ? 0 : win.height - 6
+        width: win.vertical ? 6 : win.width
+        height: win.vertical ? win.height : 6
         visible: win.autoHide && !win.revealed
         onEntered: win.revealed = true }
     Shortcut { sequence: "Escape"; enabled: win.contextName !== ""
@@ -726,6 +888,7 @@ Window {
         if (ShellPrefs.getString("qa/dock-context", "") === "1"
                 && win.entries.length > 0)
             win.openContext(win.entries[0].name, "", true,
-                            win.cellCentre(0) + 4)
+                            win.cellCentre(0)
+                            + (win.vertical ? plate.y : plate.x))
     }
 }
