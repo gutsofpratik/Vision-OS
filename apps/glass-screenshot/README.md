@@ -71,3 +71,26 @@ Recent Captures. Colour swatches, recent cards and the refresh
 button are Tab-focusable with accent rings; Return-to-capture yields
 to a focused control. Still missing: portal capture (spectacle
 backend), OCR, include-cursor and save-location options.
+Capture Options pass (2026-12-19): Options popover in the controls
+row (macOS Screenshot Options grammar) — Save to Pictures (default)
+/ Desktop / Documents / Downloads with checkmark + folder path,
+Include Mouse Pointer, and Copy after capture (moved in from the
+controls row). All three persist in QSettings
+(`capture/saveLocation|includePointer|copyAfter`, corrupt values
+heal to Pictures/off) via the pure core in `src/captureoptions.*`;
+captures land in the chosen folder (created if missing, timestamped,
+never overwriting), Include Mouse Pointer passes spectacle
+`--pointer` (long form — the short flag changed across releases),
+Recent Captures and the toolbar folder button follow the save
+folder, and annotated/cropped copies still land beside their source
+image. Rows/toggles are Tab-focusable; Return-to-capture is
+suppressed while Options is open; `--options` QA arg opens the
+popover for offscreen renders. Verified: harness
+`tests/run-captureoptions-test.sh` 31 checks 0 failures, targeted
+compile clean, qmllint no new warnings (one pre-existing `pts.push`
+warning on HEAD too), offscreen dark renders with defaults and with
+seeded Desktop+pointer+copy settings (check/toggles/recents label
+follow). Still missing: portal capture (spectacle backend), OCR,
+custom save folder (the four standard folders only); spectacle
+absent in sandbox so live capture (incl. the pointer flag against a
+real spectacle) remains unexercised.
