@@ -1,4 +1,6 @@
 #include "backend.h"
+#include "columns.h"
+#include <QSettings>
 #include <QDir>
 #include <QFile>
 #include <QStorageInfo>
@@ -11,7 +13,38 @@
 #include <pwd.h>
 #include <unistd.h>
 
-MonitorBackend::MonitorBackend(QObject* parent) : QObject(parent) { m_clock.start(); }
+MonitorBackend::MonitorBackend(QObject* parent) : QObject(parent) {
+    m_clock.start();
+    QSettings settings;
+    for (const QString& tab : monitorcolumns::tabs())
+        m_visibleColumns.insert(tab, monitorcolumns::load(settings, tab));
+}
+
+bool MonitorBackend::toggleColumn(const QString& tab, const QString& key) {
+    const QStringList next = monitorcolumns::toggled(
+        tab, m_visibleColumns.value(tab).toStringList(), key);
+    if (next.isEmpty()) return false; // locked or unknown: refused
+    m_visibleColumns.insert(tab, next);
+    QSettings settings;
+    monitorcolumns::save(settings, tab, next);
+    emit columnsChanged();
+    return true;
+}
+
+QStringList MonitorBackend::columnCatalog(const QString& tab) const {
+    return monitorcolumns::catalog(tab);
+}
+QStringList MonitorBackend::defaultColumns(const QString& tab) const {
+    return monitorcolumns::defaults(tab);
+}
+
+void MonitorBackend::resetColumns(const QString& tab) {
+    if (!monitorcolumns::isKnownTab(tab)) return;
+    m_visibleColumns.insert(tab, monitorcolumns::defaults(tab));
+    QSettings settings;
+    monitorcolumns::clear(settings, tab);
+    emit columnsChanged();
+}
 
 static QString human(qint64 kb) { // input KiB
     if (kb >= 1024 * 1024) return QString::number(kb / 1048576.0, 'f', 2) + QStringLiteral(" GB");
@@ -313,6 +346,7 @@ void MonitorBackend::refresh() {
     // --- Network: /proc/net/dev deltas (loopback listed, excluded from totals)
     QHash<QString, IoPrev> netNow;
     QHash<QString, QPair<qint64, qint64>> netPackets;
+    QHash<QString, QPair<qint64, qint64>> netErrors, netDropped;
     QFile nd(QStringLiteral("/proc/net/dev"));
     if (nd.open(QIODevice::ReadOnly)) {
         for (const QByteArray& line : nd.readAll().split('\n')) {
@@ -323,6 +357,8 @@ void MonitorBackend::refresh() {
             if (f.size() < 16) continue;
             netNow.insert(name, {f[0].toLongLong(), f[8].toLongLong()}); // rx, tx bytes
             netPackets.insert(name, {f[1].toLongLong(), f[9].toLongLong()});
+            netErrors.insert(name, {f[2].toLongLong(), f[10].toLongLong()});
+            netDropped.insert(name, {f[3].toLongLong(), f[11].toLongLong()});
         }
     }
     m_interfaces.clear();
@@ -338,6 +374,11 @@ void MonitorBackend::refresh() {
                 tr = qMax(0.0, double(cur.write - prev->write) / m_elapsedSec);
                 if (name != QStringLiteral("lo")) { rxSum += rr; txSum += tr; any = true; }
             }
+            // MTU / link state from sysfs; absent stays absent ("—").
+            const QString sysNet = QStringLiteral("/sys/class/net/") + name;
+            bool mtuOk = false;
+            const int mtu = readTrim(sysNet + QStringLiteral("/mtu")).toInt(&mtuOk);
+            const QString oper = readTrim(sysNet + QStringLiteral("/operstate"));
             m_interfaces.append(QVariantMap{{QStringLiteral("name"), name},
                 {QStringLiteral("rxRate"), humanRate(rr)},
                 {QStringLiteral("txRate"), humanRate(tr)},
@@ -345,6 +386,25 @@ void MonitorBackend::refresh() {
                 {QStringLiteral("txTotal"), humanBytes(cur.write)},
                 {QStringLiteral("packets"), QStringLiteral("%1 in · %2 out")
                     .arg(netPackets[name].first).arg(netPackets[name].second)},
+                {QStringLiteral("errors"), QStringLiteral("%1 in · %2 out")
+                    .arg(netErrors[name].first).arg(netErrors[name].second)},
+                {QStringLiteral("dropped"), QStringLiteral("%1 in · %2 out")
+                    .arg(netDropped[name].first).arg(netDropped[name].second)},
+                {QStringLiteral("mtu"), mtuOk ? mtu : -1},
+                {QStringLiteral("operstate"),
+                 oper.isEmpty() ? QStringLiteral("—") : oper},
+                // Numeric companions so header sorting is by value,
+                // not by the humanised string ("9 KB/s" > "10 MB/s").
+                {QStringLiteral("rxRateKb"), rr < 0 ? -1.0 : rr / 1024.0},
+                {QStringLiteral("txRateKb"), tr < 0 ? -1.0 : tr / 1024.0},
+                {QStringLiteral("rxTotalKb"), cur.read / 1024.0},
+                {QStringLiteral("txTotalKb"), cur.write / 1024.0},
+                {QStringLiteral("packetsTotal"),
+                 double(netPackets[name].first + netPackets[name].second)},
+                {QStringLiteral("errorsTotal"),
+                 double(netErrors[name].first + netErrors[name].second)},
+                {QStringLiteral("droppedTotal"),
+                 double(netDropped[name].first + netDropped[name].second)},
                 {QStringLiteral("rateKb"), rr < 0 ? 0.0 : (rr + tr) / 1024.0}});
         }
         m_netRxRate = humanRate(any ? rxSum : -1);
@@ -447,7 +507,10 @@ void MonitorBackend::refresh() {
             {QStringLiteral("ioWriteKb"), r.ioWrite < 0 ? -1.0 : r.ioWrite / 1024.0},
             {QStringLiteral("ioRate"), (r.ioReadRate < 0 && r.ioWriteRate < 0)
                 ? QStringLiteral("—")
-                : humanRate(qMax(0.0, r.ioReadRate) + qMax(0.0, r.ioWriteRate))}});
+                : humanRate(qMax(0.0, r.ioReadRate) + qMax(0.0, r.ioWriteRate))},
+            {QStringLiteral("ioRateKb"), (r.ioReadRate < 0 && r.ioWriteRate < 0)
+                ? -1.0
+                : (qMax(0.0, r.ioReadRate) + qMax(0.0, r.ioWriteRate)) / 1024.0}});
     }
     (void)haveDelta;
     m_prevCpu = now; m_prevProcTicks = procTicks; m_prevProcIo = procIo;

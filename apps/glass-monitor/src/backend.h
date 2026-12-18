@@ -62,6 +62,9 @@ class MonitorBackend : public QObject {
     Q_PROPERTY(QString netTxRate READ netTxRate NOTIFY changed)
     Q_PROPERTY(QVariantList netHistory READ netHistory NOTIFY changed)
     Q_PROPERTY(QVariantList interfaces READ interfaces NOTIFY changed)
+    // Column chooser: tab id -> visible column keys (src/columns.*).
+    // Right-click a column header in QML; choices persist in QSettings.
+    Q_PROPERTY(QVariantMap visibleColumns READ visibleColumns NOTIFY columnsChanged)
 public:
     explicit MonitorBackend(QObject* parent = nullptr);
     QString memUsed() const { return m_used; }
@@ -103,6 +106,13 @@ public:
     QString netTxRate() const { return m_netTxRate; }
     QVariantList netHistory() const { return m_netHistory; }
     QVariantList interfaces() const { return m_interfaces; }
+    QVariantMap visibleColumns() const { return m_visibleColumns; }
+    // Toggle one column on a tab; false when refused (locked/unknown).
+    Q_INVOKABLE bool toggleColumn(const QString& tab, const QString& key);
+    Q_INVOKABLE void resetColumns(const QString& tab);
+    // Catalog/defaults from src/columns.* so QML never mirrors the list.
+    Q_INVOKABLE QStringList columnCatalog(const QString& tab) const;
+    Q_INVOKABLE QStringList defaultColumns(const QString& tab) const;
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void quitProcess(int pid, bool force);
     // Team-2: inspector + suspend/resume + CSV export + own uid.
@@ -111,7 +121,9 @@ public:
     Q_INVOKABLE QVariantMap processInfo(int pid) const;
     Q_INVOKABLE void signalProcess(int pid, const QString& verb); // stop|continue
     Q_INVOKABLE QString exportCsv(); // ~/Documents, returns path or "" 
-signals: void changed();
+signals:
+    void changed();
+    void columnsChanged();
 private:
     struct CpuTimes { qint64 idle = 0, total = 0, user = 0, system = 0; };
     struct IoPrev { qint64 read = -1, write = -1; };
@@ -134,4 +146,5 @@ private:
     QVariantList m_history, m_perCore, m_procs, m_memBreakdown, m_memHistory;
     QVariantList m_thermals, m_batteryHistory, m_diskHistory, m_disks, m_volumes;
     QVariantList m_netHistory, m_interfaces;
+    QVariantMap m_visibleColumns; // tab -> QStringList, sanitized
 };
