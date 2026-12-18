@@ -26,6 +26,20 @@ GlassWindow {
         if (typeof shotDisk !== "undefined") win.diskPath = shotDisk
     }
     property int step: 0
+    property int prevStep: 0
+    // Alignment grid (4 px base, Theme space scale): one content column,
+    // one label column, one inset — every step, header and footer share
+    // them, so nothing drifts between screens. Type ramp: 11 eyebrow /
+    // 12 caption / 13 secondary / 14 body / 15 lead / 17 row title /
+    // 24 sheet title / 36 screen title. Motion: Theme tokens only
+    // (hover 80 ms, press 80 ms @ 0.98, fade 140 ms, spring 320 ms);
+    // Reduce Motion collapses travel to a 100 ms opacity fade.
+    readonly property int contentW: 780
+    readonly property int inset: 20        // card/row inner inset
+    readonly property int labelW: 192      // form label column
+    readonly property int fieldX: 212      // inset + labelW
+    readonly property int rowH: 56         // form / summary row
+    readonly property int gap: 16          // section gap inside a step
     property string language: "en_US"
     property string languageLabel: "English (United States)"
     property string langQuery: ""
@@ -47,6 +61,8 @@ GlassWindow {
     property string confirmToken: ""
     property bool showLog: false
     property string diskOpKind: ""
+    property string sheetKind: ""
+    onDiskOpKindChanged: if (diskOpKind !== "") sheetKind = diskOpKind
     property double opSize: 32
     property string opName: "Vision"
     property bool opDryRun: true
@@ -113,7 +129,7 @@ GlassWindow {
                 dryRun, confirmToken)
         } else if (step < 5) step++
     }
-    onStepChanged: if (!Theme.reduceMotion) enterAnim.restart()
+    onStepChanged: { enterAnim.restart(); prevStep = step }
     Connections {
         target: Installer
         function onStateChanged() {
@@ -158,14 +174,17 @@ GlassWindow {
         property bool danger: false
         property bool enabled: true
         signal clicked()
-        implicitWidth: pillText.implicitWidth + 44; implicitHeight: 40
+        implicitWidth: pillText.implicitWidth + 48; implicitHeight: 40
         radius: 20
-        scale: pillArea.pressed && enabled && !Theme.reduceMotion ? 0.97 : 1
-        Behavior on scale { NumberAnimation { duration: 90
+        scale: pillArea.pressed && enabled && !Theme.reduceMotion
+               ? Theme.pressScale : 1
+        Behavior on scale { NumberAnimation { duration: Theme.pressMs
                                               easing.type: Easing.OutCubic } }
-        Behavior on color { ColorAnimation { duration: 140 } }
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
         color: !enabled ? Theme.disabledFill
-             : danger ? Theme.danger
+             : danger ? (pillArea.containsMouse
+                         ? Qt.lighter(Theme.danger, 1.10) : Theme.danger)
              : primary ? (pillArea.containsMouse ? Qt.lighter(Theme.accent, 1.12)
                                                  : Theme.accent)
              : (pillArea.containsMouse ? Theme.capsuleHover : Theme.capsule)
@@ -178,14 +197,17 @@ GlassWindow {
                font.weight: Font.DemiBold }
         MouseArea { id: pillArea; anchors.fill: parent; hoverEnabled: true
                     enabled: parent.enabled
+                    cursorShape: parent.enabled ? Qt.PointingHandCursor
+                                                : Qt.ArrowCursor
                     onClicked: parent.clicked() }
     }
     component SearchField: Rectangle {
         property alias text: searchInput.text
         property string placeholder: ""
-        height: 42; radius: 21; color: Theme.capsule
+        height: 44; radius: 22; color: Theme.capsule
         border.width: searchInput.activeFocus ? 2 : 1
         border.color: searchInput.activeFocus ? Theme.accent : Theme.hairline
+        Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
         Rectangle { x: 17; anchors.verticalCenter: parent.verticalCenter
                     anchors.verticalCenterOffset: -2
                     width: 13; height: 13; radius: 7; color: "transparent"
@@ -194,18 +216,36 @@ GlassWindow {
                     width: 8; height: 2; radius: 1; color: Theme.muted
                     rotation: 45; transformOrigin: Item.Left }
         TextInput { id: searchInput; anchors.fill: parent
-                    anchors.leftMargin: 42; anchors.rightMargin: 16
+                    anchors.leftMargin: 44; anchors.rightMargin: 40
                     verticalAlignment: TextInput.AlignVCenter; clip: true
                     color: Theme.text; font.family: Theme.font
-                    font.pixelSize: 15 }
+                    font.pixelSize: 15; activeFocusOnTab: true }
+        Rectangle { visible: searchInput.text.length > 0
+                    anchors.right: parent.right; anchors.rightMargin: 10
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: 24; height: 24; radius: 12; color: Theme.off
+                    opacity: clearArea.containsMouse ? 1 : 0.75
+                    scale: clearArea.pressed && !Theme.reduceMotion
+                           ? Theme.pressScale : 1
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.hoverMs } }
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.pressMs
+                        easing.type: Easing.OutCubic } }
+            Text { anchors.centerIn: parent; text: "✕"; color: Theme.text
+                   font.pixelSize: 11; font.weight: Font.Bold }
+            MouseArea { id: clearArea; anchors.fill: parent
+                        hoverEnabled: true
+                        cursorShape: Qt.PointingHandCursor
+                        onClicked: searchInput.text = "" } }
         Text { visible: searchInput.text.length === 0
-               anchors.left: parent.left; anchors.leftMargin: 42
+               anchors.left: parent.left; anchors.leftMargin: 44
                anchors.verticalCenter: parent.verticalCenter
                text: parent.placeholder; color: Theme.muted
                font.family: Theme.font; font.pixelSize: 15 }
     }
     component GroupCard: Rectangle {
-        radius: 18; color: Theme.grouped
+        radius: 16; color: Theme.grouped
         border.width: 1; border.color: Theme.hairline
     }
     component FieldRow: Item {
@@ -214,19 +254,26 @@ GlassWindow {
         property string placeholder: ""
         property bool secret: false
         signal edited()
-        height: 52
-        Text { x: 18; width: 190; anchors.verticalCenter: parent.verticalCenter
-               text: parent.label; color: Theme.text
+        height: win.rowH
+        Rectangle { anchors.fill: parent; radius: 16
+                    color: rowInput.activeFocus ? Theme.hover
+                                                : "transparent"
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.hoverMs } } }
+        Text { x: win.inset; width: win.labelW
+               anchors.verticalCenter: parent.verticalCenter
+               text: parent.label; color: Theme.text; elide: Text.ElideRight
                font.family: Theme.font; font.pixelSize: 14 }
-        TextInput { id: rowInput; x: 218; width: parent.width - 236
+        TextInput { id: rowInput; x: win.fieldX
+                    width: parent.width - win.fieldX - win.inset
                     anchors.verticalCenter: parent.verticalCenter; clip: true
                     echoMode: parent.secret ? TextInput.Password
                                             : TextInput.Normal
                     color: Theme.text; font.family: Theme.font
-                    font.pixelSize: 14
+                    font.pixelSize: 14; activeFocusOnTab: true
                     onTextChanged: parent.edited() }
         Text { visible: rowInput.text.length === 0
-               x: 218; anchors.verticalCenter: parent.verticalCenter
+               x: win.fieldX; anchors.verticalCenter: parent.verticalCenter
                text: parent.placeholder; color: Theme.muted
                font.family: Theme.font; font.pixelSize: 14 }
     }
@@ -234,19 +281,37 @@ GlassWindow {
         property string label: ""
         property bool checked: false
         signal toggled(bool value)
-        spacing: 11
-        Rectangle { width: 23; height: 23; radius: 7
+        spacing: 12
+        Rectangle { width: 24; height: 24; radius: 8
                     anchors.verticalCenter: parent.verticalCenter
-                    color: parent.checked ? Theme.accent : Theme.capsule
-                    border.width: 1; border.color: Theme.hairline
-                    Behavior on color { ColorAnimation { duration: 140 } }
+                    color: parent.checked ? Theme.accent
+                           : checkArea.containsMouse ? Theme.capsuleHover
+                                                     : Theme.capsule
+                    border.width: 1
+                    border.color: parent.checked ? "transparent"
+                                                 : Theme.hairline
+                    scale: checkArea.pressed && !Theme.reduceMotion
+                           ? Theme.pressScale : 1
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.hoverMs } }
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.pressMs
+                        easing.type: Easing.OutCubic } }
             Text { anchors.centerIn: parent; text: "✓"; color: "white"
-                   visible: parent.parent.checked
+                   opacity: parent.parent.checked ? 1 : 0
+                   scale: parent.parent.checked || Theme.reduceMotion
+                          ? 1 : 0.6
+                   Behavior on opacity { NumberAnimation {
+                       duration: Theme.fadeMs } }
+                   Behavior on scale { NumberAnimation {
+                       duration: Theme.springMs
+                       easing.type: Easing.OutCubic } }
                    font.pixelSize: 13; font.weight: Font.Bold } }
         Text { text: parent.label; color: Theme.text
                anchors.verticalCenter: parent.verticalCenter
                font.family: Theme.font; font.pixelSize: 14 }
-        MouseArea { anchors.fill: parent
+        MouseArea { id: checkArea; anchors.fill: parent; hoverEnabled: true
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: parent.toggled(!parent.checked) }
     }
 
@@ -264,20 +329,22 @@ GlassWindow {
                     color: "transparent"; border.width: 1
                     border.color: Theme.hairline }
         Row {
-            anchors.top: parent.top; anchors.topMargin: 26
+            anchors.top: parent.top; anchors.topMargin: 28
             anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
             Repeater { model: 8
                 Rectangle { required property int index
                     width: index === win.step ? 34 : 18; height: 5; radius: 3
                     color: index <= win.step ? Theme.accent : Theme.off
-                    Behavior on width { NumberAnimation { duration: 260
+                    Behavior on width { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0 : Theme.springMs
                         easing.type: Easing.OutCubic } }
-                    Behavior on color { ColorAnimation { duration: 200 } } } }
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } } } }
         }
         Column {
-            anchors.top: parent.top; anchors.topMargin: 54
+            anchors.top: parent.top; anchors.topMargin: 52
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 780; spacing: 8
+            width: win.contentW; spacing: 8
             Text { anchors.horizontalCenter: parent.horizontalCenter
                    text: qsTr("STEP %1 OF 8 · %2").arg(win.step + 1)
                          .arg(win.stepNames[win.step].toUpperCase())
@@ -285,44 +352,59 @@ GlassWindow {
                    font.pixelSize: 11; font.weight: Font.Bold
                    font.letterSpacing: 1.6 }
             Text { anchors.horizontalCenter: parent.horizontalCenter
+                   height: 44; verticalAlignment: Text.AlignVCenter
                    text: win.step === 6 && Installer.failed
                          ? qsTr("Installation failed") : win.titles[win.step]
                    color: Theme.text; font.family: Theme.font
-                   font.pixelSize: 38; font.weight: Font.Bold }
+                   font.pixelSize: 36; font.weight: Font.Bold }
             Text { anchors.horizontalCenter: parent.horizontalCenter
-                   width: 640; horizontalAlignment: Text.AlignHCenter
+                   width: 640; height: 40
+                   horizontalAlignment: Text.AlignHCenter
+                   verticalAlignment: Text.AlignTop
                    wrapMode: Text.WordWrap
                    text: win.subtitles[win.step]
                    color: Theme.muted; font.family: Theme.font
-                   font.pixelSize: 15; lineHeight: 1.3 }
+                   font.pixelSize: 15; lineHeight: 1.35 }
         }
         Item {
             id: stage
-            anchors.top: parent.top; anchors.topMargin: 196
-            anchors.bottom: parent.bottom; anchors.bottomMargin: 96
+            anchors.top: parent.top; anchors.topMargin: 192
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 92
             anchors.horizontalCenter: parent.horizontalCenter
-            width: 780; opacity: 1
-            transform: Translate { id: stageShift; y: 0 }
-            SequentialAnimation {
+            width: win.contentW; opacity: 1
+            transform: Translate { id: stageShift; x: 0; y: 0 }
+            ParallelAnimation {
                 id: enterAnim
-                ParallelAnimation {
-                    NumberAnimation { target: stage; property: "opacity"
-                                      from: 0; to: 1; duration: 280
-                                      easing.type: Easing.OutCubic }
-                    NumberAnimation { target: stageShift; property: "y"
-                                      from: 18; to: 0; duration: 320
-                                      easing.type: Easing.OutCubic }
-                }
+                NumberAnimation { target: stage; property: "opacity"
+                                  from: 0; to: 1
+                                  duration: Theme.reduceMotion
+                                            ? Theme.reduceMotionFadeMs
+                                            : Theme.fadeMs + 120
+                                  easing.type: Easing.OutCubic }
+                NumberAnimation { target: stageShift; property: "x"
+                                  from: Theme.reduceMotion ? 0
+                                        : (win.step >= win.prevStep
+                                           ? Theme.paneTravel
+                                           : -Theme.paneTravel)
+                                  to: 0
+                                  duration: Theme.reduceMotion ? 0
+                                            : Theme.springMs
+                                  easing.type: Easing.OutCubic }
+                NumberAnimation { target: stageShift; property: "y"
+                                  from: Theme.reduceMotion ? 0 : 8; to: 0
+                                  duration: Theme.reduceMotion ? 0
+                                            : Theme.springMs
+                                  easing.type: Easing.OutCubic }
             }
 
             // 0 Language — 180+ locales, searchable, native names
-            Column { visible: win.step === 0; anchors.fill: parent; spacing: 14
+            Column { visible: win.step === 0; anchors.fill: parent; spacing: win.gap
                 SearchField { width: parent.width
                     placeholder: qsTr("Search %1 languages and regions…")
                                  .arg(Installer.locales.length)
                     onTextChanged: win.langQuery = text }
                 GroupCard { width: parent.width
-                            height: parent.height - 56; clip: true
+                            height: parent.height - 44 - win.gap; clip: true
                     ListView {
                         id: langList; anchors.fill: parent; clip: true
                         model: win.filteredLocales
@@ -330,32 +412,40 @@ GlassWindow {
                         delegate: Rectangle {
                             required property var modelData
                             required property int index
-                            width: langList.width; height: 54
+                            width: langList.width; height: win.rowH
                             color: win.language === modelData.code
                                    ? Theme.selection
                                    : (langArea.containsMouse ? Theme.hover
                                                              : "transparent")
-                            Behavior on color { ColorAnimation { duration: 120 } }
-                            Column { x: 20
+                            opacity: langArea.pressed ? 0.75 : 1
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } }
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.pressMs } }
+                            Column { x: win.inset; width: 480
                                      anchors.verticalCenter: parent.verticalCenter
-                                     spacing: 1
-                                Text { text: modelData.native
+                                     spacing: 2
+                                Text { text: modelData.native; width: 480
+                                       elide: Text.ElideRight
                                        color: Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: 17
                                        font.weight: Font.DemiBold }
-                                Text { text: modelData.english
+                                Text { text: modelData.english; width: 480
+                                       elide: Text.ElideRight
                                        color: Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: 12 } }
                             Text { anchors.right: parent.right
-                                   anchors.rightMargin: 52
+                                   anchors.rightMargin: 56
+                                   width: 200; elide: Text.ElideRight
+                                   horizontalAlignment: Text.AlignRight
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: modelData.country; color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: 13 }
                             Rectangle { visible: win.language === modelData.code
                                 anchors.right: parent.right
-                                anchors.rightMargin: 18
+                                anchors.rightMargin: win.inset
                                 anchors.verticalCenter: parent.verticalCenter
                                 width: 24; height: 24; radius: 12
                                 color: Theme.accent
@@ -363,11 +453,13 @@ GlassWindow {
                                        color: "white"; font.pixelSize: 13
                                        font.weight: Font.Bold } }
                             Rectangle { anchors.bottom: parent.bottom
-                                        x: 20; width: parent.width - 20
+                                        x: win.inset
+                                        width: parent.width - win.inset * 2
                                         height: 1; color: Theme.separator
                                         visible: index < langList.count - 1 }
                             MouseArea { id: langArea; anchors.fill: parent
                                         hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
                                         onClicked: {
                                             win.language = modelData.code
                                             win.languageLabel = modelData.english
@@ -391,28 +483,29 @@ GlassWindow {
             }
 
             // 1 Welcome — privacy + license
-            Column { visible: win.step === 1; anchors.fill: parent; spacing: 16
-                GroupCard { width: parent.width; height: 150
-                    Column { anchors.fill: parent; anchors.margins: 20
-                             spacing: 12
+            Column { visible: win.step === 1; anchors.fill: parent; spacing: win.gap
+                GroupCard { width: parent.width; height: 136
+                    Column { anchors.fill: parent; anchors.margins: win.inset
+                             spacing: 16
                         Repeater { model: [
                             ["✓", qsTr("Private by design"),
                              qsTr("Your data stays on this computer. The installer collects nothing and creates no online account.")],
                             ["↓", qsTr("Updates you control"),
                              qsTr("App and system updates arrive through the Vision repository — only when you install them.")] ]
-                            Row { required property var modelData; spacing: 14
+                            Row { required property var modelData; spacing: 16
                                 Rectangle { width: 40; height: 40; radius: 12
                                             color: Theme.selection
                                     Text { anchors.centerIn: parent
                                            text: modelData[0]
                                            font.pixelSize: 17 } }
-                                Column { width: 660; spacing: 2
+                                Column { width: 684; spacing: 2
+                                         anchors.verticalCenter: parent.verticalCenter
                                     Text { text: modelData[1]
                                            color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: 15
                                            font.weight: Font.DemiBold }
-                                    Text { text: modelData[2]; width: 660
+                                    Text { text: modelData[2]; width: 684
                                            wrapMode: Text.WordWrap
                                            color: Theme.muted
                                            font.family: Theme.font
@@ -421,10 +514,13 @@ GlassWindow {
                 Text { text: qsTr("Software License Agreement")
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: 16; font.weight: Font.DemiBold }
-                GroupCard { width: parent.width; height: 196; clip: true
-                    Flickable { anchors.fill: parent; anchors.margins: 18
+                GroupCard { width: parent.width; clip: true
+                            // fills stage: 136 card + label + check + gaps
+                            height: parent.height - 136 - 24 - 24
+                                    - win.gap * 3
+                    Flickable { anchors.fill: parent; anchors.margins: win.inset
                                 contentHeight: licenseText.height; clip: true
-                        Text { id: licenseText; width: 744
+                        Text { id: licenseText; width: 740
                                wrapMode: Text.WordWrap
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: 13; lineHeight: 1.4
@@ -435,8 +531,8 @@ GlassWindow {
             }
 
             // 2 Disk Utility
-            Column { visible: win.step === 2; anchors.fill: parent; spacing: 14
-                Row { spacing: 8
+            Column { visible: win.step === 2; anchors.fill: parent; spacing: win.gap
+                Flow { width: parent.width; spacing: 8
                     Repeater { model: [
                         ["erase", qsTr("Erase Disk")], ["add", qsTr("Add Partition")],
                         ["delete", qsTr("Delete")], ["resize", qsTr("Resize")],
@@ -452,28 +548,39 @@ GlassWindow {
                                  onClicked: Installer.refreshDisks() }
                 }
                 GroupCard { width: parent.width
-                            height: parent.height - 54; clip: true
+                            height: parent.height - 40 - win.gap; clip: true
                     Flickable { anchors.fill: parent; clip: true
-                                contentHeight: diskCol.height + 24
-                        Column { id: diskCol; x: 20; y: 12
-                                 width: 740; spacing: 10
+                                contentHeight: diskCol.height + 32
+                        Column { id: diskCol; x: win.inset; y: win.gap
+                                 width: 740; spacing: 12
                             Repeater { model: Installer.disks
                                 Column { required property var modelData
                                          spacing: 8; width: 740
-                                    Rectangle { width: 740; height: 72
+                                    Rectangle { width: 740; height: 76
                                         radius: 16
                                         color: win.diskPath === modelData.path
-                                               ? Theme.selection : Theme.capsule
+                                               ? Theme.selection
+                                               : diskArea.containsMouse
+                                                 && modelData.selectable
+                                                 ? Theme.capsuleHover
+                                                 : Theme.capsule
                                         border.width: win.diskPath === modelData.path ? 2 : 1
                                         border.color: win.diskPath === modelData.path
                                                       ? Theme.accent : Theme.hairline
-                                        opacity: modelData.selectable ? 1 : 0.5
-                                        Behavior on color { ColorAnimation { duration: 140 } }
-                                        Row { x: 16
+                                        opacity: !modelData.selectable ? 0.5
+                                                 : diskArea.pressed ? 0.8 : 1
+                                        Behavior on color { ColorAnimation {
+                                            duration: Theme.hoverMs } }
+                                        Behavior on border.color {
+                                            ColorAnimation {
+                                                duration: Theme.hoverMs } }
+                                        Behavior on opacity { NumberAnimation {
+                                            duration: Theme.pressMs } }
+                                        Row { x: win.inset
                                               anchors.verticalCenter: parent.verticalCenter
-                                              spacing: 14
-                                            Rectangle { width: 46; height: 46
-                                                        radius: 13
+                                              spacing: 16
+                                            Rectangle { width: 48; height: 48
+                                                        radius: 12
                                                         color: Theme.grouped
                                                         border.width: 1
                                                         border.color: Theme.hairline
@@ -487,14 +594,18 @@ GlassWindow {
                                                     Rectangle { width: 24; height: 3
                                                                 radius: 2
                                                                 color: Theme.muted } } }
-                                            Column { spacing: 2
+                                            Column { spacing: 3
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 Text { text: modelData.model
+                                                       width: 600
+                                                       elide: Text.ElideRight
                                                        color: Theme.text
                                                        font.family: Theme.font
                                                        font.pixelSize: 16
                                                        font.weight: Font.DemiBold }
                                                 Text { color: Theme.muted
+                                                       width: 600
+                                                       elide: Text.ElideRight
                                                        font.family: Theme.font
                                                        font.pixelSize: 12
                                                        text: modelData.sizeText
@@ -505,15 +616,20 @@ GlassWindow {
                                                               ? "  ·  Protected: " + modelData.refusal : "") } } }
                                         Rectangle { visible: win.diskPath === modelData.path
                                             anchors.right: parent.right
-                                            anchors.rightMargin: 16
+                                            anchors.rightMargin: win.inset
                                             anchors.verticalCenter: parent.verticalCenter
-                                            width: 26; height: 26; radius: 13
+                                            width: 24; height: 24; radius: 12
                                             color: Theme.accent
                                             Text { anchors.centerIn: parent
                                                    text: "✓"; color: "white"
-                                                   font.pixelSize: 14
+                                                   font.pixelSize: 13
                                                    font.weight: Font.Bold } }
-                                        MouseArea { anchors.fill: parent
+                                        MouseArea { id: diskArea
+                                            anchors.fill: parent
+                                            hoverEnabled: true
+                                            cursorShape: modelData.selectable
+                                                ? Qt.PointingHandCursor
+                                                : Qt.ArrowCursor
                                             enabled: modelData.selectable
                                             onClicked: {
                                                 win.diskPath = modelData.path
@@ -536,7 +652,12 @@ GlassWindow {
                                                         / 1073741824)) * 28))
                                                 height: 38; radius: 9
                                                 color: palette[index % palette.length]
-                                                opacity: win.partPath === modelData.path ? 1 : 0.72
+                                                opacity: win.partPath === modelData.path
+                                                         || partArea.containsMouse
+                                                         ? 1 : 0.72
+                                                Behavior on opacity {
+                                                    NumberAnimation {
+                                                        duration: Theme.hoverMs } }
                                                 border.width: win.partPath === modelData.path ? 2 : 0
                                                 border.color: "white"
                                                 Text { anchors.centerIn: parent
@@ -549,7 +670,10 @@ GlassWindow {
                                                        font.family: Theme.font
                                                        font.pixelSize: 11
                                                        font.weight: Font.DemiBold }
-                                                MouseArea { anchors.fill: parent
+                                                MouseArea { id: partArea
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                                    cursorShape: Qt.PointingHandCursor
                                                     onClicked: win.partPath = modelData.path } } } }
                                     Repeater { model: modelData.partitions
                                         Text { required property var modelData
@@ -568,12 +692,15 @@ GlassWindow {
             }
 
             // 3 Account
-            Column { visible: win.step === 3; anchors.fill: parent; spacing: 16
+            Column { visible: win.step === 3; anchors.fill: parent; spacing: win.gap
+                Item { width: 1; height: 8 }
                 Row { anchors.horizontalCenter: parent.horizontalCenter
-                      spacing: 18
-                    Rectangle { width: 92; height: 92; radius: 46
+                      spacing: 20
+                    Rectangle { width: 96; height: 96; radius: 48
                                 color: win.avatarColor
                                 border.width: 1; border.color: Theme.specular
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
                         Text { anchors.centerIn: parent; color: "white"
                                font.family: Theme.font; font.pixelSize: 38
                                font.weight: Font.Bold
@@ -581,11 +708,11 @@ GlassWindow {
                                      ? win.fullName.charAt(0).toUpperCase()
                                      : "?" } }
                     Column { anchors.verticalCenter: parent.verticalCenter
-                             spacing: 9
+                             spacing: 10
                         Text { text: qsTr("Account picture")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: 12; font.weight: Font.DemiBold }
-                        Row { spacing: 9
+                        Row { spacing: 10
                             Repeater { model: ["#0a84ff", "#bf5af2", "#ff375f",
                                                "#ff9f0a", "#30d158", "#64d2ff"]
                                 Rectangle { required property string modelData
@@ -593,32 +720,50 @@ GlassWindow {
                                     color: modelData
                                     border.width: win.avatarColor === modelData ? 3 : 1
                                     border.color: "white"
-                                    MouseArea { anchors.fill: parent
+                                    scale: swatchArea.pressed
+                                           && !Theme.reduceMotion
+                                           ? 0.9
+                                           : swatchArea.containsMouse
+                                             && !Theme.reduceMotion ? 1.12 : 1
+                                    Behavior on scale { NumberAnimation {
+                                        duration: Theme.springMs
+                                        easing.type: Easing.OutCubic } }
+                                    Behavior on border.width {
+                                        NumberAnimation {
+                                            duration: Theme.hoverMs } }
+                                    MouseArea { id: swatchArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
                                         onClicked: win.avatarColor = modelData } } } } } }
-                GroupCard { width: parent.width; height: 52 * 5
+                GroupCard { width: parent.width; height: win.rowH * 5
                     Column { anchors.fill: parent
                         FieldRow { width: parent.width
                             label: qsTr("Full name")
                             placeholder: qsTr("Your name"); text: win.fullName
                             onEdited: { win.fullName = text
                                         win.suggestUsername() } }
-                        Rectangle { x: 18; width: parent.width - 18; height: 1
+                        Rectangle { x: win.inset
+                                    width: parent.width - win.inset; height: 1
                                     color: Theme.separator }
                         FieldRow { width: parent.width
                             label: qsTr("Account name"); placeholder: "pratik"
                             text: win.username
                             onEdited: win.username = text }
-                        Rectangle { x: 18; width: parent.width - 18; height: 1
+                        Rectangle { x: win.inset
+                                    width: parent.width - win.inset; height: 1
                                     color: Theme.separator }
                         FieldRow { width: parent.width; secret: true
                             label: qsTr("Password")
                             onEdited: win.password = text }
-                        Rectangle { x: 18; width: parent.width - 18; height: 1
+                        Rectangle { x: win.inset
+                                    width: parent.width - win.inset; height: 1
                                     color: Theme.separator }
                         FieldRow { width: parent.width; secret: true
                             label: qsTr("Verify password")
                             onEdited: win.password2 = text }
-                        Rectangle { x: 18; width: parent.width - 18; height: 1
+                        Rectangle { x: win.inset
+                                    width: parent.width - win.inset; height: 1
                                     color: Theme.separator }
                         FieldRow { width: parent.width
                             label: qsTr("Password hint")
@@ -627,7 +772,9 @@ GlassWindow {
                 Row { spacing: 6
                     Repeater { model: 3
                         Rectangle { required property int index
-                            width: 110; height: 5; radius: 3
+                            width: 112; height: 6; radius: 3
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } }
                             color: index < win.strength
                                    ? (win.strength === 1 ? Theme.danger
                                       : win.strength === 2 ? "#ff9f0a"
@@ -635,6 +782,7 @@ GlassWindow {
                                    : Theme.off } }
                     Text { color: Theme.muted; font.family: Theme.font
                            font.pixelSize: 12
+                           anchors.verticalCenter: parent.verticalCenter
                            text: win.strength === 0 ? ""
                                  : win.strength === 1 ? qsTr("Weak")
                                  : win.strength === 2 ? qsTr("Good")
@@ -652,33 +800,42 @@ GlassWindow {
             }
 
             // 4 Region
-            Column { visible: win.step === 4; anchors.fill: parent; spacing: 14
+            Column { visible: win.step === 4; anchors.fill: parent; spacing: win.gap
                 SearchField { width: parent.width
                     placeholder: qsTr("Search time zones…")
                     onTextChanged: win.tzQuery = text }
-                GroupCard { width: parent.width; height: 252; clip: true
+                GroupCard { width: parent.width; clip: true
+                            // stage minus search, label, chips, footer line
+                            height: parent.height - 44 - 20 - 88 - 18
+                                    - win.gap * 4
                     ListView { id: tzList; anchors.fill: parent; clip: true
                         model: win.filteredZones
                         delegate: Rectangle {
                             required property string modelData
-                            width: tzList.width; height: 46
+                            width: tzList.width; height: 48
                             color: win.timezone === modelData
                                    ? Theme.selection
                                    : (tzArea.containsMouse ? Theme.hover
                                                            : "transparent")
-                            Text { x: 20
+                            opacity: tzArea.pressed ? 0.75 : 1
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } }
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.pressMs } }
+                            Text { x: win.inset
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: modelData.replace("_", " ")
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: 15 }
                             Text { visible: win.timezone === modelData
                                    anchors.right: parent.right
-                                   anchors.rightMargin: 20
+                                   anchors.rightMargin: win.inset
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: "✓"; color: Theme.accent
                                    font.pixelSize: 17; font.weight: Font.Bold }
                             MouseArea { id: tzArea; anchors.fill: parent
                                         hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
                                         onClicked: win.timezone = modelData } } } }
                 Text { text: qsTr("Keyboard"); color: Theme.text
                        font.family: Theme.font; font.pixelSize: 16
@@ -686,19 +843,30 @@ GlassWindow {
                 Flow { width: parent.width; spacing: 8
                     Repeater { model: Installer.keyboards
                         Rectangle { required property string modelData
-                            width: kbText.implicitWidth + 32; height: 38
-                            radius: 19
-                            color: win.keyboard === modelData
-                                   ? Theme.accent : Theme.capsule
-                            border.width: 1; border.color: Theme.hairline
-                            Behavior on color { ColorAnimation { duration: 140 } }
+                            width: kbText.implicitWidth + 32; height: 40
+                            radius: 20
+                            color: win.keyboard === modelData ? Theme.accent
+                                   : kbArea.containsMouse
+                                     ? Theme.capsuleHover : Theme.capsule
+                            border.width: 1
+                            border.color: win.keyboard === modelData
+                                          ? "transparent" : Theme.hairline
+                            scale: kbArea.pressed && !Theme.reduceMotion
+                                   ? Theme.pressScale : 1
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } }
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.pressMs
+                                easing.type: Easing.OutCubic } }
                             Text { id: kbText; anchors.centerIn: parent
                                    text: modelData
                                    color: win.keyboard === modelData
                                           ? "white" : Theme.text
                                    font.family: Theme.font; font.pixelSize: 13
                                    font.weight: Font.DemiBold }
-                            MouseArea { anchors.fill: parent
+                            MouseArea { id: kbArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        cursorShape: Qt.PointingHandCursor
                                         onClicked: win.keyboard = modelData } } } }
                 Text { text: qsTr("Language: %1").arg(win.languageLabel)
                        color: Theme.muted; font.family: Theme.font
@@ -706,8 +874,9 @@ GlassWindow {
             }
 
             // 5 Summary
-            Column { visible: win.step === 5; anchors.fill: parent; spacing: 14
-                GroupCard { width: parent.width; height: 52 * 4
+            Column { visible: win.step === 5; anchors.fill: parent; spacing: win.gap
+                Item { width: 1; height: 0 }
+                GroupCard { width: parent.width; height: win.rowH * 4
                     Column { anchors.fill: parent
                         Repeater { model: [
                             [qsTr("Disk"), win.diskLabel + " (" + win.diskPath + ")"],
@@ -716,13 +885,17 @@ GlassWindow {
                             [qsTr("Time zone"), win.timezone] ]
                             Item { required property var modelData
                                    required property int index
-                                   width: 780; height: 52
-                                Text { x: 18; width: 190
+                                   width: win.contentW; height: win.rowH
+                                Text { x: win.inset; width: win.labelW
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: modelData[0]; color: Theme.muted
+                                       elide: Text.ElideRight
                                        font.family: Theme.font
                                        font.pixelSize: 14 }
-                                Text { x: 218
+                                Text { x: win.fieldX
+                                       width: win.contentW - win.fieldX
+                                              - win.inset
+                                       elide: Text.ElideRight
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: modelData[1]; color: Theme.text
                                        font.family: Theme.font
@@ -730,19 +903,24 @@ GlassWindow {
                                        font.weight: Font.DemiBold }
                                 Rectangle { visible: index < 3
                                             anchors.bottom: parent.bottom
-                                            x: 18; width: 762; height: 1
+                                            x: win.inset
+                                            width: win.contentW - win.inset
+                                            height: 1
                                             color: Theme.separator } } } } }
-                Column { spacing: 6
+                Column { spacing: 8; x: win.inset; visible: win.dryRun
                     Repeater { model: Installer.planFor(win.diskPath,
                                                         win.username)
-                        Row { required property string modelData; spacing: 10
+                        Row { required property string modelData; spacing: 12
                             Text { text: "•"; color: Theme.accent
+                                   width: 12
+                                   horizontalAlignment: Text.AlignHCenter
                                    font.pixelSize: 14 }
                             Text { text: modelData; color: Theme.muted
-                                   width: 750; wrapMode: Text.WordWrap
+                                   width: 716; wrapMode: Text.WordWrap
+                                   lineHeight: 1.35
                                    font.family: Theme.font
                                    font.pixelSize: 13 } } } }
-                Row { spacing: 12
+                Row { spacing: 12; x: win.inset
                     GlassToggle { on: win.dryRun
                                   onToggled: value => win.dryRun = value }
                     Column { spacing: 2
@@ -753,23 +931,32 @@ GlassWindow {
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: 12 } } }
                 Column { visible: !win.dryRun; spacing: 8
-                    Text { width: 780; wrapMode: Text.WordWrap
+                    Text { width: win.contentW; wrapMode: Text.WordWrap
+                           lineHeight: 1.35
                            color: Theme.danger; font.family: Theme.font
                            font.pixelSize: 14; font.weight: Font.DemiBold
                            text: qsTr("⚠ Everything on %1 (%2) will be destroyed. Type ERASE to confirm.")
                                  .arg(win.diskLabel).arg(win.diskPath) }
-                    GroupCard { width: 420; height: 52
+                    GroupCard { width: 420; height: win.rowH
                         FieldRow { width: parent.width
                             label: qsTr("Confirmation"); placeholder: "ERASE"
                             onEdited: win.confirmToken = text } } }
             }
 
             // 6 Installing
-            Column { visible: win.step === 6; anchors.fill: parent; spacing: 18
+            property real spinAngle: 0
+            NumberAnimation on spinAngle {
+                running: win.step === 6 && Installer.running
+                         && !Theme.reduceMotion
+                from: 0; to: 360; duration: 1200
+                loops: Animation.Infinite }
+            Column { visible: win.step === 6; anchors.fill: parent; spacing: win.gap
+                Item { width: 1; height: 8 }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        text: Installer.percent + "%"
                        color: Theme.text; font.family: Theme.font
-                       font.pixelSize: 76; font.weight: Font.Bold }
+                       font.pixelSize: 72; font.weight: Font.Bold
+                       font.features: { "tnum": 1 } }
                 Rectangle { width: 640; height: 8; radius: 4; color: Theme.off
                             anchors.horizontalCenter: parent.horizontalCenter
                     Rectangle { height: parent.height; radius: 4
@@ -777,8 +964,11 @@ GlassWindow {
                                 color: Installer.failed ? Theme.danger
                                                         : Theme.accent
                                 Behavior on width { NumberAnimation {
-                                    duration: Theme.reduceMotion ? 0 : 350
-                                    easing.type: Easing.OutCubic } } } }
+                                    duration: Theme.reduceMotion ? 0
+                                              : Theme.springMs
+                                    easing.type: Easing.OutCubic } }
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } } } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: 14
@@ -790,15 +980,21 @@ GlassWindow {
                                                Installer.totalSteps))
                                  .arg(Installer.totalSteps) }
                 Column { anchors.horizontalCenter: parent.horizontalCenter
-                         spacing: 6
+                         spacing: 6; visible: !win.showLog
                     Repeater { model: Installer.stepLabels
                         Row { required property string modelData
                               required property int index; spacing: 10
-                            Text { width: 18
+                            Text { width: 20
                                    horizontalAlignment: Text.AlignHCenter
                                    color: index < Installer.stepIndex
                                           ? Theme.accent : Theme.muted
                                    font.pixelSize: 13
+                                   Behavior on color { ColorAnimation {
+                                       duration: Theme.fadeMs } }
+                                   rotation: index === Installer.stepIndex
+                                             && Installer.running
+                                             && !Theme.reduceMotion
+                                             ? stage.spinAngle : 0
                                    text: index < Installer.stepIndex ? "✓"
                                          : index === Installer.stepIndex
                                            && Installer.running ? "◐" : "○" }
@@ -817,22 +1013,33 @@ GlassWindow {
                                  label: qsTr("Back to summary")
                                  onClicked: win.step = 5 } }
                 GroupCard { visible: win.showLog; width: parent.width
-                            height: 180; clip: true
-                    Flickable { anchors.fill: parent; anchors.margins: 16
+                            height: 176; clip: true
+                    Flickable { anchors.fill: parent
+                                anchors.margins: win.inset
                                 contentHeight: logText.height; clip: true
-                        Text { id: logText; width: 748
+                        Text { id: logText; width: 740
                                text: Installer.logText; color: Theme.muted
                                font.family: Theme.monoFont; font.pixelSize: 11
                                wrapMode: Text.WrapAnywhere } } }
             }
 
             // 7 Done
-            Column { visible: win.step === 7; anchors.fill: parent; spacing: 18
-                Rectangle { anchors.horizontalCenter: parent.horizontalCenter
-                            width: 96; height: 96; radius: 48
+            Column { visible: win.step === 7; anchors.fill: parent; spacing: win.gap
+                Item { width: 1; height: 72 }
+                Item { width: 96; height: 96
+                       anchors.horizontalCenter: parent.horizontalCenter
+                Rectangle { anchors.fill: parent; radius: 48
                             color: "#30d158"
+                            scale: win.step === 7 ? 1 : 0.8
+                            opacity: win.step === 7 ? 1 : 0
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.reduceMotion ? 0
+                                          : Theme.springMs + 80
+                                easing.type: Easing.OutCubic } }
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.fadeMs } }
                     Text { anchors.centerIn: parent; text: "✓"; color: "white"
-                           font.pixelSize: 46; font.weight: Font.Bold } }
+                           font.pixelSize: 44; font.weight: Font.Bold } } }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        width: 620; horizontalAlignment: Text.AlignHCenter
                        wrapMode: Text.WordWrap
@@ -847,11 +1054,15 @@ GlassWindow {
             }
         }
         PillButton { anchors.bottom: parent.bottom; anchors.left: parent.left
-                     anchors.margins: 30; label: qsTr("Back")
+                     anchors.bottomMargin: 28
+                     anchors.leftMargin: (card.width - win.contentW) / 2
+                     label: qsTr("Back")
                      visible: win.step > 0 && win.step < 6
                      onClicked: win.step-- }
         PillButton { anchors.bottom: parent.bottom; anchors.right: parent.right
-                     anchors.margins: 30; primary: true
+                     anchors.bottomMargin: 28
+                     anchors.rightMargin: (card.width - win.contentW) / 2
+                     primary: true
                      danger: win.step === 5 && !win.dryRun
                      visible: win.step < 6; enabled: win.canContinue
                      label: win.step === 1 ? qsTr("Agree and Continue")
@@ -864,45 +1075,68 @@ GlassWindow {
 
     // ---- Disk Utility operation sheet ----
     Rectangle {
-        anchors.fill: parent; visible: win.diskOpKind !== ""
+        anchors.fill: parent
+        visible: opacity > 0
+        opacity: win.diskOpKind !== "" ? 1 : 0
+        Behavior on opacity { NumberAnimation {
+            duration: win.diskOpKind !== "" ? Theme.backdropMs
+                                            : Theme.dialogOutMs
+            easing.type: Easing.OutCubic } }
         color: Qt.rgba(0, 0, 0, 0.45)
         MouseArea { anchors.fill: parent; onClicked: win.diskOpKind = "" }
         Rectangle {
-            anchors.centerIn: parent; width: 540; radius: 26
-            height: sheetCol.height + 52
+            anchors.centerIn: parent; width: 544; radius: 24
+            height: sheetCol.height + 56
+            scale: win.diskOpKind !== "" || Theme.reduceMotion
+                   ? 1 : Theme.dialogScaleFrom
+            opacity: win.diskOpKind !== "" ? 1 : 0
+            transform: Translate {
+                y: win.diskOpKind !== "" || Theme.reduceMotion ? 0 : 12
+                Behavior on y { NumberAnimation {
+                    duration: win.diskOpKind !== "" ? Theme.dialogInMs
+                                                    : Theme.dialogOutMs
+                    easing.type: Easing.OutCubic } } }
+            Behavior on scale { NumberAnimation {
+                duration: win.diskOpKind !== "" ? Theme.dialogInMs
+                                                : Theme.dialogOutMs
+                easing.type: Easing.OutCubic } }
+            Behavior on opacity { NumberAnimation {
+                duration: win.diskOpKind !== "" ? Theme.dialogInMs
+                                                : Theme.dialogOutMs
+                easing.type: Easing.OutCubic } }
             color: Theme.glassStrong; border.width: 1
             border.color: Theme.specular
             MouseArea { anchors.fill: parent }
-            Column { id: sheetCol; x: 30; y: 26; width: 480; spacing: 15
+            Column { id: sheetCol; x: 32; y: 28; width: 480; spacing: 16
                 Text { color: Theme.text; font.family: Theme.font
                        font.pixelSize: 24; font.weight: Font.Bold
-                       text: win.diskOpKind === "erase" ? qsTr("Erase Disk")
-                             : win.diskOpKind === "add" ? qsTr("Add Partition")
-                             : win.diskOpKind === "delete" ? qsTr("Delete Partition")
-                             : win.diskOpKind === "resize" ? qsTr("Resize Partition")
+                       text: win.sheetKind === "erase" ? qsTr("Erase Disk")
+                             : win.sheetKind === "add" ? qsTr("Add Partition")
+                             : win.sheetKind === "delete" ? qsTr("Delete Partition")
+                             : win.sheetKind === "resize" ? qsTr("Resize Partition")
                              : qsTr("Merge Partition") }
                 Text { width: 480; wrapMode: Text.WordWrap; color: Theme.muted
                        font.family: Theme.font; font.pixelSize: 14
                        lineHeight: 1.35
-                       text: win.diskOpKind === "erase"
+                       text: win.sheetKind === "erase"
                              ? qsTr("All data on %1 will be destroyed and a fresh GPT created.").arg(win.diskPath)
-                             : win.diskOpKind === "add"
+                             : win.sheetKind === "add"
                              ? qsTr("Creates a new partition in free space on %1.").arg(win.diskPath)
-                             : win.diskOpKind === "delete"
+                             : win.sheetKind === "delete"
                              ? qsTr("Deletes %1. Its data will be lost.").arg(win.partPath)
-                             : win.diskOpKind === "resize"
+                             : win.sheetKind === "resize"
                              ? qsTr("Resizes %1 and its filesystem. Shrinking below used space can destroy data.").arg(win.partPath)
                              : qsTr("Deletes %1 and grows the previous partition into its space. Data on %1 will be lost.").arg(win.partPath) }
-                Column { visible: win.diskOpKind === "add"
-                                  || win.diskOpKind === "resize"; spacing: 7
+                Column { visible: win.sheetKind === "add"
+                                  || win.sheetKind === "resize"; spacing: 7
                     Text { color: Theme.text; font.family: Theme.font
                            font.pixelSize: 14
                            text: qsTr("Size: %1 GiB").arg(Math.round(win.opSize)) }
                     GlassSlider { width: 480; from: 1; to: 1024
                                   value: win.opSize
                                   onMoved: value => win.opSize = value } }
-                GroupCard { visible: win.diskOpKind === "add"
-                            width: 480; height: 52
+                GroupCard { visible: win.sheetKind === "add"
+                            width: 480; height: win.rowH
                     FieldRow { width: parent.width; label: qsTr("Name")
                                text: win.opName
                                onEdited: win.opName = text } }
@@ -913,11 +1147,12 @@ GlassWindow {
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: 14
                            anchors.verticalCenter: parent.verticalCenter } }
-                GroupCard { visible: !win.opDryRun; width: 480; height: 52
+                GroupCard { visible: !win.opDryRun; width: 480
+                            height: win.rowH
                     FieldRow { width: parent.width
                         label: qsTr("Confirmation"); placeholder: "ERASE"
                         onEdited: win.opToken = text } }
-                Row { spacing: 10
+                Row { spacing: 12
                     PillButton { label: qsTr("Cancel")
                                  onClicked: win.diskOpKind = "" }
                     PillButton { label: win.opDryRun ? qsTr("Simulate")
