@@ -839,3 +839,150 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         KWin::ShaderBinder binder(m_composite.get());
         KWin::GLShader *shader = m_composite.get();
         const float radiusPx = (m_cornerRadiusPx > 0.0f
+                                    ? m_cornerRadiusPx
+                                    : cornerRadiusFor(kind))
+            * float(scale);
+        const float tint = std::clamp(params.tintStrength * m_tintScale,
+                                      0.0f, 1.0f);
+        const QVector4D tintColor = m_darkTint
+            ? QVector4D(0.10f, 0.10f, 0.12f, tint)
+            : QVector4D(1.0f, 1.0f, 1.0f, tint);
+        shader->setUniform(
+            KWin::GLShader::Mat4Uniform::ModelViewProjectionMatrix,
+            viewport.projectionMatrix());
+        shader->setUniform("backdropTexture", 0);
+        shader->setUniform("textureSizePx",
+                           QVector2D(float(captureSize.width()),
+                                     float(captureSize.height())));
+        shader->setUniform(
+            "surfaceRectPx",
+            QVector4D(float(windowDevice.x() - captureDevice.x()),
+                      float(windowDevice.y() - captureDevice.y()),
+                      float(windowDevice.width()),
+                      float(windowDevice.height())));
+        shader->setUniform("cornerRadiusPx", radiusPx);
+        shader->setUniform("bezelPx", params.bezelPx * float(scale));
+        shader->setUniform("rimShiftPx",
+                           params.displaced
+                               ? params.rimShiftPx * float(scale)
+                               : 0.0f);
+        shader->setUniform("glassSaturation", params.saturation);
+        shader->setUniform("tintColor", tintColor);
+        shader->setUniform("lightAngleRad", m_lightAngleRad);
+        shader->setUniform("specularStrength",
+                           params.displaced ? 0.9f : 0.0f);
+        shader->setUniform("dispersionPx",
+                           params.dispersionPx * float(scale));
+        shader->setUniform("ditherAmount", 1.0f);
+        shader->setUniform("opacity", std::clamp(opacity, 0.0f, 1.0f));
+        shader->setUniform("flipBackdropY", m_flipBackdropY ? 1.0f : 0.0f);
+        shader->setUniform("debugSolid", m_debugSolid ? 1.0f : 0.0f);
+
+        // Quad in logical coords; texcoords in capture space (y-down,
+        // matching surfaceRectPx). Vertices: TL, TR, BL, BR strip order
+        // is TL, BL, TR, BR for a consistent triangle strip.
+        const float u0 = float(windowDevice.x() - captureDevice.x())
+            / float(captureSize.width());
+        const float v0 = float(windowDevice.y() - captureDevice.y())
+            / float(captureSize.height());
+        const float u1 = u0 + float(windowDevice.width())
+            / float(captureSize.width());
+        const float v1 = v0 + float(windowDevice.height())
+            / float(captureSize.height());
+        const std::array<KWin::GLVertex2D, 4> verts = {{
+            {QVector2D(float(geo.x()), float(geo.y())), QVector2D(u0, v0)},
+            {QVector2D(float(geo.x()), float(geo.y() + geo.height())),
+             QVector2D(u0, v1)},
+            {QVector2D(float(geo.x() + geo.width()), float(geo.y())),
+             QVector2D(u1, v0)},
+            {QVector2D(float(geo.x() + geo.width()),
+                       float(geo.y() + geo.height())),
+             QVector2D(u1, v1)},
+        }};
+        m_blurred.texture->bind();
+        const QSize fbSize = renderTarget.transformedSize();
+        glEnable(GL_SCISSOR_TEST);
+        for (const KWin::Rect &rect : deviceRegion.rects()) {
+            const KWin::Rect clip = rect.intersected(windowDevice);
+            if (clip.isEmpty()) {
+                continue;
+            }
+            // glScissor origin is bottom-left. Normal: device y is
+            // top-down, convert with fbHeight - y - height. FlipY
+            // (the GL FBO case, round-5 VM): device y is ALREADY
+            // measured from the FBO bottom, so scissor y = clip.y()
+            // directly. Applying the Normal conversion under FlipY
+            // mirrored the scissor to the opposite screen edge and
+            // clipped every composite quad away (renders>0, zero
+            // pixel change on/off, round-5 stripes test).
+            const bool flipY = viewport.transform().kind()
+                == KWin::OutputTransform::FlipY;
+            glScissor(clip.x(),
+                      flipY ? clip.y()
+                            : fbSize.height() - clip.y() - clip.height(),
+                      clip.width(), clip.height());
+            if (!m_loggedRender) {
+                GLint vp[4] = {0, 0, 0, 0};
+                GLint sb[4] = {0, 0, 0, 0};
+                GLint drawFbo = -1;
+                glGetIntegerv(GL_VIEWPORT, vp);
+                glGetIntegerv(GL_SCISSOR_BOX, sb);
+                glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFbo);
+                qCInfo(lcGlass) << "composite GL state kind=" << int(kind)
+                                << "geo=" << geo.x() << geo.y() << geo.width() << geo.height()
+                                << "windowDevice=" << windowDevice.x() << windowDevice.y()
+                                << windowDevice.width() << windowDevice.height()
+                                << "clip=" << clip.x() << clip.y() << clip.width() << clip.height()
+                                << "viewport=" << vp[0] << vp[1] << vp[2] << vp[3]
+                                << "scissor=" << sb[0] << sb[1] << sb[2] << sb[3]
+                                << "drawFbo=" << drawFbo
+                                << "fbSize=" << fbSize.width() << fbSize.height()
+                                << "debugSolid=" << m_debugSolid;
+            }
+            KWin::GLVertexBuffer *vbo =
+                KWin::GLVertexBuffer::streamingBuffer();
+            vbo->reset();
+            vbo->setVertices(verts);
+            vbo->render(GL_TRIANGLE_STRIP);
+        }
+        glDisable(GL_SCISSOR_TEST);
+        m_blurred.texture->unbind();
+    }
+    KWin::GLFramebuffer::popFramebuffer();
+
+    // Restore GL state exactly as found.
+    if (blendWasEnabled) {
+        glEnable(GL_BLEND);
+        glBlendFunc(GLenum(blendSrc), GLenum(blendDst));
+    } else {
+        glDisable(GL_BLEND);
+    }
+    if (scissorWasEnabled) {
+        glEnable(GL_SCISSOR_TEST);
+    }
+    glViewport(viewportWas[0], viewportWas[1], viewportWas[2],
+               viewportWas[3]);
+
+    if (params.displaced) {
+        ++m_displacedThisFrame;
+    }
+    if (!m_loggedRender) {
+        m_loggedRender = true;
+        qCInfo(lcGlass) << "first glass render kind=" << int(kind)
+                        << "geo=" << geo.x() << geo.y() << geo.width() << geo.height()
+                        << "bezel=" << params.bezelPx << "rimShift=" << params.rimShiftPx
+                        << "flipY=" << m_flipBackdropY
+                        << "transformKind=" << int(viewport.transform().kind());
+    }
+    return true;
+}
+
+} // namespace Glass
+
+// KWin 6.8 factory macro (effect/effect.h); metadata.json lives one
+// level up from src/. EnabledByDefault=false in metadata governs the
+// default; the factory's enabled flag only applies when metadata omits
+// it, and ours does not.
+KWIN_EFFECT_FACTORY(Glass::GlassEffect, "../metadata.json")
+
+#include "glasseffect.moc"
