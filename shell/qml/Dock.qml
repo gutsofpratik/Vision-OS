@@ -16,8 +16,10 @@ Window {
     // Surface grows upward (bottom-anchored) for the context menu;
     // plate stays glued to the bottom edge, never moves on screen.
     // Height fits the actual menu (Trash has more rows than an app).
+    // 124: plate (64) + bottom margin (8) + room for the tooltip
+    // above a fully magnified icon without clipping at the surface top.
     height: win.contextName !== ""
-            ? Math.max(232, contextPanel.height + win.iconSize + 42) : 112
+            ? Math.max(244, contextPanel.height + win.iconSize + 54) : 124
     Behavior on height { SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
@@ -191,18 +193,31 @@ Window {
     }
     Timer { interval: 3000; running: true; repeat: true
             onTriggered: { Apps.refreshRunning(); Apps.refreshTrash() } }
-    Rectangle { visible: opacity > 0.01
+    Rectangle { id: tooltip; visible: opacity > 0.01
         opacity: win.hoverLabel !== "" && win.contextName === "" ? 1 : 0
         scale: win.hoverLabel !== "" ? 1 : 0.94
         transformOrigin: Item.Bottom
-        Behavior on opacity { NumberAnimation { duration: 140
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : 140
             easing.type: Easing.OutQuint } }
-        Behavior on scale { SpringAnimation { spring: Theme.springSnap
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
         x: Math.max(2, Math.min(win.hoverCentre - width / 2, win.width - width - 2))
-        Behavior on x { SpringAnimation { spring: Theme.springSnap
+        // Glide between icons only while shown; a fresh tooltip must
+        // appear at its icon, not slide in from the previous one.
+        Behavior on x { enabled: tooltip.opacity > 0.5
+                        && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.1 } }
-        y: plate.y - 32; width: tipText.implicitWidth + 20; height: 24; radius: 12
+        Behavior on width { enabled: tooltip.opacity > 0.5
+                            && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springSnap
+            damping: Theme.springDamping; epsilon: 0.1 } }
+        // Above the magnified icon top, whatever the magnification.
+        y: plate.y + (plate.height + win.iconSize) / 2
+           - win.iconSize * win.scaleFor(win.hoverCentre - plate.x) - 30
+        width: tipText.implicitWidth + 20; height: 24; radius: 12
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         Text { id: tipText; anchors.centerIn: parent; text: win.hoverLabel
                color: Theme.text; font.family: Theme.font; font.pixelSize: 12 } }
@@ -236,13 +251,14 @@ Window {
                 delegate: Item { id: cell; required property var modelData
                     required property int index
                     width: win.iconSize + 6; height: win.iconSize + 2
-                    Rectangle { anchors.centerIn: parent
+                    z: Math.round(iconRect.scale * 100)
+                    Rectangle { id: iconRect; anchors.centerIn: parent
                         width: win.iconSize; height: win.iconSize; radius: 12
                         color: iconImg.status === Image.Error
                                || !cell.modelData.icon
                                ? Theme.off : "transparent"
                         scale: win.scaleFor(win.cellCentre(cell.index))
-                               * (cellMouse.pressed ? 0.92 : 1.0)
+                               * (cellMouse.pressed ? 0.96 : 1.0)
                         transformOrigin: Item.Bottom
                         Behavior on scale { SpringAnimation {
                             spring: Theme.springSnap
@@ -256,13 +272,7 @@ Window {
                                 width: win.iconSize; height: win.iconSize
                                 source: cell.modelData.icon
                                         ? "file://" + cell.modelData.icon : ""
-                                sourceSize.width: 92; sourceSize.height: 92 }
-                        Rectangle { width: 4; height: 4; radius: 2
-                            color: Theme.text; opacity: 0.85
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: -6
-                            visible: win.indicators && cell.modelData.running === true }
+                                sourceSize.width: 184; sourceSize.height: 184 }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -286,29 +296,39 @@ Window {
                                     if (cell.modelData.exec)
                                         Apps.launchExec(cell.modelData.exec) } } }
                     }
+                    // Running dot: fixed size/place, never magnified.
+                    Rectangle { width: 4; height: 4; radius: 2
+                        color: Theme.text; opacity: 0.85
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: -5
+                        visible: win.indicators
+                                 && cell.modelData.running === true }
                 }
             }
-            Rectangle { width: 1; height: 40; color: Theme.hairline
+            Rectangle { width: 1; height: win.iconSize - 6
+                        color: Theme.hairline
                         anchors.verticalCenter: parent.verticalCenter }
             Repeater { model: ["Downloads", "Trash"]
                 delegate: Item { id: stackCell; required property string modelData
                     required property int index
                     width: win.iconSize + 6; height: win.iconSize + 2
-                    Rectangle { anchors.centerIn: parent
+                    z: Math.round(stackRect.scale * 100)
+                    Rectangle { id: stackRect; anchors.centerIn: parent
                         width: win.iconSize; height: win.iconSize; radius: 12
                         color: stackIcon.status === Image.Error
                                ? Theme.off : "transparent"
                         Image { id: stackIcon; anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIcon(stackCell.modelData)
-                                sourceSize.width: 92; sourceSize.height: 92 }
+                                sourceSize.width: 184; sourceSize.height: 184 }
                         // Full state: full-trash icon when the theme
                         // ships one (see stackIconFull), count badge
                         // always -- empty vs full is never ambiguous.
                         Image { anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: win.stackIconFull(stackCell.modelData)
-                                sourceSize.width: 92; sourceSize.height: 92
+                                sourceSize.width: 184; sourceSize.height: 184
                                 visible: status === Image.Ready }
                         Rectangle { visible: stackCell.modelData === "Trash"
                                              && !Apps.trashEmpty
@@ -328,7 +348,7 @@ Window {
                                visible: stackIcon.status === Image.Error
                                font.family: Theme.font; font.pixelSize: 18 }
                         scale: win.scaleFor(win.stackCentre(stackCell.index))
-                               * (stackMouse.pressed ? 0.92 : 1.0)
+                               * (stackMouse.pressed ? 0.96 : 1.0)
                         transformOrigin: Item.Bottom
                         Behavior on scale { SpringAnimation {
                             spring: Theme.springSnap
@@ -382,13 +402,16 @@ Window {
         transformOrigin: Item.Bottom
         Behavior on opacity { NumberAnimation { duration: Theme.popInMs
             easing.type: Easing.OutQuint } }
-        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         width: 200; height: contextCol.implicitHeight + 12; radius: 14
         color: Theme.glassStrong
         x: Math.max(2, Math.min(win.contextCentre - width / 2,
                                 win.width - width - 2))
-        Behavior on x { SpringAnimation { spring: Theme.springPanel
+        Behavior on x { enabled: contextPanel.opacity > 0.5
+                        && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.1 } }
         y: plate.y - height - 10
         Column { id: contextCol; anchors.left: parent.left
@@ -407,6 +430,8 @@ Window {
                                ? Theme.accent : "transparent"
                         Behavior on color { ColorAnimation { duration: 90 } } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 10
+                           anchors.right: parent.right; anchors.rightMargin: 10
+                           elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: ctxItem.modelData.label
                            color: ctxItem.modelData.enabled === false
