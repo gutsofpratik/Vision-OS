@@ -8,6 +8,8 @@
 #include <QStandardPaths>
 #include <QTimer>
 #include <QDateTime>
+#include <QLocale>
+#include <QSet>
 #include <unistd.h>
 
 namespace {
@@ -54,8 +56,46 @@ InstallerBackend::InstallerBackend(QObject* parent) : QObject(parent) {
 }
 bool InstallerBackend::isRoot() const { return ::geteuid() == 0; }
 QStringList InstallerBackend::languages() const {
-    return {"English (US)", "English (India)", "Hindi", "Marathi",
-            "Spanish", "French", "German", "Japanese"};
+    QStringList out;
+    for (const QVariant& v : locales()) out << v.toMap()["english"].toString();
+    return out;
+}
+QVariantList InstallerBackend::locales() const {
+    // Every language/territory pair Qt knows (700+ rows, 180+ countries),
+    // deduped by BCP47 code. Native names come from CLDR via QLocale;
+    // glyph coverage is noto-fonts + noto-fonts-cjk (package depends),
+    // and Qt/fontconfig falls back per-glyph from Inter automatically.
+    QVariantList pinned, rest;
+    QSet<QString> seen;
+    const QStringList pin = {"en_US", "en_IN", "hi_IN", "mr_IN", "en_GB"};
+    for (const QLocale& loc : QLocale::matchingLocales(
+             QLocale::AnyLanguage, QLocale::AnyScript, QLocale::AnyCountry)) {
+        if (loc.territory() == QLocale::AnyCountry
+            || loc.language() == QLocale::C) continue;
+        const QString code = loc.name(); // e.g. hi_IN
+        if (seen.contains(code)) continue;
+        seen.insert(code);
+        const QString native = loc.nativeLanguageName();
+        if (native.isEmpty()) continue;
+        QVariantMap m;
+        m["code"] = code;
+        m["native"] = native;
+        m["country"] = loc.nativeTerritoryName();
+        m["english"] = QLocale::languageToString(loc.language())
+            + QStringLiteral(" (")
+            + QLocale::territoryToString(loc.territory()) + ")";
+        m["rtl"] = loc.textDirection() == Qt::RightToLeft;
+        (pin.contains(code) ? pinned : rest) << m;
+    }
+    std::sort(pinned.begin(), pinned.end(), [&](const QVariant& a, const QVariant& b) {
+        return pin.indexOf(a.toMap()["code"].toString())
+             < pin.indexOf(b.toMap()["code"].toString());
+    });
+    std::sort(rest.begin(), rest.end(), [](const QVariant& a, const QVariant& b) {
+        return a.toMap()["native"].toString().localeAwareCompare(
+                   b.toMap()["native"].toString()) < 0;
+    });
+    return pinned + rest;
 }
 QStringList InstallerBackend::timezones() const {
     return {"Asia/Kolkata", "Asia/Dubai", "Asia/Singapore", "Asia/Tokyo",
@@ -165,7 +205,13 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     const QString& language, const QString& hint,
     const QString& avatarColor, const QString& keyboard) const {
     const QString esp = partPath(disk, 1), root = partPath(disk, 2);
-    const QString locale = language.startsWith("Hindi") ? "hi_IN.UTF-8"
+    // Language arrives as a locale code (hi_IN) from the picker;
+    // regex-validated before it ever reaches a script. Legacy display
+    // names still map for safety.
+    static const QRegularExpression codeRe(R"(^[a-z]{2,3}_[A-Z]{2}$)");
+    const QString locale = codeRe.match(language).hasMatch()
+        ? language + ".UTF-8"
+        : language.startsWith("Hindi") ? "hi_IN.UTF-8"
         : language.startsWith("Marathi") ? "mr_IN.UTF-8"
         : language.contains("India") ? "en_IN.UTF-8" : "en_US.UTF-8";
     auto sh = [](const QString& script) {

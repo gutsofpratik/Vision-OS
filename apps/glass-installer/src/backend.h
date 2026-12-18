@@ -27,6 +27,9 @@ class InstallerBackend : public QObject {
     Q_PROPERTY(QString logText READ logText NOTIFY stateChanged)
     Q_PROPERTY(QStringList timezones READ timezones CONSTANT)
     Q_PROPERTY(QStringList languages READ languages CONSTANT)
+    // 180+ language/region choices from QLocale: [{code, native,
+    // english, country, rtl}] sorted pinned-first then native name.
+    Q_PROPERTY(QVariantList locales READ locales CONSTANT)
     Q_PROPERTY(QStringList keyboards READ keyboards CONSTANT)
     Q_PROPERTY(int percent READ percent NOTIFY stateChanged)
     Q_PROPERTY(QString remainingText READ remainingText NOTIFY stateChanged)
@@ -45,6 +48,7 @@ public:
     QString logText() const { return m_log; }
     QStringList timezones() const;
     QStringList languages() const;
+    QVariantList locales() const;
     QStringList keyboards() const;
     int percent() const { return int(m_progress * 100 + 0.5); }
     QString remainingText() const;
