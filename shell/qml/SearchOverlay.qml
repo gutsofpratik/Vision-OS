@@ -13,7 +13,20 @@ Window {
     id: win
     objectName: "search"; property bool open: ShellState.searchOpen
     visible: open || panel.opacity > 0.01; color: "transparent"
-    flags: Qt.FramelessWindowHint; width: 656; height: 532
+    flags: Qt.FramelessWindowHint; width: 656
+    // Panel top margin (96, below the menu bar) + column chrome +
+    // result rows, capped. Height animates so typing resizes the
+    // glass instead of snapping it.
+    height: Math.min(Screen.height - 16,
+                251 + Math.min(380, Math.max(54,
+                    win.results.length * 54 - 2)))
+    Behavior on height { NumberAnimation {
+        duration: Theme.reduceMotion ? 0 : 180
+        easing.type: Easing.OutQuint } }
+    property bool primed: true
+    property bool rebuilding: false
+    Timer { id: primeTimer; interval: 700
+            onTriggered: win.primed = true }
     property var appEntries: []
     property var results: []
     property string mode: ""
@@ -309,8 +322,10 @@ Window {
                      .concat(win.actionResults(t, 3, false))
             if (t.length >= 2) out = out.concat(win.fileResults(t, 4))
         }
+        win.rebuilding = true
         win.results = out
         list.currentIndex = out.length > 0 ? 0 : -1
+        win.rebuilding = false
     }
     function kindLabel(kind) {
         return kind === "app" ? "App" : kind === "file" ? "File"
@@ -384,18 +399,22 @@ Window {
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.Top
         transform: Translate { y: win.open ? 0 : -14
-            Behavior on y { SpringAnimation { spring: Theme.springPanel
+            Behavior on y { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springPanel
                 damping: Theme.springDamping; epsilon: 0.1 } } }
         Behavior on opacity { NumberAnimation {
             duration: win.open ? Theme.panelInMs : Theme.panelOutMs
             easing.type: Easing.OutQuint } }
-        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8
+        anchors.topMargin: 96 // below the menu bar (top-anchored surface)
         Column { anchors.fill: parent; anchors.margins: 14; spacing: 10
             TextFieldLike { id: field; width: parent.width; height: 48
                 placeholder: "Search"
-                onTextChanged: { win.status = ""; win.rebuild() }
+                onTextChanged: { if (field.text !== "") win.primed = true
+                                 win.status = ""; win.rebuild() }
                 onAccepted: if (list.currentIndex >= 0)
                                 win.activate(win.results[list.currentIndex])
                 onNavigate: dir => {
@@ -435,42 +454,52 @@ Window {
                                color: win.mode === chip.modelData.mode
                                       ? "white" : Theme.text
                                font.family: Theme.font; font.pixelSize: 11
-                               font.bold: win.mode === chip.modelData.mode }
+                               // Always bold: toggling weight resized
+                               // the chip and shifted the whole row.
+                               font.bold: true }
                         HoverHandler { id: chipHover }
                         MouseArea { id: chipArea; anchors.fill: parent
-                            onClicked: { field.text = chip.modelData.prefix
-                                         field.forceActiveFocus() } } } }
+                            onClicked: {
+                                // Keep the typed term across modes.
+                                field.text = chip.modelData.prefix + win.term
+                                field.forceActiveFocus() } } } }
             }
             Item { width: parent.width
-                   height: parent.height - field.height - chipRow.height - 20
-                          - (win.status !== "" ? 24 : 0)
+                   height: parent.height - field.height - chipRow.height - 44
                 // Sliding selection pill behind the rows (own item:
                 // ListView highlight component proved unreliable here).
                 Rectangle { width: parent.width; height: 52; radius: 14
                     color: Theme.accent
                     y: list.currentIndex * 54 - list.contentY
                     opacity: list.currentIndex >= 0 ? 1 : 0
-                    Behavior on y { SpringAnimation {
+                    Behavior on y { enabled: !list.moving
+                                    && !win.rebuilding
+                                    && !Theme.reduceMotion
+                        SpringAnimation {
                         spring: Theme.springSnap
                         damping: Theme.springDamping; epsilon: 0.1 } }
-                    Behavior on opacity { NumberAnimation { duration: 120 } } }
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0 : 120 } } }
                 ListView { id: list; anchors.fill: parent; clip: true
+                    boundsBehavior: Flickable.StopAtBounds
                     spacing: 2; model: win.results
                     delegate: Rectangle { id: row; required property var modelData
                         required property int index
                         width: list.width; height: 52; radius: 14
                         color: "transparent"
-                        property real entered: 0
+                        property real entered: win.primed ? 1 : 0
                         opacity: entered
                         transform: Translate {
                             y: (1 - row.entered) * 8 }
                         SequentialAnimation {
                             PauseAnimation {
-                                duration: Math.min(row.index, 8) * 28 }
+                                duration: Theme.reduceMotion ? 0
+                                    : Math.min(row.index, 8) * 28 }
                             NumberAnimation { target: row
                                 property: "entered"; from: 0; to: 1
-                                duration: 320; easing.type: Easing.OutQuint }
-                            running: true }
+                                duration: Theme.reduceMotion ? 0 : 320
+                                easing.type: Easing.OutQuint }
+                            running: !win.primed }
                         Rectangle { id: tile; width: 36; height: 36; radius: 10
                             color: row.index === list.currentIndex
                                    ? Qt.rgba(1,1,1,0.22) : Theme.card
@@ -487,7 +516,11 @@ Window {
                                 name: row.modelData.kind === "settings"
                                       ? "gear"
                                       : row.modelData.kind === "calc"
-                                        ? "check" : "search"
+                                        ? "info"
+                                        : row.modelData.kind === "file"
+                                          ? "folder"
+                                          : row.modelData.kind === "action"
+                                            ? "star" : "search"
                                 color: row.index === list.currentIndex
                                        ? "white" : Theme.muted
                                 visible: !row.modelData.icon
@@ -523,16 +556,19 @@ Window {
                 }
                 Text { anchors.centerIn: parent
                        visible: win.results.length === 0
+                       width: parent.width - 48; elide: Text.ElideRight
+                       horizontalAlignment: Text.AlignHCenter
                        text: win.emptyText(); color: Theme.muted
                        font.family: Theme.font; font.pixelSize: 13 }
             }
-            Text { text: win.status; visible: win.status !== ""
+            Text { text: win.status; height: 14
                    color: Theme.muted; elide: Text.ElideRight
                    width: parent.width
                    font.family: Theme.font; font.pixelSize: 12 }
         }
     }
     onVisibleChanged: if (visible) {
+        win.primed = false; primeTimer.restart()
         win.appEntries = win.qaEntries() || Apps.entries()
         win.status = ""
         field.clear()
