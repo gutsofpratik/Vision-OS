@@ -343,3 +343,53 @@ QString ClockBackend::dueAlarm() {
     return QString();
 }
 void ClockBackend::snoozeLastAlarm() {
+    const QDateTime at = QDateTime::currentDateTime().addSecs(9 * 60);
+    m_snoozeAt = at.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
+    // Shared snooze file: if the daemon is (or becomes) running it fires
+    // this even if Clock closes; dueAlarm() stays silent while it runs.
+    QSaveFile f(GlassAlarm::snoozePath());
+    if (f.open(QIODevice::WriteOnly)) {
+        f.write(QJsonDocument(QJsonObject{
+            {QStringLiteral("alarmId"), m_lastFiredId},
+            {QStringLiteral("label"), m_snoozeLabel},
+            {QStringLiteral("fireAt"), at.toString(Qt::ISODate)}}).toJson());
+        f.commit();
+    }
+}
+QString ClockBackend::initialState() const {
+    return QString::fromLocal8Bit(qgetenv("GLASS_CLOCK_STATE"));
+}
+void ClockBackend::saveTimerSeconds(int seconds) {
+    if (seconds <= 0 || seconds == m_lastTimerSeconds) return;
+    m_lastTimerSeconds = seconds;
+    persist();
+}
+void ClockBackend::saveTimerSound(const QString& sound) {
+    if (sound.isEmpty() || sound == m_timerSound) return;
+    m_timerSound = sound;
+    persist();
+}
+
+void ClockBackend::refreshDaemonStatus() {
+    bool running = false;
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (bus.isConnected()) {
+        // ListNames only: isServiceRegistered() would D-Bus-activate the
+        // daemon, turning a status check into a start request.
+        const QDBusMessage reply = bus.call(
+            QDBusMessage::createMethodCall(
+                QStringLiteral("org.freedesktop.DBus"),
+                QStringLiteral("/org/freedesktop/DBus"),
+                QStringLiteral("org.freedesktop.DBus"),
+                QStringLiteral("ListNames")),
+            QDBus::Block, 300);
+        if (reply.type() == QDBusMessage::ReplyMessage
+            && !reply.arguments().isEmpty())
+            running = reply.arguments().first().toStringList()
+                          .contains(QStringLiteral("org.glassos.AlarmDaemon"));
+    }
+    if (running != m_daemonRunning) {
+        m_daemonRunning = running;
+        emit changed();
+    }
+}
