@@ -49,10 +49,17 @@ GlassWindow {
     property string resolution: "1280x720"
     property string saveFormat: "jpg"
     property bool mirror: false
+    property int burstCount: 1       // 1 = single photo | 5 | 10 | 20
     function captureNow() {
         var parts = win.resolution.split("x")
-        Camera.captureStill(win.selectedDevice, parseInt(parts[0]),
-                            parseInt(parts[1]), win.mirror, win.saveFormat)
+        if (win.burstCount > 1)
+            Camera.captureBurst(win.selectedDevice, win.burstCount,
+                                parseInt(parts[0]), parseInt(parts[1]),
+                                win.mirror, win.saveFormat)
+        else
+            Camera.captureStill(win.selectedDevice, parseInt(parts[0]),
+                                parseInt(parts[1]), win.mirror,
+                                win.saveFormat)
     }
     function cancelCountdown() {
         countdownTimer.stop(); win.countdown = 0
@@ -126,7 +133,7 @@ GlassWindow {
             if (Camera.lastCapture.length > 0
                     && Camera.lastCapture !== win.seenCapture) {
                 win.seenCapture = Camera.lastCapture
-                flashAnim.restart()
+                if (!Camera.burstActive) flashAnim.restart()
             }
         }
     }
@@ -266,12 +273,29 @@ GlassWindow {
                     anchors.top: parent.top
                     anchors.topMargin: Theme.toolbarHeight + 12
                     anchors.horizontalCenter: parent.horizontalCenter
-                    width: capText.implicitWidth + 28; height: 30; radius: 15
+                    width: capRow.implicitWidth + 28; height: 30; radius: 15
                     color: Theme.glassStrong
                     border.color: Theme.hairline; border.width: 1
-            Text { id: capText; anchors.centerIn: parent
-                   text: qsTr("Capturing…"); color: Theme.text
-                   font.family: Theme.font; font.pixelSize: Theme.callout } }
+            Row { id: capRow; anchors.centerIn: parent; spacing: 10
+                Text { id: capText
+                       text: Camera.burstActive
+                           ? qsTr("Burst %1 of %2")
+                                 .arg(Camera.burstDone)
+                                 .arg(Camera.burstTotal)
+                           : qsTr("Capturing…")
+                       color: Theme.text
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       anchors.verticalCenter: parent.verticalCenter }
+                Text { visible: Camera.burstActive
+                       text: qsTr("Cancel"); color: Theme.accent
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       font.weight: Font.DemiBold
+                       anchors.verticalCenter: parent.verticalCenter
+                       MouseArea { anchors.fill: parent
+                                   anchors.margins: -6
+                                   onClicked: Camera.cancelBurst() } } } }
         Rectangle { visible: opacity > 0.01
                opacity: Camera.status.length > 0 && !win.panelOpen
                         && !Camera.capturing ? 1 : 0
@@ -461,12 +485,17 @@ GlassWindow {
             Rectangle { id: shutter; objectName: "localFocus"
                         width: 60; height: 60; radius: 30
                         activeFocusOnTab: win.canCapture || win.countdown > 0
-                        Keys.onSpacePressed: win.countdown > 0
-                                             ? win.cancelCountdown()
-                                             : win.shoot()
-                        Keys.onReturnPressed: win.countdown > 0
-                                              ? win.cancelCountdown()
-                                              : win.shoot()
+                                          || Camera.burstActive
+                        Keys.onSpacePressed: Camera.burstActive
+                                             ? Camera.cancelBurst()
+                                             : win.countdown > 0
+                                               ? win.cancelCountdown()
+                                               : win.shoot()
+                        Keys.onReturnPressed: Camera.burstActive
+                                              ? Camera.cancelBurst()
+                                              : win.countdown > 0
+                                                ? win.cancelCountdown()
+                                                : win.shoot()
                 Rectangle { anchors.fill: parent; anchors.margins: -5
                             radius: 35; color: "transparent"
                             border.color: Theme.accent; border.width: 2
@@ -474,9 +503,11 @@ GlassWindow {
                         anchors.centerIn: parent
                         color: "transparent"
                         border.color: win.canCapture || win.countdown > 0
+                                      || Camera.burstActive
                                       ? "white" : Qt.rgba(1, 1, 1, 0.35)
                         border.width: 4
-                        opacity: win.canCapture || win.countdown > 0 ? 1 : 0.45
+                        opacity: win.canCapture || win.countdown > 0
+                                 || Camera.burstActive ? 1 : 0.45
                 Rectangle { anchors.centerIn: parent
                             width: shutterArea.pressed ? 42 : 48
                             height: width; radius: width / 2
@@ -486,13 +517,24 @@ GlassWindow {
                                 duration: Theme.fadeMs } } }
                 MouseArea { id: shutterArea; anchors.fill: parent
                             enabled: win.canCapture || win.countdown > 0
-                            onClicked: win.countdown > 0
-                                       ? win.cancelCountdown() : win.shoot() }
+                                     || Camera.burstActive
+                            onClicked: Camera.burstActive
+                                       ? Camera.cancelBurst()
+                                       : win.countdown > 0
+                                         ? win.cancelCountdown()
+                                         : win.shoot() }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Take photo") }
+                Accessible.name: Camera.burstActive
+                    ? qsTr("Cancel burst")
+                    : win.burstCount > 1
+                      ? qsTr("Take burst of %1 photos").arg(win.burstCount)
+                      : qsTr("Take photo") }
             Row { anchors.right: parent.right; anchors.rightMargin: 14
                   anchors.verticalCenter: parent.verticalCenter; spacing: 12
-                Text { text: qsTr("Photo"); color: "white"
+                Text { text: win.burstCount > 1
+                           ? qsTr("Burst ×%1").arg(win.burstCount)
+                           : qsTr("Photo")
+                       color: "white"
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
@@ -669,6 +711,25 @@ GlassWindow {
                                       { label: "PNG", value: "png" }]
                             value: win.saveFormat
                             onChanged: v => win.saveFormat = v } }
+                    Item { width: parent.width; height: 34
+                        Text { text: qsTr("Burst"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassSegmented { equalWidths: false
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            options: [{ label: qsTr("Off"), value: "1" },
+                                      { label: "5", value: "5" },
+                                      { label: "10", value: "10" },
+                                      { label: "20", value: "20" }]
+                            value: String(win.burstCount)
+                            onChanged: v => win.burstCount = parseInt(v) } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: qsTr("The shutter saves that many photos in a row to Pictures. Press Esc or the shutter to cancel — photos already saved stay.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                 }
                 Column { width: parent.width; spacing: 8
                     Text { text: qsTr("Save to"); color: Theme.muted
@@ -769,8 +830,9 @@ GlassWindow {
     }
     Shortcut { sequence: "Escape"
                enabled: win.viewing !== null || win.countdown > 0
-                        || win.panelOpen
-               onActivated: win.countdown > 0 ? win.cancelCountdown()
+                        || win.panelOpen || Camera.burstActive
+               onActivated: Camera.burstActive ? Camera.cancelBurst()
+                            : win.countdown > 0 ? win.cancelCountdown()
                             : win.viewing !== null ? (win.viewing = null)
                             : (win.panelOpen = false) }
     Shortcut { sequence: "Space"
@@ -788,6 +850,11 @@ GlassWindow {
                onActivated: win.timerSeconds =
                    win.timerSeconds === 0 ? 3
                    : (win.timerSeconds === 3 ? 10 : 0) }
+    Shortcut { sequence: "B"; enabled: win.viewing === null
+               onActivated: win.burstCount =
+                   win.burstCount === 1 ? 5
+                   : (win.burstCount === 5 ? 10
+                      : (win.burstCount === 10 ? 20 : 1)) }
     Shortcut { sequence: "I"; enabled: win.viewing === null
                onActivated: win.panelOpen = !win.panelOpen }
     Shortcut { sequence: "Ctrl+R"
