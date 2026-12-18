@@ -555,3 +555,118 @@ GlassWindow {
                                                 name: "x"; width: 11; height: 11
                                                 color: "white" }
                                     MouseArea { anchors.fill: parent
+                                        onClicked: win.requestRemovePlace(
+                                                       placeCard.index) } } } } } } } }
+
+        // ---- Detail ---------------------------------------------------
+        Flickable { id: detailFlick
+                    width: parent.width - Theme.sidebarWidth - 16; height: parent.height
+                    clip: true; contentHeight: mainCol.height + 24
+                    boundsBehavior: Flickable.StopAtBounds
+            Column { id: mainCol; x: Theme.margin; width: detailFlick.width - Theme.margin * 2
+                     spacing: 14
+                SequentialAnimation { id: detailFade
+                    NumberAnimation { target: mainCol; property: "opacity"
+                                      to: 0.35; duration: Theme.fadeMs / 2 }
+                    NumberAnimation { target: mainCol; property: "opacity"
+                                      to: 1; duration: Theme.fadeMs } }
+                Connections { target: Weather
+                    function onChanged() {
+                        // Only a place switch crossfades, not every fetch.
+                        if (win._lastSel !== Weather.selectedIndex) {
+                            win._lastSel = Weather.selectedIndex
+                            if (!Theme.reduceMotion) detailFade.restart()
+                        } } }
+                Item { width: 1; height: Theme.toolbarHeight + 4 }
+
+                // Error / offline banner (honest, never hides stale data)
+                GlassPanel { width: parent.width; radius: 12
+                             color: Theme.grouped
+                             visible: Weather.error.length > 0
+                             implicitHeight: errText.implicitHeight + 20
+                             border.color: Theme.danger
+                    Text { id: errText; x: 14; y: 10
+                           width: parent.width - 28; wrapMode: Text.Wrap
+                           text: Weather.error; color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } }
+
+                // Empty state
+                Rectangle { width: parent.width; height: 420; radius: 20
+                       visible: win.place === null; clip: true
+                       gradient: Gradient {
+                           GradientStop { position: 0; color: win.heroTop() }
+                           GradientStop { position: 1; color: win.heroBottom() } }
+                    EmptyState { anchors.centerIn: parent; width: 360
+                                 icon: "weather"
+                                 title: qsTr("No places yet")
+                                 detail: qsTr("Search for a city and add it to see its forecast.") } }
+
+                // Place saved but no successful fetch yet
+                GlassPanel { width: parent.width; radius: 14
+                             color: Theme.grouped; border.width: 0
+                             visible: win.place !== null && !win.hasData
+                             implicitHeight: 190
+                    Column { anchors.centerIn: parent; spacing: 8; width: 380
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               text: win.place ? win.place.name : ""
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.title1; font.weight: Font.DemiBold }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               horizontalAlignment: Text.AlignHCenter
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               text: Weather.busy
+                                   ? qsTr("Fetching the forecast…")
+                                   : qsTr("No forecast yet for this place. Check your connection, then try again.") }
+                        GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                                      label: qsTr("Try again")
+                                      enabled: !Weather.busy
+                                      onClicked: Weather.refreshPlace(
+                                                     Weather.selectedIndex) } } }
+
+                // Hero — centred over the sky ground (reference)
+                Item { width: parent.width; height: 216; visible: win.hasData
+                    Column { anchors.centerIn: parent; spacing: 0
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               text: win.place ? win.place.name : ""
+                               color: "white"; font.family: Theme.font
+                               font.pixelSize: 28; font.weight: Font.Medium }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               visible: win.place !== null
+                                        && win.place.region.length > 0
+                               text: win.place
+                                   ? win.place.region
+                                     + (win.hasData
+                                        ? "  ·  " + win.placeTime(win.place)
+                                              + (win.clockTick, "")
+                                        : "") : ""
+                               color: Qt.rgba(1,1,1,0.8)
+                               font.family: Theme.font; font.pixelSize: 12 }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               text: win.hasData ? win.temp(win.place.temp) : ""
+                               color: "white"; font.family: Theme.font
+                               font.pixelSize: 84; font.weight: Font.Light }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               text: win.hasData ? win.place.condition : ""
+                               color: "white"; font.family: Theme.font
+                               font.pixelSize: 15; font.weight: Font.DemiBold }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               color: "white"; font.family: Theme.font
+                               font.pixelSize: 14; font.weight: Font.DemiBold
+                               text: win.hasData
+                                   ? qsTr("H:") + win.temp(win.place.hi)
+                                     + qsTr("  L:") + win.temp(win.place.lo) : "" }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               color: Qt.rgba(1,1,1,0.7); font.family: Theme.font
+                               font.pixelSize: 11
+                               text: win.hasData
+                                   ? (win.place.stale ? qsTr("Stale — last fetched ")
+                                                      : qsTr("Updated "))
+                                     + win.place.updated : "" } } }
+
+                // Air quality + map (honest: AQI real when fetched,
+                // no tile source bundled so no fake map is drawn)
+                Row { width: parent.width; spacing: 12; visible: win.hasData
+                    GlassPanel { width: (parent.width - 12) / 2; height: 150
+                                 radius: 16; color: Qt.rgba(1,1,1,0.16)
