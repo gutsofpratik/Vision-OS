@@ -170,3 +170,182 @@ Item {
         if (host._ready && host.currentIndex !== host._shown)
             host.show(host.currentIndex, 0)
     }
+    onAnimationsPausedChanged: {
+        for (var i = 0; i < host._springs.length; ++i) {
+            if (host._springs[i]) {
+                host._springs[i].x.paused = host.animationsPaused
+                host._springs[i].o.paused = host.animationsPaused
+            }
+        }
+    }
+    onReduceMotionChanged: {
+        // 27-R09: RM toggled mid-flight — shorten in-flight springs to
+        // a 120 ms fade-complete; no new travel is initiated, no jump.
+        if (!host.reduceMotion)
+            return
+        for (var i = 0; i < host._springs.length; ++i) {
+            var s = host._springs[i]
+            if (s) {
+                s.x.response = 0.12
+                s.o.response = 0.10
+            }
+        }
+    }
+
+    Component.onCompleted: {
+        var springs = []
+        for (var i = 0; i < host.children.length; ++i) {
+            var pane = host.children[i]
+            var xs = springFactory.createObject(host)
+            var os = springFactory.createObject(host)
+            xs.epsilon = 0.05
+            os.epsilon = 0.002
+            // Opacity fade IS the Reduce-Motion path (RM1): the opacity
+            // spring must not inherit reduceMotion or it would jump.
+            os.reduceMotion = false
+            // Bind spring -> pane geometry. Closures capture per-pane
+            // objects; springs are QtObjects, never Item children, so
+            // host.children stays exactly the caller's panes.
+            ;(function (p, xSpring, oSpring) {
+                xSpring.valueChanged.connect(function () { p.x = xSpring.value })
+                oSpring.valueChanged.connect(function () {
+                    p.opacity = oSpring.value
+                })
+                oSpring.settled.connect(function () {
+                    if (oSpring.target === 0 && oSpring.value === 0)
+                        p.visible = false
+                })
+                xSpring.runningChanged.connect(function () { host._recount() })
+                oSpring.runningChanged.connect(function () { host._recount() })
+            })(pane, xs, os)
+            springs.push({ x: xs, o: os })
+            var isCurrent = i === host.currentIndex
+            xs.jumpTo(0)
+            os.jumpTo(isCurrent ? 1 : 0)
+            pane.x = 0
+            pane.opacity = isCurrent ? 1 : 0
+            pane.visible = isCurrent
+            pane.enabled = isCurrent
+            pane.z = isCurrent ? 2 : 1
+        }
+        host._springs = springs
+        host._shown = host.currentIndex
+        host._ready = true
+        host._layout()
+        if (host._pendingIndex >= 0
+                && host._pendingIndex !== host._shown)
+            host.show(host._pendingIndex, host._pendingDir)
+        host._pendingIndex = -1
+    }
+
+    Component {
+        id: springFactory
+        SpringValue { }
+    }
+
+    // =====================================================================
+    // SpringValue — critically damped spring, velocity-preserving retarget.
+    // value chases target; setTarget() never touches value/velocity, so
+    // reversing at 25/50/75% has a 0 px interrupt jump. Gesture release
+    // passes its velocity via setTarget(target, velocityPxPerSec).
+    // =====================================================================
+    component SpringValue: GlassSpring {}
+
+    // =====================================================================
+    // PanelTransition — popover / panel / sheet / dialog content.
+    // Enter: window spring R=0.32, scale 0.96->1, rise 8 px, fade.
+    // Exit: 0.65x response, input off immediately, visible until settled.
+    // RM1: fade only, final geometry from frame 1.
+    // =====================================================================
+    component PanelTransition: Item {
+        id: panel
+        property bool open: false
+        property real scaleFrom: 0.96
+        property real riseFrom: 8       // px below final position
+        property real response: 0.32
+        property bool reduceMotion: Theme.reduceMotion
+        property bool animationsPaused: false
+        default property alias content: panelContent.children
+        readonly property bool transitioning: panel._s.running
+            || panel._o.running || panel._y.running
+        signal settled(bool open)
+
+        implicitWidth: panelContent.childrenRect.width
+        implicitHeight: panelContent.childrenRect.height
+        visible: panel.open || panel.opacity > 0.01
+        enabled: panel.open             // frame-1 input when opening
+        // Caller owns x/y/width/height (anchors welcome); scale + rise
+        // are applied to the inner content so they never fight layout.
+        readonly property real contentScale: panel._s.value
+        readonly property real contentRise: panel._y.value
+
+        Item {
+            id: panelContent
+            anchors.fill: parent
+            transformOrigin: Item.Center
+        }
+
+        property SpringValue _s: SpringValue {
+            epsilon: 0.0005
+            reduceMotion: panel.reduceMotion
+            paused: panel.animationsPaused
+            onValueChanged: panelContent.scale = panel.reduceMotion ? 1 : value
+        }
+        property SpringValue _y: SpringValue {
+            epsilon: 0.05
+            reduceMotion: panel.reduceMotion
+            paused: panel.animationsPaused
+            onValueChanged: panelContent.y = panel.reduceMotion ? 0 : value
+        }
+        property SpringValue _o: SpringValue {
+            epsilon: 0.002
+            response: 0.18
+            reduceMotion: false   // opacity fade is the RM1 path itself
+            onValueChanged: panel.opacity = value
+            onSettled: panel.settled(panel.open)
+        }
+
+        function _apply(animate) {
+            var r = panel.open ? panel.response
+                               : panel.response * 0.65
+            panel._s.response = r
+            panel._y.response = r
+            panel._o.response = panel.reduceMotion ? 0.10
+                : (panel.open ? 0.16 : 0.12)
+            if (!animate) {
+                panel._s.jumpTo(panel.open ? 1 : panel.scaleFrom)
+                panel._y.jumpTo(panel.open ? 0 : panel.riseFrom)
+                panel._o.jumpTo(panel.open ? 1 : 0)
+                panelContent.scale = panel.reduceMotion ? 1 : panel._s.value
+                panelContent.y = panel.reduceMotion ? 0 : panel._y.value
+                panel.opacity = panel._o.value
+                return
+            }
+            if (panel.reduceMotion) {
+                panel._s.jumpTo(1)
+                panel._y.jumpTo(0)
+                panelContent.scale = 1
+                panelContent.y = 0
+            } else {
+                panel._s.setTarget(panel.open ? 1 : panel.scaleFrom)
+                panel._y.setTarget(panel.open ? 0 : panel.riseFrom)
+            }
+            panel._o.setTarget(panel.open ? 1 : 0)
+        }
+        onOpenChanged: panel._apply(true)
+        Component.onCompleted: panel._apply(false)
+
+        function stepForTest(dtMs) {
+            panel._s.stepForTest(dtMs)
+            panel._y.stepForTest(dtMs)
+            panel._o.stepForTest(dtMs)
+        }
+    }
+
+    // Window content enter/exit (27-S01/S03): gentler than a panel —
+    // scale 0.98->1, rise 8 px, fade 120 ms; close is the exact reverse
+    // and reopening mid-close retargets with no jump. Wrap the window's
+    // content item; the Window itself is the compositor's business.
+    component WindowTransition: PanelTransition {
+        scaleFrom: 0.98
+        riseFrom: 8
