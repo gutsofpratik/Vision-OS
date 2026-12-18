@@ -470,3 +470,149 @@ GlassWindow {
             else if (win.progEntry.length || win.progValue !== 0) {
                 win.progSetFromEntry()
                 win.progStack = win.progStack.concat(
+                    [{ acc: win.progValue, op: "×" }])
+            } else
+                win.progStack = win.progStack.concat([{ acc: 0, op: "" }])
+            win.progValue = 0; win.progEntry = ""; win.progPending = ""
+            win.progAcc = 0; win.progFresh = true; return
+        }
+        if (act === ")") {
+            if (!win.progStack.length) return
+            win.progCommit()
+            var st = win.progStack.slice(); var ctx = st.pop()
+            win.progStack = st
+            if (ctx.op.length)
+                win.progValue = win.progApply(ctx.op, ctx.acc, win.progValue)
+            win.progEntry = ""; win.progFresh = true; return
+        }
+        if (act === "eq") {
+            win.progCommit()
+            while (win.progStack.length) { // "=" auto-closes open parens
+                var st2 = win.progStack.slice(); var ctx2 = st2.pop()
+                win.progStack = st2
+                if (ctx2.op.length)
+                    win.progValue = win.progApply(ctx2.op, ctx2.acc,
+                                                  win.progValue)
+            }
+            win.progEntry = ""; win.progFresh = true; return
+        }
+    }
+    function progSetBase(b) {
+        win.progSetFromEntry()
+        win.progBase = b; win.progEntry = ""; win.progFresh = true
+        win.savePrefs()
+    }
+    function progToggleBit(bit) {
+        win.progValue = (win.progValue ^ (1 << bit)) | 0
+        // Editing the displayed left operand while an operator is
+        // pending must move the accumulator too, or "=" discards it.
+        if (win.progPending.length && !win.progEntry.length)
+            win.progAcc = win.progValue
+        win.progEntry = ""; win.progFresh = true
+    }
+
+    // ================= keypad models =================
+    function k(label, act, kind) { return { l: label, a: act || label, k: kind || "digit" } }
+    function basicRows() {
+        var eq = win.rpn ? k("enter", "enter", "eq") : k("=", "eq", "eq")
+        return [
+            [k("", "back", "func"), k(win.expr.length || win.rpnEntry.length ? "C" : "AC", "ac", "func"),
+             k("%", "%", "func"), k("÷", "÷", "op")],
+            [k("7"), k("8"), k("9"), k("×", "×", "op")],
+            [k("4"), k("5"), k("6"), k("−", "-", "op")],
+            [k("1"), k("2"), k("3"), k("+", "+", "op")],
+            [k("±", "neg", "digit"), k("0"), k("."), eq]
+        ]
+    }
+    function sciRows() {
+        var s = win.second
+        return [
+            [k("(", "(", "sci"), k(")", ")", "sci"), k("mc", "mc", "sci"),
+             k("m+", "m+", "sci"), k("m−", "m-", "sci"), k("mr", "mr", "sci"),
+             k("", "back", "func"), k(win.expr.length ? "C" : "AC", "ac", "func"),
+             k("%", "%", "func"), k("÷", "÷", "op")],
+            [k("2nd", "second", "sci"), k("x²", "^2", "sci"), k("x³", "^3", "sci"),
+             k("xʸ", "^", "sci"), k("eˣ", "exp(", "sci"), k("10ˣ", "10^(", "sci"),
+             k("7"), k("8"), k("9"), k("×", "×", "op")],
+            [k("1/x", "inv", "sci"), k("²√x", "sqrt(", "sci"), k("³√x", "cbrt(", "sci"),
+             k("ʸ√x", "^(1/", "sci"), k("ln", "ln(", "sci"), k("log₁₀", "log(", "sci"),
+             k("4"), k("5"), k("6"), k("−", "-", "op")],
+            [k("x!", "!", "sci"),
+             k(s ? "sin⁻¹" : "sin", s ? "asin(" : "sin(", "sci"),
+             k(s ? "cos⁻¹" : "cos", s ? "acos(" : "cos(", "sci"),
+             k(s ? "tan⁻¹" : "tan", s ? "atan(" : "tan(", "sci"),
+             k("e", "e", "sci"), k("EE", "×10^(", "sci"),
+             k("1"), k("2"), k("3"), k("+", "+", "op")],
+            [k("Rand", "rand", "sci"),
+             k(s ? "sinh⁻¹" : "sinh", s ? "asinh(" : "sinh(", "sci"),
+             k(s ? "cosh⁻¹" : "cosh", s ? "acosh(" : "cosh(", "sci"),
+             k(s ? "tanh⁻¹" : "tanh", s ? "atanh(" : "tanh(", "sci"),
+             k("π", "π", "sci"), k(win.degrees ? "Rad" : "Deg", "angle", "sci"),
+             k("±", "neg", "digit"), k("0"), k("."), k("=", "eq", "eq")]
+        ]
+    }
+    function progRows() {
+        return [
+            [k("", "back", "func"), k("(", "(", "sci"), k(")", ")", "sci"),
+             k("D", "D", "sci"), k("E", "E", "sci"), k("F", "F", "sci"),
+             k(win.progEntry.length ? "C" : "AC", "ac", "func")],
+            [k("AND", "AND", "sci"), k("OR", "OR", "sci"), k("XOR", "XOR", "sci"),
+             k("A", "A", "sci"), k("B", "B", "sci"), k("C", "C", "sci"),
+             k("÷", "÷", "op")],
+            [k("NOR", "NOR", "sci"), k("<<", "<<", "sci"), k(">>", ">>", "sci"),
+             k("7"), k("8"), k("9"), k("×", "×", "op")],
+            [k("NOT", "NOT", "sci"), k("X<<Y", "X<<Y", "sci"), k("X>>Y", "X>>Y", "sci"),
+             k("4"), k("5"), k("6"), k("−", "-", "op")],
+            [k("NEG", "NEG", "sci"), k("RoL", "RoL", "sci"), k("RoR", "RoR", "sci"),
+             k("1"), k("2"), k("3"), k("+", "+", "op")],
+            [k("±", "neg", "sci"),
+             { l: "0", a: "0", k: "digit", s: 5 },
+             k("=", "eq", "eq")]
+        ]
+    }
+
+    // ================= components =================
+    // Circular (basic) / oval (scientific, programmer) key.
+    // func = light grey, black glyph · digit = dark grey, white glyph ·
+    // sci = darker grey · op/eq = orange. Light appearance mirrors it.
+    component Key: Rectangle {
+        id: key
+        property string label: ""
+        property string act: ""
+        property string kind: "digit"
+        property real keyW: 51
+        property real keyH: 51
+        property bool active: false
+        property bool keyEnabled: true
+        signal tapped(string act)
+        width: key.keyW; height: key.keyH
+        radius: key.keyH / 2
+        opacity: key.keyEnabled ? 1 : 0.35
+        readonly property color fg: key.active && (key.kind === "op" || key.kind === "eq")
+            ? "#ff9f0a"
+            : key.kind === "func" ? "#111113"
+            : Theme.dark ? "white" : (key.kind === "op" || key.kind === "eq" ? "white" : "#1c1c20")
+        color: key.active && (key.kind === "op" || key.kind === "eq") ? "white"
+             : key.active ? (Theme.dark ? "#f5f5f7" : "#1c1c20")
+             : key.kind === "op" || key.kind === "eq" ? "#ff9f0a"
+             : key.kind === "func" ? (Theme.dark ? "#a5a5a8" : "#c9c9ce")
+             : key.kind === "sci" ? (Theme.dark ? "#2c2c2f" : "#dbdbe0")
+             : (Theme.dark ? "#333336" : "#ededf0")
+        border.color: Theme.dark ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(0, 0, 0, 0.08)
+        border.width: 1
+        scale: keyArea.pressed && key.keyEnabled ? 0.94 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80 } }
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        Rectangle { anchors.fill: parent; radius: parent.radius; color: "white"
+                    opacity: keyArea.containsMouse && !keyArea.pressed && key.keyEnabled ? 0.10 : 0 }
+        Text { anchors.centerIn: parent; text: key.label
+               visible: key.act !== "back"
+               color: key.active && key.kind === "sci"
+                   ? (Theme.dark ? "#111113" : "white") : key.fg
+               font.family: Theme.font
+               font.pixelSize: key.label === "enter" ? 14
+                   : key.label.length >= 4 ? 13
+                   : key.label.length === 3 ? 15
+                   : key.label.length === 2 ? 17
+                   : key.keyH >= 50 ? 24 : 20
