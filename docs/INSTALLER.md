@@ -1,3 +1,15 @@
+# Vision OS installer — custom macOS-style GUI (built)
+
+Status: **custom installer built** (`apps/glass-installer`, NOT
+Calamares/archinstall). Flow: Language → Welcome (privacy + license,
+agree) → Disk Utility (erase/add/delete/resize/merge partitions,
+guarded) → Account (name/username/password/hint/avatar) → Region
+(timezone/language/keyboard) → Summary → Installing (percent +
+remaining + step log) → Done. Dry-run is default; real operations
+need root + typed ERASE; live/system disk is refused. VM-disk test
+still required before any real target. Never Pratik's main drive
+without explicit approval.
+
 # Vision OS installer — design (not built)
 
 Status: **design only. There is no installer in v0.1, by design.** The live
