@@ -768,3 +768,121 @@ GlassWindow {
                                                font.pixelSize: 14
                                                font.weight: Font.DemiBold
                                                elide: Text.ElideRight
+                                               width: parent.width - 24 } }
+                                    Text { text: win.dateLabel(card.modelData.updated)
+                                               + (card.modelData.preview.length > 0
+                                                  ? "   " + card.modelData.preview : "")
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.callout
+                                           wrapMode: Text.Wrap
+                                           maximumLineCount: 2; elide: Text.ElideRight
+                                           width: parent.width; lineHeight: 1.25 }
+                                    Text { visible: win.folder === "All Notes"
+                                                  || win.folder === "Pinned"
+                                                  || win.query.trim().length > 0
+                                           text: card.modelData.folder
+                                           color: Theme.accent; font.family: Theme.font
+                                           font.pixelSize: Theme.caption
+                                           font.weight: Font.DemiBold } }
+                                Rectangle { visible: win.viewMode === "list"
+                                    anchors.bottom: parent.bottom
+                                    anchors.left: parent.left; anchors.leftMargin: 12
+                                    anchors.right: parent.right
+                                    height: 1; color: Theme.separator }
+                                MouseArea { id: cardArea; anchors.fill: parent
+                                            hoverEnabled: true
+                                            onClicked: win.openNote(card.modelData) } } }
+                    } }
+            }
+            Rectangle { anchors.right: parent.right; width: 1
+                        height: parent.height; color: Theme.separator }
+        }
+
+        // Editor
+        Item {
+            id: editorPane
+            width: parent.width - (win.sidebarOpen ? Theme.sidebarWidth + 16 : 0) - 302
+            Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                  easing.type: Easing.OutCubic } }
+            height: parent.height
+            Text { anchors.centerIn: parent
+                visible: win.selectedId.length === 0
+                         && win.listFor(win.rev).length > 0
+                text: qsTr("No note selected")
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.title3 }
+            Column { anchors.fill: parent; anchors.margins: Theme.margin
+                     anchors.topMargin: Theme.toolbarHeight + 14; spacing: 12
+                     visible: win.selectedId.length > 0
+                // writing column
+                Flickable { id: editScroll; width: parent.width
+                            height: parent.height - 24; clip: true
+                            contentHeight: writeCol.implicitHeight + 30
+                    Column { id: writeCol; spacing: 8
+                             width: Math.min(680, editScroll.width - 8)
+                             anchors.horizontalCenter: parent.horizontalCenter
+                        TextInput { id: noteTitle; width: parent.width
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.largeTitle
+                            font.weight: Font.DemiBold; clip: true
+                            onTextChanged: win.queueSave()
+                            Keys.onReturnPressed: noteBody.forceActiveFocus()
+                            Text { visible: noteTitle.text.length === 0
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: qsTr("Title"); color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.largeTitle
+                                   font.weight: Font.DemiBold } }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               text: qsTr("Edited %1  ·  %2  ·  %3 words  ·  %4 characters%5")
+                                   .arg(win.dateLabel(win.selectedNote(win.rev).updated))
+                                   .arg(win.selectedNote(win.rev).folder || "")
+                                   .arg(win.wordCount())
+                                   .arg(Notes.plainText(noteBody.text).length)
+                                   .arg(win.saveStatus.length > 0
+                                        ? "  ·  " + win.saveStatus
+                                        : "  ·  " + qsTr("Autosaves as you type")) }
+                        Rectangle { width: parent.width; height: 1
+                                    color: Theme.separator }
+                        Item { width: parent.width
+                               height: Math.max(noteBody.implicitHeight, 320)
+                            TextEdit { id: noteBody; anchors.fill: parent
+                                color: Theme.text; font.family: Theme.font
+                                font.pixelSize: 14
+                                textFormat: TextEdit.RichText
+                                wrapMode: TextEdit.Wrap
+                                selectByMouse: true
+                                selectionColor: Theme.selection
+                                selectedTextColor: Theme.text
+                                onTextChanged: win.queueSave()
+                                onCursorRectangleChanged: {
+                                    var y = cursorRectangle.y
+                                    if (y < editScroll.contentY)
+                                        editScroll.contentY = Math.max(0, y - 40)
+                                    else if (y + 30 > editScroll.contentY
+                                             + editScroll.height)
+                                        editScroll.contentY = y - editScroll.height + 80 } }
+                            Text { visible: Notes.plainText(noteBody.text).trim().length === 0
+                                   anchors.top: parent.top; anchors.left: parent.left
+                                   text: qsTr("Start writing…")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: 14 } }
+                    } }
+            }
+        }
+    }
+
+    GlassDialog { id: folderDialog; destructive: true
+        title: qsTr("Delete folder “%1”?").arg(win.pendingFolderDelete)
+        message: qsTr("Its notes move to the Notes folder. No note is deleted.")
+        confirmLabel: qsTr("Delete folder"); cancelLabel: qsTr("Cancel")
+        onConfirmed: {
+            if (win.folder === win.pendingFolderDelete) win.folder = "All Notes"
+            Notes.removeFolder(win.pendingFolderDelete) } }
+    GlassDialog { id: purgeDialog; destructive: true
+        title: qsTr("Delete this note forever?")
+        message: qsTr("This cannot be undone.")
+        confirmLabel: qsTr("Delete forever"); cancelLabel: qsTr("Cancel")
+        onConfirmed: { Notes.purgeNote(win.selectedId)
