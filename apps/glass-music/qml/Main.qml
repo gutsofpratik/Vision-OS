@@ -43,7 +43,7 @@ GlassWindow {
     readonly property var albumsCache: win.albumsList()
     readonly property var artistsCache: win.artistsList()
     readonly property var recentAlbums: win.recentAlbumsList()
-    readonly property color musicRed: "#fa2d48"
+    readonly property color musicRed: Theme.dark ? "#fa2d48" : "#d7002e"
 
     readonly property string viewTitle: {
         if (win.view === "home") return qsTr("Home")
@@ -370,7 +370,13 @@ GlassWindow {
         property bool btnEnabled: true
         property bool tipBelow: true
         signal clicked()
+        objectName: "localFocus"
         width: 34; height: 28; radius: 14
+        border.color: btn.activeFocus ? Theme.accent : "transparent"
+        border.width: btn.activeFocus ? 2 : 0
+        activeFocusOnTab: btn.btnEnabled
+        Keys.onSpacePressed: if (btn.btnEnabled) btn.clicked()
+        Keys.onReturnPressed: if (btn.btnEnabled) btn.clicked()
         opacity: btn.btnEnabled ? 1 : 0.4
         scale: btnArea.pressed && btn.btnEnabled && !Theme.reduceMotion ? 0.92 : 1
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80
@@ -379,7 +385,7 @@ GlassWindow {
              : (btnArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Icon { anchors.centerIn: parent; kind: btn.kind
-               stroke: btn.active && btn.kind === "heart" ? "#ff5a6e"
+               stroke: btn.active && btn.kind === "heart" ? win.musicRed
                      : btn.active ? Theme.accent : Theme.text
                filled: btn.active && btn.kind === "heart" }
         Rectangle {
@@ -409,7 +415,13 @@ GlassWindow {
         property bool active: false
         signal clicked()
         signal rightClicked(real mx, real my)
-        width: parent ? parent.width : 184; height: 28; radius: 8
+        objectName: "localFocus"
+        width: parent ? parent.width : 184; height: 30; radius: 9
+        border.color: sideRow.activeFocus ? Theme.accent : "transparent"
+        border.width: sideRow.activeFocus ? 2 : 0
+        activeFocusOnTab: true
+        Keys.onSpacePressed: sideRow.clicked()
+        Keys.onReturnPressed: sideRow.clicked()
         color: sideRow.active ? Theme.sidebarSelection
              : (sideArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -447,10 +459,10 @@ GlassWindow {
         gradient: Gradient {
             GradientStop { position: 0
                 color: Qt.hsla(win.hueFor(art.seed), 0.55,
-                               Theme.dark ? 0.38 : 0.58, 1) }
+                               Theme.dark ? 0.38 : 0.48, 1) }
             GradientStop { position: 1
                 color: Qt.hsla((win.hueFor(art.seed) + 0.12) % 1, 0.6,
-                               Theme.dark ? 0.2 : 0.42, 1) }
+                               Theme.dark ? 0.2 : 0.34, 1) }
         }
         Icon { anchors.centerIn: parent; kind: "note"
                stroke: Qt.rgba(1, 1, 1, 0.85)
@@ -462,16 +474,19 @@ GlassWindow {
         id: hcell
         property string label: ""
         property string sortKeyName: ""
+        property int leftInset: 0
         height: 34
         Text { anchors.verticalCenter: parent.verticalCenter
-               width: parent.width
+               x: hcell.leftInset; width: parent.width - hcell.leftInset
                text: hcell.label + (win.sortKey === hcell.sortKeyName
                      ? (win.sortAscending ? "  \u2191" : "  \u2193") : "")
                elide: Text.ElideRight
-               color: win.sortKey === hcell.sortKeyName ? Theme.text : Theme.muted
+               color: win.sortKey === hcell.sortKeyName
+                      || hcellArea.containsMouse ? Theme.text : Theme.muted
+               Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                font.family: Theme.font; font.pixelSize: 11
                font.weight: Font.DemiBold }
-        MouseArea { anchors.fill: parent
+        MouseArea { id: hcellArea; anchors.fill: parent; hoverEnabled: true
                     enabled: hcell.sortKeyName.length > 0
                     onClicked: win.toggleSort(hcell.sortKeyName) }
         Accessible.role: Accessible.Button
@@ -671,6 +686,7 @@ GlassWindow {
                 GlassTitle { id: mainTitle
                     anchors.top: parent.top; anchors.left: parent.left
                     anchors.topMargin: 8; anchors.leftMargin: 20
+                    width: parent.width - 40; clip: true
                     title: win.viewTitle
                     subtitle: win.view === "home" || win.view === "radio"
                               || win.view === "store" ? ""
@@ -733,13 +749,17 @@ GlassWindow {
                             text: qsTr("Recently Added"); color: Theme.text
                             font.family: Theme.font; font.pixelSize: Theme.title2
                             font.weight: Font.DemiBold }
-                        Grid { spacing: 20
+                        Grid { id: homeGrid; spacing: 20
                             columns: Math.max(1, Math.floor((mainArea.width - 20) / 188))
+                            readonly property real cellW:
+                                (mainArea.width - 40
+                                 - (columns - 1) * spacing) / columns
                             Repeater { model: win.recentAlbums
                                 delegate: Column { id: homeCard
                                     required property var modelData
-                                    width: 168; spacing: 8
-                                    Artwork { width: 168; height: 168; corner: 12
+                                    width: homeGrid.cellW; spacing: 8
+                                    Artwork { width: parent.width
+                                              height: parent.width; corner: 12
                                         seed: homeCard.modelData.name
                                         scale: homeArea.containsMouse ? 1.02 : 1
                                         Behavior on scale { NumberAnimation {
@@ -774,10 +794,6 @@ GlassWindow {
                     anchors.fill: parent; anchors.topMargin: 78; clip: true
                     contentHeight: allPlCol.implicitHeight + 36
                     Column { id: allPlCol; x: 20; width: mainArea.width - 40; spacing: 2
-                        Text { visible: Music.playlists.length === 0
-                            text: qsTr("No playlists yet. Use + in the sidebar.")
-                            color: Theme.muted; font.family: Theme.font
-                            font.pixelSize: Theme.callout }
                         Repeater { model: Music.playlists
                             delegate: Rectangle { id: allPlRow
                                 required property var modelData
@@ -818,6 +834,11 @@ GlassWindow {
                                         } else { win.setView("playlist")
                                             win.playlistName = allPlRow.modelData.name } } } } } } }
 
+                EmptyState { anchors.centerIn: parent
+                    visible: win.view === "allplaylists"
+                             && Music.playlists.length === 0
+                    icon: "list"; title: qsTr("No playlists yet")
+                    detail: qsTr("Use + beside Playlists in the sidebar to create one.") }
                 Column { anchors.centerIn: parent; spacing: 14
                     visible: Music.tracks.length === 0 && win.view !== "home"
                              && win.view !== "radio" && win.view !== "store"
@@ -870,6 +891,7 @@ GlassWindow {
                             spacing: 12
                             HeaderCell { width: (parent.width - 232) * 0.47
                                 anchors.verticalCenter: parent.verticalCenter
+                                leftInset: 44
                                 label: qsTr("Title"); sortKeyName: "title" }
                             HeaderCell { width: (parent.width - 232) * 0.29
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1048,14 +1070,18 @@ GlassWindow {
                         id: albumGrid
                         x: 20; y: 8; spacing: 20
                         columns: Math.max(1, Math.floor((mainArea.width - 20) / 188))
+                        readonly property real cellW:
+                            (mainArea.width - 40
+                             - (columns - 1) * spacing) / columns
                         Repeater {
                             model: win.albumsCache
                             delegate: Column {
                                 id: albumCard
                                 required property var modelData
-                                width: 168; spacing: 8
+                                width: albumGrid.cellW; spacing: 8
                                 Artwork {
-                                    width: 168; height: 168; corner: 12
+                                    width: parent.width
+                                    height: parent.width; corner: 12
                                     seed: albumCard.modelData.name
                                     scale: albumArea.containsMouse
                                            && !Theme.reduceMotion ? 1.02 : 1
@@ -1124,14 +1150,20 @@ GlassWindow {
                                 Column {
                                     anchors.left: artistArt.right
                                     anchors.leftMargin: 12
+                                    anchors.right: parent.right
+                                    anchors.rightMargin: 16
                                     anchors.verticalCenter: parent.verticalCenter
                                     spacing: 1
-                                    Text { text: artistRow.modelData.name
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           text: artistRow.modelData.name
                                            color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: 14
                                            font.weight: Font.DemiBold }
-                                    Text { text: qsTr("%1 album(s) · %2 track(s)")
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           text: qsTr("%1 album(s) · %2 track(s)")
                                                      .arg(artistRow.modelData.albumCount)
                                                      .arg(artistRow.modelData.count)
                                            color: Theme.muted
@@ -1172,7 +1204,8 @@ GlassWindow {
                 anchors.top: toolbar.bottom; anchors.bottom: nowBar.top
                 anchors.bottomMargin: 8
                 anchors.right: parent.right; anchors.rightMargin: 8
-                width: 272; radius: 14; color: Theme.grouped; border.width: 0
+                width: 272; radius: 14; color: Theme.grouped
+                border.width: 1; border.color: Theme.hairline
                 Column {
                     anchors.fill: parent; anchors.margins: 16; spacing: 12
                     Item { width: parent.width; height: 30
@@ -1187,7 +1220,7 @@ GlassWindow {
                                       enabled: win.queue.length > 0
                                       onClicked: Music.clearQueue() }
                     }
-                    Text {
+                    Text { id: queueEmpty
                         visible: win.queue.length === 0
                         width: parent.width; wrapMode: Text.Wrap
                         text: qsTr("Nothing queued. Right-click a track and "
@@ -1196,7 +1229,10 @@ GlassWindow {
                         font.pixelSize: 12; lineHeight: 1.3
                     }
                     Flickable {
-                        width: parent.width; height: parent.height - 90
+                        width: parent.width
+                        height: parent.height - 42
+                                - (queueEmpty.visible
+                                   ? queueEmpty.height + 12 : 0)
                         clip: true
                         contentHeight: queueCol.implicitHeight
                         Column {
@@ -1297,15 +1333,18 @@ GlassWindow {
             IconBtn { kind: "repeat"; label: qsTr("Repeat"); tipBelow: false
                       active: win.repeat
                       onClicked: Music.setRepeatOne(!win.repeat) } }
-        Row { anchors.centerIn: parent; spacing: 12
+        Item { anchors.left: transportRow.right; anchors.leftMargin: 8
+               anchors.right: nowActions.left; anchors.rightMargin: 8
+               anchors.verticalCenter: parent.verticalCenter; height: 56
+        Row { id: centreRow; anchors.centerIn: parent; spacing: 12
             Artwork { width: 44; height: 44; corner: 8
                 anchors.verticalCenter: parent.verticalCenter
                 seed: win.trackByPath(win.nowPath)
                       ? win.trackByPath(win.nowPath).album : "Music"
                 opacity: win.nowPath ? 1 : 0.45 }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                     width: Math.max(130, Math.min(360, nowBar.width
-                         - transportRow.width - nowActions.width - 110))
+                     width: Math.max(110, Math.min(360,
+                         centreRow.parent.width - 72))
                 Text { width: parent.width; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
                     text: Music.metaTitle ? Music.metaTitle
@@ -1353,7 +1392,9 @@ GlassWindow {
                                           : 0) }
                         Rectangle { width: 10; height: 10; radius: 5
                                     color: "white"
-                                    border.color: Theme.hairline; border.width: 1
+                                    border.color: Theme.dark ? Theme.hairline
+                                                  : Qt.rgba(0, 0, 0, 0.30)
+                                    border.width: 1
                                     anchors.verticalCenter: parent.verticalCenter
                                     x: Math.max(0, Math.min(parent.width - 10,
                                         parent.width * (win.seekDrag >= 0
@@ -1383,7 +1424,7 @@ GlassWindow {
                                         : Music.positionMs))
                                  : "\u2014:\u2014"
                            color: Theme.muted; font.family: Theme.monoFont
-                           font.pixelSize: 10 } } } }
+                           font.pixelSize: 10 } } } } }
         Row { id: nowActions
               anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4
@@ -1415,7 +1456,9 @@ GlassWindow {
                             width: parent.width
                                    * (Music.muted ? 0 : Music.volume) }
                 Rectangle { width: 12; height: 12; radius: 6; color: "white"
-                            border.color: Theme.hairline; border.width: 1
+                            border.color: Theme.dark ? Theme.hairline
+                                          : Qt.rgba(0, 0, 0, 0.30)
+                            border.width: 1
                             anchors.verticalCenter: parent.verticalCenter
                             x: Math.max(0, Math.min(parent.width - 12,
                                 parent.width
@@ -1590,6 +1633,8 @@ GlassWindow {
                onActivated: win.moveSelection(1) }
     Shortcut { sequence: "Space"
                enabled: (win.selected.length > 0 || win.nowPath.length > 0)
+                        && (win.activeFocusItem === null
+                            || win.activeFocusItem.objectName !== "localFocus")
                         && !searchPill.focused
                         && !newPlaylistSheet.visible && !renameSheet.visible
                         && !deletePlaylistDialog.visible
@@ -1598,6 +1643,8 @@ GlassWindow {
                onActivated: { win.setView("songs"); searchPill.focusInput() } }
     Shortcut { sequence: "Return"
                enabled: win.selected.length > 0 && !searchPill.focused
+                        && (win.activeFocusItem === null
+                            || win.activeFocusItem.objectName !== "localFocus")
                         && !newPlaylistSheet.visible && !renameSheet.visible
                         && !deletePlaylistDialog.visible
                onActivated: win.play(win.selected) }
