@@ -773,3 +773,114 @@ GlassWindow {
                                                font.family: Theme.font
                                                font.pixelSize: 14
                                                font.weight: Font.DemiBold }
+                                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                                               text: parent.modelData.precipProb > 0
+                                                   ? parent.modelData.precipProb + "%" : "—"
+                                               color: parent.modelData.precipProb >= 30
+                                                      ? "#9fd0ff"
+                                                      : Qt.rgba(1,1,1,0.6)
+                                               font.family: Theme.font
+                                               font.pixelSize: 11 } } } } } } }
+
+                // 7-day
+                GlassPanel { width: parent.width; radius: 16
+                             color: Qt.rgba(1,1,1,0.16)
+                             border.color: Qt.rgba(1,1,1,0.22)
+                             visible: win.hasData
+                             implicitHeight: dayCol.implicitHeight + 24
+                    Column { id: dayCol; x: 16; y: 12
+                             width: parent.width - 32; spacing: 4
+                        Text { text: qsTr("10-Day Forecast")
+                               color: Qt.rgba(1,1,1,0.75); font.family: Theme.font
+                               font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
+                        Repeater {
+                            model: win.hasData && win.place.daily
+                                   ? win.place.daily : []
+                            Item { id: dayRow
+                                   required property var modelData
+                                   required property int index
+                                   width: dayCol.width; height: 38
+                                Text { anchors.left: parent.left
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       width: 58; text: dayRow.modelData.day
+                                       color: "white"
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.weight: dayRow.index === 0 ? Font.DemiBold : Font.Normal }
+                                WeatherGlyph { x: 62
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: 26; height: 26
+                                    kind: dayRow.modelData.kind; isDay: true }
+                                Text { x: 96; width: 150
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       text: dayRow.modelData.condition
+                                       elide: Text.ElideRight
+                                       color: Qt.rgba(1,1,1,0.75)
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                Text { x: 250; width: 46
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       horizontalAlignment: Text.AlignRight
+                                       text: dayRow.modelData.precipProb > 0
+                                           ? dayRow.modelData.precipProb + "%" : ""
+                                       color: Theme.accent
+                                       font.family: Theme.font
+                                       font.pixelSize: 11 }
+                                Text { id: loText; width: 38
+                                       anchors.right: rangeTrack.left
+                                       anchors.rightMargin: 8
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       horizontalAlignment: Text.AlignRight
+                                       text: win.temp(dayRow.modelData.lo)
+                                       color: Qt.rgba(1,1,1,0.75)
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                Rectangle { id: rangeTrack; height: 5; radius: 2.5
+                                    anchors.right: hiText.left
+                                    anchors.rightMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    width: Math.max(60, dayRow.width - 430)
+                                    color: Qt.rgba(0,0,0,0.25)
+                                    Rectangle { height: parent.height
+                                        radius: 2.5
+                                        x: (dayRow.modelData.lo - win.weekLo)
+                                           / (win.weekHi - win.weekLo)
+                                           * parent.width
+                                        width: Math.max(8,
+                                            (dayRow.modelData.hi
+                                             - dayRow.modelData.lo)
+                                            / (win.weekHi - win.weekLo)
+                                            * parent.width)
+                                        Behavior on x { NumberAnimation {
+                                            duration: Theme.springMs
+                                            easing.type: Easing.OutCubic } }
+                                        Behavior on width { NumberAnimation {
+                                            duration: Theme.springMs
+                                            easing.type: Easing.OutCubic } }
+                                        gradient: Gradient {
+                                            orientation: Gradient.Horizontal
+                                            GradientStop { position: 0
+                                                           color: "#4da3ff" }
+                                            GradientStop { position: 1
+                                                           color: "#f2a13d" } } } }
+                                Text { id: hiText; width: 38
+                                       anchors.right: parent.right
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       horizontalAlignment: Text.AlignRight
+                                       text: win.temp(dayRow.modelData.hi)
+                                       color: "white"
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.weight: Font.DemiBold }
+                                Rectangle { visible: dayRow.index < 9
+                                    anchors.bottom: parent.bottom
+                                    anchors.left: parent.left
+                                    anchors.right: parent.right; height: 1
+                                    color: Qt.rgba(1,1,1,0.25) } } } } }
+
+                // Details grid
+                Grid { width: parent.width; visible: win.hasData
+                       columns: width >= 700 ? 3 : 2; spacing: 12
+                       readonly property real cardW:
+                           (width - (columns - 1) * spacing) / columns
+                    DetailCard { width: parent.cardW
