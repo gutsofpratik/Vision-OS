@@ -34,6 +34,41 @@ Window {
     property string mode: ""
     property string term: ""
     property string status: ""
+    // Settings > Search > Results From (shared customize/*, live
+    // via watcher): a category switched off contributes no rows,
+    // in mixed results and in its prefix mode alike. Categories
+    // with no Search source yet (contacts, calendar, clipboard...)
+    // stay backend-pending in Settings and are not read here.
+    property bool showApps: true
+    property bool showFiles: true
+    property bool showSettings: true
+    property bool showCalc: true
+    function asBool(v, fallback) {
+        if (v === undefined || v === null || v === "") return fallback
+        return v === true || v === "true" || v === 1 || v === "1"
+    }
+    function pref(key, fallback) {
+        return win.asBool(ShellPrefs.sharedGet("customize/" + key, ""),
+                          fallback)
+    }
+    function refreshPrefs() {
+        var before = [win.showApps, win.showFiles, win.showSettings,
+                      win.showCalc].join(",")
+        win.showApps = win.pref("search-applications", true)
+        win.showFiles = win.pref("search-files-and-folders", true)
+        win.showSettings = win.pref("search-system-settings", true)
+        win.showCalc = win.pref("search-calculator-and-conversions",
+                                true)
+        // The watcher fires for any shared-store write (wallpaper,
+        // appearance...); only a category change rebuilds results,
+        // so an unrelated write never resets the selection.
+        if (win.open && before !== [win.showApps, win.showFiles,
+                win.showSettings, win.showCalc].join(","))
+            win.rebuild()
+    }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() {
+                      win.refreshPrefs() } }
     readonly property var settingsPanes: [
         { pane: "Sound", keys: "awaz awaaz awaaj volume speaker audio sound mute" },
         { pane: "Wi-Fi", keys: "wifi wi-fi internet net network" },
@@ -90,6 +125,7 @@ Window {
                  icon: a.icon, index: a.index }
     }
     function appResults(t, limit) {
+        if (!win.showApps) return []
         var out = [], i, a
         if (t === "") {
             for (i = 0; i < Math.min(limit, win.appEntries.length); ++i)
@@ -123,6 +159,7 @@ Window {
         return out
     }
     function settingsResults(t, limit) {
+        if (!win.showSettings) return []
         var out = []
         for (var i = 0; i < win.settingsPanes.length && out.length < limit; ++i) {
             var s = win.settingsPanes[i]
@@ -169,7 +206,7 @@ Window {
         return out
     }
     function fileResults(t, limit) {
-        if (t === "") return []
+        if (!win.showFiles || t === "") return []
         var files = Apps.searchFiles(t, limit), out = []
         for (var i = 0; i < files.length; ++i)
             out.push({ kind: "file", label: files[i].name, detail: files[i].detail,
@@ -282,6 +319,7 @@ Window {
         return String(parseFloat(v.toPrecision(12)))
     }
     function calcRow(expr) {
+        if (!win.showCalc) return null
         var r = win.calculate(expr)
         if (!r.ok) return null
         return { kind: "calc", label: "= " + win.formatNumber(r.value),
@@ -298,7 +336,11 @@ Window {
         } else if (q.indexOf("=") === 0) {
             win.mode = "calc"; win.term = q.substring(1).trim()
             var row = win.term === "" ? null : win.calcRow(win.term)
-            out = row ? [row] : [{ kind: "none", icon: "",
+            out = !win.showCalc
+                ? [{ kind: "none", icon: "",
+                     label: "Calculator results are turned off",
+                     detail: "Turn on Calculator and conversions in Settings" }]
+                : row ? [row] : [{ kind: "none", icon: "",
                 label: win.term === "" ? "Type an expression, e.g. = 12 * (3 + 4)" : "Not a valid expression",
                 detail: "Calculator: + - * / % ^ ( ) sqrt() pi" }]
         } else if (/^[afc]:/i.test(q)) {
@@ -335,6 +377,11 @@ Window {
              : kind === "calc" ? "Calculator" : ""
     }
     function emptyText() {
+        if (win.mode === "apps" && !win.showApps)
+            return "Applications are turned off in Settings"
+        if (win.mode === "files" && !win.showFiles)
+            return "Files and folders are turned off in Settings"
+        if (win.term === "" && win.mode === "") return "Type to search"
         if (win.mode === "files") return win.term === "" ? "Type a filename to search your folders"
                                                          : "No files match “" + win.term + "”"
         if (win.mode === "apps") return "No apps match “" + win.term + "”"
@@ -592,6 +639,7 @@ Window {
                    font.family: Theme.font; font.pixelSize: Theme.callout }
         }
     }
+    Component.onCompleted: win.refreshPrefs()
     onVisibleChanged: if (visible) {
         win.primed = false; primeTimer.restart()
         win.appEntries = win.qaEntries() || Apps.entries()
