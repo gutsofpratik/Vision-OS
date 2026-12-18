@@ -202,6 +202,17 @@ void NotificationServer::invokeAction(uint id, const QString& key) {
     if (it->resident) removeBanner(id);
     else removeItem(id, 2);
 }
+bool NotificationServer::invokeDefaultAction(uint id) {
+    Item* it = find(id);
+    if (!it) return false;
+    for (const QVariant& a : it->actions)
+        if (a.toMap().value(QStringLiteral("key")).toString()
+                == QLatin1String("default")) {
+            invokeAction(id, QStringLiteral("default"));
+            return true;
+        }
+    return false;
+}
 void NotificationServer::setFocusMode(bool on) {
     if (m_focus == on) return;
     m_focus = on;
