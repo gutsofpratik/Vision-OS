@@ -1168,7 +1168,7 @@ GlassWindow {
                 Column { anchors.fill: parent; spacing: 10
                     Text { id: notesIntro; width: parent.width
                            wrapMode: Text.Wrap
-                           text: qsTr("Type one calculation per line — answers appear on the right. “rent = 12400” names a variable for the lines below, “5 km in mi” converts units, and “y = x^2” graphs. Other lines stay as notes.")
+                           text: qsTr("One calculation per line — answers on the right. “rent = 12400” names a variable; “trip = 5 km”, then “trip in mi”, converts it. “72 F in C”, “2 kg in lb” and “1 GiB in MiB” (GiB ≠ GB) convert directly, and “y = x^2” graphs. Unknown or mixed units show an error, currency has no rates source, other lines stay as notes.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     Rectangle { width: parent.width
@@ -1213,7 +1213,7 @@ GlassWindow {
                     Row { id: notesFooter; width: parent.width; spacing: 10
                         Text { anchors.verticalCenter: parent.verticalCenter
                                width: parent.width - 290; elide: Text.ElideRight
-                               text: qsTr("Same parser as the keypad: π, sqrt( ), %, variables, DEG/RAD.")
+                               text: qsTr("Same parser as the keypad: π, sqrt( ), %, variables, DEG/RAD, units with in/to.")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead }
                         CapsuleBtn { label: qsTr("Graph")
