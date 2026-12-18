@@ -651,3 +651,130 @@ GlassWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         color: Qt.rgba(1, 1, 1, 0.16) }
             ToolBtn { icon: "search"; label: qsTr("Find (Ctrl+F)")
+                      selected: win.findOpen
+                      onClicked: { win.findOpen = !win.findOpen
+                                   if (win.findOpen)
+                                       findField.forceActiveFocus()
+                                   else win.focusActive() } }
+            ToolBtn { icon: "share"; label: qsTr("Broadcast input to all panes")
+                      selected: win.broadcast
+                      onClicked: win.broadcast = !win.broadcast }
+            ToolBtn { icon: "download"; label: qsTr("Save transcript (Ctrl+Shift+S)")
+                      onClicked: win.exportTranscript() }
+            ToolBtn { icon: "gear"; label: qsTr("Profile (Ctrl+Shift+P)")
+                      selected: win.profileOpen
+                      onClicked: win.profileOpen = !win.profileOpen } }
+    }
+
+    // ---- Preferences: floating glass panel, top-right under the
+    // capsule. One popover (mac grammar), not a settings window:
+    // profile chips, then aligned label rows. Slides/fades in from
+    // the capsule; Esc or Done closes and returns focus to the pane.
+    Rectangle { id: profilePanel; z: 31
+                visible: opacity > 0.01
+                opacity: win.profileOpen ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                transform: Translate {
+                    y: win.profileOpen ? 0 : -8
+                    Behavior on y { NumberAnimation {
+                        duration: Theme.springMs
+                        easing.type: Easing.OutCubic } } }
+                anchors.top: parent.top
+                anchors.topMargin: win.titlebarH + 50
+                anchors.right: parent.right; anchors.rightMargin: 12
+                width: 364; height: profileCol.implicitHeight + 32
+                radius: 16; color: win.panelBg
+                border.color: win.panelHairline; border.width: 1
+        Keys.onEscapePressed: { win.profileOpen = false
+                                win.focusActive() }
+        Column { id: profileCol
+                 anchors.top: parent.top; anchors.topMargin: 16
+                 anchors.left: parent.left; anchors.leftMargin: 16
+                 anchors.right: parent.right; anchors.rightMargin: 16
+                 spacing: 12
+            Row { width: parent.width
+                Text { text: qsTr("Profiles"); color: win.panelText
+                       font.family: Theme.font; font.pixelSize: 15
+                       font.weight: Font.DemiBold
+                       anchors.verticalCenter: parent.verticalCenter }
+                Item { width: parent.width - 150; height: 1 }
+                GlassButton { label: qsTr("Done"); primary: true
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: { win.profileOpen = false
+                                 win.focusActive() } } }
+            Flow { width: parent.width; spacing: 6
+                Repeater { model: win.profiles
+                    delegate: Rectangle {
+                        id: chip; required property var modelData
+                        readonly property bool chosen:
+                            win.profileId === chip.modelData.id
+                        width: chipLabel.implicitWidth + 40; height: 28
+                        radius: 14
+                        color: chip.chosen
+                               ? Qt.rgba(0.48, 0.63, 0.97, 0.32)
+                               : (chipArea.containsMouse
+                                  ? Qt.rgba(0.48, 0.63, 0.97, 0.16)
+                                  : win.panelChip)
+                        border.width: 1
+                        border.color: chip.chosen
+                               ? "#7aa2f7" : win.panelHairline
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
+                        scale: chipArea.pressed && !Theme.reduceMotion
+                               ? 0.97 : 1
+                        Behavior on scale { NumberAnimation {
+                            duration: 80; easing.type: Easing.OutCubic } }
+                        Rectangle { width: 15; height: 15; radius: 7.5
+                                    anchors.left: parent.left
+                                    anchors.leftMargin: 7
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: chip.modelData.bg
+                                    border.width: 1
+                                    border.color: win.panelHairline
+                            Text { anchors.centerIn: parent; text: ">_"
+                                   color: chip.modelData.accent
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: 7; font.bold: true } }
+                        Text { id: chipLabel; anchors.left: parent.left
+                               anchors.leftMargin: 28
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: chip.modelData.name
+                               color: win.panelText
+                               font.family: Theme.font; font.pixelSize: 12
+                               font.weight: chip.chosen
+                                   ? Font.DemiBold : Font.Normal }
+                        MouseArea { id: chipArea; anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: win.setProfile(
+                                        chip.modelData.id) }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: chip.modelData.name } } }
+            Rectangle { width: parent.width; height: 1
+                        color: win.panelHairline }
+            // Aligned preference rows: 76px label column, controls on
+            // one left edge (mac Settings grammar).
+            Row { spacing: 8
+                Text { text: qsTr("Text size"); width: 76
+                       color: win.panelMuted
+                       font.family: Theme.font; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter }
+                ToolBtn { icon: "minus"; label: qsTr("Smaller text (Ctrl+-)")
+                          onClicked: win.setFontSize(win.fontSize - 1) }
+                Text { text: win.fontSize + " px"; width: 44
+                       horizontalAlignment: Text.AlignHCenter
+                       color: win.panelText; font.family: Theme.monoFont
+                       font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter }
+                ToolBtn { icon: "plus"; label: qsTr("Larger text (Ctrl++)")
+                          onClicked: win.setFontSize(win.fontSize + 1) } }
+            Row { spacing: 8
+                Text { text: qsTr("Font"); width: 76
+                       color: win.panelMuted
+                       font.family: Theme.font; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter }
+                Rectangle { width: fontLabel.implicitWidth + 24; height: 26
+                            radius: 13; color: win.panelChip
+                            border.width: 1
+                            border.color: win.panelHairline
+                            anchors.verticalCenter: parent.verticalCenter
