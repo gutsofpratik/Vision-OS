@@ -260,3 +260,13 @@ Window {
     MouseArea { anchors.fill: parent; z: -1
         visible: win.contextName !== ""
         onClicked: win.closeContext() }
+    Timer { interval: 8000; running: win.contextName !== ""
+            onTriggered: win.closeContext() }
+    Component.onCompleted: {
+        // QA only: screenshot the context menu enlarged.
+        if (ShellPrefs.getString("qa/dock-context", "") === "1"
+                && win.entries.length > 0)
+            win.openContext(win.entries[0].name, "", true,
+                            win.cellCentre(0) + 4)
+    }
+}
