@@ -658,3 +658,41 @@ GlassWindow {
             wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
     GlassPanel { visible: win.noticeText.length > 0 && win.errorText.length === 0; z: 10
         anchors.bottom: pathBar.top; anchors.bottomMargin: 16
+        anchors.horizontalCenter: parent.horizontalCenter
+        width: noticeLabel.width + 28; height: noticeLabel.implicitHeight + 18
+        radius: 12
+        opacity: visible ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        Text { id: noticeLabel; anchors.centerIn: parent
+            width: Math.min(win.width - 68, 520)
+            text: win.noticeText; color: Theme.text
+            font.family: Theme.font; font.pixelSize: Theme.fontSize
+            wrapMode: Text.WordWrap; horizontalAlignment: Text.AlignHCenter } }
+    // ---- Shortcuts ----
+    Shortcut { sequence: "Ctrl+Shift+N"; onActivated: newFolderSheet.open() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: Files.viewMode = "icons" }
+    Shortcut { sequence: "Ctrl+2"; onActivated: Files.viewMode = "list" }
+    Shortcut { sequence: "Ctrl+3"; onActivated: { Files.clearTag(); Files.viewMode = "columns" } }
+    Shortcut { sequence: "Ctrl+4"; onActivated: Files.viewMode = "gallery" }
+    Shortcut { sequence: "Ctrl+A"; onActivated: win.selectAll() }
+    Shortcut { sequence: "Ctrl+C"; onActivated: if (win.selected >= 0) Files.copyPaths(win.selectedPaths(), false) }
+    Shortcut { sequence: "Ctrl+X"; onActivated: if (win.selected >= 0) Files.copyPaths(win.selectedPaths(), true) }
+    Shortcut { sequence: "Ctrl+V"; onActivated: Files.pasteHere() }
+    Shortcut { sequence: "Ctrl+D"; onActivated: if (win.selected >= 0) Files.duplicateIndex(win.selected) }
+    Shortcut { sequence: "Ctrl+I"; onActivated: win.inspectorOn = true }
+    Shortcut { sequence: "Ctrl+H"; onActivated: Files.showHidden = !Files.showHidden }
+    Shortcut { sequence: "Delete"; onActivated: if (win.selected >= 0) Files.trashPaths(win.selectedPaths()) }
+    Shortcut { sequence: "Space"; onActivated: if (win.selected >= 0 && !quickLook.visible) quickLook.open() }
+    Shortcut { sequence: "Return"; onActivated: if (win.selected >= 0) Files.openIndex(win.selected) }
+    Shortcut { sequence: "Backspace"; onActivated: Files.goUp() }
+    Shortcut { sequence: "Ctrl+F"; onActivated: searchField.focusInput() }
+    Shortcut { sequence: "Ctrl+Z"; onActivated: Files.undoLast() }
+    Shortcut { sequence: "Ctrl+Shift+G"; onActivated: goToSheet.open() }
+    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selected >= 0) Files.copyPathText(win.selectedPaths()) }
+    Shortcut { sequence: "Down"; onActivated: {
+        const n = Math.min(Files.count - 1, win.selected + 1)
+        if (n >= 0) win.setSelection([n]) } }
+    Shortcut { sequence: "Up"; onActivated: {
+        const n = Math.max(0, win.selected - 1)
+        if (Files.count > 0) win.setSelection([n]) } }
+}
