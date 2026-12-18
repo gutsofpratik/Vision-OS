@@ -32,8 +32,20 @@ Item {
     anchors.fill: parent
     z: 20000
 
-    function open() { root._shown = true; confirmBtn.forceActiveFocus() }
-    function close() { root._shown = false }
+    property var _returnFocus: null
+    function open() {
+        if (!root._shown && Window.window)
+            root._returnFocus = Window.window.activeFocusItem
+        root._shown = true; confirmBtn.forceActiveFocus()
+    }
+    function close() {
+        root._shown = false
+        // Restore focus to the invoker (mac grammar); guard a
+        // destroyed/hidden invoker instead of stranding focus.
+        var t = root._returnFocus; root._returnFocus = null
+        if (t && t.visible && t.enabled !== false)
+            t.forceActiveFocus()
+    }
     function doConfirm() { root.close(); root.confirmed() }
     function doCancel() { root.close(); root.cancelled() }
 
