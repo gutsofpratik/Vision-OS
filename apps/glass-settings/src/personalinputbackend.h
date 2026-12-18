@@ -132,6 +132,35 @@
 //     the timer and restores Enabled=true.
 //   Transfer / erase             -> opens glass-installer, where
 //     migration and erase live; fails honestly when absent.
+//   AutoFill passwords           -> kwalletrc [Wallet] Enabled,
+//     the KDE Wallet subsystem apps read saved passwords from
+//     (already-open wallets stay open until sign-out).
+//   Paired devices / pair        -> bluetoothctl paired list,
+//     read-only; pairing opens the Bluetooth wizard or this
+//     app's Bluetooth pane, where pairing actually happens.
+//   App Expose gesture           -> kwinrc [Plugins]
+//     presentwindowsEnabled (four-finger swipe down is KWin's
+//     Present Windows binding; off disables the effect).
+//   Developer mode               -> kernel.yama.ptrace_scope
+//     (0 = debuggers may inspect your apps, 1 = restricted),
+//     live via pkexec plus /etc/sysctl.d persistence.
+//   Account sign-in              -> opens the system account
+//     manager (KAccounts / GNOME Online Accounts); no password
+//     is collected here, absent manager fails honestly.
+//   Show windows from an app     -> kwinrc [TabBox]
+//     ApplicationsMode (0 = every window, 1 = one per app in
+//     the window switcher).
+//   Regulatory information       -> cfg80211 wireless region
+//     from /sys/module/cfg80211, read-only.
+//   Receive from (nearby)        -> BlueZ OBEX user service
+//     plus controller discoverable/timeout (bluetoothctl):
+//     Contacts Only = receiving on, not discoverable; Everyone
+//     for 10 Minutes = discoverable with a 600s timeout; No
+//     One = receiving off and not discoverable.
+//   Translation languages        -> tesseract language data in
+//     /usr/share/tessdata, read-only list.
+//   Add backup disk              -> opens the Disks app, where
+//     volumes are prepared; snapshots stay on the root volume.
 //
 // No fake state: a write that does not re-read as written, a device
 // that is not present, or a tool that fails sets `error` verbatim
@@ -256,6 +285,17 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(QString perAppRules READ perAppRules NOTIFY changed)
     Q_PROPERTY(bool trackpadGuard READ trackpadGuard NOTIFY changed)
+    // Wallet / Bluetooth / gestures / developer / nearby rows.
+    Q_PROPERTY(bool walletFill READ walletFill NOTIFY changed)
+    Q_PROPERTY(QString pairedDevices READ pairedDevices NOTIFY changed)
+    Q_PROPERTY(QString appExpose READ appExpose NOTIFY changed)
+    Q_PROPERTY(bool developerMode READ developerMode NOTIFY changed)
+    Q_PROPERTY(QString showWindowsMode READ showWindowsMode
+               NOTIFY changed)
+    Q_PROPERTY(QString regulatoryInfo READ regulatoryInfo
+               NOTIFY changed)
+    Q_PROPERTY(QString translationLanguages
+               READ translationLanguages NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -335,6 +375,15 @@ public:
     QString overviewGesture() const { return m_overviewGesture; }
     QString perAppRules() const { return m_perAppRules; }
     bool trackpadGuard() const { return m_trackpadGuard; }
+    bool walletFill() const { return m_walletFill; }
+    QString pairedDevices() const { return m_pairedDevices; }
+    QString appExpose() const { return m_appExpose; }
+    bool developerMode() const { return m_developerMode; }
+    QString showWindowsMode() const { return m_showWindowsMode; }
+    QString regulatoryInfo() const { return m_regulatoryInfo; }
+    QString translationLanguages() const {
+        return m_translationLanguages;
+    }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -420,6 +469,24 @@ public:
     Q_INVOKABLE void setTrackpadGuard(bool on);
     // Open glass-installer (transfer / erase live there).
     Q_INVOKABLE void openInstaller();
+    // KDE Wallet subsystem on/off (kwalletrc [Wallet] Enabled).
+    Q_INVOKABLE void setWalletFill(bool on);
+    // label: Swipe down with four fingers | Off (presentwindows).
+    Q_INVOKABLE void setAppExpose(const QString& label);
+    // ptrace_scope 0/1 via pkexec + sysctl.d (see header).
+    Q_INVOKABLE void setDeveloperMode(bool on);
+    // Open the system account manager for sign-in.
+    Q_INVOKABLE void openAccountManager();
+    // Open the Bluetooth pairing wizard / Bluetooth pane.
+    Q_INVOKABLE void openPairDevice();
+    // label: All at Once | One at a Time ([TabBox] mode).
+    Q_INVOKABLE void setShowWindowsMode(const QString& label);
+    // label: Contacts Only | Everyone for 10 Minutes | No One
+    // (OBEX receiving + discoverable, see header). Synchronous;
+    // the pane refreshes Backend's Bluetooth state afterwards.
+    Q_INVOKABLE void setReceiveFrom(const QString& label);
+    // Open the Disks app to prepare another volume.
+    Q_INVOKABLE void openDisks();
 signals:
     void changed();
 private:
@@ -459,5 +526,8 @@ private:
     bool m_zoomScrollGesture = true, m_groupWindows = false;
     bool m_separateSpaces = false, m_trackpadGuard = false;
     QString m_zoomStyle, m_overviewGesture, m_perAppRules;
+    bool m_walletFill = true, m_developerMode = false;
+    QString m_pairedDevices, m_appExpose, m_showWindowsMode;
+    QString m_regulatoryInfo, m_translationLanguages;
     double m_zoomStep = 0.16; // ZoomFactor 1.2 on the 1.05-2.0 map
 };
