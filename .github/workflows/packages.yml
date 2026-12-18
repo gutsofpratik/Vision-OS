@@ -1,0 +1,48 @@
+name: Build packages and publish pacman repo
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build deps
+        run: pacman -Syu --noconfirm base-devel git cmake qt6-base qt6-declarative kwin layer-shell-qt || true
+      - name: Build packages
+        run: |
+          useradd -m builder || true
+          mkdir -p repo/x86_64
+          for d in packaging/*/; do
+            [ -f "$d/PKGBUILD" ] || continue
+            echo "== $d"
+            (cd "$d" && su builder -c "makepkg -f --noconfirm --nodeps" ) || echo "WARN build failed: $d"
+            cp "$d"/*.pkg.tar.* repo/x86_64/ 2>/dev/null || true
+          done
+      - name: Create pacman repo database
+        run: |
+          cd repo/x86_64
+          repo-add visionos.db.tar.gz *.pkg.tar.* || repo-add visionos.db.tar.gz
+          ln -sf visionos.db.tar.gz visionos.db
+          ln -sf visionos.files.tar.gz visionos.files || true
+      - name: Publish repo to GitHub Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: repo
+      - name: Attach packages to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: packages-latest
+          files: repo/x86_64/*
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
