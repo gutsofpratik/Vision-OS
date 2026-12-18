@@ -640,8 +640,7 @@ Window {
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverA11y }
                 MouseArea { anchors.fill: parent
-                    onClicked: Apps.launchExec(
-                        "glass-settings --pane=Accessibility") } }
+                    onClicked: ShellState.toggleAccessibility() } }
             Rectangle { width: 28; height: 22; radius: 6
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showNearby
