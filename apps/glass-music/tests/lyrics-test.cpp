@@ -1,0 +1,402 @@
+// Standalone harness for src/lyrics.cpp: LRC variants (offset,
+// repeated-line stamps, enhanced word tags, metadata, plain text),
+// crafted ID3v2.2/2.3/2.4 (USLT encodings, SYLT), FLAC Vorbis
+// comments, MP4 ©lyr (UTF-8/UTF-16, moov after mdat), sidecar
+// discovery, sidecar-vs-embedded precedence, indexAt boundaries and
+// corrupt/truncated fixtures. Temp dir only; no real library touched.
+#include "lyrics.h"
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
+#include <cstdio>
+
+static int failures = 0, checks = 0;
+static void expect(const QString& what, const QString& got,
+                   const QString& want) {
+    ++checks;
+    if (got != want) {
+        ++failures;
+        std::printf("FAIL %s: got [%s] want [%s]\n", qPrintable(what),
+                    qPrintable(got), qPrintable(want));
+    }
+}
+static void expectNum(const QString& what, qint64 got, qint64 want) {
+    expect(what, QString::number(got), QString::number(want));
+}
+static void expectTrue(const QString& what, bool cond) {
+    ++checks;
+    if (!cond) { ++failures; std::printf("FAIL %s\n", qPrintable(what)); }
+}
+
+static QString writeFile(const QDir& dir, const QString& name,
+                         const QByteArray& bytes) {
+    const QString path = dir.filePath(name);
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(bytes) != bytes.size())
+        std::printf("FAIL fixture write %s\n", qPrintable(name));
+    return path;
+}
+
+// ---- fixture builders --------------------------------------------------
+static QByteArray syncsafe(quint32 v) {
+    QByteArray b;
+    for (int shift = 21; shift >= 0; shift -= 7)
+        b += char((v >> shift) & 0x7F);
+    return b;
+}
+static QByteArray be32(quint32 v) {
+    QByteArray b;
+    for (int shift = 24; shift >= 0; shift -= 8)
+        b += char((v >> shift) & 0xFF);
+    return b;
+}
+static QByteArray le32(quint32 v) {
+    QByteArray b;
+    for (int shift = 0; shift < 32; shift += 8)
+        b += char((v >> shift) & 0xFF);
+    return b;
+}
+static QByteArray utf16(const QString& s, bool bigEndian, bool bom) {
+    QByteArray b;
+    if (bom) b += bigEndian ? QByteArray("\xFE\xFF", 2)
+                            : QByteArray("\xFF\xFE", 2);
+    for (QChar c : s) {
+        const quint16 u = c.unicode();
+        if (bigEndian) { b += char(u >> 8); b += char(u & 0xFF); }
+        else { b += char(u & 0xFF); b += char(u >> 8); }
+    }
+    return b;
+}
+// ID3v2.3/v2.4 frame (v2.4 size is syncsafe).
+static QByteArray frame(const QByteArray& id, const QByteArray& body,
+                        int major) {
+    QByteArray b = id;
+    b += major == 4 ? syncsafe(quint32(body.size()))
+                    : be32(quint32(body.size()));
+    b += QByteArray(2, '\0'); // flags
+    b += body;
+    return b;
+}
+static QByteArray id3(int major, const QByteArray& frames,
+                      quint8 flags = 0) {
+    QByteArray b = "ID3";
+    b += char(major); b += char(0); b += char(flags);
+    b += syncsafe(quint32(frames.size()));
+    b += frames;
+    b += QByteArray(64, '\x55'); // fake audio after the tag
+    return b;
+}
+static QByteArray usltBody(int encoding, const QByteArray& descriptor,
+                           const QByteArray& text) {
+    QByteArray b;
+    b += char(encoding);
+    b += "eng";
+    b += descriptor;
+    b += (encoding == 1 || encoding == 2) ? QByteArray(2, '\0')
+                                          : QByteArray(1, '\0');
+    b += text;
+    return b;
+}
+static QByteArray flac(const QList<QByteArray>& comments) {
+    QByteArray comment;
+    comment += le32(6); comment += "vendor";
+    comment += le32(quint32(comments.size()));
+    for (const QByteArray& c : comments) {
+        comment += le32(quint32(c.size()));
+        comment += c;
+    }
+    QByteArray b = "fLaC";
+    // STREAMINFO block (type 0, 34 bytes, not last), then comment.
+    b += char(0x00); b += QByteArray("\x00\x00\x22", 3);
+    b += QByteArray(34, '\0');
+    b += char(0x84); // last block, type 4
+    b += char((comment.size() >> 16) & 0xFF);
+    b += char((comment.size() >> 8) & 0xFF);
+    b += char(comment.size() & 0xFF);
+    b += comment;
+    b += QByteArray(64, '\x55');
+    return b;
+}
+static QByteArray box(const QByteArray& type, const QByteArray& body) {
+    return be32(quint32(body.size() + 8)) + type + body;
+}
+static QByteArray mp4(const QByteArray& lyrText, quint32 dataType,
+                      bool moovLast) {
+    QByteArray data = be32(dataType) + be32(0) + lyrText;
+    QByteArray ilst = box(QByteArray("\xA9lyr", 4), box("data", data));
+    QByteArray meta = box("meta", QByteArray(4, '\0') + box("ilst", ilst));
+    QByteArray moov = box("moov", box("udta", meta));
+    QByteArray ftyp = box("ftyp", "M4A " + be32(0) + "M4A mp42");
+    QByteArray mdat = box("mdat", QByteArray(4096, '\x55'));
+    return moovLast ? ftyp + mdat + moov : ftyp + moov + mdat;
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+    QTemporaryDir tmp;
+    if (!tmp.isValid()) { std::printf("FAIL temp dir\n"); return 1; }
+    const QDir dir(tmp.path());
+    using Lyrics::Document;
+
+    // ---- LRC: basic synced + metadata + indexAt ----------------------
+    Document d = Lyrics::parseText(
+        "[ti:Blue Sky]\n[ar:Some One]\n[al:Record]\n"
+        "[00:01.00]First line\n[00:05.50]Second line\n"
+        "[01:02]Third line\n");
+    expectTrue("lrc synced", d.synced);
+    expectNum("lrc lines", d.lines.size(), 3);
+    expect("lrc title", d.title, "Blue Sky");
+    expect("lrc artist", d.artist, "Some One");
+    expectNum("lrc t0", d.lines[0].timeMs, 1000);
+    expectNum("lrc t1", d.lines[1].timeMs, 5500);
+    expectNum("lrc t2", d.lines[2].timeMs, 62000);
+    expect("lrc text", d.lines[1].text, "Second line");
+    expectNum("index before first", d.indexAt(999), -1);
+    expectNum("index at first", d.indexAt(1000), 0);
+    expectNum("index between", d.indexAt(5499), 0);
+    expectNum("index at second", d.indexAt(5500), 1);
+    expectNum("index past end", d.indexAt(999999), 2);
+
+    // Fraction widths: tenths, centis, millis, colon fraction.
+    d = Lyrics::parseText("[00:01.5]a\n[00:02.05]b\n[00:03.005]c\n"
+                          "[00:04:25]d\n[2:00.00]e\n");
+    expectNum("frac tenths", d.lines[0].timeMs, 1500);
+    expectNum("frac centis", d.lines[1].timeMs, 2050);
+    expectNum("frac millis", d.lines[2].timeMs, 3005);
+    expectNum("frac colon", d.lines[3].timeMs, 4250);
+    expectNum("one-digit minutes", d.lines[4].timeMs, 120000);
+
+    // Repeated chorus: multiple stamps, one line; unsorted input.
+    d = Lyrics::parseText("[00:30.00][00:10.00]Chorus\n"
+                          "[00:20.00]Verse\n");
+    expectNum("repeat lines", d.lines.size(), 3);
+    expectNum("repeat sorted 0", d.lines[0].timeMs, 10000);
+    expect("repeat sorted text", d.lines[0].text, "Chorus");
+    expectNum("repeat sorted 2", d.lines[2].timeMs, 30000);
+
+    // Offset: + shifts earlier, clamped at 0; - shifts later.
+    d = Lyrics::parseText("[offset:+500]\n[00:01.00]a\n[00:00.20]b\n");
+    expectNum("offset clamped", d.lines[0].timeMs, 0);
+    expectNum("offset applied", d.lines[1].timeMs, 500);
+    d = Lyrics::parseText("[offset:-250]\n[00:01.00]a\n");
+    expectNum("offset negative", d.lines[0].timeMs, 1250);
+
+    // Enhanced word tags stripped; instrumental (empty) line kept;
+    // untimestamped credit rows dropped in a synced document.
+    d = Lyrics::parseText("credit row\n[00:01.00]<00:01.00>Hello "
+                          "<00:01.50>world\n[00:05.00]\n"
+                          "[00:09.00]Again\n");
+    expectNum("enhanced lines", d.lines.size(), 3);
+    expect("enhanced text", d.lines[0].text, "Hello world");
+    expect("instrumental empty", d.lines[1].text, "");
+    expectNum("instrumental time", d.lines[1].timeMs, 5000);
+
+    // Section label is lyric text, not metadata.
+    d = Lyrics::parseText("[00:01.00][Chorus]\n[00:02.00]Sing\n");
+    expect("section label", d.lines[0].text, "[Chorus]");
+
+    // Bad stamps are not timestamps (seconds >= 60).
+    d = Lyrics::parseText("[00:75.00]nope\nplain words\n");
+    expectTrue("bad stamp unsynced", !d.synced);
+    expectNum("bad stamp lines", d.lines.size(), 2);
+
+    // Plain text: stanzas kept, blank runs collapsed, edges trimmed.
+    d = Lyrics::parseText("\n\nFirst\nSecond\n\n\n\nThird\n\n");
+    expectTrue("plain unsynced", !d.synced);
+    expectNum("plain lines", d.lines.size(), 4);
+    expect("plain stanza blank", d.lines[2].text, "");
+    expectNum("plain indexAt", d.indexAt(5000), -1);
+    expectTrue("empty text", Lyrics::parseText("  \n\n").isEmpty());
+    expectTrue("metadata only",
+               Lyrics::parseText("[ti:X]\n[ar:Y]\n").isEmpty());
+    expectTrue("all-empty synced",
+               Lyrics::parseText("[00:01.00]\n[00:02.00]\n").isEmpty());
+    // CRLF + BOM.
+    d = Lyrics::parseText(QString(QChar(0xFEFF))
+                          + "[00:01.00]a\r\n[00:02.00]b\r\n");
+    expectNum("crlf bom lines", d.lines.size(), 2);
+
+    // ---- ID3 ----------------------------------------------------------
+    // v2.3 USLT, UTF-8, descriptor present.
+    QString path = writeFile(dir, "uslt.mp3", id3(3, frame("USLT",
+        usltBody(3, "desc", "Line one\nLine two"), 3)));
+    d = Lyrics::fromEmbedded(path);
+    expectTrue("uslt unsynced", !d.synced && d.lines.size() == 2);
+    expect("uslt text", d.lines[0].text, "Line one");
+
+    // v2.3 USLT, UTF-16LE with BOM.
+    path = writeFile(dir, "uslt16.mp3", id3(3, frame("USLT",
+        usltBody(1, utf16("d", false, true),
+                 utf16("Héllo wörld", false, true)), 3)));
+    d = Lyrics::fromEmbedded(path);
+    expect("uslt utf16", d.lines.value(0).text,
+           QString::fromUtf8("Héllo wörld"));
+
+    // v2.4 USLT carrying LRC timestamps -> synced; syncsafe frame size.
+    path = writeFile(dir, "uslt-lrc.mp3", id3(4, frame("USLT",
+        usltBody(3, "", "[00:03.00]Embedded synced\n"
+                        "[00:07.00]Second\n"), 4)));
+    d = Lyrics::fromEmbedded(path);
+    expectTrue("uslt lrc synced", d.synced);
+    expectNum("uslt lrc time", d.lines.value(0).timeMs, 3000);
+
+    // v2.2 ULT, Latin-1, 3-byte frame size.
+    {
+        QByteArray body = usltBody(0, "", QByteArray("Caf\xE9 line"));
+        QByteArray frames = "ULT";
+        frames += char((body.size() >> 16) & 0xFF);
+        frames += char((body.size() >> 8) & 0xFF);
+        frames += char(body.size() & 0xFF);
+        frames += body;
+        path = writeFile(dir, "ult.mp3", id3(2, frames));
+        d = Lyrics::fromEmbedded(path);
+        expect("v22 ult latin1", d.lines.value(0).text,
+               QString::fromUtf8("Café line"));
+    }
+
+    // SYLT (ms) beats USLT in the same tag.
+    {
+        QByteArray sylt;
+        sylt += char(3); sylt += "eng"; sylt += char(2); sylt += char(1);
+        sylt += char('\0'); // empty descriptor
+        sylt += "Sung first"; sylt += char('\0'); sylt += be32(1500);
+        sylt += "Sung second"; sylt += char('\0'); sylt += be32(4500);
+        QByteArray frames = frame("USLT",
+                                 usltBody(3, "", "plain fallback"), 3)
+                          + frame("SYLT", sylt, 3);
+        path = writeFile(dir, "sylt.mp3", id3(3, frames));
+        d = Lyrics::fromEmbedded(path);
+        expectTrue("sylt synced", d.synced);
+        expectNum("sylt lines", d.lines.size(), 2);
+        expectNum("sylt time", d.lines.value(1).timeMs, 4500);
+        expect("sylt text", d.lines.value(0).text, "Sung first");
+    }
+
+    // SYLT in MPEG-frame timestamps: skipped, USLT still used.
+    {
+        QByteArray sylt;
+        sylt += char(3); sylt += "eng"; sylt += char(1); sylt += char(1);
+        sylt += char('\0');
+        sylt += "frames"; sylt += char('\0'); sylt += be32(100);
+        QByteArray frames = frame("SYLT", sylt, 3)
+            + frame("USLT", usltBody(3, "", "uslt wins"), 3);
+        path = writeFile(dir, "sylt-frames.mp3", id3(3, frames));
+        d = Lyrics::fromEmbedded(path);
+        expectTrue("sylt frames skipped", !d.synced);
+        expect("sylt frames fallback", d.lines.value(0).text, "uslt wins");
+    }
+
+    // Other frames before USLT are skipped by size.
+    path = writeFile(dir, "skip.mp3", id3(3,
+        frame("TIT2", QByteArray("\x03Title", 6), 3)
+        + frame("USLT", usltBody(3, "", "after title"), 3)));
+    d = Lyrics::fromEmbedded(path);
+    expect("frame skip", d.lines.value(0).text, "after title");
+
+    // ---- FLAC ---------------------------------------------------------
+    path = writeFile(dir, "song.flac", flac({
+        "TITLE=Song", "LYRICS=Flac line one\nFlac line two",
+        "UNSYNCEDLYRICS=other"}));
+    d = Lyrics::fromEmbedded(path);
+    expect("flac lyrics wins", d.lines.value(0).text, "Flac line one");
+    path = writeFile(dir, "song2.flac", flac({
+        "unsyncedlyrics=[00:02.00]Timed flac\n[00:04.00]Next"}));
+    d = Lyrics::fromEmbedded(path);
+    expectTrue("flac lrc synced", d.synced);
+    path = writeFile(dir, "song3.flac", flac({"TITLE=Only"}));
+    expectTrue("flac no lyrics", Lyrics::fromEmbedded(path).isEmpty());
+
+    // ---- MP4 ----------------------------------------------------------
+    path = writeFile(dir, "song.m4a",
+                     mp4("Mp4 line\nSecond", 1, false));
+    d = Lyrics::fromEmbedded(path);
+    expect("mp4 utf8", d.lines.value(0).text, "Mp4 line");
+    path = writeFile(dir, "song-utf16.m4a",
+                     mp4(utf16("Utf16 line", true, false), 2, true));
+    d = Lyrics::fromEmbedded(path);
+    expect("mp4 utf16 moov-last", d.lines.value(0).text, "Utf16 line");
+
+    // ---- sidecar + precedence ----------------------------------------
+    const QString track = writeFile(dir, "track.mp3", id3(3, frame(
+        "USLT", usltBody(3, "", "embedded plain"), 3)));
+    QString source, sourceName;
+    d = Lyrics::loadForTrack(track, &source, &sourceName);
+    expect("precedence embedded only", source, "embedded");
+    expect("precedence embedded text", d.lines.value(0).text,
+           "embedded plain");
+
+    // Plain sidecar beats plain embedded (user-editable copy wins).
+    writeFile(dir, "track.lrc", "sidecar plain\n");
+    d = Lyrics::loadForTrack(track, &source, &sourceName);
+    expect("precedence sidecar plain", source, "sidecar");
+    expect("precedence sidecar name", sourceName, "track.lrc");
+    expect("precedence sidecar text", d.lines.value(0).text,
+           "sidecar plain");
+
+    // Synced embedded beats plain sidecar.
+    const QString track2 = writeFile(dir, "track2.mp3", id3(3, frame(
+        "USLT", usltBody(3, "", "[00:01.00]embedded synced"), 3)));
+    writeFile(dir, "track2.lrc", "sidecar plain\n");
+    d = Lyrics::loadForTrack(track2, &source, &sourceName);
+    expect("precedence synced embedded", source, "embedded");
+    expectTrue("precedence synced flag", d.synced);
+
+    // Synced sidecar beats synced embedded; .LRC case + UTF-16 sidecar.
+    const QString track3 = writeFile(dir, "track3.flac", flac({
+        "LYRICS=[00:01.00]embedded synced"}));
+    writeFile(dir, "track3.LRC",
+              utf16("[00:02.00]sidecar synced\n", false, true));
+    d = Lyrics::loadForTrack(track3, &source, &sourceName);
+    expect("precedence synced sidecar", source, "sidecar");
+    expect("precedence synced sidecar name", sourceName, "track3.LRC");
+    expect("precedence synced sidecar text", d.lines.value(0).text,
+           "sidecar synced");
+
+    // "<file>.lrc" form.
+    const QString track4 = writeFile(dir, "track4.ogg",
+                                     QByteArray("OggS....", 8));
+    writeFile(dir, "track4.ogg.lrc", "[00:01.00]ogg sidecar\n");
+    d = Lyrics::loadForTrack(track4, &source, &sourceName);
+    expect("sidecar full-name form", d.lines.value(0).text,
+           "ogg sidecar");
+
+    // No lyrics anywhere: empty, no source, nothing invented.
+    const QString bare = writeFile(dir, "bare.wav",
+                                   QByteArray("RIFF....WAVE", 12));
+    d = Lyrics::loadForTrack(bare, &source, &sourceName);
+    expectTrue("bare empty", d.isEmpty());
+    expect("bare source", source, "");
+    expectTrue("missing file empty",
+               Lyrics::loadForTrack(dir.filePath("nope.mp3")).isEmpty());
+
+    // ---- corrupt fixtures: empty, never a crash ----------------------
+    path = writeFile(dir, "trunc.mp3",
+                     QByteArray("ID3\x03\x00\x00\x00\x00\x10\x00US", 12));
+    expectTrue("truncated id3", Lyrics::fromEmbedded(path).isEmpty());
+    path = writeFile(dir, "badsync.mp3",
+                     QByteArray("ID3\x03\x00\x00\xFF\xFF\xFF\xFF", 10));
+    expectTrue("non-syncsafe id3", Lyrics::fromEmbedded(path).isEmpty());
+    path = writeFile(dir, "hugeframe.mp3", id3(3,
+        QByteArray("USLT") + be32(0x7FFFFFFF) + QByteArray(2, '\0')
+        + "short"));
+    expectTrue("huge frame", Lyrics::fromEmbedded(path).isEmpty());
+    path = writeFile(dir, "trunc.flac",
+                     QByteArray("fLaC\x84\xFF\xFF\xFFshort", 13));
+    expectTrue("truncated flac", Lyrics::fromEmbedded(path).isEmpty());
+    path = writeFile(dir, "trunc.m4a",
+                     box("ftyp", "M4A ") + be32(0x7FFFFFFF) + "moov");
+    expectTrue("huge mp4 box", Lyrics::fromEmbedded(path).isEmpty());
+    path = writeFile(dir, "empty.mp3", QByteArray());
+    expectTrue("empty file", Lyrics::fromEmbedded(path).isEmpty());
+    // Empty sidecar does not shadow embedded lyrics.
+    const QString track5 = writeFile(dir, "track5.mp3", id3(3, frame(
+        "USLT", usltBody(3, "", "still here"), 3)));
+    writeFile(dir, "track5.lrc", "   \n");
+    d = Lyrics::loadForTrack(track5, &source, &sourceName);
+    expect("empty sidecar falls through", d.lines.value(0).text,
+           "still here");
+
+    std::printf("%d/%d checks passed\n", checks - failures, checks);
+    return failures ? 1 : 0;
+}
