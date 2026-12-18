@@ -66,3 +66,43 @@ auto-converted — that would guess; re-save them with Repeat set.
 Still missing (backend-pending, labelled): CalDAV/account sync,
 alert notifications (daemon), invitations, multi-day events,
 time-zone support (UNTIL datetimes read as local wall time).
+
+CalDAV pass (Dec 18, 2026): real account sync, no longer labelled
+missing. `src/caldav.*` is the transport (PROPFIND discovery:
+`/.well-known/caldav` for bare roots → current-user-principal →
+calendar-home-set → Depth:1 collections, with principal/home/single-
+collection URLs also accepted; REPORT calendar-query; PUT/DELETE).
+`src/icalendar.*` parses/serializes VEVENT + VTODO (unfolding,
+75-octet folding, TEXT escaping, DATE/UTC/TZID/floating, DURATION,
+EXDATE/RECURRENCE-ID overrides grouped by UID in one resource,
+ORGANIZER/ATTENDEE params; VALARM, VTIMEZONE and unmodelled
+properties ride through verbatim). Sync pull = PROPFIND Depth:1 etag
+listing (server-side deletion detection) + REPORT calendar-query
+(VEVENT −370d…+1095d, VTODO unbounded); push = DELETE tombstones
+then PUT dirty resources, both If-Match guarded (If-None-Match: *
+for new). Both-sides-changed and deleted-on-server-edited-here
+become named conflicts resolved in Calendar Accounts (Keep Mine /
+Keep Server) — never silent overwrites. Invitations sidebar lists
+events where someone else is ORGANIZER and the account identity is
+an ATTENDEE (New = PARTSTAT NEEDS-ACTION, Replied = the rest, badge
+count on the toolbar switch); Accept/Maybe/Decline writes PARTSTAT
+and pushes, staying visibly "reply not sent yet" while offline.
+Account sheet (gear button / Ctrl+, / sidebar Accounts…): server,
+username, invitation email, password; discovered calendars with the
+ticked one receiving new events; sync status/errors verbatim.
+Password storage: QtKeychain when the build finds Qt6Keychain
+(CMake optional, `GLASS_HAVE_QTKEYCHAIN`), else
+`GLASS_CALDAV_PASSWORD`, else a 0600 file in the app data folder —
+the sheet labels which. Account config (never the password) is
+`caldav.json` beside `events.json`. Auth is HTTP Basic/Digest via
+the Qt challenge (app passwords where providers require them);
+OAuth-only providers (e.g. Google) will refuse honestly with 401.
+TLS errors abort and are reported, never ignored; plain-http
+servers get an unencrypted warning in the sheet. Known limits:
+events outside the VEVENT query window are not pulled (existing
+local copies are kept while their href still exists); TZID wall
+times are kept as-is (no VTIMEZONE offset maths — UTC converts to
+local); RSVP writes PARTSTAT to the resource (no RFC 6638 iTIP
+outbox scheduling); a VTODO shows on its DUE date. NOT yet verified
+against a live server — static syntax/qmllint sanity only in this
+pass; first real-server sync is the test.
