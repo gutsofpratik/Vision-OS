@@ -294,7 +294,7 @@ GlassWindow {
         Row { anchors.left: parent.left; anchors.leftMargin: 12
             anchors.verticalCenter: parent.verticalCenter; spacing: 2
             visible: win.activeModel.tagFilter.length === 0 && win.activeModel.specialMode.length === 0
-            Repeater { model: win.activeModel.pathParts()
+            Repeater { model: (win.activeModel.path, win.activeModel.pathParts())
                 delegate: Item { id: crumb
                     required property int index
                     required property string modelData
