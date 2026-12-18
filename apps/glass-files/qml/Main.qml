@@ -15,10 +15,31 @@ import GlassFiles
 // other-volume copies. macOS-first, no ribbon.
 GlassWindow {
     id: win
+    // True when no control holds keyboard focus (root item / no
+    // Accessible role), so bare-key shortcuts may fire; a focused
+    // button/field/segmented owns Space/Return/arrows instead
+    // (Shortcut otherwise wins over the focused item's Keys).
+    function focusIsBare() { return win.roleOf(win.activeFocusItem)
+                                    === Accessible.NoRole }
+    function roleOf(item: Item): int {
+        // qmllint disable plugin
+        return item ? item.Accessible.role : Accessible.NoRole
+        // qmllint enable plugin
+    }
     width: 1080; height: 680; minimumWidth: 1020; minimumHeight: 560
     visible: true; title: qsTr("Files")
     color: "transparent" // Liquid Glass body from GlassWindow
     property bool dualPane: Files.dualPane
+    // Bare-key shortcuts (Space/Return/Delete/arrows…) are live only
+    // when no control holds keyboard focus and no sheet, dialog or
+    // Quick Look is up; otherwise the key belongs to that surface.
+    readonly property bool bareKeysLive:
+        !searchField.inputFocus && !quickLook.visible
+        && !newFolderSheet.visible && !renameSheet.visible
+        && !goToSheet.visible && !batchSheet.visible
+        && !compressSheet.visible && !checksumSheet.visible
+        && !emptyTrashAlert.shown
+        && win.focusIsBare()
     property int activePane: 0
     property bool pane2Ready: false
     property real paneRatio: 0.5
@@ -741,7 +762,8 @@ GlassWindow {
                           : win.activeModel.previewText(info.path)
             visible = true; forceActiveFocus()
         }
-        function close() { visible = false }
+        function close() { visible = false
+                           win.contentItem.forceActiveFocus() }
         focus: visible
         Keys.onEscapePressed: close()
         Keys.onSpacePressed: close()
@@ -821,6 +843,7 @@ GlassWindow {
         && !newFolderSheet.visible && !renameSheet.visible
         && !goToSheet.visible && !batchSheet.visible
         && !compressSheet.visible && !checksumSheet.visible
+        && !emptyTrashAlert.shown
         onActivated: win.switchPane() }
     Shortcut { sequence: "F6"; enabled: win.dualPane
         onActivated: win.switchPane() }
@@ -835,18 +858,27 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+D"; onActivated: if (win.selected >= 0) { win.activeModel.duplicateIndex(win.selected); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+I"; onActivated: win.inspectorOn = true }
     Shortcut { sequence: "Ctrl+H"; onActivated: win.activeModel.showHidden = !win.activeModel.showHidden }
-    Shortcut { sequence: "Delete"; onActivated: if (win.selected >= 0) { win.activeModel.trashPaths(win.selectedPaths()); win.refreshOtherPane() } }
-    Shortcut { sequence: "Space"; onActivated: if (win.selected >= 0 && !quickLook.visible) quickLook.open() }
-    Shortcut { sequence: "Return"; onActivated: if (win.selected >= 0) win.activeModel.openIndex(win.selected) }
-    Shortcut { sequence: "Backspace"; onActivated: win.activeModel.goUp() }
+    // Bare keys yield to a focused control (Space/Return activate
+    // it, arrows belong to it) and to any open sheet/dialog/Quick
+    // Look — Shortcut otherwise wins over the focused item's Keys.
+    Shortcut { sequence: "Delete"; enabled: win.bareKeysLive
+               onActivated: if (win.selected >= 0) { win.activeModel.trashPaths(win.selectedPaths()); win.refreshOtherPane() } }
+    Shortcut { sequence: "Space"; enabled: win.bareKeysLive
+               onActivated: if (win.selected >= 0 && !quickLook.visible) quickLook.open() }
+    Shortcut { sequence: "Return"; enabled: win.bareKeysLive
+               onActivated: if (win.selected >= 0) win.activeModel.openIndex(win.selected) }
+    Shortcut { sequence: "Backspace"; enabled: win.bareKeysLive
+               onActivated: win.activeModel.goUp() }
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.focusInput() }
     Shortcut { sequence: "Ctrl+Z"; onActivated: { win.activeModel.undoLast(); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: goToSheet.open() }
     Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selected >= 0) win.activeModel.copyPathText(win.selectedPaths()) }
-    Shortcut { sequence: "Down"; onActivated: {
+    Shortcut { sequence: "Down"; enabled: win.bareKeysLive
+               onActivated: {
         const n = Math.min(win.activeModel.count - 1, win.selected + 1)
         if (n >= 0) win.setSelection([n]) } }
-    Shortcut { sequence: "Up"; onActivated: {
+    Shortcut { sequence: "Up"; enabled: win.bareKeysLive
+               onActivated: {
         const n = Math.max(0, win.selected - 1)
         if (win.activeModel.count > 0) win.setSelection([n]) } }
 }
