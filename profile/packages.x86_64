@@ -220,6 +220,10 @@ egl-wayland
 # --- Official-repo additions: update/snapshot lanes -------------------------
 # (Below the AUR block for history only; these are all in Arch extra.)
 polkit
+# Firmware updates via LVFS (fwupdmgr); the installer already
+# pacstraps it, the live ISO was missing it. Refresh timer is
+# enabled in customize_airootfs.sh; updates are never silent.
+fwupd
 # Snapshots/rollback: snapper + snap-pac (pacman pre/post hooks) on the
 # installed Btrfs root; root config ships in airootfs/etc/snapper/.
 # btrfs-progs is already in the base list above.
