@@ -7,7 +7,10 @@ import GlassPhotos
 // real ~/Pictures subfolder albums with covers), justified grid (rows
 // packed by each photo's real aspect ratio), viewer with filmstrip,
 // info inspector (file facts + real EXIF camera details when the
-// file carries them) and a real edit panel. Edits write a new
+// file carries them), a Live Text inspector (real tesseract OCR
+// of the current photo, selectable/copyable, gated by the shared
+// Settings pref customize/language-live-text — off hides the
+// entry entirely) and a real edit panel. Edits write a new
 // "-edited" PNG, never overwrite; trash is the system trash. No
 // seeded photos, no fake EXIF: every number shown comes from the
 // file/header.
@@ -36,6 +39,11 @@ GlassWindow {
             win.openPhoto(Photos.items[0].path)
             win.panel = "info"
         }
+        if (Photos.qaState === "livetext" && Photos.items.length > 0
+                && Photos.liveTextEnabled) {
+            win.openPhoto(Photos.items[0].path)
+            win.openLiveText()
+        }
     }
 
     // ---- state -------------------------------------------------------
@@ -47,7 +55,8 @@ GlassWindow {
     property real rowTarget: 190         // justified row height (zoom)
     property var rows: []                // [{height, tiles:[{item,w}]}]
     property real rowsHeight: 0
-    property string panel: ""            // "" | "info" | "edit"
+    property string panel: ""            // "" | "info" | "edit" | "livetext"
+    property bool liveTextCopied: false
     property real zoomScale: 0           // 0 = fit
     property real adjBright: 0
     property real adjContrast: 0
@@ -67,10 +76,38 @@ GlassWindow {
     onCurrentChanged: {
         if (!win.current) {
             win.slideshow = false
-            if (win.panel === "edit") win.panel = ""
+            if (win.panel === "edit" || win.panel === "livetext")
+                win.panel = ""
         }
-        else imgFade.restart()
+        else {
+            imgFade.restart()
+            // Stepping through the filmstrip with Live Text open
+            // recognises each photo (debounced, superseding).
+            if (win.panel === "livetext") win.scheduleLiveText()
+        }
     }
+    // Live Text: open the inspector and recognise the current
+    // photo. The backend gates on the shared pref again, so an
+    // off pref can never run OCR even if this UI is stale.
+    function openLiveText() {
+        if (!win.current || !Photos.liveTextEnabled) return
+        win.panel = "livetext"
+        win.scheduleLiveText()
+    }
+    function scheduleLiveText() {
+        if (win.panel !== "livetext" || !win.current
+                || !Photos.liveTextEnabled) return
+        // Already running/done for this exact photo: keep it.
+        if (Photos.liveTextPath === win.current
+                && (Photos.liveTextBusy
+                    || Photos.liveTextState === "done")) return
+        liveTextTimer.restart()
+    }
+    Timer { id: liveTextTimer; interval: 300
+            onTriggered: if (win.panel === "livetext" && win.current)
+                             Photos.recogniseLiveText(win.current) }
+    Timer { id: liveTextCopiedTimer; interval: 1600
+            onTriggered: win.liveTextCopied = false }
     Timer { id: stripTimer; interval: 30
             onTriggered: win.scrollStrip() }
     NumberAnimation { id: stripScroll; target: stripFlick
@@ -270,6 +307,13 @@ GlassWindow {
             win.rebuildRows()
             if (win.current) win.meta = Photos.metadata(win.current)
         }
+        function onLiveTextChanged() {
+            // Pref turned off in Settings while Photos is open:
+            // the entry is already hidden by its visible binding;
+            // close the inspector too (backend dropped the text).
+            if (!Photos.liveTextEnabled && win.panel === "livetext")
+                win.panel = ""
+        }
     }
     Timer { id: rowsTimer; interval: 60; onTriggered: win.rebuildRows() }
     onQueryChanged: rebuildRows()
@@ -418,6 +462,20 @@ GlassWindow {
                 c.setLineDash([]); c.strokeRect(6.5, 6.5, 9, 9)
                 c.beginPath(); c.moveTo(12, 12); c.lineTo(16, 16)
                 c.moveTo(13, 16); c.lineTo(16, 16); c.lineTo(16, 13); c.stroke()
+            } else if (k === "livetext") {
+                // Corner brackets around text lines (original
+                // strokes, Live Text grammar without copying a
+                // vendor glyph).
+                c.beginPath()
+                c.moveTo(2.5, 6); c.lineTo(2.5, 2.5); c.lineTo(6, 2.5)
+                c.moveTo(12, 2.5); c.lineTo(15.5, 2.5); c.lineTo(15.5, 6)
+                c.moveTo(15.5, 12); c.lineTo(15.5, 15.5); c.lineTo(12, 15.5)
+                c.moveTo(6, 15.5); c.lineTo(2.5, 15.5); c.lineTo(2.5, 12)
+                c.stroke()
+                c.beginPath()
+                c.moveTo(5.5, 7); c.lineTo(12.5, 7)
+                c.moveTo(5.5, 10); c.lineTo(12.5, 10)
+                c.moveTo(5.5, 13); c.lineTo(9.5, 13); c.stroke()
             } else if (k === "import") {
                 c.strokeRect(3, 3, 12, 12); c.beginPath()
                 c.moveTo(6, 7); c.lineTo(12, 7); c.moveTo(6, 10); c.lineTo(12, 10)
@@ -659,6 +717,13 @@ GlassWindow {
                 IconBtn { kind: "info"; label: qsTr("Info")
                           active: win.panel === "info"
                           onClicked: win.panel = win.panel === "info" ? "" : "info" }
+                // Live Text entry exists only while the shared
+                // Settings pref is on (off = hidden, not greyed).
+                IconBtn { kind: "livetext"; label: qsTr("Live Text")
+                          visible: !!win.current && Photos.liveTextEnabled
+                          active: win.panel === "livetext"
+                          onClicked: win.panel === "livetext"
+                                     ? win.panel = "" : win.openLiveText() }
                 IconBtn { kind: "sliders"; label: qsTr("Edit")
                           visible: !!win.current
                           active: win.panel === "edit"
@@ -1278,7 +1343,8 @@ GlassWindow {
                                 anchors.left: parent.left
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: win.panel === "edit" ? qsTr("Edit")
-                                      : qsTr("Info")
+                                      : win.panel === "livetext"
+                                        ? qsTr("Live Text") : qsTr("Info")
                                 color: Theme.text; font.family: Theme.font
                                 font.pixelSize: Theme.title3
                                 font.weight: Font.DemiBold
@@ -1490,6 +1556,128 @@ GlassWindow {
                                 font.pixelSize: Theme.subhead; lineHeight: 1.3
                             }
                         }
+                        // Live Text: real tesseract OCR of the
+                        // current photo. Selectable text, Copy
+                        // (selection or all), Cancel while running,
+                        // verbatim errors (missing tesseract names
+                        // the install fix). Hidden entirely when
+                        // the shared pref is off.
+                        Column {
+                            visible: win.panel === "livetext" && !!win.current
+                            width: parent.width; spacing: 12
+                            Text {
+                                width: parent.width; elide: Text.ElideRight
+                                text: win.meta.name || ""
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead
+                            }
+                            Text {
+                                visible: Photos.liveTextBusy
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: qsTr("Recognising text…")
+                                color: Theme.text; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                            }
+                            Text {
+                                visible: Photos.liveTextState === "error"
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: Photos.liveTextError
+                                color: Theme.danger; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                lineHeight: 1.3
+                            }
+                            GlassPanel {
+                                visible: Photos.liveTextState === "done"
+                                         && Photos.liveTextText.length > 0
+                                width: parent.width; radius: 14
+                                color: Theme.capsule
+                                border.width: 1; border.color: Theme.hairline
+                                implicitHeight: liveTextFlick.height
+                                Flickable {
+                                    id: liveTextFlick
+                                    width: parent.width
+                                    height: Math.min(
+                                        liveTextEdit.implicitHeight + 24, 340)
+                                    contentHeight: liveTextEdit.height + 24
+                                    clip: true
+                                    boundsBehavior: Flickable.StopAtBounds
+                                    TextEdit {
+                                        id: liveTextEdit
+                                        x: 12; y: 12
+                                        width: liveTextFlick.width - 24
+                                        readOnly: true
+                                        selectByMouse: true
+                                        wrapMode: TextEdit.Wrap
+                                        text: Photos.liveTextText
+                                        color: Theme.text
+                                        selectionColor: Theme.accent
+                                        selectedTextColor: "white"
+                                        font.family: Theme.font
+                                        font.pixelSize: Theme.fontSize
+                                        Accessible.role: Accessible.EditableText
+                                        Accessible.name: qsTr("Recognised text")
+                                    }
+                                }
+                            }
+                            Text {
+                                visible: Photos.liveTextState === "done"
+                                         && Photos.liveTextText.length === 0
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: qsTr("No text found in this photo.")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                lineHeight: 1.3
+                            }
+                            Text {
+                                visible: Photos.liveTextDetail.length > 0
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: Photos.liveTextDetail
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead
+                                lineHeight: 1.3
+                            }
+                            Row { spacing: 8
+                                GlassButton {
+                                    label: win.liveTextCopied
+                                           ? qsTr("Copied")
+                                           : qsTr("Copy Text")
+                                    primary: true
+                                    visible: Photos.liveTextState === "done"
+                                             && Photos.liveTextText.length > 0
+                                    onClicked: {
+                                        var t = liveTextEdit.selectedText.length > 0
+                                                ? liveTextEdit.selectedText
+                                                : Photos.liveTextText
+                                        if (Photos.copyText(t)) {
+                                            win.liveTextCopied = true
+                                            liveTextCopiedTimer.restart()
+                                        }
+                                    }
+                                }
+                                GlassButton {
+                                    label: qsTr("Cancel")
+                                    visible: Photos.liveTextBusy
+                                    onClicked: Photos.cancelLiveText()
+                                }
+                                GlassButton {
+                                    label: Photos.liveTextState === "error"
+                                           ? qsTr("Try Again")
+                                           : qsTr("Recognise Again")
+                                    visible: Photos.liveTextState === "error"
+                                             || Photos.liveTextState === "done"
+                                             || Photos.liveTextState === "idle"
+                                    onClicked: Photos.recogniseLiveText(
+                                                   win.current)
+                                }
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: qsTr("Select part of the text to copy just that, or Copy Text for all of it. Recognition runs on this computer; the photo never leaves it.")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead
+                                lineHeight: 1.3
+                            }
+                        }
                     }
                 }
             }
@@ -1502,9 +1690,13 @@ GlassWindow {
         function rebuild() {
             var items = [
                 { label: qsTr("Open"), id: "open", shortcut: "Return" },
-                { label: qsTr("Favourite"), id: "fav" },
-                { separator: true }
+                { label: qsTr("Favourite"), id: "fav" }
             ]
+            // Same gate as the toolbar: off pref, no entry at all.
+            if (Photos.liveTextEnabled)
+                items[items.length] = { label: qsTr("Live Text"),
+                                        id: "livetext" }
+            items[items.length] = { separator: true }
             var albums = Photos.albums
             for (var i = 0; i < albums.length; i++)
                 if (albums[i].path.indexOf("/") === 0)
@@ -1519,6 +1711,10 @@ GlassWindow {
         }
         onTriggered: (index, id) => {
             if (id === "open") win.openPhoto(tileMenu.path)
+            else if (id === "livetext") {
+                win.openPhoto(tileMenu.path)
+                win.openLiveText()
+            }
             else if (id === "fav") Photos.toggleFavourite(tileMenu.path)
             else if (id.indexOf("album:") === 0)
                 Photos.copyToAlbum(tileMenu.path, id.substring(6))
