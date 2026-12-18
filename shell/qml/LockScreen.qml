@@ -215,7 +215,13 @@ Window {
                     : win.wpFill === "stretch" ? Image.Stretch
                     : win.wpFill === "centre" ? Image.Pad
                     : Image.PreserveAspectCrop }
-        // Legibility vignettes: top for clock, bottom for login cluster.
+        // Focus dimLockScreen: extra scrim while a Focus mode with
+    // "Dim Lock Screen" is effective (shell-enforced, Settings-set).
+    Rectangle { anchors.fill: parent; color: "black"
+                opacity: Notifications.dimLockScreen ? 0.45 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: win.reduceMotion ? 0 : 450 } } }
+    // Legibility vignettes: top for clock, bottom for login cluster.
         Rectangle { anchors.top: parent.top; width: parent.width; height: parent.height * 0.34
             gradient: Gradient {
                 GradientStop { position: 0; color: win.light ? Qt.rgba(1,1,1,0.20) : Qt.rgba(0.02,0.03,0.08,0.34) }
