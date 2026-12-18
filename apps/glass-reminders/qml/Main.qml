@@ -310,3 +310,119 @@ GlassWindow {
             Text { text: Reminders.overdueCount > 0
                        ? qsTr("%1 overdue").arg(Reminders.overdueCount)
                        : qsTr("%1 open").arg(Reminders.allCount)
+                   color: Reminders.overdueCount > 0 ? Theme.danger
+                                                     : Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead } }
+        Row { anchors.right: parent.right; anchors.rightMargin: 16
+              anchors.verticalCenter: parent.verticalCenter; spacing: 10
+            GlassTextField { id: searchField; width: 210
+                             placeholder: qsTr("Search")
+                             onTextChanged: win.searchQuery = text }
+            GlassGroup {
+                GlassIconButton { id: sortBtn; icon: "sort"
+                                  label: qsTr("Sort")
+                                  selected: win.sortMode !== "due"
+                                  onClicked: win.openPicker(sortBtn, "sortMode", [
+                                      { label: qsTr("Due Date"), value: "due" },
+                                      { label: qsTr("Title"), value: "title" },
+                                      { label: qsTr("Priority"), value: "priority" } ]) }
+                GlassIconButton { icon: "plus"
+                                  label: qsTr("New reminder")
+                                  onClicked: win.openInspector(null) } } }
+    }
+
+    Row {
+        anchors.fill: parent
+
+        // ================= Floating sidebar =================
+        Item {
+            width: Theme.sidebarWidth + 16; height: parent.height
+            GlassSidebar { anchors.fill: parent; anchors.margins: 8
+                Flickable { anchors.fill: parent; clip: true
+                            contentHeight: sideCol.implicitHeight + 24
+                    Column { id: sideCol
+                             anchors.left: parent.left
+                             anchors.right: parent.right
+                             anchors.top: parent.top; anchors.margins: 12
+                             spacing: 14
+                        Item { width: parent.width; height: 28
+                            TrafficLights { anchors.left: parent.left
+                                            anchors.leftMargin: 2
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            onCloseClicked: win.close()
+                                            onMinimiseClicked: win.showMinimized()
+                                            onZoomClicked: win.toggleMaximised() } }
+                        Grid { columns: 2; spacing: 8; width: parent.width
+                            Repeater { model: win.smartLists
+                                Rectangle {
+                                    id: smartCard
+                                    required property var modelData
+                                    width: (sideCol.width - 8) / 2; height: 62
+                                    radius: 12
+                                    color: win.mode === modelData.id
+                                        ? Theme.selection
+                                        : smartArea.containsMouse ? Theme.hover
+                                                                  : Theme.grouped
+                                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                    Rectangle { anchors.left: parent.left
+                                                anchors.leftMargin: 10
+                                                anchors.top: parent.top
+                                                anchors.topMargin: 10
+                                                width: 26; height: 26; radius: 13
+                                                color: smartCard.modelData.color
+                                        GlassIcon { anchors.centerIn: parent
+                                               name: smartCard.modelData.icon
+                                               width: 15; height: 15
+                                               color: "white" } }
+                                    Text { anchors.right: parent.right
+                                           anchors.rightMargin: 10
+                                           anchors.top: parent.top
+                                           anchors.topMargin: 8
+                                           text: win.countFor(smartCard.modelData.id)
+                                           color: Theme.text; font.family: Theme.font
+                                           font.pixelSize: Theme.title2
+                                           font.weight: Font.DemiBold }
+                                    Text { anchors.left: parent.left
+                                           anchors.leftMargin: 10
+                                           anchors.bottom: parent.bottom
+                                           anchors.bottomMargin: 8
+                                           text: smartCard.modelData.label
+                                           color: win.mode === smartCard.modelData.id
+                                               ? Theme.accent : Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout
+                                           font.weight: Font.DemiBold }
+                                    MouseArea { id: smartArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: { win.mode = smartCard.modelData.id
+                                                     win.selectedId = "" } }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: modelData.label
+                                } }
+                        }
+                        SideRow { label: qsTr("Completed"); icon: "check"
+                                      selected: win.mode === "completed"
+                                      badge: Reminders.completedCount
+                                      onClicked: { win.mode = "completed"
+                                                   win.selectedId = "" } }
+
+                        Item { width: parent.width; height: 26
+                            SectionLabel { text: qsTr("My Lists")
+                                           leftPadding: 8
+                                           anchors.verticalCenter: parent.verticalCenter }
+                            GlassGroup { anchors.right: parent.right
+                                         anchors.verticalCenter: parent.verticalCenter
+                                GlassIconButton { icon: "plus"
+                                    label: qsTr("New list")
+                                    implicitWidth: 28; implicitHeight: 24
+                                    onClicked: win.openListEditor(null) } } }
+
+                        Column { width: parent.width; spacing: 2
+                            Repeater { model: Reminders.lists
+                                Rectangle {
+                                    id: listRow
+                                    required property var modelData
+                                    width: sideCol.width
+                                    height: Theme.sidebarRow; radius: 8
+                                    color: win.mode === "list"
+                                           && win.selectedListId === modelData.id
