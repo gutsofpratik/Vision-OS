@@ -128,6 +128,16 @@ DisksBackend::DisksBackend(QObject* parent) : QObject(parent) {
     });
     refresh();
 }
+DisksBackend::~DisksBackend() {
+    // Quitting mid-refresh or mid-job must not leave tool processes
+    // behind (or QProcess "destroyed while running" warnings).
+    for (QProcess* p : {&m_proc, &m_lsblkProc}) {
+        if (p->state() != QProcess::NotRunning) {
+            p->kill();
+            p->waitForFinished(2000);
+        }
+    }
+}
 void DisksBackend::startLsblk() {
     if (m_lsblkRunning) { m_lsblkPending = true; return; }
     QString exe = QStandardPaths::findExecutable(QStringLiteral("lsblk"));
