@@ -154,3 +154,17 @@ Row {
                 ctx.stroke()
             }
         }
+        MouseArea { id: fsArea; anchors.fill: parent; hoverEnabled: true
+            enabled: root.fullScreenEnabled
+            onClicked: {
+                root.fullScreenClicked()
+                if (root.win) root.win.toggleFullScreen()
+            } }
+        Accessible.role: Accessible.Button
+        Accessible.name: qsTr("Full Screen")
+        Accessible.onPressAction: if (root.fullScreenEnabled) {
+            root.fullScreenClicked()
+            if (root.win) root.win.toggleFullScreen()
+        }
+    }
+}
