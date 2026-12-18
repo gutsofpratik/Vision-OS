@@ -1,0 +1,22 @@
+# Vision OS shell package. Monorepo PKGBUILD: builds ../../shell in place.
+# Build on Arch:  cd packaging/glass-shell && makepkg -f
+pkgname=glass-shell
+pkgver=0.1.0
+pkgrel=7
+pkgdesc="Vision OS Qt6/QML shell: menu bar, Dock, launcher, search, control centre, lock"
+arch=('x86_64')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('qt6-base' 'qt6-declarative' 'layer-shell-qt' 'kwin' 'pam')
+makedepends=('cmake' 'ninja')
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../../shell" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
