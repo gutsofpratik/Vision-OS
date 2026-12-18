@@ -616,3 +616,122 @@ Flickable {
                                         GlassButton {
                                             visible: dev.modelData.paired
                                             label: qsTr("Forget…")
+                                            enabled: !Backend.bluetoothBusy
+                                            onClicked: {
+                                                root.forgetName =
+                                                    dev.modelData.name
+                                                root.forgetAddress =
+                                                    dev.modelData.address
+                                                forgetDialog.open() } }
+                                        GlassButton { label: qsTr("Details…")
+                                            onClicked: root.goSub(
+                                                dev.modelData.name,
+                                                "bt-device") } }
+                                    Rectangle { anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 14
+                                        anchors.right: parent.right; height: 1
+                                        color: Theme.separator
+                                        visible: dev.index < btSec.devices.length - 1 } } } } } } }
+            Row { spacing: 10
+                GlassButton { label: Backend.bluetoothBusy ? qsTr("Working…")
+                                                           : qsTr("Scan")
+                    enabled: !Backend.bluetoothBusy && Backend.bluetoothPowered
+                    onClicked: Backend.scanBluetooth() }
+                GlassButton { label: qsTr("Advanced…")
+                    onClicked: root.goSub(qsTr("Advanced"), "bt-advanced") } }
+            BackendError { message: Backend.bluetoothError } }
+        // Live network interfaces
+        Column { visible: root.pane === "Network" && root.sub.length === 0
+                 width: parent.width; spacing: 6
+            Text { text: qsTr("Interfaces"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold; leftPadding: 14 }
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: ifaceCol.implicitHeight
+                Column { id: ifaceCol; width: parent.width
+                    Repeater { model: Backend.networkInterfaces
+                        delegate: Item { id: iface
+                            required property var modelData
+                            required property int index
+                            width: parent ? parent.width : 520
+                            implicitHeight: 48
+                            Rectangle { width: 8; height: 8; radius: 4
+                                anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: iface.modelData.state === "up"
+                                    ? "#34c759" : Theme.danger }
+                            Column { anchors.left: parent.left
+                                anchors.leftMargin: 32
+                                anchors.right: parent.right
+                                anchors.rightMargin: 40
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                Text { text: iface.modelData.kind
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                Text { text: iface.modelData.name + " · "
+                                           + (iface.modelData.state.length > 0
+                                              ? iface.modelData.state
+                                              : qsTr("unknown"))
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.subhead } }
+                            GlassIcon { name: "chevron-right"; width: 13
+                                height: 13; color: Theme.muted
+                                anchors.right: parent.right
+                                anchors.rightMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter }
+                            Rectangle { anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.leftMargin: 32
+                                anchors.right: parent.right; height: 1
+                                color: Theme.separator
+                                visible: iface.index
+                                    < Backend.networkInterfaces.length - 1 }
+                            MouseArea { anchors.fill: parent
+                                onClicked: root.goSub(
+                                    iface.modelData.kind + " · "
+                                        + iface.modelData.name,
+                                    "net-iface") } } } } } }
+
+        Repeater { model: root.sections
+            delegate: T1Section { id: s
+                required property var modelData
+                title: s.modelData[0]; rows: s.modelData[1]
+                ctx: root.subTitle
+                onNavClicked: (t, tg) => root.goSub(t, tg) } }
+        Text { width: parent.width; wrapMode: Text.WordWrap
+            text: qsTr("Rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")
+            color: Theme.muted; font.family: Theme.font
+            font.pixelSize: Theme.subhead; leftPadding: 14 }
+    }
+    // macOS join sheet: password is asked in an attached sheet,
+    // never inline in the network list.
+    GlassSheet { id: joinSheet
+        title: qsTr("Join “%1”").arg(root.joinSsid)
+        sheetWidth: 420; sheetHeight: 252
+        Component.onCompleted: {
+            joinSheet.parent = root.Window.contentItem
+            joinSheet.anchors.fill = joinSheet.parent }
+        Column { anchors.fill: parent; spacing: 14
+            Text { width: parent.width; wrapMode: Text.WordWrap
+                   text: root.joinSecured
+                       ? qsTr("Enter the password for this network. It is sent to NetworkManager to join; Settings does not store it.")
+                       : qsTr("This is an open network — no password needed.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout; lineHeight: 1.18 }
+            Row { spacing: 12; visible: root.joinSecured
+                Text { text: qsTr("Password"); color: Theme.text
+                       width: 86; horizontalAlignment: Text.AlignRight
+                       anchors.verticalCenter: parent.verticalCenter
+                       font.family: Theme.font
+                       font.pixelSize: Theme.fontSize }
+                Rectangle { width: 240; height: 30; radius: 15
+                    color: Theme.capsule; border.width: 1
+                    border.color: joinPw.activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                    Behavior on border.color { ColorAnimation {
+                        duration: Theme.fadeMs } }
+                    TextInput { id: joinPw; anchors.fill: parent
