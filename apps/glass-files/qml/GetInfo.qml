@@ -7,17 +7,18 @@ import GlassFiles
 GlassPanel {
     id: root
     property int row: -1; radius: 14; color: Theme.grouped
+    property var model: Files // active pane's model (dual pane)
     border.width: 0
     property var currentTags: []
     property var info: ({})
     signal quickLookRequested()
     function refresh() {
-        currentTags = row >= 0 ? Files.tagsForRow(row) : []
-        info = row >= 0 ? Files.infoMap(row) : ({})
+        currentTags = row >= 0 ? root.model.tagsForRow(row) : []
+        info = row >= 0 ? root.model.infoMap(row) : ({})
     }
     onRowChanged: refresh()
     Component.onCompleted: refresh()
-    Connections { target: Files as QtObject
+    Connections { target: root.model as QtObject
         function onTagsChanged() { root.refresh() }
         function onPathChanged() { root.refresh() } }
     component MetaRow: Row {
@@ -37,7 +38,7 @@ GlassPanel {
                 Rectangle { anchors.fill: parent; radius: 12; color: Theme.capsule }
                 Image { anchors.fill: parent; anchors.margins: 6
                     visible: root.info.isImage === true
-                    source: visible ? Files.fileUrl(root.info.path) : ""
+                    source: visible ? root.model.fileUrl(root.info.path) : ""
                     asynchronous: true; cache: true
                     fillMode: Image.PreserveAspectFit
                     sourceSize.width: 464; sourceSize.height: 256 }
@@ -82,7 +83,7 @@ GlassPanel {
                             anchors.verticalCenter: parent.verticalCenter
                             name: "x"; width: 10; height: 10; color: Theme.muted }
                         MouseArea { anchors.fill: parent
-                            onClicked: Files.setTagsForRow(root.row,
+                            onClicked: root.model.setTagsForRow(root.row,
                                 root.currentTags.filter(
                                     function(t) { return t !== chip.modelData })) } } } }
             Row { spacing: 6
@@ -96,9 +97,9 @@ GlassPanel {
                         border.width: root.currentTags.indexOf(preset.modelData) >= 0 ? 2 : 1
                         MouseArea { anchors.fill: parent; onClicked: {
                             if (root.currentTags.indexOf(preset.modelData) >= 0)
-                                Files.setTagsForRow(root.row, root.currentTags.filter(
+                                root.model.setTagsForRow(root.row, root.currentTags.filter(
                                     function(t) { return t !== preset.modelData }))
-                            else Files.setTagsForRow(root.row,
+                            else root.model.setTagsForRow(root.row,
                                 root.currentTags.concat([preset.modelData])) } } } }
                 TagDots { id: dots; visible: false; tags: [] } }
             Row { spacing: 8
@@ -106,15 +107,15 @@ GlassPanel {
                     placeholder: qsTr("Custom tag"); onAccepted: addButton.clicked() }
                 GlassButton { id: addButton; label: qsTr("Add"); onClicked: {
                     if (newTag.text.trim().length === 0) return
-                    Files.setTagsForRow(root.row, root.currentTags.concat([newTag.text.trim()]))
+                    root.model.setTagsForRow(root.row, root.currentTags.concat([newTag.text.trim()]))
                     newTag.text = "" } } }
             Row { spacing: 8
                 GlassButton { label: qsTr("Open"); primary: true
-                    onClicked: Files.openIndex(root.row) }
+                    onClicked: root.model.openIndex(root.row) }
                 GlassButton { label: qsTr("Quick Look")
                     onClicked: root.quickLookRequested() } }
             GlassButton { label: qsTr("Move to Trash"); danger: true
-                onClicked: Files.trashIndex(root.row) }
+                onClicked: root.model.trashIndex(root.row) }
         }
     }
 }
