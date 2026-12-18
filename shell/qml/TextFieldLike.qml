@@ -23,7 +23,7 @@ Rectangle {
     property bool gridArrows: false
     readonly property bool fieldFocused: input.activeFocus
     height: 44; radius: 22; color: Theme.card
-    border.color: input.activeFocus ? Theme.accent : Theme.hairline
+    border.color: input.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: input.activeFocus
         ? (Theme.keyboardNavigation ? 3 : 2) : 1
     Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
