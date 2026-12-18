@@ -474,6 +474,21 @@ class SettingsBackend : public QObject {
     // until getent answers. Off deletes account + home.
     Q_PROPERTY(bool guestUser READ guestUser NOTIFY usersChanged)
     Q_PROPERTY(bool guestUserKnown READ guestUserKnown NOTIFY usersChanged)
+    // Connect/System pending pass: hotspot uplink from saved
+    // profiles' ipv4.route-metric ("" = mixed/unreadable, never a
+    // guessed uplink); per-app energy is CPU time from /proc
+    // (no per-app watt meter exists, the pane says so); guest
+    // shared folders from testparm's effective "map to guest";
+    // downtime {known,on,days,from,to,block} from the user timer
+    // unit files + is-enabled; restrictions {known,on,
+    // allowAccount,allowPasscode} from the polkit rules markers.
+    Q_PROPERTY(QString hotspotShareFrom READ hotspotShareFrom NOTIFY networkChanged)
+    Q_PROPERTY(QString energyByApp READ energyByApp NOTIFY networkChanged)
+    Q_PROPERTY(bool guestSharedFolders READ guestSharedFolders NOTIFY usersChanged)
+    Q_PROPERTY(bool guestSharedFoldersKnown READ guestSharedFoldersKnown NOTIFY usersChanged)
+    Q_PROPERTY(QVariantMap downtimeSettings READ downtimeSettings NOTIFY wiredChanged)
+    Q_PROPERTY(QVariantMap restrictions READ restrictions NOTIFY wiredChanged)
+    Q_PROPERTY(QString diskPasswordRequired READ diskPasswordRequired CONSTANT)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -1213,6 +1228,50 @@ public:
     // account without our GECOS is refused, never adopted or
     // deleted. getent re-read confirms.
     Q_INVOKABLE void setGuestUser(bool on);
+    QString hotspotShareFrom() const { return m_hotspotShareFrom; }
+    // label: Ethernet|Wi-Fi. Writes ipv4/ipv6.route-metric 50 on
+    // every saved profile of that type and 600 on the other type
+    // (Hotspot excluded), so NetworkManager's shared hotspot
+    // NATs via the chosen uplink and it is the preferred default
+    // route. No saved profile of the chosen type = honest error.
+    // Settles on the route-metric re-read in readNetwork.
+    Q_INVOKABLE void setHotspotShareFrom(const QString& label);
+    QString energyByApp() const { return m_energyByApp; }
+    bool guestSharedFolders() const { return m_guestFolders; }
+    bool guestSharedFoldersKnown() const {
+        return m_guestFoldersKnown; }
+    // One pkexec: installs/removes /etc/samba/vision-guest.conf
+    // (map to guest = Bad User, guest ok, usershare allow
+    // guests) plus its include line in smb.conf, then reloads
+    // smb when it runs. No smb.conf/testparm = honest error
+    // before any password prompt. testparm re-read confirms.
+    Q_INVOKABLE void setGuestSharedFolders(bool on);
+    QVariantMap downtimeSettings() const { return m_downtime; }
+    // Downtime = glass-downtime user timer: at the start time it
+    // notifies and, when block is on, locks the session
+    // (loginctl lock-session; the password still unlocks — there
+    // is no Screen Time passcode backend and the pane says so).
+    // A second timer notifies at the end time. Days/from/to/block
+    // live in the unit-file marker, so edits while off persist
+    // disabled; every write settles on is-enabled + marker.
+    Q_INVOKABLE void setDowntime(bool on);
+    Q_INVOKABLE void setDowntimeDays(const QString& label);
+    Q_INVOKABLE void setDowntimeFrom(const QString& label);
+    Q_INVOKABLE void setDowntimeTo(const QString& label);
+    Q_INVOKABLE void setDowntimeBlock(bool on);
+    QVariantMap restrictions() const { return m_restrictions; }
+    // Restrictions = 48-vision-restrictions.rules polkit rule:
+    // while on, a disallowed account change denies
+    // org.freedesktop.accounts.user-administration and a
+    // disallowed passcode change denies
+    // org.freedesktop.accounts.change-own-password (terminal
+    // passwd bypasses polkit; the pane says so). One pkexec per
+    // change; the rules-file markers are the re-read.
+    Q_INVOKABLE void setRestrictions(bool on);
+    // key: account|passcode
+    Q_INVOKABLE void setRestrictionAllow(const QString& key,
+                                         bool allow);
+    QString diskPasswordRequired() const;
 signals:
     void connectChanged();
     void focusChanged();
@@ -1448,6 +1507,27 @@ private:
     QString m_usbAccessories = QStringLiteral("Unknown");
     QString m_usersStatus;
     bool m_guestUser = false, m_guestKnown = false;
+    QString m_hotspotShareFrom;
+    QString m_energyByApp = QStringLiteral("Not read yet");
+    bool m_guestFolders = false, m_guestFoldersKnown = false;
+    QVariantMap m_downtime{
+        {QStringLiteral("known"), false},
+        {QStringLiteral("on"), false},
+        {QStringLiteral("days"), QStringLiteral("Every day")},
+        {QStringLiteral("from"), QStringLiteral("22:00")},
+        {QStringLiteral("to"), QStringLiteral("07:00")},
+        {QStringLiteral("block"), true}};
+    QVariantMap m_restrictions{
+        {QStringLiteral("known"), false},
+        {QStringLiteral("on"), false},
+        {QStringLiteral("allowAccount"), true},
+        {QStringLiteral("allowPasscode"), true}};
+    // Latest spec queued while a downtime/restrictions write is
+    // in flight, applied on settle instead of being dropped.
+    bool m_downtimePending = false, m_downtimePendingOn = false;
+    QVariantMap m_downtimePendingSpec;
+    QVariantMap m_restrictionsPending;
+    QString m_restrictionsPendingWhat;
     void readSharingExtras(std::function<void()> done);
     void readFirmwarePower(); // sync firmware-attributes scan
     void setFirmwarePower(bool lid, bool on);
@@ -1479,4 +1559,15 @@ private:
     void readEnergySchedule(); // sync sysfs + pref spec
     void applyPowerSchedule(const QString& action,
                             const QString& time);
+    void readGuestSharedFolders(std::function<void()> done);
+    void readDowntimeSpec(); // sync unit-file marker parse
+    void readRestrictions(); // sync polkit rules marker parse
+    void readEnergyByApp(); // sync /proc CPU-time aggregate
+    // Rewrite both downtime timers from m_downtime + on, then
+    // settle on the is-enabled/marker re-read.
+    void applyDowntime(bool on);
+    // Rewrite the restrictions rules file from m_restrictions
+    // with one field changed, then settle on the marker re-read.
+    void applyRestrictions(const QVariantMap& want,
+                           const QString& what);
 };
