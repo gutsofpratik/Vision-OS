@@ -17,18 +17,19 @@ license=('GPL-3.0-only')
 depends=('hicolor-icon-theme')
 optdepends=('breeze-icons: Inherits fallback named in index.theme'
             'gtk3: gtk-update-icon-cache')
-source=()
-sha256sums=()
+source=('git+https://github.com/vinceliuice/MacTahoe-icon-theme.git#commit=839848b9a8a38a92a6936e30c4abe35cc6f2546d')
+sha256sums=('SKIP')
+makedepends=('git')
 
 package() {
   local root="$startdir/../.."
   bash "$startdir/install-theme.sh" \
-    "$root/assets/icon-theme-src/upstream" \
+    "$srcdir/MacTahoe-icon-theme" \
     "$pkgdir/usr/share/icons" \
     "$root/assets/icon-theme-src/aliases.tsv"
-  install -Dm644 "$root/assets/icon-theme-src/upstream/COPYING" \
+  install -Dm644 "$srcdir/MacTahoe-icon-theme/COPYING" \
     "$pkgdir/usr/share/licenses/$pkgname/COPYING"
-  install -Dm644 "$root/assets/icon-theme-src/upstream/AUTHORS" \
+  install -Dm644 "$srcdir/MacTahoe-icon-theme/AUTHORS" \
     "$pkgdir/usr/share/licenses/$pkgname/AUTHORS"
   install -Dm644 "$root/assets/icon-theme-src/README.md" \
     "$pkgdir/usr/share/doc/$pkgname/README.md"
