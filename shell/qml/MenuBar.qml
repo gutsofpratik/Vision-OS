@@ -131,8 +131,15 @@ Window {
         win.showNowPlaying = win.pref("menu-bar-now-playing", true)
         win.showA11y = win.pref(
             "menu-bar-accessibility-shortcuts", false)
+        // Nearby Sharing icon: Menu Bar check OR General >
+        // Nearby Sharing & Continuity > Show in menu bar.
         win.showNearby = win.pref(
             "menu-bar-airdrop-nearby-sharing", false)
+            || win.pref("handoff-menu-bar", false)
+        win.autoHideMode = win.prefStr(
+            "menu-bar-automatically-hide-and-show-the-menu-bar",
+            "Never")
+        if (win.autoHideMode === "Never") win.barRevealed = false
         win.showStage = win.pref("menu-bar-stage-manager", false)
         win.showMirror = win.pref("menu-bar-screen-mirroring", false)
         win.showBackup = win.pref(
@@ -153,8 +160,11 @@ Window {
         win.fastUserEnabled = win.pref(
             "lock-screen-show-fast-user-switching-menu", true)
         win.clockStyle = win.prefStr("menu-bar-clock-style", "Glass")
+        // Accessibility > Reduce flashing lights wins over the
+        // flashing-separators choice.
         win.clockFlash = win.pref(
             "menu-bar-flash-the-time-separators", false)
+            && !Theme.reduceFlashing
         win.clock24h = win.pref("datetime-24-hour-time", true)
         win.clockDateFormat = win.prefStr("datetime-date-format",
                                           "d MMM yyyy")
@@ -165,6 +175,11 @@ Window {
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
+    // Reduce-flashing is applied to Theme by Main.qml on the same
+    // watcher; re-read once it lands so the clock gate is exact.
+    Connections { target: Theme
+                  function onReduceFlashingChanged() {
+                      win.refreshPrefs() } }
     Component.onCompleted: win.refreshPrefs()
     // Submenu (mac grammar: only where a real choice group exists --
     // Appearance, Panels). Hover/Right opens, Left/Esc closes first.
@@ -406,6 +421,39 @@ Window {
                        win.run(it.action, it.dbusId)
                } }
 
+    // Settings > Menu Bar > Automatically hide and show the menu
+    // bar (customize/menu-bar-automatically-*): Always (and In
+    // Full Screen, which the shell cannot yet distinguish from a
+    // normal window -- Settings says so) slides the bar up out of
+    // its 28px zone; the 4px top strip / hovering the bar reveals
+    // it, leaving re-hides after a beat. Never = always shown.
+    // An open menu always keeps the bar revealed.
+    property string autoHideMode: "Never"
+    property bool barRevealed: false
+    readonly property bool barShown: win.autoHideMode === "Never"
+        || win.barRevealed || win.openMenu !== ""
+    Timer { id: barHideTimer; interval: 700
+            onTriggered: if (!barHover.hovered) win.barRevealed = false }
+    MouseArea { anchors.left: parent.left; anchors.right: parent.right
+                anchors.top: parent.top; height: 4; z: 10
+                hoverEnabled: true
+                onEntered: { win.barRevealed = true; barHideTimer.stop() } }
+    Item { id: barContent; width: win.width; height: 28
+           enabled: win.barShown
+           opacity: win.barShown ? 1 : 0
+           transform: Translate {
+               y: win.barShown ? 0 : -28
+               Behavior on y { enabled: !Theme.reduceMotion
+                   SpringAnimation { spring: Theme.springPanel
+                   damping: Theme.springDamping; epsilon: 0.1 } } }
+           Behavior on opacity { NumberAnimation {
+               duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
+           HoverHandler { id: barHover
+               onHoveredChanged: {
+                   if (hovered) { win.barRevealed = true
+                                  barHideTimer.stop() }
+                   else if (win.openMenu === "") barHideTimer.restart()
+               } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
                 anchors.top: parent.top; height: 28
                 color: win.showBackground ? Theme.chrome : "transparent"
@@ -758,6 +806,7 @@ Window {
                                            60050 - (Date.now() % 60000) } }
                        } } }
         }
+    } // barContent
     GlassPanel { id: menuPanel
         visible: win.openMenu !== "" || opacity > 0.01
         x: Math.max(6, Math.min(win.menuX, win.width - width - 6)); y: 32
