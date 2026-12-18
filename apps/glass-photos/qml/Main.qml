@@ -448,3 +448,137 @@ GlassWindow {
                width: 18; height: 18; scale: 0.72; stroke: Theme.muted }
         MouseArea { id: sideArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: sideRow.clicked() }
+        Accessible.role: Accessible.ListItem; Accessible.name: sideRow.label
+    }
+    component InfoRow: Item {
+        id: infoRow
+        property string label: ""
+        property string value: ""
+        width: parent ? parent.width : 240
+        implicitHeight: Math.max(30, valueText.implicitHeight + 14)
+        Text { anchors.left: parent.left; anchors.leftMargin: 12
+               anchors.verticalCenter: parent.verticalCenter
+               width: 86; text: infoRow.label; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: 12 }
+        Text { id: valueText
+               anchors.left: parent.left; anchors.leftMargin: 104
+               anchors.right: parent.right; anchors.rightMargin: 12
+               anchors.verticalCenter: parent.verticalCenter
+               text: infoRow.value; wrapMode: Text.WrapAnywhere
+               color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+        Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
+                    anchors.leftMargin: 12; anchors.right: parent.right
+                    height: 1; color: Theme.separator }
+    }
+
+    component SearchPill: Rectangle {
+        id: pill
+        property alias text: pillInput.text
+        readonly property bool focused: pillInput.activeFocus
+        implicitWidth: 200; implicitHeight: 32; radius: 16
+        color: Theme.capsule
+        border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
+        border.width: 1
+        Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
+        GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            name: "search"; width: 14; height: 14; color: Theme.muted }
+        TextInput { id: pillInput; anchors.fill: parent
+            anchors.leftMargin: 30
+            anchors.rightMargin: pillInput.text.length > 0 ? 30 : 12
+            verticalAlignment: TextInput.AlignVCenter; clip: true
+            color: Theme.text; font.family: Theme.font
+            font.pixelSize: Theme.fontSize
+            }
+        Text { visible: pillInput.text.length === 0
+            anchors.left: parent.left; anchors.leftMargin: 30
+            anchors.verticalCenter: parent.verticalCenter
+            text: qsTr("Search"); color: Theme.muted
+            font.family: Theme.font; font.pixelSize: Theme.fontSize }
+        Rectangle { visible: pillInput.text.length > 0
+            anchors.right: parent.right; anchors.rightMargin: 7
+            anchors.verticalCenter: parent.verticalCenter
+            width: 18; height: 18; radius: 9; color: Theme.off
+            Icon { anchors.centerIn: parent; kind: "x"; width: 11; height: 11
+                   stroke: Theme.text }
+            MouseArea { anchors.fill: parent
+                        onClicked: { pillInput.text = ""
+                                     pillInput.forceActiveFocus() } }
+            Accessible.role: Accessible.Button
+            Accessible.name: qsTr("Clear search") }
+    }
+    // ---- floating sidebar (8px inset, lights inside) -------------------
+    GlassSidebar { id: sidebar
+        anchors.top: parent.top; anchors.bottom: parent.bottom
+        anchors.left: parent.left; anchors.margins: 8
+        width: win.sidebarOpen ? 216 : 0
+        visible: width > 1; clip: true; z: 5
+        Behavior on width { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } } }
+    IconBtn { kind: "sidebar"
+              label: win.sidebarOpen ? qsTr("Hide sidebar")
+                                     : qsTr("Show sidebar"); z: 11
+        y: 12
+        x: win.sidebarOpen ? sidebar.x + sidebar.width - width - 10 : 92
+        Behavior on x { NumberAnimation { duration: Theme.springMs
+                                          easing.type: Easing.OutCubic } }
+        onClicked: win.sidebarOpen = !win.sidebarOpen }
+    TrafficLights { anchors.left: sidebar.left; anchors.leftMargin: 14
+                    anchors.top: sidebar.top; anchors.topMargin: 14; z: 6
+                    onCloseClicked: win.close()
+                    onMinimiseClicked: win.showMinimized()
+                    onZoomClicked: win.toggleMaximised() }
+    // ---- toolbar: Years/Months/All Photos + Search capsule (ref) ----
+    GlassToolbar {
+        id: toolbar
+        anchors.top: parent.top; anchors.left: sidebar.right
+        anchors.leftMargin: 8; anchors.right: parent.right
+        height: Theme.toolbarHeight; z: 10
+        GlassGroup { visible: !!win.current
+            anchors.left: parent.left; anchors.leftMargin: 12
+            anchors.verticalCenter: parent.verticalCenter
+            GlassIconButton { icon: "chevron-left"
+                label: qsTr("Back to grid")
+                onClicked: win.current = "" } }
+        Text { visible: !!win.current && win.meta.name !== undefined
+            anchors.left: parent.left; anchors.leftMargin: 66
+            anchors.verticalCenter: parent.verticalCenter
+            text: win.meta.name || ""; elide: Text.ElideRight; width: 260
+            color: Theme.text; font.family: Theme.font
+            font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
+        Row { anchors.right: parent.right; anchors.rightMargin: 14
+              anchors.verticalCenter: parent.verticalCenter; spacing: 10
+            GlassSegmented { visible: !win.current
+                anchors.verticalCenter: parent.verticalCenter
+                options: [{ label: qsTr("Years"), value: "years" },
+                          { label: qsTr("Months"), value: "months" },
+                          { label: qsTr("All Photos"), value: "all" }]
+                value: win.browseMode
+                onChanged: v => win.browseMode = v }
+            SearchPill { id: searchPill; visible: !win.current; width: 250
+                anchors.verticalCenter: parent.verticalCenter
+                onTextChanged: win.query = text }
+            GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                IconBtn { kind: win.slideshow ? "pause" : "play"
+                          label: win.slideshow ? qsTr("Pause slideshow")
+                                               : qsTr("Slideshow")
+                          visible: !!win.current
+                          active: win.slideshow
+                          onClicked: win.slideshow = !win.slideshow }
+                IconBtn { kind: "heart"; label: qsTr("Favourite")
+                          visible: !!win.current
+                          active: win.current.length > 0
+                                  && Photos.isFavourite(win.current)
+                          onClicked: Photos.toggleFavourite(win.current) }
+                IconBtn { kind: "info"; label: qsTr("Info")
+                          active: win.panel === "info"
+                          onClicked: win.panel = win.panel === "info" ? "" : "info" }
+                IconBtn { kind: "sliders"; label: qsTr("Edit")
+                          visible: !!win.current
+                          active: win.panel === "edit"
+                          onClicked: win.panel = win.panel === "edit" ? "" : "edit" }
+                IconBtn { kind: "share"; label: qsTr("Show in Folder")
+                          visible: !!win.current
+                          onClicked: Photos.revealInFolder(win.current) }
+                IconBtn { kind: "refresh"; label: qsTr("Refresh")
+                          onClicked: Photos.refresh() } } }
