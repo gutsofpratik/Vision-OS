@@ -1,0 +1,333 @@
+// Backend harness: unit conversion in Math Notes + the expression
+// evaluator, against the real parser and factor table. No QML, no
+// fakes: asserts converted values with canonical unit labels,
+// temperature affine behaviour, SI vs binary data, quantity
+// variables, honest errors (unknown / incompatible / currency),
+// prose lines staying notes, and plain-arithmetic regressions.
+// Run via tests/run-unit-test.sh.
+#include "backend.h"
+#include <QCoreApplication>
+#include <QVariantList>
+#include <QVariantMap>
+#include <cmath>
+#include <cstdio>
+
+static int failures = 0;
+static int checks = 0;
+static void check(bool ok, const QString& what) {
+    ++checks;
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", qPrintable(what));
+    if (!ok) ++failures;
+}
+static QStringList notes(CalcBackend& c, const QString& text,
+                         bool deg = false) {
+    return c.evaluateNotes(text, deg);
+}
+static QString ans1(CalcBackend& c, const QString& line, bool deg = false) {
+    const QStringList a = notes(c, line, deg);
+    return a.isEmpty() ? QString() : a.first();
+}
+// Answer shape "= <number> <unit>": value within relTol, exact label.
+static bool valueIs(const QString& answer, double expected,
+                    const QString& unit, double relTol = 1e-9) {
+    if (!answer.startsWith(QStringLiteral("= "))) return false;
+    const QString rest = answer.mid(2);
+    const int sp = rest.indexOf(' ');
+    if (sp < 0) return unit.isEmpty();
+    bool ok = false;
+    const double v = QString(rest.left(sp)).remove(',').toDouble(&ok);
+    if (!ok || rest.mid(sp + 1) != unit) return false;
+    return std::fabs(v - expected)
+        <= relTol * qMax(1.0, std::fabs(expected));
+}
+static void expectConv(CalcBackend& c, const QString& line, double expected,
+                       const QString& unit) {
+    const QString a = ans1(c, line);
+    check(valueIs(a, expected, unit),
+          QStringLiteral("%1  ->  %2 (want %3 %4)")
+              .arg(line, a).arg(expected).arg(unit));
+}
+static void expectError(CalcBackend& c, const QString& text, int index,
+                        const QString& needle) {
+    const QStringList a = notes(c, text);
+    const QString got = index < a.size() ? a.at(index) : QStringLiteral("<none>");
+    check(got.startsWith(QStringLiteral("⚠ ")) && got.contains(needle),
+          QStringLiteral("error for line %1 of [%2] -> %3 (want ⚠ …%4…)")
+              .arg(index).arg(text, got, needle));
+}
+static void expectBlank(CalcBackend& c, const QString& line) {
+    check(ans1(c, line).isEmpty(),
+          QStringLiteral("note stays blank: %1 -> [%2]")
+              .arg(line, ans1(c, line)));
+}
+
+int main(int argc, char* argv[]) {
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("glass-test");
+    QCoreApplication::setApplicationName("glass-calculator-unit-test");
+    CalcBackend calc;
+
+    // The task's examples, verbatim.
+    expectConv(calc, "5 km in miles", 3.1068559611866697, "mi");
+    expectConv(calc, "100 cm to m", 1, "m");
+    expectConv(calc, "72 F in C", 22.22222222222222, "°C");
+    expectConv(calc, "2 kg in lb", 4.409245243697551, "lb");
+    expectConv(calc, "1 GiB in MiB", 1024, "MiB");
+
+    // Temperature is affine, not a ratio.
+    expectConv(calc, "100 °C in °F", 212, "°F");
+    expectConv(calc, "32°F in °C", 0, "°C");
+    expectConv(calc, "-40 C in F", -40, "°F");
+    expectConv(calc, "0 K in C", -273.15, "°C");
+    expectConv(calc, "273.15 K in F", 32, "°F");
+    expectConv(calc, "98.6 fahrenheit in celsius", 37, "°C");
+    expectConv(calc, "100 degrees celsius in degrees fahrenheit", 212, "°F");
+    expectError(calc, "-300 C in K", 0, "below absolute zero");
+    expectError(calc, "-1 K in C", 0, "below absolute zero");
+    expectError(calc, "20 C + 5 C in F", 0, "temperatures don't add");
+
+    // SI data vs binary data, labelled distinctly, never conflated.
+    expectConv(calc, "1 GB in MB", 1000, "MB");
+    expectConv(calc, "1 GiB in GB", 1.073741824, "GB");
+    expectConv(calc, "1 KB in KiB", 0.9765625, "KiB");
+    expectConv(calc, "1 MiB in KiB", 1024, "KiB");
+    expectConv(calc, "8 bit in B", 1, "B");
+    expectConv(calc, "1 byte in bits", 8, "bit");
+    expectConv(calc, "1 PiB in TiB", 1024, "TiB");
+    expectConv(calc, "1 PB in TB", 1000, "TB");
+    expectConv(calc, "500 mb in gb", 0.5, "GB"); // label shows MB reading
+
+    // Length / mass / volume / time / speed / the rest of the table.
+    expectConv(calc, "1 mi in km", 1.609344, "km");
+    expectConv(calc, "3 feet in inches", 36, "in");
+    expectConv(calc, "5 kilometers in miles", 3.1068559611866697, "mi");
+    expectConv(calc, "5 in in cm", 12.7, "cm"); // inches, then connector
+    expectConv(calc, "1 lb in oz", 16, "oz");
+    expectConv(calc, "2 pounds in ounces", 32, "oz");
+    expectConv(calc, "1 L in mL", 1000, "mL");
+    expectConv(calc, "1 US gal in L", 3.785411784, "L");
+    expectConv(calc, "2 h in min", 120, "min");
+    expectConv(calc, "90 minutes in hours", 1.5, "h");
+    expectConv(calc, "36 km/h in m/s", 10, "m/s");
+    expectConv(calc, "60 mph in km/h", 96.56064, "km/h");
+    expectConv(calc, "10 meters per second in km/h", 36, "km/h");
+    expectConv(calc, "1 ft/s in mph", 0.3048 / 0.44704, "mph");
+    expectConv(calc, "1 acre in m2", 4046.8564224, "m2");
+    expectConv(calc, "5 square meters in ft2", 5 / 0.09290304, "ft2");
+    expectConv(calc, "1 atm in kPa", 101.325, "kPa");
+    expectConv(calc, "1 kWh in J", 3600000, "J");
+    expectConv(calc, "1 hp in W", 745.6998715822702, "W");
+    expectConv(calc, "180 deg in rad", M_PI, "rad");
+    expectConv(calc, "1 turn in deg", 360, "deg");
+
+    // Attached units, expression left sides, chains, other spellings.
+    expectConv(calc, "5km in mi", 3.1068559611866697, "mi");
+    expectConv(calc, "100cm to m", 1, "m");
+    expectConv(calc, "(2+3) km in m", 5000, "m");
+    expectConv(calc, "2 + 3 km in m", 5000, "m"); // (2+3) km, as before
+    expectConv(calc, "2*5 km in m", 10000, "m");
+    expectConv(calc, "sqrt(16) km in m", 4000, "m");
+    expectConv(calc, "50% km in m", 500, "m");
+    expectConv(calc, "5 km in mi in ft", 5000 / 0.3048, "ft");
+    expectConv(calc, "convert 5 km to mi", 3.1068559611866697, "mi");
+    expectConv(calc, "5 km -> mi", 3.1068559611866697, "mi");
+    expectConv(calc, "5 km → mi", 3.1068559611866697, "mi");
+    expectConv(calc, "5 km into mi", 3.1068559611866697, "mi");
+    expectConv(calc, "5 km in mi.", 3.1068559611866697, "mi");
+    expectConv(calc, "1e3 km in m", 1000000, "m");
+    expectConv(calc, "1e-3 km in m", 1, "m");
+    expectConv(calc, "90° in rad", M_PI / 2, "rad");
+
+    // Sums and scaling of quantities.
+    expectConv(calc, "5 km + 500 m in m", 5500, "m");
+    expectConv(calc, "5 km + 500 m", 5.5, "km");
+    expectConv(calc, "1 h + 30 min in min", 90, "min");
+    expectConv(calc, "2 kg - 500 g in g", 1500, "g");
+    expectConv(calc, "5 km * 3 in m", 15000, "m");
+    expectConv(calc, "10 km / 2 in m", 5000, "m");
+    expectConv(calc, "36 km/h * 2 in mph", 72 / 1.609344, "mph");
+    expectError(calc, "5 km + 500 g in kg", 0, "incompatible");
+    expectError(calc, "5 km + 500 in m", 0, "has no unit");
+
+    // Variables: plain, quantity-tracking, redefinition, reserved.
+    QStringList a = notes(calc, "rent = 12400\nrent / 4\nrent + 600");
+    check(a.size() == 3 && valueIs(a.at(1), 3100, "")
+              && valueIs(a.at(2), 13000, ""),
+          "rent = 12400 still works: " + a.join(" | "));
+    a = notes(calc, "distance = 5\ndistance km in mi");
+    check(a.size() == 2 && valueIs(a.at(1), 3.1068559611866697, "mi"),
+          "variable value with explicit unit converts: " + a.join(" | "));
+    expectError(calc, "distance = 5\ndistance in mi", 1, "has no unit");
+    a = notes(calc,
+              "trip = 5 km\ntrip in mi\ntrip\ntrip2 = trip\ntrip2 in m\n"
+              "trip + 500 m in m\ntrip * 2");
+    check(a.size() == 7 && valueIs(a.at(0), 5, "km")
+              && valueIs(a.at(1), 3.1068559611866697, "mi")
+              && valueIs(a.at(2), 5, "km")
+              && valueIs(a.at(3), 5, "km")
+              && valueIs(a.at(4), 5000, "m")
+              && valueIs(a.at(5), 5500, "m")
+              && valueIs(a.at(6), 10, ""),
+          "quantity variable tracks unit: " + a.join(" | "));
+    a = notes(calc, "trip = 5 km\ntrip = 10\ntrip in mi");
+    check(a.size() == 3 && a.at(2).contains("has no unit"),
+          "plain reassignment clears the unit: " + a.join(" | "));
+    a = notes(calc, "a = 5 km in mi\na in km\na * 2");
+    check(a.size() == 3 && valueIs(a.at(1), 5, "km")
+              && valueIs(a.at(2), 2 * 3.1068559611866697, ""),
+          "converted assignment remembers target unit: " + a.join(" | "));
+    a = notes(calc, "m = 2\n3m\n3 m in ft\ny = m x");
+    check(a.size() == 4 && valueIs(a.at(1), 6, "")
+              && valueIs(a.at(2), 3 / 0.3048, "ft")
+              && a.at(3) == QStringLiteral("Graph"),
+          "variable named m: slope arithmetic + metres conversion: "
+              + a.join(" | "));
+    a = notes(calc, "h = 2\n3h");
+    check(a.size() == 2 && valueIs(a.at(1), 6, ""),
+          "variable named h keeps implicit multiplication: "
+              + a.join(" | "));
+    expectBlank(calc, "pi = 3");
+    expectBlank(calc, "sin = 3");
+    expectBlank(calc, "in = 5");
+    expectBlank(calc, "to = 5");
+    check(ans1(calc, "pi").startsWith(QStringLiteral("= 3.14159")),
+          "pi still pi after reserved assignment attempt");
+
+    // Honest errors, never guessed; failed assignment assigns nothing.
+    expectError(calc, "5 km in kg", 0, "incompatible: km/kg");
+    expectError(calc, "5 furlong in m", 0, "unknown unit: furlong");
+    expectError(calc, "5 km in furlongs", 0, "unknown unit: furlongs");
+    expectError(calc, "5 Mb in MB", 0, "unknown unit: Mb");
+    expectError(calc, "5 mW in W", 0, "unknown unit: mW");
+    expectError(calc, "100 usd in eur", 0, "no currency rates");
+    expectError(calc, "100 dollars in rupees", 0, "no currency rates");
+    expectError(calc, "5 km in dollars", 0, "no currency rates");
+    expectError(calc, "1/0 km in m", 0, "division by zero");
+    expectError(calc, "5 in km", 0, "missing source unit");
+    a = notes(calc, "b = 7\nb = 5 km in kg\nb");
+    check(a.size() == 3 && a.at(1).startsWith(QStringLiteral("⚠ "))
+              && valueIs(a.at(2), 7, ""),
+          "failed conversion assignment keeps previous value: "
+              + a.join(" | "));
+    a = notes(calc, "c = 5 furlong in m\nc");
+    check(a.size() == 2 && a.at(0).startsWith(QStringLiteral("⚠ "))
+              && a.at(1).isEmpty(),
+          "unknown-unit assignment assigns nothing: " + a.join(" | "));
+
+    // Prose stays notes.
+    expectBlank(calc, "Rent share");
+    expectBlank(calc, "meeting at 5 in office");
+    expectBlank(calc, "5 people");
+    expectBlank(calc, "chapter 5 in book");
+    expectBlank(calc, "I live in Pune");
+    expectBlank(calc, "Groceries");
+    expectBlank(calc, "alarm"); // never sheds its trailing "m"
+    // Shaped exactly like a conversion, so it errors honestly
+    // instead of guessing what "people" means as a unit.
+    expectError(calc, "5 people in room", 0, "unknown unit: people");
+
+    // Plain-arithmetic regressions.
+    check(valueIs(ans1(calc, "12400 / 4"), 3100, ""), "12400 / 4");
+    check(valueIs(ans1(calc, "85000 × 15%"), 12750, ""), "85000 × 15%");
+    check(valueIs(ans1(calc, "200 + 10%"), 220, ""), "200 + 10% = 220");
+    check(valueIs(ans1(calc, "10 % 3"), 1, ""), "10 % 3 modulo");
+    check(valueIs(ans1(calc, "2π"), 2 * M_PI, ""), "2π implicit");
+    check(valueIs(ans1(calc, "5!"), 120, ""), "5! factorial");
+    check(valueIs(ans1(calc, "sin(90)", true), 1, ""), "sin(90) DEG");
+    check(ans1(calc, "tan(90)", true).isEmpty(),
+          "tan(90) DEG stays a note, not 1.6e16");
+
+    // Expression evaluator (keypad path) converts too.
+    QVariantMap r = calc.evaluateEx("5 km in miles", false, false).toMap();
+    check(r.value("ok").toBool()
+              && std::fabs(r.value("value").toDouble()
+                           - 3.1068559611866697) < 1e-12
+              && r.value("unit").toString() == QStringLiteral("mi")
+              && r.value("category").toString() == QStringLiteral("Length")
+              && r.value("text").toString().endsWith(QStringLiteral(" mi")),
+          "evaluateEx 5 km in miles: " + r.value("text").toString());
+    r = calc.evaluateEx("72 F in C", false, false).toMap();
+    check(r.value("ok").toBool()
+              && std::fabs(r.value("value").toDouble()
+                           - 22.22222222222222) < 1e-12
+              && r.value("text").toString().endsWith(QStringLiteral(" °C")),
+          "evaluateEx 72 F in C: " + r.value("text").toString());
+    r = calc.evaluateEx("1 GiB in MiB", false, false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 1024
+              && r.value("unit").toString() == QStringLiteral("MiB"),
+          "evaluateEx 1 GiB in MiB");
+    r = calc.evaluateEx("5 km in kg", false, false).toMap();
+    check(!r.value("ok").toBool()
+              && r.value("error").toString().contains("incompatible"),
+          "evaluateEx incompatible is an error");
+    r = calc.evaluateEx("100 usd in eur", false, false).toMap();
+    check(!r.value("ok").toBool()
+              && r.value("error").toString().contains("currency"),
+          "evaluateEx currency refused, not faked");
+    r = calc.evaluateEx("2 + 3", false, false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 5
+              && !r.contains("unit"),
+          "evaluateEx plain arithmetic unchanged");
+    r = calc.evaluateEx("5 km", false, false).toMap();
+    check(r.value("ok").toBool()
+              && r.value("text").toString() == QStringLiteral("5 km"),
+          "evaluateEx bare quantity carries its unit");
+    calc.evaluateEx("5 km in m", false, true); // ans = 5000
+    r = calc.evaluateEx("ans m in km", false, false).toMap();
+    check(r.value("ok").toBool()
+              && std::fabs(r.value("value").toDouble() - 5) < 1e-12,
+          "evaluateEx ans converts back: " + r.value("text").toString());
+
+    // Convert mode shares the table and the absolute-zero honesty.
+    r = calc.convertEx(1, "Data", "GiB", "MiB", false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 1024,
+          "convertEx GiB -> MiB");
+    r = calc.convertEx(-300, "Temperature", "°C", "K", false).toMap();
+    check(!r.value("ok").toBool()
+              && r.value("error").toString().contains("absolute zero"),
+          "convertEx below absolute zero refused");
+    check(calc.units("Data").contains("bit")
+              && calc.units("Data").contains("PB")
+              && calc.units("Data").contains("PiB")
+              && calc.units("Speed").contains("ft/s"),
+          "Convert lists bit/PB/PiB/ft/s");
+
+    // Graph lines with conversions sample the affine rewrite.
+    check(ans1(calc, "y = x km in mi") == QStringLiteral("Graph"),
+          "y = x km in mi answers Graph");
+    QVariantMap g = calc.graphNotes("y = x km in mi", false, -10, 10).toMap();
+    QVariantList series = g.value("series").toList();
+    bool found = false;
+    if (series.size() == 1) {
+        check(series.first().toMap().value("expr").toString()
+                  == QStringLiteral("x km in mi"),
+              "graph legend keeps the written equation");
+        for (const QVariant& v :
+             series.first().toMap().value("points").toList()) {
+            const QVariantMap pt = v.toMap();
+            if (std::fabs(pt.value("x").toDouble() - 1) < 1e-9)
+                found = std::fabs(pt.value("y").toDouble()
+                                  - 0.621371192237334) < 1e-9;
+        }
+    }
+    check(found, "graph y=x km in mi passes through (1, 0.621371…)");
+    g = calc.graphNotes("y = x °C in °F", false, -10, 10).toMap();
+    series = g.value("series").toList();
+    found = false;
+    if (series.size() == 1)
+        for (const QVariant& v :
+             series.first().toMap().value("points").toList()) {
+            const QVariantMap pt = v.toMap();
+            if (std::fabs(pt.value("x").toDouble()) < 1e-9)
+                found = std::fabs(pt.value("y").toDouble() - 32) < 1e-9;
+        }
+    check(found, "graph y=x °C in °F passes through (0, 32) affine");
+    expectError(calc, "y = x km in kg", 0, "incompatible");
+    expectError(calc, "y = x in mi", 0, "missing source unit");
+
+    std::printf("%d checks, %s\n", checks,
+                failures ? qPrintable(QStringLiteral("FAILURES: %1")
+                                          .arg(failures))
+                         : "ALL PASS");
+    return failures ? 1 : 0;
+}
