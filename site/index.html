@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vision — Vision OS by Open Horizon Lab</title>
+<meta name="description" content="Vision OS: a macOS-style glass desktop on Arch Linux. Automatic package updates, stable ISO releases.">
+<style>
+*{box-sizing:border-box;margin:0}body{font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,sans-serif;color:#f5f7fa;background:#07090f;overflow-x:hidden}
+.bg{position:fixed;inset:0;background:radial-gradient(60% 50% at 20% 10%,#2b4c9b88,transparent),radial-gradient(50% 45% at 85% 20%,#7a3fa088,transparent),radial-gradient(70% 60% at 50% 110%,#0e7c86aa,transparent),linear-gradient(160deg,#0a1020,#05070c);z-index:-2}
+.bg:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(115deg,transparent 0 90px,#ffffff08 90px 91px)}
+.bar{position:sticky;top:0;backdrop-filter:blur(20px) saturate(1.6);background:#ffffff14;border-bottom:1px solid #ffffff22;padding:10px 22px;display:flex;gap:22px;align-items:center;font-size:13px;z-index:5}
+.bar b{font-size:14px}.bar a{color:#dbe4f0;text-decoration:none}.bar .sp{flex:1}
+main{max-width:1080px;margin:auto;padding:70px 22px 90px;text-align:center}
+.eyebrow{letter-spacing:.22em;text-transform:uppercase;font-size:12px;color:#9fc0ff}
+h1{font-size:clamp(52px,10vw,104px);letter-spacing:-.04em;line-height:.95;margin:14px 0}
+h1 span{background:linear-gradient(90deg,#9fc0ff,#d9b8ff,#8fe8e0);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{font-size:clamp(17px,2.6vw,22px);color:#c7d2e0;max-width:720px;margin:0 auto 34px;line-height:1.55}
+.cta{display:flex;gap:14px;justify-content:center;flex-wrap:wrap;margin-bottom:56px}
+.btn{padding:13px 26px;border-radius:999px;text-decoration:none;font-weight:600;font-size:15px}
+.primary{background:#0a84ff;color:#fff;box-shadow:0 10px 30px #0a84ff55}.ghost{background:#ffffff1a;color:#fff;border:1px solid #ffffff33;backdrop-filter:blur(14px)}
+/* desktop mock, pure CSS */
+.desktop{max-width:920px;margin:0 auto 70px;border-radius:22px;padding:14px;background:#ffffff12;border:1px solid #ffffff2a;backdrop-filter:blur(24px) saturate(1.5);box-shadow:0 40px 90px #000a;text-align:left}
+.menubar{display:flex;gap:16px;font-size:12px;padding:7px 12px;border-radius:12px;background:#ffffff18;border:1px solid #ffffff22}
+.win{margin:26px auto 10px;max-width:640px;border-radius:16px;background:#101722e8;border:1px solid #ffffff2a;overflow:hidden;box-shadow:0 30px 60px #0009}
+.titlebar{display:flex;align-items:center;gap:8px;padding:11px 14px;border-bottom:1px solid #ffffff1a;font-size:13px;color:#c7d2e0}
+.dot{width:12px;height:12px;border-radius:50%}.r{background:#ff5f57}.y{background:#febc2e}.g{background:#28c840}
+.winbody{display:grid;grid-template-columns:170px 1fr;min-height:230px}
+.side{padding:14px;border-right:1px solid #ffffff14;font-size:13px;color:#aebacd}.side div{padding:7px 10px;border-radius:8px}.side .sel{background:#0a84ff33;color:#cfe5ff}
+.content{padding:20px}.content h3{font-size:22px;margin-bottom:8px}.content p{color:#aebacd;font-size:14px;line-height:1.6}
+.pill{display:inline-block;margin-top:14px;padding:6px 12px;border-radius:999px;background:#28c84026;color:#7ee2a0;font-size:12px;font-weight:600}
+.dock{display:flex;gap:10px;justify-content:center;margin-top:18px;padding:10px;border-radius:20px;background:#ffffff16;border:1px solid #ffffff26;width:max-content;margin-left:auto;margin-right:auto}
+.app{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;font-size:20px;color:#fff;box-shadow:inset 0 1px 0 #ffffff55,0 8px 18px #0007}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:18px;text-align:left;margin-bottom:64px}
+.card{padding:26px;border-radius:20px;background:#ffffff10;border:1px solid #ffffff22;backdrop-filter:blur(18px)}
+.card .ic{font-size:28px;margin-bottom:12px}.card h3{margin-bottom:8px;font-size:18px}.card p{color:#b9c6d8;font-size:14px;line-height:1.65}
+h2{font-size:clamp(30px,5vw,44px);letter-spacing:-.03em;margin-bottom:14px}
+.flow{display:flex;gap:12px;justify-content:center;align-items:stretch;flex-wrap:wrap;margin:26px 0 64px}
+.step{flex:1;min-width:200px;padding:22px;border-radius:18px;background:#ffffff0d;border:1px solid #ffffff20;text-align:left}
+.step b{display:block;margin-bottom:6px}.step p{color:#b9c6d8;font-size:14px;line-height:1.6}.arrow{align-self:center;color:#8fb7ff;font-size:22px}
+code{background:#ffffff16;padding:2px 8px;border-radius:7px;font-size:13px}
+footer{color:#8fa0b5;font-size:13px;padding:34px 22px;border-top:1px solid #ffffff18;text-align:center}
+footer a{color:#bcd2ee}
+</style></head><body><div class="bg"></div>
+<nav class="bar"><b>Vision</b><a href="#features">Features</a><a href="#updates">Updates</a><a href="https://github.com/gutsofpratik/Vision-OS">GitHub</a><span class="sp"></span><span id="clock"></span></nav>
+<main>
+<p class="eyebrow">Vision OS by Open Horizon Lab</p>
+<h1>Glass desktop.<br><span>Arch heart.</span></h1>
+<p class="sub">A macOS-style liquid-glass desktop — menu bar, Dock, traffic lights, sheets and sidebars — running on Arch Linux, with 20 native apps and updates that simply arrive.</p>
+<div class="cta"><a class="btn primary" href="https://github.com/gutsofpratik/Vision-OS/releases">Download the ISO</a><a class="btn ghost" href="https://github.com/gutsofpratik/Vision-OS">View source</a></div>
+
+<div class="desktop" aria-hidden="true">
+<div class="menubar"><b>Vision</b><span>Files</span><span>Edit</span><span>View</span><span>Window</span><span style="flex:1"></span><span>⌕</span><span>◐</span></div>
+<div class="win"><div class="titlebar"><span class="dot r"></span><span class="dot y"></span><span class="dot g"></span>&nbsp;System Update</div>
+<div class="winbody"><div class="side"><div>General</div><div>Appearance</div><div>Wallpaper</div><div class="sel">Software Update</div><div>Accessibility</div></div>
+<div class="content"><h3>You're up to date</h3><p>Every push builds fresh packages and publishes them to the Vision repository. Store and System Update pick them up automatically — no reinstall, no ISO rebuild.</p><span class="pill">● Automatic updates on</span></div></div></div>
+<div class="dock">
+<span class="app" style="background:linear-gradient(145deg,#4da3ff,#0a5cff)">▦</span>
+<span class="app" style="background:linear-gradient(145deg,#ffb340,#ff7a1a)">♪</span>
+<span class="app" style="background:linear-gradient(145deg,#5ee08a,#12a150)">✉</span>
+<span class="app" style="background:linear-gradient(145deg,#c39bff,#7a3ff2)">◐</span>
+<span class="app" style="background:linear-gradient(145deg,#6ee7e0,#0e9aa7)">☁</span>
+<span class="app" style="background:linear-gradient(145deg,#ff8fb2,#e63b6e)">▣</span>
+<span class="app" style="background:linear-gradient(145deg,#9fb4cc,#46586e)">⚙</span>
+</div></div>
+
+<section id="features"><h2>Everything feels at home</h2>
+<div class="grid">
+<div class="card"><div class="ic">🪟</div><h3>macOS grammar</h3><p>Menu bar that follows the focused app, magnifying Dock, traffic lights, grouped settings, sheets and sidebars — Linux power, invisible underneath.</p></div>
+<div class="card"><div class="ic">🧊</div><h3>Liquid glass</h3><p>Translucent chrome with real refraction on KWin, adaptive lock-screen clock, Control Centre with blue-glass toggles and hold-to-expand panels.</p></div>
+<div class="card"><div class="ic">🧰</div><h3>20 native apps</h3><p>Files, Settings, Store, Terminal, Music, Photos, Calendar, Notes, Weather and more — deep, keyboard-first, dark and light.</p></div>
+<div class="card"><div class="ic">🔗</div><h3>Compatibility lanes</h3><p>Native Linux and Flatpak first; Windows via Wine/Proton and Android via Waydroid where they honestly work — no 100% promises.</p></div>
+</div></section>
+
+<section id="updates"><h2>Updates, on autopilot</h2>
+<div class="flow">
+<div class="step"><b>1 · Every push</b><p>GitHub Actions builds all packages with an auto-bumped version.</p></div><span class="arrow">→</span>
+<div class="step"><b>2 · Package repo</b><p>Published here as a pacman repository at <code>x86_64/visionos.db</code>.</p></div><span class="arrow">→</span>
+<div class="step"><b>3 · Your machine</b><p>Store and System Update show the update automatically.</p></div><span class="arrow">→</span>
+<div class="step"><b>4 · Stable releases</b><p>Each release tag auto-builds a fresh installable ISO.</p></div>
+</div>
+<a class="btn primary" href="https://github.com/gutsofpratik/Vision-OS/releases">Get the latest release</a></section>
+</main>
+<footer>Vision OS by Open Horizon Lab · <a href="https://openhorizonlab.org">openhorizonlab.org</a> · <a href="https://github.com/gutsofpratik/Vision-OS">github.com/gutsofpratik/Vision-OS</a></footer>
+<script>const c=document.getElementById('clock');const t=()=>c.textContent=new Date().toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});t();setInterval(t,30000)</script>
+</body></html>
