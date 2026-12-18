@@ -282,3 +282,136 @@ GlassWindow {
         for (var i = 0; i < win.tabs.length; i++)
             for (var j = 0; j < win.tabs[i].panes.length; j++)
                 if (win.tabs[i].panes[j].sid === sid) {
+                    fn(win.tabs[i]); win.revision++; return } }
+    function setActivePane(idx) {
+        if (!win.tab || win.tab.active === idx) return
+        win.tab.active = idx; win.revision++ }
+    Timer { id: focusTimer; interval: 0; onTriggered: {
+        if (win.pane && win.paneViews[win.pane.sid])
+            win.paneViews[win.pane.sid].focusInput() } }
+    function focusActive() { focusTimer.restart() }
+    function sendLine(sid, line) {
+        var p = null
+        for (var i = 0; i < win.tabs.length && !p; i++)
+            for (var j = 0; j < win.tabs[i].panes.length; j++)
+                if (win.tabs[i].panes[j].sid === sid) p = win.tabs[i].panes[j]
+        if (!p || !p.alive) return
+        if (line.trim().length > 0) {
+            var h = p.history.concat([line])
+            win.patchPane(sid, function(t) { t.history = h; t.histIdx = -1 }) }
+        if (win.broadcast && win.tab && win.tab.panes.length > 1) {
+            for (var k = 0; k < win.tab.panes.length; k++)
+                if (win.tab.panes[k].alive)
+                    Term.write(win.tab.panes[k].sid, line + "\n")
+        } else Term.write(sid, line + "\n") }
+    function historyStep(sid, dir) {
+        var view = win.paneViews[sid]; if (!view) return null
+        var p = null
+        for (var i = 0; i < win.tabs.length && !p; i++)
+            for (var j = 0; j < win.tabs[i].panes.length; j++)
+                if (win.tabs[i].panes[j].sid === sid) p = win.tabs[i].panes[j]
+        if (!p || p.history.length === 0) return null
+        var idx = p.histIdx
+        idx = idx < 0 ? (dir < 0 ? p.history.length - 1 : -1)
+                      : Math.max(0, Math.min(p.history.length - 1, idx + dir))
+        win.patchPane(sid, function(t) { t.histIdx = idx })
+        return idx >= 0 ? p.history[idx] : "" }
+    function clearPane(sid) { win.patchPane(sid, function(t) { t.log = "" }) }
+    function findStep(dir) {
+        if (!win.pane) return
+        var needle = findField.text
+        if (!needle) { win.findStatus = qsTr("Type something to find"); return }
+        var hay = win.pane.log.toLowerCase(), ndl = needle.toLowerCase()
+        var hits = [], at = hay.indexOf(ndl)
+        while (at >= 0) { hits.push(at); at = hay.indexOf(ndl, at + 1) }
+        if (hits.length === 0) {
+            win.findStatus = qsTr("Not found"); win.findIndex = -1; return }
+        win.findIndex = ((win.findIndex + dir) % hits.length + hits.length) % hits.length
+        var view = win.paneViews[win.pane.sid]
+        if (view) view.showMatch(hits[win.findIndex], needle.length)
+        win.findStatus = qsTr("%1 of %2").arg(win.findIndex + 1).arg(hits.length) }
+
+    // Small round button for the hover capsule / panels (dark glass,
+    // white glyphs — readable over the navy content in either theme).
+    component ToolBtn: Rectangle {
+        id: btn
+        property string icon: ""
+        property string glyph: "" // "split-right" | "split-below"
+        property string label: ""
+        property bool selected: false
+        signal clicked()
+        width: 30; height: 26; radius: 13
+        anchors.verticalCenter: parent ? parent.verticalCenter : undefined
+        color: btn.selected ? Qt.rgba(0.48, 0.63, 0.97, 0.38)
+             : btnArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14)
+             : "transparent"
+        GlassIcon { visible: btn.icon.length > 0
+                    anchors.centerIn: parent; name: btn.icon
+                    width: 15; height: 15
+                    color: btn.selected ? "#bcd2ff" : "#eef1f8" }
+        Item { visible: btn.glyph.length > 0
+               anchors.centerIn: parent; width: 15; height: 15
+            Rectangle { anchors.fill: parent; radius: 3
+                        color: "transparent"
+                        border.width: 1.2; border.color: "#eef1f8" }
+            Rectangle { visible: btn.glyph === "split-right"
+                        anchors.verticalCenter: parent.verticalCenter
+                        x: 7; width: 1.2; height: 13; color: "#eef1f8" }
+            Rectangle { visible: btn.glyph === "split-below"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        y: 7; width: 13; height: 1.2; color: "#eef1f8" } }
+        MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: btn.clicked() }
+        Accessible.role: Accessible.Button
+        Accessible.name: btn.label
+    }
+
+    // Navy content fills the window (rounded corners); the titlebar
+    // slab sits over its top edge, panes run edge-to-edge below it.
+    Rectangle { anchors.fill: parent; z: -1; color: win.profile.bg
+                radius: win.chromeActive ? Theme.windowRadius : 0 }
+
+    // ---- Panes: edge-to-edge under the titlebar ----
+    Item { id: paneArea; z: 0
+           opacity: 1
+           Connections { target: win; function onCurrentChanged() { tabFade.restart() } }
+           SequentialAnimation { id: tabFade
+               NumberAnimation { target: paneArea; property: "opacity"
+                   from: 0.35; to: 1; duration: Theme.fadeMs
+                   easing.type: Easing.OutCubic } }
+           anchors.top: parent.top; anchors.topMargin: win.titlebarH
+           anchors.left: parent.left; anchors.right: parent.right
+           anchors.bottom: parent.bottom
+        Grid { anchors.fill: parent; spacing: 0
+               columns: win.gridCols(); rows: win.gridRows()
+            Repeater { model: win.tab ? win.tab.panes : []
+                delegate: Rectangle {
+                    id: paneItem; required property var modelData
+                    required property int index
+                    readonly property bool isActive: win.revision >= 0 && (win.tab
+                        && paneItem.index === win.tab.active)
+                    readonly property bool split: win.tab
+                        && win.tab.panes.length > 1
+                    width: paneArea.width / win.gridCols()
+                    height: paneArea.height / win.gridRows()
+                    clip: true; color: "transparent"
+                    function focusInput() { cmd.forceActiveFocus() }
+                    function showMatch(at, len) { out.selectAndShow(at, at + len) }
+                    Component.onCompleted: {
+                        win.paneViews[paneItem.modelData.sid] = paneItem
+                        cmd.text = paneItem.modelData.cmdText || ""
+                        if (paneItem.isActive) Qt.callLater(paneItem.focusInput) }
+                    Component.onDestruction: delete win.paneViews[paneItem.modelData.sid]
+                    // The revision binding alone does not re-evaluate in
+                    // the AOT-compiled delegate (QA: prompt invisible
+                    // while pane.log held it), so push explicitly.
+                    Connections { target: win
+                        function onRevisionChanged() {
+                            // modelData is a QVariantMap snapshot copy;
+                            // read the live pane object by index.
+                            var live = win.tab ? win.tab.panes[paneItem.index] : null
+                            if (live) out.text = live.log } }
+                    // Split dividers + active-pane hairline (no cards).
+                    Rectangle { visible: paneItem.split && win.gridCols() > 1
+                                   && paneItem.index < win.tab.panes.length - 1
+                                anchors.right: parent.right
