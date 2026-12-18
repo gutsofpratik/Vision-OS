@@ -486,3 +486,71 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
         emit changed(); return;
     }
     QStringList clean;
+    for (const QString& s : sources) {
+        QString p = expand(s);
+        if (p.isEmpty()) continue;
+        if (!QFileInfo::exists(p)) {
+            setStatus(QStringLiteral("No such file or folder: %1 — nothing created.").arg(p), true);
+            emit changed(); return;
+        }
+        clean.append(p);
+    }
+    {
+        QSet<QString> topNames;
+        for (const QString& p : clean) {
+            QString top = QFileInfo(p).fileName();
+            if (topNames.contains(top)) {
+                setStatus(QStringLiteral("Refused: two items named \u201c%1\u201d would collide inside the archive. Rename one first.").arg(top), true);
+                emit changed(); return;
+            }
+            topNames.insert(top);
+        }
+    }
+    if (clean.isEmpty()) {
+        setStatus(QStringLiteral("Add at least one file or folder to archive — drop them onto the window."), true);
+        emit changed(); return;
+    }
+    if (!QDir().mkpath(QFileInfo(dest).absolutePath())) {
+        setStatus(QStringLiteral("Could not create folder %1.").arg(QFileInfo(dest).absolutePath()), true);
+        emit changed(); return;
+    }
+    QString lower = dest.toLower(), exe, toolName;
+    QStringList args;
+    if (lower.endsWith(QStringLiteral(".zip"))) {
+        toolName = QStringLiteral("zip");
+        exe = QStandardPaths::findExecutable(toolName);
+        args = {QStringLiteral("-r"), dest}; args += clean;
+    } else if (lower.endsWith(QStringLiteral(".7z"))) {
+        toolName = QStringLiteral("7z");
+        exe = QStandardPaths::findExecutable(toolName);
+        args = {QStringLiteral("a"), QStringLiteral("-bsp1"), dest};
+        args += clean;
+    } else if (lower.endsWith(QStringLiteral(".tar")) || lower.endsWith(QStringLiteral(".tar.gz"))
+               || lower.endsWith(QStringLiteral(".tgz")) || lower.endsWith(QStringLiteral(".tar.xz"))
+               || lower.endsWith(QStringLiteral(".tar.bz2"))) {
+        toolName = QStringLiteral("tar");
+        exe = QStandardPaths::findExecutable(toolName);
+        QString flag = lower.endsWith(QStringLiteral(".tar")) ? QStringLiteral("-cvf")
+            : lower.endsWith(QStringLiteral(".tar.xz")) ? QStringLiteral("-cvJf")
+            : lower.endsWith(QStringLiteral(".tar.bz2")) ? QStringLiteral("-cvjf")
+            : QStringLiteral("-cvzf");
+        args = {flag, dest};
+        // Store each source relative to its own parent so archives don't
+        // embed absolute home paths.
+        for (const QString& p : clean)
+            args += {QStringLiteral("-C"), QFileInfo(p).absolutePath(),
+                     QFileInfo(p).fileName()};
+    } else {
+        setStatus(QStringLiteral("Unknown extension — use .zip, .tar, .tar.gz, .tar.xz, .tar.bz2 or .7z. Nothing created."), true);
+        emit changed(); return;
+    }
+    if (exe.isEmpty()) {
+        setStatus(QStringLiteral("%1 is not installed, so nothing was created.").arg(toolName), true);
+        emit changed(); return;
+    }
+    m_partialPath = dest;
+    runJob(Job::Create, exe, args,
+           QStringLiteral("Creating %1").arg(QFileInfo(dest).fileName()),
+           QStringLiteral("Created %1 from %2 item(s).").arg(dest).arg(clean.size()));
+    if (!m_busy) m_partialPath.clear(); // refused because another job runs
+}
