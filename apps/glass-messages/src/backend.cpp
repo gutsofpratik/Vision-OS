@@ -1,0 +1,123 @@
+#include "backend.h"
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QUuid>
+
+MessagesBackend::MessagesBackend(QObject* parent) : QObject(parent) { load(); }
+QString MessagesBackend::storagePath() const {
+    return QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
+        + QStringLiteral("/conversations.json");
+}
+void MessagesBackend::load() {
+    QFile f(storagePath());
+    if (!f.exists()) return; // first run: genuinely empty, nothing seeded
+    if (!f.open(QIODevice::ReadOnly)) {
+        m_error = QStringLiteral("Could not read ") + storagePath(); return;
+    }
+    QJsonParseError err;
+    QJsonDocument doc = QJsonDocument::fromJson(f.readAll(), &err);
+    if (err.error != QJsonParseError::NoError || !doc.isObject()) {
+        m_error = QStringLiteral("Stored conversations file is not valid JSON; left untouched at ")
+            + storagePath(); return;
+    }
+    for (const QJsonValue& v : doc.object().value(QStringLiteral("conversations")).toArray()) {
+        QJsonObject o = v.toObject();
+        QVariantList msgs;
+        for (const QJsonValue& mv : o.value(QStringLiteral("messages")).toArray()) {
+            QJsonObject mo = mv.toObject();
+            msgs << QVariantMap{{QStringLiteral("text"), mo.value(QStringLiteral("text")).toString()},
+                                {QStringLiteral("ts"), mo.value(QStringLiteral("ts")).toString()}};
+        }
+        m_convs << QVariantMap{
+            {QStringLiteral("id"), o.value(QStringLiteral("id")).toString()},
+            {QStringLiteral("name"), o.value(QStringLiteral("name")).toString()},
+            {QStringLiteral("count"), msgs.size()},
+            {QStringLiteral("messages"), msgs}};
+    }
+}
+bool MessagesBackend::save() {
+    QDir().mkpath(QFileInfo(storagePath()).absolutePath());
+    QJsonArray arr;
+    for (const QVariant& v : m_convs) {
+        QVariantMap c = v.toMap(); QJsonArray msgs;
+        for (const QVariant& mv : c.value(QStringLiteral("messages")).toList()) {
+            QVariantMap m = mv.toMap();
+            msgs << QJsonObject{{QStringLiteral("text"), m.value(QStringLiteral("text")).toString()},
+                                {QStringLiteral("ts"), m.value(QStringLiteral("ts")).toString()},
+                                {QStringLiteral("local"), true}};
+        }
+        arr << QJsonObject{{QStringLiteral("id"), c.value(QStringLiteral("id")).toString()},
+                           {QStringLiteral("name"), c.value(QStringLiteral("name")).toString()},
+                           {QStringLiteral("messages"), msgs}};
+    }
+    QSaveFile f(storagePath());
+    if (!f.open(QIODevice::WriteOnly)) {
+        m_error = QStringLiteral("Could not write ") + storagePath(); emit changed(); return false;
+    }
+    f.write(QJsonDocument(QJsonObject{{QStringLiteral("conversations"), arr}}).toJson());
+    if (!f.commit()) {
+        m_error = QStringLiteral("Could not save ") + storagePath(); emit changed(); return false;
+    }
+    m_error.clear(); return true;
+}
+QVariantList MessagesBackend::search(const QString& query) const {
+    QString q = query.trimmed();
+    if (q.isEmpty()) return m_convs;
+    QVariantList out;
+    for (const QVariant& v : m_convs) {
+        QVariantMap c = v.toMap(); bool hit =
+            c.value(QStringLiteral("name")).toString().contains(q, Qt::CaseInsensitive);
+        if (!hit) for (const QVariant& mv : c.value(QStringLiteral("messages")).toList())
+            if (mv.toMap().value(QStringLiteral("text")).toString().contains(q, Qt::CaseInsensitive)) { hit = true; break; }
+        if (hit) out << v;
+    }
+    return out;
+}
+QVariantList MessagesBackend::messagesFor(const QString& id) const {
+    for (const QVariant& v : m_convs)
+        if (v.toMap().value(QStringLiteral("id")).toString() == id)
+            return v.toMap().value(QStringLiteral("messages")).toList();
+    return {};
+}
+QString MessagesBackend::createConversation(const QString& name) {
+    QString n = name.trimmed();
+    if (n.isEmpty()) return QString();
+    QString id = QUuid::createUuid().toString(QUuid::WithoutBraces);
+    m_convs << QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("name"), n},
+                           {QStringLiteral("count"), 0}, {QStringLiteral("messages"), QVariantList{}}};
+    if (!save()) { m_convs.removeLast(); return QString(); }
+    emit changed(); return id;
+}
+bool MessagesBackend::sendMessage(const QString& id, const QString& text) {
+    QString t = text.trimmed();
+    if (t.isEmpty()) return false;
+    for (int i = 0; i < m_convs.size(); ++i) {
+        QVariantMap c = m_convs[i].toMap();
+        if (c.value(QStringLiteral("id")).toString() != id) continue;
+        QVariantList msgs = c.value(QStringLiteral("messages")).toList();
+        msgs << QVariantMap{{QStringLiteral("text"), t},
+            {QStringLiteral("ts"), QDateTime::currentDateTime().toString(QStringLiteral("yyyy-MM-dd hh:mm"))}};
+        c[QStringLiteral("messages")] = msgs;
+        c[QStringLiteral("count")] = msgs.size();
+        QVariantList backup = m_convs; m_convs[i] = c;
+        if (!save()) { m_convs = backup; return false; }
+        emit changed(); return true;
+    }
+    return false;
+}
+bool MessagesBackend::deleteConversation(const QString& id) {
+    for (int i = 0; i < m_convs.size(); ++i)
+        if (m_convs[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            QVariantList backup = m_convs; m_convs.removeAt(i);
+            if (!save()) { m_convs = backup; return false; }
+            emit changed(); return true;
+        }
+    return false;
+}
