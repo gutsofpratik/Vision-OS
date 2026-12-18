@@ -1,0 +1,22 @@
+# Vision OS glass-help package. Monorepo PKGBUILD: builds ../../apps/glass-help in place.
+# Build on Arch:  cd packaging/glass-help && makepkg -f   (glass-ui first)
+pkgname=glass-help
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Vision OS Vision OS Help: The Vision OS handbook, offline"
+arch=('x86_64')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+makedepends=('cmake' 'ninja')
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../../apps/glass-help" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
