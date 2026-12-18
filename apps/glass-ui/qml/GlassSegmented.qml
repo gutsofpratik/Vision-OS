@@ -211,3 +211,21 @@ Rectangle {
         }
     }
     function _select(index) {
+        if (index < 0 || index >= seg.options.length)
+            return
+        var v = seg.options[index].value
+        if (v !== seg.value) {
+            seg.value = v         // commits frame 1, pill tails
+            seg.changed(v)
+        }
+        seg._retargetPill(false)
+    }
+    Keys.onLeftPressed: seg._select(Math.max(0, seg._index - 1))
+    Keys.onRightPressed: seg._select(
+        Math.min(seg.options.length - 1, seg._index + 1))
+    function stepForTest(dtMs) {
+        seg._pillX.stepForTest(dtMs)
+        seg._pillW.stepForTest(dtMs)
+    }
+
+}
