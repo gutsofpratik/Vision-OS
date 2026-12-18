@@ -1,5 +1,6 @@
 #include "backend.h"
 #include <algorithm>
+#include <functional>
 #include <QDate>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -334,12 +335,13 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
 
 WeatherBackend::WeatherBackend(QObject* parent) : QObject(parent) {
     m_locationTimer.setSingleShot(true);
-    m_locationTimer.setInterval(25000);
+    m_locationTimer.setInterval(30000);
     connect(&m_locationTimer, &QTimer::timeout, this, [this] {
         locationFailed(QStringLiteral(
-            "GeoClue2 did not return a location within 25 seconds. "
+            "GeoClue2 did not return a location within 30 seconds "
+            "(check for a system location-authorisation prompt). "
             "Search for a place instead — Weather never guesses your "
-            "location from your IP address."));
+            "location from your IP address."), m_locationGeneration);
     });
     load();
     refreshAll(); // real forecasts for saved places; no-op if none
@@ -871,7 +873,7 @@ QString manualFallback() {
 }
 } // namespace
 
-void WeatherBackend::cleanupLocationClient() {
+void WeatherBackend::stopLocationClient() {
     m_locationTimer.stop();
     if (m_clientPath.isEmpty()) return;
     QDBusConnection bus = QDBusConnection::systemBus();
@@ -879,20 +881,21 @@ void WeatherBackend::cleanupLocationClient() {
                    QStringLiteral("org.freedesktop.GeoClue2.Client"),
                    QStringLiteral("LocationUpdated"), this,
                    SLOT(onLocationUpdated(QDBusObjectPath,QDBusObjectPath)));
+    // Stop, but keep the client object for the next session:
+    // DeleteClient followed by an immediate GetClient races (the
+    // manager can return the client that is being deleted, and the
+    // delete then kills the new session). GeoClue2 removes the
+    // client itself when this connection closes.
     bus.asyncCall(geoClueCall(m_clientPath,
                               QStringLiteral("org.freedesktop.GeoClue2.Client"),
                               QStringLiteral("Stop")));
-    QDBusMessage del = geoClueCall(
-        QStringLiteral("/org/freedesktop/GeoClue2"),
-        QStringLiteral("org.freedesktop.GeoClue2.Manager"),
-        QStringLiteral("DeleteClient"));
-    del << QVariant::fromValue(QDBusObjectPath(m_clientPath));
-    bus.asyncCall(del);
-    m_clientPath.clear();
 }
 
-void WeatherBackend::locationFailed(const QString& note) {
-    cleanupLocationClient();
+void WeatherBackend::locationFailed(const QString& note, int generation) {
+    if (!m_locating) return; // e.g. a queued timeout after success
+    if (generation != m_locationGeneration) return; // stale session
+    ++m_locationGeneration; // invalidate its pending watchers
+    stopLocationClient();
     m_locating = false;
     m_locationReading = false;
     m_locationNote = note;
@@ -902,10 +905,12 @@ void WeatherBackend::locationFailed(const QString& note) {
 void WeatherBackend::useCurrentLocation() {
     if (m_locating) return;
     QDBusConnection bus = QDBusConnection::systemBus();
+    const int generation = ++m_locationGeneration;
     if (!bus.isConnected()) {
+        m_locating = true; // locationFailed expects a live session
         locationFailed(QStringLiteral(
             "No system D-Bus, so GeoClue2 location is unavailable.")
-            + manualFallback());
+            + manualFallback(), generation);
         return;
     }
     m_locating = true;
@@ -913,15 +918,26 @@ void WeatherBackend::useCurrentLocation() {
     m_locationNote = QStringLiteral("Locating via GeoClue2…");
     emit changed();
     m_locationTimer.start();
+    beginLocationSession(generation, false);
+}
+
+void WeatherBackend::beginLocationSession(int generation,
+                                          bool freshClientRetry) {
+    if (!m_clientPath.isEmpty()) {
+        startLocationClient(generation, freshClientRetry);
+        return;
+    }
+    QDBusConnection bus = QDBusConnection::systemBus();
     QDBusMessage getClient = geoClueCall(
         QStringLiteral("/org/freedesktop/GeoClue2"),
         QStringLiteral("org.freedesktop.GeoClue2.Manager"),
         QStringLiteral("GetClient"));
     auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(getClient), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, watcher](QDBusPendingCallWatcher* w) {
+            [this, watcher, generation,
+             freshClientRetry](QDBusPendingCallWatcher* w) {
         w->deleteLater();
-        if (!m_locating) return; // timed out meanwhile
+        if (!m_locating || generation != m_locationGeneration) return;
         QDBusPendingReply<QDBusObjectPath> reply = *w;
         if (reply.isError()) {
             QString name = reply.error().name();
@@ -930,69 +946,83 @@ void WeatherBackend::useCurrentLocation() {
                 || name.contains(QStringLiteral("NoReply")))
                 locationFailed(QStringLiteral(
                     "The GeoClue2 location service is not available on "
-                    "this system.") + manualFallback());
+                    "this system.") + manualFallback(), generation);
             else
                 locationFailed(QStringLiteral("GeoClue2 refused a "
                                               "location client (")
                                + name + QStringLiteral(").")
-                               + manualFallback());
+                               + manualFallback(), generation);
             return;
         }
         m_clientPath = reply.value().path();
+        m_clientConfigured = false;
+        startLocationClient(generation, freshClientRetry);
+    });
+}
+
+void WeatherBackend::startLocationClient(int generation,
+                                         bool freshClientRetry) {
+    QDBusConnection bus = QDBusConnection::systemBus();
+    const bool connected = bus.connect(
+        QStringLiteral("org.freedesktop.GeoClue2"), m_clientPath,
+        QStringLiteral("org.freedesktop.GeoClue2.Client"),
+        QStringLiteral("LocationUpdated"), this,
+        SLOT(onLocationUpdated(QDBusObjectPath,QDBusObjectPath)));
+    if (!connected) {
+        locationFailed(QStringLiteral(
+            "Could not subscribe to GeoClue2 location updates.")
+            + manualFallback(), generation);
+        return;
+    }
+    auto doStart = [this, generation, freshClientRetry]() {
+        if (!m_locating || generation != m_locationGeneration) return;
         QDBusConnection bus = QDBusConnection::systemBus();
-        bus.connect(QStringLiteral("org.freedesktop.GeoClue2"), m_clientPath,
-                    QStringLiteral("org.freedesktop.GeoClue2.Client"),
-                    QStringLiteral("LocationUpdated"), this,
-                    SLOT(onLocationUpdated(QDBusObjectPath,QDBusObjectPath)));
-        // DesktopId must match the installed .desktop file so the
-        // GeoClue2 agent can name (and authorise) this app.
-        // AccuracyLevel 3 = neighbourhood: enough for weather,
-        // without asking for an exact fix.
-        auto setProp = [this, &bus](const QString& prop, const QVariant& v) {
-            QDBusMessage set = geoClueCall(
-                m_clientPath,
-                QStringLiteral("org.freedesktop.DBus.Properties"),
-                QStringLiteral("Set"));
-            set << QStringLiteral("org.freedesktop.GeoClue2.Client") << prop
-                << QVariant::fromValue(QDBusVariant(v));
-            bus.asyncCall(set);
-        };
-        setProp(QStringLiteral("DesktopId"),
-                QStringLiteral("org.glassos.Weather"));
-        setProp(QStringLiteral("RequestedAccuracyLevel"), QVariant(uint(3)));
-        // Same-connection D-Bus calls are ordered, so Start sees the
-        // properties above.
         auto* startWatcher = new QDBusPendingCallWatcher(
             bus.asyncCall(geoClueCall(
                 m_clientPath,
                 QStringLiteral("org.freedesktop.GeoClue2.Client"),
                 QStringLiteral("Start"))), this);
         connect(startWatcher, &QDBusPendingCallWatcher::finished, this,
-                [this, startWatcher](QDBusPendingCallWatcher* sw) {
+                [this, startWatcher, generation,
+                 freshClientRetry](QDBusPendingCallWatcher* sw) {
             sw->deleteLater();
-            if (!m_locating) return;
+            if (!m_locating || generation != m_locationGeneration) return;
             QDBusPendingReply<> reply = *sw;
             if (reply.isError()) {
                 QString name = reply.error().name();
-                if (name.contains(QStringLiteral("NotAuthorized")))
+                if (!freshClientRetry
+                    && (name.contains(QStringLiteral("UnknownObject"))
+                        || name.contains(QStringLiteral("NoReply")))) {
+                    // The kept client died with a GeoClue2 restart:
+                    // forget it and take a fresh one, once.
+                    stopLocationClient();
+                    m_clientPath.clear();
+                    m_clientConfigured = false;
+                    beginLocationSession(generation, true);
+                    return;
+                }
+                if (name.contains(QStringLiteral("NotAuthorized"))
+                    || name.contains(QStringLiteral("AccessDenied")))
                     locationFailed(QStringLiteral(
                         "Location access was not authorised (GeoClue2 "
                         "needs a system location agent to approve "
-                        "Weather).") + manualFallback());
+                        "Weather, or Weather whitelisted in its "
+                        "config).") + manualFallback(), generation);
                 else if (name.contains(
                              QStringLiteral("NoGeolocationAvailable")))
                     locationFailed(QStringLiteral(
                         "GeoClue2 has no location source available on "
-                        "this device.") + manualFallback());
+                        "this device.") + manualFallback(), generation);
                 else
                     locationFailed(QStringLiteral("GeoClue2 could not "
                                                   "start locating (")
                                    + name + QStringLiteral(").")
-                                   + manualFallback());
+                                   + manualFallback(), generation);
                 return;
             }
             // A cached fix may already sit in the Location property;
-            // LocationUpdated covers fresh fixes either way.
+            // readLocation only accepts it when its Timestamp is
+            // fresh. LocationUpdated covers fresh fixes either way.
             QDBusMessage get = geoClueCall(
                 m_clientPath,
                 QStringLiteral("org.freedesktop.DBus.Properties"),
@@ -1002,18 +1032,69 @@ void WeatherBackend::useCurrentLocation() {
             auto* getWatcher = new QDBusPendingCallWatcher(
                 QDBusConnection::systemBus().asyncCall(get), this);
             connect(getWatcher, &QDBusPendingCallWatcher::finished, this,
-                    [this, getWatcher](QDBusPendingCallWatcher* gw) {
+                    [this, getWatcher, generation](
+                        QDBusPendingCallWatcher* gw) {
                 gw->deleteLater();
-                if (!m_locating || m_locationReading) return;
+                if (!m_locating || m_locationReading
+                    || generation != m_locationGeneration)
+                    return;
                 QDBusPendingReply<QDBusVariant> reply = *gw;
                 if (reply.isError()) return; // wait for the signal
                 QString path = reply.value().variant()
                                    .value<QDBusObjectPath>().path();
                 if (!path.isEmpty() && path != QStringLiteral("/"))
-                    readLocation(path);
+                    readLocation(path, generation, true);
             });
         });
-    });
+    };
+    if (m_clientConfigured) {
+        doStart();
+        return;
+    }
+    // DesktopId must match the installed .desktop file so the
+    // GeoClue2 agent can name (and authorise) this app.
+    // AccuracyLevel 3 = neighbourhood: enough for weather, without
+    // asking for an exact fix. Both sets are checked: a failed
+    // DesktopId would otherwise surface later as a misleading
+    // "not authorised".
+    auto setProp = [this, generation](const QString& prop,
+                                      const QVariant& v,
+                                      std::function<void()> next) {
+        QDBusMessage set = geoClueCall(
+            m_clientPath,
+            QStringLiteral("org.freedesktop.DBus.Properties"),
+            QStringLiteral("Set"));
+        set << QStringLiteral("org.freedesktop.GeoClue2.Client") << prop
+            << QVariant::fromValue(QDBusVariant(v));
+        auto* watcher = new QDBusPendingCallWatcher(
+            QDBusConnection::systemBus().asyncCall(set), this);
+        connect(watcher, &QDBusPendingCallWatcher::finished, this,
+                [this, watcher, generation, prop, next](
+                    QDBusPendingCallWatcher* w) {
+            w->deleteLater();
+            if (!m_locating || generation != m_locationGeneration) return;
+            QDBusPendingReply<> reply = *w;
+            if (reply.isError()) {
+                locationFailed(QStringLiteral(
+                    "GeoClue2 rejected the %1 setting (%2), so "
+                    "locating was not started.")
+                    .arg(prop, reply.error().name())
+                    + manualFallback(), generation);
+                return;
+            }
+            next();
+        });
+    };
+    setProp(QStringLiteral("DesktopId"),
+            QStringLiteral("org.glassos.Weather"),
+            [this, setProp, doStart]() {
+                setProp(QStringLiteral("RequestedAccuracyLevel"),
+                        QVariant(uint(3)),
+                        [this, doStart]() {
+                            m_clientConfigured = true;
+                            doStart();
+                        });
+            });
 }
 
 void WeatherBackend::onLocationUpdated(const QDBusObjectPath&,
@@ -1021,10 +1102,11 @@ void WeatherBackend::onLocationUpdated(const QDBusObjectPath&,
     if (!m_locating || m_locationReading) return;
     QString path = newPath.path();
     if (path.isEmpty() || path == QStringLiteral("/")) return;
-    readLocation(path);
+    readLocation(path, m_locationGeneration, false);
 }
 
-void WeatherBackend::readLocation(const QString& locationPath) {
+void WeatherBackend::readLocation(const QString& locationPath,
+                                  int generation, bool fromCache) {
     m_locationReading = true;
     QDBusMessage getAll = geoClueCall(
         locationPath, QStringLiteral("org.freedesktop.DBus.Properties"),
@@ -1033,47 +1115,98 @@ void WeatherBackend::readLocation(const QString& locationPath) {
     auto* watcher = new QDBusPendingCallWatcher(
         QDBusConnection::systemBus().asyncCall(getAll), this);
     connect(watcher, &QDBusPendingCallWatcher::finished, this,
-            [this, watcher](QDBusPendingCallWatcher* w) {
+            [this, watcher, generation, fromCache](
+                QDBusPendingCallWatcher* w) {
         w->deleteLater();
-        if (!m_locating) return;
+        if (!m_locating || generation != m_locationGeneration) return;
         QDBusPendingReply<QVariantMap> reply = *w;
         if (reply.isError()) {
+            if (fromCache) {
+                // Stale cache entry vanished; the signal path is
+                // still live, so keep waiting rather than fail.
+                m_locationReading = false;
+                return;
+            }
             locationFailed(QStringLiteral(
                 "GeoClue2 returned a location that could not be read (")
                 + reply.error().name() + QStringLiteral(").")
-                + manualFallback());
+                + manualFallback(), generation);
             return;
         }
         QVariantMap props = reply.value();
+        const bool haveLat = props.contains(QStringLiteral("Latitude"));
+        const bool haveLon = props.contains(QStringLiteral("Longitude"));
         double lat = props.value(QStringLiteral("Latitude")).toDouble();
         double lon = props.value(QStringLiteral("Longitude")).toDouble();
         double accuracy = props.value(QStringLiteral("Accuracy")).toDouble();
         QString description =
             props.value(QStringLiteral("Description")).toString();
-        if (!props.contains(QStringLiteral("Latitude"))
+        // Missing Longitude must not become lon 0, and NaN must not
+        // slip past the range checks (all NaN comparisons are false).
+        if (!haveLat || !haveLon || !qIsFinite(lat) || !qIsFinite(lon)
             || lat < -90.0 || lat > 90.0 || lon < -180.0 || lon > 180.0) {
+            if (fromCache) { m_locationReading = false; return; }
             locationFailed(QStringLiteral(
                 "GeoClue2 returned an invalid location.")
-                + manualFallback());
+                + manualFallback(), generation);
             return;
         }
-        cleanupLocationClient();
+        if (!qIsFinite(accuracy) || accuracy < 0) accuracy = 0;
+        // Timestamp is seconds since the epoch. A cached fix can be
+        // hours old; presenting it as "current" would be a lie.
+        const qint64 stamp =
+            props.value(QStringLiteral("Timestamp")).toLongLong();
+        const QDateTime fixTime = stamp > 0
+            ? QDateTime::fromSecsSinceEpoch(stamp) : QDateTime();
+        const qint64 ageSecs = fixTime.isValid()
+            ? fixTime.secsTo(QDateTime::currentDateTime()) : -1;
+        if (fromCache && (ageSecs < 0 || ageSecs > 300)) {
+            // Not a fresh fix: keep waiting for LocationUpdated
+            // (the 30 s timer still bounds the wait honestly).
+            m_locationReading = false;
+            return;
+        }
+        const bool fixStale = ageSecs > 300;
+        stopLocationClient();
+        ++m_locationGeneration; // session done; stale watchers die
         m_locating = false;
         m_locationReading = false;
         m_locationNote.clear();
-        applyLocationFix(lat, lon, accuracy, description);
+        if (fixStale)
+            m_locationNote = QStringLiteral(
+                "GeoClue2's newest fix is from %1 (%2 min old), so "
+                "it is marked last-known rather than current.")
+                .arg(fixTime.toString(QStringLiteral("HH:mm")))
+                .arg(ageSecs / 60);
+        else if (accuracy > 10000)
+            m_locationNote = QStringLiteral(
+                "GeoClue2 returned a coarse fix (±%1 km); the "
+                "forecast may be for a nearby area.")
+                .arg(qRound(accuracy / 1000.0));
+        applyLocationFix(lat, lon, accuracy, description, fixTime,
+                         fixStale);
     });
 }
 
 void WeatherBackend::applyLocationFix(double lat, double lon,
                                       double accuracyM,
-                                      const QString& description) {
+                                      const QString& description,
+                                      const QDateTime& fixTime,
+                                      bool fixStale) {
     QString region = QStringLiteral("Current Location · GeoClue2");
-    if (accuracyM > 0)
+    if (accuracyM >= 1000)
+        region = QStringLiteral("Current Location · ±%1 km · GeoClue2")
+                     .arg(accuracyM / 1000.0, 0, 'f', 1);
+    else if (accuracyM > 0)
         region = QStringLiteral("Current Location · ±%1 m · GeoClue2")
                      .arg(qRound(accuracyM));
     if (!description.isEmpty())
         region += QStringLiteral(" · ") + description;
+    // The fix's own time, not "now": an old fix must not look fresh.
+    const QString fixStamp = (fixTime.isValid()
+                                  ? fixTime
+                                  : QDateTime::currentDateTime())
+                                 .toString(QStringLiteral("yyyy-MM-dd HH:mm"));
     int idx = -1;
     for (int i = 0; i < m_places.size(); ++i)
         if (m_places.at(i).toMap()
@@ -1090,15 +1223,14 @@ void WeatherBackend::applyLocationFix(double lat, double lon,
         p[QStringLiteral("name")] = QStringLiteral("Current Location");
         p[QStringLiteral("region")] = region;
         p[QStringLiteral("locationAccuracy")] = accuracyM;
-        p[QStringLiteral("locationStale")] = false;
-        p[QStringLiteral("locationUpdated")] =
-            QDateTime::currentDateTime().toString(
-                QStringLiteral("yyyy-MM-dd HH:mm"));
+        p[QStringLiteral("locationStale")] = fixStale;
+        p[QStringLiteral("locationUpdated")] = fixStamp;
         if (moved) {
             // Old forecast/alerts/AQI describe the old place.
-            p.remove(QStringLiteral("alerts"));
-            p.remove(QStringLiteral("alertsNote"));
-            p.remove(QStringLiteral("aqi"));
+            for (const char* key : {"alerts", "alertsNote",
+                                    "alertsChecked", "aqi", "aqiEu",
+                                    "pm25", "pm10"})
+                p.remove(QLatin1String(key));
             if (p.value(QStringLiteral("hasData")).toBool())
                 p[QStringLiteral("stale")] = true;
         }
@@ -1113,10 +1245,8 @@ void WeatherBackend::applyLocationFix(double lat, double lon,
             {QStringLiteral("stale"), false},
             {QStringLiteral("isCurrentLocation"), true},
             {QStringLiteral("locationAccuracy"), accuracyM},
-            {QStringLiteral("locationStale"), false},
-            {QStringLiteral("locationUpdated"),
-             QDateTime::currentDateTime().toString(
-                 QStringLiteral("yyyy-MM-dd HH:mm"))}};
+            {QStringLiteral("locationStale"), fixStale},
+            {QStringLiteral("locationUpdated"), fixStamp}};
         idx = int(m_places.size()) - 1;
     }
     m_selected = idx;
