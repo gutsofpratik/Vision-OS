@@ -984,3 +984,103 @@ GlassWindow {
                                     Rectangle { width: 1; height: parent.height
                                                 color: Theme.hairline; opacity: 0.7 }
                                     Rectangle { anchors.fill: parent
+                                        visible: col.modelData === Calendar.today
+                                        color: Theme.dark ? Qt.rgba(1,1,1,0.03)
+                                                          : Qt.rgba(0,0,0,0.03) }
+                                    MouseArea { anchors.fill: parent
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onClicked: mouse => {
+                                            if (mouse.button === Qt.RightButton) {
+                                                var h2 = Math.floor(mouse.y / timeline.hourH)
+                                                win.ctxDate = col.modelData
+                                                win.ctxTime = (h2 < 10 ? "0" : "") + h2 + ":00"
+                                                var pt = col.mapToItem(win.contentItem, mouse.x, mouse.y)
+                                                win.ctxX = pt.x; win.ctxY = pt.y
+                                                win.ctxOpen = true
+                                            } else win.selectDate(col.modelData) }
+                                        onDoubleClicked: mouse => {
+                                            var h = Math.floor(mouse.y / timeline.hourH)
+                                            win.openNew(col.modelData,
+                                                (h < 10 ? "0" : "") + h + ":00") } } } }
+                            Repeater { model: win.timedBlocks(timeline.dates, win.rev)
+                                Rectangle { id: blk; required property var modelData
+                                    x: timeline.gutter + blk.modelData.col * timeline.colW
+                                       + 3 + blk.modelData.lane
+                                             * (timeline.colW - 6) / blk.modelData.lanes
+                                    width: (timeline.colW - 6) / blk.modelData.lanes - 2
+                                    y: blk.modelData.start / 60 * timeline.hourH + 1
+                                    height: Math.max(22, (blk.modelData.end
+                                             - blk.modelData.start) / 60 * timeline.hourH - 2)
+                                    radius: 7
+                                    readonly property bool isReminder: blk.modelData.ev.notes.indexOf("[Reminder]") === 0
+                                    color: blk.isReminder ? Qt.rgba(0.55,0.55,0.58,0.35) : Qt.rgba(
+                                        Qt.color(win.colorFor(blk.modelData.ev.color)).r,
+                                        Qt.color(win.colorFor(blk.modelData.ev.color)).g,
+                                        Qt.color(win.colorFor(blk.modelData.ev.color)).b,
+                                        Theme.dark ? 0.38 : 0.26)
+                                    border.color: blk.isReminder ? "#8e8e93" : win.colorFor(blk.modelData.ev.color)
+                                    border.width: 1
+                                    Rectangle { visible: blk.isReminder; width: 13; height: 13; radius: 6.5
+                                        x: 7; y: 7; color: "transparent"
+                                        border.color: Theme.muted; border.width: 1.5 }
+                                    Column { anchors.fill: parent; anchors.margins: 6
+                                             anchors.leftMargin: blk.isReminder ? 26 : 6
+                                             anchors.topMargin: blk.height < 36 ? 0 : 6
+                                             spacing: 1; clip: true
+                                        Text { text: blk.modelData.ev.title
+                                               color: Theme.text; font.family: Theme.font
+                                               font.pixelSize: Theme.callout
+                                               font.weight: Font.DemiBold
+                                               elide: Text.ElideRight; width: parent.width }
+                                        Text { visible: blk.height >= 36
+                                               text: win.timeRange(blk.modelData.ev)
+                                               color: Theme.muted; font.family: Theme.font
+                                               font.pixelSize: 11; elide: Text.ElideRight
+                                               width: parent.width }
+                                        Text { visible: blk.height >= 52
+                                                        && blk.modelData.ev.location.length > 0
+                                               text: blk.modelData.ev.location
+                                               color: Theme.muted; font.family: Theme.font
+                                               font.pixelSize: 11; elide: Text.ElideRight
+                                               width: parent.width } }
+                                    MouseArea { anchors.fill: parent
+                                        onClicked: win.openEdit(blk.modelData.ev) } } }
+                            // now line
+                            Item { visible: timeline.dates.indexOf(Calendar.today) >= 0
+                                   property int tick: win.nowTick
+                                   x: timeline.gutter
+                                      + timeline.dates.indexOf(Calendar.today) * timeline.colW
+                                   width: timeline.colW
+                                   y: win.minutes(Calendar.nowTime()) / 60 * timeline.hourH
+                                   Rectangle { width: parent.width; height: 2
+                                               y: -1; color: win.calRed }
+                                   Rectangle { x: -50; y: -9; width: 46; height: 17; radius: 8
+                                               color: win.calRed
+                                       Text { anchors.centerIn: parent
+                                              text: win.fmt12(Calendar.nowTime())
+                                              color: "white"; font.family: Theme.font
+                                              font.pixelSize: 10; font.weight: Font.DemiBold } } }
+                        } }
+                }
+            }
+        }
+
+        // Agenda inspector: floating grouped panel, 8px inset
+        GlassPanel {
+            id: agenda
+            anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
+            anchors.bottomMargin: 8
+            anchors.right: parent.right; anchors.rightMargin: 8
+            width: (win.viewMode === "day" || win.inspectorOpen) ? 320 : 0
+            visible: width > 4; clip: true; radius: 14
+            color: Theme.grouped; border.width: 0
+            Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                  easing.type: Easing.OutCubic } }
+            Column { anchors.fill: parent; anchors.margins: 16; spacing: 12; visible: !win.inspectorOpen
+                MiniMonth { anchors.horizontalCenter: parent.horizontalCenter }
+                Rectangle { width: parent.width; height: 1; color: Theme.separator }
+                Column { width: parent.width; spacing: 2
+                    Text { text: win.selected === Calendar.today
+                                 ? qsTr("Today")
+                                 : Calendar.dateLabel(win.selected, "dddd")
+                           color: Theme.accent; font.family: Theme.font
