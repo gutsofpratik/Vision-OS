@@ -323,3 +323,130 @@ GlassWindow {
         anchors.leftMargin: Theme.sidebarWidth + 16
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 20
         Row { anchors.right: parent.right; anchors.rightMargin: 16
+              anchors.verticalCenter: parent.verticalCenter; spacing: 10
+            GlassTextField { id: searchField; width: 0; visible: false
+                             placeholder: qsTr("Search for a place")
+                             onTextChanged: {
+                                 win.searchOpen = text.trim().length >= 2
+                                 searchTimer.restart()
+                             }
+                             onAccepted: {
+                                 if (Weather.searchResults.length > 0) {
+                                     Weather.addSearchResult(0)
+                                     text = ""; win.searchOpen = false
+                                 } else if (text.trim().length > 0) {
+                                     Weather.addPlace(text)
+                                     text = ""; win.searchOpen = false
+                                 }
+                             } }
+            Timer { id: searchTimer; interval: 320
+                    onTriggered: Weather.searchPlaces(searchField.text) }
+            GlassSegmented {
+                options: [ { label: "°C", value: "c" },
+                           { label: "°F", value: "f" } ]
+                value: Weather.fahrenheit ? "f" : "c"
+                onChanged: function(v) { Weather.fahrenheit = v === "f" } }
+            GlassGroup {
+                GlassIconButton { icon: "refresh"
+                    label: Weather.busy ? qsTr("Updating") : qsTr("Refresh")
+                    enabled: !Weather.busy
+                    onClicked: Weather.refreshAll() } } }
+    }
+
+    // Click-away layer for the search dropdown.
+    MouseArea { anchors.fill: parent; z: 15; visible: win.searchOpen
+                onClicked: win.searchOpen = false }
+
+    // ---- Search suggestions ------------------------------------------
+    GlassPanel {
+        id: searchPanel
+        z: 16; visible: opacity > 0.01
+        opacity: win.searchOpen ? 1 : 0
+        scale: win.searchOpen ? 1 : 0.98
+        transformOrigin: Item.TopLeft
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        Behavior on scale { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } }
+        anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 6
+        anchors.left: parent.left; anchors.leftMargin: 20
+        width: 340; radius: 14; color: Theme.glassStrong
+        implicitHeight: searchCol.implicitHeight + 12
+        Column { id: searchCol; x: 6; y: 6; width: parent.width - 12
+                 spacing: 2
+            Text { visible: Weather.searching
+                   text: qsTr("Searching…"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   leftPadding: 8; topPadding: 6; bottomPadding: 6 }
+            Text { visible: !Weather.searching
+                           && Weather.searchNote.length > 0
+                   text: Weather.searchNote; color: Theme.muted
+                   wrapMode: Text.Wrap; width: parent.width - 16
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   leftPadding: 8; topPadding: 6; bottomPadding: 6 }
+            Repeater { model: Weather.searchResults
+                Rectangle { id: searchRow
+                            required property var modelData
+                            required property int index
+                            width: searchCol.width; height: 46; radius: 10
+                            color: rowArea.containsMouse ? Theme.selection
+                                                         : "transparent"
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } }
+                    Column { anchors.left: parent.left; anchors.leftMargin: 10
+                             anchors.verticalCenter: parent.verticalCenter
+                             spacing: 1
+                        Text { text: searchRow.modelData.name
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
+                        Text { text: searchRow.modelData.region
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: 11 } }
+                    GlassIcon { anchors.right: parent.right
+                                anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "plus"; width: 16; height: 16
+                                color: Theme.accent }
+                    MouseArea { id: rowArea; anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: {
+                                    Weather.addSearchResult(searchRow.index)
+                                    searchField.text = ""
+                                    win.searchOpen = false
+                                } } } } }
+    }
+
+    Row { anchors.fill: parent
+        // ---- Floating places sidebar ----------------------------------
+        Item { width: Theme.sidebarWidth + 16; height: parent.height
+            GlassSidebar { anchors.fill: parent; anchors.margins: 8
+                color: "#0a2233"; border.color: Qt.rgba(1,1,1,0.14)
+                Flickable { anchors.fill: parent; clip: true
+                            contentHeight: sideCol.height + 24
+                            boundsBehavior: Flickable.StopAtBounds
+                    Column { id: sideCol; x: 12; y: 12
+                             width: parent.width - 24; spacing: 8
+                        Item { width: parent.width; height: 28
+                            TrafficLights { anchors.left: parent.left
+                                            anchors.leftMargin: 2
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            onCloseClicked: win.close()
+                                            onMinimiseClicked: win.showMinimized()
+                                            onZoomClicked: win.toggleMaximised() } }
+                        GlassTextField { width: parent.width; height: 34
+                            placeholder: qsTr("Search")
+                            onTextChanged: { searchField.text = text }
+                            onAccepted: searchField.accepted() }
+                        Row { width: parent.width
+                            Text { text: qsTr("Places"); color: Qt.rgba(1,1,1,0.55)
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead
+                                   font.weight: Font.DemiBold
+                                   leftPadding: 4 }
+                            Item { width: parent.width - 90; height: 1 }
+                            Text { visible: Weather.places.length > 0
+                                   text: Weather.places.length
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        Text { visible: Weather.places.length === 0
+                               width: parent.width; wrapMode: Text.Wrap
+                               color: Theme.muted; font.family: Theme.font
