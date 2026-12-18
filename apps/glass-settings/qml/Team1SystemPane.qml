@@ -466,3 +466,125 @@ Flickable {
     GlassSheet { id: addUserSheet; title: qsTr("Add User")
         sheetWidth: 460; sheetHeight: 356
         Component.onCompleted: {
+            addUserSheet.parent = root.Window.contentItem
+            addUserSheet.anchors.fill = addUserSheet.parent }
+        Column { anchors.fill: parent; spacing: 12
+                Row { spacing: 12
+                    Text { text: qsTr("Full name"); color: Theme.text; width: 118
+                           horizontalAlignment: Text.AlignRight
+                           anchors.verticalCenter: parent.verticalCenter
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 232; height: 30; radius: 15
+                        color: Theme.capsule; border.width: 1
+                        border.color: auName.activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                        opacity: 1
+                        TextInput { id: auName; anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true; enabled: true
+                            echoMode: TextInput.Normal
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        Text { visible: auName.text.length === 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Full name"); color: Theme.muted
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize } } }
+                Row { spacing: 12
+                    Text { text: qsTr("Account name"); color: Theme.text; width: 118
+                           horizontalAlignment: Text.AlignRight
+                           anchors.verticalCenter: parent.verticalCenter
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 232; height: 30; radius: 15
+                        color: Theme.capsule; border.width: 1
+                        border.color: auAcct.activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                        opacity: 1
+                        TextInput { id: auAcct; anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true; enabled: true
+                            echoMode: TextInput.Normal
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        Text { visible: auAcct.text.length === 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Account name"); color: Theme.muted
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize } } }
+                Row { spacing: 12
+                    Text { text: qsTr("Password"); color: Theme.text; width: 118
+                           horizontalAlignment: Text.AlignRight
+                           anchors.verticalCenter: parent.verticalCenter
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 232; height: 30; radius: 15
+                        color: Theme.capsule; border.width: 1
+                        border.color: auPw.activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                        opacity: 0.45
+                        TextInput { id: auPw; anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true; enabled: false
+                            echoMode: TextInput.Password
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        Text { visible: auPw.text.length === 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Backend pending"); color: Theme.muted
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize } } }
+                Row { spacing: 12
+                    Text { text: qsTr("Verify"); color: Theme.text; width: 118
+                           horizontalAlignment: Text.AlignRight
+                           anchors.verticalCenter: parent.verticalCenter
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 232; height: 30; radius: 15
+                        color: Theme.capsule; border.width: 1
+                        border.color: auPw2.activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                        opacity: 0.45
+                        TextInput { id: auPw2; anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true; enabled: false
+                            echoMode: TextInput.Password
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        Text { visible: auPw2.text.length === 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Backend pending"); color: Theme.muted
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize } } }
+                Row { spacing: 12
+                    Text { text: qsTr("Password hint"); color: Theme.text; width: 118
+                           horizontalAlignment: Text.AlignRight
+                           anchors.verticalCenter: parent.verticalCenter
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 232; height: 30; radius: 15
+                        color: Theme.capsule; border.width: 1
+                        border.color: auHint.activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                        opacity: 0.45
+                        TextInput { id: auHint; anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: TextInput.AlignVCenter
