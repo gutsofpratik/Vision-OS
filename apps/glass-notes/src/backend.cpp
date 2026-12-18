@@ -568,17 +568,34 @@ int NotesBackend::folderCount(const QString& folder) const {
     return n;
 }
 QVariantList NotesBackend::tags() const {
-    // Canonical casing = first seen; count over non-deleted notes.
+    // Count over non-deleted notes. Display casing is the most-used
+    // one (notes may carry #Work and #work; the sidebar shows one
+    // name), ties broken deterministically so it never flip-flops
+    // with list order.
     QStringList names;
-    QHash<QString, int> counts; // lower-cased name -> count
+    QHash<QString, int> counts;       // lower-cased name -> count
+    QHash<QString, QHash<QString, int>> casings;
     for (const QVariant& v : m_notes) {
         const QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("deleted")).toBool()) continue;
         for (const QString& t : noteTags(m)) {
             const QString key = t.toLower();
-            if (!counts.contains(key)) names << t;
             counts[key] = counts.value(key) + 1;
+            casings[key][t] = casings[key].value(t) + 1;
         }
+    }
+    for (auto it = casings.constBegin(); it != casings.constEnd(); ++it) {
+        QString best;
+        int bestCount = -1;
+        for (auto c = it.value().constBegin(); c != it.value().constEnd();
+             ++c) {
+            if (c.value() > bestCount
+                || (c.value() == bestCount && c.key() < best)) {
+                best = c.key();
+                bestCount = c.value();
+            }
+        }
+        names << best;
     }
     std::sort(names.begin(), names.end(),
               [](const QString& a, const QString& b) {
