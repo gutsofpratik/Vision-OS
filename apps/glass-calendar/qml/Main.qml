@@ -460,8 +460,17 @@ GlassWindow {
                    win.selectDate(win.ctxDate)
                    win.openNew(win.ctxDate, win.ctxTime) } }
     onCtxOpenChanged: if (win.ctxOpen) win.ctxHighlight = 0
-    Shortcut { sequence: "Escape"; enabled: win.query.length > 0 && !editor.visible
-               onActivated: { win.query = ""; searchField.text = "" } }
+    Shortcut { sequence: "Escape"
+               enabled: win.inspectorOpen && !win.ctxOpen && !editor.visible
+               onActivated: { win.inspectorOpen = false
+                              viewSeg.forceActiveFocus() } }
+    Shortcut { sequence: "Escape"
+               enabled: (win.query.length > 0 || win.searchOpen)
+                        && !win.inspectorOpen && !win.ctxOpen
+                        && !editor.visible
+               onActivated: { win.query = ""; searchField.text = ""
+                              win.searchOpen = false
+                              searchBtn.forceActiveFocus() } }
 
     // ---- small components --------------------------------------------
     component Field: Rectangle {
@@ -599,7 +608,7 @@ GlassWindow {
                                                       easing.type: Easing.OutCubic } }
                 onTextChanged: win.query = text }
             GlassGroup { pad: 3; visible: !win.searchOpen
-                GlassIconButton { icon: "search"; label: qsTr("Search")
+                GlassIconButton { id: searchBtn; icon: "search"; label: qsTr("Search")
                     implicitWidth: 30; implicitHeight: 28
                     onClicked: { win.searchOpen = true; searchField.forceFocus() } } }
             GlassGroup { pad: 3
@@ -685,6 +694,12 @@ GlassWindow {
         property bool selected: false
         signal toggled()
         width: parent ? parent.width : 192; height: 28; radius: 8
+        objectName: "localFocus"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: crow.toggled()
+        Keys.onReturnPressed: crow.toggled()
+        border.width: crow.activeFocus ? 2 : 0
+        border.color: Theme.accent
         color: crow.selected ? Theme.sidebarSelection
              : (crowArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -711,6 +726,17 @@ GlassWindow {
     component MiniMonth: Column {
         id: mini
         width: 196; spacing: 6
+        // One Tab stop for the whole month (42 day cells would bury
+        // Tab order); arrows move the selected day, Return opens it.
+        objectName: "localFocus"
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Grouping
+        Accessible.name: qsTr("Mini month")
+        Keys.onLeftPressed: win.selectDate(Calendar.addDays(win.selected, -1))
+        Keys.onRightPressed: win.selectDate(Calendar.addDays(win.selected, 1))
+        Keys.onUpPressed: win.selectDate(Calendar.addDays(win.selected, -7))
+        Keys.onDownPressed: win.selectDate(Calendar.addDays(win.selected, 7))
+        Keys.onReturnPressed: win.viewMode = "day"
         Row { width: parent.width
             GlassIconButton { icon: "chevron-left"; label: qsTr("Previous month")
                 implicitWidth: 24; implicitHeight: 22
@@ -738,6 +764,10 @@ GlassWindow {
                     width: mini.width / 7; height: 22
                     Rectangle { anchors.centerIn: parent
                         width: 20; height: 20; radius: 10
+                        border.width: mini.activeFocus
+                                      && win.selected === md.modelData.date
+                                      ? 2 : 0
+                        border.color: Theme.accent
                         color: md.modelData.isToday ? win.calRed
                              : (win.selected === md.modelData.date
                                 ? Theme.selection
