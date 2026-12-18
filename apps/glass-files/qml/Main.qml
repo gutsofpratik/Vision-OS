@@ -15,7 +15,8 @@ import GlassFiles
 // other-volume copies. macOS-first, no ribbon.
 GlassWindow {
     id: win
-    width: 1080; height: 680; visible: true; title: qsTr("Files")
+    width: 1080; height: 680; minimumWidth: 1020; minimumHeight: 560
+    visible: true; title: qsTr("Files")
     color: "transparent" // Liquid Glass body from GlassWindow
     property bool dualPane: Files.dualPane
     property int activePane: 0
@@ -189,6 +190,9 @@ GlassWindow {
                     enabled: win.activeModel.canGoForward; onClicked: win.activeModel.goForward() } }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
                 Text { text: win.folderTitle(); color: Theme.text
+                    width: Math.min(implicitWidth,
+                                    Math.max(90, win.width - 912))
+                    elide: Text.ElideRight
                     font.family: Theme.font; font.pixelSize: Theme.title3
                     font.weight: Font.DemiBold }
                 Text { text: qsTr("%1 items").arg(win.activeModel.count)
@@ -228,7 +232,7 @@ GlassWindow {
                 GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("More")
                     onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
                                  bgMenu.openAt(p.x, p.y + 6) } } }
-            SearchPill { id: searchField; width: 170
+            SearchPill { id: searchField; width: win.width < 1100 ? 150 : 170
                 onTextChanged: win.activeModel.filter = text } }
     }
     Item { id: content
@@ -305,6 +309,8 @@ GlassWindow {
         anchors.right: parent.right; anchors.rightMargin: 8
         height: 32; radius: 16; color: Theme.capsule
         Row { anchors.left: parent.left; anchors.leftMargin: 12
+            anchors.right: pathStatus.left; anchors.rightMargin: 10
+            clip: true
             anchors.verticalCenter: parent.verticalCenter; spacing: 2
             visible: win.activeModel.tagFilter.length === 0 && win.activeModel.specialMode.length === 0
             Repeater { model: (win.activeModel.path, win.activeModel.pathParts())
@@ -312,8 +318,10 @@ GlassWindow {
                     required property int index
                     required property string modelData
                     visible: crumb.index % 2 === 0
-                    width: visible ? crumbText.implicitWidth + 20 : 0; height: 22
+                    width: visible ? crumbText.width + 20 : 0; height: 22
                     Text { id: crumbText; anchors.left: parent.left
+                        width: Math.min(implicitWidth, 160)
+                        elide: Text.ElideMiddle
                         anchors.verticalCenter: parent.verticalCenter
                         text: crumb.modelData
                         color: crumb.index >= win.activeModel.pathParts().length - 2
@@ -356,8 +364,11 @@ GlassWindow {
             text: win.activeModel.specialMode === "recents" ? qsTr("Recently opened files")
                   : qsTr("Files tagged “%1”").arg(win.activeModel.tagFilter)
             color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead }
-        Text { anchors.right: parent.right; anchors.rightMargin: 14
+        Text { id: pathStatus
+            anchors.right: parent.right; anchors.rightMargin: 14
             anchors.verticalCenter: parent.verticalCenter
+            width: Math.min(implicitWidth, parent.width * 0.42)
+            elide: Text.ElideRight; horizontalAlignment: Text.AlignRight
             text: win.selectedRows.length > 0
                   ? qsTr("%1 of %2 selected").arg(win.selectedRows.length).arg(win.activeModel.count)
                     + (win.activeModel.selectionSummary(win.selectedRows).length > 0
