@@ -113,3 +113,15 @@ GlassSidebar {
                         font.weight: Files.tagFilter === tagItem.modelData
                                      ? Font.DemiBold : Font.Normal }
                     MouseArea { id: tagArea; anchors.fill: parent; hoverEnabled: true
+                        onClicked: Files.showTag(tagItem.modelData) }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: tagItem.modelData } }
+            Text { visible: Files.allTags.length === 0
+                text: qsTr("No tags yet. Select a file and add one in the inspector.")
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.subhead
+                wrapMode: Text.WordWrap; width: parent.width - 8
+                leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
+        }
+    }
+}
