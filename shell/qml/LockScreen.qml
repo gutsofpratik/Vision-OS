@@ -56,7 +56,7 @@ Window {
     property var topNotifs: []
     property var notifBuffer: []
     function refreshNotifs() {
-        var items = Notifications.items
+        var items = Notifications.lockItems
         win.notifBuffer = []
         for (var i = 0; i < items.length && i < 3; ++i)
             win.notifBuffer.push(items[i])
