@@ -724,3 +724,160 @@ void SettingsBackend::setDefaultSoundDevice(int id) {
 static int readIntFile(const QString& path, bool& ok) {
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) { ok = false; return 0; }
+    const int v = QString::fromUtf8(f.readAll()).trimmed().toInt(&ok);
+    return v;
+}
+void SettingsBackend::refreshDisplay() {
+    QVariantList lights;
+    const QDir base(QStringLiteral("/sys/class/backlight"));
+    const QStringList names = base.entryList(QDir::Dirs | QDir::NoDotAndDotDot,
+                                             QDir::Name);
+    for (const QString& name : names) {
+        bool okCur = false, okMax = false;
+        const QString dir = base.filePath(name);
+        const int cur = readIntFile(dir + QStringLiteral("/brightness"), okCur);
+        const int max = readIntFile(dir + QStringLiteral("/max_brightness"), okMax);
+        if (!okCur || !okMax || max <= 0) continue;
+        QVariantMap m;
+        m[QStringLiteral("name")] = name;
+        m[QStringLiteral("percent")] = qRound(100.0 * cur / max);
+        m[QStringLiteral("writable")] =
+            QFileInfo(dir + QStringLiteral("/brightness")).isWritable();
+        lights.append(m);
+    }
+    m_backlights = lights;
+    QVariantList scr;
+    for (QScreen* s : QGuiApplication::screens()) {
+        QVariantMap m;
+        m[QStringLiteral("name")] = s->name();
+        m[QStringLiteral("width")] = s->geometry().width();
+        m[QStringLiteral("height")] = s->geometry().height();
+        m[QStringLiteral("refreshHz")] = qRound(s->refreshRate());
+        m[QStringLiteral("primary")] = (s == QGuiApplication::primaryScreen());
+        m[QStringLiteral("scale")] = s->devicePixelRatio();
+        scr.append(m);
+    }
+    m_screens = scr;
+    emit displayChanged();
+}
+void SettingsBackend::setBrightness(const QString& name, int percent) {
+    // Floor of 1%: a 0% write can black out the only screen.
+    percent = qBound(1, percent, 100);
+    if (name.isEmpty() || name.contains(QLatin1Char('/'))
+            || name.contains(QStringLiteral(".."))) {
+        m_displayError = tr("Invalid backlight name: %1").arg(name);
+        emit displayChanged(); return;
+    }
+    const QString dir = QStringLiteral("/sys/class/backlight/") + name;
+    bool okMax = false;
+    const int max = readIntFile(dir + QStringLiteral("/max_brightness"), okMax);
+    if (!okMax || max <= 0) {
+        m_displayError = tr("Backlight %1 vanished or reports no maximum.").arg(name);
+        emit displayChanged(); return;
+    }
+    m_displayError.clear();
+    const QString brightnessPath = dir + QStringLiteral("/brightness");
+    if (QFileInfo(brightnessPath).isWritable()) {
+        QFile f(brightnessPath);
+        const int raw = qMax(1, qRound(percent / 100.0 * max));
+        if (!f.open(QIODevice::WriteOnly | QIODevice::Text) ||
+            f.write(QByteArray::number(raw)) < 0) {
+            m_displayError = tr("Writing %1 failed: %2")
+                                 .arg(brightnessPath, f.errorString());
+            emit displayChanged(); return;
+        }
+        f.close();
+        refreshDisplay(); // slider settles on the value read back
+        return;
+    }
+    if (!QStandardPaths::findExecutable(QStringLiteral("brightnessctl")).isEmpty()) {
+        if (m_displayBusy) return;
+        m_displayBusy = true; emit displayChanged();
+        run(QStringLiteral("brightnessctl"),
+            {QStringLiteral("-d"), name, QStringLiteral("set"),
+             QString::number(percent) + QStringLiteral("%")}, 8000,
+            QStringLiteral("Install brightnessctl."), [this](const CmdResult& r) {
+            m_displayBusy = false;
+            if (!r.ok) m_displayError = r.error;
+            emit displayChanged();
+            refreshDisplay();
+        });
+        return;
+    }
+    // Neither route exists: attempt the write anyway so the pane shows
+    // the exact OS error, plus what would fix it. No fake success.
+    QFile f(brightnessPath);
+    QString osError;
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) osError = f.errorString();
+    else { f.write(QByteArray::number(qMax(1, qRound(percent / 100.0 * max))));
+           osError = f.errorString(); f.close(); refreshDisplay(); return; }
+    m_displayError = tr("Cannot set brightness: %1 (%2). brightnessctl is "
+                        "not installed and the backlight is not writable by "
+                        "your user — this needs brightnessctl in the ISO or "
+                        "a logind SetBrightness backend.")
+                         .arg(osError, brightnessPath);
+    emit displayChanged();
+}
+
+// --- General ----------------------------------------------------------------
+QString SettingsBackend::hostName() const { return QSysInfo::machineHostName(); }
+QString SettingsBackend::osName() const { return QSysInfo::prettyProductName(); }
+QString SettingsBackend::kernel() const {
+    return QSysInfo::kernelType() + QLatin1Char(' ') + QSysInfo::kernelVersion();
+}
+QString SettingsBackend::cpuArch() const { return QSysInfo::currentCpuArchitecture(); }
+QString SettingsBackend::qtVersion() const { return QString::fromLatin1(qVersion()); }
+QString SettingsBackend::userName() const {
+    QString u = qEnvironmentVariable("USER");
+    if (u.isEmpty()) u = qEnvironmentVariable("LOGNAME");
+    if (u.isEmpty()) {
+        if (const passwd* pw = getpwuid(getuid()))
+            u = QString::fromUtf8(pw->pw_name);
+    }
+    return u.isEmpty() ? tr("(unknown)") : u;
+}
+QString SettingsBackend::homePath() const { return QDir::homePath(); }
+
+QString SettingsBackend::uptime() const {
+    QFile f(QStringLiteral("/proc/uptime"));
+    if (!f.open(QIODevice::ReadOnly)) return tr("Unknown");
+    const qint64 secs = qint64(QString::fromUtf8(f.readAll())
+                                   .split(QLatin1Char(' ')).first().toDouble());
+    if (secs <= 0) return tr("Unknown");
+    const qint64 d = secs / 86400, h = (secs % 86400) / 3600, m = (secs % 3600) / 60;
+    if (d > 0) return tr("%1d %2h %3m").arg(d).arg(h).arg(m);
+    if (h > 0) return tr("%1h %2m").arg(h).arg(m);
+    return tr("%1m").arg(m);
+}
+QString SettingsBackend::memory() const {
+    QFile f(QStringLiteral("/proc/meminfo"));
+    if (!f.open(QIODevice::ReadOnly)) return tr("Unknown");
+    qint64 totalKb = 0, availKb = 0;
+    for (const QString& line : QString::fromUtf8(f.readAll()).split(QLatin1Char('\n'))) {
+        if (line.startsWith(QStringLiteral("MemTotal:")))
+            totalKb = line.split(QRegularExpression(QStringLiteral("\\s+")),
+                                 Qt::SkipEmptyParts).value(1).toLongLong();
+        if (line.startsWith(QStringLiteral("MemAvailable:")))
+            availKb = line.split(QRegularExpression(QStringLiteral("\\s+")),
+                                 Qt::SkipEmptyParts).value(1).toLongLong();
+    }
+    if (totalKb <= 0) return tr("Unknown");
+    auto gb = [](qint64 kb) { return QString::number(kb / 1048576.0, 'f', 1); };
+    return availKb > 0 ? tr("%1 GB of %2 GB available").arg(gb(availKb), gb(totalKb))
+                       : tr("%1 GB").arg(gb(totalKb));
+}
+
+static QString readTextFile(const QString& path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly)
+        ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+}
+QString SettingsBackend::processor() const {
+    for (const QString& line : readTextFile(QStringLiteral("/proc/cpuinfo"))
+                                    .split(QLatin1Char('\n')))
+        if (line.startsWith(QStringLiteral("model name")))
+            return line.section(QLatin1Char(':'), 1).trimmed().simplified();
+    return tr("Unknown");
+}
+QString SettingsBackend::graphics() const {
+    static const QMap<QString, QString> vendors = {
