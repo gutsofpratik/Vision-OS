@@ -658,3 +658,113 @@ GlassWindow {
                                     placeholder: win.renamingFolder.length > 0
                                                  ? qsTr("Rename folder")
                                                  : qsTr("New folder")
+                                    onAccepted: folderAdd.clicked() }
+                            GlassGroup {
+                                GlassIconButton { id: folderAdd
+                                    icon: win.renamingFolder.length > 0
+                                          ? "check" : "plus"
+                                    label: win.renamingFolder.length > 0
+                                           ? qsTr("Save folder")
+                                           : qsTr("Add folder")
+                                    onClicked: {
+                                        if (folderField.text.trim().length === 0) return
+                                        if (win.renamingFolder.length > 0) {
+                                            if (Notes.renameFolder(win.renamingFolder,
+                                                                   folderField.text)) {
+                                                if (win.folder === win.renamingFolder)
+                                                    win.folder = folderField.text.trim()
+                                                win.renamingFolder = ""
+                                                folderField.text = "" }
+                                        } else if (Notes.createFolder(folderField.text)) {
+                                            win.folder = folderField.text.trim()
+                                            folderField.text = "" } } } } }
+                        Text { visible: Notes.error.length > 0
+                               text: Notes.error; color: Theme.danger
+                               font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               width: parent.width; wrapMode: Text.Wrap }
+                    } } }
+        }
+
+        // Note list
+        Item {
+            width: 302; height: parent.height
+            Column { anchors.fill: parent
+                     anchors.leftMargin: Theme.margin
+                     anchors.rightMargin: 12
+                     anchors.topMargin: Theme.toolbarHeight + 14; anchors.bottomMargin: 12
+                     spacing: 10
+                Row { width: parent.width; spacing: 8
+                    visible: win.folder === "Recently Deleted"
+                             && win.listFor(win.rev).length > 0
+                    Text { width: parent.width - 44
+                           text: qsTr("Recently Deleted")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter }
+                    GlassGroup {
+                        visible: win.folder === "Recently Deleted"
+                                 && win.listFor(win.rev).length > 0
+                        anchors.verticalCenter: parent.verticalCenter
+                        GlassIconButton { icon: "trash"
+                            label: qsTr("Empty Recently Deleted")
+                            onClicked: emptyTrashDialog.open() } } }
+                Flickable { width: parent.width
+                            height: parent.height - 76; clip: true
+                            contentHeight: listCol.implicitHeight
+                    Flow { id: listCol; width: parent.width
+                           spacing: win.viewMode === "gallery" ? 10 : 2
+                        Item { width: parent.width; height: 320
+                            visible: win.listFor(win.rev).length === 0
+                            Column { anchors.centerIn: parent; spacing: 6
+                                Text { anchors.horizontalCenter: parent.horizontalCenter
+                                       text: win.query.trim().length > 0
+                                             ? qsTr("No matches")
+                                             : win.folder === "Recently Deleted"
+                                               ? qsTr("Nothing deleted")
+                                               : win.folder === "Pinned"
+                                                 ? qsTr("No pinned notes")
+                                                 : qsTr("No Notes")
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.title3 }
+                                Text { anchors.horizontalCenter: parent.horizontalCenter
+                                       visible: win.query.trim().length > 0
+                                                || win.folder === "Recently Deleted"
+                                       text: win.query.trim().length > 0
+                                             ? qsTr("Nothing matches “%1”.").arg(win.query)
+                                             : qsTr("Deleted notes wait here until restored or erased.")
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout } } }
+                        Repeater { model: win.listFor(win.rev)
+                            Rectangle { id: card; required property var modelData
+                                width: win.viewMode === "gallery"
+                                       ? (listCol.width - 10) / 2 : listCol.width
+                                radius: 10
+                                height: win.viewMode === "gallery" ? 150
+                                        : cardCol.implicitHeight + 20
+                                border.color: win.viewMode === "gallery"
+                                              ? Theme.hairline : "transparent"
+                                border.width: 1
+                                color: win.selectedId === card.modelData.id
+                                       ? Theme.selection
+                                       : (cardArea.containsMouse ? Theme.hover
+                                          : "transparent")
+                                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                Column { id: cardCol
+                                    anchors.left: parent.left; anchors.leftMargin: 12
+                                    anchors.right: parent.right; anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 3
+                                    Row { width: parent.width; spacing: 6
+                                        GlassIcon { visible: card.modelData.pinned
+                                               name: "star"; color: Theme.accent
+                                               width: 12; height: 12
+                                               anchors.verticalCenter: parent.verticalCenter }
+                                        Text { text: card.modelData.title.length > 0
+                                                     ? card.modelData.title
+                                                     : qsTr("Untitled")
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.pixelSize: 14
+                                               font.weight: Font.DemiBold
+                                               elide: Text.ElideRight
