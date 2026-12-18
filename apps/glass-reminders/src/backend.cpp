@@ -91,6 +91,32 @@ RemindersBackend::RemindersBackend(QObject* parent) : QObject(parent) {
             m[QStringLiteral("notes")] = QString();
             dirty = true;
         }
+        // Pre-subtasks schema (or hand-edited JSON): normalise to a
+        // list of {id, title, done, created, completedAt} maps.
+        {
+            QVariantList subs;
+            for (const QVariant& sv :
+                 m.value(QStringLiteral("subtasks")).toList()) {
+                QVariantMap s = sv.toMap();
+                if (s.value(QStringLiteral("title")).toString()
+                        .trimmed().isEmpty())
+                    continue;
+                if (s.value(QStringLiteral("id")).toString().isEmpty())
+                    s[QStringLiteral("id")] = newId();
+                s[QStringLiteral("title")] =
+                    s.value(QStringLiteral("title")).toString().trimmed();
+                s[QStringLiteral("done")] =
+                    s.value(QStringLiteral("done")).toBool();
+                if (!s.contains(QStringLiteral("created")))
+                    s[QStringLiteral("created")] = QString();
+                if (!s.contains(QStringLiteral("completedAt")))
+                    s[QStringLiteral("completedAt")] = QString();
+                subs << s;
+            }
+            if (subs != m.value(QStringLiteral("subtasks")).toList())
+                dirty = true;
+            m[QStringLiteral("subtasks")] = subs;
+        }
         const QString lid = m.value(QStringLiteral("listId")).toString();
         bool known = false;
         for (const QVariant& lv : m_lists)
@@ -222,7 +248,8 @@ QString RemindersBackend::addItem(const QString& title, const QString& due,
         {QStringLiteral("early"), QStringLiteral("None")},
         {QStringLiteral("location"), QString()},
         {QStringLiteral("tags"), QString()},
-        {QStringLiteral("url"), QString()}};
+        {QStringLiteral("url"), QString()},
+        {QStringLiteral("subtasks"), QVariantList{}}};
     persist();
     return m_error.isEmpty() ? id : QString();
 }
@@ -281,6 +308,23 @@ void RemindersBackend::toggleDone(const QString& id) {
             m[QStringLiteral("completedAt")] =
                 done ? QDateTime::currentDateTime().toString(Qt::ISODate)
                      : QString();
+            // Completing a reminder completes its subtasks (macOS).
+            // Reopening the parent leaves subtasks as they are, so a
+            // checklist finished earlier is not silently un-finished.
+            if (done) {
+                QVariantList subs =
+                    m.value(QStringLiteral("subtasks")).toList();
+                for (QVariant& sv : subs) {
+                    QVariantMap s = sv.toMap();
+                    if (!s.value(QStringLiteral("done")).toBool()) {
+                        s[QStringLiteral("done")] = true;
+                        s[QStringLiteral("completedAt")] =
+                            QDateTime::currentDateTime().toString(Qt::ISODate);
+                        sv = s;
+                    }
+                }
+                m[QStringLiteral("subtasks")] = subs;
+            }
             v = m;
             // Repeating reminder: completing it spawns the next occurrence
             // (due advanced past now, missed cycles skipped) and keeps the
@@ -310,6 +354,18 @@ void RemindersBackend::toggleDone(const QString& id) {
                         : next.toString(QStringLiteral("yyyy-MM-dd HH:mm"));
                     spawn[QStringLiteral("created")] =
                         QDateTime::currentDateTime().toString(Qt::ISODate);
+                    // The next occurrence gets the checklist fresh:
+                    // same subtasks, all open, new ids.
+                    QVariantList subs =
+                        spawn.value(QStringLiteral("subtasks")).toList();
+                    for (QVariant& sv : subs) {
+                        QVariantMap s = sv.toMap();
+                        s[QStringLiteral("id")] = newId();
+                        s[QStringLiteral("done")] = false;
+                        s[QStringLiteral("completedAt")] = QString();
+                        sv = s;
+                    }
+                    spawn[QStringLiteral("subtasks")] = subs;
                 }
             }
             break;
@@ -343,6 +399,127 @@ void RemindersBackend::clearDone() {
     for (const QVariant& v : m_items)
         if (!v.toMap().value(QStringLiteral("done")).toBool()) keep << v;
     m_items = keep;
+    persist();
+}
+
+// Runs `fn` on the subtask list of the item with `parentId`, then
+// persists. Returns false (with `error` set) when there is no such
+// reminder, so callers never silently edit nothing.
+namespace {
+template <typename Fn>
+bool editSubtasks(QVariantList& items, const QString& parentId, Fn fn) {
+    for (QVariant& v : items) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == parentId) {
+            QVariantList subs = m.value(QStringLiteral("subtasks")).toList();
+            fn(subs);
+            m[QStringLiteral("subtasks")] = subs;
+            v = m;
+            return true;
+        }
+    }
+    return false;
+}
+int subtaskIndex(const QVariantList& subs, const QString& subtaskId) {
+    for (int i = 0; i < subs.size(); ++i)
+        if (subs[i].toMap().value(QStringLiteral("id")).toString()
+            == subtaskId)
+            return i;
+    return -1;
+}
+} // namespace
+
+QVariantList RemindersBackend::subtasks(const QString& parentId) const {
+    for (const QVariant& v : m_items) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() == parentId)
+            return m.value(QStringLiteral("subtasks")).toList();
+    }
+    return {};
+}
+QString RemindersBackend::addSubtask(const QString& parentId,
+                                     const QString& title) {
+    if (title.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Give the subtask a title first.");
+        emit changed();
+        return QString();
+    }
+    const QString id = newId();
+    const bool found = editSubtasks(m_items, parentId,
+        [&](QVariantList& subs) {
+            subs << QVariantMap{
+                {QStringLiteral("id"), id},
+                {QStringLiteral("title"), title.trimmed()},
+                {QStringLiteral("done"), false},
+                {QStringLiteral("created"),
+                 QDateTime::currentDateTime().toString(Qt::ISODate)},
+                {QStringLiteral("completedAt"), QString()}};
+        });
+    if (!found) {
+        m_error = QStringLiteral("That reminder no longer exists.");
+        emit changed();
+        return QString();
+    }
+    persist();
+    return m_error.isEmpty() ? id : QString();
+}
+void RemindersBackend::toggleSubtask(const QString& parentId,
+                                     const QString& subtaskId) {
+    editSubtasks(m_items, parentId, [&](QVariantList& subs) {
+        const int i = subtaskIndex(subs, subtaskId);
+        if (i < 0) return;
+        QVariantMap s = subs[i].toMap();
+        const bool done = !s.value(QStringLiteral("done")).toBool();
+        s[QStringLiteral("done")] = done;
+        s[QStringLiteral("completedAt")] =
+            done ? QDateTime::currentDateTime().toString(Qt::ISODate)
+                 : QString();
+        subs[i] = s;
+    });
+    persist();
+}
+void RemindersBackend::renameSubtask(const QString& parentId,
+                                     const QString& subtaskId,
+                                     const QString& title) {
+    if (title.trimmed().isEmpty()) {
+        m_error = QStringLiteral("Give the subtask a title first.");
+        emit changed();
+        return;
+    }
+    editSubtasks(m_items, parentId, [&](QVariantList& subs) {
+        const int i = subtaskIndex(subs, subtaskId);
+        if (i < 0) return;
+        QVariantMap s = subs[i].toMap();
+        s[QStringLiteral("title")] = title.trimmed();
+        subs[i] = s;
+    });
+    persist();
+}
+void RemindersBackend::removeSubtask(const QString& parentId,
+                                     const QString& subtaskId) {
+    editSubtasks(m_items, parentId, [&](QVariantList& subs) {
+        const int i = subtaskIndex(subs, subtaskId);
+        if (i >= 0) subs.removeAt(i);
+    });
+    persist();
+}
+void RemindersBackend::moveSubtask(const QString& parentId,
+                                   const QString& subtaskId, int delta) {
+    editSubtasks(m_items, parentId, [&](QVariantList& subs) {
+        const int i = subtaskIndex(subs, subtaskId);
+        const int j = qBound(0, i + delta, int(subs.size()) - 1);
+        if (i >= 0 && i != j) subs.move(i, j);
+    });
+    persist();
+}
+void RemindersBackend::clearCompletedSubtasks(const QString& parentId) {
+    editSubtasks(m_items, parentId, [](QVariantList& subs) {
+        QVariantList keep;
+        for (const QVariant& sv : subs)
+            if (!sv.toMap().value(QStringLiteral("done")).toBool())
+                keep << sv;
+        subs = keep;
+    });
     persist();
 }
 
@@ -425,7 +602,18 @@ QVariantList RemindersBackend::filtered(const QString& mode,
                 break;
             }
         }
-        if (!q.isEmpty()
+        bool subtaskMatch = false;
+        int subtaskDone = 0;
+        const QVariantList subs = m.value(QStringLiteral("subtasks")).toList();
+        for (const QVariant& sv : subs) {
+            const QVariantMap s = sv.toMap();
+            if (s.value(QStringLiteral("done")).toBool()) ++subtaskDone;
+            if (!q.isEmpty()
+                && s.value(QStringLiteral("title")).toString()
+                       .toLower().contains(q))
+                subtaskMatch = true;
+        }
+        if (!q.isEmpty() && !subtaskMatch
             && !m.value(QStringLiteral("title")).toString().toLower().contains(q)
             && !m.value(QStringLiteral("notes")).toString().toLower().contains(q)
             && !m.value(QStringLiteral("tags")).toString().toLower().contains(q)
@@ -455,6 +643,9 @@ QVariantList RemindersBackend::filtered(const QString& mode,
         row[QStringLiteral("dueLabel")] = dueLabel(due, overdue);
         row[QStringLiteral("listName")] = listName;
         row[QStringLiteral("listColor")] = listColor;
+        row[QStringLiteral("subtaskTotal")] = int(subs.size());
+        row[QStringLiteral("subtaskDone")] = subtaskDone;
+        row[QStringLiteral("subtaskOpen")] = int(subs.size()) - subtaskDone;
         out << row;
     }
     return out;
