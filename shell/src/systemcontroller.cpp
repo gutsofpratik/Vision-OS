@@ -5,6 +5,12 @@
 #include <QGuiApplication>
 #include <QMetaObject>
 #include <QProcess>
+#ifdef __linux__
+#include <fcntl.h>
+#include <linux/input.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#endif
 #ifdef GLASS_HAVE_PAM
 #include <security/pam_appl.h>
 #include <cstdlib>
@@ -13,7 +19,95 @@
 #include <thread>
 #include <unistd.h>
 #endif
-SystemController::SystemController(QObject* p):QObject(p){refresh();}
+SystemController::SystemController(QObject* p):QObject(p){
+    refresh();
+    // Caps LED poll: sysfs reads are trivial; 400ms keeps the lock
+    // indicator honest without a busy loop. Runs always (not only
+    // while locked) so the state is already known when lock appears.
+    connect(&m_capsTimer,&QTimer::timeout,this,
+            &SystemController::refreshCapsLock);
+    m_capsTimer.start(400);
+    refreshCapsLock();
+}
+SystemController::~SystemController(){
+#ifdef __linux__
+    for(int fd:m_evdevFds) ::close(fd);
+#endif
+}
+void SystemController::setCapsLock(bool on,bool known,const QString& source){
+    if(m_capsLock==on && m_capsKnown==known && m_capsSource==source) return;
+    m_capsLock=on; m_capsKnown=known; m_capsSource=source;
+    emit changed();
+}
+void SystemController::noteCapsLockInference(bool on){
+    // A real LED outranks inference; only fill the gap when no LED
+    // source has ever reported (or the last source was inference).
+    if(m_capsKnown && m_capsSource!=QLatin1String("inferred from typing"))
+        return;
+    setCapsLock(on,true,QStringLiteral("inferred from typing"));
+}
+void SystemController::refreshCapsLock(){
+    ++m_capsPolls;
+    // 1) /sys/class/leds: input*::capslock / *capslock* brightness.
+    //    World-readable, no permissions needed; any keyboard on = on.
+    bool sysfsSeen=false, sysfsOn=false;
+    for(const QString& e:QDir(QStringLiteral("/sys/class/leds"))
+            .entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
+        if(!e.contains(QStringLiteral("capslock"),Qt::CaseInsensitive))
+            continue;
+        QFile f(QStringLiteral("/sys/class/leds/%1/brightness").arg(e));
+        if(f.open(QIODevice::ReadOnly)){
+            sysfsSeen=true;
+            if(QString::fromUtf8(f.readAll()).trimmed().toInt()>0)
+                sysfsOn=true;
+        }
+    }
+    if(sysfsSeen){
+        setCapsLock(sysfsOn,true,QStringLiteral("keyboard LED"));
+        return;
+    }
+#ifdef __linux__
+    // 2) evdev EVIOCGLED on readable keyboards (needs input-group
+    //    read access; absent that, open fails and we stay unknown).
+    //    Discovery is throttled; known fds are polled every tick.
+    if(m_evdevFds.isEmpty() && (m_capsPolls%10)==1){
+        for(const QString& e:QDir(QStringLiteral("/dev/input"))
+                .entryList({QStringLiteral("event*")},
+                           QDir::AllEntries|QDir::System
+                           |QDir::NoDotAndDotDot)){
+            const int fd=::open(
+                (QStringLiteral("/dev/input/")+e).toUtf8().constData(),
+                O_RDONLY|O_NONBLOCK|O_CLOEXEC);
+            if(fd<0) continue;
+            unsigned char ledBits[(LED_MAX+7)/8]={};
+            if(::ioctl(fd,EVIOCGBIT(EV_LED,sizeof(ledBits)),ledBits)>=0
+               && (ledBits[LED_CAPSL/8]>>(LED_CAPSL%8))&1)
+                m_evdevFds.push_back(fd);
+            else
+                ::close(fd);
+        }
+    }
+    bool evdevSeen=false, evdevOn=false;
+    for(int i=m_evdevFds.size()-1;i>=0;--i){
+        unsigned char leds[(LED_MAX+7)/8]={};
+        if(::ioctl(m_evdevFds[i],EVIOCGLED(sizeof(leds)),leds)<0){
+            ::close(m_evdevFds[i]);       // device unplugged; rediscover
+            m_evdevFds.removeAt(i);
+            continue;
+        }
+        evdevSeen=true;
+        if((leds[LED_CAPSL/8]>>(LED_CAPSL%8))&1) evdevOn=true;
+    }
+    if(evdevSeen){
+        setCapsLock(evdevOn,true,QStringLiteral("keyboard LED (evdev)"));
+        return;
+    }
+#endif
+    // 3) No LED readable: keep any typing inference, else unknown.
+    //    Deliberately do not clear to a confident "off".
+    if(m_capsKnown && m_capsSource!=QLatin1String("inferred from typing"))
+        setCapsLock(m_capsLock,false,QString());
+}
 bool SystemController::run(const QString& prog,const QStringList& args,QString* out) const {
     QProcess pr; pr.start(prog,args);
     if(!pr.waitForFinished(3000)) return false;
