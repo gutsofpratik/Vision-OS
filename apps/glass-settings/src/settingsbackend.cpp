@@ -3322,6 +3322,19 @@ void SettingsBackend::refreshUsers() {
             emit usersChanged(); return;
         }
         const QString me = userName();
+        // Guest row state rides this same getent read: our
+        // guest is the `guest` account with Vision Guest GECOS.
+        m_guestKnown = true;
+        m_guestUser = false;
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = line.split(QLatin1Char(':'));
+            if (f.size() >= 5
+                && f.at(0) == QStringLiteral("guest")
+                && f.at(4).split(QLatin1Char(',')).first().trimmed()
+                       == QStringLiteral("Vision Guest"))
+                m_guestUser = true;
+        }
         QVariantList rows;
         QVariantMap mine;
         for (const QString& line :
@@ -5984,6 +5997,42 @@ void SettingsBackend::readWired(std::function<void()> done) {
             break;
         }
     }
+    // Update history from the pacman log (test hook inert when
+    // unset): last date with [ALPM] upgraded lines + how many
+    // packages that date upgraded. No log / no upgrades is
+    // stated, never guessed.
+    {
+        QString logPath =
+            qEnvironmentVariable("GLASS_SETTINGS_PACMAN_LOG");
+        if (logPath.isEmpty())
+            logPath = QStringLiteral("/var/log/pacman.log");
+        QFile log(logPath);
+        if (!log.open(QIODevice::ReadOnly)) {
+            m_updateHistory = tr("No pacman log readable");
+        } else {
+            static const QRegularExpression upRe(
+                QStringLiteral(
+                    "^\\[(\\d{4}-\\d{2}-\\d{2})[^]]*\\] "
+                    "\\[ALPM\\] upgraded "));
+            QString lastDate;
+            int lastCount = 0;
+            for (const QString& line :
+                 QString::fromUtf8(log.readAll())
+                     .split(QLatin1Char('\n'))) {
+                const auto m = upRe.match(line);
+                if (!m.hasMatch()) continue;
+                if (m.captured(1) != lastDate) {
+                    lastDate = m.captured(1);
+                    lastCount = 0;
+                }
+                ++lastCount;
+            }
+            m_updateHistory = lastDate.isEmpty()
+                ? tr("No upgrades recorded yet")
+                : tr("%1 · %2 package(s) upgraded")
+                      .arg(lastDate).arg(lastCount);
+        }
+    }
     emit wiredChanged();
     // Async tool state: timedatectl, pactl, lpoptions, user units.
     auto errors = std::make_shared<QStringList>();
@@ -5997,9 +6046,30 @@ void SettingsBackend::readWired(std::function<void()> done) {
     const QStringList units = {
         QStringLiteral("glass-inhibit-sleep.service"),
         QStringLiteral("glass-empty-trash.timer"),
-        QStringLiteral("glass-update-check.timer")};
-    *readUnits = [this, units, readUnits, finish](int i) {
-        if (i >= units.size()) { finish(); return; }
+        QStringLiteral("glass-update-check.timer"),
+        QStringLiteral("glass-update-apps.timer")};
+    // System update timers (download / install) read after the
+    // user units, without --user.
+    auto readSysUnits =
+        std::make_shared<std::function<void(int)>>();
+    const QStringList sysUnits = {
+        QStringLiteral("glass-update-download.timer"),
+        QStringLiteral("glass-update-install.timer")};
+    *readSysUnits = [this, sysUnits, readSysUnits, finish](int i) {
+        if (i >= sysUnits.size()) { finish(); return; }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("is-enabled"), sysUnits.at(i)},
+            8000, QStringLiteral("Install systemd (base system)."),
+            [this, sysUnits, readSysUnits, i](const CmdResult& r) {
+            const bool on =
+                r.out.trimmed() == QStringLiteral("enabled");
+            if (i == 0) m_updateDownload = on;
+            else m_updateInstallSystem = on;
+            (*readSysUnits)(i + 1);
+        });
+    };
+    *readUnits = [this, units, readUnits, readSysUnits](int i) {
+        if (i >= units.size()) { (*readSysUnits)(0); return; }
         run(QStringLiteral("systemctl"),
             {QStringLiteral("--user"), QStringLiteral("is-enabled"),
              units.at(i)},
@@ -6009,7 +6079,8 @@ void SettingsBackend::readWired(std::function<void()> done) {
                 r.out.trimmed() == QStringLiteral("enabled");
             if (i == 0) m_preventSleep = on;
             else if (i == 1) m_autoTrash = on;
-            else m_autoUpdate = on;
+            else if (i == 2) m_autoUpdate = on;
+            else m_updateInstallApps = on;
             (*readUnits)(i + 1);
         });
     };
@@ -7183,9 +7254,12 @@ QString SettingsBackend::diskEncryption() const {
     // stack; a plain partition root is not encrypted. crypttab is
     // the second signal for encrypted non-root volumes.
     QString rootSource;
+    QString mountsPath =
+        qEnvironmentVariable("GLASS_SETTINGS_PROC_MOUNTS");
+    if (mountsPath.isEmpty())
+        mountsPath = QStringLiteral("/proc/mounts");
     for (const QString& line :
-         readTextFile(QStringLiteral("/proc/mounts"))
-             .split(QLatin1Char('\n'))) {
+         readTextFile(mountsPath).split(QLatin1Char('\n'))) {
         const QStringList f = line.split(QLatin1Char(' '));
         if (f.size() >= 2 && f.at(1) == QStringLiteral("/"))
             rootSource = f.at(0);
@@ -7193,8 +7267,11 @@ QString SettingsBackend::diskEncryption() const {
     if (rootSource.startsWith(QStringLiteral("/dev/mapper/"))
         || rootSource.startsWith(QStringLiteral("/dev/dm-")))
         return tr("On (root volume is on device-mapper/LUKS)");
-    const QString crypttab =
-        readTextFile(QStringLiteral("/etc/crypttab"));
+    const QString etcEnv =
+        qEnvironmentVariable("GLASS_SETTINGS_ETC_ROOT");
+    const QString crypttab = readTextFile(
+        (etcEnv.isEmpty() ? QStringLiteral("/etc") : etcEnv)
+        + QStringLiteral("/crypttab"));
     for (const QString& line : crypttab.split(QLatin1Char('\n')))
         if (!line.trimmed().isEmpty()
             && !line.trimmed().startsWith(QLatin1Char('#')))
@@ -11058,6 +11135,159 @@ void SettingsBackend::setBackgroundUpdates(bool on) {
         });
     });
 }
+void SettingsBackend::setSystemTimer(
+        const QString& base, const QString& service,
+        const QString& timer, bool on,
+        std::function<void(const QString&)> done) {
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmpService = dir + QLatin1Char('/') + base
+        + QStringLiteral(".service");
+    const QString tmpTimer = dir + QLatin1Char('/') + base
+        + QStringLiteral(".timer");
+    QString error;
+    if (!writeTextFile(tmpService, service, error)
+        || !writeTextFile(tmpTimer, timer, error)) {
+        done(error);
+        return;
+    }
+    const QString destDir = etcRootDir()
+        + QStringLiteral("/systemd/system");
+    QStringList args;
+    if (on) {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "install -D -m 0644 \"$1\" \"$3/$4.service\" "
+                "&& install -D -m 0644 \"$2\" "
+                "\"$3/$4.timer\" && systemctl daemon-reload "
+                "&& systemctl enable --now \"$4.timer\""),
+            QStringLiteral("sh"), tmpService, tmpTimer, destDir,
+            base};
+    } else {
+        args = {QStringLiteral("sh"), QStringLiteral("-c"),
+            QStringLiteral(
+                "systemctl disable --now \"$2.timer\" "
+                "2>/dev/null; rm -f \"$1/$2.service\" "
+                "\"$1/$2.timer\"; systemctl daemon-reload"),
+            QStringLiteral("sh"), destDir, base};
+    }
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [done](const CmdResult& r) {
+        done(r.ok ? QString() : r.error);
+    });
+}
+
+void SettingsBackend::setUpdateAutomation(const QString& kind,
+                                          bool on) {
+    if (kind != QStringLiteral("download")
+        && kind != QStringLiteral("installSystem")
+        && kind != QStringLiteral("installApps")) {
+        wiredFail(tr("Not an automatic-update kind: %1")
+                      .arg(kind));
+        return;
+    }
+    if (m_wiredBusy) return;
+    const QString dailyTimer = QStringLiteral(
+        "[Timer]\nOnCalendar=daily\nPersistent=true\n"
+        "RandomizedDelaySec=1h\n\n[Install]\n"
+        "WantedBy=timers.target\n");
+    auto settle = [this, kind, on](const QString& setError) {
+        readWired([this, kind, on, setError] {
+            m_wiredBusy = false;
+            const bool now = kind == QStringLiteral("download")
+                    ? m_updateDownload
+                : kind == QStringLiteral("installSystem")
+                    ? m_updateInstallSystem
+                    : m_updateInstallApps;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (now != on)
+                m_wiredError = tr(
+                    "Automatic updates (%1) were turned %2, "
+                    "but their timer still reports %3.")
+                    .arg(kind, on ? tr("on") : tr("off"),
+                         now ? tr("enabled") : tr("disabled"));
+            emit wiredChanged();
+        });
+    };
+    if (kind == QStringLiteral("installApps")) {
+        if (on && QStandardPaths::findExecutable(
+                      QStringLiteral("flatpak")).isEmpty()) {
+            wiredFail(tr("Flatpak is not installed, so app "
+                         "updates cannot run automatically."));
+            return;
+        }
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision: update Flatpak "
+            "apps\nAfter=network-online.target\n\n"
+            "[Service]\nType=oneshot\n"
+            "ExecStart=%1 update --user -y\n")
+            .arg(exeOr(QStringLiteral("flatpak")));
+        const QString timer = QStringLiteral(
+            "[Unit]\nDescription=Vision: daily app "
+            "updates\n\n") + dailyTimer;
+        m_wiredBusy = true;
+        m_wiredError.clear();
+        emit wiredChanged();
+        setUserUnitTimer(
+            QStringLiteral("glass-update-apps.timer"),
+            service, timer, on, settle);
+        return;
+    }
+    if (on && QStandardPaths::findExecutable(
+                  QStringLiteral("pacman")).isEmpty()) {
+        wiredFail(tr("pacman is not installed, so system "
+                     "updates cannot run automatically."));
+        return;
+    }
+    const bool download = kind == QStringLiteral("download");
+    if (!download && on
+        && QStandardPaths::findExecutable(
+               QStringLiteral("snapper")).isEmpty()) {
+        wiredFail(tr("Snapshot-first: no snapper found, so "
+                     "automatic system updates were not "
+                     "enabled. Install snapper on Btrfs, then "
+                     "retry."));
+        return;
+    }
+    // Download-only never installs (-w); install snapshots
+    // first, exactly like Background security updates but
+    // daily. Both are full pacman runs -- Arch has no
+    // partial/security-only channel, the rows say so.
+    const QString service = download
+        ? QStringLiteral(
+              "[Unit]\nDescription=Vision: download system "
+              "updates\nAfter=network-online.target\n"
+              "Wants=network-online.target\n\n"
+              "[Service]\nType=oneshot\n"
+              "ExecStart=%1 -Syuw --noconfirm\n")
+              .arg(exeOr(QStringLiteral("pacman")))
+        : QStringLiteral(
+              "[Unit]\nDescription=Vision: install system "
+              "updates\nAfter=network-online.target\n"
+              "Wants=network-online.target\n\n"
+              "[Service]\nType=oneshot\n"
+              "ExecStart=/bin/sh -c \"%1 -c root create "
+              "--description 'Vision automatic update' && "
+              "%2 -Syu --noconfirm\"\n")
+              .arg(exeOr(QStringLiteral("snapper")),
+                   exeOr(QStringLiteral("pacman")));
+    const QString timer = QStringLiteral(
+        "[Unit]\nDescription=Vision: daily %1 system "
+        "updates\n\n")
+        .arg(download ? QStringLiteral("download")
+                      : QStringLiteral("install"))
+        + dailyTimer;
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    setSystemTimer(download
+                       ? QStringLiteral("glass-update-download")
+                       : QStringLiteral("glass-update-install"),
+                   service, timer, on, settle);
+}
+
 void SettingsBackend::setAdminCheck(const QString& key, bool on) {
     if (key != QStringLiteral("prefs")
         && key != QStringLiteral("updates")) {
@@ -11358,6 +11588,118 @@ void SettingsBackend::changePassword(const QString& password) {
                                     .arg(me);
             emit usersChanged();
             refreshUsers();
+        });
+    });
+}
+
+void SettingsBackend::readGuestUser(std::function<void()> done) {
+    run(QStringLiteral("getent"),
+        {QStringLiteral("passwd"), QStringLiteral("guest")},
+        8000,
+        QStringLiteral("Install glibc (getent) to list "
+                       "accounts."),
+        [this, done](const CmdResult& r) {
+        // getent exits 2 for a missing key: that is known-off,
+        // not an error. Only a missing getent is unknown.
+        if (r.error.contains(QStringLiteral("is not installed")))
+            m_guestKnown = false;
+        else {
+            m_guestKnown = true;
+            const QStringList f =
+                r.out.trimmed().split(QLatin1Char(':'));
+            m_guestUser = r.ok && f.size() >= 5
+                && f.at(0) == QStringLiteral("guest")
+                && f.at(4).split(QLatin1Char(',')).first().trimmed()
+                       == QStringLiteral("Vision Guest");
+        }
+        emit usersChanged();
+        if (done) done();
+    });
+}
+
+void SettingsBackend::setGuestUser(bool on) {
+    if (m_usersBusy) return;
+    m_usersBusy = true;
+    m_usersError.clear();
+    m_usersStatus.clear();
+    emit usersChanged();
+    // Read first: a `guest` account we did not create (other
+    // GECOS) is refused in both directions -- never adopted,
+    // never deleted.
+    run(QStringLiteral("getent"),
+        {QStringLiteral("passwd"), QStringLiteral("guest")},
+        8000,
+        QStringLiteral("Install glibc (getent) to list "
+                       "accounts."),
+        [this, on](const CmdResult& r) {
+        const QStringList f =
+            r.out.trimmed().split(QLatin1Char(':'));
+        const bool exists = r.ok && f.size() >= 5
+            && f.at(0) == QStringLiteral("guest");
+        const bool ours = exists
+            && f.at(4).split(QLatin1Char(',')).first().trimmed()
+                   == QStringLiteral("Vision Guest");
+        if (exists && !ours) {
+            m_usersBusy = false;
+            m_usersError = tr(
+                "An account named guest already exists and "
+                "was not created here, so Settings will not "
+                "adopt or delete it.");
+            emit usersChanged();
+            return;
+        }
+        if (on == ours) {
+            m_usersBusy = false;
+            m_guestKnown = true;
+            m_guestUser = ours;
+            emit usersChanged();
+            return;
+        }
+        QStringList args;
+        if (on) {
+            // Empty password (passwd -d): Arch PAM nullok
+            // lets Guest sign in at SDDM with no password,
+            // like the macOS guest. Files persist until the
+            // row is turned off -- the detail says so.
+            args = {QStringLiteral("sh"), QStringLiteral("-c"),
+                QStringLiteral(
+                    "\"$1\" -m -c 'Vision Guest' guest && "
+                    "\"$2\" -d guest"),
+                QStringLiteral("sh"),
+                exeOr(QStringLiteral("useradd")),
+                exeOr(QStringLiteral("passwd"))};
+        } else {
+            args = {exeOr(QStringLiteral("userdel")),
+                    QStringLiteral("-r"),
+                    QStringLiteral("guest")};
+        }
+        run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+            [this, on](const CmdResult& r2) {
+            const QString setError =
+                r2.ok ? QString() : r2.error;
+            readGuestUser([this, on, setError] {
+                m_usersBusy = false;
+                if (!setError.isEmpty())
+                    m_usersError = setError;
+                else if (!m_guestKnown || m_guestUser != on)
+                    m_usersError = tr(
+                        "Guest user was turned %1, but getent "
+                        "still reports %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             m_guestKnown
+                                 ? (m_guestUser
+                                        ? tr("a guest account")
+                                        : tr("no guest account"))
+                                 : tr("unknown"));
+                else
+                    m_usersStatus = on
+                        ? tr("Guest can sign in from the "
+                             "sign-in screen with no password.")
+                        : tr("Guest account and its files "
+                             "were deleted.");
+                emit usersChanged();
+                refreshUsers();
+            });
         });
     });
 }
