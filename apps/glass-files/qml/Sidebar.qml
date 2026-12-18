@@ -11,6 +11,10 @@ GlassSidebar {
     id: root
     property var model: Files
     property var dropHandler: null
+    // Saved-search editing lives in Main (sheet + delete alert);
+    // the sidebar only names which search was right-clicked.
+    signal editSavedSearch(string name)
+    signal deleteSavedSearch(string name)
     function dropPaths(event) {
         if (event.formats.indexOf("application/x-vision-files") >= 0) {
             const lines = event.getDataAsString(
@@ -171,6 +175,60 @@ GlassSidebar {
                             else drop.accepted = false } }
                     Accessible.role: Accessible.ListItem
                     Accessible.name: volItem.modelData.name } }
+            Section { text: qsTr("Saved Searches") }
+            Repeater { model: root.model.savedSearches
+                delegate: Rectangle { id: savedItem
+                    required property var modelData
+                    readonly property bool isActive:
+                        root.model.specialMode === "saved"
+                        && root.model.activeSavedSearch
+                           === savedItem.modelData.name
+                    width: parent ? parent.width : 200; height: 26
+                    radius: 8
+                    color: savedItem.isActive
+                           ? Theme.sidebarSelection
+                           : (savedArea.containsMouse ? Theme.hover
+                                                      : "transparent")
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
+                    GlassIcon { anchors.left: parent.left
+                        anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "search"; width: 15; height: 15
+                        color: Theme.accent }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 32
+                        anchors.right: parent.right; anchors.rightMargin: 8
+                        anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
+                        text: savedItem.modelData.name
+                        color: savedItem.isActive ? Theme.accent : Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        font.weight: savedItem.isActive
+                                     ? Font.DemiBold : Font.Normal }
+                    MouseArea { id: savedArea; anchors.fill: parent
+                        hoverEnabled: true
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: mouse => {
+                            if (mouse.button === Qt.RightButton) {
+                                savedMenu.pendingName =
+                                    savedItem.modelData.name
+                                const pt = savedItem.mapToItem(
+                                    null, mouse.x, mouse.y)
+                                savedMenu.openAt(pt.x, pt.y)
+                            } else {
+                                root.model.showSavedSearch(
+                                    savedItem.modelData.name)
+                            } } }
+                    Accessible.role: Accessible.ListItem
+                    Accessible.name: savedItem.modelData.name
+                    Accessible.description: savedItem.modelData.summary } }
+            Text { visible: root.model.savedSearches.length === 0
+                text: qsTr("No saved searches yet. Open a folder and choose Save Search in the More menu.")
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.subhead
+                wrapMode: Text.WordWrap; width: parent.width - 8
+                leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
             Section { text: qsTr("Tags") }
             Repeater { model: root.model.allTags
                 delegate: Rectangle { id: tagItem
@@ -245,4 +303,16 @@ GlassSidebar {
                 leftPadding: 10; topPadding: 2; lineHeight: 1.3 }
         }
     }
+    GlassContextMenu { id: savedMenu
+        property string pendingName: ""
+        model: [
+            { label: qsTr("Edit Saved Search…"), id: "edit" },
+            { separator: true },
+            { label: qsTr("Delete Saved Search…"), id: "delete",
+              danger: true } ]
+        onTriggered: (index, id) => {
+            if (id === "edit")
+                root.editSavedSearch(savedMenu.pendingName)
+            else if (id === "delete")
+                root.deleteSavedSearch(savedMenu.pendingName) } }
 }
