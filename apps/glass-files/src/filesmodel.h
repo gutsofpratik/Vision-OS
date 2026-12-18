@@ -38,6 +38,7 @@ public:
     enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
                  ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole };
     explicit FilesModel(QObject* parent = nullptr);
+    ~FilesModel() override;
     int rowCount(const QModelIndex& parent = {}) const override;
     QVariant data(const QModelIndex& index, int role) const override;
     QHash<int, QByteArray> roleNames() const override;
@@ -73,6 +74,7 @@ public:
     Q_INVOKABLE bool trashIndex(int row);  // QFile::moveToTrash, never hard-delete
     Q_INVOKABLE QString infoFor(int row) const; // Get Info text, real stat only
     Q_INVOKABLE QString fileUrl(const QString& path) const;
+    Q_INVOKABLE bool pathExists(const QString& path) const; // incl. broken links
     // Column view: one folder's entries as maps (name/path/isDir/size/
     // modified/suffix/isImage/tags), same ordering + hidden rule as list.
     Q_INVOKABLE QVariantList entriesFor(const QString& path) const;
@@ -123,8 +125,10 @@ public:
     // is Option/Alt-drag (or an external source proposing only
     // Copy); forceMove is an external source proposing only Move.
     // dropUrls performs it ("copy"/"move"/"auto"), pushes undo,
-    // updates the tag index on moves, and reloads this pane; the
-    // caller refresh()es the source pane.
+    // updates the tag index, and reloads this pane; the caller
+    // refresh()es the source pane. It returns true when at least
+    // one item transferred (partial failures are error-signalled
+    // with a summary, so the drop is still accepted).
     bool dualPane() const { return m_dualPane; }
     void setDualPane(bool v);
     Q_INVOKABLE void refresh(); // reload after the other pane acted
@@ -135,8 +139,8 @@ public:
                               const QString& destDir,
                               const QString& action);
     Q_INVOKABLE QVariantMap checksumPath(const QString& path) const; // SHA-256
-    bool canUndo() const { return !m_undo.isEmpty(); }
-    QString undoLabel() const { return m_undo.isEmpty() ? QString() : m_undo.last().label; }
+    bool canUndo() const { return !s_undo.isEmpty(); }
+    QString undoLabel() const { return s_undo.isEmpty() ? QString() : s_undo.last().label; }
     bool inTrash() const;
     Q_INVOKABLE bool undoLast();
 signals:
@@ -163,16 +167,38 @@ private:
     QString m_special;
     bool m_clipboardCut = false;
     struct UndoEntry { QString label; QStringList from; QStringList to; };
-    QList<UndoEntry> m_undo; // from[i] currently at to[i]; undo renames back
+    // One journal for every pane/window instance: a drop is performed
+    // by the destination pane's model, but Ctrl+Z is pressed in the
+    // (source) active pane — per-instance journals undid the wrong op.
+    // from[i] currently at to[i]; undo renames back.
+    static QList<UndoEntry> s_undo;
     void pushUndo(const QString& label, const QStringList& from, const QStringList& to);
     void sortEntries();
-    QString uniquePathIn(const QString& dirPath, const QString& name) const;
-    bool copyRecursively(const QString& src, const QString& dst) const;
+    // isDir: folders (and aliases) keep their whole name when
+    // uniquified ("v1.2" -> "v1.2 2", never "v1 2.2").
+    QString uniquePathIn(const QString& dirPath, const QString& name,
+                         bool isDir = false) const;
+    // Copies file/dir/symlink (raw link target preserved, tags xattr
+    // carried, partial trees removed on failure). taggedOut, when
+    // given, collects destination paths whose tags travelled so the
+    // caller can index them.
+    bool copyRecursively(const QString& src, const QString& dst,
+                         QStringList* taggedOut = nullptr) const;
     // Shared paste/drop transfer: mode "copy", "move" or "auto"
     // (auto = same-volume move, cross-volume copy, per item).
+    // Returns true only when everything transferred; doneOut (when
+    // given) counts completed items for partial-success handling.
     bool transferPaths(const QStringList& paths, const QString& destDir,
-                       const QString& mode);
+                       const QString& mode, int* doneOut = nullptr);
+    bool trashPathsInternal(const QStringList& paths, int* doneOut);
     void retargetTagIndex(const QString& oldPath, const QString& newPath);
+    void addToTagIndex(const QStringList& paths);
+    void removeFromTagIndex(const QString& path);
+    // Global state (undo journal, tag index, clipboard) is shared by
+    // all instances; these keep every pane's properties honest.
+    void rebuildTagIndexAll();
+    void emitUndoChangedAll();
+    void emitClipboardChangedAll();
     bool m_dualPane = false;
 };
 
