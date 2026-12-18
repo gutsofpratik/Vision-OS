@@ -1,7 +1,7 @@
 // Test double for org.freedesktop.Notifications: logs every Notify call
-// to stdout and, when FAKE_NOTIFICATIONS_SNOOZE=1, emits ActionInvoked
-// "snooze" one second after the first notification. Used only by
-// run-logic-test.sh; never installed.
+// to stdout and, when FAKE_NOTIFICATIONS_SNOOZE=1 (or _DISMISS=1), emits
+// ActionInvoked "snooze" (or "dismiss") one second after the first
+// notification. Used only by run-logic-test.sh; never installed.
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QTimer>
@@ -25,11 +25,17 @@ public:
                     qPrintable(summary), qPrintable(body),
                     qPrintable(actions.join(QLatin1Char(','))), expireTimeout);
         std::fflush(stdout);
-        if (qEnvironmentVariableIsSet("FAKE_NOTIFICATIONS_SNOOZE") && id == 1) {
-            QTimer::singleShot(1000, this, [this, id] {
-                std::printf("[fake-notifications] emitting ActionInvoked id=%u snooze\n", id);
+        const QString action =
+            qEnvironmentVariableIsSet("FAKE_NOTIFICATIONS_SNOOZE")
+                ? QStringLiteral("snooze")
+            : qEnvironmentVariableIsSet("FAKE_NOTIFICATIONS_DISMISS")
+                ? QStringLiteral("dismiss") : QString();
+        if (!action.isEmpty() && id == 1) {
+            QTimer::singleShot(1000, this, [this, id, action] {
+                std::printf("[fake-notifications] emitting ActionInvoked id=%u %s\n",
+                            id, qPrintable(action));
                 std::fflush(stdout);
-                emit ActionInvoked(id, QStringLiteral("snooze"));
+                emit ActionInvoked(id, action);
             });
         }
         return id;
