@@ -67,7 +67,10 @@ GlassWindow {
     function select(cat, child) {
         if (cat === win.catIndex && child === win.childName) return
         win.catIndex = cat; win.childName = child
-        if (!Theme.reduceMotion) rowsFade.restart()
+        rowsFlick.contentY = 0
+        if (!Theme.reduceMotion) {
+            rowsCol.opacity = 0.35; rowsFade.restart()
+        }
     }
     function toggleExpand(name) {
         var e = Object.assign({}, win.expanded)
@@ -86,6 +89,10 @@ GlassWindow {
         implicitWidth: 34; implicitHeight: 28; radius: 14
         color: gb.selected ? Theme.selection
              : (gbArea.containsMouse ? Theme.hover : "transparent")
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        scale: gbArea.pressed && !Theme.reduceMotion ? 0.92 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
+                                              easing.type: Easing.OutCubic } }
         Canvas { id: gbCanvas
             anchors.centerIn: parent; width: 17; height: 17
             rotation: gb.spin
@@ -158,6 +165,8 @@ GlassWindow {
                         onClicked: tr.chevronClicked() } }
         Text { anchors.left: parent.left
                anchors.leftMargin: tr.isCategory ? 21 : 34
+               anchors.right: parent.right; anchors.rightMargin: 8
+               elide: Text.ElideRight
                anchors.verticalCenter: parent.verticalCenter
                text: tr.label
                color: tr.selected ? "white" : Theme.text
@@ -179,7 +188,7 @@ GlassWindow {
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
         Flickable { anchors.fill: parent; clip: true
-                    contentHeight: treeCol.implicitHeight + 24
+                    contentHeight: treeCol.y + treeCol.implicitHeight + 16
                     boundsBehavior: Flickable.StopAtBounds
             Column { id: treeCol
                      anchors.left: parent.left; anchors.right: parent.right
@@ -223,17 +232,20 @@ GlassWindow {
     Item { id: content
            x: sidebar.x + sidebar.width + 8; y: 0
            width: parent.width - x; height: parent.height
-        Text { anchors.top: parent.top; anchors.topMargin: 16
-               anchors.left: parent.left; anchors.leftMargin: 24
-               text: About.deviceName; color: Theme.text
-               font.family: Theme.font; font.pixelSize: Theme.fontSize
-               font.weight: Font.DemiBold }
-        Text { anchors.top: parent.top; anchors.topMargin: 17
-               anchors.left: parent.left
-               anchors.leftMargin: 24 + About.deviceName.length * 8 + 12
-               text: qsTr("Vision OS by Open Horizon Lab")
-               color: Theme.muted
-               font.family: Theme.font; font.pixelSize: Theme.callout }
+        Row { anchors.top: parent.top; anchors.topMargin: 16
+              anchors.left: parent.left; anchors.leftMargin: 24
+              anchors.right: parent.right; anchors.rightMargin: 190
+              spacing: 12
+            Text { text: About.deviceName; color: Theme.text
+                   elide: Text.ElideRight
+                   width: Math.min(implicitWidth,
+                                   parent.width - byline.implicitWidth - 12)
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   font.weight: Font.DemiBold }
+            Text { id: byline
+                   text: qsTr("Vision OS by Open Horizon Lab")
+                   color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.callout } }
         Text { anchors.top: parent.top; anchors.topMargin: 17
                anchors.right: parent.right; anchors.rightMargin: 104
                visible: opacity > 0.01; opacity: win.copied ? 1 : 0
@@ -252,17 +264,17 @@ GlassWindow {
                           label: qsTr("Copy report"); selected: win.copied
                           onClicked: { win.copied = About.copySummary()
                                        if (win.copied) copiedTimer.restart() } } }
-        Flickable { anchors.top: parent.top; anchors.topMargin: 52
+        Flickable { id: rowsFlick
+                    anchors.top: parent.top; anchors.topMargin: 52
                     anchors.bottom: breadcrumb.top
                     anchors.left: parent.left; anchors.right: parent.right
                     clip: true; contentHeight: rowsCol.implicitHeight + 32
                     boundsBehavior: Flickable.StopAtBounds
             Column { id: rowsCol
-                     SequentialAnimation { id: rowsFade
-                         NumberAnimation { target: rowsCol; property: "opacity"
-                                           to: 0.3; duration: Theme.fadeMs / 2 }
-                         NumberAnimation { target: rowsCol; property: "opacity"
-                                           to: 1; duration: Theme.fadeMs } }
+                     NumberAnimation { id: rowsFade; target: rowsCol
+                         property: "opacity"; to: 1
+                         duration: Theme.fadeMs
+                         easing.type: Easing.OutCubic }
                      anchors.left: parent.left; anchors.right: parent.right
                      anchors.leftMargin: 24; anchors.rightMargin: 24
                      y: 4; spacing: 4
@@ -276,9 +288,10 @@ GlassWindow {
                     delegate: Row { id: kv
                         required property var modelData
                         width: parent ? parent.width : 560; spacing: 12
-                        Text { width: 168; horizontalAlignment: Text.AlignLeft
+                        Text { width: 168; horizontalAlignment: Text.AlignRight
+                               elide: Text.ElideRight
                                text: kv.modelData.label + ":"
-                               color: Theme.text; font.family: Theme.font
+                               color: Theme.muted; font.family: Theme.font
                                font.pixelSize: 12 }
                         Text { width: parent.width - 180
                                text: kv.modelData.value
@@ -309,7 +322,7 @@ GlassWindow {
                                 Item { height: 1
                                        width: Math.max(0, usageHead.width
                                            - usageLabel.width - 340) }
-                                Text { width: 340
+                                Text { width: 340; elide: Text.ElideRight
                                        horizontalAlignment: Text.AlignRight
                                        text: usage.modelData.detail
                                        color: Theme.muted
@@ -319,7 +332,7 @@ GlassWindow {
                                         color: Theme.off
                                 Rectangle { height: parent.height; radius: 3
                                     color: Theme.accent
-                                    width: usage.modelData.fraction >= 0
+                                    width: usage.modelData.fraction > 0
                                         ? Math.max(6, parent.width
                                            * Math.min(1, usage.modelData.fraction))
                                         : 0
@@ -357,6 +370,11 @@ GlassWindow {
                         ctx.beginPath(); ctx.moveTo(7.5, 10)
                         ctx.lineTo(7.5, 13.5); ctx.stroke()
                     } }
+                Text { text: About.deviceName; color: Theme.muted
+                       elide: Text.ElideRight
+                       width: Math.min(implicitWidth, 180)
+                       font.family: Theme.font; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter }
                 Text { text: "›"; color: Theme.muted
                        font.family: Theme.font; font.pixelSize: 12
                        anchors.verticalCenter: parent.verticalCenter }
