@@ -250,3 +250,91 @@ GlassWindow {
             GlassGroup {
                 GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
                                   enabled: win.history.length > 0
+                                  onClicked: win.goBack() }
+                GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
+                                  enabled: win.forwardStack.length > 0
+                                  onClicked: win.goForward() } }
+            Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                Text { text: win.pane; color: Theme.text
+                       font.family: Theme.font; font.pixelSize: 15
+                       font.weight: Font.DemiBold }
+                Text { text: Backend.paneSubtitle(win.pane)
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.subhead } } }
+        // Search-to-row results replace the pane while searching.
+        Flickable { visible: search.text.length > 0; anchors.fill: parent; clip: true
+                    contentHeight: resCol.implicitHeight + 40
+            Column { id: resCol; anchors.left: parent.left; anchors.right: parent.right
+                     anchors.leftMargin: 28; anchors.rightMargin: 28
+                     y: 24; spacing: 2
+                GlassTitle { title: qsTr("Results for “%1”").arg(search.text)
+                             size: Theme.title1 }
+                Item { width: 1; height: 12 }
+                Repeater { model: Backend.search(search.text)
+                    delegate: Rectangle { id: hit
+                        required property string modelData
+                        width: parent ? parent.width : 520; height: 46; radius: 12
+                        color: hitArea.containsMouse ? Theme.hover : Theme.grouped
+                        PaneIcon { pane: hit.modelData.split(" › ")[0]
+                                   anchors.left: parent.left; anchors.leftMargin: 8
+                                   anchors.verticalCenter: parent.verticalCenter }
+                        Text { anchors.left: parent.left; anchors.leftMargin: 44
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: hit.modelData; color: Theme.text
+                               font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                        GlassIcon { anchors.right: parent.right; anchors.rightMargin: 12
+                               anchors.verticalCenter: parent.verticalCenter
+                               name: "chevron-right"; width: 13; height: 13
+                               color: Theme.muted }
+                        MouseArea { id: hitArea; anchors.fill: parent; hoverEnabled: true
+                                    onClicked: win.openResult(hit.modelData) } } }
+                EmptyState { visible: Backend.search(search.text).length === 0
+                             anchors.horizontalCenter: parent.horizontalCenter
+                             icon: "search"; title: qsTr("No matches")
+                             detail: qsTr("Try “awaz” for Sound, “roshni” for Brightness, or “glass” for Appearance.") } } }
+        // Live panes: Team1* carry all 31 panes (774 rows), incl.
+        // General with its real update check/apply section.
+        // Real panes refresh their backend only when first shown.
+        Item { anchors.top: parent.top; anchors.topMargin: 64
+               anchors.bottom: parent.bottom
+               anchors.left: parent.left; anchors.right: parent.right
+            Team1ConnectPane { visible: search.text.length === 0
+                                  && (win.pane === "Wi-Fi"
+                                      || win.pane === "Bluetooth"
+                                      || win.pane === "Network"
+                                      || win.pane === "VPN"
+                                      || win.pane === "Energy")
+                         anchors.fill: parent; pane: win.pane }
+            Team1PersonalPane { visible: search.text.length === 0
+                                  && (win.pane === "General"
+                                      || win.pane === "Accessibility"
+                                      || win.pane === "Appearance"
+                                      || win.pane === "Menu Bar"
+                                      || win.pane === "Desktop & Dock"
+                                      || win.pane === "Displays"
+                                      || win.pane === "Search"
+                                      || win.pane === "Wallpaper"
+                                      || win.pane === "Notifications")
+                         anchors.fill: parent; pane: win.pane }
+            Team1SystemPane { visible: search.text.length === 0
+                                  && (win.pane === "Sound"
+                                      || win.pane === "Focus"
+                                      || win.pane === "Screen Time"
+                                      || win.pane === "Lock Screen"
+                                      || win.pane === "Family"
+                                      || win.pane === "Users"
+                                      || win.pane === "Privacy"
+                                      || win.pane === "Security")
+                         anchors.fill: parent; pane: win.pane }
+            Team1InputPane { visible: search.text.length === 0
+                                  && (win.pane === "Internet Accounts"
+                                      || win.pane === "Passwords & Keys"
+                                      || win.pane === "Apps"
+                                      || win.pane === "Devices"
+                                      || win.pane === "Keyboard"
+                                      || win.pane === "Trackpad"
+                                      || win.pane === "Mouse"
+                                      || win.pane === "Printers & Scanners"
+                                      || win.pane === "Advanced")
+                         anchors.fill: parent; pane: win.pane } } }
+}
