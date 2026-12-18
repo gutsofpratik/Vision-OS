@@ -108,6 +108,30 @@
 //   Import settings              -> applies the file Export settings
 //     writes (~/Documents/vision-settings-export.txt) back into
 //     the two QSettings stores it was dumped from.
+//   Colour filters / zoom style  -> kwinrc [Plugins]
+//     colorblindnesscorrectionEnabled, zoomEnabled /
+//     magnifierEnabled (mutually exclusive), [Effect-zoom]
+//     EnableFocusTracking, ScrollGestureModKeys (Meta+Ctrl, empty
+//     disables) and ZoomFactor (the per-press step, 1.05-2.0).
+//   Group / separate Spaces      -> kwinrc [Windows]
+//     AutogroupSimilarWindows; per-output virtual desktops
+//     ([Desktops] perOutputVirtualDesktops + [Windows]
+//     PerOutputVirtualDesktops, KWin 6.7+; older KWin ignores
+//     both keys and the row says so).
+//   Overview gesture / pinch     -> kwinrc [Plugins]
+//     overviewEnabled (four-finger swipe up is KWin's binding;
+//     off disables Overview) and zoomEnabled (three-finger
+//     pinch is the zoom effect's gesture).
+//   Per-app settings             -> read-only count of KWin
+//     window rules in kwinrulesrc.
+//   Ignore trackpad with mouse   -> a systemd user timer
+//     (glass-trackpad-guard, 20s) whose script sets the
+//     trackpad's kcminputrc [Libinput] Enabled=false while a
+//     mouse is present in /proc/bus/input/devices, true
+//     otherwise, then asks KWin to reconfigure. Off removes
+//     the timer and restores Enabled=true.
+//   Transfer / erase             -> opens glass-installer, where
+//     migration and erase live; fails honestly when absent.
 //
 // No fake state: a write that does not re-read as written, a device
 // that is not present, or a tool that fails sets `error` verbatim
@@ -218,6 +242,20 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(QString castTargets READ castTargets NOTIFY changed)
     Q_PROPERTY(QString automationSummary READ automationSummary
                NOTIFY changed)
+    // KWin effects / window behaviour (kwinrc) + trackpad guard.
+    Q_PROPERTY(bool colourFilters READ colourFilters NOTIFY changed)
+    Q_PROPERTY(bool zoomFocusTracking READ zoomFocusTracking
+               NOTIFY changed)
+    Q_PROPERTY(bool zoomScrollGesture READ zoomScrollGesture
+               NOTIFY changed)
+    Q_PROPERTY(QString zoomStyle READ zoomStyle NOTIFY changed)
+    Q_PROPERTY(double zoomStep READ zoomStep NOTIFY changed)
+    Q_PROPERTY(bool groupWindows READ groupWindows NOTIFY changed)
+    Q_PROPERTY(bool separateSpaces READ separateSpaces NOTIFY changed)
+    Q_PROPERTY(QString overviewGesture READ overviewGesture
+               NOTIFY changed)
+    Q_PROPERTY(QString perAppRules READ perAppRules NOTIFY changed)
+    Q_PROPERTY(bool trackpadGuard READ trackpadGuard NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -287,6 +325,16 @@ public:
     QString castTargets() const { return m_castTargets; }
     QString automationSummary() const { return m_automationSummary; }
     QString mouseDevices() const { return m_mouseDevices; }
+    bool colourFilters() const { return m_colourFilters; }
+    bool zoomFocusTracking() const { return m_zoomFocusTracking; }
+    bool zoomScrollGesture() const { return m_zoomScrollGesture; }
+    QString zoomStyle() const { return m_zoomStyle; }
+    double zoomStep() const { return m_zoomStep; }
+    bool groupWindows() const { return m_groupWindows; }
+    bool separateSpaces() const { return m_separateSpaces; }
+    QString overviewGesture() const { return m_overviewGesture; }
+    QString perAppRules() const { return m_perAppRules; }
+    bool trackpadGuard() const { return m_trackpadGuard; }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -358,6 +406,20 @@ public:
     Q_INVOKABLE void importSettings();
     // Open the installed password vault manager for import/export.
     Q_INVOKABLE void openPasswordManager();
+    // key: colourFilters | zoomFocusTracking | zoomScrollGesture |
+    // groupWindows | separateSpaces (kwinrc, see header).
+    Q_INVOKABLE void setKwinToggle(const QString& key, bool on);
+    // label: Full screen | Magnify region | Off (zoom/magnifier).
+    Q_INVOKABLE void setZoomStyle(const QString& label);
+    // Slider 0..1 -> [Effect-zoom] ZoomFactor 1.05..2.0.
+    Q_INVOKABLE void setZoomStep(double value);
+    // label: Swipe up with four fingers | Off (overviewEnabled).
+    Q_INVOKABLE void setOverviewGesture(const QString& label);
+    // Ignore the built-in trackpad while a mouse is present
+    // (glass-trackpad-guard user timer, see header).
+    Q_INVOKABLE void setTrackpadGuard(bool on);
+    // Open glass-installer (transfer / erase live there).
+    Q_INVOKABLE void openInstaller();
 signals:
     void changed();
 private:
@@ -393,4 +455,9 @@ private:
     QString m_secretCollections;
     bool m_archiveUnused = false, m_fnStandardKeys = false;
     bool m_tiledMargins = false;
+    bool m_colourFilters = false, m_zoomFocusTracking = false;
+    bool m_zoomScrollGesture = true, m_groupWindows = false;
+    bool m_separateSpaces = false, m_trackpadGuard = false;
+    QString m_zoomStyle, m_overviewGesture, m_perAppRules;
+    double m_zoomStep = 0.16; // ZoomFactor 1.2 on the 1.05-2.0 map
 };
