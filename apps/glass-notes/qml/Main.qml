@@ -556,3 +556,105 @@ GlassWindow {
                                 GlassIconButton { icon: "folder"; label: qsTr("New folder")
                                     implicitWidth: 30; implicitHeight: 28
                                     onClicked: folderField.forceFocus() }
+                                GlassIconButton { icon: "sidebar"; label: qsTr("Hide sidebar")
+                                    implicitWidth: 30; implicitHeight: 28
+                                    onClicked: win.sidebarOpen = false } }
+                            TrafficLights { anchors.left: parent.left
+                                            anchors.leftMargin: 2
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            onCloseClicked: win.close()
+                                            onMinimiseClicked: win.showMinimized()
+                                            onZoomClicked: win.toggleMaximised() } }
+                        Column { width: parent.width; spacing: 4
+                            SectionLabel { text: qsTr("On My Vision")
+                                           leftPadding: 8 }
+                            Column { width: parent.width; spacing: 2
+                                Repeater { model: [
+                                        { name: "All Notes", icon: "note" },
+                                        { name: "Pinned", icon: "star" } ]
+                                    SideRow {
+                                        required property var modelData
+                                        label: qsTr(modelData.name)
+                                        icon: modelData.icon
+                                        selected: win.folder === modelData.name
+                                        badge: Notes.folderCount(modelData.name)
+                                        onClicked: win.folder = modelData.name } } } }
+                        Column { width: parent.width; spacing: 4
+                            SectionLabel { text: qsTr("Folders")
+                                           leftPadding: 8 }
+                            Column { width: parent.width; spacing: 2
+                                Repeater { model: Notes.folders
+                                    Rectangle { id: fRow
+                                        required property string modelData
+                                        width: parent.width
+                                        height: Theme.sidebarRow; radius: 8
+                                        color: win.folder === fRow.modelData
+                                               ? Theme.sidebarSelection
+                                               : (fArea.containsMouse
+                                                  ? Theme.hover
+                                                  : "transparent")
+                                        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                        GlassIcon { name: "folder"
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 8
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            width: 16; height: 16
+                                            color: "#e8b93e" }
+                                        Text { anchors.left: parent.left
+                                               anchors.leftMargin: 32
+                                               anchors.right: parent.right
+                                               anchors.rightMargin: 52
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               text: fRow.modelData
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize
+                                               font.weight: win.folder === fRow.modelData
+                                                            ? Font.DemiBold
+                                                            : Font.Normal
+                                               elide: Text.ElideRight }
+                                        Row { anchors.right: parent.right
+                                              anchors.rightMargin: 4
+                                              anchors.verticalCenter: parent.verticalCenter
+                                              spacing: 0
+                                              visible: fArea.containsMouse
+                                                       && fRow.modelData !== "Notes"
+                                            GlassIconButton {
+                                                icon: "edit"
+                                                label: qsTr("Rename folder")
+                                                implicitWidth: 26
+                                                onClicked: {
+                                                    win.renamingFolder = fRow.modelData
+                                                    folderField.text = fRow.modelData
+                                                    folderField.forceFocus() } }
+                                            GlassIconButton {
+                                                icon: "trash"
+                                                label: qsTr("Delete folder")
+                                                implicitWidth: 26
+                                                onClicked: {
+                                                    win.pendingFolderDelete = fRow.modelData
+                                                    folderDialog.open() } } }
+                                        Text { anchors.right: parent.right
+                                               anchors.rightMargin: 10
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               visible: !fArea.containsMouse
+                                                        || fRow.modelData === "Notes"
+                                               text: Notes.folderCount(fRow.modelData)
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.subhead }
+                                        MouseArea { id: fArea
+                                                    anchors.fill: parent; z: -1
+                                                    hoverEnabled: true
+                                                    onClicked: win.folder = fRow.modelData } } } } }
+                        SideRow { label: qsTr("Recently Deleted")
+                                      icon: "trash"
+                                      selected: win.folder === "Recently Deleted"
+                                      badge: Notes.folderCount("Recently Deleted")
+                                      onClicked: win.folder = "Recently Deleted" }
+                        Row { width: parent.width; spacing: 6
+                            Field { id: folderField
+                                    width: parent.width - 42; icon: "folder"
+                                    placeholder: win.renamingFolder.length > 0
+                                                 ? qsTr("Rename folder")
+                                                 : qsTr("New folder")
