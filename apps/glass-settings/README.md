@@ -229,3 +229,22 @@ errors). Coordinator must rerun compile+qmllint and screenshot
 Energy/Users/Printers/Bluetooth-device/Accessibility. No fake-tool
 harness this pass (Qt wiped before it could build) — parsers are
 written against documented tool output formats above.
+
+## Dec 18, 2026 — dead-pane resolution
+The 9 superseded pane files that remained on disk unshipped
+(Appearance/Bluetooth/Display/Extra/General/Missing/Placeholder/
+Sound/Wifi) are deleted; the Team1 set is the one live set, and
+`qml/` now contains exactly the 7 files in CMake `QML_FILES`.
+Verified before deleting: none was referenced by live QML/C++/CMake,
+and no `Backend.*` member was used only by a dead file except two
+read-only state flags (`bluetoothPowerKnown`, `systemUpdateChecked`,
+still defined in the backend). Audit of the live set: sidebar
+`paneGroups()` = `panes()` = Main.qml routing = Team1 `pages` keys
+= 31 panes, each exactly once; every nav/action row target resolves
+to a subpage in the same file or a handled `sheet:` id; every
+subpage is reachable (nav row or programmatic `goSub`) except
+`wallpaper-col`, which had no opener — now wired via a
+Wallpaper › Collection… row, and its stale "wallpaper backend
+lands" text replaced (the picker is live). Search labels all land
+on sidebar panes; subtitles cover all 31. Historical notes above
+that mention the superseded files describe earlier passes.
