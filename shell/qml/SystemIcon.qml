@@ -106,6 +106,14 @@ Canvas {
             L(6, 20.5, 18, 20.5) }
         else if (n === "warning") { P([12, 4, 21, 19.5, 3, 19.5], true); L(12, 10, 12, 14.2); D(12, 17, 0.9) }
         else if (n === "info") { C(12, 12, 8.5); L(12, 11, 12, 16.2); D(12, 7.6, 0.9) }
+        else if (n === "music") { // eighth note (Now Playing)
+            L(9, 18.5, 9, 5.5); L(17, 16.5, 17, 3.5); L(9, 5.5, 17, 3.5);
+            C(6.8, 18.5, 2.4); C(14.8, 16.5, 2.4) }
+        else if (n === "accessibility") { // figure, arms out
+            D(12, 4.6, 1.9); L(5, 9.5, 19, 9.5); L(12, 9.5, 12, 14.5);
+            P([12, 14.5, 8.8, 20.5]); P([12, 14.5, 15.2, 20.5]) }
+        else if (n === "user") { // head + shoulders (fast user menu)
+            C(12, 8.2, 3.6); A(12, 21.5, 7.5, Math.PI * 1.12, Math.PI * 1.88) }
         else { C(12, 12, 7) } // unknown name: quiet ring, never a letter
     }
 }
