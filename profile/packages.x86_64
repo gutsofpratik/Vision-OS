@@ -120,6 +120,7 @@ lib32-mesa
 # terminal — same legal set as the prototype. No Apple/Microsoft fonts.
 inter-font
 noto-fonts
+noto-fonts-cjk
 noto-fonts-emoji
 ttf-jetbrains-mono
 ttf-dejavu
