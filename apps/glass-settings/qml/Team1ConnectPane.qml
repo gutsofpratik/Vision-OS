@@ -100,6 +100,7 @@ Flickable {
                 root.forgetAddress = Backend.bluetoothDevices[0].address
                 forgetDialog.open() } } }
     function inList(v, list) { return list.indexOf(v) >= 0 }
+    function mapVal(map, key) { return map[key] }
     function refreshReal() {
         if (!root.visible) return
         if (root.sub === "wifi-known") Backend.refreshKnownWifi()
@@ -293,18 +294,20 @@ Flickable {
                                "trusted") === true
         }
         function netInfo2(map, key) { return map[key] }
+        function proxyVal(key) {
+            var p = Backend.proxySettings; return p[key] }
         function realValue(k) {
             if (k === "firewall") return Backend.firewallStatus
             if (k === "proxyHttp")
-                return Backend.proxySettings.http || qsTr("Not set")
+                return rw.proxyVal("http") || qsTr("Not set")
             if (k === "proxyHttps")
-                return Backend.proxySettings.https || qsTr("Not set")
+                return rw.proxyVal("https") || qsTr("Not set")
             if (k === "proxySocks")
-                return Backend.proxySettings.socks || qsTr("Not set")
+                return rw.proxyVal("socks") || qsTr("Not set")
             if (k === "proxyPac")
-                return Backend.proxySettings.pacUrl || qsTr("Not set")
+                return rw.proxyVal("pacUrl") || qsTr("Not set")
             if (k === "proxyNoProxy")
-                return Backend.proxySettings.noProxy || qsTr("Not set")
+                return rw.proxyVal("noProxy") || qsTr("Not set")
             if (k === "energy") return Backend.energyStatus
             if (k === "governor") return Backend.cpuGovernor
             if (k === "hostname") return Backend.hostName
@@ -557,7 +560,7 @@ Flickable {
                     : rw.key === "dnsOverTls"
                       ? (rw.netInfo("dnsOverTls") || qsTr("Unknown"))
                     : rw.key === "proxyMode"
-                      ? Backend.proxySettings.mode
+                      ? rw.proxyVal("mode")
                     : rw.key === "btAudioProfile"
                       ? (Backend.bluetoothAudioProfile.length > 0
                          ? Backend.bluetoothAudioProfile
@@ -1313,9 +1316,11 @@ Flickable {
                  width: parent.width; spacing: 10
             onVisibleChanged: if (visible) {
                 var p = Backend.proxySettings
-                pxHttp.text = p.http; pxHttps.text = p.https
-                pxSocks.text = p.socks; pxPac.text = p.pacUrl
-                pxNoProxy.text = p.noProxy }
+                pxHttp.text = root.mapVal(p, "http")
+                pxHttps.text = root.mapVal(p, "https")
+                pxSocks.text = root.mapVal(p, "socks")
+                pxPac.text = root.mapVal(p, "pacUrl")
+                pxNoProxy.text = root.mapVal(p, "noProxy") }
             ProxyField { id: pxHttp; label: qsTr("HTTP proxy")
                 placeholder: qsTr("proxy.example.com:8080") }
             ProxyField { id: pxHttps; label: qsTr("HTTPS proxy")
