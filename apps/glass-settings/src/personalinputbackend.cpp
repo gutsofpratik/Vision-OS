@@ -565,6 +565,44 @@ void PersonalInputBackend::readAll() {
             }
     }
 
+    // Calendar system (kdeglobals [Locale] CalendarSystem, the
+    // store KDE calendar apps read; absent = Gregorian).
+    const QString calendar = iniGet(
+        configDir() + QStringLiteral("/kdeglobals"),
+        QStringLiteral("Locale"), QStringLiteral("CalendarSystem"),
+        QStringLiteral("gregorian"));
+    m_calendarSystem = calendar == QStringLiteral("buddhist")
+            ? tr("Buddhist")
+        : calendar.startsWith(QStringLiteral("islamic"))
+            ? tr("Islamic")
+        : calendar == QStringLiteral("gregorian") ? tr("Gregorian")
+                                                  : calendar;
+    // KRunner search binding (read-only; absent = its default).
+    const QString krunner = iniGet(
+        configDir() + QStringLiteral("/kglobalshortcutsrc"),
+        QStringLiteral("org.kde.krunner.desktop"),
+        QStringLiteral("_launch"), QString());
+    const QString krunnerBinding =
+        krunner.section(QLatin1Char(','), 0, 0).trimmed();
+    m_searchShortcut = krunnerBinding.isEmpty()
+            ? tr("Alt+Space (KRunner default)")
+        : krunnerBinding == QStringLiteral("none") ? tr("Not bound")
+                                                   : krunnerBinding;
+    // Added Files extensions: user service menus on disk.
+    QString dataHome = qEnvironmentVariable("XDG_DATA_HOME");
+    if (dataHome.isEmpty())
+        dataHome = QDir::homePath() + QStringLiteral("/.local/share");
+    const int extensions =
+        QDir(dataHome + QStringLiteral("/kio/servicemenus"))
+            .entryList({QStringLiteral("*.desktop")}, QDir::Files)
+            .size();
+    m_addedExtensions = extensions > 0
+        ? tr("%1 added").arg(extensions) : tr("None added");
+    // Tiled-window margins: kwinrc [Tiling] padding (px gap).
+    m_tiledMargins = iniGet(kwin, QStringLiteral("Tiling"),
+                            QStringLiteral("padding"),
+                            QStringLiteral("0")).toInt() > 0;
+
     // Secret service owner (read-only; no secret is ever read).
     if (QStandardPaths::findExecutable(QStringLiteral("busctl")).isEmpty()) {
         m_secretService = tr("Unknown — busctl not installed");
@@ -1557,4 +1595,43 @@ void PersonalInputBackend::importSettings() {
     readAll();
     m_status = tr("Imported %1 setting(s) from %2.").arg(applied).arg(path);
     emit changed();
+}
+
+void PersonalInputBackend::setCalendarSystem(const QString& label) {
+    m_error.clear(); m_status.clear();
+    const QString value = label == tr("Buddhist")
+            ? QStringLiteral("buddhist")
+        : label == tr("Islamic") ? QStringLiteral("islamic-civil")
+                                 : QStringLiteral("gregorian");
+    QString error;
+    if (!iniSet(configDir() + QStringLiteral("/kdeglobals"),
+                QStringLiteral("Locale"),
+                QStringLiteral("CalendarSystem"), value, error)) {
+        fail(error); return;
+    }
+    readAll();
+    if (m_calendarSystem != label)
+        fail(tr("Calendar was set to %1, but kdeglobals still "
+                "reports %2.").arg(label, m_calendarSystem));
+    else {
+        m_status = tr("Calendar system applies to KDE apps in new "
+                      "sessions.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setTiledMargins(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    if (!iniSet(kwinPath(), QStringLiteral("Tiling"),
+                QStringLiteral("padding"),
+                on ? QStringLiteral("8") : QStringLiteral("0"),
+                error)) {
+        fail(error); return;
+    }
+    readAll(); kwinReconfigure();
+    if (m_tiledMargins != on)
+        fail(tr("Tiled-window margins did not re-read as written "
+                "in kwinrc."));
+    else emit changed();
 }

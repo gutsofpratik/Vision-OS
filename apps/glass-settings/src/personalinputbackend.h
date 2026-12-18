@@ -59,6 +59,13 @@
 //     secrets owner on the session bus (busctl GetNameOwner) and
 //     saved 802-11-wireless profile count (nmcli); no secret is
 //     ever read.
+//   Calendar system              -> kdeglobals [Locale]
+//     CalendarSystem (KDE calendar apps, new sessions).
+//   Search shortcut              -> kglobalshortcutsrc KRunner
+//     _launch binding, read-only.
+//   Added extensions             -> Dolphin/Files service menus in
+//     ~/.local/share/kio/servicemenus, read-only count.
+//   Tiled window margins         -> kwinrc [Tiling] padding.
 //   Import settings              -> applies the file Export settings
 //     writes (~/Documents/vision-settings-export.txt) back into
 //     the two QSettings stores it was dumped from.
@@ -139,6 +146,13 @@ class PersonalInputBackend : public QObject {
     // Input: dragging style + detected mice.
     Q_PROPERTY(bool firewallBlockAll READ firewallBlockAll
                NOTIFY changed)
+    Q_PROPERTY(QString calendarSystem READ calendarSystem
+               NOTIFY changed)
+    Q_PROPERTY(QString searchShortcut READ searchShortcut
+               NOTIFY changed)
+    Q_PROPERTY(QString addedExtensions READ addedExtensions
+               NOTIFY changed)
+    Q_PROPERTY(bool tiledMargins READ tiledMargins NOTIFY changed)
     Q_PROPERTY(QString secretService READ secretService NOTIFY changed)
     Q_PROPERTY(QString wifiProfiles READ wifiProfiles NOTIFY changed)
     Q_PROPERTY(QString dragStyle READ dragStyle NOTIFY changed)
@@ -188,6 +202,10 @@ public:
     QString sharedFolders() const { return m_sharedFolders; }
     QString backgroundServices() const { return m_backgroundServices; }
     bool firewallBlockAll() const { return m_firewallBlockAll; }
+    QString calendarSystem() const { return m_calendarSystem; }
+    QString searchShortcut() const { return m_searchShortcut; }
+    QString addedExtensions() const { return m_addedExtensions; }
+    bool tiledMargins() const { return m_tiledMargins; }
     QString secretService() const { return m_secretService; }
     QString wifiProfiles() const { return m_wifiProfiles; }
     QString dragStyle() const { return m_dragStyle; }
@@ -237,6 +255,8 @@ public:
     Q_INVOKABLE void restoreShortcuts(const QString& category);
     // Default-deny incoming (firewalld zone / ufw policy, above).
     Q_INVOKABLE void setFirewallBlockAll(bool on);
+    Q_INVOKABLE void setCalendarSystem(const QString& label);
+    Q_INVOKABLE void setTiledMargins(bool on);
     // Apply ~/Documents/vision-settings-export.txt (see header).
     Q_INVOKABLE void importSettings();
 signals:
@@ -263,4 +283,6 @@ private:
     QString m_backgroundServices, m_dragStyle, m_mouseDevices;
     bool m_firewallBlockAll = false;
     QString m_secretService, m_wifiProfiles;
+    QString m_calendarSystem, m_searchShortcut, m_addedExtensions;
+    bool m_tiledMargins = false;
 };
