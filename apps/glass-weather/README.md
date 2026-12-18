@@ -83,3 +83,14 @@ footer now also discloses the BigDataCloud place-name lookup.
 Compile-verified standalone in this pass (Qt 6.4, moc + -Wall
 -Wextra, qmllint parse); still needs a live GeoClue2-agent session
 (authorisation prompt, cached vs signal fix, coarse source).
+
+Update 2026-12-19 (place reorder): saved places can be reordered —
+hover chevrons on the sidebar card (end buttons dim, never vanish),
+File ▸ Move Place Up/Down, and Ctrl+Shift+Up/Down for the selected
+place. Order + adjusted selection persist together in places.json;
+the selection keeps pointing at the same place after a move, and
+in-flight fetches (keyed by coordinates) are unaffected. Ordering
+logic is pure in `src/placeorder.*` with a harness in `tests/`
+(36 checks: bounds, adjacent/long moves, selection-follows,
+no-op/invalid rejection, payload rides along). Full app build +
+qmllint (no new warnings) + offscreen smoke verified.
