@@ -374,7 +374,13 @@ GlassWindow {
         property bool danger: false
         property bool btnEnabled: true
         signal clicked()
+        objectName: "localFocus"
         width: 34; height: 28; radius: 14
+        border.color: btn.activeFocus ? Theme.accent : "transparent"
+        border.width: btn.activeFocus ? 2 : 0
+        activeFocusOnTab: btn.btnEnabled
+        Keys.onSpacePressed: if (btn.btnEnabled) btn.clicked()
+        Keys.onReturnPressed: if (btn.btnEnabled) btn.clicked()
         opacity: btn.btnEnabled ? 1 : 0.4
         scale: btnArea.pressed && btn.btnEnabled && !Theme.reduceMotion ? 0.92 : 1
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80
@@ -383,7 +389,8 @@ GlassWindow {
              : (btnArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Icon { anchors.centerIn: parent; kind: btn.kind
-               stroke: btn.active && btn.kind === "heart" ? "#ff5a6e"
+               stroke: btn.active && btn.kind === "heart"
+                       ? (Theme.dark ? "#ff5a6e" : "#d7002e")
                      : btn.active ? Theme.accent
                      : (btn.danger ? Theme.danger : Theme.text)
                filled: btn.active && btn.kind === "heart" }
@@ -412,7 +419,13 @@ GlassWindow {
         property bool active: false
         property string trailing: ""
         signal clicked()
-        width: parent ? parent.width : 184; height: 30; radius: 8
+        objectName: "localFocus"
+        width: parent ? parent.width : 184; height: 30; radius: 9
+        border.color: sideRow.activeFocus ? Theme.accent : "transparent"
+        border.width: sideRow.activeFocus ? 2 : 0
+        activeFocusOnTab: true
+        Keys.onSpacePressed: sideRow.clicked()
+        Keys.onReturnPressed: sideRow.clicked()
         color: sideRow.active ? Theme.sidebarSelection
              : (sideArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -433,7 +446,7 @@ GlassWindow {
                anchors.right: countText.left; anchors.rightMargin: 6
                anchors.verticalCenter: parent.verticalCenter
                text: sideRow.label; elide: Text.ElideRight
-               color: sideRow.active ? Theme.accent : Theme.text
+               color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: sideRow.active ? Font.DemiBold : Font.Normal }
         Text { id: countText
@@ -468,6 +481,7 @@ GlassWindow {
                color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
                     anchors.leftMargin: 12; anchors.right: parent.right
+                    anchors.rightMargin: 12
                     height: 1; color: Theme.separator }
     }
 
@@ -543,12 +557,14 @@ GlassWindow {
         Text { visible: !!win.current && win.meta.name !== undefined
             anchors.left: parent.left; anchors.leftMargin: 66
             anchors.verticalCenter: parent.verticalCenter
-            text: win.meta.name || ""; elide: Text.ElideRight; width: 260
+            text: win.meta.name || ""; elide: Text.ElideRight
+            width: Math.max(120, toolbar.width - toolbarActions.width - 96)
             color: Theme.text; font.family: Theme.font
             font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
-        Row { anchors.right: parent.right; anchors.rightMargin: 14
+        Row { id: toolbarActions
+              anchors.right: parent.right; anchors.rightMargin: 14
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
-            GlassSegmented { visible: !win.current
+            GlassSegmented { visible: !win.current; equalWidths: false
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ label: qsTr("Years"), value: "years" },
                           { label: qsTr("Months"), value: "months" },
@@ -717,6 +733,9 @@ GlassWindow {
                                        Theme.accent.b, 0.14)
                         border.color: Theme.accent; border.width: 2
                         Text { anchors.centerIn: parent
+                               width: parent.width - 40
+                               horizontalAlignment: Text.AlignHCenter
+                               wrapMode: Text.Wrap
                                text: qsTr("Drop to import into Pictures")
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.title3
@@ -733,6 +752,10 @@ GlassWindow {
                     GlassTitle {
                         anchors.left: parent.left; anchors.leftMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
+                        width: Math.max(140, gridArea.width
+                            - (headerControls.visible
+                               ? headerControls.width + 54 : 40))
+                        clip: true
                         title: win.section === "library" ? qsTr("Library")
                              : win.section === "collections" ? qsTr("Collections")
                              : win.section === "favourites" ? qsTr("Favorites")
@@ -749,13 +772,13 @@ GlassWindow {
                                   .arg(win.visibleCache.length).arg(win.query)
                             : qsTr("%1 photos").arg(win.visibleCache.length)
                         size: Theme.title1 }
-                    Row {
+                    Row { id: headerControls
                         visible: !win.honestSection
                                  && win.section !== "collections"
                         anchors.right: parent.right; anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
-                        GlassSegmented {
+                        GlassSegmented { equalWidths: false
                             visible: win.browseMode === "all"
                             options: [{ label: qsTr("Name"), value: "name" },
                                       { label: qsTr("Date"), value: "date" },
@@ -780,11 +803,16 @@ GlassWindow {
                         font.family: Theme.font; font.pixelSize: 30
                         font.weight: Font.Bold }
                     Text { anchors.horizontalCenter: parent.horizontalCenter
+                        width: Math.min(implicitWidth, gridArea.width - 40)
+                        horizontalAlignment: Text.AlignHCenter
+                        wrapMode: Text.Wrap
                         text: qsTr("To get started with Photos, do any of the following:")
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.title3 }
                     Item { width: 1; height: 26 }
-                    Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 34
+                    Grid { anchors.horizontalCenter: parent.horizontalCenter
+                           spacing: gridArea.width < 720 ? 18 : 34
+                           columns: gridArea.width < 720 ? 2 : 4
                         Repeater { model: [
                             { icon: "camera", label: qsTr("Connect a camera or\nmemory card.") },
                             { icon: "drag", label: qsTr("Drag pictures directly\ninto Photos.") },
@@ -842,14 +870,19 @@ GlassWindow {
                     contentHeight: collGrid.implicitHeight + 40
                     Grid { id: collGrid; x: 20; y: 8; spacing: 20
                         columns: Math.max(1, Math.floor((gridArea.width - 40) / 208))
+                        readonly property real cellW:
+                            (gridArea.width - 40
+                             - (columns - 1) * spacing) / columns
                         Repeater { model: Photos.albums
                             delegate: Column { id: collCard
                                 required property var modelData
                                 visible: collCard.modelData.path !== ""
                                          && collCard.modelData.path !== "favourites"
                                          && collCard.modelData.path !== "recents"
-                                width: visible ? 188 : 0; spacing: 8
-                                Rectangle { width: 188; height: 140; radius: 12
+                                width: visible ? collGrid.cellW : 0; spacing: 8
+                                Rectangle { width: parent.width
+                                            height: parent.width * 0.745
+                                            radius: 12
                                     clip: true; color: Theme.capsule
                                     border.width: 1; border.color: Theme.hairline
                                     Image { anchors.fill: parent
@@ -979,13 +1012,17 @@ GlassWindow {
                                             font.family: Theme.font
                                             font.pixelSize: 12
                                         }
-                                        Icon {
+                                        Rectangle {
                                             visible: tile.modelData.item.favourite
                                             anchors.top: parent.top
                                             anchors.right: parent.right
                                             anchors.margins: 8
-                                            kind: "heart"; filled: true
-                                            stroke: "#ff5a6e"
+                                            width: 26; height: 26; radius: 13
+                                            color: Qt.rgba(0, 0, 0, 0.42)
+                                            Icon { anchors.centerIn: parent
+                                                   width: 15; height: 15
+                                                   kind: "heart"; filled: true
+                                                   stroke: "#ff8a96" }
                                         }
                                         Rectangle { anchors.fill: parent
                                             radius: 8; color: "transparent"
@@ -1074,7 +1111,7 @@ GlassWindow {
                             GlassIconButton { icon: "chevron-right"
                                 label: qsTr("Next")
                                 onClicked: win.step(1) } }
-                        GlassSegmented {
+                        GlassSegmented { equalWidths: false
                             anchors.bottom: parent.bottom
                             anchors.bottomMargin: 12
                             anchors.horizontalCenter: parent.horizontalCenter
@@ -1151,7 +1188,8 @@ GlassWindow {
                 anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
                 anchors.bottomMargin: 8
                 anchors.right: parent.right; anchors.rightMargin: 8
-                width: 288; radius: 14; color: Theme.grouped; border.width: 0
+                width: 288; radius: 14; color: Theme.grouped
+                border.width: 1; border.color: Theme.hairline
                 Flickable {
                     anchors.fill: parent; clip: true
                     contentHeight: panelCol.implicitHeight + 32
@@ -1199,7 +1237,8 @@ GlassWindow {
                             }
                             GlassPanel {
                                 width: parent.width; radius: 14
-                                color: Theme.capsule; border.width: 0
+                                color: Theme.capsule
+                                border.width: 1; border.color: Theme.hairline
                                 implicitHeight: infoCol.implicitHeight
                                 Column { id: infoCol; width: parent.width
                                     InfoRow { label: qsTr("Name")
@@ -1322,7 +1361,7 @@ GlassWindow {
                             Text { text: qsTr("Crop"); color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold }
-                            GlassSegmented {
+                            GlassSegmented { width: panelCol.width
                                 options: [{ label: qsTr("Square"), value: "centre-square" },
                                           { label: "4:3", value: "crop-4x3" },
                                           { label: "3:2", value: "crop-3x2" },
@@ -1447,6 +1486,8 @@ GlassWindow {
                onActivated: win.current = "" }
     Shortcut { sequence: "Return"
                enabled: !win.current && win.gridSection && win.selected.length > 0
+                        && (win.activeFocusItem === null
+                            || win.activeFocusItem.objectName !== "localFocus")
                onActivated: win.openPhoto(win.selected) }
     Shortcut { sequence: "Ctrl+R"; onActivated: Photos.refresh() }
     Shortcut { sequence: "Left"; enabled: !win.current && win.gridSection
@@ -1456,6 +1497,8 @@ GlassWindow {
     Shortcut { sequence: "Space"
                enabled: !win.current && win.gridSection && win.selected.length > 0
                         && !searchPill.focused && !newAlbumSheet.visible
+                        && (win.activeFocusItem === null
+                            || win.activeFocusItem.objectName !== "localFocus")
                onActivated: win.openPhoto(win.selected) }
     Shortcut { sequence: "Ctrl+I"
                onActivated: win.panel = win.panel === "info" ? "" : "info" }
