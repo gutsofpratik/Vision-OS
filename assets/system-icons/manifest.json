@@ -477,3 +477,167 @@
   "refresh": {
    "mactahoe": "view-refresh-symbolic",
    "svg": "svg/refresh.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "search": {
+   "mactahoe": "edit-find-symbolic",
+   "svg": "svg/search.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "share": {
+   "mactahoe": "document-send-symbolic",
+   "svg": "svg/share.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "sort": {
+   "mactahoe": null,
+   "svg": "svg/sort.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "sound": {
+   "mactahoe": "audio-volume-high-symbolic",
+   "svg": "svg/sound.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "sound-mute": {
+   "mactahoe": "audio-volume-muted-symbolic",
+   "svg": "svg/sound-mute.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "star": {
+   "mactahoe": "starred-symbolic",
+   "svg": "svg/star.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "sun": {
+   "mactahoe": "weather-clear-symbolic",
+   "svg": "svg/sun.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "trash": {
+   "mactahoe": "user-trash-symbolic",
+   "svg": "svg/trash.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "users": {
+   "mactahoe": "system-users-symbolic",
+   "svg": "svg/users.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "warning": {
+   "mactahoe": "dialog-warning-symbolic",
+   "svg": "svg/warning.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "widgets": {
+   "mactahoe": "view-grid-symbolic",
+   "svg": "svg/widgets.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "wifi": {
+   "mactahoe": "network-wireless-signal-excellent-symbolic",
+   "svg": "svg/wifi.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "wifi-off": {
+   "mactahoe": "network-wireless-disabled-symbolic",
+   "svg": "svg/wifi-off.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "x": {
+   "mactahoe": "window-close-symbolic",
+   "svg": "svg/x.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  }
+ }
+}
