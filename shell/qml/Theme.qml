@@ -14,17 +14,33 @@ QtObject {
     // Settings ▸ Appearance glass strength (shared appearance/glassAlpha,
     // applied in Main.qml). 0.55 reproduces the original alphas below.
     property real glassAlpha: 0.55
-    readonly property color glass: light ? Qt.rgba(1, 1, 1, glassAlpha * 0.8)
-                                         : Qt.rgba(0.10, 0.10, 0.13, glassAlpha * 0.8)
+    // Reduce Transparency (Accessibility): every glass surface goes
+    // near-opaque so wallpaper contrast can never wash out text --
+    // previously only LockScreen honoured the flag and the Dock /
+    // MenuBar / panels stayed translucent. Cards flip to a tint step
+    // (a white card on opaque white glass would vanish).
+    readonly property color glass: light
+        ? Qt.rgba(1, 1, 1, reduceTransparency ? 0.97 : glassAlpha * 0.8)
+        : Qt.rgba(0.10, 0.10, 0.13,
+                  reduceTransparency ? 0.97 : glassAlpha * 0.8)
     readonly property color glassStrong: light
-        ? Qt.rgba(1, 1, 1, Math.min(0.88, glassAlpha + 0.13))
-        : Qt.rgba(0.10, 0.10, 0.13, Math.min(0.88, glassAlpha + 0.11))
-    readonly property color chrome: light ? Qt.rgba(1, 1, 1, glassAlpha * 0.76)
-                                          : Qt.rgba(0.08, 0.08, 0.11, glassAlpha * 0.76)
-    readonly property color card: light ? Qt.rgba(1, 1, 1, 0.45)
-                                        : Qt.rgba(1, 1, 1, 0.09)
-    readonly property color cardHover: light ? Qt.rgba(1, 1, 1, 0.72)
-                                             : Qt.rgba(1, 1, 1, 0.14)
+        ? Qt.rgba(1, 1, 1, reduceTransparency ? 0.99
+                                              : Math.min(0.88, glassAlpha + 0.13))
+        : Qt.rgba(0.10, 0.10, 0.13,
+                  reduceTransparency ? 0.99
+                                     : Math.min(0.88, glassAlpha + 0.11))
+    readonly property color chrome: light
+        ? Qt.rgba(1, 1, 1, reduceTransparency ? 0.97 : glassAlpha * 0.76)
+        : Qt.rgba(0.08, 0.08, 0.11,
+                  reduceTransparency ? 0.97 : glassAlpha * 0.76)
+    readonly property color card: light
+        ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.05)
+                              : Qt.rgba(1, 1, 1, 0.45))
+        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.10 : 0.09)
+    readonly property color cardHover: light
+        ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.09)
+                              : Qt.rgba(1, 1, 1, 0.72))
+        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.16 : 0.14)
     readonly property color hairline: light ? Qt.rgba(0, 0, 0, 0.10)
                                             : Qt.rgba(1, 1, 1, 0.20)
     readonly property color highlight: light ? Qt.rgba(1, 1, 1, 0.85)
@@ -32,8 +48,10 @@ QtObject {
     readonly property color shadow: light ? Qt.rgba(0.10, 0.10, 0.18, 0.22)
                                           : Qt.rgba(0, 0, 0, 0.45)
     readonly property color text: light ? "#1d1d1f" : "white"
-    readonly property color muted: light ? Qt.rgba(0, 0, 0, 0.56)
-                                         : Qt.rgba(1, 1, 1, 0.64)
+    // Muted carries real text (subtitles, details) over glass on
+    // arbitrary wallpaper: 0.56/0.64 fell under 4.5:1 on bright art.
+    readonly property color muted: light ? Qt.rgba(0, 0, 0, 0.62)
+                                         : Qt.rgba(1, 1, 1, 0.72)
     // Writable: Settings ▸ Appearance accent (shared appearance/accent,
     // applied in Main.qml). Blue ON default, per Pratik Dec 16.
     property color accent: "#0a84ff"
