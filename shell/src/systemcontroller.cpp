@@ -161,3 +161,36 @@ void SystemController::authenticate(const QString& password){
     const QString user=userName();
     // The shell process outlives the lock screen, so capturing `this` in the
     // worker thread is safe for the session's lifetime. pam_unix may impose
+    // a failure delay; it must not block the UI thread.
+    std::thread([this,user,pw=password.toStdString()]() mutable {
+        bool ok=false;
+        QString message;
+        AuthCtx ctx{pw,QString()};
+        pam_conv conv{&pamConversation,&ctx};
+        pam_handle_t* pamh=nullptr;
+        const QString service=QFile::exists(QStringLiteral("/etc/pam.d/glass-shell"))
+            ? QStringLiteral("glass-shell") : QStringLiteral("system-auth");
+        int rc=pam_start(service.toUtf8().constData(),user.toUtf8().constData(),&conv,&pamh);
+        if(rc==PAM_SUCCESS){
+            rc=pam_authenticate(pamh,0);
+            if(rc==PAM_SUCCESS) rc=pam_acct_mgmt(pamh,0);
+            ok=(rc==PAM_SUCCESS);
+            message=ctx.message;
+            if(!ok&&message.isEmpty())
+                message=QString::fromUtf8(pam_strerror(pamh,rc));
+            pam_end(pamh,rc);
+        } else {
+            message=QStringLiteral("Could not start PAM verification");
+        }
+        pw.assign(pw.size(),'\0');
+        ctx.password.assign(ctx.password.size(),'\0');
+        QMetaObject::invokeMethod(this,[this,ok,message]{
+            m_authenticating=false;
+            emit changed();
+            emit authFinished(ok,message);
+        },Qt::QueuedConnection);
+    }).detach();
+#else
+    Q_UNUSED(password);
+#endif
+}
