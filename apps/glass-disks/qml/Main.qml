@@ -386,3 +386,115 @@ GlassWindow {
                             Rectangle { height: parent.height; color: Theme.accent
                                 width: win.selected()
                                        && win.selected().usedFraction > 0
+                                       ? Math.max(3, parent.width
+                                           * Math.min(1, win.selected().usedFraction))
+                                       : 0
+                                Behavior on width { NumberAnimation {
+                                    duration: Theme.springMs
+                                    easing.type: Easing.OutCubic } } }
+                            Rectangle { height: parent.height
+                                color: Theme.dark ? "#5a5a62" : "#a9a9b2"
+                                x: parent.width * (win.selected()
+                                   ? Math.min(1, win.selected().usedFraction) : 0)
+                                width: win.selected()
+                                       && win.selected().otherFraction > 0
+                                       ? Math.max(3, parent.width
+                                           * Math.min(1, win.selected().otherFraction))
+                                       : 0
+                                Behavior on x { NumberAnimation {
+                                    duration: Theme.springMs
+                                    easing.type: Easing.OutCubic } }
+                                Behavior on width { NumberAnimation {
+                                    duration: Theme.springMs
+                                    easing.type: Easing.OutCubic } } } }
+                        Row { width: parent.width
+                            Legend { width: parent.width / 3; dot: Theme.accent
+                                     label: qsTr("Used")
+                                     value: win.selected()
+                                            ? win.selected().usedText : "" }
+                            Legend { width: parent.width / 3
+                                     dot: Theme.dark ? "#5a5a62" : "#a9a9b2"
+                                     label: qsTr("Other Volumes")
+                                     value: win.selected()
+                                            ? win.selected().otherText : "" }
+                            Legend { width: parent.width / 3
+                                     dot: Theme.off; label: qsTr("Free")
+                                     value: win.selected()
+                                            ? win.selected().availText : "" } }
+                        Text { visible: win.selected() !== null
+                                        && !win.selected().mounted
+                               width: parent.width; wrapMode: Text.Wrap
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               text: qsTr("Not mounted — used and free space are unknown until it is mounted. Use Volume + to mount it.") } }
+                    // Details grid
+                    Column { visible: height > 1; clip: true
+                             opacity: win.infoVisible ? 1 : 0
+                             height: win.infoVisible ? implicitHeight : 0
+                             Behavior on height { NumberAnimation {
+                                 duration: Theme.springMs
+                                 easing.type: Easing.OutCubic } }
+                             Behavior on opacity { NumberAnimation {
+                                 duration: Theme.fadeMs } }
+                             width: parent.width; spacing: 0
+                        Row { width: parent.width; spacing: 24
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Mount Point")
+                                value: win.selected()
+                                    ? (win.selected().mounted
+                                       ? win.selected().mountPoint
+                                         + (win.selected().readOnly
+                                            ? qsTr(" (Read-Only)") : "")
+                                       : qsTr("Not mounted")) : "" }
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Type")
+                                value: win.selected()
+                                    ? win.selected().fsType.toUpperCase()
+                                      + (win.selected().role
+                                         ? " " + win.selected().role : "")
+                                    : "" } }
+                        Row { width: parent.width; spacing: 24
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Capacity")
+                                value: win.selected() ? win.selected().totalText : "" }
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Owners")
+                                value: win.selected()
+                                    ? (win.selected().canUnmount
+                                       ? qsTr("Current user")
+                                       : qsTr("System")) : "" } }
+                        Row { width: parent.width; spacing: 24
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Available")
+                                value: win.selected() ? win.selected().availText : "" }
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Connection")
+                                value: win.selected()
+                                    ? (win.selected().transport
+                                       ? win.selected().transport.toUpperCase()
+                                       : (win.selected().removable
+                                          ? qsTr("External")
+                                          : qsTr("Internal"))) : "" } }
+                        Row { width: parent.width; spacing: 24
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Used")
+                                value: win.selected() ? win.selected().usedText : "" }
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Device")
+                                value: win.selected() ? win.selected().device : "" } }
+                        Row { width: parent.width; spacing: 24
+                            visible: win.selected() !== null
+                                     && win.selected().uuid.length > 0
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Volume UUID")
+                                value: win.selected() ? win.selected().uuid : "" }
+                            DetailCell { width: (parent.width - 24) / 2
+                                label: qsTr("Health")
+                                value: win.selected() !== null
+                                       && Disks.smartDevice
+                                          === win.selected().device
+                                       ? Disks.smartStatus
+                                       : qsTr("Not checked — First Aid") } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: win.selected() !== null
+                                    && win.selected().mounted
