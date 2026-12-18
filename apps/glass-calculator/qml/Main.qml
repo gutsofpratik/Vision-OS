@@ -985,3 +985,107 @@ GlassWindow {
                                                && (win.pendingOp === modelData.a
                                                    || win.progPending === modelData.a))
                                               || (modelData.a === "second" && win.second)
+                                              || (modelData.a === "("
+                                                  && win.progStack.length > 0)
+                                      keyEnabled: win.mode !== "programmer"
+                                          || !/^[0-9A-F]$/.test(modelData.a)
+                                          || parseInt(modelData.a, 16) < win.progBase
+                                      onTapped: function(a) {
+                                          win.press(a); keyCatcher.forceActiveFocus() } } } } }
+                }
+                Item { width: 1; height: 1 }
+            }
+
+            // ---------- converter ----------
+            Column {
+                visible: win.mode === "convert"
+                anchors.fill: parent; anchors.margins: 20; anchors.topMargin: 6
+                spacing: 14
+                Flow { width: parent.width; spacing: 6
+                    Repeater { model: Calc.categories()
+                        CapsuleBtn { required property string modelData
+                                     label: modelData
+                                     selected: win.category === modelData
+                                     onTapped: win.setCategory(modelData) } } }
+                Item { width: parent.width; height: 356
+                    Rectangle { width: (parent.width - 56) / 2; height: parent.height
+                                radius: 16; color: Theme.grouped
+                        Column { anchors.fill: parent; anchors.margins: 14; spacing: 8
+                            Text { text: qsTr("From"); color: Theme.muted
+                                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                                   font.weight: Font.DemiBold }
+                            Rectangle { width: parent.width; height: 52; radius: 12
+                                        color: Theme.content
+                                        border.color: convertInput.activeFocus
+                                            ? Theme.accent : Theme.separator
+                                        border.width: 1
+                                TextInput { id: convertInput; anchors.fill: parent
+                                            anchors.leftMargin: 14; anchors.rightMargin: 14
+                                            verticalAlignment: TextInput.AlignVCenter; clip: true
+                                            text: "1"; color: Theme.text
+                                            font.family: Theme.font
+                                            font.pixelSize: Theme.largeTitle
+                                            font.weight: Font.Light
+                                            onTextChanged: win.doConvert(false)
+                                            onAccepted: win.doConvert(true) } }
+                            Flickable { width: parent.width; height: 238; clip: true
+                                        contentHeight: fromUnits.implicitHeight
+                                Column { id: fromUnits; width: parent.width; spacing: 2
+                                    Repeater { model: Calc.units(win.category)
+                                        UnitRow { required property string modelData
+                                            symbol: modelData
+                                            name: Calc.unitName(win.category, modelData)
+                                            selected: win.fromUnit === modelData
+                                            onTapped: { win.fromUnit = modelData
+                                                        win.doConvert(false) } } } } } } }
+                    Rectangle { anchors.centerIn: parent; width: 44; height: 44
+                                radius: 22; z: 3; color: "#ff9f0a"
+                                scale: swapArea.pressed ? 0.94 : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.reduceMotion ? 0 : 80 } }
+                        Text { id: swapGlyph; anchors.centerIn: parent
+                               text: "⇅"; color: "white"
+                               font.family: Theme.font; font.pixelSize: 20
+                               property real spin: 0
+                               rotation: spin
+                               Behavior on rotation { NumberAnimation {
+                                   duration: Theme.springMs
+                                   easing.type: Easing.OutCubic } } }
+                        MouseArea { id: swapArea; anchors.fill: parent; hoverEnabled: true
+                            onClicked: { swapGlyph.spin += 180
+                                         var t = win.fromUnit; win.fromUnit = win.toUnit
+                                         win.toUnit = t; win.doConvert(false) } }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Swap units") }
+                    Rectangle { anchors.right: parent.right
+                                width: (parent.width - 56) / 2; height: parent.height
+                                radius: 16; color: Theme.grouped
+                        Column { anchors.fill: parent; anchors.margins: 14; spacing: 8
+                            Text { text: qsTr("To"); color: Theme.muted
+                                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                                   font.weight: Font.DemiBold }
+                            Rectangle { width: parent.width; height: 52; radius: 12
+                                        color: Theme.content
+                                        border.color: Theme.separator; border.width: 1
+                                Text { anchors.left: parent.left; anchors.leftMargin: 14
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       width: parent.width - 28; elide: Text.ElideRight
+                                       text: win.convertResult; color: Theme.text
+                                       font.family: Theme.font; font.weight: Font.Light
+                                       font.pixelSize: text.length <= 10
+                                           ? Theme.largeTitle
+                                           : text.length <= 15 ? Theme.title1
+                                                               : Theme.title2 } }
+                            Flickable { width: parent.width; height: 238; clip: true
+                                        contentHeight: toUnits.implicitHeight
+                                Column { id: toUnits; width: parent.width; spacing: 2
+                                    Repeater { model: Calc.units(win.category)
+                                        UnitRow { required property string modelData
+                                            symbol: modelData
+                                            name: Calc.unitName(win.category, modelData)
+                                            selected: win.toUnit === modelData
+                                            onTapped: { win.toUnit = modelData
+                                                        win.doConvert(false) } } } } } } } }
+                Row { width: parent.width; spacing: 10
+                    Text { anchors.verticalCenter: parent.verticalCenter
+                           width: parent.width - 190; elide: Text.ElideRight
