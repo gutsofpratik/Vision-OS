@@ -34,10 +34,41 @@ Window {
         win.wpFill = ShellPrefs.wallpaperFill(true)
     }
     onLightChanged: win.refreshWallpaper()
+    // Settings > Lock Screen (shared customize/*, live via watcher).
+    property string clockAppearance: "Glass"
+    property string showNamePhoto: "Name and photo"
+    property bool showLockMessage: false
+    property bool showHints: false
+    property bool showPowerButtons: true
+    function lockPref(key, fallback) {
+        var v = ShellPrefs.sharedGet("customize/" + key, "")
+        return v === undefined || v === null || v === "" ? fallback : v
+    }
+    function refreshLockPrefs() {
+        win.clockAppearance = String(win.lockPref(
+            "lock-screen-clock-appearance", "Glass"))
+        win.showNamePhoto = String(win.lockPref(
+            "lock-screen-show-user-name-and-photo", "Name and photo"))
+        win.showLockMessage = win.lockPref(
+            "lock-screen-show-a-message-when-locked", false) === true
+            || win.lockPref("lock-screen-show-a-message-when-locked",
+                            false) === "true"
+        win.showHints = win.lockPref(
+            "lock-screen-show-password-hints", false) === true
+            || win.lockPref("lock-screen-show-password-hints",
+                            false) === "true"
+        var pw = win.lockPref(
+            "lock-screen-show-the-sleep-restart-and-shut-down-buttons",
+            true)
+        win.showPowerButtons = pw === true || pw === "true"
+        if (!win.showPowerButtons) win.confirmAction = ""
+    }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
                       win.light = ShellPrefs.appearanceLight()
-                      win.refreshWallpaper() } }
+                      win.refreshWallpaper()
+                      win.refreshLockPrefs() } }
+    Component.onCompleted: win.refreshLockPrefs()
     // Mirrors Theme (shared a11y/* applied in Main.qml); the lock's own
     // accessibility toggles write the shared keys back below.
     property bool reduceMotion: Theme.reduceMotion
@@ -293,13 +324,19 @@ Window {
                    color: win.light ? Qt.rgba(0.85,0.45,0.55,0.22)
                                     : Qt.rgba(0.35,0.65,1,0.28)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
-                   font.weight: Font.Medium; font.letterSpacing: -clockCol.clockSize * 0.04 }
+                   font.weight: win.clockAppearance === "Bold" ? Font.Bold
+                        : win.clockAppearance === "Thin" ? Font.Light
+                        : Font.Medium
+                   font.letterSpacing: -clockCol.clockSize * 0.04 }
             Text { text: time.text; x: -2; y: -2; width: parent.width
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
                    color: Qt.rgba(1,1,1, win.light ? 0.22 : 0.10)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
-                   font.weight: Font.Medium; font.letterSpacing: -clockCol.clockSize * 0.04 }
+                   font.weight: win.clockAppearance === "Bold" ? Font.Bold
+                        : win.clockAppearance === "Thin" ? Font.Light
+                        : Font.Medium
+                   font.letterSpacing: -clockCol.clockSize * 0.04 }
             Text { id: time; width: parent.width
                    horizontalAlignment: Text.AlignHCenter
                    color: win.reduceTransparency ? win.ink
@@ -308,10 +345,21 @@ Window {
                    style: Text.Outline
                    styleColor: Qt.rgba(1,1,1, win.light ? 0.72 : 0.58)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
-                   font.weight: Font.Medium; font.letterSpacing: -clockCol.clockSize * 0.04 } }
+                   font.weight: win.clockAppearance === "Bold" ? Font.Bold
+                        : win.clockAppearance === "Thin" ? Font.Light
+                        : Font.Medium
+                   font.letterSpacing: -clockCol.clockSize * 0.04 } }
+        Text { visible: win.showLockMessage
+               anchors.horizontalCenter: parent.horizontalCenter
+               text: "This computer is locked"
+               color: win.inkSoft; font.family: Theme.font
+               font.pixelSize: Theme.callout; font.weight: Font.Medium }
         function tick() { var n = new Date()
             date.text = Qt.formatDateTime(n, "ddd, MMM d")
-            time.text = Qt.formatDateTime(n, "h:mm") }
+            time.text = Qt.formatDateTime(n, (win.lockPref(
+                "datetime-24-hour-time", true) === false
+                || win.lockPref("datetime-24-hour-time", true)
+                   === "false") ? "h:mm" : "HH:mm") }
         Component.onCompleted: { tick(); clockIn.restart() }
         Timer { interval: 10000; running: true; repeat: true; onTriggered: parent.tick() }
     }
@@ -333,7 +381,9 @@ Window {
             NumberAnimation { target: shakeOffset; property: "x"; to: -7; duration: 70 }
             NumberAnimation { target: shakeOffset; property: "x"; to: 0; duration: 60 }
         }
-        Item { width: 92; height: 92; anchors.horizontalCenter: parent.horizontalCenter
+        Item { width: 92; height: win.showNamePhoto === "Name and photo" ? 92 : 0
+               visible: win.showNamePhoto === "Name and photo"
+               anchors.horizontalCenter: parent.horizontalCenter
             scale: win.revealed ? 1.0 : 0.97
             Behavior on scale { SpringAnimation { spring: Theme.springGentle
                 damping: Theme.springDamping; epsilon: 0.002 } }
@@ -352,7 +402,8 @@ Window {
                        font.family: Theme.font; font.pixelSize: 34; font.weight: Font.DemiBold } }
             MouseArea { anchors.fill: parent
                 onClicked: { win.revealed = true; password.forceActiveFocus() } } }
-        Text { text: win.displayName; color: win.ink
+        Text { visible: win.showNamePhoto !== "Hidden"
+               text: win.displayName; color: win.ink
                style: Text.Outline
                styleColor: win.light ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.30)
                font.family: Theme.font; font.pixelSize: Theme.title2; font.weight: Font.DemiBold
@@ -456,6 +507,12 @@ Window {
                Text { id: errText; anchors.centerIn: parent; text: win.error
                       color: win.light ? "#9a5a00" : "#ffb340"
                       font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
+        Text { visible: win.showHints && win.attempts > 0
+                        && System.passwordHint !== ""
+               text: "Hint: " + System.passwordHint
+               color: win.inkSoft; font.family: Theme.font
+               font.pixelSize: Theme.callout
+               anchors.horizontalCenter: parent.horizontalCenter }
         // Caps Lock indicator: real LED state when readable, labelled
         // typing inference otherwise, and an honest "couldn't detect"
         // after repeated failures when neither source reports. Fixed
@@ -544,7 +601,9 @@ Window {
     // expanding to Sleep / Restart / Shut Down / Accessibility pills.
     Column { anchors.right: parent.right; anchors.rightMargin: 20
              anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 8
-        Repeater { model: win.moreOpen ? ["Sleep", "Restart", "Shut Down", "Accessibility"] : []
+        Repeater { model: win.moreOpen ? (win.showPowerButtons
+                    ? ["Sleep", "Restart", "Shut Down", "Accessibility"]
+                    : ["Accessibility"]) : []
             Rectangle { id: moreItem; required property string modelData
                 required property int index
                 property real entered: 0
