@@ -114,6 +114,16 @@ Canvas {
             P([12, 14.5, 8.8, 20.5]); P([12, 14.5, 15.2, 20.5]) }
         else if (n === "user") { // head + shoulders (fast user menu)
             C(12, 8.2, 3.6); A(12, 21.5, 7.5, Math.PI * 1.12, Math.PI * 1.88) }
+        else if (n === "share") { // nodes + links (Nearby Sharing)
+            C(6, 12, 2.6); C(17.5, 5.5, 2.6); C(17.5, 18.5, 2.6)
+            L(8.3, 10.8, 15.2, 6.7); L(8.3, 13.2, 15.2, 17.3) }
+        else if (n === "stage") { // strip + window (Stage)
+            RR(3.5, 5, 5, 14, 1.6); RR(10.5, 7.5, 10, 9, 1.8) }
+        else if (n === "mirror") { // two overlapping screens
+            RR(3, 6.5, 12.5, 11, 1.8); P([18.5, 6.5, 21, 6.5, 21, 17.5, 18.5, 17.5]) }
+        else if (n === "backup") { // circular arrow + clock hand
+            A(12, 12, 7.5, -0.4, 4.6); P([19.2, 5.2, 19.6, 9.4, 15.6, 8.2])
+            P([12, 8.8, 12, 12, 14.6, 13.6]) }
         else { C(12, 12, 7) } // unknown name: quiet ring, never a letter
     }
 }
