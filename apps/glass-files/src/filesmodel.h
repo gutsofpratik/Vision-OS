@@ -139,6 +139,21 @@ public:
                               const QString& destDir,
                               const QString& action);
     Q_INVOKABLE QVariantMap checksumPath(const QString& path) const; // SHA-256
+    // Open With (src/openwith.*): real .desktop discovery +
+    // mimeapps.list defaults. openWithApps lists apps declaring
+    // the item's MIME type (default first, isDefault flagged);
+    // allOpenWithApps lists every launchable app for the
+    // chooser's "show all" mode. openWithPaths launches the
+    // chosen app (%F one invocation, %f one per file, Terminal=
+    // wrapped or refused exactly); always=true also records it
+    // as the default for that MIME type. Folders use
+    // inode/directory, so a folder can open in another file
+    // manager. defaultAppName is "" when nothing is associated.
+    Q_INVOKABLE QVariantList openWithApps(const QString& path) const;
+    Q_INVOKABLE QVariantList allOpenWithApps(const QString& path) const;
+    Q_INVOKABLE bool openWithPaths(const QStringList& paths,
+                                   const QString& appId, bool always);
+    Q_INVOKABLE QString defaultAppName(const QString& path) const;
     bool canUndo() const { return !s_undo.isEmpty(); }
     QString undoLabel() const { return s_undo.isEmpty() ? QString() : s_undo.last().label; }
     bool inTrash() const;
