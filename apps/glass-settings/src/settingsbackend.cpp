@@ -1318,7 +1318,7 @@ void SettingsBackend::readSpatial(std::function<void()> done) {
             for (const QString& line :
                  r.out.split(QLatin1Char('\n'))) {
                 const QStringList f = line.split(QLatin1Char('\t'));
-                if (f.size() >= 2 && f.at(1)
+                if (f.size() >= 3 && f.at(1)
                         == QStringLiteral("module-virtual-surround-sink")
                     && f.at(2).contains(
                            QStringLiteral("glass-spatial"))) {
