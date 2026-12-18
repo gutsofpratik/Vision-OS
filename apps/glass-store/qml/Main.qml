@@ -1082,3 +1082,35 @@ GlassWindow {
                     && (win.pendingInstall.description || "").length > 0
                 text: win.pendingInstall
                       ? (win.pendingInstall.description || "") : ""
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.fontSize; lineHeight: 1.35
+                maximumLineCount: 3; elide: Text.ElideRight }
+            Rectangle { width: parent.width; radius: 12
+                color: Theme.grouped
+                height: installNoteText.implicitHeight + 24
+                Text { id: installNoteText
+                    anchors.left: parent.left; anchors.leftMargin: 14
+                    anchors.right: parent.right; anchors.rightMargin: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    wrapMode: Text.Wrap; lineHeight: 1.35
+                    text: win.installNote(win.pendingInstall)
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.callout } }
+            Row { spacing: 8; anchors.right: parent.right
+                GlassButton { label: qsTr("Cancel")
+                    onClicked: installSheet.close() }
+                GlassButton { label: qsTr("Review Install")
+                    enabled: !Store.busy && win.pendingInstall !== null
+                    onClicked: { const a = win.pendingInstall
+                                 installSheet.close()
+                                 Store.dryRunApp(a.source || "Flatpak",
+                                                 win.remoteOf(a), a.appId) } }
+                GlassButton { label: qsTr("Install"); primary: true
+                    enabled: !Store.busy && win.pendingInstall !== null
+                        && !win.pendingInstall.installed
+                    onClicked: { const a = win.pendingInstall
+                                 installSheet.close()
+                                 Store.installApp(a.source || "Flatpak",
+                                                  win.remoteOf(a),
+                                                  a.appId) } } } } }
+}
