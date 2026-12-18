@@ -1,0 +1,479 @@
+{
+ "source": "original Glass glyphs; mactahoe = locked MacTahoe theme (GPL-3.0) symbolic equivalent",
+ "icons": {
+  "accessibility": {
+   "mactahoe": "preferences-desktop-accessibility-symbolic",
+   "svg": "svg/accessibility.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "appearance": {
+   "mactahoe": null,
+   "svg": "svg/appearance.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "battery": {
+   "mactahoe": "battery-full-symbolic",
+   "svg": "svg/battery.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "battery-charging": {
+   "mactahoe": "battery-full-charging-symbolic",
+   "svg": "svg/battery-charging.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "bell": {
+   "mactahoe": "preferences-system-notifications-symbolic",
+   "svg": "svg/bell.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "bell-off": {
+   "mactahoe": "notifications-disabled-symbolic",
+   "svg": "svg/bell-off.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "bluetooth": {
+   "mactahoe": "bluetooth-active-symbolic",
+   "svg": "svg/bluetooth.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "brightness": {
+   "mactahoe": "display-brightness-symbolic",
+   "svg": "svg/brightness.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "calendar": {
+   "mactahoe": "x-office-calendar-symbolic",
+   "svg": "svg/calendar.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "camera": {
+   "mactahoe": "camera-photo-symbolic",
+   "svg": "svg/camera.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "check": {
+   "mactahoe": "object-select-symbolic",
+   "svg": "svg/check.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "chevron-down": {
+   "mactahoe": "pan-down-symbolic",
+   "svg": "svg/chevron-down.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "chevron-left": {
+   "mactahoe": "go-previous-symbolic",
+   "svg": "svg/chevron-left.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "chevron-right": {
+   "mactahoe": "go-next-symbolic",
+   "svg": "svg/chevron-right.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "clock": {
+   "mactahoe": "alarm-symbolic",
+   "svg": "svg/clock.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "control-centre": {
+   "mactahoe": null,
+   "svg": "svg/control-centre.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "copy": {
+   "mactahoe": "edit-copy-symbolic",
+   "svg": "svg/copy.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "display": {
+   "mactahoe": "video-display-symbolic",
+   "svg": "svg/display.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "download": {
+   "mactahoe": "folder-download-symbolic",
+   "svg": "svg/download.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "edit": {
+   "mactahoe": "document-edit-symbolic",
+   "svg": "svg/edit.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "expand": {
+   "mactahoe": "view-fullscreen-symbolic",
+   "svg": "svg/expand.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "eye": {
+   "mactahoe": "view-reveal-symbolic",
+   "svg": "svg/eye.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "eye-off": {
+   "mactahoe": "view-conceal-symbolic",
+   "svg": "svg/eye-off.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "file": {
+   "mactahoe": "text-x-generic-symbolic",
+   "svg": "svg/file.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "focus": {
+   "mactahoe": "weather-clear-night-symbolic",
+   "svg": "svg/focus.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "folder": {
+   "mactahoe": "folder-symbolic",
+   "svg": "svg/folder.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "gear": {
+   "mactahoe": "preferences-system-symbolic",
+   "svg": "svg/gear.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "globe": {
+   "mactahoe": "network-workgroup-symbolic",
+   "svg": "svg/globe.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "home": {
+   "mactahoe": "go-home-symbolic",
+   "svg": "svg/home.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "image": {
+   "mactahoe": "image-x-generic-symbolic",
+   "svg": "svg/image.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "info": {
+   "mactahoe": "dialog-information-symbolic",
+   "svg": "svg/info.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "keyboard": {
+   "mactahoe": "input-keyboard-symbolic",
+   "svg": "svg/keyboard.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "list-view": {
+   "mactahoe": "view-list-symbolic",
+   "svg": "svg/list-view.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "lock": {
+   "mactahoe": "system-lock-screen-symbolic",
+   "svg": "svg/lock.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "minus": {
+   "mactahoe": "list-remove-symbolic",
+   "svg": "svg/minus.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "more": {
+   "mactahoe": null,
+   "svg": "svg/more.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "mouse": {
+   "mactahoe": "input-mouse-symbolic",
+   "svg": "svg/mouse.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "music": {
+   "mactahoe": "audio-x-generic-symbolic",
+   "svg": "svg/music.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "pause": {
+   "mactahoe": "media-playback-pause-symbolic",
+   "svg": "svg/pause.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "play": {
+   "mactahoe": "media-playback-start-symbolic",
+   "svg": "svg/play.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "plus": {
+   "mactahoe": "list-add-symbolic",
+   "svg": "svg/plus.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "printer": {
+   "mactahoe": "printer-symbolic",
+   "svg": "svg/printer.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "privacy": {
+   "mactahoe": "security-high-symbolic",
+   "svg": "svg/privacy.svg",
+   "grid": 24,
+   "stroke": 2.0,
+   "optical_px": [
+    15,
+    16,
+    18
+   ]
+  },
+  "refresh": {
+   "mactahoe": "view-refresh-symbolic",
+   "svg": "svg/refresh.svg",
