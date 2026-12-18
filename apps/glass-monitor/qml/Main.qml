@@ -145,3 +145,123 @@ GlassWindow {
             { l: qsTr("Processes"), v: String(Mon.processCount) },
             { l: qsTr("Threads"), v: String(Mon.threadCount) } ]
         if (win.tab === "energy") return [
+            { l: qsTr("Battery"), v: Mon.batteryPresent ? Mon.batteryPercent + "% · " + Mon.batteryStatus
+                                                         : qsTr("Not reported") },
+            { l: qsTr("Power"), v: Mon.batteryDetail },
+            { l: qsTr("Adapter"), v: Mon.acStatus },
+            { l: qsTr("CPU Frequency"), v: Mon.cpuFreq },
+            { l: qsTr("Governor"), v: Mon.governor },
+            { l: qsTr("Uptime"), v: Mon.uptime } ]
+        if (win.tab === "disk") return [
+            { l: qsTr("Read /s"), v: Mon.diskReadRate },
+            { l: qsTr("Write /s"), v: Mon.diskWriteRate },
+            { l: qsTr("Devices"), v: String(Mon.disks.length) },
+            { l: qsTr("Volumes"), v: String(Mon.volumes.length) },
+            { l: qsTr("Processes"), v: String(Mon.processCount) },
+            { l: qsTr("Uptime"), v: Mon.uptime } ]
+        if (win.tab === "network") return [
+            { l: qsTr("Received /s"), v: Mon.netRxRate },
+            { l: qsTr("Sent /s"), v: Mon.netTxRate },
+            { l: qsTr("Interfaces"), v: String(Mon.interfaces.length) },
+            { l: qsTr("Per-process"), v: qsTr("Not available") },
+            { l: qsTr("Processes"), v: String(Mon.processCount) },
+            { l: qsTr("Uptime"), v: Mon.uptime } ]
+        return [
+            { l: qsTr("System"), v: Mon.cpuReady ? Mon.cpuSystem.toFixed(1) + "%" : "…" },
+            { l: qsTr("User"), v: Mon.cpuReady ? Mon.cpuUser.toFixed(1) + "%" : "…" },
+            { l: qsTr("Idle"), v: Mon.cpuReady ? Mon.cpuIdle.toFixed(1) + "%" : "…" },
+            { l: qsTr("Load Average"), v: Mon.loadAverage },
+            { l: qsTr("Processes"), v: String(Mon.processCount) },
+            { l: qsTr("Threads"), v: String(Mon.threadCount) } ]
+    }
+
+    // One label/value line in the stats card; value right-aligned in a
+    // tabular mono so figures line up column-wise.
+    component StatRow: Item {
+        property string label: ""
+        property string value: ""
+        property bool strong: false
+        height: strong ? 34 : 28
+        Text { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+               width: parent.width * 0.52; elide: Text.ElideRight
+               text: parent.label; color: Theme.muted
+               font.family: Theme.font
+               font.pixelSize: parent.strong ? Theme.fontSize : Theme.callout }
+        Text { anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+               width: parent.width * 0.48; elide: Text.ElideRight
+               horizontalAlignment: Text.AlignRight
+               text: parent.value; color: Theme.text
+               font.family: Theme.monoFont
+               font.pixelSize: parent.strong ? Theme.title3 : Theme.fontSize
+               font.weight: parent.strong ? Font.DemiBold : Font.Normal }
+    }
+
+    // ---- Pure content ground: white light / near-black dark ---------
+    Rectangle { anchors.fill: parent; z: -2; color: Theme.content
+                radius: win.chromeActive ? Theme.windowRadius : 0 }
+
+    Shortcut { sequence: "Ctrl+F"
+               onActivated: { win.searchOpen = true; searchInput.forceActiveFocus() } }
+    Shortcut { sequence: "Ctrl+1"; onActivated: win.setTab("cpu") }
+    Shortcut { sequence: "Ctrl+2"; onActivated: win.setTab("memory") }
+    Shortcut { sequence: "Ctrl+3"; onActivated: win.setTab("energy") }
+    Shortcut { sequence: "Ctrl+4"; onActivated: win.setTab("disk") }
+    Shortcut { sequence: "Ctrl+5"; onActivated: win.setTab("network") }
+
+    // ---- Toolbar: traffic + title left · segmented centre · right ---
+    GlassToolbar {
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right; height: win.toolbarHeight; z: 2
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 18
+                        anchors.verticalCenter: parent.verticalCenter
+                        onCloseClicked: win.close()
+                        onMinimiseClicked: win.showMinimized()
+                        onZoomClicked: win.toggleMaximised() }
+        Column { anchors.left: parent.left; anchors.leftMargin: 102
+                 anchors.verticalCenter: parent.verticalCenter; spacing: 1
+            Text { text: qsTr("Activity Monitor"); color: Theme.text
+                   font.family: Theme.font; font.pixelSize: 16
+                   font.weight: Font.Bold }
+            Text { text: win.tab === "network" ? qsTr("Interfaces")
+                         : win.viewFilter === "mine" ? qsTr("My Processes")
+                         : qsTr("All Processes")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout } }
+        GlassSegmented { anchors.horizontalCenter: parent.horizontalCenter
+                         anchors.verticalCenter: parent.verticalCenter
+                         value: win.tab
+                         options: [ { label: qsTr("CPU"), value: "cpu" },
+                                    { label: qsTr("Memory"), value: "memory" },
+                                    { label: qsTr("Energy"), value: "energy" },
+                                    { label: qsTr("Disk"), value: "disk" },
+                                    { label: qsTr("Network"), value: "network" } ]
+                         onChanged: function(v) { win.setTab(v) } }
+        Row { anchors.right: parent.right; anchors.rightMargin: 18
+              anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            GlassGroup {
+                GlassIconButton { icon: "info"; label: qsTr("Inspect Process")
+                                  enabled: win.selectedPid > 0 && win.tab !== "network"
+                                  onClicked: { win.inspector = Mon.processInfo(win.selectedPid)
+                                               inspectorSheet.open() } }
+                GlassIconButton { icon: "x"; label: qsTr("Quit Process")
+                                  enabled: win.selectedPid > 0 && win.tab !== "network"
+                                  onClicked: quitAlert.open() }
+                GlassIconButton { id: moreBtn; icon: "more"; label: qsTr("View options")
+                                  onClicked: { const p = moreBtn.mapToItem(null, 0, moreBtn.height)
+                                               viewMenu.openAt(p.x - 180, p.y + 6) } } }
+            // Search circle: a glass disc that grows into a capsule field.
+            GlassCapsule { id: searchCapsule
+                width: win.searchOpen ? 212 : 36; height: 36
+                hovered: searchArea.containsMouse
+                border.color: searchInput.activeFocus ? Theme.accent : Theme.hairline
+                Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                      easing.type: Easing.OutCubic } }
+                MouseArea { id: searchArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: {
+                        if (!win.searchOpen) {
+                            win.searchOpen = true; searchInput.forceActiveFocus()
+                        } else if (searchInput.text.length === 0) win.searchOpen = false
+                        else searchInput.forceActiveFocus() } }
+                GlassIcon { name: "search"; width: 17; height: 17; color: Theme.text
+                            x: win.searchOpen ? 12 : (parent.width - width) / 2
+                            anchors.verticalCenter: parent.verticalCenter
