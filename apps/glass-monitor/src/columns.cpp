@@ -1,0 +1,116 @@
+#include "columns.h"
+#include <QSettings>
+
+namespace monitorcolumns {
+
+QStringList tabs() {
+    return {QStringLiteral("cpu"), QStringLiteral("memory"),
+            QStringLiteral("energy"), QStringLiteral("disk"),
+            QStringLiteral("network")};
+}
+
+// Process tabs share one catalog (every key is a real field the
+// sampler already collects per process); only the defaults differ,
+// matching what each tab emphasises. Network rows are interfaces,
+// so they get their own catalog.
+static QStringList processCatalog(const QString& tab) {
+    // Energy leads with CPU Time (its shipped order); other process
+    // tabs lead with % CPU. Catalog order is display order, and the
+    // defaults must filter out of it unchanged.
+    const bool energy = tab == QStringLiteral("energy");
+    return {QStringLiteral("name"),
+            energy ? QStringLiteral("cpuTimeSec") : QStringLiteral("cpu"),
+            energy ? QStringLiteral("cpu") : QStringLiteral("cpuTimeSec"),
+            QStringLiteral("rssKb"),
+            QStringLiteral("memPercent"), QStringLiteral("threads"),
+            QStringLiteral("ioReadKb"),   QStringLiteral("ioWriteKb"),
+            QStringLiteral("ioRate"),     QStringLiteral("state"),
+            QStringLiteral("user"),       QStringLiteral("pid"),
+            QStringLiteral("ppid")};
+}
+
+QStringList catalog(const QString& tab) {
+    if (tab == QStringLiteral("network"))
+        return {QStringLiteral("name"),   QStringLiteral("rxRate"),
+                QStringLiteral("txRate"), QStringLiteral("rxTotal"),
+                QStringLiteral("txTotal"), QStringLiteral("packets"),
+                QStringLiteral("errors"), QStringLiteral("dropped"),
+                QStringLiteral("mtu"),    QStringLiteral("operstate")};
+    if (isKnownTab(tab)) return processCatalog(tab);
+    return {};
+}
+
+QStringList defaults(const QString& tab) {
+    // Exactly the columns each tab shipped with before the chooser.
+    if (tab == QStringLiteral("cpu"))
+        return {QStringLiteral("name"), QStringLiteral("cpu"),
+                QStringLiteral("cpuTimeSec"), QStringLiteral("threads"),
+                QStringLiteral("user"), QStringLiteral("pid")};
+    if (tab == QStringLiteral("memory"))
+        return {QStringLiteral("name"), QStringLiteral("rssKb"),
+                QStringLiteral("memPercent"), QStringLiteral("threads"),
+                QStringLiteral("user"), QStringLiteral("pid")};
+    if (tab == QStringLiteral("energy"))
+        return {QStringLiteral("name"), QStringLiteral("cpuTimeSec"),
+                QStringLiteral("cpu"), QStringLiteral("threads"),
+                QStringLiteral("user"), QStringLiteral("pid")};
+    if (tab == QStringLiteral("disk"))
+        return {QStringLiteral("name"), QStringLiteral("ioReadKb"),
+                QStringLiteral("ioWriteKb"), QStringLiteral("ioRate"),
+                QStringLiteral("user"), QStringLiteral("pid")};
+    if (tab == QStringLiteral("network"))
+        return {QStringLiteral("name"), QStringLiteral("rxRate"),
+                QStringLiteral("txRate"), QStringLiteral("rxTotal"),
+                QStringLiteral("txTotal"), QStringLiteral("packets")};
+    return {};
+}
+
+bool isKnownTab(const QString& tab) { return tabs().contains(tab); }
+
+QString lockedKey(const QString& tab) {
+    return isKnownTab(tab) ? QStringLiteral("name") : QString();
+}
+
+bool isKnownColumn(const QString& tab, const QString& key) {
+    return catalog(tab).contains(key);
+}
+
+QStringList sanitize(const QString& tab, const QStringList& keys) {
+    QStringList out;
+    for (const QString& key : catalog(tab))
+        if (key == lockedKey(tab) || keys.contains(key)) out.append(key);
+    return out;
+}
+
+QStringList toggled(const QString& tab, const QStringList& current,
+                    const QString& key) {
+    if (!isKnownColumn(tab, key) || key == lockedKey(tab)) return {};
+    QStringList next = sanitize(tab, current);
+    if (next.contains(key)) next.removeAll(key);
+    else next.append(key);
+    return sanitize(tab, next);
+}
+
+static QString settingsKey(const QString& tab) {
+    return QStringLiteral("columns/") + tab;
+}
+
+QStringList load(QSettings& settings, const QString& tab) {
+    if (!isKnownTab(tab)) return {};
+    if (!settings.contains(settingsKey(tab))) return defaults(tab);
+    return sanitize(tab, settings.value(settingsKey(tab)).toStringList());
+}
+
+void save(QSettings& settings, const QString& tab, const QStringList& keys) {
+    if (!isKnownTab(tab)) return;
+    settings.setValue(settingsKey(tab), sanitize(tab, keys));
+    settings.sync();
+}
+
+void clear(QSettings& settings, const QString& tab) {
+    if (!isKnownTab(tab)) return;
+    settings.remove(settingsKey(tab));
+    settings.sync();
+}
+
+} // namespace monitorcolumns
