@@ -4,6 +4,9 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+class QFileSystemWatcher;
+class QProcess;
+class QTimer;
 // Albums are the real subfolders of ~/Pictures (plus All Photos, Recents
 // and a Favourites list persisted as JSON in the app config dir).
 // `items` carries real per-photo facts (pixel size from the image header,
@@ -27,6 +30,31 @@ class PhotosBackend : public QObject {
     // QA hook: GLASS_PHOTOS_STATE=info opens the first photo with
     // the Info inspector showing (screenshot verification only).
     Q_PROPERTY(QString qaState READ qaState CONSTANT)
+    // Live Text (Settings > Language & Region, shared pref
+    // customize/language-live-text, default on): OFF hides the
+    // Live Text entry in Photos entirely and cancels any job.
+    // Recognition is the system tesseract CLI, run async with a
+    // timeout; state: idle | running | done | error, and every
+    // failure (missing tesseract, no language data, timeout,
+    // tesseract's own stderr) is surfaced verbatim, never faked.
+    Q_PROPERTY(bool liveTextEnabled READ liveTextEnabled
+               NOTIFY liveTextChanged)
+    Q_PROPERTY(bool liveTextBusy READ liveTextBusy
+               NOTIFY liveTextChanged)
+    Q_PROPERTY(QString liveTextState READ liveTextState
+               NOTIFY liveTextChanged)
+    Q_PROPERTY(QString liveTextText READ liveTextText
+               NOTIFY liveTextChanged)
+    Q_PROPERTY(QString liveTextError READ liveTextError
+               NOTIFY liveTextChanged)
+    // e.g. "tesseract · eng+hin" once done; names any locale
+    // language whose traineddata was missing.
+    Q_PROPERTY(QString liveTextDetail READ liveTextDetail
+               NOTIFY liveTextChanged)
+    // Photo the current state/result belongs to ("" = none), so
+    // the UI never shows one photo's text under another.
+    Q_PROPERTY(QString liveTextPath READ liveTextPath
+               NOTIFY liveTextChanged)
 public:
     explicit PhotosBackend(QObject* parent = nullptr);
     QStringList photos() const { return m_photos; }
@@ -66,12 +94,49 @@ public:
     // Copy a photo into an album folder (original stays put).
     // Returns the new path, or "" with status explaining.
     Q_INVOKABLE QString copyToAlbum(const QString& path, const QString& albumPath);
-signals: void changed();
+    bool liveTextEnabled() const { return m_liveTextEnabled; }
+    bool liveTextBusy() const {
+        return m_liveTextState == QStringLiteral("running");
+    }
+    QString liveTextState() const { return m_liveTextState; }
+    QString liveTextText() const { return m_liveTextText; }
+    QString liveTextError() const { return m_liveTextError; }
+    QString liveTextDetail() const { return m_liveTextDetail; }
+    QString liveTextPath() const { return m_liveTextPath; }
+    // Re-read the shared pref now (the config files are also
+    // watched, so a Settings toggle lands live; this is the
+    // belt-and-braces read before showing/running Live Text).
+    Q_INVOKABLE void refreshLiveTextEnabled();
+    // Start async OCR of `path` (no-op state=error when the pref
+    // is off). A new call cancels and supersedes any running job.
+    Q_INVOKABLE void recogniseLiveText(const QString& path);
+    Q_INVOKABLE void cancelLiveText();
+    // Copy text (the selection, or all of it) to the clipboard.
+    Q_INVOKABLE bool copyText(const QString& text);
+signals:
+    void changed();
+    void liveTextChanged();
 private:
     void loadFavourites();
     bool saveFavourites();
     void rebuildItems();
+    bool readLiveTextEnabled() const;
+    void watchLiveTextPref();
+    void liveTextFail(int generation, const QString& message);
+    void liveTextCleanupProcess();
+    void liveTextStartOcr(int generation, const QString& imagePath,
+                          const QString& note);
     QStringList m_all, m_photos, m_favourites;
     QVariantList m_albums, m_items;
     QString m_album, m_status;
+    bool m_liveTextEnabled = true;
+    QString m_liveTextState = QStringLiteral("idle");
+    QString m_liveTextText, m_liveTextError, m_liveTextDetail;
+    QString m_liveTextPath;
+    QProcess* m_liveTextProc = nullptr;
+    QTimer* m_liveTextTimeout = nullptr;
+    QFileSystemWatcher* m_prefWatcher = nullptr;
+    int m_liveTextGeneration = 0;
+    QString m_liveTextExe, m_liveTextTempPath, m_liveTextStage;
+    QStringList m_liveTextLangs;
 };
