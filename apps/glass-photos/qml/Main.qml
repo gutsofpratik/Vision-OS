@@ -1305,3 +1305,147 @@ GlassWindow {
                                    font.weight: Font.DemiBold }
                             Row { spacing: 6
                                 GlassButton { label: qsTr("Left")
+                                              width: (panelCol.width - 6) / 2
+                                              onClicked: win.edit("rotate-left") }
+                                GlassButton { label: qsTr("Right")
+                                              width: (panelCol.width - 6) / 2
+                                              onClicked: win.edit("rotate-right") }
+                            }
+                            Row { spacing: 6
+                                GlassButton { label: qsTr("Flip Horizontal")
+                                              width: (panelCol.width - 6) / 2
+                                              onClicked: win.edit("flip-horizontal") }
+                                GlassButton { label: qsTr("Flip Vertical")
+                                              width: (panelCol.width - 6) / 2
+                                              onClicked: win.edit("flip-vertical") }
+                            }
+                            Text { text: qsTr("Crop"); color: Theme.muted
+                                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                                   font.weight: Font.DemiBold }
+                            GlassSegmented {
+                                options: [{ label: qsTr("Square"), value: "centre-square" },
+                                          { label: "4:3", value: "crop-4x3" },
+                                          { label: "3:2", value: "crop-3x2" },
+                                          { label: "16:9", value: "crop-16x9" }]
+                                value: ""
+                                onChanged: v => win.edit(v) }
+                            Rectangle { width: parent.width; height: 1
+                                        color: Theme.separator }
+                            GlassButton {
+                                label: qsTr("Move to Trash"); danger: true
+                                onClicked: { win.trashPath = win.current
+                                             trashDialog.open() }
+                            }
+                            Text {
+                                width: parent.width; wrapMode: Text.Wrap
+                                text: qsTr("Edits save as a new copy. The original is never changed.")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.subhead; lineHeight: 1.3
+                            }
+                        }
+                    }
+                }
+            }
+
+
+    // ---- menus, sheet, dialog ---------------------------------------
+    GlassContextMenu {
+        id: tileMenu
+        property string path: ""
+        function rebuild() {
+            var items = [
+                { label: qsTr("Open"), id: "open", shortcut: "Return" },
+                { label: qsTr("Favourite"), id: "fav" },
+                { separator: true }
+            ]
+            var albums = Photos.albums
+            for (var i = 0; i < albums.length; i++)
+                if (albums[i].path.indexOf("/") === 0)
+                    items.push({ label: qsTr("Add to \u201c%1\u201d")
+                                     .arg(albums[i].name),
+                                 id: "album:" + albums[i].path })
+            items.push({ separator: true })
+            items.push({ label: qsTr("Show in Folder"), id: "reveal" })
+            items.push({ label: qsTr("Move to Trash"), id: "trash",
+                         danger: true })
+            tileMenu.model = items
+        }
+        onTriggered: (index, id) => {
+            if (id === "open") win.openPhoto(tileMenu.path)
+            else if (id === "fav") Photos.toggleFavourite(tileMenu.path)
+            else if (id.indexOf("album:") === 0)
+                Photos.copyToAlbum(tileMenu.path, id.substring(6))
+            else if (id === "reveal") Photos.revealInFolder(tileMenu.path)
+            else if (id === "trash") {
+                win.trashPath = tileMenu.path
+                win.meta = Photos.metadata(tileMenu.path)
+                trashDialog.open()
+            }
+        }
+    }
+    Timer { id: albumFieldFocus; interval: 60
+            onTriggered: if (albumNameField.children.length > 0)
+                             albumNameField.children[0].forceActiveFocus() }
+    GlassSheet {
+        id: newAlbumSheet
+        title: qsTr("New Album")
+        sheetHeight: 240
+        Column { width: parent.width; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: qsTr("Creates a folder in Pictures. Move photos into it and they appear in this album.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.fontSize; lineHeight: 1.3 }
+            GlassTextField { id: albumNameField; width: parent.width
+                             placeholder: qsTr("Album name")
+                             onAccepted: if (createAlbumBtn.enabled)
+                                             createAlbumBtn.clicked() }
+            Text { height: 16; width: parent.width; elide: Text.ElideRight
+                   text: Photos.status.indexOf("photos") >= 0 ? ""
+                         : Photos.status
+                   color: Theme.danger; font.family: Theme.font
+                   font.pixelSize: 12 }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: newAlbumSheet.close() }
+                GlassButton { id: createAlbumBtn; label: qsTr("Create")
+                              primary: true
+                              enabled: albumNameField.text.trim().length > 0
+                                       && albumNameField.text.trim()
+                                              .charAt(0) !== "." 
+                              onClicked: {
+                                  var albumPath = Photos.createAlbum(albumNameField.text)
+                                  if (albumPath) {
+                                      albumNameField.text = ""
+                                      newAlbumSheet.close()
+                                      win.setSection("album", albumPath)
+                                  }
+                              } }
+            }
+        }
+    }
+    GlassDialog {
+        id: trashDialog
+        destructive: true
+        title: qsTr("Move to Trash?")
+        message: qsTr("“%1” will move to the system trash. "
+                      + "You can restore it from there.").arg(win.meta.name || "")
+        confirmLabel: qsTr("Move to Trash")
+        onConfirmed: {
+            var path = win.trashPath || win.current
+            if (win.current === path) win.current = ""
+            if (win.selected === path) win.selected = ""
+            win.trashPath = ""
+            Photos.moveToTrash(path)
+        }
+    }
+
+    Shortcut { sequence: "Left"; enabled: !!win.current
+               onActivated: win.step(-1) }
+    Shortcut { sequence: "Right"; enabled: !!win.current
+               onActivated: win.step(1) }
+    Shortcut { sequence: "Escape"; enabled: !!win.current
+               onActivated: win.current = "" }
+    Shortcut { sequence: "Return"
+               enabled: !win.current && win.gridSection && win.selected.length > 0
+               onActivated: win.openPhoto(win.selected) }
+    Shortcut { sequence: "Ctrl+R"; onActivated: Photos.refresh() }
