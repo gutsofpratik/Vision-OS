@@ -931,7 +931,7 @@ GlassWindow {
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: win.panelMuted; font.family: Theme.font
                    font.pixelSize: Theme.subhead; lineHeight: 1.35
-                   text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } }
+                   text: qsTr("Real PTY per pane with a VT screen grid — full-screen apps redraw in place, and CJK/emoji take two cells. Mouse reporting and paste-warning are not built yet. Prompt marks (Ctrl+Shift+Up/Down) need shell integration; see the Terminal README.") } }
     }
 
     // ---- Find: floating glass capsule under the hover capsule ----
