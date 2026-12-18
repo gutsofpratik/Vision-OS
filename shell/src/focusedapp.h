@@ -1,0 +1,100 @@
+#pragma once
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+#include <QVariantList>
+#include <QString>
+#include <QDBusContext>
+#include <QDBusObjectPath>
+
+// Menu-bar compatibility layer (Pratik Dec 18): the top menu bar follows
+// the FOCUSED app like macOS -- app name + that app's File/Edit/View/
+// Window/Help menus -- and Glass custom controls (back/undo) ride along
+// automatically, without editing each app's own style.
+//
+// Menu sources, in order of fidelity:
+//  1. "glass"    First-party apps publish menus via glass-ui GlassAppMenu
+//                (org.glassos.ShellMenu.SetFocusedApp on the session bus).
+//  2. "dbusmenu" Foreign Qt/KDE apps exporting com.canonical.dbusmenu and
+//                registering with com.canonical.AppMenu.Registrar (the
+//                KDE/Unity appmenu protocol). We implement the registrar,
+//                fetch GetLayout, render it, dispatch Event(clicked).
+//  3. "profile"  First-run auto profile for any other window class
+//                (Linux, Wine/Windows, Waydroid/Android, Darling/macOS
+//                host windows): generic menus with real shell actions,
+//                honest disabled items where the shell cannot inject.
+// Focus itself comes from the KWin script in data/kwin/glass-focus-
+// reporter (Wayland clients cannot see other windows; the compositor
+// can). Glass apps also self-report on activation, so menus work even
+// before the KWin script is enabled.
+class FocusedApp : public QObject {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(FocusedApp)
+    QML_SINGLETON
+    Q_CLASSINFO("D-Bus Interface", "org.glassos.ShellMenu")
+    Q_PROPERTY(QString appId READ appId NOTIFY changed)
+    Q_PROPERTY(QString appName READ appName NOTIFY changed)
+    Q_PROPERTY(QString windowTitle READ windowTitle NOTIFY changed)
+    Q_PROPERTY(QString menuSource READ menuSource NOTIFY changed)
+    Q_PROPERTY(QVariantList menus READ menus NOTIFY changed)
+    Q_PROPERTY(bool canBack READ canBack NOTIFY changed)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
+    Q_PROPERTY(bool isGlass READ isGlass NOTIFY changed)
+public:
+    explicit FocusedApp(QObject* parent = nullptr);
+    QString appId() const { return m_appId; }
+    QString appName() const { return m_appName; }
+    QString windowTitle() const { return m_title; }
+    QString menuSource() const { return m_source; }
+    QVariantList menus() const { return m_menus; }
+    bool canBack() const { return m_canBack; }
+    bool canUndo() const { return m_canUndo; }
+    bool isGlass() const { return m_appId.startsWith(QStringLiteral("org.glassos.")); }
+
+    // org.glassos.ShellMenu (also QML-callable for QA)
+    Q_INVOKABLE void SetFocusedApp(const QString& appId, const QString& appName,
+                                   const QString& title, const QString& menusJson,
+                                   bool canBack, bool canUndo);
+    Q_INVOKABLE void ClearFocusedApp(const QString& appId);
+    // Called by the KWin focus-reporter script on windowActivated.
+    Q_INVOKABLE void SetFocusedWindow(const QString& caption,
+                                      const QString& resourceClass,
+                                      const QString& resourceName, int pid);
+    // Dispatch a menu item. actionId "app:<id>" goes to the focused app
+    // (Glass signal or dbusmenu Event); returns false for shell actions.
+    Q_INVOKABLE bool invokeAction(const QString& actionId, int dbusMenuId);
+    // com.canonical.AppMenu.Registrar target (via adaptor below)
+    void registerAppMenu(uint windowId, const QString& service, const QString& path);
+signals:
+    void changed();
+    // Broadcast on the session bus; Glass apps filter by appId.
+    void ActionInvoked(const QString& appId, const QString& actionId);
+private:
+    void applyQaFixture(const QString& which);
+    QVariantList genericMenus(const QString& appId, const QString& name) const;
+    void writeFirstRunProfile(const QString& appId, const QString& name,
+                              const QString& source) const;
+    void fetchDbusMenu(const QString& service, const QString& path);
+    QString m_appId = QStringLiteral("org.glassos.desktop");
+    QString m_appName = QStringLiteral("Desktop");
+    QString m_title, m_source = QStringLiteral("profile");
+    QVariantList m_menus;
+    bool m_canBack = false, m_canUndo = false;
+    QString m_dbusService, m_dbusPath;
+    QVariantList m_dbusMenus;
+};
+
+// com.canonical.AppMenu.Registrar: Qt/KDE apps call RegisterWindow with
+// their dbusmenu object path when appmenu export is enabled.
+class AppMenuRegistrar : public QObject, protected QDBusContext {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "com.canonical.AppMenu.Registrar")
+public:
+    explicit AppMenuRegistrar(FocusedApp* owner) : QObject(owner), m_owner(owner) {}
+public slots:
+    void RegisterWindow(uint windowId, const QDBusObjectPath& menuObjectPath);
+    void UnregisterWindow(uint windowId);
+    QDBusObjectPath GetMenuForWindow(uint windowId);
+private:
+    FocusedApp* m_owner;
+    QDBusObjectPath m_lastPath{QStringLiteral("/")};
+};
