@@ -19,6 +19,9 @@
 // Sibling files in the same directory:
 //   settings.json  [{lastTimerSeconds, timerSound, alarmSound?,
 //                    alarmSoundFile?, alarmVolume?, wakeFromSuspend?}]
+//                    timerSound: bundled tone name or "none" (legacy
+//                    display strings from before timer playback existed
+//                    are normalised by timerSoundTone below)
 //                    alarmSound: bundled tone name (see bundledAlarmSounds)
 //                    or "none"; alarmSoundFile: custom file, wins over the
 //                    bundled name; alarmVolume: 0..100 (default 80);
@@ -69,6 +72,29 @@ inline QStringList bundledAlarmSounds() {
             QStringLiteral("glass-pulse")};
 }
 inline QString defaultAlarmSound() { return QStringLiteral("glass-dawn"); }
+
+// Timer sound shares the bundled tones. Older builds persisted display
+// strings ("Radial (Default)"/"Chime"/"Bell"/"None") for a choice that
+// never actually played; map them onto the real tones so an existing
+// settings.json keeps the user's pick instead of resetting it. Unknown
+// or empty values fall back to the default tone. The result is always
+// a bundled name or "none" -- never a path.
+inline QString timerSoundTone(const QString& stored) {
+    const QString s = stored.trimmed();
+    if (s == QStringLiteral("none") || bundledAlarmSounds().contains(s))
+        return s;
+    if (s == QStringLiteral("None")) return QStringLiteral("none");
+    if (s == QStringLiteral("Chime")) return QStringLiteral("glass-chime");
+    if (s == QStringLiteral("Bell")) return QStringLiteral("glass-pulse");
+    return defaultAlarmSound(); // "Radial (Default)" and anything unknown
+}
+inline bool isKnownTimerSound(const QString& stored) {
+    const QString s = stored.trimmed();
+    return s == QStringLiteral("none") || bundledAlarmSounds().contains(s)
+        || s == QStringLiteral("None") || s == QStringLiteral("Chime")
+        || s == QStringLiteral("Bell")
+        || s == QStringLiteral("Radial (Default)");
+}
 
 struct AlarmSettings {
     QString soundName = defaultAlarmSound(); // bundled name or "none"
