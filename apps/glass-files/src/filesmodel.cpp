@@ -330,3 +330,167 @@ bool FilesModel::trashIndex(int row) {
     if (row < 0 || row >= m_entries.size()) return false;
     const QString p = m_entries.at(row).absoluteFilePath();
     if (!QFile::moveToTrash(p)) {
+        emit error(tr("Could not move that item to Trash: %1").arg(p));
+        return false;
+    }
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    QStringList indexed = s.value(QStringLiteral("taggedPaths")).toStringList();
+    if (indexed.removeAll(p) > 0) {
+        s.setValue(QStringLiteral("taggedPaths"), indexed);
+        rebuildTagIndex();
+    }
+    reload(); return true;
+}
+QString FilesModel::infoFor(int row) const {
+    if (row < 0 || row >= m_entries.size()) return {};
+    const QFileInfo& fi = m_entries.at(row);
+    const QStringList tags = readTags(fi.absoluteFilePath());
+    QString text = tr("Name: %1\nKind: %2\nSize: %3\nModified: %4\nWhere: %5")
+        .arg(fi.fileName(),
+             fi.isDir() ? tr("Folder")
+                        : (fi.suffix().isEmpty() ? tr("File") : fi.suffix()),
+             humanSize(fi),
+             fi.lastModified().toString("d MMM yyyy, h:mm AP"),
+             fi.absolutePath());
+    if (fi.birthTime().isValid())
+        text += tr("\nCreated: %1")
+                    .arg(fi.birthTime().toString("d MMM yyyy, h:mm AP"));
+    text += tr("\nTags: %1")
+                .arg(tags.isEmpty() ? tr("none") : tags.join(QStringLiteral(", ")));
+    return text;
+}
+QString FilesModel::fileUrl(const QString& path) const {
+    return QUrl::fromLocalFile(path).toString();
+}
+QVariantList FilesModel::entriesFor(const QString& path) const {
+    QVariantList rows;
+    const QDir dir(path);
+    if (!dir.exists()) return rows;
+    const QFileInfoList all = dir.entryInfoList(
+        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden,
+        QDir::DirsFirst | QDir::Name | QDir::IgnoreCase);
+    for (const QFileInfo& fi : all) {
+        if (!m_showHidden && fi.fileName().startsWith(QLatin1Char('.'))) continue;
+        if (!m_filter.isEmpty() &&
+            !fi.fileName().contains(m_filter, Qt::CaseInsensitive)) continue;
+        QVariantMap m;
+        m[QStringLiteral("name")] = fi.fileName();
+        m[QStringLiteral("path")] = fi.absoluteFilePath();
+        m[QStringLiteral("isDir")] = fi.isDir();
+        m[QStringLiteral("size")] = humanSize(fi);
+        m[QStringLiteral("modified")] =
+            fi.lastModified().toString("d MMM yyyy, h:mm AP");
+        m[QStringLiteral("suffix")] = fi.suffix();
+        m[QStringLiteral("isImage")] = !fi.isDir() && isImageSuffix(fi.suffix());
+        m[QStringLiteral("tags")] = readTags(fi.absoluteFilePath());
+        m[QStringLiteral("kind")] = kindOf(fi);
+        rows.append(m);
+    }
+    return rows;
+}
+
+
+QString FilesModel::uniqueName(const QString& base) const {
+    return QFileInfo(uniquePathIn(m_dir.absolutePath(), base)).fileName();
+}
+QString FilesModel::uniquePathIn(const QString& dirPath, const QString& name) const {
+    QDir dir(dirPath);
+    if (!QFileInfo::exists(dir.filePath(name))) return dir.filePath(name);
+    const QFileInfo fi(name);
+    const QString stem = fi.completeBaseName().isEmpty() ? name : fi.completeBaseName();
+    const QString ext = fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix();
+    for (int i = 2; i < 10000; ++i) {
+        const QString cand = dir.filePath(
+            QStringLiteral("%1 %2%3").arg(stem).arg(i).arg(ext));
+        if (!QFileInfo::exists(cand)) return cand;
+    }
+    return dir.filePath(name);
+}
+bool FilesModel::copyRecursively(const QString& src, const QString& dst) const {
+    const QFileInfo fi(src);
+    if (!fi.isDir()) return QFile::copy(src, dst);
+    if (!QDir().mkpath(dst)) return false;
+    const QFileInfoList kids = QDir(src).entryInfoList(
+        QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden);
+    for (const QFileInfo& k : kids)
+        if (!copyRecursively(k.absoluteFilePath(),
+                             QDir(dst).filePath(k.fileName()))) return false;
+    return true;
+}
+bool FilesModel::duplicateIndex(int row) {
+    if (row < 0 || row >= m_entries.size()) return false;
+    const QFileInfo fi = m_entries.at(row);
+    const QString copyName = fi.isDir()
+        ? fi.fileName() + tr(" copy")
+        : (fi.completeBaseName() + tr(" copy")
+           + (fi.suffix().isEmpty() ? QString() : QLatin1Char('.') + fi.suffix()));
+    const QString dst = uniquePathIn(fi.absolutePath(), copyName);
+    if (!copyRecursively(fi.absoluteFilePath(), dst)) {
+        emit error(tr("Could not duplicate %1.").arg(fi.fileName()));
+        return false;
+    }
+    reload(); return true;
+}
+bool FilesModel::trashPaths(const QStringList& paths) {
+    bool ok = true;
+    QStringList from, to;
+    for (const QString& pth : paths) {
+        QString trashed;
+        if (!QFile::moveToTrash(pth, &trashed)) {
+            emit error(tr("Could not move to Trash: %1").arg(pth)); ok = false;
+        } else if (!trashed.isEmpty()) { from.append(pth); to.append(trashed); }
+    }
+    if (!from.isEmpty()) pushUndo(tr("Move to Trash"), from, to);
+    reload(); return ok;
+}
+bool FilesModel::clipboardHasFiles() const {
+    const QMimeData* md = QGuiApplication::clipboard()->mimeData();
+    return md && md->hasUrls();
+}
+void FilesModel::copyPaths(const QStringList& paths, bool cut) {
+    QList<QUrl> urls;
+    for (const QString& pth : paths)
+        if (!pth.isEmpty()) urls.append(QUrl::fromLocalFile(pth));
+    if (urls.isEmpty()) return;
+    auto* md = new QMimeData;
+    md->setUrls(urls);
+    // GNOME/KDE cut convention so other file managers honour the move:
+    // "cut\n" then every URL, newline-separated.
+    QByteArray gnome(cut ? "cut" : "copy");
+    for (const QUrl& u : urls) gnome += "\n" + u.toString().toUtf8();
+    md->setData(QStringLiteral("x-special/gnome-copied-files"), gnome);
+    QGuiApplication::clipboard()->setMimeData(md);
+    m_clipboardCut = cut;
+    emit clipboardChanged();
+}
+bool FilesModel::pasteHere() {
+    const QMimeData* md = QGuiApplication::clipboard()->mimeData();
+    if (!md || !md->hasUrls()) {
+        emit error(tr("Nothing to paste — copy a file first.")); return false;
+    }
+    bool cut = m_clipboardCut;
+    if (md->hasFormat(QStringLiteral("x-special/gnome-copied-files")))
+        cut = md->data(QStringLiteral("x-special/gnome-copied-files"))
+                  .startsWith("cut");
+    bool ok = true;
+    const QString here = m_dir.absolutePath();
+    for (const QUrl& u : md->urls()) {
+        const QString src = QFileInfo(u.toLocalFile()).absoluteFilePath();
+        if (src.isEmpty() || !QFileInfo::exists(src)) continue;
+        if (cut && QFileInfo(src).absolutePath() == here) continue; // already here
+        if (QFileInfo(src).isDir()
+            && (here == src || here.startsWith(src + QLatin1Char('/')))) {
+            emit error(tr("Cannot paste %1 into itself.")
+                           .arg(QFileInfo(src).fileName()));
+            ok = false; continue;
+        }
+        const QString dst = uniquePathIn(here, QFileInfo(src).fileName());
+        bool done = cut ? QFile::rename(src, dst) : copyRecursively(src, dst);
+        if (!done && cut && copyRecursively(src, dst)) {
+            // Cross-device move: rename cannot span filesystems.
+            done = QFileInfo(src).isDir() && !QFileInfo(src).isSymLink()
+                ? QDir(src).removeRecursively() : QFile::remove(src);
+            if (!done) emit error(tr("Copied %1, but the original could not be removed.")
+                                       .arg(QFileInfo(src).fileName()));
+        }
+        if (!done) { emit error(tr("Could not paste %1 here.")
