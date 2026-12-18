@@ -128,3 +128,142 @@ struct Parser {
         if (name == QStringLiteral("tanh")) return std::tanh(a);
         if (name == QStringLiteral("asinh")) return std::asinh(a);
         if (name == QStringLiteral("acosh")) { dom(a < 1, QStringLiteral("acosh needs 1 or more")); return std::acosh(a); }
+        if (name == QStringLiteral("atanh")) { dom(a <= -1 || a >= 1, QStringLiteral("atanh needs between −1 and 1")); return std::atanh(a); }
+        if (name == QStringLiteral("sqrt")) { dom(a < 0, QStringLiteral("square root of a negative number")); return std::sqrt(a); }
+        if (name == QStringLiteral("cbrt")) return std::cbrt(a);
+        if (name == QStringLiteral("log") || name == QStringLiteral("log10")) {
+            dom(a <= 0, QStringLiteral("log of zero or a negative number")); return std::log10(a); }
+        if (name == QStringLiteral("log2")) { dom(a <= 0, QStringLiteral("log of zero or a negative number")); return std::log2(a); }
+        if (name == QStringLiteral("ln")) { dom(a <= 0, QStringLiteral("ln of zero or a negative number")); return std::log(a); }
+        if (name == QStringLiteral("exp")) return std::exp(a);
+        if (name == QStringLiteral("abs")) return std::fabs(a);
+        if (name == QStringLiteral("floor")) return std::floor(a);
+        if (name == QStringLiteral("ceil")) return std::ceil(a);
+        if (name == QStringLiteral("round")) return std::round(a);
+        fail(QStringLiteral("unknown function: %1").arg(name)); return 0; }
+};
+struct Unit { QString symbol; QString name; double factor; };
+const QHash<QString, QVector<Unit>>& table() {
+    static const QHash<QString, QVector<Unit>> t{
+        {QStringLiteral("Length"), {{"mm","millimetres",0.001},{"cm","centimetres",0.01},
+            {"m","metres",1},{"km","kilometres",1000},{"in","inches",0.0254},
+            {"ft","feet",0.3048},{"yd","yards",0.9144},{"mi","miles",1609.344},
+            {"nmi","nautical miles",1852}}},
+        {QStringLiteral("Mass"), {{"mg","milligrams",1e-6},{"g","grams",0.001},
+            {"kg","kilograms",1},{"t","tonnes",1000},{"oz","ounces",0.028349523125},
+            {"lb","pounds",0.45359237},{"st","stone",6.35029318}}},
+        {QStringLiteral("Volume"), {{"mL","millilitres",0.001},{"L","litres",1},
+            {"m3","cubic metres",1000},{"US gal","US gallons",3.785411784},
+            {"US fl oz","US fluid ounces",0.0295735295625},{"cup","US cups",0.2365882365}}},
+        {QStringLiteral("Area"), {{"cm2","square centimetres",0.0001},{"m2","square metres",1},
+            {"ha","hectares",10000},{"km2","square kilometres",1000000},
+            {"acre","acres",4046.8564224},{"ft2","square feet",0.09290304},
+            {"mi2","square miles",2589988.110336}}},
+        {QStringLiteral("Speed"), {{"m/s","metres per second",1},{"km/h","kilometres per hour",1.0/3.6},
+            {"mph","miles per hour",0.44704},{"kn","knots",1852.0/3600.0}}},
+        {QStringLiteral("Time"), {{"ms","milliseconds",0.001},{"s","seconds",1},
+            {"min","minutes",60},{"h","hours",3600},{"day","days",86400},
+            {"week","weeks",604800},{"year","years (365 days)",31536000}}},
+        {QStringLiteral("Data"), {{"B","bytes",1},{"KB","kilobytes (×1000)",1000},
+            {"MB","megabytes (×1000²)",1e6},{"GB","gigabytes (×1000³)",1e9},
+            {"TB","terabytes (×1000⁴)",1e12},{"KiB","kibibytes (×1024)",1024},
+            {"MiB","mebibytes (×1024²)",1048576},{"GiB","gibibytes (×1024³)",1073741824},
+            {"TiB","tebibytes (×1024⁴)",1099511627776.0}}},
+        {QStringLiteral("Pressure"), {{"Pa","pascals",1},{"kPa","kilopascals",1000},
+            {"bar","bar",100000},{"atm","atmospheres",101325},
+            {"psi","pounds per square inch",6894.757293168}}},
+        {QStringLiteral("Energy"), {{"J","joules",1},{"kJ","kilojoules",1000},
+            {"cal","calories",4.184},{"kcal","kilocalories",4184},
+            {"Wh","watt-hours",3600},{"kWh","kilowatt-hours",3600000}}},
+        {QStringLiteral("Power"), {{"W","watts",1},{"kW","kilowatts",1000},
+            {"MW","megawatts",1e6},{"hp","horsepower (mechanical)",745.6998715822702}}},
+        {QStringLiteral("Angle"), {{"deg","degrees",1},{"rad","radians",57.29577951308232},
+            {"grad","gradians",0.9},{"turn","turns",360}}},
+        {QStringLiteral("Temperature"), {{"°C","degrees Celsius",1},
+            {"°F","degrees Fahrenheit",1},{"K","kelvin",1}}},
+    };
+    return t;
+}
+double toCelsius(double v, const QString& from) {
+    if (from == QStringLiteral("°F")) return (v - 32) * 5.0 / 9.0;
+    if (from == QStringLiteral("K")) return v - 273.15;
+    return v;
+}
+double fromCelsius(double c, const QString& to) {
+    if (to == QStringLiteral("°F")) return c * 9.0 / 5.0 + 32;
+    if (to == QStringLiteral("K")) return c + 273.15;
+    return c;
+}
+} // namespace
+
+CalcBackend::CalcBackend(QObject* parent) : QObject(parent) {
+    QSettings st;
+    m_memory = st.value(QStringLiteral("memory"), 0.0).toDouble();
+    m_ans = st.value(QStringLiteral("ans"), 0.0).toDouble();
+    m_hasAns = st.contains(QStringLiteral("ans"));
+    QJsonDocument doc = QJsonDocument::fromJson(
+        st.value(QStringLiteral("tape")).toString().toUtf8());
+    m_notes = st.value(QStringLiteral("notes")).toString();
+    for (const QJsonValue& v : doc.array()) {
+        QJsonObject o = v.toObject();
+        m_entries << QVariantMap{{QStringLiteral("expr"), o.value("expr").toString()},
+            {QStringLiteral("result"), o.value("result").toString()},
+            {QStringLiteral("kind"), o.value("kind").toString()}};
+    }
+}
+void CalcBackend::setNotes(const QString& text) {
+    if (text == m_notes) return;
+    m_notes = text;
+    QSettings st;
+    st.setValue(QStringLiteral("notes"), m_notes);
+    emit changed();
+}
+QVariant CalcBackend::prefGet(const QString& key, const QVariant& fallback) const {
+    QSettings st;
+    return st.value(QStringLiteral("ui/") + key, fallback);
+}
+void CalcBackend::prefSet(const QString& key, const QVariant& value) {
+    QSettings st;
+    st.setValue(QStringLiteral("ui/") + key, value);
+}
+void CalcBackend::save() const {
+    QSettings st;
+    st.setValue(QStringLiteral("memory"), m_memory);
+    if (m_hasAns) st.setValue(QStringLiteral("ans"), m_ans);
+    QJsonArray arr;
+    for (const QVariant& v : m_entries) {
+        QVariantMap m = v.toMap(); QJsonObject o;
+        o["expr"] = m.value("expr").toString();
+        o["result"] = m.value("result").toString();
+        o["kind"] = m.value("kind").toString();
+        arr << o;
+    }
+    st.setValue(QStringLiteral("tape"),
+                QString::fromUtf8(QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+}
+QStringList CalcBackend::tape() const {
+    QStringList out;
+    for (const QVariant& v : m_entries) {
+        QVariantMap m = v.toMap();
+        out << m.value("expr").toString() + QStringLiteral(" = ")
+               + m.value("result").toString();
+    }
+    return out;
+}
+void CalcBackend::pushTape(const QString& expr, const QString& result, const QString& kind) {
+    // Re-pressing = on the same expression must not flood the tape.
+    if (!m_entries.isEmpty()) {
+        QVariantMap top = m_entries.first().toMap();
+        if (top.value("expr").toString() == expr
+            && top.value("result").toString() == result) return;
+    }
+    m_entries.prepend(QVariantMap{{QStringLiteral("expr"), expr},
+        {QStringLiteral("result"), result}, {QStringLiteral("kind"), kind}});
+    while (m_entries.size() > 60) m_entries.removeLast();
+}
+QString CalcBackend::format(double v) const {
+    if (!std::isfinite(v)) return QStringLiteral("—");
+    if (v == 0) return QStringLiteral("0");
+    double a = std::fabs(v);
+    if (a >= 1e15 || a < 1e-9) {
+        QString s = QString::number(v, 'e', 9);
