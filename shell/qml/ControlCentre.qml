@@ -287,3 +287,122 @@ Window {
         HoverHandler { id: tileHover }
         MouseArea { id: tileArea; anchors.fill: parent
             pressAndHoldInterval: 550
+            property bool didHold: false
+            onPressed: { didHold = false
+                         if (tile.holdable) tileHoldAnim.restart() }
+            onReleased: { tileHoldAnim.stop(); tileHoldReset.restart() }
+            onCanceled: { tileHoldAnim.stop(); tileHoldReset.restart() }
+            onPressAndHold: if (tile.holdable) { didHold = true
+                tileHoldAnim.stop(); tile.holdP = 0; tile.held() }
+            onClicked: if (!didHold) tile.clicked() }
+    }
+
+    GlassPanel { id: panel
+        opacity: win.open ? 1 : 0
+        scale: win.open ? 1 : 0.96
+        transformOrigin: Item.TopRight
+        transform: Translate { y: win.open ? 0 : -14
+            Behavior on y { SpringAnimation { spring: Theme.springPanel
+                damping: Theme.springDamping; epsilon: 0.1 } } }
+        Behavior on opacity { NumberAnimation {
+            duration: win.open ? Theme.panelInMs : Theme.panelOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        anchors.fill: parent; anchors.margins: 8; anchors.topMargin: 40
+
+        Item { id: viewport; anchors.fill: parent; clip: true
+            // Main pane slides left out; detail slides in from the right.
+            Item { id: mainPane; width: viewport.width; height: viewport.height
+                x: win.view === "main" ? 0 : -viewport.width
+                opacity: win.view === "main" ? 1 : 0.35
+                Behavior on x { SpringAnimation { spring: Theme.springPanel
+                    damping: Theme.springDamping; epsilon: 0.25 } }
+                Behavior on opacity { NumberAnimation { duration: 240
+                    easing.type: Easing.OutQuint } }
+                Column { id: mainCol; anchors.fill: parent; anchors.margins: 14; spacing: 10
+                    // Rows 1-2: Wi-Fi + Bluetooth/Nearby circles left,
+                    // tall Now Playing card right spanning both rows.
+                    Row { id: rowTop; width: parent.width; spacing: 10
+                        opacity: win.stage(0)
+                        transform: Translate { y: (1 - win.stage(0)) * 12 }
+                        Column { id: leftTop; spacing: 10
+                            width: 160
+                            Capsule { width: parent.width; height: 62
+                                label: "Wi-Fi"; icon: "wifi"; holdable: true
+                                whiteOn: true
+                                on: System.wifiOn; available: System.wifiAvailable
+                                subtitle: !System.wifiAvailable ? "Not available"
+                                          : System.wifiOn ? "On" : "Off"
+                                onClicked: win.status = System.wifiAvailable
+                                    ? (System.setWifi(!System.wifiOn) ? ""
+                                       : "Wi-Fi couldn't change")
+                                    : "Wi-Fi isn't available"
+                                onHeld: win.view = "wifi" }
+                            Row { spacing: 10
+                                CircleBtn { width: 75; height: 75
+                                    icon: "bluetooth"; holdable: true
+                                    whiteOn: true
+                                    name: "Bluetooth"
+                                    description: !System.bluetoothAvailable
+                                        ? "Not available"
+                                        : System.bluetoothOn ? "On" : "Off"
+                                    on: System.bluetoothOn
+                                    available: System.bluetoothAvailable
+                                    onClicked: win.status = System.bluetoothAvailable
+                                        ? (System.setBluetooth(!System.bluetoothOn) ? ""
+                                           : "Bluetooth couldn't change")
+                                        : "Bluetooth isn't available"
+                                    onHeld: win.view = "bluetooth" }
+                                // Nearby: no sharing backend yet — honest
+                                // unavailable. HOLD opens Hotspot (the
+                                // reference has no Hotspot tile, so its
+                                // detail lives here).
+                                CircleBtn { width: 75; height: 75
+                                    visible: win.showNearby
+                                    glyph: "nearby"; holdable: true
+                                    whiteOn: true
+                                    name: "Nearby sharing"
+                                    description: "Not available. Hold for Hotspot."
+                                    on: false; available: false
+                                    onClicked: win.status =
+                                        "Nearby sharing isn't available yet"
+                                    onHeld: win.view = "hotspot" }
+                            }
+                        }
+                        // Now Playing: live MPRIS backend (src/mpris.*,
+                        // org.mpris.MediaPlayer2.* on the session bus).
+                        // No player = honest "Nothing playing" + Open
+                        // Music; a player shows its real title/artist/
+                        // artwork and transport drives that player.
+                        Rectangle { id: nowPlaying
+                            width: parent.width - leftTop.width - 10
+                            height: leftTop.height
+                            radius: 24; color: Theme.card
+                            border.color: Theme.hairline; border.width: 1
+                            Accessible.role: Accessible.Button
+                            Accessible.name: Mpris.available
+                                ? "Now Playing. " + (Mpris.title !== ""
+                                      ? Mpris.title : "Unknown title")
+                                  + (Mpris.artist !== ""
+                                      ? " by " + Mpris.artist : "")
+                                  + ". " + Mpris.playbackStatus + "."
+                                : "Now Playing. Nothing playing. Open Music."
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: nowPlaying.activate()
+                            Keys.onReturnPressed: nowPlaying.activate()
+                            function activate() {
+                                if (Mpris.available) {
+                                    if (Mpris.canPlayPause) Mpris.playPause()
+                                    else win.status =
+                                        "This player can't play or pause"
+                                } else { ShellState.closeOverlays()
+                                         Apps.launchExec("glass-music") } }
+                            Column { anchors.fill: parent; anchors.margins: 14
+                                     spacing: 7
+                                Rectangle { width: 46; height: 46; radius: 11
+                                    color: Theme.off; clip: true
+                                    border.color: Theme.hairline; border.width: 1
+                                    Image { id: artImg; anchors.fill: parent
+                                        source: Mpris.artUrl
+                                        fillMode: Image.PreserveAspectCrop
