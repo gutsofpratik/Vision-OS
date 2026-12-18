@@ -75,6 +75,16 @@ public:
     Q_INVOKABLE bool setMuted(bool muted);
     Q_INVOKABLE bool setBrightness(int pct);       // clamped 5..100, never black-screen
     Q_INVOKABLE bool copyText(const QString& text);
+    // Settings > Desktop & Dock > Click wallpaper to reveal
+    // desktop: ask KWin (kglobalaccel "Show Desktop") to minimise
+    // windows to the desktop. False when KWin/the shortcut is not
+    // reachable -- never a faked reveal.
+    Q_INVOKABLE bool showDesktop();
+    // Settings > Displays > Automatically adjust brightness:
+    // ambient-light sensor (IIO illuminance) -> backlight, only
+    // while the pref is on and a sensor exists. Returns true when
+    // a brightness was applied. Timer-driven; invokable for QA.
+    Q_INVOKABLE bool applyAutoBrightness();
     // Clipboard history for Search (Settings > Search): captured on
     // clipboard change only while both clipboard-history prefs are
     // on, capped/deduped, stored shell-local. Turning either pref
@@ -148,6 +158,8 @@ private:
     QTimer m_netTimer;
     QTimer m_deviceTimer;
     QTimer m_speakTimer;
+    QTimer m_autoBrightTimer;
+    int m_lastAutoBright = -1; // last pct we set; -1 = none yet
     QStringList m_usbSeen, m_mountSeen;
     bool m_devicesSeeded = false;
     QString m_pendingSpeech, m_lastSpoken;

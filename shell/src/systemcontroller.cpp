@@ -13,6 +13,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QDateTime>
+#include <cmath>
 #include <QDBusInterface>
 #include <QDBusMessage>
 #ifdef __linux__
@@ -59,6 +60,12 @@ SystemController::SystemController(QObject* p):QObject(p){
     connect(&m_netTimer,&QTimer::timeout,this,
             &SystemController::refreshNetwork);
     m_netTimer.start(30000);
+    // Auto-brightness poll: sensor + backlight sysfs reads are
+    // trivial; 20s tracks room light without visible stepping.
+    // Inert while the pref is off or no sensor exists.
+    connect(&m_autoBrightTimer,&QTimer::timeout,this,
+            [this]{ applyAutoBrightness(); });
+    m_autoBrightTimer.start(20000);
 }
 SystemController::~SystemController(){
 #ifdef __linux__
@@ -405,9 +412,13 @@ void SystemController::speakSelection(){
     }
 }
 QString SystemController::backlightDir() const {
-    const QStringList entries=QDir(QStringLiteral("/sys/class/backlight"))
+    // GLASS_SHELL_BACKLIGHT_ROOT is the harness fixture hook
+    // (inert when unset), same pattern as the settings hooks.
+    QString root=qEnvironmentVariable("GLASS_SHELL_BACKLIGHT_ROOT");
+    if(root.isEmpty()) root=QStringLiteral("/sys/class/backlight");
+    const QStringList entries=QDir(root)
         .entryList(QDir::Dirs|QDir::NoDotAndDotDot);
-    return entries.isEmpty() ? QString() : QStringLiteral("/sys/class/backlight/")+entries.first();
+    return entries.isEmpty() ? QString() : root+QLatin1Char('/')+entries.first();
 }
 void SystemController::refresh(){
     QString o;
@@ -475,6 +486,71 @@ bool SystemController::copyText(const QString& text){
     QClipboard* clip=QGuiApplication::clipboard();
     if(!clip) return false;
     clip->setText(text);
+    return true;
+}
+bool SystemController::showDesktop(){
+    QDBusInterface accel(QStringLiteral("org.kde.kglobalaccel"),
+        QStringLiteral("/component/kwin"),
+        QStringLiteral("org.kde.kglobalaccel.Component"),
+        QDBusConnection::sessionBus());
+    if(accel.isValid()){
+        const QDBusMessage reply=accel.call(
+            QStringLiteral("invokeShortcut"),
+            QStringLiteral("Show Desktop"));
+        if(reply.type()!=QDBusMessage::ErrorMessage) return true;
+    }
+    QDBusInterface kwin(QStringLiteral("org.kde.KWin"),
+        QStringLiteral("/KWin"),QStringLiteral("org.kde.KWin"),
+        QDBusConnection::sessionBus());
+    if(!kwin.isValid()) return false;
+    const QDBusMessage reply=kwin.call(QStringLiteral("showDesktop"),
+                                       true);
+    return reply.type()!=QDBusMessage::ErrorMessage;
+}
+bool SystemController::applyAutoBrightness(){
+    if(!sharedPrefOn("displays-automatically-adjust-brightness",true)){
+        m_lastAutoBright=-1;
+        return false;
+    }
+    // IIO ambient-light sensor: in_illuminance_input (lux) on
+    // some drivers, in_intensity_both_raw on others.
+    // GLASS_SHELL_IIO_ROOT is the harness fixture hook.
+    QString root=qEnvironmentVariable("GLASS_SHELL_IIO_ROOT");
+    if(root.isEmpty())
+        root=QStringLiteral("/sys/bus/iio/devices");
+    double lux=-1;
+    for(const QString& dev:QDir(root).entryList(
+            {QStringLiteral("iio:device*")},
+            QDir::Dirs|QDir::NoDotAndDotDot)){
+        for(const char* name:{"in_illuminance_input",
+                               "in_intensity_both_raw"}){
+            QFile f(root+QLatin1Char('/')+dev+QLatin1Char('/')
+                    +QLatin1String(name));
+            if(f.open(QIODevice::ReadOnly)){
+                bool ok=false;
+                const double v=QString::fromUtf8(f.readAll())
+                    .trimmed().toDouble(&ok);
+                if(ok){ lux=v; break; }
+            }
+        }
+        if(lux>=0) break;
+    }
+    if(lux<0) return false; // no sensor: nothing honest to apply
+    // Log curve: dark room ~20%, office ~70%, daylight 100%.
+    const int pct=qBound(20,
+        int(20+25*std::log10(lux+1.0)),100);
+    refresh();
+    if(m_bright<0) return false; // no backlight to drive
+    // Hysteresis + manual override respect: if the user moved
+    // brightness away from our last setting, leave it alone
+    // until the sensor target moves well past it.
+    if(qAbs(pct-m_bright)<8) return false;
+    if(m_lastAutoBright>=0
+       && qAbs(m_bright-m_lastAutoBright)>10
+       && qAbs(pct-m_bright)<20)
+        return false;
+    if(!setBrightness(pct)) return false;
+    m_lastAutoBright=pct;
     return true;
 }
 static bool clipboardHistoryEnabled(){
