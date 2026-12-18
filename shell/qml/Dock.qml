@@ -153,11 +153,30 @@ Window {
                return { name: p.name, exec: "", running: p.name === "Files",
                         icon: win.qaIconDir + "/" + p.icon } }) : [])
     function scaleFor(centreX) {
-        if (!win.magnify) return 1
+        if (!win.magnify || Theme.reduceMotion) return 1
         var d = centreX - win.pointerX
+        // Falloff width tracks icon size + amount: a fixed 86px
+        // sigma over-magnified small docks and under-magnified big.
+        var sigma = win.pitch * (1.1 + 0.7 * win.magAmount)
         return 1 + (0.15 + 0.5 * win.magAmount)
-                   * Math.exp(-(d / 86) * (d / 86))
+                   * Math.exp(-(d / sigma) * (d / sigma))
     }
+    // Warped-ruler displacement: neighbours ease outward from the
+    // magnified peak instead of being overlapped by it. Zero at the
+    // peak and far away, max one pitch out; plate never moves.
+    function shiftFor(centreX) {
+        if (!win.magnify || Theme.reduceMotion) return 0
+        var d = centreX - win.pointerX
+        if (Math.abs(d) < 1 || Math.abs(d) > win.pitch * 3.2) return 0
+        var peak = (0.15 + 0.5 * win.magAmount) * win.iconSize * 0.34
+        var fall = Math.exp(-Math.pow((Math.abs(d) - win.pitch)
+                                      / (win.pitch * 1.35), 2))
+        return Math.sign(d) * peak * fall
+               * Math.min(1, Math.abs(d) / win.pitch)
+    }
+    property string launchingName: ""
+    Timer { id: launchTimer; interval: 2400
+            onTriggered: win.launchingName = "" }
     function cellCentre(index) {
         return plate.width / 2 - row.width / 2 + index * win.pitch
                + (win.iconSize + 6) / 2
@@ -217,6 +236,10 @@ Window {
         // Above the magnified icon top, whatever the magnification.
         y: plate.y + (plate.height + win.iconSize) / 2
            - win.iconSize * win.scaleFor(win.hoverCentre - plate.x) - 30
+        Behavior on y { enabled: tooltip.opacity > 0.5
+                        && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springDock
+            damping: Theme.springDamping; epsilon: 0.1 } }
         width: tipText.implicitWidth + 20; height: 24; radius: 12
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         Text { id: tipText; anchors.centerIn: parent; text: win.hoverLabel
@@ -260,8 +283,30 @@ Window {
                         scale: win.scaleFor(win.cellCentre(cell.index))
                                * (cellMouse.pressed ? 0.96 : 1.0)
                         transformOrigin: Item.Bottom
+                        transform: Translate {
+                            x: win.shiftFor(win.cellCentre(cell.index))
+                            y: bounce.y
+                            Behavior on x { SpringAnimation {
+                                spring: Theme.springDock
+                                damping: Theme.springDamping
+                                epsilon: 0.1 } } }
+                        // Launch bounce until the app reports running
+                        // (or the timer gives up): mac grammar, and
+                        // honest feedback the click landed.
+                        QtObject { id: bounce; property real y: 0 }
+                        SequentialAnimation {
+                            running: win.launchingName === cell.modelData.name
+                                     && cell.modelData.running !== true
+                                     && !Theme.reduceMotion
+                            loops: Animation.Infinite
+                            NumberAnimation { target: bounce; property: "y"
+                                to: -win.iconSize * 0.55; duration: 320
+                                easing.type: Easing.OutQuad }
+                            NumberAnimation { target: bounce; property: "y"
+                                to: 0; duration: 380
+                                easing.type: Easing.OutBounce } }
                         Behavior on scale { SpringAnimation {
-                            spring: Theme.springSnap
+                            spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         Text { anchors.centerIn: parent
                                text: cell.modelData.name.charAt(0)
@@ -293,8 +338,12 @@ Window {
                                         win.cellCentre(cell.index) + plate.x,
                                         "app")
                                 else { win.closeContext()
-                                    if (cell.modelData.exec)
-                                        Apps.launchExec(cell.modelData.exec) } } }
+                                    if (cell.modelData.exec) {
+                                        if (cell.modelData.running !== true) {
+                                            win.launchingName =
+                                                cell.modelData.name
+                                            launchTimer.restart() }
+                                        Apps.launchExec(cell.modelData.exec) } } } }
                     }
                     // Running dot: fixed size/place, never magnified.
                     Rectangle { width: 4; height: 4; radius: 2
@@ -350,8 +399,14 @@ Window {
                         scale: win.scaleFor(win.stackCentre(stackCell.index))
                                * (stackMouse.pressed ? 0.96 : 1.0)
                         transformOrigin: Item.Bottom
+                        transform: Translate {
+                            x: win.shiftFor(win.stackCentre(stackCell.index))
+                            Behavior on x { SpringAnimation {
+                                spring: Theme.springDock
+                                damping: Theme.springDamping
+                                epsilon: 0.1 } } }
                         Behavior on scale { SpringAnimation {
-                            spring: Theme.springSnap
+                            spring: Theme.springDock
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         MouseArea { id: stackMouse; anchors.fill: parent
                             hoverEnabled: true
