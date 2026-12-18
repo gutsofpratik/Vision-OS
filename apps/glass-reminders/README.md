@@ -58,3 +58,23 @@ tests/run-subtask-test.sh 18/18 PASS, targeted compile, qmllint 0,
 offscreen screenshot with seeded subtask due/flag data. Still
 missing: subtasks on a not-yet-saved reminder (labelled), drag
 reorder (chevrons remain), notification daemon, sync.
+
+Natural-language quick add (Dec 19, 2026): the quick-add field
+parses date/time/repeat/flag/priority/#tag phrases at the start or
+end of the text — `Buy milk tomorrow 9am flagged #groceries`,
+`Remind me to call mom next Friday`, `Water plants every Friday
+6pm`, `Pay rent on Jan 15`, `Review in 3 days`, `Fix bug urgent` —
+with a live `→ "title" · summary` preview under the field showing
+exactly what Enter creates. Conservative: mid-title phrases are
+never eaten (`Tomorrowland tickets` stays a title), invalid dates
+(`Feb 30`, `at 25:00`) and unrepresentable repeats (`every other
+week`) stay in the title, a second conflicting date stays too.
+Date-only phrases stay date-only; a bare time is today, rolling to
+tomorrow once past; bare `Friday` includes today, `next Friday` is
+strictly future; no-year month dates roll to next year once past.
+Smart-list defaults (Today/Flagged) fill only what the text did not
+say. QA state: `GLASS_REM_STATE=quick` seeds the field + preview.
+Verified: tests/run-nl-test.sh 52/52 PASS (deterministic clock via
+parseQuickAddAt, addQuickItem persistence/defaults/refusal).
+Still missing: notification daemon, sync, smart-list rules, drag
+reorder, NL in the inspector title field, location phrases.
