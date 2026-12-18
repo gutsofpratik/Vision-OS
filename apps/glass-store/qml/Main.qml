@@ -148,3 +148,130 @@ GlassWindow {
         opacity: enabled ? 1 : 0.4
         color: pillArea.containsMouse && enabled
                ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10))
+               : (Theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.06))
+        Text { id: pillText; anchors.centerIn: parent; text: parent.label
+               color: Theme.accent; font.family: Theme.font
+               font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
+        scale: pillArea.pressed ? 0.96 : 1
+        Behavior on scale { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        MouseArea { id: pillArea; anchors.fill: parent; hoverEnabled: true
+                    enabled: parent.enabled; onClicked: parent.clicked() }
+        Accessible.role: Accessible.Button; Accessible.name: label
+    }
+    component InfoRow: Item {
+        property string label: ""
+        property string value: ""
+        property bool last: false
+        width: parent ? parent.width : 400
+        implicitHeight: Math.max(38, valueText.implicitHeight + 18)
+        Text { anchors.left: parent.left; anchors.leftMargin: 14
+               anchors.verticalCenter: parent.verticalCenter; width: 110
+               text: parent.label; color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.fontSize }
+        Text { id: valueText
+               anchors.left: parent.left; anchors.leftMargin: 132
+               anchors.right: parent.right; anchors.rightMargin: 14
+               anchors.verticalCenter: parent.verticalCenter
+               text: parent.value; color: Theme.text; font.family: Theme.font
+               font.pixelSize: Theme.fontSize; wrapMode: Text.Wrap
+               horizontalAlignment: Text.AlignRight }
+        Rectangle { visible: !parent.last; anchors.bottom: parent.bottom
+                    anchors.left: parent.left; anchors.leftMargin: 14
+                    anchors.right: parent.right; height: 1; color: Theme.separator }
+    }
+    // Floating original tile shape for the hero artwork.
+    component HeroTile: Rectangle {
+        id: heroTile
+        property string icon: "star"
+        property color from: "#5e5ce6"
+        property color to: "#64d2ff"
+        width: 72; height: 72; radius: 18; clip: true
+        gradient: Gradient { orientation: Gradient.Horizontal
+            GradientStop { position: 0; color: heroTile.from }
+            GradientStop { position: 1; color: heroTile.to } }
+        Rectangle { anchors.top: parent.top; anchors.left: parent.left
+                    anchors.right: parent.right; height: parent.height / 2
+                    color: Qt.rgba(1, 1, 1, 0.16) }
+        Rectangle { anchors.fill: parent; radius: parent.radius
+                    color: "transparent"; border.width: 1
+                    border.color: Qt.rgba(1, 1, 1, 0.35) }
+        GlassIcon { anchors.centerIn: parent; name: parent.icon
+                    width: 32; height: 32; color: "white" }
+    }
+
+    // ---- Content ground: white in light, near-black in dark ----
+    Rectangle { anchors.fill: parent; color: Theme.content
+                radius: win.chromeActive ? Theme.windowRadius : 0 }
+
+    // ---- Floating inset sidebar ----
+    GlassSidebar { id: sidebar; z: 2
+        anchors.left: parent.left; anchors.leftMargin: 10
+        anchors.top: parent.top; anchors.topMargin: 10
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+        width: Theme.sidebarWidth
+        Column { anchors.fill: parent; anchors.margins: 12; spacing: 2
+            Item { width: parent.width; height: 30
+                TrafficLights { anchors.left: parent.left; anchors.leftMargin: 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                onCloseClicked: win.close()
+                                onMinimiseClicked: win.showMinimized()
+                                onZoomClicked: win.toggleMaximised() }
+                GlassGroup { anchors.right: parent.right
+                             anchors.verticalCenter: parent.verticalCenter
+                    GlassIconButton { icon: "refresh"; label: qsTr("Refresh")
+                                      enabled: !Store.busy
+                                      onClicked: Store.refresh() } } }
+            Item { width: 1; height: 8 }
+            // Search capsule
+            Rectangle { width: parent.width; height: 32; radius: 10
+                color: Theme.dark ? Qt.rgba(1, 1, 1, 0.09)
+                                  : Qt.rgba(0, 0, 0, 0.055)
+                border.width: 1
+                border.color: query.activeFocus ? Theme.accent : Theme.hairline
+                GlassIcon { name: "search"; width: 14; height: 14
+                            anchors.left: parent.left; anchors.leftMargin: 9
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.muted }
+                TextInput { id: query; anchors.fill: parent
+                            anchors.leftMargin: 30; anchors.rightMargin: 10
+                            verticalAlignment: TextInput.AlignVCenter; clip: true
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize
+                            onAccepted: { win.page = "discover"
+                                          win.currentCategory = ""
+                                          win.selected = null
+                                          Store.search(query.text) } }
+                Text { visible: query.text.length === 0
+                       anchors.left: parent.left; anchors.leftMargin: 30
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Search"); color: Theme.muted
+                       font.family: Theme.font; font.pixelSize: Theme.fontSize } }
+            Item { width: 1; height: 10 }
+            Repeater { model: [
+                    { id: "discover", label: qsTr("Discover"), icon: "star" },
+                    { id: "create", label: qsTr("Create"), icon: "edit", cat: "Create" },
+                    { id: "work", label: qsTr("Work"), icon: "globe", cat: "Work" },
+                    { id: "play", label: qsTr("Play"), icon: "play", cat: "Play" },
+                    { id: "develop", label: qsTr("Develop"), icon: "terminal", cat: "Develop" },
+                    { id: "categories", label: qsTr("Categories"), icon: "grid" },
+                    { id: "updates", label: qsTr("Updates"), icon: "download" } ]
+                delegate: SidebarItem { id: sideItem; required property var modelData
+                    label: sideItem.modelData.label
+                    icon: sideItem.modelData.icon
+                    selected: win.page === sideItem.modelData.id
+                    badge: sideItem.modelData.id === "updates"
+                           && Store.updates.length > 0
+                           ? String(Store.updates.length) : ""
+                    onClicked: {
+                        if (sideItem.modelData.cat)
+                            win.openCategory(sideItem.modelData.id,
+                                             sideItem.modelData.cat)
+                        else {
+                            win.page = sideItem.modelData.id
+                            if (sideItem.modelData.id === "updates")
+                                Store.checkUpdates()
+                        }
+                    } } }
+            Item { width: 1; height: 10 }
+            Rectangle { width: parent.width - 16; x: 8; height: 1
