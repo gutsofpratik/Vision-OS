@@ -21,6 +21,10 @@ Item {
     property var dropHandler: null
     signal paneActivated()
     property bool dragging: false
+    // Narrow panes (dual / inspector open) drop the widest columns
+    // instead of pushing Date/Size/Kind off the left edge.
+    readonly property bool showModified: root.width >= 560
+    readonly property bool showKind: root.width >= 430
     property bool dragForceCopy: false // Option/Alt held at press
     property int pendingToggle: -1
     property bool suppressClick: false
@@ -89,10 +93,23 @@ Item {
                 { label: qsTr("Kind"), key: "kind", x: -100, w: 90 } ]
             delegate: Item {
                 id: colHead; required property var modelData
-                x: colHead.modelData.x < 0 ? header.width + colHead.modelData.x : colHead.modelData.x
+                visible: colHead.modelData.key !== "modified" || root.showModified
+                         ? (colHead.modelData.key !== "kind" || root.showKind)
+                         : false
+                x: colHead.modelData.key === "size" && !root.showKind
+                   ? header.width - 110
+                   : colHead.modelData.x < 0
+                     ? header.width + colHead.modelData.x
+                     : colHead.modelData.x
                 width: colHead.modelData.w > 0 ? colHead.modelData.w : Math.max(80, header.width - 374)
                 height: header.height
                 Text { id: headText; anchors.verticalCenter: parent.verticalCenter
+                    width: colHead.modelData.key === "size"
+                           ? parent.width - 18
+                           : Math.min(implicitWidth, parent.width - 16)
+                    horizontalAlignment: colHead.modelData.key === "size"
+                                         ? Text.AlignRight : Text.AlignLeft
+                    elide: Text.ElideRight
                     text: colHead.modelData.label
                     color: root.model.sortKey === colHead.modelData.key ? Theme.text : Theme.muted
                     font.family: Theme.font; font.pixelSize: Theme.subhead
@@ -146,18 +163,22 @@ Item {
                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
             TagDots { id: dots; anchors.right: modText.left; anchors.rightMargin: 10
                 anchors.verticalCenter: parent.verticalCenter; tags: row.tags }
-            Text { id: modText; width: 150; anchors.right: sizeText.left
+            Text { id: modText; visible: root.showModified
+                width: visible ? 150 : 0; anchors.right: sizeText.left
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.modified; color: Theme.muted; elide: Text.ElideRight
-                font.family: Theme.font; font.pixelSize: 11 }
-            Text { id: sizeText; width: 82; anchors.right: kindText.left; anchors.rightMargin: 14
+                font.family: Theme.font; font.pixelSize: Theme.subhead }
+            Text { id: sizeText; width: 82; anchors.right: kindText.left
+                anchors.rightMargin: root.showKind ? 14 : 10
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.size; color: Theme.muted; horizontalAlignment: Text.AlignRight
-                font.family: Theme.font; font.pixelSize: 11 }
-            Text { id: kindText; width: 90; anchors.right: parent.right; anchors.rightMargin: 10
+                font.family: Theme.font; font.pixelSize: Theme.subhead }
+            Text { id: kindText; visible: root.showKind
+                width: visible ? 90 : 0; anchors.right: parent.right
+                anchors.rightMargin: visible ? 10 : 0
                 anchors.verticalCenter: parent.verticalCenter
                 text: row.kind; color: Theme.muted; elide: Text.ElideRight
-                font.family: Theme.font; font.pixelSize: 11 }
+                font.family: Theme.font; font.pixelSize: Theme.subhead }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
                 onPressed: mouse => {
