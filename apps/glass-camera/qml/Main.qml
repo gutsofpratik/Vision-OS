@@ -686,3 +686,5 @@ GlassWindow {
     Shortcut { sequence: "I"; enabled: win.viewing === null
                onActivated: win.panelOpen = !win.panelOpen }
     Shortcut { sequence: "Ctrl+R"
+               onActivated: { Camera.refresh(); win.pickDefaultDevice() } }
+}
