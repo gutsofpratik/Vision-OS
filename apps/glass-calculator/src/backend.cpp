@@ -12,6 +12,7 @@ namespace {
 struct Parser {
     QString s; int i = 0; bool ok = true; bool degrees = false;
     double ans = 0; bool hasAns = false; QString why;
+    QHash<QString, double> vars; // Math Notes variables (lowercase)
     int depth = 0;
     // macOS percent context: 200 + 10% == 220 (10% of 200), while a
     // standalone 10% == 0.1 and 200 x 10% == 20. postfix() records a
@@ -108,6 +109,7 @@ struct Parser {
         if (name == QStringLiteral("ans")) {
             if (!hasAns) fail(QStringLiteral("no previous answer yet"));
             return ans; }
+        if (vars.contains(name)) return vars.value(name);
         if (peek() != '(') { fail(QStringLiteral("unknown name: %1").arg(name)); return 0; }
         i++; double a = expr();
         if (peek() == ')') i++; else fail(QStringLiteral("missing closing bracket"));
@@ -322,6 +324,63 @@ QVariant CalcBackend::evaluateEx(const QString& e, bool degrees, bool record) {
     }
     return QVariant(QVariantMap{{QStringLiteral("ok"), true},
         {QStringLiteral("value"), v}, {QStringLiteral("text"), format(v)}});
+}
+QStringList CalcBackend::evaluateNotes(const QString& text, bool degrees) {
+    static const QHash<QString, bool> reserved{
+        {"pi", true}, {"tau", true}, {"phi", true}, {"e", true},
+        {"ans", true}, {"sin", true}, {"cos", true}, {"tan", true},
+        {"asin", true}, {"acos", true}, {"atan", true},
+        {"sinh", true}, {"cosh", true}, {"tanh", true},
+        {"asinh", true}, {"acosh", true}, {"atanh", true},
+        {"sqrt", true}, {"cbrt", true}, {"log", true},
+        {"log10", true}, {"log2", true}, {"ln", true},
+        {"exp", true}, {"abs", true}, {"floor", true},
+        {"ceil", true}, {"round", true}};
+    QHash<QString, double> vars;
+    QStringList out;
+    for (const QString& line : text.split('\n')) {
+        const QString t = line.trimmed();
+        QString answer;
+        if (!t.isEmpty() && t.size() <= 4096) {
+            QString expr = t, assign;
+            const int eq = t.indexOf('=');
+            if (eq > 0) {
+                const QString lhs = t.left(eq).trimmed().toLower();
+                bool nameOk = !lhs.isEmpty() && lhs.at(0).isLetter();
+                for (const QChar c : lhs)
+                    if (!c.isLetterOrNumber()) nameOk = false;
+                if (nameOk && !reserved.contains(lhs)) {
+                    assign = lhs;
+                    expr = t.mid(eq + 1).trimmed();
+                } else if (nameOk) {
+                    expr.clear(); // reserved name: stays a note
+                }
+                // Non-name left side ("12400 / 4 ="): trailing "="
+                // is decoration, evaluate the left side.
+                if (assign.isEmpty() && !nameOk)
+                    expr = t.left(eq).trimmed();
+            }
+            bool hasDigitOrVar = false;
+            for (const QChar c : expr)
+                if (c.isDigit()) hasDigitOrVar = true;
+            if (!hasDigitOrVar)
+                for (auto it = vars.cbegin(); it != vars.cend(); ++it)
+                    if (expr.toLower().contains(it.key()))
+                        hasDigitOrVar = true;
+            if (!expr.isEmpty() && hasDigitOrVar) {
+                Parser p;
+                p.s = expr; p.degrees = degrees;
+                p.ans = m_ans; p.hasAns = m_hasAns; p.vars = vars;
+                const double v = p.expr(); p.ws();
+                if (p.ok && p.i == expr.size() && std::isfinite(v)) {
+                    if (!assign.isEmpty()) vars.insert(assign, v);
+                    answer = QStringLiteral("= ") + format(v);
+                }
+            }
+        }
+        out << answer;
+    }
+    return out;
 }
 double CalcBackend::evaluate(const QString& e) {
     QVariantMap r = evaluateEx(e, false, true).toMap();
