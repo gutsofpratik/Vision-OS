@@ -20,6 +20,11 @@ Item {
     // Main.performDrop(mode, event, destDir, destModel) -> action
     property var dropHandler: null
     signal paneActivated()
+    // A folder DropArea sits inside the pane/column DropAreas;
+    // while it is hovered the outer areas must stand down or the
+    // drop fires twice (folder + pane folder) and the pane label
+    // names the wrong destination.
+    property int folderDropHover: 0
     property bool dragging: false
     // Narrow panes (dual / inspector open) drop the widest columns
     // instead of pushing Date/Size/Kind off the left edge.
@@ -210,7 +215,9 @@ Item {
             Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
             DropArea { id: folderDrop; anchors.fill: parent
                 enabled: row.isDir; keys: ["text/uri-list"]
+                onExited: root.folderDropHover = Math.max(0, root.folderDropHover - 1)
                 onEntered: drag => {
+                    root.folderDropHover++
                     const a = root.dropHandler
                         ? root.dropHandler("probe", drag, row.path, root.model)
                         : ""
