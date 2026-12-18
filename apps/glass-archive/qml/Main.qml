@@ -383,3 +383,118 @@ GlassWindow {
                                font.family: Theme.font
                                font.pixelSize: Theme.fontSize }
                         Text { width: parent.width; elide: Text.ElideMiddle
+                               text: srow.modelData.path; color: Theme.muted
+                               font.family: Theme.monoFont
+                               font.pixelSize: Theme.subhead } }
+                    Text { anchors.right: parent.right; anchors.rightMargin: 58
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: srow.modelData.kind + " · "
+                                 + srow.modelData.sizeText
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout }
+                    GlassIconButton { icon: "x"; label: qsTr("Remove")
+                                      anchors.right: parent.right
+                                      anchors.rightMargin: 10
+                                      anchors.verticalCenter: parent.verticalCenter
+                                      onClicked: Arc.removeSource(srow.index) }
+                    Rectangle { anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.leftMargin: 42
+                                anchors.right: parent.right; height: 1
+                                color: Theme.separator; opacity: 0.55 } } }
+            EmptyState { anchors.centerIn: parent
+                         visible: Arc.sources.length === 0
+                         icon: "archive"; title: qsTr("Nothing to archive yet")
+                         detail: qsTr("Drop files or folders here. Their total size is shown before you create anything.") } }
+        Row { id: formatRow; width: parent.width; spacing: 12
+            Text { text: qsTr("Format"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   anchors.verticalCenter: parent.verticalCenter }
+            GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                value: win.format
+                options: [ { label: "Zip", value: ".zip" },
+                           { label: "Tar.gz", value: ".tar.gz" },
+                           { label: "Tar.xz", value: ".tar.xz" },
+                           { label: "7z", value: ".7z" } ]
+                onChanged: function(v) { win.applyFormat(v) } } }
+        Row { id: destRow; width: parent.width; spacing: 8
+            GlassTextField { id: destPath; width: parent.width - 176; height: 36
+                             text: "~/Documents/archive.zip"
+                             placeholder: qsTr("~/Documents/archive.zip")
+                             anchors.verticalCenter: parent.verticalCenter }
+            GlassButton { label: qsTr("Create Archive"); primary: true
+                          enabled: !Arc.busy && Arc.sources.length > 0
+                                   && !Arc.destinationExists(destPath.text)
+                          anchors.verticalCenter: parent.verticalCenter
+                          onClicked: Arc.createFromSources(destPath.text) } }
+        Text { id: createNote; width: parent.width; wrapMode: Text.Wrap
+               color: Arc.destinationExists(destPath.text)
+                      ? Theme.danger : Theme.muted
+               Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               text: Arc.destinationExists(destPath.text)
+                   ? qsTr("That file already exists — pick a new name. Create never overwrites.")
+                   : qsTr("An existing file is never overwritten. Password-protected archives are not supported.") } }
+
+    // ---- Status / progress ----
+    Item { anchors.left: parent.left; anchors.right: parent.right
+           anchors.bottom: parent.bottom; height: win.statusH; clip: true
+        Rectangle { anchors.top: parent.top; anchors.left: parent.left
+                    anchors.leftMargin: 20; anchors.right: parent.right
+                    anchors.rightMargin: 20; height: 1; color: Theme.separator }
+        Column { anchors.left: parent.left; anchors.leftMargin: 20
+                 anchors.right: parent.right; anchors.rightMargin: 20
+                 anchors.verticalCenter: parent.verticalCenter; spacing: 6
+            Row { width: parent.width; spacing: 10
+                Text { width: parent.width - (Arc.busy ? 110 : 0)
+                       elide: Text.ElideRight; text: Arc.status
+                       color: Arc.isError ? Theme.danger : Theme.muted
+                       font.family: Theme.font; font.pixelSize: Theme.callout
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassButton { label: qsTr("Cancel"); visible: Arc.busy
+                              anchors.verticalCenter: parent.verticalCenter
+                              onClicked: Arc.cancel() } }
+            Rectangle { width: parent.width; height: 5; radius: 3
+                        visible: Arc.busy; color: Theme.off; clip: true
+                Rectangle { id: progressFill; height: parent.height; radius: 3
+                            color: Theme.accent
+                            width: Arc.progressPercent >= 0
+                                   ? parent.width * Arc.progressPercent / 100
+                                   : parent.width * 0.28
+                            x: Arc.progressPercent >= 0 ? 0 : progressAnim.value
+                            Behavior on width { NumberAnimation {
+                                duration: Theme.fadeMs } } }
+                QtObject { id: progressAnim; property real value: 0 }
+                NumberAnimation { target: progressAnim; property: "value"
+                                  from: -progressFill.width; to: win.width
+                                  duration: Theme.reduceMotion ? 0 : 1300
+                                  loops: Animation.Infinite
+                                  running: Arc.busy
+                                           && Arc.progressPercent < 0
+                                           && !Theme.reduceMotion } }
+            Text { visible: Arc.busy; color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   text: Arc.progressPercent >= 0
+                         ? qsTr("%1% · %2").arg(Arc.progressPercent)
+                               .arg(Arc.jobLabel)
+                         : qsTr("%1 file(s) processed · %2")
+                               .arg(Arc.progressLines).arg(Arc.jobLabel) } } }
+
+    DropArea { anchors.fill: parent; z: 50
+        onDropped: function(drop) {
+            if (drop.hasUrls) win.handleDrop(drop.urls)
+            drop.acceptProposedAction()
+        }
+        Rectangle { anchors.fill: parent; anchors.margins: 12; radius: 18
+                    visible: opacity > 0.01
+                    opacity: parent.containsDrag ? 1 : 0
+                    scale: parent.containsDrag ? 1 : 0.99
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.fadeMs } }
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.springMs
+                        easing.type: Easing.OutCubic } }
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                   Theme.accent.b, 0.12)
+                    border.width: 2; border.color: Theme.accent
+            Column { anchors.centerIn: parent; spacing: 10
