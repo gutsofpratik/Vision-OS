@@ -71,3 +71,29 @@ reporting, wide-char (CJK/emoji) cell widths, paste-warning,
 marks inside a shifting scroll region are not adjusted, and the
 profile panel's old "no VT grid" line was stale (grid landed
 earlier) — corrected.
+
+Wide characters (Dec 19, 2026): the VT grid now measures cell
+widths the way applications do (wcwidth-style) — East Asian
+Wide/Fullwidth and emoji-presentation symbols occupy two cells
+(lead + empty spacer), so CJK/emoji output, prompts and
+full-screen apps align and the cursor column the inline input
+sits at is correct. Combining/spacing marks, variation
+selectors, emoji skin tones, ZWJ sequences and
+regional-indicator flag pairs join the previous cell; VS16
+widens a one-cell symbol (❤️ ⚠️) when the next cell is free.
+Ambiguous-width characters (Greek, box drawing) are one cell,
+as in macOS Terminal's default. A wide glyph that cannot fit
+in the last column blanks it and wraps whole; overwriting,
+erasing, inserting/deleting or resizing through one half of a
+pair blanks the other half instead of leaving half a glyph.
+plainText/export carry the real characters with no spacer
+padding; richText relies on the font's wide glyph advance.
+Harness: `tests/run-vtgrid-test.sh` (58 checks, incl. wrap,
+overwrite/erase/insert/delete/resize pair-splitting, scrollback
+and alternate screen). Honest gaps: this is a width table, not
+full grapheme clustering — Indic conjuncts and other complex
+clusters advance per base character, and a VS16 symbol with no
+free cell to its right stays one cell; private-use (Nerd Font)
+icons are one cell. Still missing: mouse reporting,
+paste-warning, marks inside a shifting scroll region are not
+adjusted.
