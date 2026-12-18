@@ -1,0 +1,83 @@
+#pragma once
+#include <QNetworkAccessManager>
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+#include <QString>
+#include <QVariantList>
+
+// Live weather from Open-Meteo (free, no API key). Places are found via
+// the geocoding API (search-as-you-type suggestions, pick one to add),
+// then current + hourly (24 h) + daily (7 d) forecasts are fetched over
+// HTTPS. Saved places and the last successful forecast snapshot persist
+// as JSON in the app data folder, so an offline start shows the last
+// real data clearly marked stale — never invented weather. With no
+// successful fetch ever, a place shows no weather and says why.
+class WeatherBackend : public QObject {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Weather)
+    QML_SINGLETON
+    Q_PROPERTY(QVariantList places READ places NOTIFY changed)
+    Q_PROPERTY(QVariantList searchResults READ searchResults NOTIFY changed)
+    Q_PROPERTY(bool busy READ busy NOTIFY changed)
+    Q_PROPERTY(bool searching READ searching NOTIFY changed)
+    Q_PROPERTY(QString error READ error NOTIFY changed)
+    Q_PROPERTY(QString searchNote READ searchNote NOTIFY changed)
+    Q_PROPERTY(bool fahrenheit READ fahrenheit WRITE setFahrenheit NOTIFY changed)
+    Q_PROPERTY(int selectedIndex READ selectedIndex WRITE setSelectedIndex NOTIFY changed)
+public:
+    explicit WeatherBackend(QObject* parent = nullptr);
+    QVariantList places() const { return m_places; }
+    QVariantList searchResults() const { return m_searchResults; }
+    bool busy() const {
+        return m_pending > 0 || m_fetchActive || !m_fetchQueue.isEmpty();
+    }
+    bool searching() const { return m_searching; }
+    QString error() const { return m_error; }
+    QString searchNote() const { return m_searchNote; }
+    bool fahrenheit() const { return m_fahrenheit; }
+    void setFahrenheit(bool v);
+    int selectedIndex() const { return m_selected; }
+    void setSelectedIndex(int v);
+    // Search-as-you-type: fills searchResults (name/region/lat/lon/…).
+    Q_INVOKABLE void searchPlaces(const QString& query);
+    Q_INVOKABLE void clearSearch();
+    // Add the suggestion at `index` in searchResults; returns its place
+    // index (existing index if already saved, -1 if invalid).
+    Q_INVOKABLE int addSearchResult(int index);
+    // Legacy one-shot: geocode `name`, add the first match.
+    Q_INVOKABLE void addPlace(const QString& name);
+    Q_INVOKABLE void removePlace(int index);
+    Q_INVOKABLE void refreshAll();
+    Q_INVOKABLE void refreshPlace(int index);
+signals:
+    void changed();
+private:
+    QString storePath() const;
+    void load();
+    void save() const;
+    int addResolved(const QString& name, const QString& region,
+                    double lat, double lon);
+    // Open-Meteo's free tier 429s above 5 concurrent requests and
+    // counts weighted calls against a per-network quota, so forecast
+    // fetches are queued and sent strictly one place at a time
+    // (forecast, then its air-quality call), never in parallel.
+    void fetchForecast(int index); // enqueue (deduped by coordinates)
+    void fetchForecastNow(int index);
+    void processFetchQueue();
+    void finishFetch();
+    void beginRequest();
+    void endRequest();
+    QVariantList m_places;        // maps, see backend.cpp for keys
+    QVariantList m_searchResults; // maps: name, region, lat, lon, tz
+    QString m_error;
+    QString m_searchNote;
+    bool m_fahrenheit = false;
+    bool m_searching = false;
+    int m_selected = 0;
+    int m_pending = 0;
+    int m_searchSeq = 0; // drops out-of-order search replies
+    QString m_searchQuery; // in-flight query, for dedupe
+    QVector<QPair<double, double>> m_fetchQueue; // place coordinates
+    bool m_fetchActive = false;
+    QNetworkAccessManager m_net;
+};
