@@ -964,3 +964,57 @@ bool FilesModel::emptyTrash() {
     reload(); return ok;
 }
 bool FilesModel::putBackPaths(const QStringList& paths) {
+    const QString infoDir = QFileInfo(standardPath(QStringLiteral("trash")))
+                                .absolutePath() + QStringLiteral("/info");
+    bool ok = true;
+    for (const QString& pth : paths) {
+        QFile info(QDir(infoDir).filePath(QFileInfo(pth).fileName()
+                                          + QStringLiteral(".trashinfo")));
+        QString orig;
+        if (info.open(QIODevice::ReadOnly)) {
+            for (const QString& line : QString::fromUtf8(info.readAll())
+                     .split(QLatin1Char('\n')))
+                if (line.startsWith(QStringLiteral("Path=")))
+                    orig = QUrl::fromPercentEncoding(line.mid(5).toUtf8());
+        }
+        if (orig.isEmpty()) {
+            emit error(tr("No original location recorded for %1.")
+                           .arg(QFileInfo(pth).fileName())); ok = false; continue;
+        }
+        QDir().mkpath(QFileInfo(orig).absolutePath());
+        const QString dst = QFileInfo::exists(orig)
+            ? uniquePathIn(QFileInfo(orig).absolutePath(), QFileInfo(orig).fileName())
+            : orig;
+        if (!QFile::rename(pth, dst)) {
+            emit error(tr("Could not put back %1.").arg(QFileInfo(pth).fileName()));
+            ok = false;
+        } else QFile::remove(info.fileName());
+    }
+    reload(); return ok;
+}
+bool FilesModel::goToPath(const QString& text) {
+    QString p = text.trimmed();
+    if (p == QStringLiteral("~") || p.startsWith(QStringLiteral("~/")))
+        p = QDir::homePath() + p.mid(1);
+    const QFileInfo fi(p);
+    if (fi.isDir()) { navigate(fi.absoluteFilePath()); return true; }
+    if (fi.exists()) { navigate(fi.absolutePath()); return true; }
+    emit error(tr("No such file or folder: %1").arg(p)); return false;
+}
+QVariantMap FilesModel::checksumPath(const QString& path) const {
+    QVariantMap m;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        m[QStringLiteral("error")] = tr("Could not read %1.").arg(QFileInfo(path).fileName());
+        return m;
+    }
+    QCryptographicHash hash(QCryptographicHash::Sha256);
+    if (!hash.addData(&f)) {
+        m[QStringLiteral("error")] = tr("Checksum failed for %1.").arg(QFileInfo(path).fileName());
+        return m;
+    }
+    m[QStringLiteral("sha256")] = QString::fromLatin1(hash.result().toHex());
+    m[QStringLiteral("size")] = QLocale().formattedDataSize(QFileInfo(path).size());
+    m[QStringLiteral("name")] = QFileInfo(path).fileName();
+    return m;
+}
