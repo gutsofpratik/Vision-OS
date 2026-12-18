@@ -136,3 +136,13 @@ GlassWindow {
                             parseFloat(latField.text), parseFloat(lonField.text),
                             noteField.text) }
                     GlassButton { label: qsTr("Open in browser")
+                                  enabled: win.selected >= 0
+                                  onClicked: Maps.openPin(win.selected) }
+                    GlassButton { label: qsTr("Delete")
+                                  enabled: win.selected >= 0
+                                  onClicked: { Maps.removePin(win.selected)
+                                               win.clearForm() } }
+                    GlassButton { label: qsTr("Clear")
+                                  onClicked: win.clearForm() } }
+                Item { width: 1; height: 12 } } } }
+}
