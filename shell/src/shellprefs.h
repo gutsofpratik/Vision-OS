@@ -1,5 +1,8 @@
 #pragma once
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
+#include <QStandardPaths>
 #include <QFileSystemWatcher>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
@@ -55,6 +58,54 @@ public:
     }
     Q_INVOKABLE void sharedSet(const QString& key, const QVariant& value) {
         GlassWallpaper::sharedSet(key, value);
+    }
+    // Configured keyboard layouts for the menu-bar input menu
+    // (Settings > Keyboard > Show input menu in menu bar):
+    // kcminputrc LayoutList ("us,in"), repo convention [Keyboard]
+    // with the KCM-written [Layout] section as fallback. Empty =
+    // system default only; the live KWin layout is not claimed.
+    Q_INVOKABLE QString inputLayouts() const {
+        const QString path = QStandardPaths::writableLocation(
+            QStandardPaths::ConfigLocation)
+            + QStringLiteral("/kcminputrc");
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text))
+            return QString();
+        QString section, keyboard, layout;
+        const QStringList lines = QString::fromUtf8(f.readAll())
+                                      .split(QLatin1Char('\n'));
+        for (const QString& raw : lines) {
+            const QString line = raw.trimmed();
+            if (line.startsWith(QLatin1Char('['))
+                && line.endsWith(QLatin1Char(']'))) {
+                section = line.mid(1, line.size() - 2);
+                continue;
+            }
+            const int eq = line.indexOf(QLatin1Char('='));
+            if (eq <= 0) continue;
+            const QString key = line.left(eq).trimmed();
+            if (key != QStringLiteral("LayoutList")
+                && key != QStringLiteral("Layout"))
+                continue;
+            const QString value = line.mid(eq + 1).trimmed();
+            if (value.isEmpty()) continue;
+            if (section == QStringLiteral("Keyboard")
+                && keyboard.isEmpty())
+                keyboard = value;
+            else if (section == QStringLiteral("Layout")
+                     && layout.isEmpty())
+                layout = value;
+        }
+        return !keyboard.isEmpty() ? keyboard : layout;
+    }
+    // logind session count for fast-user-switching "show when
+    // active" (Settings > Menu Bar): one file per session under
+    // /run/systemd/sessions; 1 when logind is not reporting.
+    Q_INVOKABLE int sessionCount() const {
+        const QStringList entries = QDir(QStringLiteral(
+            "/run/systemd/sessions"))
+            .entryList(QDir::Files | QDir::NoDotAndDotDot);
+        return entries.isEmpty() ? 1 : entries.size();
     }
     // Chosen wallpaper for a surface: file:// URL or "" (procedural
     // fallback). dirOverride is the QA wallpaper dir, "" in sessions.
