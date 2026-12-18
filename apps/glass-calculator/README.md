@@ -29,6 +29,15 @@ Programmer, Convert, RPN Mode, Math Notes…** with checkmarks.
   unit conversion inside expressions (`5 km in mi`, `100 °C in °F`,
   assignable, same exact factors as Convert; cross-category lines
   stay notes); non-calculation lines stay as notes.
+- **Math Notes graphs**: `y = x^2` or `f(x) = ...` lines (variables
+  and unit conversions above apply as constants; an assigned `x`
+  stays arithmetic) answer "Graph" and open a sheet plotting up to
+  6 equations together — grid/axes, legend with the real equations,
+  x-range −5…5 / −10…10 / −20…20, hover trace readout. Sampling is
+  backend-side with segment breaks at domain gaps and asymptotes
+  (ln x, 1/x, tan never draw through a pole) and Tukey-clipped
+  y-range so one pole does not flatten the rest. Screenshot QA:
+  `--mode=notes --graph`.
 - **Parser** (C++, no eval): implicit multiplication (`2π`, `3(1+2)`),
   factorial, percent-postfix vs modulo, scientific notation, `ans`,
   DEG/RAD, named domain errors (never NaN), grouped formatting.
@@ -51,4 +60,12 @@ Debugging team 2 (Dec 18, 2026): macOS percent context
 named domain error instead of 1.6e16, large integers no longer
 format as "1e+15" (999,999,999,999,999 grouped). Still missing
 (backend-pending): currency conversion (needs a rates source,
-never faked), Math Notes graphs.
+never faked).
+
+Math Notes graphs (Dec 19, 2026, app-depth chunk C): as above;
+verified tests/run-graph-test.sh 19/19 PASS (points, breaks,
+DEG/RAD, variable + unit-converted constants, assigned-x,
+truncation honesty), targeted compile, qmllint 0, offscreen
+graph-sheet screenshots dark + light. Still missing: currency
+conversion (rates source), implicit equations (x^2 + y^2 = 9),
+graph export/share image.
