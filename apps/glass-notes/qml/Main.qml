@@ -319,3 +319,116 @@ GlassWindow {
     MouseArea { anchors.fill: parent; z: 80; visible: win.menuOpen.length > 0
                 onClicked: win.menuOpen = "" }
     GlassToolbar {
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.leftMargin: win.sidebarOpen ? Theme.sidebarWidth + 16 : 84
+        Behavior on anchors.leftMargin { NumberAnimation {
+            duration: Theme.springMs; easing.type: Easing.OutCubic } }
+        anchors.right: parent.right; height: Theme.toolbarHeight; z: 60
+        TrafficLights { visible: !win.sidebarOpen
+            anchors.left: parent.left; anchors.leftMargin: -68
+            anchors.verticalCenter: parent.verticalCenter
+            onCloseClicked: win.close()
+            onMinimiseClicked: win.showMinimized()
+            onZoomClicked: win.toggleMaximised() }
+        Row { anchors.left: parent.left; anchors.leftMargin: Theme.margin
+              anchors.verticalCenter: parent.verticalCenter; spacing: 10
+            GlassGroup { pad: 3; visible: !win.sidebarOpen
+                GlassIconButton { icon: "sidebar"; label: qsTr("Show sidebar")
+                    implicitWidth: 30; implicitHeight: 28
+                    onClicked: win.sidebarOpen = true } }
+            Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                Text { text: win.folderTitle(); color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.title3
+                       font.weight: Font.DemiBold }
+                Text { text: win.countLabel(); color: Theme.muted
+                       font.family: Theme.font; font.pixelSize: Theme.subhead } } }
+        Row { anchors.right: parent.right; anchors.rightMargin: 16
+              anchors.verticalCenter: parent.verticalCenter; spacing: 10
+            GlassGroup { pad: 3
+                GlassIconButton { icon: "more"; label: qsTr("List options")
+                    implicitWidth: 30; implicitHeight: 28
+                    selected: win.menuOpen === "list"
+                    onClicked: win.toggleMenu("list", parent) } }
+            GlassGroup { pad: 3
+                GlassIconButton { icon: "edit"; label: qsTr("Compose")
+                    implicitWidth: 30; implicitHeight: 28
+                    onClicked: win.newNote() } }
+            GlassGroup { pad: 3
+                opacity: win.selectedId.length > 0 ? 1 : 0.45
+                ToolBtn { label: "Aa"; tip: qsTr("Format")
+                          onClicked: if (win.selectedId.length > 0)
+                              win.toggleMenu("style", parent) }
+                ToolBtn { icon: "list"; tip: qsTr("Checklist")
+                          onClicked: win.format("checklist") }
+                ToolBtn { label: "▦"; tip: qsTr("Table")
+                          onClicked: if (win.selectedId.length > 0)
+                              win.toggleMenu("table", parent) }
+                ToolBtn { icon: "plus"; tip: qsTr("Attach")
+                          onClicked: if (win.selectedId.length > 0)
+                              win.toggleMenu("attach", parent) } }
+            GlassGroup { pad: 3
+                opacity: win.selectedId.length > 0 ? 1 : 0.45
+                GlassIconButton { icon: "share"; label: qsTr("Share")
+                    implicitWidth: 30; implicitHeight: 28
+                    selected: win.menuOpen === "share"
+                    onClicked: if (win.selectedId.length > 0)
+                        win.toggleMenu("share", parent) }
+                GlassIconButton { icon: "more"; label: qsTr("Note options")
+                    implicitWidth: 30; implicitHeight: 28
+                    selected: win.menuOpen === "note"
+                    onClicked: if (win.selectedId.length > 0)
+                        win.toggleMenu("note", parent) } }
+            Field { id: searchField; icon: "search"; placeholder: qsTr("Search")
+                    width: win.searchOpen ? 170 : 0; visible: width > 4; clip: true
+                    Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                          easing.type: Easing.OutCubic } }
+                    onTextChanged: win.query = text }
+            GlassGroup { pad: 3; visible: !win.searchOpen
+                GlassIconButton { icon: "search"; label: qsTr("Search")
+                    implicitWidth: 30; implicitHeight: 28
+                    onClicked: { win.searchOpen = true; searchField.forceFocus() } } } }
+    }
+    // Toolbar menus (real actions; pending ones labelled, never faked)
+    MenuPop { menuId: "list"
+        MenuRow { label: qsTr("Sort by Date Edited"); checked: win.sortMode === "edited"
+                  onPicked: { win.sortMode = "edited"; win.menuOpen = "" } }
+        MenuRow { label: qsTr("Sort by Date Created"); checked: win.sortMode === "created"
+                  onPicked: { win.sortMode = "created"; win.menuOpen = "" } }
+        MenuRow { label: qsTr("Sort by Title"); checked: win.sortMode === "title"
+                  onPicked: { win.sortMode = "title"; win.menuOpen = "" } }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        MenuRow { label: qsTr("View as List"); checked: win.viewMode === "list"
+                  onPicked: { win.viewMode = "list"; win.menuOpen = "" } }
+        MenuRow { label: qsTr("View as Gallery"); checked: win.viewMode === "gallery"
+                  onPicked: { win.viewMode = "gallery"; win.menuOpen = "" } }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        MenuRow { label: qsTr("New Folder")
+                  onPicked: { win.menuOpen = ""; win.sidebarOpen = true
+                              folderField.forceFocus() } }
+        MenuRow { label: qsTr("Recently Deleted")
+                  onPicked: { win.folder = "Recently Deleted"; win.menuOpen = "" } } }
+    MenuPop { menuId: "style"; width: 264
+        Repeater { model: [
+                { label: qsTr("Title"), kind: "title", size: 20, bold: true, mono: false },
+                { label: qsTr("Heading"), kind: "heading", size: 16, bold: true, mono: false },
+                { label: qsTr("Subheading"), kind: "subheading", size: 14, bold: true, mono: false },
+                { label: qsTr("Body"), kind: "body", size: 13, bold: false, mono: false },
+                { label: qsTr("Monospaced"), kind: "monospaced", size: 12, bold: false, mono: true } ]
+            Rectangle { id: styleRow; required property var modelData
+                width: parent.width; height: 34; radius: 8
+                color: styleArea.containsMouse ? Theme.hover : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                Text { anchors.left: parent.left; anchors.leftMargin: 12
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: styleRow.modelData.label; color: Theme.text
+                       font.family: styleRow.modelData.mono ? Theme.monoFont
+                                                            : Theme.font
+                       font.pixelSize: styleRow.modelData.size
+                       font.weight: styleRow.modelData.bold ? Font.Bold
+                                                            : Font.Normal }
+                MouseArea { id: styleArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: { win.format(styleRow.modelData.kind)
+                                 win.menuOpen = "" } }
+                Accessible.role: Accessible.Button
+                Accessible.name: styleRow.modelData.label } }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
