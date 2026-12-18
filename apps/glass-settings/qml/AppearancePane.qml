@@ -132,3 +132,117 @@ Flickable {
                                 required property string modelData
                                 width: 24; height: 24; radius: 12
                                 color: swatch.modelData
+                                border.color: Theme.accent === swatch.modelData
+                                              ? Theme.text : Theme.hairline
+                                border.width: Theme.accent === swatch.modelData ? 2 : 1
+                                GlassIcon { visible: Theme.accent === swatch.modelData
+                                    anchors.centerIn: parent; name: "check"
+                                    width: 12; height: 12; color: "white" }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: { Prefs.accent = swatch.modelData
+                                                 Theme.accent = swatch.modelData } } } } } } }
+            GroupedSection { title: qsTr("Liquid Glass")
+                SettingsRow { label: qsTr("Glass style")
+                    detail: Prefs.glassAlpha < 0.4 ? qsTr("Clear")
+                          : Prefs.glassAlpha > 0.65 ? qsTr("Tinted")
+                          : qsTr("Between Clear and Tinted")
+                    GlassSegmented {
+                        options: [{ label: qsTr("Clear"), value: "clear" },
+                                  { label: qsTr("Tinted"), value: "tinted" }]
+                        value: Prefs.glassAlpha < 0.4 ? "clear"
+                             : Prefs.glassAlpha > 0.65 ? "tinted" : ""
+                        onChanged: v => { Prefs.glassAlpha = v === "clear" ? 0.2 : 0.78
+                                          Theme.glassAlpha = Prefs.glassAlpha } } }
+                SettingsRow { label: qsTr("Glass strength")
+                    detail: qsTr("How much wallpaper shows through"); last: true
+                    GlassSlider { from: 0.1; to: 0.9; value: Prefs.glassAlpha
+                        onMoved: v => { Prefs.glassAlpha = v; Theme.glassAlpha = v } } } }
+            GroupedSection { title: qsTr("Icons & Widgets")
+                SettingsRow { label: qsTr("Icon and widget style")
+                    detail: qsTr("Saved preference; icon theme integration pending")
+                    GlassSegmented {
+                        options: [{ label: qsTr("Default"), value: "Default" },
+                                  { label: qsTr("Dark"), value: "Dark" },
+                                  { label: qsTr("Clear"), value: "Clear" },
+                                  { label: qsTr("Tinted"), value: "Tinted" }]
+                        value: aprefs.iconStyle
+                        onChanged: v => aprefs.iconStyle = v } }
+                SettingsRow { label: qsTr("Folder colour"); last: true
+                    Row { spacing: 9
+                        Repeater { model: ["#0a84ff", "#30b0c7", "#46b96a",
+                                           "#e8b93e", "#e5484d", "#8e8e93"]
+                            delegate: Rectangle { id: fswatch
+                                required property string modelData
+                                width: 24; height: 24; radius: 7
+                                color: fswatch.modelData
+                                border.color: aprefs.folderColour === fswatch.modelData
+                                              ? Theme.text : Theme.hairline
+                                border.width: aprefs.folderColour === fswatch.modelData ? 2 : 1
+                                MouseArea { anchors.fill: parent
+                                    onClicked: aprefs.folderColour = fswatch.modelData } } } } } }
+            GroupedSection { title: qsTr("Windows")
+                SettingsRow { label: qsTr("Sidebar icon size")
+                    GlassSegmented {
+                        options: [{ label: qsTr("Small"), value: "Small" },
+                                  { label: qsTr("Medium"), value: "Medium" },
+                                  { label: qsTr("Large"), value: "Large" }]
+                        value: aprefs.sidebarSize
+                        onChanged: v => aprefs.sidebarSize = v } }
+                SettingsRow { label: qsTr("Tint windows with wallpaper colour")
+                    GlassToggle { on: aprefs.windowTint
+                        onToggled: v => aprefs.windowTint = v } }
+                SettingsRow { label: qsTr("Show scroll bars"); last: true
+                    GlassSegmented {
+                        options: [{ label: qsTr("Automatic"), value: "Automatic" },
+                                  { label: qsTr("When scrolling"), value: "Scrolling" },
+                                  { label: qsTr("Always"), value: "Always" }]
+                        value: aprefs.scrollBars
+                        onChanged: v => aprefs.scrollBars = v } } } }
+        // --- Accessibility ------------------------------------------
+        Column { visible: root.section === "Accessibility"
+                 width: parent.width; spacing: 22
+            GroupedSection { title: qsTr("Vision")
+                SettingsRow { label: qsTr("Reduce Transparency")
+                    detail: qsTr("Frostier, more solid panels")
+                    GlassToggle { on: Prefs.reduceTransparency
+                        onToggled: v => { Prefs.reduceTransparency = v
+                                          Theme.reduceTransparency = v } } }
+                SettingsRow { label: qsTr("Zoom")
+                    detail: qsTr("Saved preference; magnifier integration pending")
+                    GlassToggle { on: aprefs.zoom
+                        onToggled: v => aprefs.zoom = v } }
+                SettingsRow { label: qsTr("Screen reader")
+                    detail: qsTr("Saved preference; Orca integration pending")
+                    last: true
+                    GlassToggle { on: aprefs.voiceOver
+                        onToggled: v => aprefs.voiceOver = v } } }
+            GroupedSection { title: qsTr("Hearing")
+                SettingsRow { label: qsTr("Captions")
+                    detail: qsTr("Saved preference")
+                    last: true
+                    GlassToggle { on: aprefs.captions
+                        onToggled: v => aprefs.captions = v } } }
+            GroupedSection { title: qsTr("Motor")
+                SettingsRow { label: qsTr("Reduce Motion")
+                    detail: qsTr("Calmer, shorter animations")
+                    GlassToggle { on: Prefs.reduceMotion
+                        onToggled: v => { Prefs.reduceMotion = v
+                                          Theme.reduceMotion = v } } }
+                SettingsRow { label: qsTr("Sticky Keys")
+                    GlassToggle { on: aprefs.stickyKeys
+                        onToggled: v => aprefs.stickyKeys = v } }
+                SettingsRow { label: qsTr("Slow Keys"); last: true
+                    GlassToggle { on: aprefs.slowKeys
+                        onToggled: v => aprefs.slowKeys = v } } }
+            GroupedSection { title: qsTr("Speech")
+                SettingsRow { label: qsTr("Voice Control")
+                    detail: qsTr("Saved preference; speech backend pending")
+                    last: true
+                    GlassToggle { on: aprefs.voiceControl
+                        onToggled: v => aprefs.voiceControl = v } } }
+            GroupedSection { title: qsTr("General")
+                SettingsRow { label: qsTr("Keyboard shortcuts")
+                    detail: qsTr("Full keyboard access in every app")
+                    last: true } } }
+        Text { text: qsTr("Changes save immediately.")
+               color: Theme.muted; font.family: Theme.font
