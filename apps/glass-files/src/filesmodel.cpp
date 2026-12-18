@@ -494,3 +494,180 @@ bool FilesModel::pasteHere() {
                                        .arg(QFileInfo(src).fileName()));
         }
         if (!done) { emit error(tr("Could not paste %1 here.")
+                                    .arg(QFileInfo(src).fileName())); ok = false; }
+    }
+    if (cut) { QGuiApplication::clipboard()->clear(); m_clipboardCut = false;
+               emit clipboardChanged(); }
+    reload(); return ok;
+}
+QVariantMap FilesModel::infoMap(int row) const {
+    QVariantMap m;
+    if (row < 0 || row >= m_entries.size()) return m;
+    const QFileInfo& fi = m_entries.at(row);
+    m[QStringLiteral("name")] = fi.fileName();
+    m[QStringLiteral("path")] = fi.absoluteFilePath();
+    m[QStringLiteral("isDir")] = fi.isDir();
+    m[QStringLiteral("isImage")] = !fi.isDir() && isImageSuffix(fi.suffix());
+    m[QStringLiteral("suffix")] = fi.suffix();
+    m[QStringLiteral("kind")] = kindOf(fi);
+    m[QStringLiteral("size")] = humanSize(fi);
+    m[QStringLiteral("modified")] = fi.lastModified().toString("d MMM yyyy, h:mm AP");
+    m[QStringLiteral("created")] = fi.birthTime().isValid()
+        ? fi.birthTime().toString("d MMM yyyy, h:mm AP") : QStringLiteral("—");
+    m[QStringLiteral("where")] = fi.absolutePath();
+    m[QStringLiteral("readable")] = fi.isReadable();
+    m[QStringLiteral("writable")] = fi.isWritable();
+    m[QStringLiteral("hidden")] = fi.fileName().startsWith(QLatin1Char('.'));
+    if (fi.isDir()) {
+        const int n = int(QDir(fi.absoluteFilePath()).entryList(
+            QDir::AllEntries | QDir::NoDotAndDotDot).size());
+        m[QStringLiteral("items")] = n;
+    }
+    return m;
+}
+QString FilesModel::previewText(const QString& path) const {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QByteArray head = f.read(65536);
+    if (head.contains('\0')) return {};
+    return QString::fromUtf8(head);
+}
+QString FilesModel::selectionSummary(const QVariantList& rows) const {
+    qint64 bytes = 0; int files = 0;
+    for (const QVariant& v : rows) {
+        const int r = v.toInt();
+        if (r < 0 || r >= m_entries.size()) continue;
+        if (!m_entries.at(r).isDir()) { bytes += m_entries.at(r).size(); files++; }
+    }
+    if (files == 0) return QString();
+    return QLocale().formattedDataSize(bytes);
+}
+QStringList FilesModel::pathParts() const {
+    QStringList out;
+    const QStringList segs = m_dir.absolutePath().split(QLatin1Char('/'),
+                                                        Qt::SkipEmptyParts);
+    out << QStringLiteral("Computer") << QStringLiteral("/");
+    QString acc;
+    for (const QString& seg : segs) {
+        acc += QLatin1Char('/') + seg;
+        out << seg << acc;
+    }
+    return out;
+}
+
+// --- Tags (xattr user.glass.tags + verified index) -------------------------
+QStringList FilesModel::readTags(const QString& path) {
+    const QByteArray p = QFile::encodeName(path);
+    const ssize_t size = ::getxattr(p.constData(), kTagXattr, nullptr, 0);
+    if (size <= 0) return {};
+    QByteArray buf(int(size), Qt::Uninitialized);
+    const ssize_t got = ::getxattr(p.constData(), kTagXattr, buf.data(),
+                                   size_t(buf.size()));
+    if (got <= 0) return {};
+    buf.truncate(int(got));
+    QStringList tags;
+    for (const QString& t : QString::fromUtf8(buf).split(QLatin1Char(','),
+                                                         Qt::SkipEmptyParts)) {
+        const QString trimmed = t.trimmed();
+        if (!trimmed.isEmpty() && !tags.contains(trimmed)) tags.append(trimmed);
+    }
+    return tags;
+}
+QStringList FilesModel::tagsForPath(const QString& path) const {
+    return readTags(path);
+}
+bool FilesModel::setTagsForPath(const QString& path, const QStringList& tags) {
+    QStringList clean;
+    for (const QString& t : tags) {
+        // Commas are the storage separator; strip rather than corrupt.
+        const QString c = t.trimmed().remove(QLatin1Char(','));
+        if (!c.isEmpty() && !clean.contains(c)) clean.append(c);
+    }
+    const QByteArray p = QFile::encodeName(path);
+    bool ok = false;
+    if (clean.isEmpty()) {
+        ok = ::removexattr(p.constData(), kTagXattr) == 0 || errno == ENODATA;
+    } else {
+        const QByteArray value = clean.join(QLatin1Char(',')).toUtf8();
+        ok = ::setxattr(p.constData(), kTagXattr, value.constData(),
+                        size_t(value.size()), 0) == 0;
+    }
+    if (!ok) {
+        emit error(tr("Could not save tags on %1: %2. This filesystem may "
+                      "not support extended attributes.")
+                       .arg(QFileInfo(path).fileName(),
+                            QString::fromLocal8Bit(std::strerror(errno))));
+        return false;
+    }
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    QStringList indexed = s.value(QStringLiteral("taggedPaths")).toStringList();
+    if (clean.isEmpty()) indexed.removeAll(path);
+    else if (!indexed.contains(path)) indexed.append(path);
+    s.setValue(QStringLiteral("taggedPaths"), indexed);
+    rebuildTagIndex();
+    if (m_special == QStringLiteral("recents")) {
+        // Refresh dots in place (appending here duplicated every row).
+        if (!m_entries.isEmpty())
+            emit dataChanged(index(0), index(int(m_entries.size()) - 1), {TagsRole});
+    } else if (!m_tagFilter.isEmpty()) {
+        reload(); // tag-mode membership may have changed
+    } else if (!m_entries.isEmpty()) {
+        // Refresh tag dots in place; a full reload would reset the
+        // selection and close the inspector mid-edit.
+        emit dataChanged(index(0), index(int(m_entries.size()) - 1),
+                         {TagsRole});
+    }
+    return true;
+}
+QStringList FilesModel::tagsForRow(int row) const {
+    if (row < 0 || row >= m_entries.size()) return {};
+    return readTags(m_entries.at(row).absoluteFilePath());
+}
+bool FilesModel::setTagsForRow(int row, const QStringList& tags) {
+    if (row < 0 || row >= m_entries.size()) return false;
+    return setTagsForPath(m_entries.at(row).absoluteFilePath(), tags);
+}
+void FilesModel::showTag(const QString& tag) {
+    m_tagFilter = tag;
+    reload();
+}
+void FilesModel::clearTag() {
+    if (m_tagFilter.isEmpty()) return;
+    m_tagFilter.clear();
+    reload();
+}
+void FilesModel::rebuildTagIndex() {
+    QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-files"));
+    const QStringList indexed =
+        s.value(QStringLiteral("taggedPaths")).toStringList();
+    QStringList kept;
+    QSet<QString> tagSet;
+    for (const QString& p : indexed) {
+        if (!QFileInfo::exists(p)) continue; // prune vanished files
+        const QStringList tags = readTags(p);
+        if (tags.isEmpty()) continue;        // xattr is the truth
+        kept.append(p);
+        for (const QString& t : tags) tagSet.insert(t);
+    }
+    if (kept != indexed) s.setValue(QStringLiteral("taggedPaths"), kept);
+    QStringList all(tagSet.constBegin(), tagSet.constEnd());
+    std::sort(all.begin(), all.end(),
+              [](const QString& a, const QString& b) {
+                  return a.toLower() < b.toLower();
+              });
+    m_allTags = all;
+    emit tagsChanged();
+}
+
+// --- Team-2 completeness: volumes, archives, batch rename, trash
+// lifecycle, undo journal, checksum, terminal handoff. -------------
+void FilesModel::pushUndo(const QString& label, const QStringList& from,
+                          const QStringList& to) {
+    m_undo.append({label, from, to});
+    while (m_undo.size() > 20) m_undo.removeFirst();
+    emit undoChanged();
+}
+bool FilesModel::undoLast() {
+    if (m_undo.isEmpty()) return false;
+    const UndoEntry e = m_undo.takeLast();
+    emit undoChanged();
