@@ -261,6 +261,14 @@ GlassWindow {
 
     property string pickerProp: ""
     property var pickerOptions: []
+    // Per-subtask due picker state (inspector subtask rows).
+    property string subDueId: ""
+    property string subDueCurrent: ""
+    function openSubDue(anchor, sub) {
+        win.subDueId = sub.id
+        win.subDueCurrent = sub.due || ""
+        subDuePop.openAt(anchor)
+    }
     function pickerOpts(list) {
         var out = []
         for (var i = 0; i < list.length; i++)
@@ -292,6 +300,35 @@ GlassWindow {
                         onClicked: {
                             win[win.pickerProp] = pickOpt.modelData.value
                             pickerPop.close() } } } } } }
+    GlassPopover { id: subDuePop; panelWidth: 220; panelHeight: 152
+        Column { anchors.fill: parent; spacing: 2
+            Repeater { model: [
+                    { label: qsTr("Today"), value: Reminders.dueToday() },
+                    { label: qsTr("Tomorrow"), value: Reminders.dueTomorrow() },
+                    { label: qsTr("Next Week"), value: Reminders.dueNextWeek() },
+                    { label: qsTr("No Date"), value: "" } ]
+                Rectangle { id: subDueOpt; required property var modelData
+                    width: parent.width; height: 30; radius: 8
+                    color: subDueArea.containsMouse ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 12
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: subDueOpt.modelData.label; color: Theme.text
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    GlassIcon { name: "check"; width: 13; height: 13
+                        color: Theme.accent
+                        visible: subDueOpt.modelData.value.length === 0
+                            ? win.subDueCurrent.length === 0
+                            : win.subDueCurrent.substring(0, 10)
+                              === subDueOpt.modelData.value.substring(0, 10)
+                        anchors.right: parent.right; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter }
+                    MouseArea { id: subDueArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            Reminders.setSubtaskDue(win.editingId,
+                                win.subDueId, subDueOpt.modelData.value)
+                            subDuePop.close() } } } } } }
     Shortcut { sequence: "Ctrl+N"; onActivated: win.openInspector(null) }
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.forceActiveFocus() }
     Shortcut { sequence: "Delete"
@@ -825,6 +862,19 @@ GlassWindow {
                                                        color: Theme.muted
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.callout }
+                                                Text { visible: remRow.modelData.subtaskOverdue > 0
+                                                           || remRow.modelData.subtaskFlagged > 0
+                                                       text: remRow.modelData.subtaskOverdue > 0
+                                                           ? qsTr("%1 overdue subtask(s)")
+                                                                 .arg(remRow.modelData.subtaskOverdue)
+                                                           : qsTr("★ %1 subtask(s)")
+                                                                 .arg(remRow.modelData.subtaskFlagged)
+                                                       color: remRow.modelData.subtaskOverdue > 0
+                                                           ? Theme.danger : "#ff9f0a"
+                                                       font.family: Theme.font
+                                                       font.pixelSize: Theme.callout
+                                                       font.weight: remRow.modelData.subtaskOverdue > 0
+                                                           ? Font.DemiBold : Font.Normal }
                                                 Text { visible: remRow.modelData.subtaskTotal > 0
                                                        text: qsTr("%1/%2 subtasks")
                                                            .arg(remRow.modelData.subtaskDone)
@@ -986,7 +1036,11 @@ GlassWindow {
                                 Item { id: subRow
                                     required property var modelData
                                     required property int index
-                                    width: parent.width; height: 32
+                                    readonly property bool hasMeta:
+                                        subRow.modelData.flagged
+                                        || (subRow.modelData.dueLabel || "").length > 0
+                                    width: parent.width
+                                    height: subRow.hasMeta ? 46 : 32
                                     MouseArea { id: subHover
                                                 anchors.fill: parent
                                                 hoverEnabled: true; z: -1 }
@@ -1017,8 +1071,9 @@ GlassWindow {
                                            anchors.left: parent.left
                                            anchors.leftMargin: 36
                                            anchors.right: parent.right
-                                           anchors.rightMargin: 78
-                                           anchors.verticalCenter: parent.verticalCenter
+                                           anchors.rightMargin: 126
+                                           anchors.top: parent.top
+                                           anchors.topMargin: subRow.hasMeta ? 5 : 8
                                            text: subRow.modelData.title
                                            color: Theme.text
                                            font.family: Theme.font
@@ -1036,8 +1091,9 @@ GlassWindow {
                                         anchors.left: parent.left
                                         anchors.leftMargin: 36
                                         anchors.right: parent.right
-                                        anchors.rightMargin: 78
-                                        anchors.verticalCenter: parent.verticalCenter
+                                        anchors.rightMargin: 126
+                                        anchors.top: parent.top
+                                        anchors.topMargin: subRow.hasMeta ? 2 : 4
                                         text: subRow.modelData.title
                                         onVisibleChanged: if (visible)
                                                               forceActiveFocus()
@@ -1049,13 +1105,51 @@ GlassWindow {
                                                 win.editingSubtaskId = "" }
                                         Keys.onEscapePressed:
                                             win.editingSubtaskId = "" }
+                                    Text { visible: subRow.hasMeta
+                                           anchors.left: parent.left
+                                           anchors.leftMargin: 36
+                                           anchors.right: parent.right
+                                           anchors.rightMargin: 10
+                                           anchors.top: parent.top
+                                           anchors.topMargin: 25
+                                           elide: Text.ElideRight
+                                           text: (subRow.modelData.flagged
+                                                  ? "★ " : "")
+                                               + (subRow.modelData.dueLabel || "")
+                                           color: subRow.modelData.overdue
+                                               ? Theme.danger
+                                               : subRow.modelData.dueToday
+                                                 ? Theme.accent : Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout
+                                           font.weight: subRow.modelData.overdue
+                                               ? Font.DemiBold : Font.Normal
+                                           opacity: subRow.modelData.done ? 0.55 : 1 }
                                     Row { anchors.right: parent.right
                                           anchors.rightMargin: 4
-                                          anchors.verticalCenter: parent.verticalCenter
+                                          anchors.top: parent.top
+                                          anchors.topMargin: 4
                                           spacing: 0
                                           opacity: subHover.containsMouse ? 1 : 0
                                           Behavior on opacity { NumberAnimation {
                                               duration: Theme.fadeMs } }
+                                        GlassIconButton {
+                                            icon: "star"
+                                            label: subRow.modelData.flagged
+                                                ? qsTr("Unflag subtask")
+                                                : qsTr("Flag subtask")
+                                            implicitWidth: 24
+                                            implicitHeight: 24
+                                            onClicked: Reminders.toggleSubtaskFlag(
+                                                win.editingId,
+                                                subRow.modelData.id) }
+                                        GlassIconButton {
+                                            icon: "calendar"
+                                            label: qsTr("Subtask due date")
+                                            implicitWidth: 24
+                                            implicitHeight: 24
+                                            onClicked: win.openSubDue(this,
+                                                subRow.modelData) }
                                         GlassIconButton {
                                             icon: "chevron-down"
                                             label: qsTr("Move up")
