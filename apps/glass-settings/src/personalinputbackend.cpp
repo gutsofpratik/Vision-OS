@@ -1117,6 +1117,117 @@ void PersonalInputBackend::readAll() {
             ? tr("%1 per-app rule(s)").arg(count)
             : tr("No per-app rules");
     }
+    // KDE Wallet subsystem (kwalletrc [Wallet] Enabled; absent
+    // means enabled, KWallet's own default).
+    m_walletFill = asBool(
+        iniGet(configDir() + QStringLiteral("/kwalletrc"),
+               QStringLiteral("Wallet"), QStringLiteral("Enabled"),
+               QString()),
+        true);
+    // App Expose: Present Windows effect (enabled by default in
+    // KWin; the four-finger swipe down is its gesture binding).
+    m_appExpose = asBool(
+        iniGet(kwin, QStringLiteral("Plugins"),
+               QStringLiteral("presentwindowsEnabled"), QString()),
+        true)
+        ? tr("Swipe down with four fingers") : tr("Off");
+    // Window switcher grouping: [TabBox] ApplicationsMode.
+    m_showWindowsMode =
+        iniGet(kwin, QStringLiteral("TabBox"),
+               QStringLiteral("ApplicationsMode"),
+               QStringLiteral("0")) == QStringLiteral("1")
+            ? tr("One at a Time") : tr("All at Once");
+    // Developer mode: yama ptrace_scope 0 = any same-user
+    // process may be inspected by a debugger. Test hook like
+    // the others points /proc at a fixture tree.
+    {
+        QString proc = qEnvironmentVariable(
+            "GLASS_SETTINGS_PROC_ROOT");
+        if (proc.isEmpty()) proc = QStringLiteral("/proc");
+        QFile scope(proc + QStringLiteral(
+                        "/sys/kernel/yama/ptrace_scope"));
+        m_developerMode = scope.open(QIODevice::ReadOnly)
+            && QString::fromUtf8(scope.readAll()).trimmed()
+                   == QStringLiteral("0");
+    }
+    // Regulatory: wireless region the cfg80211 stack reports.
+    {
+        QFile regdom(sysRoot() + QStringLiteral(
+                         "/module/cfg80211/parameters/"
+                         "ieee80211_regdom"));
+        const QString code = regdom.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(regdom.readAll()).trimmed()
+            : QString();
+        m_regulatoryInfo = code.isEmpty()
+            ? tr("Not reported by the wireless driver")
+            : code == QStringLiteral("00")
+                  ? tr("Wireless region: world (00)")
+                  : tr("Wireless region: %1").arg(code);
+    }
+    // Translation languages: tesseract data actually installed.
+    {
+        QString share = qEnvironmentVariable(
+            "GLASS_SETTINGS_SHARE_ROOT");
+        if (share.isEmpty()) share = QStringLiteral("/usr/share");
+        QStringList names;
+        const QStringList files =
+            QDir(share + QStringLiteral("/tessdata"))
+                .entryList({QStringLiteral("*.traineddata")},
+                           QDir::Files, QDir::Name);
+        for (const QString& file : files) {
+            const QString code = file.section(
+                QLatin1Char('.'), 0, 0);
+            if (code == QStringLiteral("osd")) continue;
+            names << (code == QStringLiteral("eng")
+                          ? tr("English")
+                      : code == QStringLiteral("hin")
+                          ? tr("Hindi")
+                      : code == QStringLiteral("mar")
+                          ? tr("Marathi") : code);
+        }
+        m_translationLanguages = names.isEmpty()
+            ? tr("None installed")
+            : names.join(QStringLiteral(" \u00b7 "));
+    }
+    // Paired Bluetooth devices (names only, read-only).
+    if (QStandardPaths::findExecutable(
+            QStringLiteral("bluetoothctl")).isEmpty()) {
+        m_pairedDevices = tr("Bluetooth tools not installed");
+    } else {
+        QString out, err;
+        // BlueZ >= 5.71 spells it `devices Paired`; older
+        // releases only know `paired-devices`.
+        bool ok = runCapture(
+            QStringLiteral("bluetoothctl"),
+            {QStringLiteral("devices"), QStringLiteral("Paired")},
+            out, err, 3000);
+        if (!ok)
+            ok = runCapture(QStringLiteral("bluetoothctl"),
+                            {QStringLiteral("paired-devices")},
+                            out, err, 3000);
+        if (!ok) {
+            m_pairedDevices = err.isEmpty()
+                ? tr("No Bluetooth controller found")
+                : err.section(QLatin1Char('\n'), 0, 0).left(80);
+        } else {
+            QStringList names;
+            for (const QString& line :
+                 out.split(QLatin1Char('\n'),
+                           Qt::SkipEmptyParts)) {
+                // "Device AA:BB:CC:DD:EE:FF Name..."
+                const QStringList parts = line.trimmed().split(
+                    QLatin1Char(' '), Qt::SkipEmptyParts);
+                if (parts.size() >= 3
+                    && parts.first() == QStringLiteral("Device"))
+                    names << parts.mid(2).join(
+                        QStringLiteral(" "));
+            }
+            m_pairedDevices = names.isEmpty()
+                ? tr("No paired devices")
+                : names.join(QStringLiteral(" \u00b7 "));
+        }
+    }
+
     // Trackpad guard timer (glass-trackpad-guard, see header).
     m_trackpadGuard = false;
     if (QFile::exists(configDir()
@@ -3121,4 +3232,280 @@ void PersonalInputBackend::openInstaller() {
     m_status = tr("Installer opened — transfer and erase are "
                   "there, nothing has been changed yet.");
     emit changed();
+}
+
+void PersonalInputBackend::setWalletFill(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    if (!iniSet(configDir() + QStringLiteral("/kwalletrc"),
+                QStringLiteral("Wallet"),
+                QStringLiteral("Enabled"),
+                on ? QStringLiteral("true")
+                   : QStringLiteral("false"),
+                error)) {
+        fail(error); return;
+    }
+    readAll();
+    if (m_walletFill != on)
+        fail(tr("KDE Wallet setting did not re-read as written "
+                "in kwalletrc."));
+    else emit changed();
+}
+
+void PersonalInputBackend::setAppExpose(const QString& label) {
+    m_error.clear(); m_status.clear();
+    const bool on = label == tr("Swipe down with four fingers");
+    if (!on && label != tr("Off")) {
+        fail(tr("Unknown App Exposé gesture: %1").arg(label));
+        return;
+    }
+    QString error;
+    if (!iniSet(kwinPath(), QStringLiteral("Plugins"),
+                QStringLiteral("presentwindowsEnabled"),
+                on ? QStringLiteral("true")
+                   : QStringLiteral("false"),
+                error)) {
+        fail(error); return;
+    }
+    readAll();
+    kwinReconfigure();
+    if (m_appExpose != label)
+        fail(tr("App Exposé gesture was set to %1, but kwinrc "
+                "still reports %2.").arg(label, m_appExpose));
+    else emit changed();
+}
+
+void PersonalInputBackend::setShowWindowsMode(
+        const QString& label) {
+    m_error.clear(); m_status.clear();
+    if (label != tr("All at Once")
+        && label != tr("One at a Time")) {
+        fail(tr("Unknown window grouping: %1").arg(label));
+        return;
+    }
+    QString error;
+    if (!iniSet(kwinPath(), QStringLiteral("TabBox"),
+                QStringLiteral("ApplicationsMode"),
+                label == tr("One at a Time")
+                    ? QStringLiteral("1") : QStringLiteral("0"),
+                error)) {
+        fail(error); return;
+    }
+    readAll();
+    kwinReconfigure();
+    if (m_showWindowsMode != label)
+        fail(tr("Window grouping was set to %1, but kwinrc "
+                "still reports %2.")
+                 .arg(label, m_showWindowsMode));
+    else emit changed();
+}
+
+void PersonalInputBackend::setDeveloperMode(bool on) {
+    m_error.clear(); m_status.clear();
+    QString proc = qEnvironmentVariable("GLASS_SETTINGS_PROC_ROOT");
+    if (proc.isEmpty()) proc = QStringLiteral("/proc");
+    const QString scopePath =
+        proc + QStringLiteral("/sys/kernel/yama/ptrace_scope");
+    if (!QFile::exists(scopePath)) {
+        fail(tr("The yama security module is not loaded, so "
+                "there is no ptrace scope to relax on this "
+                "computer."));
+        return;
+    }
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+            .isEmpty()) {
+        fail(tr("pkexec is not installed, so administrator "
+                "approval cannot be asked for the developer-mode "
+                "change."));
+        return;
+    }
+    // 0 = debuggers may inspect any same-user app; 1 = the
+    // restricted distro default (only descendants).
+    const QString value = on ? QStringLiteral("0")
+                             : QStringLiteral("1");
+    QString cache = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    if (cache.isEmpty()) cache = QDir::tempPath();
+    QDir().mkpath(cache);
+    const QString tmpConf =
+        cache + QStringLiteral("/99-vision-developer-mode.conf");
+    QString error;
+    if (!writeText(tmpConf,
+                   QStringLiteral(
+                       "kernel.yama.ptrace_scope = %1\n")
+                       .arg(value),
+                   error)) {
+        fail(error); return;
+    }
+    QString out, err;
+    if (!runCapture(
+            QStringLiteral("pkexec"),
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral("printf %s \"$1\" > \"$2\" && "
+                            "install -D -m 0644 \"$3\" \"$4\""),
+             QStringLiteral("sh"), value, scopePath, tmpConf,
+             etcRoot() + QStringLiteral(
+                 "/sysctl.d/99-vision-developer-mode.conf")},
+            out, err, 120000)) {
+        fail(tr("Setting developer mode failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    if (m_developerMode != on)
+        fail(tr("Developer mode was set to ptrace_scope=%1, "
+                "but the kernel still reports it %2.")
+                 .arg(value,
+                      m_developerMode ? tr("on") : tr("off")));
+    else emit changed();
+}
+
+void PersonalInputBackend::openAccountManager() {
+    m_error.clear(); m_status.clear();
+    // Sign-in (OAuth, passwords, 2FA) lives in the account
+    // manager; Settings only opens it and collects nothing.
+    const QVector<QPair<QString, QStringList>> candidates = {
+        {QStringLiteral("kcmshell6"),
+         {QStringLiteral("kcm_kaccounts")}},
+        {QStringLiteral("systemsettings"),
+         {QStringLiteral("kcm_kaccounts")}},
+        {QStringLiteral("gnome-control-center"),
+         {QStringLiteral("online-accounts")}},
+    };
+    for (const auto& candidate : candidates) {
+        const QString path =
+            QStandardPaths::findExecutable(candidate.first);
+        if (path.isEmpty()) continue;
+        if (!QProcess::startDetached(path, candidate.second)) {
+            fail(tr("Could not start %1.").arg(candidate.first));
+            return;
+        }
+        m_status = tr("Account manager opened — sign-in happens "
+                      "there, no password was collected here.");
+        emit changed();
+        return;
+    }
+    fail(tr("No system account manager is installed "
+            "(KAccounts or GNOME Online Accounts), so accounts "
+            "cannot be added from here yet."));
+}
+
+void PersonalInputBackend::openPairDevice() {
+    m_error.clear(); m_status.clear();
+    // Pairing itself (discovery, codes, trust) lives in the
+    // Bluetooth wizard, or this app's own Bluetooth pane.
+    const QString wizard = QStandardPaths::findExecutable(
+        QStringLiteral("bluedevil-wizard"));
+    if (!wizard.isEmpty()) {
+        if (!QProcess::startDetached(wizard, {})) {
+            fail(tr("Could not start the Bluetooth pairing "
+                    "wizard."));
+            return;
+        }
+        m_status = tr("Pairing wizard opened.");
+        emit changed();
+        return;
+    }
+    const QString settings = QStandardPaths::findExecutable(
+        QStringLiteral("glass-settings"));
+    if (settings.isEmpty()) {
+        fail(tr("Neither the Bluetooth pairing wizard "
+                "(bluedevil-wizard) nor glass-settings was "
+                "found, so pairing cannot be opened from here."));
+        return;
+    }
+    if (!QProcess::startDetached(
+            settings, {QStringLiteral("--pane=Bluetooth")})) {
+        fail(tr("Could not open Bluetooth settings."));
+        return;
+    }
+    m_status = tr("Bluetooth settings opened — pair the device "
+                  "there.");
+    emit changed();
+}
+
+void PersonalInputBackend::setReceiveFrom(const QString& label) {
+    m_error.clear(); m_status.clear();
+    const bool contacts = label == tr("Contacts Only");
+    const bool everyone = label == tr("Everyone for 10 Minutes");
+    const bool noOne = label == tr("No One");
+    if (!contacts && !everyone && !noOne) {
+        fail(tr("Unknown nearby-sharing choice: %1").arg(label));
+        return;
+    }
+    // Receiving = BlueZ OBEX user service; discoverability is
+    // the controller flag. Both halves are set every time so
+    // the three labels stay mutually exclusive, and any tool
+    // failure is reported verbatim instead of snapping back.
+    QString out;
+    if (!runTool(QStringLiteral("systemctl"),
+                 {QStringLiteral("--user"),
+                  noOne ? QStringLiteral("stop")
+                        : QStringLiteral("start"),
+                  QStringLiteral("obex")},
+                 out)) {
+        fail(tr("Bluetooth file receiving could not be turned "
+                "%1: %2")
+                 .arg(noOne ? tr("off") : tr("on"), out));
+        return;
+    }
+    QString btOut, btErr;
+    if (everyone
+        && !runCapture(QStringLiteral("bluetoothctl"),
+                       {QStringLiteral("discoverable-timeout"),
+                        QStringLiteral("600")},
+                       btOut, btErr)) {
+        fail(tr("The 10-minute discoverable timeout could not "
+                "be set: %1")
+                 .arg(btErr.isEmpty() ? btOut : btErr));
+        return;
+    }
+    if (!runCapture(QStringLiteral("bluetoothctl"),
+                    {QStringLiteral("discoverable"),
+                     everyone ? QStringLiteral("on")
+                              : QStringLiteral("off")},
+                    btOut, btErr)
+        || !btOut.contains(QStringLiteral("succeeded"))) {
+        fail(tr("Bluetooth discoverability could not be turned "
+                "%1: %2")
+                 .arg(everyone ? tr("on") : tr("off"),
+                      !btErr.isEmpty() ? btErr
+                      : btOut.isEmpty()
+                          ? tr("bluetoothctl did not confirm it")
+                          : btOut));
+        return;
+    }
+    m_status = everyone
+        ? tr("Discoverable for 10 minutes — nearby devices can "
+             "send you files over Bluetooth.")
+        : contacts
+              ? tr("Receiving from paired devices only; this "
+                   "computer is not discoverable.")
+              : tr("Nearby file receiving is off.");
+    emit changed();
+}
+
+void PersonalInputBackend::openDisks() {
+    m_error.clear(); m_status.clear();
+    // Preparing another volume lives in the Disks app;
+    // snapshots themselves stay on the root volume (snapper).
+    for (const QString& exe : {QStringLiteral("glass-disks"),
+                               QStringLiteral("gnome-disks"),
+                               QStringLiteral("partitionmanager"),
+                               QStringLiteral("gparted")}) {
+        const QString path = QStandardPaths::findExecutable(exe);
+        if (path.isEmpty()) continue;
+        if (!QProcess::startDetached(path, {})) {
+            fail(tr("Could not start %1.").arg(exe));
+            return;
+        }
+        m_status = tr("Disks opened — prepare the volume there; "
+                      "snapshots stay on the root volume until "
+                      "a backup target is configured.");
+        emit changed();
+        return;
+    }
+    fail(tr("No Disks app is installed (glass-disks, "
+            "gnome-disks, partitionmanager or gparted), so "
+            "another volume cannot be prepared from here."));
 }
