@@ -51,6 +51,14 @@
 //   Keyboard shortcuts           -> kglobalshortcutsrc bindings per
 //     category; restore removes the category's custom bindings so
 //     system defaults apply again.
+//   Firewall block-all           -> firewalld default zone
+//     (drop/block vs public, firewall-cmd) or ufw
+//     DEFAULT_INPUT_POLICY in /etc/default/ufw; one pkexec,
+//     confirmed by re-reading the zone/policy afterwards.
+//   Secret service / Wi-Fi       -> read-only: org.freedesktop.
+//     secrets owner on the session bus (busctl GetNameOwner) and
+//     saved 802-11-wireless profile count (nmcli); no secret is
+//     ever read.
 //   Import settings              -> applies the file Export settings
 //     writes (~/Documents/vision-settings-export.txt) back into
 //     the two QSettings stores it was dumped from.
@@ -129,6 +137,10 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(QString backgroundServices READ backgroundServices
                NOTIFY changed)
     // Input: dragging style + detected mice.
+    Q_PROPERTY(bool firewallBlockAll READ firewallBlockAll
+               NOTIFY changed)
+    Q_PROPERTY(QString secretService READ secretService NOTIFY changed)
+    Q_PROPERTY(QString wifiProfiles READ wifiProfiles NOTIFY changed)
     Q_PROPERTY(QString dragStyle READ dragStyle NOTIFY changed)
     Q_PROPERTY(QString mouseDevices READ mouseDevices NOTIFY changed)
 public:
@@ -175,6 +187,9 @@ public:
     QString preferredLanguages() const { return m_preferredLanguages; }
     QString sharedFolders() const { return m_sharedFolders; }
     QString backgroundServices() const { return m_backgroundServices; }
+    bool firewallBlockAll() const { return m_firewallBlockAll; }
+    QString secretService() const { return m_secretService; }
+    QString wifiProfiles() const { return m_wifiProfiles; }
     QString dragStyle() const { return m_dragStyle; }
     QString mouseDevices() const { return m_mouseDevices; }
 
@@ -220,6 +235,8 @@ public:
     Q_INVOKABLE QString shortcutSummary(const QString& category);
     // Remove a category's custom bindings (defaults apply again).
     Q_INVOKABLE void restoreShortcuts(const QString& category);
+    // Default-deny incoming (firewalld zone / ufw policy, above).
+    Q_INVOKABLE void setFirewallBlockAll(bool on);
     // Apply ~/Documents/vision-settings-export.txt (see header).
     Q_INVOKABLE void importSettings();
 signals:
@@ -244,4 +261,6 @@ private:
     bool m_announceTime = false;
     QString m_textHighlight, m_preferredLanguages, m_sharedFolders;
     QString m_backgroundServices, m_dragStyle, m_mouseDevices;
+    bool m_firewallBlockAll = false;
+    QString m_secretService, m_wifiProfiles;
 };
