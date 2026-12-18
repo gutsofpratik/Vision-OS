@@ -8,6 +8,11 @@
 #include <QTimer>
 #include <QSettings>
 #include <QUrl>
+#include <QDateTime>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkInformation>
 
 static bool safeId(const QString& v) {
     static const QRegularExpression safe(QStringLiteral("^[A-Za-z0-9][A-Za-z0-9._+@-]*$"));
@@ -18,6 +23,33 @@ static QString humanSize(qint64 n) {
     if (n < 1024 * 1024) return QStringLiteral("%1 KB").arg(n / 1024);
     if (n < 1024LL * 1024 * 1024) return QStringLiteral("%1 MB").arg(n / (1024 * 1024));
     return QStringLiteral("%1 GB").arg(QString::number(n / 1073741824.0, 'f', 1));
+}
+static QSettings storeSettings() {
+    return QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-store"));
+}
+static QString prettyTime(const QString& iso) {
+    const QDateTime dt = QDateTime::fromString(iso, Qt::ISODate);
+    return dt.isValid() ? dt.toLocalTime().toString(QStringLiteral("d MMM, HH:mm"))
+                        : iso;
+}
+// Heuristic only, and labelled as one in the UI: does this verbatim
+// pacman/Flatpak output look like a network failure (worth queueing
+// for retry) rather than a real refusal (bad package, conflict...)?
+static bool looksLikeNetworkError(const QString& out) {
+    static const QStringList markers = {
+        QStringLiteral("could not resolve"), QStringLiteral("temporary failure"),
+        QStringLiteral("name or service not known"), QStringLiteral("network is unreachable"),
+        QStringLiteral("connection timed out"), QStringLiteral("connection refused"),
+        QStringLiteral("failed to connect"), QStringLiteral("couldn't connect"),
+        QStringLiteral("failed retrieving file"), QStringLiteral("failed to download"),
+        QStringLiteral("error downloading"), QStringLiteral("curl error"),
+        QStringLiteral("no route to host"), QStringLiteral("network error"),
+        QStringLiteral("operation timed out"), QStringLiteral("ssl connect error"),
+        QStringLiteral("unable to connect"), QStringLiteral("host not found")};
+    const QString low = out.toLower();
+    for (const QString& m : markers)
+        if (low.contains(m)) return true;
+    return false;
 }
 static QVariantList parseRows(const QString& out, int cols) {
     QVariantList rows;
@@ -114,6 +146,173 @@ static QVariantList parseArchUpdates(const QString& out) {
     return rows;
 }
 
+// ---- Flatpak permission keyfile -> human rows ----
+// Input is the verbatim output of `flatpak info --show-permissions`,
+// `flatpak override --user --show`, or the [Context]/bus-policy
+// sections of `remote-info --show-metadata`. Unknown keys are shown
+// as-is (labelled), never dropped or guessed at. level: "broad"
+// (escapes most of the sandbox), "caution", "info".
+static QVariantMap permRow(const QString& label, const QString& detail,
+                           const QString& level, const QString& origin) {
+    return QVariantMap{{QStringLiteral("label"), label},
+                       {QStringLiteral("detail"), detail},
+                       {QStringLiteral("level"), level},
+                       {QStringLiteral("origin"), origin}};
+}
+static void parsePermissionKeyfile(const QString& text, const QString& origin,
+                                   QVariantList& rows) {
+    QString section;
+    for (const QString& rawLine : text.split(QLatin1Char('\n'))) {
+        const QString line = rawLine.trimmed();
+        if (line.isEmpty() || line.startsWith(QLatin1Char('#'))) continue;
+        if (line.startsWith(QLatin1Char('[')) && line.endsWith(QLatin1Char(']'))) {
+            section = line.mid(1, line.size() - 2);
+            continue;
+        }
+        const int eq = line.indexOf(QLatin1Char('='));
+        if (eq <= 0) continue;
+        const QString key = line.left(eq).trimmed();
+        const QString value = line.mid(eq + 1).trimmed();
+        auto entries = [&] {
+            return value.split(QLatin1Char(';'), Qt::SkipEmptyParts);
+        };
+        if (section == QStringLiteral("Context") && key == QStringLiteral("shared")) {
+            for (QString e : entries()) {
+                const bool removed = e.startsWith(QLatin1Char('!'));
+                if (removed) e = e.mid(1);
+                if (e == QStringLiteral("network"))
+                    rows.append(permRow(removed ? QStringLiteral("Network — removed by override")
+                                                : QStringLiteral("Network access"),
+                        QStringLiteral("Can reach the internet and local network."),
+                        removed ? QStringLiteral("info") : QStringLiteral("caution"), origin));
+                else if (e == QStringLiteral("ipc"))
+                    rows.append(permRow(QStringLiteral("Shared IPC"),
+                        QStringLiteral("Shares inter-process communication with the host (needed by X11 apps)."),
+                        QStringLiteral("info"), origin));
+                else
+                    rows.append(permRow(QStringLiteral("Shared: %1").arg(e), QString(),
+                                        QStringLiteral("info"), origin));
+            }
+        } else if (section == QStringLiteral("Context") && key == QStringLiteral("sockets")) {
+            static const QHash<QString, QPair<QString, QString>> known = {
+                {QStringLiteral("wayland"), {QStringLiteral("Wayland display"), QStringLiteral("info")}},
+                {QStringLiteral("x11"), {QStringLiteral("X11 display"), QStringLiteral("caution")}},
+                {QStringLiteral("fallback-x11"), {QStringLiteral("X11 fallback display"), QStringLiteral("info")}},
+                {QStringLiteral("pulseaudio"), {QStringLiteral("Audio (PulseAudio/PipeWire)"), QStringLiteral("info")}},
+                {QStringLiteral("session-bus"), {QStringLiteral("Session bus — full access"), QStringLiteral("broad")}},
+                {QStringLiteral("system-bus"), {QStringLiteral("System bus — full access"), QStringLiteral("broad")}},
+                {QStringLiteral("ssh-auth"), {QStringLiteral("SSH agent"), QStringLiteral("caution")}},
+                {QStringLiteral("gpg-agent"), {QStringLiteral("GPG agent"), QStringLiteral("caution")}},
+                {QStringLiteral("cups"), {QStringLiteral("Printing (CUPS)"), QStringLiteral("info")}},
+                {QStringLiteral("pcsc"), {QStringLiteral("Smart cards (PC/SC)"), QStringLiteral("caution")}},
+                {QStringLiteral("inherit-wayland-socket"), {QStringLiteral("Inherited Wayland socket"), QStringLiteral("info")}}};
+            for (QString e : entries()) {
+                const bool removed = e.startsWith(QLatin1Char('!'));
+                if (removed) e = e.mid(1);
+                const auto it = known.constFind(e);
+                rows.append(permRow(
+                    (it != known.constEnd() ? it->first
+                                           : QStringLiteral("Socket: %1").arg(e))
+                        + (removed ? QStringLiteral(" — removed by override") : QString()),
+                    e == QStringLiteral("x11")
+                        ? QStringLiteral("X11 lets apps see other windows' input; Wayland does not.")
+                        : (e == QStringLiteral("ssh-auth")
+                               ? QStringLiteral("Can ask your SSH agent to sign — treat like key access.")
+                               : QString()),
+                    removed ? QStringLiteral("info")
+                            : (it != known.constEnd() ? it->second : QStringLiteral("info")),
+                    origin));
+            }
+        } else if (section == QStringLiteral("Context") && key == QStringLiteral("devices")) {
+            for (QString e : entries()) {
+                const bool removed = e.startsWith(QLatin1Char('!'));
+                if (removed) e = e.mid(1);
+                if (e == QStringLiteral("dri"))
+                    rows.append(permRow(QStringLiteral("GPU (DRI)"),
+                        QStringLiteral("Direct rendering / hardware acceleration."),
+                        QStringLiteral("info"), origin));
+                else if (e == QStringLiteral("all"))
+                    rows.append(permRow(QStringLiteral("All devices"),
+                        QStringLiteral("Every device node — most of the sandbox's device isolation is gone."),
+                        removed ? QStringLiteral("info") : QStringLiteral("broad"), origin));
+                else if (e == QStringLiteral("input"))
+                    rows.append(permRow(QStringLiteral("Input devices"),
+                        QStringLiteral("Raw input device access."),
+                        QStringLiteral("caution"), origin));
+                else
+                    rows.append(permRow(QStringLiteral("Device: %1").arg(e), QString(),
+                                        QStringLiteral("info"), origin));
+            }
+        } else if (section == QStringLiteral("Context") && key == QStringLiteral("filesystems")) {
+            for (QString e : entries()) {
+                const bool removed = e.startsWith(QLatin1Char('!'));
+                if (removed) e = e.mid(1);
+                QString mode = QStringLiteral("read/write");
+                QString path = e;
+                if (e.endsWith(QStringLiteral(":ro"))) { mode = QStringLiteral("read-only"); path = e.left(e.size() - 3); }
+                else if (e.endsWith(QStringLiteral(":create"))) { mode = QStringLiteral("read/write, created if missing"); path = e.left(e.size() - 7); }
+                else if (e.endsWith(QStringLiteral(":rw"))) { path = e.left(e.size() - 3); }
+                QString label, level = QStringLiteral("caution");
+                if (path == QStringLiteral("host")) {
+                    label = QStringLiteral("Whole host filesystem");
+                    level = QStringLiteral("broad");
+                } else if (path == QStringLiteral("home")) {
+                    label = QStringLiteral("Your home folder");
+                    level = QStringLiteral("broad");
+                } else if (path.startsWith(QStringLiteral("xdg-"))) {
+                    label = QStringLiteral("Folder: %1").arg(path.mid(4));
+                    level = mode == QStringLiteral("read-only")
+                        ? QStringLiteral("info") : QStringLiteral("caution");
+                } else {
+                    label = QStringLiteral("Folder: %1").arg(path);
+                }
+                rows.append(permRow(label + (removed ? QStringLiteral(" — removed by override") : QString()),
+                    removed ? QString() : mode,
+                    removed ? QStringLiteral("info") : level, origin));
+            }
+        } else if (section == QStringLiteral("Context") && key == QStringLiteral("persistent")) {
+            for (const QString& e : entries())
+                rows.append(permRow(QStringLiteral("Persistent folder: %1").arg(e),
+                    QStringLiteral("Kept inside the app's own data."), QStringLiteral("info"), origin));
+        } else if (section == QStringLiteral("Context") && key == QStringLiteral("features")) {
+            for (const QString& e : entries())
+                rows.append(permRow(QStringLiteral("Feature: %1").arg(e),
+                    e == QStringLiteral("devel")
+                        ? QStringLiteral("Development features (ptrace etc.) — broadens the sandbox.")
+                        : QString(),
+                    e == QStringLiteral("devel") ? QStringLiteral("caution")
+                                                 : QStringLiteral("info"), origin));
+        } else if (section == QStringLiteral("Session Bus Policy")
+                   || section == QStringLiteral("System Bus Policy")) {
+            const bool system = section.startsWith(QStringLiteral("System"));
+            if (value == QStringLiteral("none")) continue;
+            const bool own = value == QStringLiteral("own");
+            rows.append(permRow(
+                QStringLiteral("%1 bus: %2 %3").arg(system ? QStringLiteral("System")
+                                                           : QStringLiteral("Session"),
+                                                    own ? QStringLiteral("owns") : QStringLiteral("talks to"),
+                                                    key),
+                own ? QStringLiteral("Can own this D-Bus name.") : QString(),
+                (system || own || key == QStringLiteral("*"))
+                    ? QStringLiteral("caution") : QStringLiteral("info"), origin));
+        } else if (section == QStringLiteral("Environment")) {
+            // Names only: values are the app's business and can carry
+            // paths/tokens the user set; the raw block below is still
+            // the verbatim flatpak output for anyone who wants it.
+            rows.append(permRow(QStringLiteral("Environment: %1").arg(key),
+                QStringLiteral("Set for the app (value in raw output below)."),
+                QStringLiteral("info"), origin));
+        } else if (section.startsWith(QStringLiteral("Extension"))
+                   || section == QStringLiteral("Application")
+                   || section == QStringLiteral("Runtime")) {
+            continue; // identity/runtime metadata, not a permission
+        } else {
+            rows.append(permRow(QStringLiteral("%1: %2").arg(section, key), value,
+                                QStringLiteral("info"), origin));
+        }
+    }
+}
+
 StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
     m_exe(QStandardPaths::findExecutable(QStringLiteral("flatpak"))),
     m_pacman(QStandardPaths::findExecutable(QStringLiteral("pacman"))),
@@ -166,10 +365,135 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                                .arg(m_remotes.size()).arg(code);
                 m_progress = -1; emit changed(); return;
             }
+            const bool netErr = looksLikeNetworkError(out)
+                || (m_connectivityKnown && !m_online);
+            // checkupdates syncs a temp DB over the network; when that
+            // fails, fall back to the local sync DB and say it may be
+            // stale — never report "up to date" on a failed check.
+            if ((m_job == QStringLiteral("arch update check")
+                 || m_job == QStringLiteral("system update check"))
+                && fromCheckupdates && !m_triedLocalUpdateCheck
+                && !m_pacman.isEmpty()) {
+                m_triedLocalUpdateCheck = true;
+                run({QStringLiteral("-Qu")}, m_job, m_pacman);
+                return;
+            }
+            // Flatpak stage failing (typically offline) must not hide
+            // the Arch results already on screen — label them partial.
+            if ((m_job.startsWith(QStringLiteral("search"))
+                 || m_job.startsWith(QStringLiteral("category")))
+                && m_appendStage && !m_results.isEmpty()) {
+                m_appendStage = false;
+                m_status = QStringLiteral("%1 Arch result(s) from the local database; "
+                    "the Flatpak remote search failed%2 (exit %3) — exact output in the "
+                    "expanded row. Flatpak results may be missing.")
+                    .arg(m_results.size())
+                    .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                    .arg(code);
+                finishResults(false); // partial: keep any fuller cache
+                m_progress = -1; emit changed(); return;
+            }
+            if (m_job == QStringLiteral("update check") && m_appendStage) {
+                m_appendStage = false; m_updatesFromCache = false;
+                m_updatesPartial = true;
+                // Keep the last known Flatpak rows, labelled cached,
+                // rather than dropping them on a failed check.
+                int cachedFlatpak = 0;
+                for (const QVariant& v : m_cachedUpdates)
+                    if (v.toMap().value(QStringLiteral("source")).toString()
+                        == QStringLiteral("Flatpak")) {
+                        m_updates.append(v); ++cachedFlatpak;
+                    }
+                m_status = QStringLiteral("%1 Arch update(s) found; the Flatpak update "
+                    "check failed%2 (exit %3) — Flatpak updates are unknown, not "
+                    "\"up to date\"%4. Exact output below.")
+                    .arg(m_updates.size() - cachedFlatpak)
+                    .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                    .arg(code)
+                    .arg(cachedFlatpak
+                        ? QStringLiteral("; showing %1 cached Flatpak update(s) from %2")
+                              .arg(cachedFlatpak).arg(prettyTime(m_updatesCheckedAt))
+                        : QString());
+                m_progress = -1; emit changed(); return;
+            }
+            // Search with nothing local to show: restore the matching
+            // cached search, labelled with its age, or clear the list
+            // rather than pass off an older search as this one.
+            if (m_job.startsWith(QStringLiteral("search"))
+                || m_job.startsWith(QStringLiteral("category"))
+                || m_job.startsWith(QStringLiteral("aur search"))) {
+                if (!m_cachedResults.isEmpty()
+                    && m_resultsCacheKey == m_currentSearchKey) {
+                    m_results = m_cachedResults;
+                    m_resultsFromCache = true;
+                    m_status = QStringLiteral("Search failed%1 (exit %2) — showing cached "
+                        "results for %3 from %4. They may be out of date.")
+                        .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                        .arg(code).arg(m_resultsCacheLabel, prettyTime(m_resultsCachedAt));
+                } else {
+                    m_results.clear(); m_resultsFromCache = false;
+                    m_status = QStringLiteral("Search failed%1 (exit %2) — no cached "
+                        "results for this search. Exact output below.")
+                        .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                        .arg(code);
+                }
+                m_progress = -1; emit changed(); return;
+            }
+            // Update checks that fail outright: cached list, labelled,
+            // never an empty list that reads as "up to date".
+            if (m_job == QStringLiteral("arch update check") && !m_exe.isEmpty()) {
+                // Arch check failed; still ask Flatpak, but start from
+                // an empty list so stale Arch rows are never passed
+                // off as checked, and label the result partial.
+                m_archUpdateCheckFailed = true;
+                m_updates.clear(); m_appendStage = true; m_chainQuery = QString();
+                run({QStringLiteral("remote-ls"), QStringLiteral("--user"),
+                     QStringLiteral("--updates"),
+                     QStringLiteral("--columns=name,application,version")},
+                    QStringLiteral("update check"));
+                return;
+            }
+            if (m_job == QStringLiteral("update check")
+                || m_job == QStringLiteral("arch update check")) {
+                if (!m_cachedUpdates.isEmpty()) {
+                    m_updates = m_cachedUpdates; m_updatesFromCache = true;
+                    m_status = QStringLiteral("Update check failed%1 (exit %2) — showing "
+                        "the last known updates from %3. Current state is unknown.")
+                        .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                        .arg(code).arg(prettyTime(m_updatesCheckedAt));
+                } else {
+                    m_status = QStringLiteral("Update check failed%1 (exit %2) — whether "
+                        "updates exist is unknown, not \"up to date\". Exact output below.")
+                        .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                        .arg(code);
+                }
+                m_progress = -1; emit changed(); return;
+            }
+            if (m_job == QStringLiteral("system update check")) {
+                if (!m_cachedSystemUpdates.isEmpty()) {
+                    m_systemUpdates = m_cachedSystemUpdates; m_systemFromCache = true;
+                }
+                m_status = QStringLiteral("System update check failed%1 (exit %2) — %3 "
+                    "Exact output below.")
+                    .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                    .arg(code)
+                    .arg(m_systemUpdates.isEmpty()
+                        ? QStringLiteral("whether updates exist is unknown, not \"up to date\".")
+                        : QStringLiteral("showing the last known list from %1.")
+                              .arg(prettyTime(m_systemCheckedAt)));
+                m_progress = -1; emit changed(); return;
+            }
             // An Arch stage failing must not hide Flatpak results.
             if (m_job.startsWith(QStringLiteral("arch ")) && !m_exe.isEmpty()
                 && !m_chainQuery.isNull()) {
                 const QString q = m_chainQuery; m_chainQuery = QString();
+                // Start the Flatpak stage from empty: appending to a
+                // previous/cached list would pass stale rows off as
+                // fresh results.
+                if (m_job.contains(QStringLiteral("search")) || m_job.contains(QStringLiteral("category")))
+                    m_results.clear();
+                else if (m_job.contains(QStringLiteral("installed")))
+                    m_installed.clear();
                 m_appendStage = true;
                 if (m_job.contains(QStringLiteral("search")) || m_job.contains(QStringLiteral("category")))
                     run(QStringList{QStringLiteral("search"),
@@ -186,9 +510,75 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                         QStringLiteral("update check"));
                 return;
             }
-            m_status = QStringLiteral("%1 failed (exit %2) — exact output below.").arg(m_job).arg(code);
+            // Install/update failures: a network-looking failure (or
+            // being offline) queues for retry instead of pretending
+            // or vanishing; a real refusal is reported and not queued.
+            // Cancelling never queues and never drops a queued item.
+            const bool installLike = m_job.contains(QStringLiteral("install of"))
+                || m_job.contains(QStringLiteral("update of"))
+                || m_job.startsWith(QStringLiteral("Flatpak update"))
+                || m_job.startsWith(QStringLiteral("Arch install"))
+                || m_job.startsWith(QStringLiteral("system update apply"));
+            QString queueNote;
+            if (!m_activeQueueId.isEmpty()) {
+                for (QVariant& v : m_queue) {
+                    QVariantMap item = v.toMap();
+                    if (item.value(QStringLiteral("id")).toString() != m_activeQueueId)
+                        continue;
+                    if (m_cancelledJob) {
+                        item[QStringLiteral("lastError")] =
+                            QStringLiteral("Cancelled by you — still queued.");
+                        queueNote = QStringLiteral(" Still queued for retry.");
+                    } else {
+                        const int attempts = item.value(QStringLiteral("attempts")).toInt() + 1;
+                        item[QStringLiteral("attempts")] = attempts;
+                        item[QStringLiteral("lastError")] = out.trimmed().right(500);
+                        if (!netErr || attempts >= 3) {
+                            item[QStringLiteral("state")] = QStringLiteral("failed");
+                            queueNote = netErr
+                                ? QStringLiteral(" Gave up auto-retrying after %1 attempts — retry or remove it under Updates.").arg(attempts)
+                                : QStringLiteral(" Not auto-retried: this does not look like a network problem. See Updates to retry or remove it.");
+                        } else {
+                            queueNote = QStringLiteral(" Queued again for when the connection returns (attempt %1).").arg(attempts);
+                        }
+                    }
+                    v = item;
+                }
+                m_activeQueueId.clear();
+                saveQueue();
+            } else if (installLike && netErr && !m_cancelledJob
+                       && !m_pendingJobKind.isEmpty()) {
+                enqueue(m_pendingJobKind, m_pendingJobSource, m_pendingJobRemote,
+                        m_pendingJobAppId, m_job, out.trimmed().right(500), true);
+                queueNote = QStringLiteral(" Queued — it will retry when the connection "
+                                           "returns. Nothing is installed yet.");
+            }
+            m_cancelledJob = false;
+            m_pendingJobKind.clear();
+            m_status = QStringLiteral("%1 failed%2 (exit %3) — exact output below.%4")
+                           .arg(m_job)
+                           .arg(netErr ? QStringLiteral(", looks like a network problem") : QString())
+                           .arg(code).arg(queueNote);
             m_progress = -1; emit changed(); return;
         }
+        // A queued action that just succeeded leaves the queue; the
+        // note is appended to whatever status the branch below sets.
+        QString completedQueueLabel;
+        if (!m_activeQueueId.isEmpty()) {
+            for (int i = 0; i < m_queue.size(); ++i) {
+                if (m_queue[i].toMap().value(QStringLiteral("id")).toString()
+                    == m_activeQueueId) {
+                    completedQueueLabel =
+                        m_queue[i].toMap().value(QStringLiteral("label")).toString();
+                    m_queue.removeAt(i);
+                    break;
+                }
+            }
+            m_activeQueueId.clear();
+            saveQueue();
+        }
+        m_cancelledJob = false;
+        m_pendingJobKind.clear();
         auto chainFlatpak = [&](const QStringList& args, const QString& what) {
             m_chainQuery = QString(); m_appendStage = true;
             QTimer::singleShot(0, this, [this, args, what] { run(args, what); });
@@ -246,12 +636,38 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             }
             m_status = m_updates.isEmpty() ? QStringLiteral("No Arch app updates available.")
                 : QStringLiteral("%1 Arch update(s) available.").arg(m_updates.size());
+            if (m_triedLocalUpdateCheck)
+                m_status += QStringLiteral(" Checked against the local database only "
+                    "(the network check failed), so this may be stale.");
+            saveUpdatesCache(); saveSystemCache();
         } else if (m_job == QStringLiteral("update check")) {
             const QVariantList rows = enrichRows(parseRows(out, 3));
             if (m_appendStage) m_updates += rows; else m_updates = rows;
             m_appendStage = false;
-            m_status = m_updates.isEmpty() ? QStringLiteral("No app updates available.")
-                : QStringLiteral("%1 app update(s) available — Arch + Flatpak.").arg(m_updates.size());
+            if (m_archUpdateCheckFailed) {
+                m_archUpdateCheckFailed = false; m_updatesFromCache = false;
+                m_updatesPartial = true;
+                int cachedArch = 0;
+                for (const QVariant& v : m_cachedUpdates)
+                    if (v.toMap().value(QStringLiteral("source")).toString()
+                        == QStringLiteral("Arch")) {
+                        m_updates.append(v); ++cachedArch;
+                    }
+                m_status = QStringLiteral("%1 Flatpak update(s) found; the Arch update "
+                    "check failed, so Arch updates are unknown — not \"up to date\"%2.")
+                    .arg(rows.size())
+                    .arg(cachedArch
+                        ? QStringLiteral("; showing %1 cached Arch update(s) from %2")
+                              .arg(cachedArch).arg(prettyTime(m_updatesCheckedAt))
+                        : QString());
+            } else {
+                m_status = m_updates.isEmpty() ? QStringLiteral("No app updates available.")
+                    : QStringLiteral("%1 app update(s) available — Arch + Flatpak.").arg(m_updates.size());
+                if (m_triedLocalUpdateCheck)
+                    m_status += QStringLiteral(" Arch was checked against the local "
+                        "database only (the network check failed), so that part may be stale.");
+                saveUpdatesCache();
+            }
             m_output.clear();
         } else if (m_job == QStringLiteral("system update check")) {
             m_systemUpdates = noUpdates ? QVariantList() : enrichRows(parseArchUpdates(out));
@@ -337,6 +753,9 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                 m_job.startsWith(QStringLiteral("Flatpak update")))
                 QTimer::singleShot(0, this, [this] { refresh(); });
         }
+        if (!completedQueueLabel.isEmpty())
+            m_status += QStringLiteral(" Queued action completed: %1.")
+                            .arg(completedQueueLabel);
         m_progress = -1;
         emit changed();
         if (m_pendingSystemCheck || m_pendingUpdateCheck) {
@@ -358,6 +777,80 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             emit changed();
         }
     });
+    m_permProc.setProcessChannelMode(QProcess::MergedChannels);
+    connect(&m_permProc, &QProcess::finished, this,
+            [this](int code, QProcess::ExitStatus es) {
+        const QString out = QString::fromUtf8(m_permProc.readAll());
+        const QString label = m_permStepLabels.isEmpty()
+            ? QString() : m_permStepLabels.takeFirst();
+        const bool ok = es == QProcess::NormalExit && code == 0;
+        m_permRaw += QStringLiteral("$ flatpak %1\n%2\n").arg(label, out.trimmed());
+        if (label.contains(QStringLiteral("--show-permissions"))
+            || label.contains(QStringLiteral("--show-metadata"))) {
+            m_permMainOk = ok;
+            if (ok) parsePermissionKeyfile(out,
+                label.contains(QStringLiteral("--show-metadata"))
+                    ? QStringLiteral("Remote metadata")
+                    : QStringLiteral("Package"), m_permRows);
+            else
+                m_permRows.append(permRow(
+                    QStringLiteral("Permissions unavailable"),
+                    QStringLiteral("flatpak exited %1 — exact output below. "
+                                   "Nothing is guessed.").arg(code),
+                    QStringLiteral("caution"), QStringLiteral("Store")));
+        } else if (ok && !out.trimmed().isEmpty()) {
+            parsePermissionKeyfile(out,
+                label.contains(QStringLiteral("global"))
+                    ? QStringLiteral("Your global override")
+                    : QStringLiteral("Your override"), m_permRows);
+        }
+        if (!m_permSteps.isEmpty()) { runNextPermissionStep(); return; }
+        m_permBusy = false;
+        int broad = 0, caution = 0;
+        for (const QVariant& v : m_permRows) {
+            const QString lvl = v.toMap().value(QStringLiteral("level")).toString();
+            if (lvl == QStringLiteral("broad")) ++broad;
+            else if (lvl == QStringLiteral("caution")) ++caution;
+        }
+        m_permissions = QVariantMap{
+            {QStringLiteral("ok"), m_permMainOk},
+            {QStringLiteral("title"), m_permTitle},
+            {QStringLiteral("note"), m_permNote},
+            {QStringLiteral("rows"), m_permRows},
+            {QStringLiteral("raw"), m_permRaw.trimmed()},
+            {QStringLiteral("summary"), m_permMainOk
+                ? QStringLiteral("%1 permission(s)%2%3 — read-only here; "
+                                 "change them with flatpak override or Flatseal.")
+                      .arg(m_permRows.size())
+                      .arg(broad ? QStringLiteral(", %1 broad").arg(broad) : QString())
+                      .arg(caution ? QStringLiteral(", %1 worth a look").arg(caution) : QString())
+                : QStringLiteral("Could not read permissions — see the exact output below.")}};
+        emit changed();
+    });
+    connect(&m_permProc, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        m_permBusy = false; m_permSteps.clear(); m_permStepLabels.clear();
+        m_permissions = QVariantMap{
+            {QStringLiteral("ok"), false}, {QStringLiteral("title"), m_permTitle},
+            {QStringLiteral("note"), m_permNote}, {QStringLiteral("rows"), QVariantList()},
+            {QStringLiteral("raw"), m_permProc.errorString()},
+            {QStringLiteral("summary"),
+             QStringLiteral("Could not start flatpak — nothing is guessed.")}};
+        emit changed();
+    });
+    loadCache();
+    loadQueue();
+    initConnectivity();
+    // Queued Flatpak work retries on its own once we're online and
+    // idle; the timer also covers "queued while another job ran".
+    auto* queueTimer = new QTimer(this);
+    queueTimer->setInterval(5000);
+    connect(queueTimer, &QTimer::timeout, this, [this] { processQueue(); });
+    queueTimer->start();
+    if (!m_queue.isEmpty() && m_connectivityKnown && !m_online)
+        m_status = QStringLiteral("%1 queued action(s) waiting for a connection — nothing is installed yet.")
+                       .arg(m_queue.size());
 }
 
 QVariantList StoreBackend::categories() const {
@@ -414,10 +907,12 @@ void StoreBackend::run(const QStringList& args, const QString& what,
                        const QString& exe, const QStringList& env) {
     const QString program = exe.isEmpty() ? m_exe : exe;
     if (program.isEmpty()) {
+        m_pendingJobKind.clear(); m_activeQueueId.clear();
         m_status = QStringLiteral("required tool is not installed; %1 unavailable, nothing invented.").arg(what);
         emit changed(); return;
     }
-    if (m_busy) { m_status = QStringLiteral("busy: %1 still running").arg(m_job); emit changed(); return; }
+    if (m_busy) { m_pendingJobKind.clear(); m_activeQueueId.clear();
+        m_status = QStringLiteral("busy: %1 still running").arg(m_job); emit changed(); return; }
     m_job = what; m_jobExe = program; m_busy = true; m_progress = -1;
     m_output.clear(); m_parseOutput.clear();
     m_status = QStringLiteral("running %1…").arg(what);
@@ -436,6 +931,7 @@ void StoreBackend::cancel() {
         m_status = QStringLiteral("not cancelling %1 — interrupting pacman mid-transaction can corrupt the package database.").arg(m_job);
         emit changed(); return;
     }
+    m_cancelledJob = true;
     m_proc.terminate();
     const QString job = m_job;
     QTimer::singleShot(3000, this, [this, job] {
@@ -464,6 +960,8 @@ void StoreBackend::search(const QString& query) {
     st.setValue(QStringLiteral("recentSearches"), recent);
     m_appendStage = false;
     m_pendingCategoryCats.clear();
+    m_currentSearchKey = q.toLower();
+    m_currentSearchLabel = QStringLiteral("\u201c%1\u201d").arg(q);
     if (q.startsWith(QStringLiteral("aur:"))) {
         const QString term = q.mid(4).trimmed();
         if (m_aur.isEmpty() || term.isEmpty() || term.startsWith(QLatin1Char('-'))) {
@@ -494,6 +992,8 @@ void StoreBackend::browseCategory(const QString& category) {
         const QVariantMap c = v.toMap();
         if (c.value(QStringLiteral("name")).toString() == category) {
             const QString q = c.value(QStringLiteral("query")).toString();
+            m_currentSearchKey = QStringLiteral("category:") + category.toLower();
+            m_currentSearchLabel = category + QStringLiteral(" category");
             m_pendingCategoryCats =
                 c.value(QStringLiteral("appstream")).toStringList();
             m_appendStage = false; m_chainQuery = q;
@@ -522,12 +1022,22 @@ static bool checkIds(StoreBackend* self, const QString& remote, const QString& a
 void StoreBackend::detail(const QString& remote, const QString& appId) {
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (knownOffline()) {
+        m_status = QStringLiteral("You're offline — remote details for %1 can't be "
+            "fetched. The cached row data is what's shown; nothing is invented.").arg(appId);
+        emit changed(); return;
+    }
     run({QStringLiteral("remote-info"), QStringLiteral("--user"), remote, appId},
         QStringLiteral("detail for %1").arg(appId));
 }
 void StoreBackend::dryRun(const QString& remote, const QString& appId) {
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (knownOffline()) {
+        m_status = QStringLiteral("You're offline — a Flatpak dry run needs the "
+            "remote, so sizes can't be checked. Install will queue instead.");
+        emit changed(); return;
+    }
     run({QStringLiteral("install"), QStringLiteral("--user"), QStringLiteral("--dry-run"),
          QStringLiteral("--noninteractive"), remote, appId},
         QStringLiteral("dry run of %1 from %2").arg(appId, remote));
@@ -535,6 +1045,16 @@ void StoreBackend::dryRun(const QString& remote, const QString& appId) {
 void StoreBackend::install(const QString& remote, const QString& appId) {
     QString err;
     if (!checkIds(this, remote, appId, err)) { m_status = err; emit changed(); return; }
+    if (knownOffline()) {
+        enqueue(QStringLiteral("install"), QStringLiteral("Flatpak"), remote, appId,
+                QStringLiteral("Install %1 from %2").arg(appId, remote));
+        m_status = QStringLiteral("You're offline — install of %1 is queued and will "
+            "retry when the connection returns. It is not installed yet.").arg(appId);
+        emit changed(); return;
+    }
+    m_pendingJobKind = QStringLiteral("install");
+    m_pendingJobSource = QStringLiteral("Flatpak");
+    m_pendingJobRemote = remote; m_pendingJobAppId = appId;
     run({QStringLiteral("install"), QStringLiteral("--user"),
          QStringLiteral("--noninteractive"), remote, appId},
         QStringLiteral("install of %1 from %2").arg(appId, remote));
@@ -567,6 +1087,7 @@ void StoreBackend::uninstall(const QString& appId) {
 }
 void StoreBackend::checkUpdates() {
     if (m_busy) { m_pendingUpdateCheck = true; return; }
+    m_triedLocalUpdateCheck = false; m_archUpdateCheckFailed = false;
     // All app updates: Arch (checkupdates = read-only temp sync DB,
     // never a partial -Sy) then Flatpak, merged with source labels.
     m_appendStage = false; m_chainQuery = QStringLiteral("");
@@ -583,6 +1104,16 @@ void StoreBackend::checkUpdates() {
          QStringLiteral("--columns=name,application,version")}, QStringLiteral("update check"));
 }
 void StoreBackend::applyUpdates() {
+    if (knownOffline()) {
+        enqueue(QStringLiteral("update-all"), QStringLiteral("Flatpak"), QString(),
+                QString(), QStringLiteral("Update all Flatpak apps"));
+        m_status = QStringLiteral("You're offline — Flatpak updates are queued and "
+            "will retry when the connection returns. Nothing is updated yet.");
+        emit changed(); return;
+    }
+    m_pendingJobKind = QStringLiteral("update-all");
+    m_pendingJobSource = QStringLiteral("Flatpak");
+    m_pendingJobRemote.clear(); m_pendingJobAppId.clear();
     run({QStringLiteral("update"), QStringLiteral("--user"),
          QStringLiteral("--noninteractive")}, QStringLiteral("Flatpak update"));
 }
@@ -776,6 +1307,16 @@ void StoreBackend::updateOne(const QString& appId) {
     if (!safeId(appId)) {
         m_status = QStringLiteral("refused: unsafe app id"); emit changed(); return;
     }
+    if (knownOffline()) {
+        enqueue(QStringLiteral("update-one"), QStringLiteral("Flatpak"), QString(),
+                appId, QStringLiteral("Update %1").arg(appId));
+        m_status = QStringLiteral("You're offline — update of %1 is queued and will "
+            "retry when the connection returns. It is not updated yet.").arg(appId);
+        emit changed(); return;
+    }
+    m_pendingJobKind = QStringLiteral("update-one");
+    m_pendingJobSource = QStringLiteral("Flatpak");
+    m_pendingJobRemote.clear(); m_pendingJobAppId = appId;
     run({QStringLiteral("update"), QStringLiteral("--user"),
          QStringLiteral("--noninteractive"), appId},
         QStringLiteral("Flatpak update of %1").arg(appId));
@@ -830,6 +1371,19 @@ void StoreBackend::installApp(const QString& source, const QString& remote, cons
         m_status = QStringLiteral("pkexec is not installed; Arch installs need admin authorisation, nothing faked.");
         emit changed(); return;
     }
+    if (knownOffline()) {
+        // Queued, but retry is manual: it needs admin authorisation,
+        // which should never pop up unprompted when Wi-Fi returns.
+        enqueue(QStringLiteral("install"), QStringLiteral("Arch"), remote, appId,
+                QStringLiteral("Install %1/%2 (Arch)").arg(remote, appId));
+        m_status = QStringLiteral("You're offline — Arch install of %1 is queued. "
+            "Retry it from Updates when you're back online (admin authorisation "
+            "will be asked then). It is not installed yet.").arg(appId);
+        emit changed(); return;
+    }
+    m_pendingJobKind = QStringLiteral("install");
+    m_pendingJobSource = QStringLiteral("Arch");
+    m_pendingJobRemote = remote; m_pendingJobAppId = appId;
     run({m_pacman, QStringLiteral("-S"), QStringLiteral("--needed"), QStringLiteral("--noconfirm"),
          remote + QLatin1Char('/') + appId},
         QStringLiteral("Arch install of %1/%2").arg(remote, appId), pk);
@@ -863,10 +1417,18 @@ void StoreBackend::updateApp(const QString& source, const QString& appId) {
 
 // ---- System Update (all Arch-related updates; snapshot-first) ----
 QString StoreBackend::systemStatusLine() const {
+    const QString stale = m_triedLocalUpdateCheck
+        ? QStringLiteral(" Checked against the local database only (the network "
+                         "check failed), so this may be stale.")
+        : QString();
+    if (m_systemFromCache)
+        return QStringLiteral("Last known system updates from %1 — the current "
+                              "state is unknown until a check succeeds.")
+                   .arg(prettyTime(m_systemCheckedAt)) + stale;
     if (m_systemUpdates.isEmpty())
-        return QStringLiteral("System is up to date (Arch repositories checked read-only).");
+        return QStringLiteral("System is up to date (Arch repositories checked read-only).") + stale;
     return QStringLiteral("%1 system update(s) available — snapshot first, then one full pacman -Syu. No forced reboot.")
-        .arg(m_systemUpdates.size());
+               .arg(m_systemUpdates.size()) + stale;
 }
 void StoreBackend::noteReboot(const QVariantList& rows) {
     m_rebootRecommended = false;
@@ -878,6 +1440,7 @@ void StoreBackend::noteReboot(const QVariantList& rows) {
     }
 }
 void StoreBackend::finishSystemCheck() {
+    saveSystemCache(); // a real check just finished (AUR stage included)
     // Snapshot health is part of the verdict, checked every time.
     const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
     if (!snapper.isEmpty()) {
@@ -896,6 +1459,7 @@ void StoreBackend::finishSystemCheck() {
 }
 void StoreBackend::checkSystemUpdates() {
     if (m_busy) { m_pendingSystemCheck = true; return; }
+    m_triedLocalUpdateCheck = false;
     // Read-only: checkupdates syncs a TEMP database; pacman -Qu reads
     // the existing sync DB. Never a bare -Sy (partial-upgrade risk).
     if (m_pacman.isEmpty()) {
@@ -916,6 +1480,19 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
         m_status = QStringLiteral("pkexec is not installed; system updates need admin authorisation, nothing faked.");
         emit changed(); return;
     }
+    if (knownOffline()) {
+        // Queued, manual retry only: snapshot + admin authorisation
+        // must be confirmed by the user when they're back online.
+        enqueue(QStringLiteral("system-update"), QStringLiteral("Arch"), QString(),
+                QString(), QStringLiteral("System update (Arch, snapshot first)"));
+        m_status = QStringLiteral("You're offline — the system update is queued. "
+            "Retry it from Updates when you're back online; a snapshot is taken "
+            "first and admin authorisation asked then. Nothing is updated yet.");
+        emit changed(); return;
+    }
+    m_pendingJobKind = QStringLiteral("system-update");
+    m_pendingJobSource = QStringLiteral("Arch");
+    m_pendingJobRemote.clear(); m_pendingJobAppId.clear();
     const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
     if (!snapper.isEmpty()) {
         // Fixed script, no user input interpolated: snapshot must
@@ -926,6 +1503,7 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
         return;
     }
     if (!allowNoSnapshot) {
+        m_pendingJobKind.clear();
         m_status = QStringLiteral("No snapshot tool (snapper) — refusing to update without a rollback point unless you confirm explicitly.");
         emit changed(); return;
     }
@@ -937,7 +1515,8 @@ QVariantList StoreBackend::enrichRows(const QVariantList& rows) {
     m_appStream.load(); // lazy, once; refreshAppStream() rescans
     return m_appStream.enrichAll(rows);
 }
-void StoreBackend::finishResults() {
+void StoreBackend::finishResults(bool cache) {
+    m_resultsFromCache = false; // rows on screen just came from a real search
     if (!m_pendingCategoryCats.isEmpty() && m_results.size() > 1) {
         // Stable partition: AppStream category matches first.
         QVariantList matching, rest;
@@ -958,6 +1537,10 @@ void StoreBackend::finishResults() {
         m_status += QStringLiteral(" AppStream metadata for %1 of %2.")
                         .arg(withMeta).arg(m_results.size());
     }
+    if (m_connectivityKnown && !m_online)
+        m_status += QStringLiteral(" You appear to be offline, so remote "
+                                   "catalogues may be stale or missing.");
+    if (cache) saveResultsCache();
 }
 void StoreBackend::refreshAppStream() {
     m_appStream.load(true);
@@ -981,4 +1564,406 @@ QVariant StoreBackend::metadataFor(const QString& source,
 
 bool StoreBackend::snapshotAvailable() const {
     return !QStandardPaths::findExecutable(QStringLiteral("snapper")).isEmpty();
+}
+
+// ---- Connectivity, cache, offline queue, permissions ----
+// Connectivity is reported only when a backend actually answers (or
+// the GLASS_STORE_OFFLINE QA override is set, labelled as such);
+// otherwise it stays "unknown" and downloads report their own errors.
+void StoreBackend::initConnectivity() {
+    const QString forced = qEnvironmentVariable("GLASS_STORE_OFFLINE");
+    if (!forced.isEmpty()) {
+        m_offlineForced = true;
+        setOnline(forced == QStringLiteral("0"), true);
+        return;
+    }
+    if (!QNetworkInformation::loadDefaultBackend()) return; // unknown
+    QNetworkInformation* info = QNetworkInformation::instance();
+    if (!info) return;
+    auto apply = [this, info] {
+        switch (info->reachability()) {
+        case QNetworkInformation::Reachability::Online:
+            setOnline(true, true); break;
+        case QNetworkInformation::Reachability::Disconnected:
+        case QNetworkInformation::Reachability::Local:
+            setOnline(false, true); break;
+        case QNetworkInformation::Reachability::Site:
+            // Site-only reachability cannot fetch packages.
+            setOnline(false, true); break;
+        case QNetworkInformation::Reachability::Unknown:
+            break; // stay unknown, never guess
+        }
+    };
+    connect(info, &QNetworkInformation::reachabilityChanged, this, apply);
+    apply();
+}
+void StoreBackend::setOnline(bool online, bool known) {
+    const bool wasOffline = knownOffline();
+    m_online = online; m_connectivityKnown = known;
+    if (wasOffline && known && online) {
+        m_status = m_queue.isEmpty()
+            ? QStringLiteral("Back online.")
+            : QStringLiteral("Back online — retrying %1 queued action(s). "
+                             "Arch/system items still need your tap under Updates.")
+                  .arg(m_queue.size());
+        QTimer::singleShot(0, this, [this] { processQueue(); });
+    } else if (known && !online && !wasOffline) {
+        m_status = QStringLiteral("You appear to be offline — cached results are "
+            "labelled, and installs/updates will queue instead of failing.");
+    }
+    emit changed();
+}
+QString StoreBackend::connectivityText() const {
+    if (!m_connectivityKnown)
+        return QStringLiteral("Connectivity unknown (no network backend answered) — "
+                              "downloads will report their own errors.");
+    const QString suffix = m_offlineForced
+        ? QStringLiteral(" (GLASS_STORE_OFFLINE test override)") : QString();
+    return (m_online
+        ? QStringLiteral("Online — network reachable. A captive portal can still "
+                         "block downloads; failures stay verbatim and queue for retry.")
+        : QStringLiteral("Offline — showing cached data where labelled; installs "
+                         "and updates queue and retry when you're back online."))
+        + suffix;
+}
+QString StoreBackend::resultsCacheText() const {
+    if (m_resultsCachedAt.isEmpty()) return QString();
+    return QStringLiteral("Cached results for %1 from %2 — may be out of date.")
+        .arg(m_resultsCacheLabel, prettyTime(m_resultsCachedAt));
+}
+QString StoreBackend::updatesCheckedText() const {
+    if (m_updatesCheckedAt.isEmpty())
+        return QStringLiteral("Updates have not been checked successfully yet.");
+    return (m_updatesFromCache
+        ? QStringLiteral("Last successful update check: %1 — the list below is "
+                         "cached and may be out of date.").arg(prettyTime(m_updatesCheckedAt))
+        : QStringLiteral("Last checked %1.").arg(prettyTime(m_updatesCheckedAt)))
+        + (m_updatesPartial
+               ? QStringLiteral(" The latest check was partial — see the status line.")
+               : QString());
+}
+
+// Cache: last successful search + update lists, as JSON in QSettings.
+// Rows are the exact enriched rows shown on screen; nothing is
+// re-derived or freshened up on load.
+static QJsonArray rowsToJson(const QVariantList& rows) {
+    QJsonArray arr;
+    for (const QVariant& v : rows) arr.append(QJsonValue::fromVariant(v));
+    return arr;
+}
+static QVariantList rowsFromJson(const QJsonValue& v) {
+    QVariantList rows;
+    for (const QJsonValue& e : v.toArray()) rows.append(e.toVariant());
+    return rows;
+}
+void StoreBackend::loadCache() {
+    QSettings st = storeSettings();
+    const QJsonObject res = QJsonDocument::fromJson(
+        st.value(QStringLiteral("cache/results")).toByteArray()).object();
+    if (!res.isEmpty()) {
+        m_cachedResults = rowsFromJson(res.value(QStringLiteral("rows")));
+        m_resultsCacheKey = res.value(QStringLiteral("key")).toString();
+        m_resultsCacheLabel = res.value(QStringLiteral("label")).toString();
+        m_resultsCachedAt = res.value(QStringLiteral("at")).toString();
+        m_results = m_cachedResults;
+        m_resultsFromCache = !m_results.isEmpty();
+    }
+    const QJsonObject upd = QJsonDocument::fromJson(
+        st.value(QStringLiteral("cache/updates")).toByteArray()).object();
+    if (!upd.isEmpty()) {
+        m_cachedUpdates = rowsFromJson(upd.value(QStringLiteral("rows")));
+        m_updatesCheckedAt = upd.value(QStringLiteral("at")).toString();
+        m_updates = m_cachedUpdates;
+        m_updatesFromCache = true;
+    }
+    const QJsonObject sys = QJsonDocument::fromJson(
+        st.value(QStringLiteral("cache/systemUpdates")).toByteArray()).object();
+    if (!sys.isEmpty()) {
+        m_cachedSystemUpdates = rowsFromJson(sys.value(QStringLiteral("rows")));
+        m_systemCheckedAt = sys.value(QStringLiteral("at")).toString();
+        m_systemUpdates = m_cachedSystemUpdates;
+        m_systemFromCache = true;
+        noteReboot(m_systemUpdates);
+    }
+}
+void StoreBackend::saveResultsCache() {
+    if (m_currentSearchKey.isEmpty()) return;
+    m_resultsFromCache = false;
+    m_cachedResults = m_results;
+    m_resultsCacheKey = m_currentSearchKey;
+    m_resultsCacheLabel = m_currentSearchLabel;
+    m_resultsCachedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    QVariantList capped = m_results;
+    while (capped.size() > 120) capped.removeLast();
+    const QJsonObject obj{{QStringLiteral("key"), m_resultsCacheKey},
+                          {QStringLiteral("label"), m_resultsCacheLabel},
+                          {QStringLiteral("at"), m_resultsCachedAt},
+                          {QStringLiteral("rows"), rowsToJson(capped)}};
+    storeSettings().setValue(QStringLiteral("cache/results"),
+                             QJsonDocument(obj).toJson(QJsonDocument::Compact));
+}
+void StoreBackend::saveUpdatesCache() {
+    m_updatesFromCache = false; m_updatesPartial = false;
+    m_cachedUpdates = m_updates;
+    m_updatesCheckedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    const QJsonObject obj{{QStringLiteral("at"), m_updatesCheckedAt},
+                          {QStringLiteral("rows"), rowsToJson(m_updates)}};
+    storeSettings().setValue(QStringLiteral("cache/updates"),
+                             QJsonDocument(obj).toJson(QJsonDocument::Compact));
+}
+void StoreBackend::saveSystemCache() {
+    m_systemFromCache = false;
+    m_cachedSystemUpdates = m_systemUpdates;
+    m_systemCheckedAt = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+    const QJsonObject obj{{QStringLiteral("at"), m_systemCheckedAt},
+                          {QStringLiteral("rows"), rowsToJson(m_systemUpdates)}};
+    storeSettings().setValue(QStringLiteral("cache/systemUpdates"),
+                             QJsonDocument(obj).toJson(QJsonDocument::Compact));
+}
+void StoreBackend::clearCache() {
+    QSettings st = storeSettings();
+    st.remove(QStringLiteral("cache/results"));
+    st.remove(QStringLiteral("cache/updates"));
+    st.remove(QStringLiteral("cache/systemUpdates"));
+    if (m_resultsFromCache) { m_results.clear(); m_resultsFromCache = false; }
+    if (m_updatesFromCache) { m_updates.clear(); m_updatesFromCache = false; }
+    if (m_systemFromCache) { m_systemUpdates.clear(); m_systemFromCache = false; }
+    m_cachedResults.clear(); m_cachedUpdates.clear(); m_cachedSystemUpdates.clear();
+    m_resultsCachedAt.clear(); m_updatesCheckedAt.clear(); m_systemCheckedAt.clear();
+    m_status = QStringLiteral("Cached search and update lists cleared. "
+                              "Queued actions and recent searches were kept.");
+    emit changed();
+}
+
+// Queue: persisted, deduped by kind+source+app. Flatpak items retry
+// automatically when online (max 3 attempts, then they wait for a
+// manual retry); Arch/system items always need a manual tap because
+// they ask for admin authorisation (and a snapshot confirm).
+void StoreBackend::loadQueue() {
+    const QJsonArray arr = QJsonDocument::fromJson(
+        storeSettings().value(QStringLiteral("queue/actions")).toByteArray()).array();
+    m_queue = rowsFromJson(arr);
+}
+void StoreBackend::saveQueue() {
+    storeSettings().setValue(QStringLiteral("queue/actions"),
+        QJsonDocument(rowsToJson(m_queue)).toJson(QJsonDocument::Compact));
+}
+QString StoreBackend::enqueue(const QString& kind, const QString& source,
+                              const QString& remote, const QString& appId,
+                              const QString& label, const QString& lastError,
+                              bool countAttempt) {
+    const QString id = kind + QLatin1Char('|') + source + QLatin1Char('|') + appId;
+    for (QVariant& v : m_queue) {
+        QVariantMap item = v.toMap();
+        if (item.value(QStringLiteral("id")).toString() != id) continue;
+        if (countAttempt)
+            item[QStringLiteral("attempts")] =
+                item.value(QStringLiteral("attempts")).toInt() + 1;
+        if (!lastError.isEmpty()) item[QStringLiteral("lastError")] = lastError;
+        item[QStringLiteral("state")] = QStringLiteral("queued");
+        v = item; saveQueue(); emit changed();
+        return id;
+    }
+    m_queue.append(QVariantMap{
+        {QStringLiteral("id"), id}, {QStringLiteral("kind"), kind},
+        {QStringLiteral("source"), source}, {QStringLiteral("remote"), remote},
+        {QStringLiteral("appId"), appId}, {QStringLiteral("label"), label},
+        {QStringLiteral("queuedAt"),
+         QDateTime::currentDateTimeUtc().toString(Qt::ISODate)},
+        {QStringLiteral("queuedAtText"),
+         prettyTime(QDateTime::currentDateTimeUtc().toString(Qt::ISODate))},
+        {QStringLiteral("attempts"), countAttempt ? 1 : 0},
+        {QStringLiteral("state"), QStringLiteral("queued")},
+        {QStringLiteral("auto"), source == QStringLiteral("Flatpak")},
+        {QStringLiteral("lastError"), lastError}});
+    saveQueue(); emit changed();
+    return id;
+}
+bool StoreBackend::startQueued(const QVariantMap& item) {
+    const QString kind = item.value(QStringLiteral("kind")).toString();
+    const QString source = item.value(QStringLiteral("source")).toString();
+    const QString remote = item.value(QStringLiteral("remote")).toString();
+    const QString appId = item.value(QStringLiteral("appId")).toString();
+    m_activeQueueId = item.value(QStringLiteral("id")).toString();
+    m_pendingJobKind = kind; m_pendingJobSource = source;
+    m_pendingJobRemote = remote; m_pendingJobAppId = appId;
+    if (kind == QStringLiteral("install") && source == QStringLiteral("Flatpak")) {
+        run({QStringLiteral("install"), QStringLiteral("--user"),
+             QStringLiteral("--noninteractive"), remote, appId},
+            QStringLiteral("install of %1 from %2 (queued retry)").arg(appId, remote));
+    } else if (kind == QStringLiteral("install") && source == QStringLiteral("Arch")) {
+        const QString pk = pkexecPath();
+        if (pk.isEmpty() || m_pacman.isEmpty()) {
+            m_activeQueueId.clear();
+            m_status = QStringLiteral("pkexec/pacman unavailable — the queued Arch "
+                                      "install stays queued, nothing faked.");
+            emit changed(); return false;
+        }
+        run({m_pacman, QStringLiteral("-S"), QStringLiteral("--needed"),
+             QStringLiteral("--noconfirm"), remote + QLatin1Char('/') + appId},
+            QStringLiteral("Arch install of %1/%2 (queued retry)").arg(remote, appId), pk);
+    } else if (kind == QStringLiteral("update-one")) {
+        run({QStringLiteral("update"), QStringLiteral("--user"),
+             QStringLiteral("--noninteractive"), appId},
+            QStringLiteral("Flatpak update of %1 (queued retry)").arg(appId));
+    } else if (kind == QStringLiteral("update-all")) {
+        run({QStringLiteral("update"), QStringLiteral("--user"),
+             QStringLiteral("--noninteractive")},
+            QStringLiteral("Flatpak update (queued retry)"));
+    } else if (kind == QStringLiteral("system-update")) {
+        // Manual retry is the confirmation; snapshot rules still apply
+        // inside applySystemUpdate (allowNoSnapshot=false here, so a
+        // no-snapper system refuses and says why, item stays queued).
+        applySystemUpdate(false);
+        if (!m_busy) { // refused (e.g. no snapshot tool): keep queued
+            m_activeQueueId.clear();
+            return false;
+        }
+    } else {
+        m_activeQueueId.clear();
+        return false;
+    }
+    return m_busy;
+}
+void StoreBackend::processQueue() {
+    if (m_busy || knownOffline() || m_queue.isEmpty()) return;
+    for (const QVariant& v : m_queue) {
+        const QVariantMap item = v.toMap();
+        if (!item.value(QStringLiteral("auto")).toBool()) continue;
+        if (item.value(QStringLiteral("state")).toString() != QStringLiteral("queued"))
+            continue;
+        if (item.value(QStringLiteral("attempts")).toInt() >= 3) continue;
+        startQueued(item);
+        return; // one at a time; the timer/finish chain picks the next
+    }
+}
+void StoreBackend::retryQueued(const QString& id) {
+    if (m_busy) {
+        m_status = QStringLiteral("busy: %1 still running").arg(m_job);
+        emit changed(); return;
+    }
+    if (knownOffline()) {
+        m_status = QStringLiteral("Still offline — the queued action stays queued. "
+                                  "Nothing is installed yet.");
+        emit changed(); return;
+    }
+    for (QVariant& v : m_queue) {
+        QVariantMap item = v.toMap();
+        if (item.value(QStringLiteral("id")).toString() != id) continue;
+        item[QStringLiteral("state")] = QStringLiteral("queued");
+        item[QStringLiteral("attempts")] = 0; // manual retry resets the cap
+        v = item; saveQueue();
+        startQueued(item);
+        emit changed();
+        return;
+    }
+    m_status = QStringLiteral("That queued action no longer exists.");
+    emit changed();
+}
+void StoreBackend::removeQueued(const QString& id) {
+    for (int i = 0; i < m_queue.size(); ++i) {
+        if (m_queue[i].toMap().value(QStringLiteral("id")).toString() == id) {
+            const QString label =
+                m_queue[i].toMap().value(QStringLiteral("label")).toString();
+            m_queue.removeAt(i); saveQueue();
+            m_status = QStringLiteral("Removed from the queue: %1. It was not "
+                                      "installed or updated.").arg(label);
+            emit changed(); return;
+        }
+    }
+}
+
+// Permissions sheet loader (read-only). Steps run on a separate
+// process so inspecting permissions never blocks an install.
+void StoreBackend::runNextPermissionStep() {
+    if (m_permSteps.isEmpty()) return;
+    const QStringList args = m_permSteps.takeFirst();
+    // The 3-arg override step is the global (all-apps) user override.
+    m_permStepLabels.append(args.join(QLatin1Char(' '))
+        + (args.size() == 3 && args.first() == QStringLiteral("override")
+               ? QStringLiteral(" (global)") : QString()));
+    m_permProc.start(m_exe, args);
+}
+void StoreBackend::showPermissions(const QString& source, const QString& remote,
+                                   const QString& appId, bool installed) {
+    if (m_permBusy) return;
+    m_permRows.clear(); m_permRaw.clear(); m_permMainOk = false;
+    m_permSteps.clear(); m_permStepLabels.clear();
+    m_permTitle = appId;
+    if (source != QStringLiteral("Flatpak")) {
+        m_permNote = QStringLiteral("%1 packages are not sandboxed: they run with "
+            "your full user permissions, and installing one asks for admin "
+            "authorisation. There is no Flatpak-style permission list to show — "
+            "only install %2 packages you trust.")
+            .arg(source, source == QStringLiteral("AUR")
+                             ? QStringLiteral("AUR") : QStringLiteral("Arch"));
+        m_permissions = QVariantMap{
+            {QStringLiteral("ok"), true}, {QStringLiteral("title"), m_permTitle},
+            {QStringLiteral("note"), m_permNote},
+            {QStringLiteral("rows"), QVariantList{permRow(
+                QStringLiteral("No sandbox"), m_permNote,
+                QStringLiteral("broad"), source)}},
+            {QStringLiteral("raw"), QString()},
+            {QStringLiteral("summary"), QStringLiteral("Not sandboxed (%1).").arg(source)}};
+        emit changed(); return;
+    }
+    if (!safeId(appId) || (!installed && !safeId(remote))) {
+        m_permissions = QVariantMap{
+            {QStringLiteral("ok"), false}, {QStringLiteral("title"), appId},
+            {QStringLiteral("note"), QString()},
+            {QStringLiteral("rows"), QVariantList()},
+            {QStringLiteral("raw"), QString()},
+            {QStringLiteral("summary"),
+             QStringLiteral("Refused: unsafe app/remote id.")}};
+        emit changed(); return;
+    }
+    if (m_exe.isEmpty()) {
+        m_permissions = QVariantMap{
+            {QStringLiteral("ok"), false}, {QStringLiteral("title"), appId},
+            {QStringLiteral("note"), QString()},
+            {QStringLiteral("rows"), QVariantList()},
+            {QStringLiteral("raw"), QString()},
+            {QStringLiteral("summary"),
+             QStringLiteral("flatpak is not installed here; permissions are "
+                            "unavailable, nothing invented.")}};
+        emit changed(); return;
+    }
+    if (installed) {
+        m_permNote = QStringLiteral("What this app can reach now: the package's "
+            "declared permissions with your overrides applied, then your "
+            "overrides themselves. Read-only here.");
+        m_permSteps = {{QStringLiteral("info"), QStringLiteral("--user"),
+                        QStringLiteral("--show-permissions"), appId},
+                       {QStringLiteral("override"), QStringLiteral("--user"),
+                        QStringLiteral("--show"), appId},
+                       {QStringLiteral("override"), QStringLiteral("--user"),
+                        QStringLiteral("--show")}};
+    } else {
+        if (knownOffline()) {
+            m_permissions = QVariantMap{
+                {QStringLiteral("ok"), false}, {QStringLiteral("title"), appId},
+                {QStringLiteral("note"), QString()},
+                {QStringLiteral("rows"), QVariantList()},
+                {QStringLiteral("raw"), QString()},
+                {QStringLiteral("summary"),
+                 QStringLiteral("You're offline — the permissions this app declares "
+                                "live in the remote metadata and can't be fetched. "
+                                "Nothing is guessed; check again when online, or "
+                                "after installing under Installed.")}};
+            emit changed(); return;
+        }
+        m_permNote = QStringLiteral("Declared by the package metadata on %1, "
+            "before install. Overrides don't exist yet; after installing, "
+            "Installed shows the effective permissions.").arg(remote);
+        m_permSteps = {{QStringLiteral("remote-info"), QStringLiteral("--user"),
+                        QStringLiteral("--show-metadata"), remote, appId}};
+    }
+    m_permBusy = true;
+    m_permissions = QVariantMap{
+        {QStringLiteral("ok"), false}, {QStringLiteral("title"), m_permTitle},
+        {QStringLiteral("note"), m_permNote}, {QStringLiteral("rows"), QVariantList()},
+        {QStringLiteral("raw"), QString()},
+        {QStringLiteral("summary"), QStringLiteral("Reading permissions…")}};
+    emit changed();
+    runNextPermissionStep();
 }
