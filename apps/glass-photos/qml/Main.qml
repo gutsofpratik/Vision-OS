@@ -166,3 +166,150 @@ GlassWindow {
         win.selected = path
         win.meta = Photos.metadata(path)
         win.zoomScale = 0
+        win.adjBright = 0; win.adjContrast = 0; win.adjSaturation = 0
+        stripTimer.restart()
+    }
+    function scrollStrip() {
+        var items = win.visibleItems()
+        for (var i = 0; i < items.length; i++)
+            if (items[i].path === win.current) {
+                var maxX = Math.max(0, stripFlick.contentWidth - stripFlick.width)
+                stripScroll.to = Math.max(0, Math.min(maxX,
+                    20 + i * 78 - stripFlick.width / 2 + 36))
+                stripScroll.restart()
+                return
+            }
+    }
+    function moveSelection(dir) {
+        var items = win.visibleItems()
+        if (items.length === 0) return
+        var at = -1
+        for (var i = 0; i < items.length; i++)
+            if (items[i].path === win.selected) at = i
+        var next = at < 0 ? 0
+                   : Math.max(0, Math.min(items.length - 1, at + dir))
+        win.selected = items[next].path
+        win.meta = Photos.metadata(win.selected)
+    }
+    function step(dir) {
+        var items = win.visibleItems()
+        var at = -1
+        for (var i = 0; i < items.length; i++)
+            if (items[i].path === win.current) at = i
+        if (at < 0 || items.length === 0) return
+        win.openPhoto(items[(at + dir + items.length) % items.length].path)
+    }
+    function edit(op) {
+        var dest = Photos.editCopy(win.current, op)
+        if (dest) win.openPhoto(dest)
+    }
+    Connections {
+        target: Photos
+        function onChanged() {
+            win.rebuildRows()
+            if (win.current) win.meta = Photos.metadata(win.current)
+        }
+    }
+    Timer { id: rowsTimer; interval: 60; onTriggered: win.rebuildRows() }
+    onQueryChanged: rebuildRows()
+    onSectionChanged: rebuildRows()
+    onBrowseModeChanged: { if (win.browseMode !== "all") win.sortMode = "date"; rebuildRows() }
+    onSortModeChanged: rebuildRows()
+    onRowTargetChanged: rebuildRows()
+
+    // ---- drawn icons (original strokes, no emoji, no icon font) ------
+    component Icon: Canvas {
+        id: icon
+        property string kind: ""
+        property color stroke: Theme.text
+        property bool filled: false
+        width: 18; height: 18
+        onKindChanged: requestPaint()
+        onStrokeChanged: requestPaint()
+        onFilledChanged: requestPaint()
+        onPaint: {
+            var c = getContext("2d")
+            c.reset(); c.scale(width / 18, height / 18)
+            c.strokeStyle = icon.stroke
+            c.fillStyle = icon.stroke
+            c.lineWidth = 1.6
+            c.lineCap = "round"; c.lineJoin = "round"
+            var k = icon.kind
+            if (k === "heart") {
+                c.beginPath()
+                c.moveTo(9, 15.5)
+                c.bezierCurveTo(2.5, 11, 2, 7.5, 4, 5)
+                c.bezierCurveTo(5.6, 3.2, 8.4, 3.6, 9, 5.4)
+                c.bezierCurveTo(9.6, 3.6, 12.4, 3.2, 14, 5)
+                c.bezierCurveTo(16, 7.5, 15.5, 11, 9, 15.5)
+                c.closePath()
+                if (icon.filled) c.fill(); else c.stroke()
+            } else if (k === "search") {
+                c.beginPath(); c.arc(8, 8, 5, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(11.8, 11.8); c.lineTo(15.5, 15.5); c.stroke()
+            } else if (k === "info") {
+                c.beginPath(); c.arc(9, 9, 7, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(9, 8.2); c.lineTo(9, 12.6); c.stroke()
+                c.beginPath(); c.arc(9, 5.4, 1, 0, Math.PI * 2); c.fill()
+            } else if (k === "refresh") {
+                c.beginPath(); c.arc(9, 9, 6, -0.4, Math.PI * 1.45); c.stroke()
+                c.beginPath(); c.moveTo(15.4, 3.4); c.lineTo(15.2, 7.2)
+                c.lineTo(11.6, 6.4); c.stroke()
+            } else if (k === "chevron-left" || k === "chevron-right") {
+                var d = k === "chevron-left" ? 1 : -1
+                c.beginPath()
+                c.moveTo(9 + 3.4 * d, 3.5); c.lineTo(9 - 3.4 * d, 9)
+                c.lineTo(9 + 3.4 * d, 14.5); c.stroke()
+            } else if (k === "x") {
+                c.beginPath(); c.moveTo(4.5, 4.5); c.lineTo(13.5, 13.5)
+                c.moveTo(13.5, 4.5); c.lineTo(4.5, 13.5); c.stroke()
+            } else if (k === "plus") {
+                c.beginPath(); c.moveTo(9, 3.5); c.lineTo(9, 14.5)
+                c.moveTo(3.5, 9); c.lineTo(14.5, 9); c.stroke()
+            } else if (k === "grid") {
+                c.strokeRect(3, 3, 5.6, 5.6); c.strokeRect(9.4, 3, 5.6, 5.6)
+                c.strokeRect(3, 9.4, 5.6, 5.6); c.strokeRect(9.4, 9.4, 5.6, 5.6)
+            } else if (k === "image") {
+                c.strokeRect(2.5, 3.5, 13, 11)
+                c.beginPath(); c.arc(6.2, 7, 1.4, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(3, 14); c.lineTo(7.5, 9.5)
+                c.lineTo(10.5, 12); c.lineTo(12.5, 10); c.lineTo(15, 14); c.stroke()
+            } else if (k === "clock") {
+                c.beginPath(); c.arc(9, 9, 6.8, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(9, 5.6); c.lineTo(9, 9); c.lineTo(12, 10.6); c.stroke()
+            } else if (k === "folder") {
+                c.beginPath()
+                c.moveTo(2.5, 5); c.lineTo(7, 5); c.lineTo(8.6, 7)
+                c.lineTo(15.5, 7); c.lineTo(15.5, 14); c.lineTo(2.5, 14)
+                c.closePath(); c.stroke()
+            } else if (k === "sliders") {
+                // Unrolled: Qt 6.4 qmlcachegen segfaults on the
+                // array+indexed-loop form inside an inline component.
+                c.beginPath(); c.moveTo(2.5, 5); c.lineTo(15.5, 5); c.stroke()
+                c.beginPath(); c.moveTo(2.5, 9); c.lineTo(15.5, 9); c.stroke()
+                c.beginPath(); c.moveTo(2.5, 13); c.lineTo(15.5, 13); c.stroke()
+                c.fillStyle = Theme.dark ? "#2a2a31" : "#ffffff"
+                c.beginPath(); c.arc(6, 5, 2.1, 0, Math.PI * 2); c.fill(); c.stroke()
+                c.beginPath(); c.arc(12, 9, 2.1, 0, Math.PI * 2); c.fill(); c.stroke()
+                c.beginPath(); c.arc(8, 13, 2.1, 0, Math.PI * 2); c.fill(); c.stroke()
+            } else if (k === "trash") {
+                c.beginPath(); c.moveTo(3, 5); c.lineTo(15, 5)
+                c.moveTo(7, 5); c.lineTo(7.4, 3); c.lineTo(10.6, 3); c.lineTo(11, 5)
+                c.moveTo(4.6, 5); c.lineTo(5.4, 15); c.lineTo(12.6, 15); c.lineTo(13.4, 5)
+                c.stroke()
+            } else if (k === "share") {
+                c.beginPath(); c.moveTo(9, 12); c.lineTo(9, 2.8)
+                c.moveTo(5.6, 5.8); c.lineTo(9, 2.6); c.lineTo(12.4, 5.8); c.stroke()
+                c.beginPath(); c.moveTo(4, 8.5); c.lineTo(4, 15.2)
+                c.lineTo(14, 15.2); c.lineTo(14, 8.5); c.stroke()
+            } else if (k === "library") {
+                c.strokeRect(4.5, 3.5, 11, 11); c.beginPath()
+                c.moveTo(2.5, 6); c.lineTo(2.5, 15.5); c.lineTo(13, 15.5); c.stroke()
+                c.beginPath(); c.arc(8, 7.5, 1.3, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(5, 14); c.lineTo(9, 10); c.lineTo(11.5, 12.5)
+                c.lineTo(13.5, 10.5); c.lineTo(15.5, 14); c.stroke()
+            } else if (k === "collections") {
+                c.strokeRect(6, 3, 9, 9); c.beginPath()
+                c.moveTo(3, 6); c.lineTo(3, 15); c.lineTo(12, 15); c.stroke()
+            } else if (k === "map") {
+                c.beginPath(); c.moveTo(6, 3); c.lineTo(12, 5); c.lineTo(16, 3)
