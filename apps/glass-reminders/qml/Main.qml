@@ -426,3 +426,110 @@ GlassWindow {
                                     height: Theme.sidebarRow; radius: 8
                                     color: win.mode === "list"
                                            && win.selectedListId === modelData.id
+                                        ? Theme.selection
+                                        : listArea.containsMouse ? Theme.hover
+                                                                 : "transparent"
+                                    Rectangle { anchors.left: parent.left
+                                                anchors.leftMargin: 10
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 12; height: 12; radius: 6
+                                                color: listRow.modelData.color }
+                                    Text { anchors.left: parent.left
+                                           anchors.leftMargin: 32
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           width: parent.width - 96
+                                           text: listRow.modelData.name
+                                           color: win.mode === "list"
+                                               && win.selectedListId === listRow.modelData.id
+                                               ? Theme.accent : Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.weight: win.mode === "list"
+                                               && win.selectedListId === listRow.modelData.id
+                                               ? Font.DemiBold : Font.Normal
+                                           elide: Text.ElideRight }
+                                    Text { anchors.right: parent.right
+                                           anchors.rightMargin: 34
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           text: listRow.modelData.openCount
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.subhead }
+                                    GlassIconButton {
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 2
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        implicitWidth: 28; implicitHeight: 24
+                                        icon: "more"; label: qsTr("Edit list")
+                                        visible: listArea.containsMouse
+                                            || (win.mode === "list"
+                                                && win.selectedListId
+                                                   === listRow.modelData.id)
+                                        onClicked: win.openListEditor(listRow.modelData) }
+                                    MouseArea { id: listArea; anchors.fill: parent
+                                                hoverEnabled: true; z: -1
+                                                onClicked: {
+                                                    win.mode = "list"
+                                                    win.selectedListId = listRow.modelData.id
+                                                    win.selectedId = ""
+                                                } }
+                                    Accessible.role: Accessible.ListItem
+                                    Accessible.name: modelData.name
+                                } }
+                        }
+
+                        Rectangle {
+                            visible: height > 4; clip: true
+                            width: parent.width; radius: 12
+                            color: Theme.grouped
+                            opacity: win.listEditorOpen ? 1 : 0
+                            height: win.listEditorOpen
+                                    ? listEditorCol.implicitHeight + 24 : 0
+                            Behavior on height { NumberAnimation {
+                                duration: Theme.springMs
+                                easing.type: Easing.OutCubic } }
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.fadeMs } }
+                            Column { id: listEditorCol
+                                     anchors.left: parent.left
+                                     anchors.right: parent.right
+                                     anchors.top: parent.top; anchors.margins: 12
+                                     spacing: 10
+                                Text { text: win.editingListId.length > 0
+                                           ? qsTr("Edit List") : qsTr("New List")
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: 14
+                                       font.weight: Font.DemiBold }
+                                GlassTextField { id: listNameField
+                                                 width: parent.width
+                                                 placeholder: qsTr("List name")
+                                                 onAccepted: win.saveList() }
+                                Flow { width: parent.width; spacing: 8
+                                    Repeater { model: win.palette
+                                        Rectangle {
+                                            required property string modelData
+                                            width: 24; height: 24; radius: 12
+                                            color: modelData
+                                            border.color: win.editListColor === modelData
+                                                ? Theme.text : Theme.hairline
+                                            border.width: win.editListColor === modelData
+                                                ? 2 : 1
+                                            GlassIcon { anchors.centerIn: parent
+                                                   visible: win.editListColor
+                                                            === parent.modelData
+                                                   name: "check"
+                                                   width: 13; height: 13
+                                                   color: "white" }
+                                            MouseArea { anchors.fill: parent
+                                                onClicked: win.editListColor
+                                                           = parent.modelData }
+                                        } } }
+                                Row { spacing: 8
+                                    GlassButton { label: qsTr("Save"); primary: true
+                                                  onClicked: win.saveList() }
+                                    GlassButton { label: qsTr("Cancel")
+                                        onClicked: win.listEditorOpen = false } }
+                                GlassButton {
+                                    visible: win.editingListId.length > 0
+                                             && Reminders.lists.length > 1
+                                    label: qsTr("Delete List"); danger: true
+                                    onClicked: {
