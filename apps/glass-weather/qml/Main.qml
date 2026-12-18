@@ -73,6 +73,9 @@ GlassWindow {
     property int _lastSel: 0
     property bool searchOpen: false
     property int clockTick: 0 // bumps each minute for place-local times
+    // Quota-aware auto-refresh while open (30 min; backend serialises).
+    Timer { interval: 30 * 60 * 1000; running: true; repeat: true
+            onTriggered: Weather.refreshAll() }
     Timer { interval: 30000; running: true; repeat: true
             onTriggered: win.clockTick++ }
     function placeTime(p) {
