@@ -1,0 +1,174 @@
+// glass-alarmd -- background alarm daemon for Glass Clock.
+//
+// Reads the SAME alarms.json the Clock app writes (see ../src/alarmstore.h
+// for the shared format/location), watches it for changes, and fires due
+// alarms as org.freedesktop.Notifications desktop notifications with a
+// Snooze action, plus alarm sound when a sound file actually exists.
+//
+// Behaviour contract (also in README.md):
+//  * Repeat days and one-time ("never") alarms honoured; a one-time alarm
+//    disables itself in alarms.json after firing, like the app does.
+//  * Missed alarms: an occurrence up to GLASS_ALARMD_MISSED_WINDOW_MIN
+//    (default 15) minutes late still fires, labelled missed -- this covers
+//    daemon restart and suspend/resume. Older occurrences (up to 24 h,
+//    and only ones after the daemon last ran / the alarm was armed) are
+//    recorded as missed in alarmd-state.json and do NOT fire. On the
+//    very first run there is no lastRun, so only a <=2-minute-old
+//    occurrence fires; anything older is baselined silently rather than
+//    ringing for an alarm set before the daemon existed.
+//  * An alarm armed (added/edited/enabled) after today's occurrence does
+//    not fire for that past occurrence (armedAt guard).
+//  * Snooze: notification action (and the app's Snooze button) write
+//    snooze.json {alarmId,label,fireAt}; the daemon fires it 9 min later.
+//  * Sound: settings.json "alarmSoundFile", else $GLASS_ALARM_SOUND, else
+//    the freedesktop alarm sound if installed; played via paplay/pw-play/
+//    ffplay/aplay, whichever exists. No file or no player = logged no-op,
+//    never faked.
+//  * No session bus: scheduling continues and every fire is logged with
+//    the honest delivery failure; nothing claims a notification was seen.
+//  * Owns org.glassos.AlarmDaemon on the session bus (single instance;
+//    the Clock UI checks ListNames -- no activation side effect -- to
+//    show running/not-running). D-Bus activation + systemd user unit are
+//    shipped alongside; packaging wires them at ISO time.
+//  * Honest gaps: no RTC/suspend wake (the machine must be awake; a
+//    suspended machine fires on resume within the missed window), no
+//    timer/stopwatch handling (Clock-app only, still labelled there).
+#include <QCoreApplication>
+#include <QDBusConnection>
+#include <QDBusInterface>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QFileSystemWatcher>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QMap>
+#include <QProcess>
+#include <QSocketNotifier>
+#include <QSaveFile>
+#include <QStandardPaths>
+#include <QTimer>
+#include <csignal>
+#include <cstdio>
+#include <unistd.h>
+
+#include "alarmstore.h"
+
+using namespace GlassAlarm;
+
+namespace {
+void logLine(const QString& msg) {
+    std::fprintf(stdout, "[glass-alarmd %s] %s\n",
+                 qPrintable(QDateTime::currentDateTime().toString(
+                     QStringLiteral("yyyy-MM-dd HH:mm:ss"))),
+                 qPrintable(msg));
+    std::fflush(stdout);
+}
+QJsonObject loadJsonObject(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    return doc.isObject() ? doc.object() : QJsonObject{};
+}
+bool saveJsonObject(const QString& path, const QJsonObject& obj) {
+    QDir().mkpath(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    f.write(QJsonDocument(obj).toJson());
+    return f.commit();
+}
+int missedWindowMinutes() {
+    bool ok = false;
+    const int v = QString::fromLocal8Bit(
+        qgetenv("GLASS_ALARMD_MISSED_WINDOW_MIN")).toInt(&ok);
+    return ok && v >= 0 ? v : 15;
+}
+} // namespace
+
+class AlarmDaemon : public QObject {
+    Q_OBJECT
+    Q_CLASSINFO("D-Bus Interface", "org.glassos.AlarmDaemon")
+public:
+    explicit AlarmDaemon(QObject* parent = nullptr) : QObject(parent) {
+        m_missedWindowMin = missedWindowMinutes();
+        loadState();
+        m_firstRun = !m_lastRun.isValid();
+
+        m_debounce.setSingleShot(true);
+        m_debounce.setInterval(200);
+        connect(&m_debounce, &QTimer::timeout, this, [this] {
+            reload(QStringLiteral("file changed"));
+        });
+        connect(&m_watcher, &QFileSystemWatcher::fileChanged, this,
+                [this](const QString&) { m_debounce.start(); });
+        connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this,
+                [this](const QString&) { m_debounce.start(); });
+
+        m_timer.setSingleShot(true);
+        connect(&m_timer, &QTimer::timeout, this, [this] { evaluate(false); });
+
+        setupBus();
+        reload(QStringLiteral("startup")); // evaluate suppressed while constructing
+        m_constructing = false;
+        evaluate(true);
+    }
+
+    // org.glassos.AlarmDaemon.Status() -> human-readable one-liner.
+    Q_SCRIPTABLE QString Status() const {
+        QString s = QStringLiteral("glass-alarmd running; %1 alarm(s), %2 enabled")
+                        .arg(m_alarms.size()).arg(enabledCount());
+        if (m_nextAt.isValid())
+            s += QStringLiteral("; next %1 (%2)")
+                     .arg(m_nextAt.toString(QStringLiteral("yyyy-MM-dd HH:mm")),
+                          m_nextWhat);
+        else
+            s += QStringLiteral("; no upcoming alarm");
+        return s;
+    }
+    Q_SCRIPTABLE bool Ping() const { return true; }
+
+private:
+    int enabledCount() const {
+        int n = 0;
+        for (const Alarm& a : m_alarms) if (a.enabled && a.isValid()) ++n;
+        return n;
+    }
+
+    void setupBus() {
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        if (!bus.isConnected()) {
+            logLine(QStringLiteral(
+                "no session bus: notifications cannot be delivered; "
+                "scheduling continues and fires will be logged"));
+            return;
+        }
+        if (!bus.registerObject(QStringLiteral("/org/glassos/AlarmDaemon"), this,
+                                QDBusConnection::ExportScriptableSlots))
+            logLine(QStringLiteral("warning: could not register D-Bus object"));
+        if (!bus.registerService(QStringLiteral("org.glassos.AlarmDaemon"))) {
+            logLine(QStringLiteral(
+                "org.glassos.AlarmDaemon already owned -- another instance "
+                "is running; exiting"));
+            QTimer::singleShot(0, qApp, &QCoreApplication::quit);
+            return;
+        }
+        // Notification action callbacks (Snooze / Dismiss).
+        bus.connect(QStringLiteral("org.freedesktop.Notifications"),
+                    QStringLiteral("/org/freedesktop/Notifications"),
+                    QStringLiteral("org.freedesktop.Notifications"),
+                    QStringLiteral("ActionInvoked"), this,
+                    SLOT(onActionInvoked(uint, QString)));
+        logLine(QStringLiteral("session bus connected; owns org.glassos.AlarmDaemon"));
+    }
+
+    void loadState() {
+        const QJsonObject s = loadJsonObject(statePath());
+        m_lastRun = QDateTime::fromString(
+            s.value(QStringLiteral("lastRun")).toString(), Qt::ISODate);
+        for (const QJsonValue& v : s.value(QStringLiteral("fired")).toArray())
+            m_fired << v.toString();
+        m_missed = s.value(QStringLiteral("missed")).toArray();
+    }
+    void saveState() {
+        while (m_fired.size() > 200) m_fired.removeFirst();
