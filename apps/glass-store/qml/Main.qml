@@ -492,8 +492,15 @@ GlassWindow {
                                color: Qt.rgba(1, 1, 1, 0.78); font.family: Theme.font
                                font.pixelSize: Theme.title3; lineHeight: 1.35 }
                         Item { width: 1; height: 6 }
-                        Rectangle { width: heroBtn.implicitWidth + 32; height: 32
+                        Rectangle { id: heroBrowseBtn
+                                    width: heroBtn.implicitWidth + 32; height: 32
                                     radius: 16; color: "white"
+                                    objectName: "localFocus"
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed: win.page = "categories"
+                                    Keys.onReturnPressed: win.page = "categories"
+                                    border.width: heroBrowseBtn.activeFocus ? 2 : 0
+                                    border.color: Theme.accent
                             Text { id: heroBtn; anchors.centerIn: parent
                                    text: qsTr("Browse categories"); color: "#1b1b4d"
                                    font.family: Theme.font
@@ -507,8 +514,15 @@ GlassWindow {
                 // ---------- Editorial cards ----------
                 Row { visible: win.page === "discover"
                       width: parent.width; spacing: 20
-                    Rectangle { width: (parent.width - 20) / 2; height: 196
+                    Rectangle { id: createCard
+                                width: (parent.width - 20) / 2; height: 196
                                 radius: 18; clip: true
+                                objectName: "localFocus"
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: win.openCategory("create", "Create")
+                                Keys.onReturnPressed: win.openCategory("create", "Create")
+                                border.width: createCard.activeFocus ? 2 : 0
+                                border.color: Theme.accent
                                 color: Theme.dark ? Qt.rgba(1, 1, 1, 0.06)
                                                   : Qt.rgba(0, 0, 0, 0.035)
                         Rectangle { width: 190; height: 190; radius: 95
@@ -539,8 +553,15 @@ GlassWindow {
                                     onClicked: win.openCategory("create", "Create") }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Create") }
-                    Rectangle { width: (parent.width - 20) / 2; height: 196
+                    Rectangle { id: compatCard
+                                width: (parent.width - 20) / 2; height: 196
                                 radius: 18; clip: true
+                                objectName: "localFocus"
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: win.page = "compat"
+                                Keys.onReturnPressed: win.page = "compat"
+                                border.width: compatCard.activeFocus ? 2 : 0
+                                border.color: Theme.accent
                                 color: Theme.dark ? Qt.rgba(1, 1, 1, 0.06)
                                                   : Qt.rgba(0, 0, 0, 0.035)
                         Rectangle { width: 190; height: 190; radius: 95
