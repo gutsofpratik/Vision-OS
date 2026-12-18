@@ -22,9 +22,12 @@
 // (modified|deleted) + conflictEtag, extraProps / rawSubcomponents /
 // rawTimezones (unmodelled iCalendar data carried verbatim).
 // Account config (server/user/email/calendars, never the password)
-// lives in caldav.json; the password comes from QtKeychain when the
-// build has it, else GLASS_CALDAV_PASSWORD, else a 0600 file in the
-// app data folder — passwordSource labels which, honestly.
+// lives in caldav.json. The password is never persisted in
+// plaintext: QtKeychain when the build has it, else
+// GLASS_CALDAV_PASSWORD, else memory-only for this session (typed
+// again next launch) — passwordSource labels which, honestly. A
+// plaintext password file left by an older build is read into
+// memory once at startup and deleted.
 //
 // Event map fields: id, title, date (ISO), time / endTime ("HH:MM",
 // empty = all day), location, notes, color (blue|violet|green|orange|
@@ -177,16 +180,35 @@ private:
     // CalDAV internals (backend.cpp).
     QString selfEmail() const;
     void loadSyncState();
-    void saveSyncState();
-    void resolvePassword(std::function<void(const QString&)> cb);
+    bool saveSyncState();
+    // Detaches synced events/tombstones/calendars from the account
+    // (events stay as local copies). Used by removeAccount and by
+    // connectAccount when the account identity changes, so one
+    // account's events are never pushed with another's credentials.
+    void detachSynced();
+    // cb(password, error): error names a keychain failure (locked,
+    // no backend) distinctly from "no password stored" (both empty).
+    void resolvePassword(
+        std::function<void(const QString&, const QString&)> cb);
     void storePassword(const QString& password,
                        std::function<void(bool, const QString&)> cb);
     void startSync();
+    // A stale run (account removed/changed mid-sync) unwinds here:
+    // releases the syncing flag if it still owns it and honours a
+    // queued rerun for the new account.
+    void syncRunStale(int generation);
     QVariantList m_events; QString m_error;
     CalDavClient m_caldav;
     QVariantMap m_account;      // server,user,email,defaultCalendarHref
     QVariantList m_calendars;   // {href,name,color,components}
     QVariantList m_tombstones;  // {href,etag,calendarHref,uid}
     QString m_lastSync, m_syncStatus, m_syncError, m_passwordSource;
+    QString m_sessionPassword; // memory only, never written to disk
     bool m_syncing = false;
+    bool m_syncQueued = false; // syncNow/connect during a run: rerun
+    // Bumped on remove/connect; a sync run whose generation no
+    // longer matches must not touch state (its requests may still
+    // be in flight with the old account's credentials).
+    int m_syncGeneration = 0;
+    int m_activeSyncGeneration = -1;
 };
