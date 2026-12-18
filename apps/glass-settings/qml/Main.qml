@@ -136,3 +136,117 @@ GlassWindow {
                         name: "search"; width: 14; height: 14; color: Theme.muted }
                     TextInput { id: searchInput; anchors.fill: parent
                         anchors.leftMargin: 30; anchors.rightMargin: 12
+                        verticalAlignment: TextInput.AlignVCenter; clip: true
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        onAccepted: {
+                            var hits = Backend.search(text)
+                            if (hits.length > 0) win.openResult(hits[0])
+                        }
+                        Keys.onEscapePressed: text = "" }
+                    Text { visible: searchInput.text.length === 0
+                        anchors.left: parent.left; anchors.leftMargin: 30
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Search"); color: Theme.muted
+                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    Rectangle { visible: searchInput.text.length > 0
+                        width: 18; height: 18; radius: 9
+                        anchors.right: parent.right; anchors.rightMargin: 7
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.capsuleHover
+                        GlassIcon { anchors.centerIn: parent; name: "x"
+                                    width: 10; height: 10
+                                    color: Theme.muted }
+                        MouseArea { anchors.fill: parent
+                                    anchors.margins: -4
+                                    onClicked: searchInput.text = "" } } }
+                Item { width: 1; height: 10 }
+                // Software Update row (no fake badge: checks live in
+                // General / Store, nothing claims an update exists).
+                Rectangle { width: parent.width; height: 44; radius: 9
+                    color: updateArea.containsMouse ? Theme.hover : "transparent"
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
+                    PaneIcon { pane: "General"; width: 24; height: 24
+                               radius: 6
+                               anchors.left: parent.left
+                               anchors.leftMargin: 7
+                               anchors.verticalCenter: parent.verticalCenter }
+                    Column { anchors.left: parent.left; anchors.leftMargin: 40
+                             anchors.verticalCenter: parent.verticalCenter
+                             spacing: 1
+                        Text { text: qsTr("Software Update"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               font.weight: Font.DemiBold }
+                        Text { text: qsTr("Check for updates")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead } }
+                    GlassIcon { anchors.right: parent.right
+                                anchors.rightMargin: 10
+                                anchors.verticalCenter: parent.verticalCenter
+                                name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted }
+                    MouseArea { id: updateArea; anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: win.goPane("General") } }
+                Item { width: 1; height: 6 }
+                Repeater { model: Backend.paneGroups()
+                    delegate: Column { id: grp
+                        required property var modelData
+                        required property int index
+                        width: parent ? parent.width : 208; spacing: 2
+                        Item { visible: grp.index > 0
+                               width: 1; height: 7 }
+                        Rectangle { visible: grp.index > 0
+                            width: parent.width - 16; height: 1
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            color: Theme.separator }
+                        Item { visible: grp.index > 0
+                               width: 1; height: 7 }
+                        Text { visible: grp.modelData.title.length > 0
+                               text: grp.modelData.title
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               font.weight: Font.DemiBold
+                               leftPadding: 10; topPadding: 14; bottomPadding: 4 }
+                        Repeater { model: grp.modelData.panes
+                            delegate: Rectangle { id: item
+                                required property string modelData
+                                width: parent ? parent.width : 208
+                                height: 32; radius: 8
+                                color: win.pane === item.modelData && search.text.length === 0
+                                       ? Theme.accent
+                                       : (area.containsMouse ? Theme.hover : "transparent")
+                                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                PaneIcon { pane: item.modelData
+                                           width: 24; height: 24; radius: 6
+                                           anchors.left: parent.left; anchors.leftMargin: 7
+                                           anchors.verticalCenter: parent.verticalCenter }
+                                Text { anchors.left: parent.left; anchors.leftMargin: 40
+                                       anchors.right: parent.right
+                                       anchors.rightMargin: 8
+                                       elide: Text.ElideRight
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       text: item.modelData
+                                       color: win.pane === item.modelData && search.text.length === 0
+                                              ? "white" : Theme.text
+                                       font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                       font.weight: win.pane === item.modelData
+                                                    ? Font.DemiBold : Font.Normal }
+                                MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+                                            cursorShape: Qt.PointingHandCursor
+                                            onClicked: { win.goPane(item.modelData); search.text = "" } }
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: item.modelData } } } } } } }
+    Item { id: content; anchors.top: parent.top; anchors.bottom: parent.bottom
+           anchors.left: sidebar.right; anchors.leftMargin: 8
+           anchors.right: parent.right
+        Row { visible: search.text.length === 0
+              anchors.top: parent.top; anchors.topMargin: 14
+              anchors.left: parent.left; anchors.leftMargin: 20
+              spacing: 12
+            GlassGroup {
+                GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
+                                  enabled: win.history.length > 0
