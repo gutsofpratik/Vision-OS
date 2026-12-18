@@ -616,3 +616,142 @@ GlassWindow {
                    : key.label.length === 3 ? 15
                    : key.label.length === 2 ? 17
                    : key.keyH >= 50 ? 24 : 20
+               font.weight: Font.Medium }
+        // Drawn delete glyph, never a font character.
+        Canvas { id: backGlyph; anchors.centerIn: parent; width: 24; height: 24
+                 visible: key.act === "back"
+                 onPaint: {
+                     var ctx = getContext("2d"); ctx.reset()
+                     ctx.strokeStyle = key.fg; ctx.lineWidth = 1.7
+                     ctx.lineCap = "round"; ctx.lineJoin = "round"
+                     ctx.beginPath()
+                     ctx.moveTo(9, 5); ctx.lineTo(20, 5); ctx.lineTo(20, 19)
+                     ctx.lineTo(9, 19); ctx.lineTo(3.5, 12); ctx.closePath()
+                     ctx.stroke()
+                     ctx.beginPath()
+                     ctx.moveTo(12, 9); ctx.lineTo(17, 15)
+                     ctx.moveTo(17, 9); ctx.lineTo(12, 15); ctx.stroke()
+                 } }
+        Connections { target: key
+                      function onFgChanged() { backGlyph.requestPaint() } }
+        MouseArea { id: keyArea; anchors.fill: parent; hoverEnabled: true
+                    enabled: key.keyEnabled
+                    onClicked: key.tapped(key.act) }
+        Accessible.role: Accessible.Button
+        Accessible.name: key.act === "back" ? qsTr("Delete") : key.label
+    }
+
+    component UnitRow: Rectangle {
+        id: unitRow
+        property string symbol: ""
+        property string name: ""
+        property bool selected: false
+        signal tapped()
+        width: parent ? parent.width : 200; height: 28; radius: 8
+        color: unitRow.selected ? Theme.sidebarSelection
+             : unitArea.containsMouse ? Theme.hover : "transparent"
+        Text { anchors.left: parent.left; anchors.leftMargin: 10
+               anchors.verticalCenter: parent.verticalCenter
+               width: 58; elide: Text.ElideRight; text: unitRow.symbol
+               color: unitRow.selected ? Theme.accent : Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize
+               font.weight: Font.DemiBold }
+        Text { anchors.left: parent.left; anchors.leftMargin: 74
+               anchors.right: parent.right; anchors.rightMargin: 28
+               anchors.verticalCenter: parent.verticalCenter
+               elide: Text.ElideRight; text: unitRow.name; color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.callout }
+        Text { visible: unitRow.selected; text: "✓"
+               anchors.right: parent.right; anchors.rightMargin: 10
+               anchors.verticalCenter: parent.verticalCenter
+               color: Theme.accent; font.family: Theme.font
+               font.pixelSize: Theme.fontSize; font.weight: Font.Bold }
+        MouseArea { id: unitArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: unitRow.tapped() }
+        Accessible.role: Accessible.ListItem; Accessible.name: unitRow.name
+    }
+
+    // Small glass capsule button (sidebar toggle, programmer toggles).
+    component CapsuleBtn: Rectangle {
+        id: cap
+        property string label: ""
+        property bool selected: false
+        signal tapped()
+        width: capText.implicitWidth + 22; height: 26; radius: 13
+        color: cap.selected ? Theme.selection
+             : capArea.containsMouse ? Theme.capsuleHover : Theme.capsule
+        border.color: Theme.hairline; border.width: 1
+        scale: capArea.pressed && !Theme.reduceMotion ? 0.96 : 1
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : 80
+            easing.type: Easing.OutCubic } }
+        Text { id: capText; anchors.centerIn: parent; text: cap.label
+               color: cap.selected ? Theme.accent : Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               font.weight: cap.selected ? Font.DemiBold : Font.Normal }
+        MouseArea { id: capArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: cap.tapped() }
+        Accessible.role: Accessible.Button; Accessible.name: cap.label
+    }
+
+    // ================= top bar =================
+    Item {
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right; height: 44; z: 20
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        zoomEnabled: false; fullScreenEnabled: false
+                        onCloseClicked: win.closeWindow()
+                        onMinimiseClicked: win.minimiseWindow()
+                        onZoomClicked: {} }
+        // History sidebar toggle (drawn sidebar glyph in a capsule).
+        Rectangle {
+            id: sidebarBtn
+            anchors.left: parent.left; anchors.leftMargin: 96
+            anchors.verticalCenter: parent.verticalCenter
+            width: 36; height: 26; radius: 13
+            color: win.showTape ? Theme.selection
+                 : sidebarArea.containsMouse ? Theme.capsuleHover : Theme.capsule
+            border.color: Theme.hairline; border.width: 1
+            Canvas { id: sidebarGlyph; anchors.centerIn: parent
+                     width: 18; height: 14
+                onPaint: {
+                    var ctx = getContext("2d"); ctx.reset()
+                    ctx.strokeStyle = win.showTape ? Theme.accent : Theme.text
+                    ctx.lineWidth = 1.4; ctx.lineJoin = "round"
+                    ctx.strokeRect(1, 1, 16, 12)
+                    ctx.beginPath(); ctx.moveTo(6.5, 1); ctx.lineTo(6.5, 13); ctx.stroke()
+                } }
+            Connections { target: win
+                          function onShowTapeChanged() {
+                              sidebarGlyph.requestPaint() } }
+            Connections { target: Theme
+                          function onDarkChanged() {
+                              sidebarGlyph.requestPaint()
+                              modeGlyph.requestPaint() } }
+            MouseArea { id: sidebarArea; anchors.fill: parent; hoverEnabled: true
+                        onClicked: { win.showTape = !win.showTape
+                                     win.applySize(); win.savePrefs() } }
+            Accessible.role: Accessible.Button; Accessible.name: qsTr("History")
+        }
+        Text { anchors.left: sidebarBtn.right; anchors.leftMargin: 12
+               anchors.verticalCenter: parent.verticalCenter
+               visible: win.mode === "convert" || win.mode === "notes"
+               text: win.mode === "convert" ? qsTr("Convert") : qsTr("Math Notes")
+               color: Theme.text; font.family: Theme.font
+               font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
+        // Mode button: circular glass, drawn mini-calculator glyph.
+        Rectangle {
+            id: modeBtn
+            anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: 30; height: 30; radius: 15
+            color: modeMenu.shown ? Theme.selection
+                 : modeArea.containsMouse ? Theme.capsuleHover : Theme.capsule
+            border.color: Theme.hairline; border.width: 1
+            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+            Canvas { id: modeGlyph; anchors.centerIn: parent
+                     width: 15; height: 18
+                onPaint: {
+                    var ctx = getContext("2d"); ctx.reset()
