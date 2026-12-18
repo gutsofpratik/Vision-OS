@@ -30,7 +30,8 @@ GlassPanel {
             font.family: Theme.font; font.pixelSize: 11
             horizontalAlignment: Text.AlignRight }
         Text { width: parent.width - 82; text: parent.value; color: Theme.text
-            font.family: Theme.font; font.pixelSize: 11; wrapMode: Text.Wrap }
+            font.family: Theme.font; font.pixelSize: Theme.subhead
+            wrapMode: Text.WrapAnywhere }
     }
     Flickable { anchors.fill: parent; clip: true
         contentHeight: col.implicitHeight + 28
@@ -55,7 +56,8 @@ GlassPanel {
                 wrapMode: Text.Wrap }
             Text { width: parent.width
                 text: (root.info.kind || "") + " · " + (root.info.size || "")
-                color: Theme.muted; font.family: Theme.font; font.pixelSize: 11 }
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.subhead; elide: Text.ElideRight }
             Rectangle { width: parent.width; height: 1; color: Theme.separator }
             MetaRow { label: qsTr("Modified"); value: root.info.modified || "—" }
             MetaRow { label: qsTr("Created"); value: root.info.created || "—" }
@@ -73,10 +75,13 @@ GlassPanel {
                 Repeater { model: root.currentTags
                     delegate: Rectangle { id: chip
                         required property string modelData
-                        width: chipText.implicitWidth + 30; height: 24; radius: 12
+                        width: Math.min(chipText.implicitWidth + 30,
+                                        parent.width); height: 24; radius: 12
                         color: Theme.capsule; border.color: Theme.hairline; border.width: 1
                         Text { id: chipText; anchors.left: parent.left
                             anchors.leftMargin: 10
+                            anchors.right: parent.right
+                            anchors.rightMargin: 22; elide: Text.ElideRight
                             anchors.verticalCenter: parent.verticalCenter
                             text: chip.modelData; color: Theme.text
                             font.family: Theme.font; font.pixelSize: Theme.subhead }
