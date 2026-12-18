@@ -2,6 +2,7 @@
 #include <QGuiApplication>
 #include <QQmlApplicationEngine>
 #include <QUrl>
+#include <QQmlContext>
 #include "glassscreenshot.h"
 #include "filesmodel.h"
 #include <glasspreferences.h>
@@ -11,6 +12,9 @@ int main(int argc, char* argv[]) {
     app.setApplicationName(QStringLiteral("glass-files"));
     app.setDesktopFileName(QStringLiteral("org.glassos.Files"));
     QQmlApplicationEngine engine;
+    // Dock Trash/Downloads pass a location: trash:// or a folder path.
+    engine.rootContext()->setContextProperty(QStringLiteral("initialLocation"),
+        app.arguments().size() > 1 ? app.arguments().at(1) : QString());
     engine.addImportPath(QStringLiteral("qrc:/")); // QML singletons (Theme) live in qrc qmldir
 
     // loadFromModule cannot see the qrc-embedded module (not installed
