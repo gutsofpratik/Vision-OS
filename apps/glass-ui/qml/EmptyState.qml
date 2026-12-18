@@ -10,7 +10,8 @@ Column {
             name: root.icon; width: 28; height: 28; color: Theme.muted }
         Text { visible: root.icon.length === 0; anchors.centerIn: parent
             text: root.glyph; color: Theme.muted; font.pixelSize: Theme.largeTitle } }
-    Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.title
+    Text { width: parent.width; elide: Text.ElideRight
+           horizontalAlignment: Text.AlignHCenter; text: root.title
            color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
            font.weight: Font.DemiBold }
     Text { anchors.horizontalCenter: parent.horizontalCenter; text: root.detail
