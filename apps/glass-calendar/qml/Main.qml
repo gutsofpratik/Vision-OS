@@ -1282,3 +1282,98 @@ GlassWindow {
                             Accessible.name: qsTr("Edit date and time") }
                         Item { width: parent.width; clip: true
                             height: win.dateFieldsOpen ? 32 : 0
+                            Behavior on height { NumberAnimation {
+                                duration: Theme.springMs
+                                easing.type: Easing.OutCubic } }
+                        Row { width: parent.width; spacing: 6
+                            Field { id: insDate; width: 104; text: evDate.text
+                                placeholder: "YYYY-MM-DD"
+                                onTextChanged: evDate.text = text }
+                            Field { width: 70; text: evStart.text; placeholder: "09:00"
+                                visible: !win.editorAllDay
+                                onTextChanged: evStart.text = text }
+                            Field { width: 70; text: evEnd.text; placeholder: "10:00"
+                                visible: !win.editorAllDay
+                                onTextChanged: evEnd.text = text } } }
+                        Row { width: parent.width
+                            Text { width: parent.width - 54; height: 26
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("All day"); color: Theme.text
+                                font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                            GlassToggle { on: win.editorAllDay
+                                onToggled: value => win.editorAllDay = value } }
+                        Repeater { model: [
+                                { label: qsTr("Alert"), prop: "alertChoice",
+                                  opts: ["None","At time of event","5 minutes before",
+                                         "15 minutes before","30 minutes before",
+                                         "1 hour before","1 day before"] },
+                                { label: qsTr("Repeat"), prop: "repeatChoice",
+                                  opts: ["Never","Daily","Weekly","Monthly","Yearly"] },
+                                { label: qsTr("Travel Time"), prop: "travelChoice",
+                                  opts: ["None","15 minutes","30 minutes","1 hour"] } ]
+                            Row { id: pickRow; required property var modelData
+                                width: evCol.width
+                                Text { width: parent.width - 150; height: 26
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: pickRow.modelData.label; color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                Rectangle { width: 150; height: 26; radius: 8; color: Theme.hover
+                                    Text { anchors.centerIn: parent
+                                        text: win[pickRow.modelData.prop]
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12
+                                        elide: Text.ElideRight; width: parent.width - 16
+                                        horizontalAlignment: Text.AlignHCenter }
+                                    MouseArea { id: pickArea; anchors.fill: parent
+                                        onClicked: win.openPicker(pickArea.parent,
+                                            pickRow.modelData.prop,
+                                            win.pickerOpts(pickRow.modelData.opts)) } } } }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                            text: qsTr("Alert/repeat are saved as a note only — recurring occurrences do not appear yet and alerts need a daemon (backend-pending).")
+                            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.caption } } }
+                GlassPanel { visible: win.editorType === "event"
+                    width: parent.width; radius: 14; color: Theme.capsule; border.width: 0; height: 48
+                    Item { anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
+                        TextInput { id: insInvitees; anchors.fill: parent; clip: true
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize
+                            verticalAlignment: TextInput.AlignVCenter }
+                        Text { visible: insInvitees.text.length === 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Add Invitees"); color: Theme.muted
+                            font.family: Theme.font; font.pixelSize: Theme.fontSize } } }
+                GlassPanel { visible: win.editorType === "event"
+                    width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
+                    height: 64
+                    TextInput { id: insEvNotes; anchors.fill: parent; anchors.margins: 12
+                        clip: true; color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        onTextChanged: insNotes.text = text }
+                    Text { visible: insEvNotes.text.length === 0
+                        anchors.left: parent.left; anchors.leftMargin: 12; anchors.top: parent.top
+                        anchors.topMargin: 12
+                        text: qsTr("Add Notes, URL, or Attachments"); color: Theme.muted
+                        font.family: Theme.font; font.pixelSize: Theme.fontSize } }
+                // Reminder Date & Time / Organization
+                Column { visible: win.editorType === "reminder"; width: parent.width; spacing: 8
+                    SectionLabel { text: qsTr("Date & Time") }
+                    GlassPanel { width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
+                        height: remCol.implicitHeight + 24
+                        Column { id: remCol; anchors.fill: parent; anchors.margins: 12; spacing: 10
+                            Row { width: parent.width
+                                Column { width: parent.width - 54; spacing: 1
+                                    Text { text: qsTr("Date"); color: Theme.text
+                                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                    Text { text: evDate.text === Calendar.today
+                                               ? qsTr("Today")
+                                               : Calendar.dateLabel(evDate.text, "d MMM yyyy")
+                                        color: "#ff6482"; font.family: Theme.font; font.pixelSize: 12 } }
+                                GlassToggle { on: win.remDateOn
+                                    onToggled: value => win.remDateOn = value } }
+                            Rectangle { width: parent.width; height: 1; color: Theme.separator }
+                            Row { width: parent.width
+                                Column { width: parent.width - 54; spacing: 1
+                                    Text { text: qsTr("Time"); color: Theme.text
+                                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                    Text { text: win.fmt12(evStart.text); color: win.calRed
+                                        font.family: Theme.font; font.pixelSize: 12 } }
+                                GlassToggle { on: win.remTimeOn
