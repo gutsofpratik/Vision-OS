@@ -356,6 +356,11 @@ GlassWindow {
         color: btn.selected ? Qt.rgba(0.48, 0.63, 0.97, 0.38)
              : btnArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14)
              : "transparent"
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        scale: btnArea.pressed && !Theme.reduceMotion ? 0.92 : 1
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : 80
+            easing.type: Easing.OutCubic } }
         GlassIcon { visible: btn.icon.length > 0
                     anchors.centerIn: parent; name: btn.icon
                     width: 15; height: 15
@@ -558,7 +563,7 @@ GlassWindow {
                    text: (win.revision, win.width, win.height,
                           win.fontSize, win.current, win.titleText())
                    color: win.titlebarText; font.family: Theme.font
-                   font.pixelSize: 13; font.weight: Font.Bold
+                   font.pixelSize: Theme.fontSize; font.weight: Font.Bold
                    elide: Text.ElideRight
                    width: Math.min(implicitWidth,
                                    Math.max(120, win.width - 320)) } }
@@ -603,14 +608,14 @@ GlassWindow {
               anchors.verticalCenter: parent.verticalCenter
             Text { visible: win.statusText.length > 0
                    text: win.statusText; color: "#bcd2ff"
-                   font.family: Theme.font; font.pixelSize: 11
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
                    elide: Text.ElideMiddle; width: Math.min(implicitWidth, 260)
                    anchors.verticalCenter: parent.verticalCenter }
             Text { visible: win.statusText.length === 0
                             && (win.revision, win.tab && win.tab.cwd.length > 0)
                    text: (win.revision, win.tab) ? win.tab.cwd : ""
                    color: Qt.rgba(1, 1, 1, 0.55)
-                   font.family: Theme.monoFont; font.pixelSize: 11
+                   font.family: Theme.monoFont; font.pixelSize: Theme.subhead
                    elide: Text.ElideMiddle
                    width: Math.min(implicitWidth, 170)
                    anchors.verticalCenter: parent.verticalCenter }
@@ -620,7 +625,7 @@ GlassWindow {
                     delegate: Rectangle {
                         id: tabPill; required property var modelData
                         required property int index
-                        width: tabLabel.implicitWidth + 40; height: 26; radius: 13
+                        width: tabLabel.width + 40; height: 26; radius: 13
                         anchors.verticalCenter: parent.verticalCenter
                         color: tabPill.index === win.current
                                ? Qt.rgba(0.48, 0.63, 0.97, 0.38)
@@ -629,6 +634,10 @@ GlassWindow {
                         border.color: tabPill.index === win.current
                                ? Qt.rgba(0.48, 0.63, 0.97, 0.65)
                                : Qt.rgba(1, 1, 1, 0.14)
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
+                        Behavior on border.color { ColorAnimation {
+                            duration: Theme.fadeMs } }
                         Rectangle { width: 6; height: 6; radius: 3
                                     anchors.left: parent.left
                                     anchors.leftMargin: 9
@@ -645,7 +654,7 @@ GlassWindow {
                                    + (tabPill.modelData.panes.length > 1
                                       ? "  · " + tabPill.modelData.panes.length : "")
                                color: "#eef1f8"; font.family: Theme.font
-                               font.pixelSize: 12
+                               font.pixelSize: Theme.callout
                                font.weight: tabPill.index === win.current
                                    ? Font.DemiBold : Font.Normal
                                elide: Text.ElideRight
@@ -657,6 +666,8 @@ GlassWindow {
                                     color: tabCloseArea.containsMouse
                                            ? Qt.rgba(1, 1, 1, 0.16)
                                            : "transparent"
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.fadeMs } }
                             GlassIcon { anchors.centerIn: parent; name: "x"
                                         width: 10; height: 10
                                         color: Qt.rgba(1, 1, 1, 0.7) }
@@ -731,7 +742,7 @@ GlassWindow {
                  spacing: 12
             Row { width: parent.width
                 Text { text: qsTr("Profiles"); color: win.panelText
-                       font.family: Theme.font; font.pixelSize: 15
+                       font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
                 Item { width: parent.width - 150; height: 1 }
@@ -777,7 +788,7 @@ GlassWindow {
                                anchors.verticalCenter: parent.verticalCenter
                                text: chip.modelData.name
                                color: win.panelText
-                               font.family: Theme.font; font.pixelSize: 12
+                               font.family: Theme.font; font.pixelSize: Theme.callout
                                font.weight: chip.chosen
                                    ? Font.DemiBold : Font.Normal }
                         MouseArea { id: chipArea; anchors.fill: parent
@@ -793,21 +804,21 @@ GlassWindow {
             Row { spacing: 8
                 Text { text: qsTr("Text size"); width: 76
                        color: win.panelMuted
-                       font.family: Theme.font; font.pixelSize: 12
+                       font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 ToolBtn { fg: win.panelText; icon: "minus"; label: qsTr("Smaller text (Ctrl+-)")
                           onClicked: win.setFontSize(win.fontSize - 1) }
                 Text { text: win.fontSize + " px"; width: 44
                        horizontalAlignment: Text.AlignHCenter
                        color: win.panelText; font.family: Theme.monoFont
-                       font.pixelSize: 12
+                       font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 ToolBtn { fg: win.panelText; icon: "plus"; label: qsTr("Larger text (Ctrl++)")
                           onClicked: win.setFontSize(win.fontSize + 1) } }
             Row { spacing: 8
                 Text { text: qsTr("Font"); width: 76
                        color: win.panelMuted
-                       font.family: Theme.font; font.pixelSize: 12
+                       font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 Rectangle { width: Math.min(fontLabel.implicitWidth + 24, 224)
                             height: 26
@@ -819,7 +830,7 @@ GlassWindow {
                            width: parent.width - 20; elide: Text.ElideRight
                            horizontalAlignment: Text.AlignHCenter
                            text: win.effectiveFont; color: win.panelText
-                           font.family: win.effectiveFont; font.pixelSize: 12 }
+                           font.family: win.effectiveFont; font.pixelSize: Theme.callout }
                     MouseArea { anchors.fill: parent; onClicked: {
                         var fams = win.monoFamilies
                         var at = fams.indexOf(win.effectiveFont)
@@ -830,7 +841,7 @@ GlassWindow {
             Row { spacing: 8
                 Text { text: qsTr("Cursor"); width: 76
                        color: win.panelMuted
-                       font.family: Theme.font; font.pixelSize: 12
+                       font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 Repeater { model: ["block", "bar", "underline"]
                     delegate: Rectangle { id: curChip
@@ -851,14 +862,14 @@ GlassWindow {
                         Text { id: curLabel; anchors.centerIn: parent
                                text: curChip.modelData
                                color: win.panelText
-                               font.family: Theme.font; font.pixelSize: 12 }
+                               font.family: Theme.font; font.pixelSize: Theme.callout }
                         MouseArea { anchors.fill: parent; onClicked: {
                             win.cursorStyle = curChip.modelData
                             Term.setSetting("cursorStyle",
                                             win.cursorStyle) } } } } }
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: win.panelMuted; font.family: Theme.font
-                   font.pixelSize: 11; lineHeight: 1.35
+                   font.pixelSize: Theme.subhead; lineHeight: 1.35
                    text: qsTr("Real PTY per pane. No VT screen grid yet — full-screen apps render as a scrolling transcript.") } }
     }
 
@@ -888,7 +899,7 @@ GlassWindow {
                              onAccepted: win.findStep(1) }
             Text { visible: win.findStatus.length > 0
                    text: win.findStatus; color: win.panelMuted
-                   font.family: Theme.font; font.pixelSize: 12
+                   font.family: Theme.font; font.pixelSize: Theme.callout
                    anchors.verticalCenter: parent.verticalCenter }
             ToolBtn { fg: win.panelText; icon: "chevron-left"; label: qsTr("Previous match")
                       onClicked: win.findStep(-1) }
