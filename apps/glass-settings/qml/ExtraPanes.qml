@@ -686,3 +686,127 @@ Flickable {
                                  onPicked: v => prefs.notifGrouping = v } } } } }
 
         // --- Focus ----------------------------------------------------
+        Column { visible: root.pane === "Focus"
+                 width: parent.width; spacing: 22
+            GroupedSection { title: qsTr("Focus")
+                SettingsRow { label: qsTr("Do Not Disturb")
+                    detail: qsTr("Silence notifications until turned off")
+                    GlassToggle { on: prefs.focusDnd
+                        onToggled: v => prefs.focusDnd = v } }
+                SettingsRow { label: qsTr("Add Focus…"); last: true
+                    detail: qsTr("Custom Focus modes are not available yet")
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } } }
+            GroupedSection {
+                SettingsRow { label: qsTr("Share across devices")
+                    detail: qsTr("No paired devices")
+                    GlassToggle { on: false; onToggled: v => {} } }
+                SettingsRow { label: qsTr("Focus status")
+                    detail: qsTr("Saved preference; shell integration pending")
+                    last: true
+                    GlassToggle { on: prefs.focusStatus
+                        onToggled: v => prefs.focusStatus = v } } } }
+
+        // --- Screen Time ----------------------------------------------
+        Column { visible: root.pane === "Screen Time"
+                 width: parent.width; spacing: 22
+            Row { spacing: 16
+                Rectangle { width: 56; height: 56; radius: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#64d2ff" }
+                        GradientStop { position: 1; color: "#0a84ff" } }
+                    border.color: Qt.rgba(1,1,1,0.28); border.width: 1
+                    GlassIcon { anchors.centerIn: parent; name: "clock"
+                                width: 28; height: 28; color: "white" } }
+                Column { anchors.verticalCenter: parent.verticalCenter
+                         spacing: 2
+                    Text { text: qsTr("Screen Time"); color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.title2
+                           font.weight: Font.DemiBold }
+                    Text { text: qsTr("Usage, limits and restrictions")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } } }
+            GroupedSection {
+                SettingsRow { label: qsTr("App Limits")
+                    detail: qsTr("Not available yet")
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } }
+                SettingsRow { label: qsTr("Communication")
+                    detail: qsTr("Not available yet")
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } }
+                SettingsRow { label: qsTr("Content & Privacy Restrictions")
+                    detail: qsTr("Not available yet"); last: true
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } } }
+            GroupedSection {
+                SettingsRow { label: qsTr("Lock Screen Time settings")
+                    detail: qsTr("Requires a passcode backend — not available yet")
+                    last: true
+                    GlassToggle { on: false; onToggled: v => {} } } } }
+
+        // --- Lock Screen ----------------------------------------------
+        Column { visible: root.pane === "Lock Screen"
+                 width: parent.width; spacing: 22
+            GroupedSection { title: qsTr("Display")
+                SettingsRow { label: qsTr("Turn display off when inactive")
+                    Picker { options: ["Never", "5 minutes", "10 minutes",
+                                       "20 minutes", "1 hour"]
+                             value: prefs.lockDisplayOff
+                             onPicked: v => prefs.lockDisplayOff = v } }
+                SettingsRow { label: qsTr("Require password after screen saver")
+                    last: true
+                    Picker { options: ["Immediately", "5 seconds",
+                                       "1 minute", "5 minutes", "Never"]
+                             value: prefs.lockRequirePassword
+                             onPicked: v => prefs.lockRequirePassword = v } } }
+            GroupedSection {
+                SettingsRow { label: qsTr("Show user name and photo")
+                    GlassToggle { on: prefs.lockShowUser
+                        onToggled: v => prefs.lockShowUser = v } }
+                SettingsRow { label: qsTr("Show password hints")
+                    GlassToggle { on: prefs.lockShowHints
+                        onToggled: v => prefs.lockShowHints = v } }
+                SettingsRow { label: qsTr("Show a message when locked")
+                    detail: qsTr("Saved preferences; lock screen integration pending")
+                    last: true
+                    GlassToggle { on: prefs.lockShowMessage
+                        onToggled: v => prefs.lockShowMessage = v } } }
+            GroupedSection { title: qsTr("Fast user switching")
+                SettingsRow { label: qsTr("Show fast user switching menu")
+                    Picker { options: ["Full name", "Account name", "Icon", "Off"]
+                             value: prefs.lockSwitching
+                             onPicked: v => prefs.lockSwitching = v } }
+                SettingsRow { label: qsTr("Show the Sleep, Restart and Shut Down buttons")
+                    last: true
+                    GlassToggle { on: prefs.lockPowerButtons
+                        onToggled: v => prefs.lockPowerButtons = v } } }
+            GroupedSection {
+                SettingsRow { label: qsTr("Accessibility Options…")
+                    detail: qsTr("See the Accessibility pane"); last: true
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } } } }
+
+        // --- Privacy --------------------------------------------------
+        Column { visible: root.pane === "Privacy"
+                 width: parent.width; spacing: 22
+            property string catPage: ""
+            id: privCol
+            Column { visible: privCol.catPage.length === 0
+                     width: parent.width; spacing: 22
+                Row { spacing: 16
+                    Rectangle { width: 56; height: 56; radius: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: "#8e8e93" }
+                            GradientStop { position: 1; color: "#48484a" } }
+                        border.color: Qt.rgba(1,1,1,0.28); border.width: 1
+                        GlassIcon { anchors.centerIn: parent; name: "lock"
+                                    width: 28; height: 28; color: "white" } }
+                    Column { anchors.verticalCenter: parent.verticalCenter
+                             spacing: 2
+                        Text { text: qsTr("Privacy & Security")
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.title2
