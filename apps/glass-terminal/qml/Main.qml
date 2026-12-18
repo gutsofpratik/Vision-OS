@@ -64,11 +64,13 @@ GlassWindow {
         else if (actionId === "export") win.exportTranscript()
         else if (actionId === "close-pane" && win.tab)
             win.closePaneAt(win.current, win.tab.active)
-        else if (actionId === "find") { win.findOpen = true
+        else if (actionId === "find") { win.profileOpen = false
+                                        win.findOpen = true
                                         findField.forceActiveFocus() }
         else if (actionId === "clear" && win.pane)
             win.clearPane(win.pane.sid)
-        else if (actionId === "profile") win.profileOpen = !win.profileOpen
+        else if (actionId === "profile") { win.findOpen = false
+                                           win.profileOpen = !win.profileOpen }
         else if (actionId === "bigger") win.setFontSize(win.fontSize + 1)
         else if (actionId === "smaller") win.setFontSize(win.fontSize - 1)
         else if (actionId === "actual-size") win.setFontSize(13)
@@ -339,8 +341,13 @@ GlassWindow {
         property string glyph: "" // "split-right" | "split-below"
         property string label: ""
         property bool selected: false
+        property color fg: "#eef1f8" // capsule navy; panels pass panelText
         signal clicked()
         width: 30; height: 26; radius: 13
+        border.width: activeFocus ? 2 : 0; border.color: Theme.accent
+        activeFocusOnTab: true
+        Keys.onSpacePressed: btn.clicked()
+        Keys.onReturnPressed: btn.clicked()
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
         color: btn.selected ? Qt.rgba(0.48, 0.63, 0.97, 0.38)
              : btnArea.containsMouse ? Qt.rgba(1, 1, 1, 0.14)
@@ -348,18 +355,20 @@ GlassWindow {
         GlassIcon { visible: btn.icon.length > 0
                     anchors.centerIn: parent; name: btn.icon
                     width: 15; height: 15
-                    color: btn.selected ? "#bcd2ff" : "#eef1f8" }
+                    color: btn.selected
+                           ? (win.profileLight && btn.fg !== "#eef1f8"
+                              ? "#0a5cff" : "#bcd2ff") : btn.fg }
         Item { visible: btn.glyph.length > 0
                anchors.centerIn: parent; width: 15; height: 15
             Rectangle { anchors.fill: parent; radius: 3
                         color: "transparent"
-                        border.width: 1.2; border.color: "#eef1f8" }
+                        border.width: 1.2; border.color: btn.fg }
             Rectangle { visible: btn.glyph === "split-right"
                         anchors.verticalCenter: parent.verticalCenter
-                        x: 7; width: 1.2; height: 13; color: "#eef1f8" }
+                        x: 7; width: 1.2; height: 13; color: btn.fg }
             Rectangle { visible: btn.glyph === "split-below"
                         anchors.horizontalCenter: parent.horizontalCenter
-                        y: 7; width: 13; height: 1.2; color: "#eef1f8" } }
+                        y: 7; width: 13; height: 1.2; color: btn.fg } }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: btn.clicked() }
         Accessible.role: Accessible.Button
@@ -416,14 +425,14 @@ GlassWindow {
                                    && paneItem.index < win.tab.panes.length - 1
                                 anchors.right: parent.right
                                 anchors.top: parent.top
-                                anchors.bottom: parent.bottom; width: 1
-                                color: Qt.rgba(1, 1, 1, 0.14) }
+                                width: 1; opacity: 0.45
+                                color: win.profile.muted }
                     Rectangle { visible: paneItem.split && win.gridRows() > 1
                                    && paneItem.index < win.tab.panes.length - 1
                                 anchors.bottom: parent.bottom
                                 anchors.left: parent.left
                                 anchors.right: parent.right; height: 1
-                                color: Qt.rgba(1, 1, 1, 0.14) }
+                                opacity: 0.45; color: win.profile.muted }
                     Rectangle { visible: paneItem.split && paneItem.isActive
                                 anchors.top: parent.top
                                 anchors.left: parent.left
@@ -479,7 +488,7 @@ GlassWindow {
                             else if ((event.modifiers & Qt.ControlModifier)
                                      && event.key === Qt.Key_L) {
                                 win.clearPane(sid); event.accepted = true } }
-                        cursorDelegate: Rectangle {
+                        cursorDelegate: Rectangle { id: curRect
                             width: win.cursorStyle === "bar" ? 2
                                  : Math.max(7, win.fontSize * 0.62)
                             height: win.cursorStyle === "underline" ? 2
@@ -489,6 +498,9 @@ GlassWindow {
                             color: win.profile.accent
                             SequentialAnimation on opacity {
                                 running: cmd.activeFocus && !Theme.reduceMotion
+                                // Rest visible, not mid-blink, unfocused.
+                                onRunningChanged: if (!running)
+                                    curRect.opacity = 0.55
                                 loops: Animation.Infinite
                                 NumberAnimation { from: 0.85; to: 0.15; duration: 530 }
                                 NumberAnimation { from: 0.15; to: 0.85; duration: 530 } } }
@@ -497,6 +509,8 @@ GlassWindow {
                     Text { visible: cmd.text.length === 0
                                && !(win.revision >= 0 && paneItem.modelData.alive)
                            x: cmd.x; y: cmd.y; height: cmd.height
+                           width: Math.max(40, paneItem.width - cmd.x - 12)
+                           elide: Text.ElideRight
                            verticalAlignment: Text.AlignVCenter
                            text: qsTr("Shell exited — Ctrl+T for a new tab")
                            color: win.profile.muted
@@ -551,7 +565,9 @@ GlassWindow {
                 anchors.top: parent.top
                 anchors.topMargin: win.titlebarH + 8
                 anchors.right: parent.right; anchors.rightMargin: 12
-                width: capsuleRow.implicitWidth + 12; height: 34; radius: 17
+                width: Math.min(capsuleRow.implicitWidth + 12,
+                                win.width - 24)
+                height: 34; radius: 17; clip: true
                 color: Qt.rgba(0.10, 0.12, 0.20, 0.86)
                 border.color: Qt.rgba(1, 1, 1, 0.20); border.width: 1
                 opacity: win.chromeShown ? 1 : 0
@@ -570,7 +586,9 @@ GlassWindow {
         MouseArea { anchors.fill: parent; hoverEnabled: true
                     onEntered: win.pokeChrome()
                     onPositionChanged: win.pokeChrome() }
-        Row { id: capsuleRow; anchors.centerIn: parent; spacing: 4
+        Row { id: capsuleRow; spacing: 4
+              anchors.right: parent.right; anchors.rightMargin: 6
+              anchors.verticalCenter: parent.verticalCenter
             Text { visible: win.statusText.length > 0
                    text: win.statusText; color: "#bcd2ff"
                    font.family: Theme.font; font.pixelSize: 11
@@ -609,7 +627,9 @@ GlassWindow {
                         Text { id: tabLabel; anchors.left: parent.left
                                anchors.leftMargin: 20
                                anchors.verticalCenter: parent.verticalCenter
-                               text: win.revision >= 0 && win.tabs[tabPill.index] ? win.tabs[tabPill.index].title : tabPill.modelData.title
+                               text: (win.revision >= 0 && win.tabs[tabPill.index]
+                                      ? win.tabs[tabPill.index].title
+                                      : tabPill.modelData.title)
                                    + (tabPill.modelData.panes.length > 1
                                       ? "  · " + tabPill.modelData.panes.length : "")
                                color: "#eef1f8"; font.family: Theme.font
@@ -652,7 +672,8 @@ GlassWindow {
                         color: Qt.rgba(1, 1, 1, 0.16) }
             ToolBtn { icon: "search"; label: qsTr("Find (Ctrl+F)")
                       selected: win.findOpen
-                      onClicked: { win.findOpen = !win.findOpen
+                      onClicked: { win.profileOpen = false
+                                   win.findOpen = !win.findOpen
                                    if (win.findOpen)
                                        findField.forceActiveFocus()
                                    else win.focusActive() } }
@@ -663,7 +684,8 @@ GlassWindow {
                       onClicked: win.exportTranscript() }
             ToolBtn { icon: "gear"; label: qsTr("Profile (Ctrl+Shift+P)")
                       selected: win.profileOpen
-                      onClicked: win.profileOpen = !win.profileOpen } }
+                      onClicked: { win.findOpen = false
+                                   win.profileOpen = !win.profileOpen } } }
     }
 
     // ---- Preferences: floating glass panel, top-right under the
@@ -683,7 +705,9 @@ GlassWindow {
                 anchors.top: parent.top
                 anchors.topMargin: win.titlebarH + 50
                 anchors.right: parent.right; anchors.rightMargin: 12
-                width: 364; height: profileCol.implicitHeight + 32
+                width: Math.min(364, win.width - 24); clip: true
+                height: Math.min(profileCol.implicitHeight + 32,
+                                 win.height - win.titlebarH - 64)
                 radius: 16; color: win.panelBg
                 border.color: win.panelHairline; border.width: 1
         Keys.onEscapePressed: { win.profileOpen = false
@@ -759,26 +783,29 @@ GlassWindow {
                        color: win.panelMuted
                        font.family: Theme.font; font.pixelSize: 12
                        anchors.verticalCenter: parent.verticalCenter }
-                ToolBtn { icon: "minus"; label: qsTr("Smaller text (Ctrl+-)")
+                ToolBtn { fg: win.panelText; icon: "minus"; label: qsTr("Smaller text (Ctrl+-)")
                           onClicked: win.setFontSize(win.fontSize - 1) }
                 Text { text: win.fontSize + " px"; width: 44
                        horizontalAlignment: Text.AlignHCenter
                        color: win.panelText; font.family: Theme.monoFont
                        font.pixelSize: 12
                        anchors.verticalCenter: parent.verticalCenter }
-                ToolBtn { icon: "plus"; label: qsTr("Larger text (Ctrl++)")
+                ToolBtn { fg: win.panelText; icon: "plus"; label: qsTr("Larger text (Ctrl++)")
                           onClicked: win.setFontSize(win.fontSize + 1) } }
             Row { spacing: 8
                 Text { text: qsTr("Font"); width: 76
                        color: win.panelMuted
                        font.family: Theme.font; font.pixelSize: 12
                        anchors.verticalCenter: parent.verticalCenter }
-                Rectangle { width: fontLabel.implicitWidth + 24; height: 26
+                Rectangle { width: Math.min(fontLabel.implicitWidth + 24, 224)
+                            height: 26
                             radius: 13; color: win.panelChip
                             border.width: 1
                             border.color: win.panelHairline
                             anchors.verticalCenter: parent.verticalCenter
                     Text { id: fontLabel; anchors.centerIn: parent
+                           width: parent.width - 20; elide: Text.ElideRight
+                           horizontalAlignment: Text.AlignHCenter
                            text: win.effectiveFont; color: win.panelText
                            font.family: win.effectiveFont; font.pixelSize: 12 }
                     MouseArea { anchors.fill: parent; onClicked: {
@@ -851,11 +878,11 @@ GlassWindow {
                    text: win.findStatus; color: win.panelMuted
                    font.family: Theme.font; font.pixelSize: 12
                    anchors.verticalCenter: parent.verticalCenter }
-            ToolBtn { icon: "chevron-left"; label: qsTr("Previous match")
+            ToolBtn { fg: win.panelText; icon: "chevron-left"; label: qsTr("Previous match")
                       onClicked: win.findStep(-1) }
-            ToolBtn { icon: "chevron-right"; label: qsTr("Next match")
+            ToolBtn { fg: win.panelText; icon: "chevron-right"; label: qsTr("Next match")
                       onClicked: win.findStep(1) }
-            ToolBtn { icon: "x"; label: qsTr("Close find")
+            ToolBtn { fg: win.panelText; icon: "x"; label: qsTr("Close find")
                       onClicked: { win.findOpen = false
                                    win.focusActive() } } } }
 
@@ -893,10 +920,12 @@ GlassWindow {
                onActivated: if (win.tab) win.closePaneAt(win.current, win.tab.active) }
     Shortcut { sequence: "Ctrl+Shift+D"; onActivated: win.splitPane("right") }
     Shortcut { sequence: "Ctrl+Shift+E"; onActivated: win.splitPane("below") }
-    Shortcut { sequence: "Ctrl+F"; onActivated: { win.findOpen = true
+    Shortcut { sequence: "Ctrl+F"; onActivated: { win.profileOpen = false
+                                                  win.findOpen = true
                                                   findField.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+Shift+P"
-               onActivated: win.profileOpen = !win.profileOpen }
+               onActivated: { win.findOpen = false
+                              win.profileOpen = !win.profileOpen } }
     Shortcut { sequence: "Ctrl+K"
                onActivated: if (win.pane) win.clearPane(win.pane.sid) }
     Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
