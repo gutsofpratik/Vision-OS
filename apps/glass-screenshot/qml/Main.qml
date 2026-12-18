@@ -7,8 +7,11 @@ import GlassScreenshot
 // delay, markup (pen, highlight, rectangle, ellipse, arrow, text) and
 // crop-before-export (drag handles, aspect presets, Return applies,
 // Esc cancels — Preview grammar), each saved as a separate copy, and
-// recent captures from Pictures. The original capture is never
-// modified.
+// recent captures from the save folder. The Options popover (macOS
+// Screenshot grammar) picks Save to (Pictures/Desktop/Documents/
+// Downloads), Include Mouse Pointer and Copy after capture — all
+// persisted by the backend; annotated/cropped copies still land
+// beside their source. The original capture is never modified.
 GlassWindow {
     id: win
     width: 1080; height: 740; visible: true; title: qsTr("Screenshot")
@@ -22,6 +25,8 @@ GlassWindow {
         var args = Qt.application.arguments
         for (var i = 1; i < args.length; i++) {
             if (args[i] === "--crop") win.tool = "crop" // QA render
+            else if (args[i] === "--options") // QA render
+                optionsPopover.openAt(optionsButton)
             else Shot.openExisting(args[i])
         }
     }
@@ -31,7 +36,6 @@ GlassWindow {
     property string tool: "pen" // pen | highlight | rect | ellipse | arrow | text | crop
     onToolChanged: if (win.tool === "crop" && Shot.lastFile.length > 0)
                        cropOverlay.forceActiveFocus()
-    property bool copyAfter: false
     property var textDraft: null   // {x, y} while typing a label
     property string ink: "#e5484d"
     property int strokeWidth: 4
@@ -41,7 +45,7 @@ GlassWindow {
     function redraw() { canvas.requestPaint() }
     function startCapture() {
         win.countdown = win.delay
-        Shot.capture(win.mode, win.delay, win.copyAfter)
+        Shot.capture(win.mode, win.delay, Shot.copyAfter)
     }
     function saveAnnotated(thenCopy) {
         var dest = Shot.annotatedPath()
@@ -208,8 +212,9 @@ GlassWindow {
                         onZoomClicked: win.toggleMaximised() }
         GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
                      anchors.verticalCenter: parent.verticalCenter
-            GlassIconButton { icon: "folder"; label: qsTr("Show Pictures")
-                              onClicked: Shot.openPictures() }
+            GlassIconButton { icon: "folder"
+                              label: qsTr("Show %1").arg(Shot.saveLocationLabel)
+                              onClicked: Shot.openSaveFolder() }
             GlassIconButton { icon: "copy"; label: qsTr("Copy to Clipboard")
                               enabled: Shot.lastFile.length > 0
                               onClicked: win.copyCurrent() }
@@ -256,13 +261,12 @@ GlassWindow {
             GlassButton { anchors.verticalCenter: parent.verticalCenter
                           label: qsTr("Cancel"); visible: Shot.busy
                           onClicked: Shot.cancelCapture() }
-            Row { anchors.verticalCenter: parent.verticalCenter; spacing: 7
-                GlassToggle { on: win.copyAfter
-                              anchors.verticalCenter: parent.verticalCenter
-                              onToggled: v => win.copyAfter = v }
-                Text { text: qsTr("Copy after capture"); color: Theme.text
-                       font.family: Theme.font; font.pixelSize: Theme.callout
-                       anchors.verticalCenter: parent.verticalCenter } }
+            GlassButton { id: optionsButton
+                          anchors.verticalCenter: parent.verticalCenter
+                          label: qsTr("Options")
+                          onClicked: optionsPopover.shown
+                                     ? optionsPopover.close()
+                                     : optionsPopover.openAt(optionsButton) }
           }
         }
         Text { width: parent.width; elide: Text.ElideRight
@@ -275,7 +279,8 @@ GlassWindow {
                      : win.strokes.length > 0
                        ? qsTr("%1 mark(s) — saved as a separate annotated copy; the capture is never modified.")
                              .arg(win.strokes.length)
-                       : qsTr("Captures save to Pictures, timestamped, never overwriting.") }
+                       : qsTr("Captures save to %1, timestamped, never overwriting. Options changes the folder, pointer and clipboard behaviour.")
+                             .arg(Shot.saveLocationLabel) }
 
         // ---- Stage with floating markup capsule ----
         Item { id: stage; width: parent.width
@@ -858,7 +863,8 @@ GlassWindow {
                    width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
-                   text: qsTr("No captures in Pictures yet. New captures and annotated copies appear here, newest first.") }
+                   text: qsTr("No captures in %1 yet. New captures saved there appear here, newest first; annotated and cropped copies stay beside their source image.")
+                             .arg(Shot.saveLocationLabel) }
             ListView { width: parent.width
                        height: Shot.recents.length > 0 ? 124 : 0
                        visible: Shot.recents.length > 0
@@ -967,9 +973,88 @@ GlassWindow {
     Shortcut { sequence: "Return"
                enabled: !Shot.busy && Shot.available
                         && win.textDraft === null && openField.text.length === 0
-                        && win.tool !== "crop"
+                        && win.tool !== "crop" && !optionsPopover.shown
                         && win.focusIsBare()
                onActivated: win.startCapture() }
+
+    // ---- Options popover (macOS Screenshot Options grammar) ----
+    GlassPopover { id: optionsPopover; panelWidth: 308; panelHeight: 330
+        Column { width: parent.width; spacing: 4
+            Text { text: qsTr("Save to"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold }
+            Repeater { model: Shot.locations
+                delegate: Rectangle { id: locRow
+                    required property var modelData
+                    width: parent.width; height: 34; radius: 8
+                    objectName: "localFocus"
+                    activeFocusOnTab: true
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: locRow.modelData.label
+                    Accessible.checked: locRow.modelData.checked
+                    Keys.onSpacePressed: Shot.setSaveLocation(locRow.modelData.key)
+                    Keys.onReturnPressed: Shot.setSaveLocation(locRow.modelData.key)
+                    border.width: locRow.activeFocus ? 2 : 0
+                    border.color: Theme.accent
+                    color: locArea.containsMouse ? Theme.hover : "transparent"
+                    Text { anchors.left: parent.left; anchors.leftMargin: 8
+                           anchors.verticalCenter: parent.verticalCenter
+                           width: 18; horizontalAlignment: Text.AlignHCenter
+                           text: locRow.modelData.checked ? "✓" : ""
+                           color: Theme.accent; font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           font.weight: Font.DemiBold }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 30
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: locRow.modelData.label; color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout }
+                    Text { anchors.right: parent.right; anchors.rightMargin: 8
+                           anchors.verticalCenter: parent.verticalCenter
+                           width: 150; elide: Text.ElideLeft
+                           horizontalAlignment: Text.AlignRight
+                           text: locRow.modelData.dir; color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead }
+                    MouseArea { id: locArea; anchors.fill: parent
+                                hoverEnabled: true
+                                onClicked: Shot.setSaveLocation(
+                                    locRow.modelData.key) } } }
+            Rectangle { width: parent.width; height: 1
+                        color: Theme.separator }
+            Item { width: parent.width; height: 38
+                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Include Mouse Pointer")
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.callout }
+                GlassToggle { anchors.right: parent.right
+                              anchors.rightMargin: 4
+                              anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Include Mouse Pointer")
+                              on: Shot.includePointer
+                              onToggled: v => Shot.setIncludePointer(v) } }
+            Item { width: parent.width; height: 38
+                Text { anchors.left: parent.left; anchors.leftMargin: 8
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Copy after capture")
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.callout }
+                GlassToggle { anchors.right: parent.right
+                              anchors.rightMargin: 4
+                              anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Copy after capture")
+                              on: Shot.copyAfter
+                              onToggled: v => Shot.setCopyAfter(v) } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   leftPadding: 8; rightPadding: 8
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   text: Shot.available
+                         ? qsTr("Choices are remembered. Annotated and cropped copies stay beside their source image.")
+                         : qsTr("Choices are remembered, but capture needs spectacle, which is not installed on this system.") }
+        }
+    }
     Item { anchors.left: parent.left; anchors.right: parent.right
            anchors.bottom: parent.bottom; height: 44
         Rectangle { anchors.top: parent.top; anchors.left: parent.left
