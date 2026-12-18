@@ -246,3 +246,6 @@ Flickable {
                     last: true } } }
         Text { text: qsTr("Changes save immediately.")
                color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.subhead
+               wrapMode: Text.WordWrap; width: parent.width } }
+}
