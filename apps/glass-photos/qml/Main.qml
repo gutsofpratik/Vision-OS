@@ -430,7 +430,7 @@ GlassWindow {
             width: tipText.implicitWidth + 16; height: 22; radius: 6; z: 50
             color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
             Text { id: tipText; anchors.centerIn: parent; text: btn.label
-                   color: Theme.text; font.family: Theme.font; font.pixelSize: 11 }
+                   color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead }
         }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
                     enabled: btn.btnEnabled
@@ -477,12 +477,20 @@ GlassWindow {
                font.family: Theme.font; font.pixelSize: Theme.fontSize
                font.weight: sideRow.active ? Font.DemiBold : Font.Normal }
         Text { id: countText
-               anchors.right: parent.right; anchors.rightMargin: 10
+               // Count sits left of the trailing glyph when both show
+               // (they used to overlap at the same right margin), and
+               // collapses to zero width when hidden so the label can
+               // use the full row instead of stopping at "-1" width.
+               anchors.right: trailingIcon.visible ? trailingIcon.left
+                                                   : parent.right
+               anchors.rightMargin: trailingIcon.visible ? 6 : 10
                anchors.verticalCenter: parent.verticalCenter
                visible: sideRow.count >= 0
+               width: visible ? implicitWidth : 0
                text: sideRow.count; color: Theme.muted
-               font.family: Theme.font; font.pixelSize: 11 }
-        Icon { visible: sideRow.trailing.length > 0; kind: sideRow.trailing
+               font.family: Theme.font; font.pixelSize: Theme.subhead }
+        Icon { id: trailingIcon
+               visible: sideRow.trailing.length > 0; kind: sideRow.trailing
                anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                width: 18; height: 18; scale: 0.72; stroke: Theme.muted }
@@ -499,13 +507,13 @@ GlassWindow {
         Text { anchors.left: parent.left; anchors.leftMargin: 12
                anchors.verticalCenter: parent.verticalCenter
                width: 86; text: infoRow.label; color: Theme.muted
-               font.family: Theme.font; font.pixelSize: 12 }
+               font.family: Theme.font; font.pixelSize: Theme.callout }
         Text { id: valueText
                anchors.left: parent.left; anchors.leftMargin: 104
                anchors.right: parent.right; anchors.rightMargin: 12
                anchors.verticalCenter: parent.verticalCenter
                text: infoRow.value; wrapMode: Text.WrapAnywhere
-               color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+               color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
                     anchors.leftMargin: 12; anchors.right: parent.right
                     anchors.rightMargin: 12
@@ -930,7 +938,7 @@ GlassWindow {
                                 Text { width: parent.width
                                     text: qsTr("%1 photos").arg(collCard.modelData.count)
                                     color: Theme.muted; font.family: Theme.font
-                                    font.pixelSize: 12 } } } } }
+                                    font.pixelSize: Theme.callout } } } } }
                 Column { anchors.centerIn: parent; spacing: 14
                     visible: !win.current && Photos.items.length === 0
                              && Photos.totalCount > 0 && !win.honestSection
@@ -1038,7 +1046,7 @@ GlassWindow {
                                             elide: Text.ElideRight
                                             color: "white"
                                             font.family: Theme.font
-                                            font.pixelSize: 12
+                                            font.pixelSize: Theme.callout
                                         }
                                         Rectangle {
                                             visible: tile.modelData.item.favourite
@@ -1172,6 +1180,13 @@ GlassWindow {
                                         border.width: thumb.modelData.path === win.current ? 3 : 1
                                         border.color: thumb.modelData.path === win.current
                                                       ? Theme.accent : Theme.hairline
+                                        Behavior on border.width {
+                                            NumberAnimation {
+                                                duration: Theme.fadeMs
+                                                easing.type: Easing.OutCubic } }
+                                        Behavior on border.color {
+                                            ColorAnimation {
+                                                duration: Theme.fadeMs } }
                                         opacity: thumb.modelData.path === win.current ? 1
                                                  : (thumbArea.containsMouse ? 0.92 : 0.72)
                                         Behavior on opacity { NumberAnimation {
@@ -1260,7 +1275,7 @@ GlassWindow {
                                     horizontalAlignment: Text.AlignHCenter
                                     text: qsTr("Select a photo to see its details.")
                                     color: Theme.muted; font.family: Theme.font
-                                    font.pixelSize: 12
+                                    font.pixelSize: Theme.callout
                                 }
                             }
                             GlassPanel {
@@ -1324,7 +1339,7 @@ GlassWindow {
                                                 : win.adjSaturation) * 100)
                                             color: Theme.muted
                                             font.family: Theme.font
-                                            font.pixelSize: 12
+                                            font.pixelSize: Theme.callout
                                         }
                                     }
                                     GlassSlider {
@@ -1470,7 +1485,7 @@ GlassWindow {
                    text: Photos.status.indexOf("photos") >= 0 ? ""
                          : Photos.status
                    color: Theme.danger; font.family: Theme.font
-                   font.pixelSize: 12 }
+                   font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Cancel")
                               onClicked: newAlbumSheet.close() }
