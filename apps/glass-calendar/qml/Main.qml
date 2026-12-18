@@ -888,3 +888,99 @@ GlassWindow {
                     property real colW: (width - gutter) / dates.length
                     property real hourH: 46
                     // day headers
+                    Row { width: parent.width; height: win.viewMode === "day" ? 0 : 44; visible: win.viewMode !== "day"
+                        Item { width: timeline.gutter; height: parent.height }
+                        Repeater { model: win.timelineHeaders()
+                            Item { id: dh; required property var modelData
+                                width: timeline.colW; height: 44
+                                Column { anchors.centerIn: parent; spacing: 1
+                                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                                           text: dh.modelData.weekdayName
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.subhead
+                                           font.weight: Font.DemiBold }
+                                    Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                                        width: 28; height: 28; radius: 14
+                                        color: dh.modelData.isToday ? win.calRed
+                                             : (win.selected === dh.modelData.date
+                                                ? Theme.selection : "transparent")
+                                        Text { anchors.centerIn: parent
+                                               text: dh.modelData.day
+                                               color: dh.modelData.isToday ? "white" : Theme.text
+                                               font.family: Theme.font; font.pixelSize: 14
+                                               font.weight: dh.modelData.isToday
+                                                            ? Font.DemiBold : Font.Normal } } }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: win.selectDate(dh.modelData.date)
+                                    onDoubleClicked: {
+                                        win.selectDate(dh.modelData.date)
+                                        win.viewMode = "day" } } } } }
+                    // all-day strip (grows to 3 rows, then clips)
+                    Row { id: allDayRow; width: parent.width
+                        height: Math.max(30, Math.min(3, Math.max.apply(null,
+                            timeline.dates.map(function(d) {
+                                return win.dayEvents(d, win.rev).filter(
+                                    function(e) { return !e.time }).length
+                            }).concat([1]))) * 22 + 8)
+                        Behavior on height { NumberAnimation {
+                            duration: Theme.springMs; easing.type: Easing.OutCubic } }
+                        Text { width: timeline.gutter; height: parent.height
+                               text: qsTr("all-day"); color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: 10
+                               horizontalAlignment: Text.AlignRight
+                               verticalAlignment: Text.AlignVCenter
+                               rightPadding: 8 }
+                        Repeater { model: timeline.dates
+                            Item { id: ad; required property string modelData
+                                width: timeline.colW; height: allDayRow.height; clip: true
+                                Column { anchors.fill: parent; anchors.margins: 2; spacing: 2
+                                    Repeater { model: win.dayEvents(ad.modelData, win.rev)
+                                                       .filter(function(e) { return !e.time })
+                                        Rectangle { id: adPill; required property var modelData
+                                            width: parent.width - 4; height: 20; radius: 5
+                                            color: Qt.rgba(
+                                                Qt.color(win.colorFor(adPill.modelData.color)).r,
+                                                Qt.color(win.colorFor(adPill.modelData.color)).g,
+                                                Qt.color(win.colorFor(adPill.modelData.color)).b,
+                                                Theme.dark ? 0.32 : 0.22)
+                                            Text { anchors.fill: parent; anchors.leftMargin: 7
+                                                   verticalAlignment: Text.AlignVCenter
+                                                   text: adPill.modelData.title
+                                                   color: Theme.text; font.family: Theme.font
+                                                   font.pixelSize: 11; elide: Text.ElideRight }
+                                            MouseArea { anchors.fill: parent
+                                                onClicked: win.openEdit(adPill.modelData) } } } }
+                                Rectangle { anchors.left: parent.left; width: 1
+                                            height: parent.height; color: Theme.hairline } } } }
+                    Rectangle { width: parent.width; height: 1; color: Theme.separator }
+                    Flickable { id: tlScroll; width: parent.width
+                                height: parent.height
+                                        - (win.viewMode === "day" ? 0 : 44)
+                                        - allDayRow.height - 1; clip: true
+                                contentHeight: 24 * timeline.hourH
+                                Component.onCompleted: contentY = Math.max(0,
+                                    (win.minutes(Calendar.nowTime()) - 120)
+                                    / 60 * timeline.hourH)
+                        Item { width: tlScroll.width; height: 24 * timeline.hourH
+                            Repeater { model: 24
+                                Item { id: hourRow; required property int index
+                                    y: hourRow.index * timeline.hourH
+                                    width: parent.width; height: timeline.hourH
+                                    Text { width: timeline.gutter - 8
+                                           anchors.top: parent.top; anchors.topMargin: -7
+                                           horizontalAlignment: Text.AlignRight
+                                           text: win.hourLabel(hourRow.index)
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: 10 }
+                                    Rectangle { x: timeline.gutter
+                                                width: parent.width - timeline.gutter
+                                                height: 1; color: Theme.hairline
+                                                opacity: 0.55 } } }
+                            Repeater { model: timeline.dates
+                                Item { id: col; required property string modelData
+                                       required property int index
+                                    x: timeline.gutter + index * timeline.colW
+                                    width: timeline.colW; height: parent.height
+                                    Rectangle { width: 1; height: parent.height
+                                                color: Theme.hairline; opacity: 0.7 }
+                                    Rectangle { anchors.fill: parent
