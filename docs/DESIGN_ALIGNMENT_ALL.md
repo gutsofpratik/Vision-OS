@@ -230,3 +230,112 @@ General/Missing/Sound/Wi-Fi — verified per file). Exact misalignments:
    its divider uses `Theme.separator` while SettingsRow uses
    `Theme.hairline` (visible strength difference between panes).
 7. **GroupedSection header not inset:** header text at card x + 0, row labels
+   at card x + 14 — headers float 14 px left of the label column
+   (macOS insets headers to the label column). Fix in glass-ui (Team 6 /
+   coordinator): header left-padding 14. Affects every app using it
+   (Settings ×70, Reminders ×5, Store ×2).
+8. **SettingsRow detail rows are still 44** — 13 + 1 + 11 fits, but with
+   Devanagari line height it will clip (27-R18 wants 26–28 px label rows;
+   detail rows should grow to 48). Row label has no right constraint —
+   long labels run under the control.
+9. **Literal font sizes:** pane title 15 (`Main.qml:181`, = title3 token),
+   BackendError 12 (= callout). Tokenise.
+10. **Card radius spread inside Settings:** grouped 14, preview cards 12
+    (Appearance 168×108, Displays 196×118, Wallpaper 172×104, General
+    210×76), BackendError 12, password card 18, sidebar rows 9, search
+    results 10, popup buttons 14 (28 high — button token is 30). Preview
+    cards at 12 vs grouped 14 reads as two systems; unify previews to 14
+    or document 12 as the media-card radius everywhere (Files/Photos use
+    12 too — that is actually a consistent media radius; write it down).
+11. **Swatch rows:** accent/folder swatches 24×24 spacing 9 (off-scale;
+    8 or 10), accent radius 12 (circle) vs folder radius 7 — same row
+    height, different corner language; appearance card label dot 15 r7.5.
+12. **Wi-Fi header card:** icon 34 @ left 14/top 14, text left 60/top 12 —
+    text top 2 px above icon top; right margin 76 reserved for toggle
+    (toggle is 44 + 14 = 58; 18 px dead space). Height 74 vs General hero
+    rows (56 icon, no card) — two hero patterns.
+13. **ExtraPanes hero rows** (Users/Privacy/etc.): 56×56 r14 icon, gap 16,
+    title2 + 13 — consistent ×5 ✓, but General hero icon glyph 30 vs Extra
+    glyph 28 inside the same 56 box.
+14. **Storage bar** height 14 r7, legend dots 9 r4.5, spacing 16/6 — fine
+    alone, but bar left/right 14 inside a card whose rows also inset 14 ✓.
+15. **Password card** radius 18 pad 20, label column width 170, field
+    260×28 r8 — field height 28 vs button 30 vs popup button 28: three
+    control heights in one pane.
+16. **Motion:** only 1 `Behavior` in all of Settings (sidebar colour);
+    68 toggles / 11 sliders / 6 segmented are the glass-ui versions
+    (toggle thumb 180 OutCubic ✓-ish, slider thumb overflows, segmented
+    pill teleports + reflows). Swap to Team8 controls (§9) — same API.
+17. `PlaceholderPane` is dead code (`visible: false` permanently) and
+    `PaneIcon` glyph canvas is fixed 16 px at chip sizes 22/26/34 —
+    glyph-to-chip ratio changes per context.
+
+## 4. glass-ui (read-only audit — fixes for coordinator/Team 6)
+
+- `Theme.sidebarWidth 232` unused by Settings (242) and most apps;
+  `toolbarHeight 52`, `margin 20`, `radius 18`, `radiusSmall 10` largely
+  unused — apps hardcode. Either enforce or delete tokens.
+- `GlassToggle`: thumb animates, but no drag/flick, no keyboard, no focus
+  ring, click-only. `GlassSlider`: thumb overflows ends by 10, bubble is
+  bare text (no capsule), no detents/keyboard/wheel, fill starts at x=0
+  under the thumb. `GlassSegmented`: selected pill teleports, label weight
+  change reflows neighbours, no drag/keyboard. → Team8Controls replace all
+  three (same API).
+- `SettingsRow` divider `Theme.hairline` (should be `separator`); label
+  unconstrained width; fixed 44 height with detail.
+- `GroupedSection` header inset 0 vs label column 14 (above).
+- `SidebarItem` radius 8 vs Settings sidebar row radius 9; selected colour
+  is `sidebarSelection` wash + accent text, while Settings uses full accent
+  fill + white text — two selection languages. Pick one (Settings accent
+  fill + sliding pill is the macOS-designer bar).
+- `GlassButton`/`GlassIconButton`/`GlassGroup`: hover colour fades 180 ms
+  (should be 80, 27-C02), no press scale (27-C01 .98/80 ms), focus ring
+  animates border width 1→2 (layout-adjacent; ring should be instant
+  overlay). `GlassPanel` specular inset `min(radius,18)` vs sidebar fixed
+  14 — specular line lengths differ per surface.
+- Literal font sizes in glass-ui itself: segmented 12, slider bubble 11,
+  SettingsRow detail 11, GroupedSection header 11 — all have tokens.
+- Motion: 20 Behaviors, 18× `fadeMs`, 2× `springMs`, all OutCubic —
+  no spring physics, no velocity, no interrupt contract. Team8Motion is
+  the replacement engine; `Theme.fadeMs/springMs` should eventually be
+  redefined in terms of §1 tokens (and shell Theme needs `reduceMotion`).
+
+## 5. Shell audit
+
+Shell is the most animated surface (29 Behaviors, 34 animations) and the
+least tokenised: **zero `Theme.*` font-size tokens** (literals 13×20, 11×16,
+12×15, 14/15/16/18/20), durations literal (180×3, 90×3, 220×2, 50/60/70/80/
+200/450), easing OutCubic ×21, radius spread 4/6/10/12/13/16/17/18/20,
+spacing 1/2/4/6/8/10/12/14/16, margins 4–26 with no page column.
+Shell `Theme.qml` duplicates glass-ui Theme with different values
+(`glass` alpha, `card` vs `grouped`, `highlight`, no `reduceMotion`,
+no type ramp, no sidebar/toolbar tokens) — **two design systems**.
+Fix path: shell imports GlassUI Theme (already noted in glass-ui Theme
+header), durations map to §1 (panel 280→window R.32 enter / .21 exit is
+close; pop 180/130 ≈ snap/exit ✓), SelectionPill pattern for launcher/
+control-centre selection, PanelTransition for ControlCentre/Launcher/
+NotificationCentre/SearchOverlay/WidgetsPanel (all currently hand-rolled
+slide+fade with literal durations), ToggleTile/SliderLike should become
+Team8Toggle/Team8Slider geometry (tile size may stay, thumb physics must
+match). Dock magnification, menu tracking, banner springs are shell-owned
+physics (deep-27 §1) — out of Team 8 scope, but they must honour the same
+RM contract once shell Theme gains `reduceMotion`.
+
+## 6. Per-app alignment audit (exact deviations from §2)
+
+Window sizes are content-driven and mostly fine; flagged only where they
+break the grid family (960×640 / 1024–1120×680–760). "Motion: none" = zero
+Behaviors/animations in the app — every state change teleports.
+
+| App | Sidebar / margins | Exact misalignments |
+|---|---|---|
+| glass-about | sidebar 248, margins 24/14/8 | literal 12 px ×9; radius 3/7/14; top margins 10/14/16/52; motion: 1 fade |
+| glass-archive | margins 20, label col 42 | heights 30/32/36 mixed in one list; radius 3/14/18; segmented ×3 teleports |
+| glass-books | 220 sidebar, margins 14/84 | literal 14/15; radius 0 cards; motion: none |
+| glass-browser | margins 14/20/84 | literal 12×4/13/15, no Theme font tokens; toolbar 54; motion: none |
+| glass-calculator | 268×452 window | radius 7/8/10/12/13/15/16/22 (8 radii); literal 9/11/12/13/15/20; spacing 1/2/3/11/14; keypad geometry is content — chrome must still tokenise |
+| glass-calendar | sidebar 216, margins 6–30 | literal 10/11/12/14/15/26 (33 literals); radius 2/4.5/5/8/9/12/14/15/16; row heights 24/26/28/30; toggles ×5 glass version |
+| glass-camera | sidebar 300, margins 20/32/38 | radius 10/12/14/15/30/38; heights 18/24/28/30/47/58; literal 96 (content) |
+| glass-clock | margins 12–20, cards 248/292 | radius 8/12/14/16/22; literal 11×6/12/14/15 + display numerals; spacing 56; motion: none (tab switch teleports, 27-C15/C16) |
+| glass-code | 220 sidebar, margins 14/84 | literal 12/13/15; radius 0; motion: none |
+| glass-contacts | 200/280 cols, margins 14/84 | literal 11/12/15/22/24, no font tokens; avatar r32; motion: none |
