@@ -27,31 +27,49 @@ Flickable {
         ? (root.subpages[root.sub] || []) : (root.pages[root.pane] || [])
     property real slide: 0
     property real fade: 1
-    Behavior on slide { NumberAnimation { duration: Theme.springMs
-                                           easing.type: Easing.OutCubic } }
-    Behavior on fade { NumberAnimation { duration: Theme.fadeMs
-                                          easing.type: Easing.OutCubic } }
+    Behavior on slide { id: slideBehavior
+        NumberAnimation { duration: Theme.paneMs
+                          easing.type: Easing.OutCubic } }
+    Behavior on fade { id: fadeBehavior
+        NumberAnimation { duration: Theme.fadeMs
+                          easing.type: Easing.OutCubic } }
     // Sheets are opened by the owning pane file (only where macOS
     // grammar calls for one); goSub routes "sheet:<id>" targets here.
     signal sheetRequested(string id, string title)
+    // Enter offset is painted for one frame, then settles; setting
+    // slide/fade and resetting them in the same tick (the old code)
+    // retargeted the Behaviors from their start values, so pane and
+    // subpage changes were hard cuts. Reduce Motion: no travel,
+    // opacity only (Theme.fadeMs is already the 100 ms RM fade).
+    function enterFrom(dir, travel) {
+        // Behaviors off for the offset assignment itself, or they
+        // animate from the settled value and there is no offset
+        // frame to settle from.
+        slideBehavior.enabled = false; fadeBehavior.enabled = false
+        root.slide = Theme.reduceMotion ? 0 : dir * travel
+        root.fade = 0.35
+        slideBehavior.enabled = true; fadeBehavior.enabled = true
+        Qt.callLater(function() { root.slide = 0; root.fade = 1 })
+    }
     function goSub(title, target) {
         if (target.indexOf("sheet:") === 0) {
             root.sheetRequested(target.slice(6), title); return }
         root.stack = root.stack.concat([{ sub: root.sub, title: root.subTitle }])
-        root.slide = 22; root.fade = 0.25
         root.subTitle = title; root.sub = target
-        root.contentY = 0; root.slide = 0; root.fade = 1
+        root.contentY = 0
+        root.enterFrom(1, Theme.subpageTravel)
     }
     function goBack() {
         if (root.stack.length === 0) return
         var prev = root.stack[root.stack.length - 1]
         root.stack = root.stack.slice(0, -1)
-        root.slide = -22; root.fade = 0.25
         root.sub = prev.sub; root.subTitle = prev.title
-        root.contentY = 0; root.slide = 0; root.fade = 1
+        root.contentY = 0
+        root.enterFrom(-1, Theme.subpageTravel)
     }
     onPaneChanged: { root.sub = ""; root.subTitle = ""; root.stack = []
-                     root.contentY = 0; root.slide = 14; root.slide = 0
+                     root.contentY = 0
+                     root.enterFrom(1, Theme.paneTravel)
                      root.refreshReal() }
     onVisibleChanged: if (visible) root.refreshReal()
     Component.onCompleted: {
@@ -236,7 +254,7 @@ Flickable {
                    text: rw.detail; color: Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    wrapMode: Text.WordWrap; maximumLineCount: 3
-                   lineHeight: 1.18
+                   lineHeight: Theme.lineHeightBody
                    elide: Text.ElideRight } }
         Row { id: rwControl
             anchors.right: parent.right; anchors.rightMargin: 14
@@ -393,8 +411,10 @@ Flickable {
                text: sec.title.replace("{app}", sec.ctx)
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
-               leftPadding: 14 }
-        Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+               width: parent.width; leftPadding: 14; rightPadding: 14
+               elide: Text.ElideRight }
+        Rectangle { width: parent.width; radius: Theme.radiusCard
+            color: Theme.grouped
             border.color: Theme.separator; border.width: 1
             implicitHeight: secCol.implicitHeight
             Column { id: secCol; width: parent.width
@@ -411,7 +431,10 @@ Flickable {
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: 28; anchors.rightMargin: 28
         opacity: root.fade
-        y: 10; spacing: 22; x: root.slide
+        y: 10; spacing: 22
+        // Translate, not x: left+right anchors own x, so the old
+        // x: root.slide binding was silently overridden.
+        transform: Translate { x: root.slide }
         // Back row (subpages only)
         Row { visible: root.sub.length > 0; spacing: 10
             GlassButton { label: qsTr("‹ %1").arg(root.pane)
@@ -419,10 +442,13 @@ Flickable {
             Text { text: root.subTitle; color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title3
                    font.weight: Font.DemiBold
+                   width: Math.min(implicitWidth, root.width - 240)
+                   elide: Text.ElideRight
                    anchors.verticalCenter: parent.verticalCenter } }
         // Hero card
         Rectangle { visible: root.sub.length === 0
-            width: parent.width; radius: 12; color: Theme.grouped
+            width: parent.width; radius: Theme.radiusCard
+            color: Theme.grouped
             border.color: Theme.separator; border.width: 1
             implicitHeight: Math.max(76, heroText.implicitHeight + 28)
             PaneIcon { pane: root.pane; width: 38; height: 38; radius: 10
@@ -432,13 +458,15 @@ Flickable {
                 anchors.left: parent.left; anchors.leftMargin: 64
                 anchors.right: parent.right; anchors.rightMargin: 14
                 anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                Text { text: root.pane; color: Theme.text
+                Text { text: root.pane; color: Theme.text; width: parent.width
+                       elide: Text.ElideRight
                        font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold }
                 Text { width: parent.width; wrapMode: Text.WordWrap
                        text: Backend.paneSubtitle(root.pane)
                        color: Theme.muted; font.family: Theme.font
-                       font.pixelSize: Theme.callout } } }
+                       font.pixelSize: Theme.callout
+                       lineHeight: Theme.lineHeightBody } } }
 
         // Sound: live devices (wpctl via Backend)
         Column { visible: root.pane === "Sound" && root.sub.length === 0
@@ -602,6 +630,13 @@ Flickable {
                             required property int index
                             width: parent ? parent.width : 520
                             implicitHeight: 52
+                            Rectangle { z: -1; anchors.fill: parent
+                                anchors.margins: 3; radius: Theme.radiusRow
+                                color: fmArea.pressed ? Theme.capsuleHover
+                                       : fmArea.containsMouse ? Theme.hover
+                                       : "transparent"
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } } }
                             Column { anchors.left: parent.left
                                 anchors.leftMargin: 14
                                 anchors.right: fmToggle.left
@@ -609,6 +644,8 @@ Flickable {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
                                 Text { text: fm.modelData.name
+                                       width: parent.width
+                                       elide: Text.ElideRight
                                        color: Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
@@ -617,6 +654,8 @@ Flickable {
                                 Text { text: fm.modelData.active
                                            ? qsTr("On — banners held")
                                            : qsTr("Tap for schedule & allowed apps")
+                                       width: parent.width
+                                       elide: Text.ElideRight
                                        color: Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: Theme.subhead } }
@@ -627,8 +666,9 @@ Flickable {
                                 on: fm.modelData.active
                                 onToggled: v => Backend.setFocusActive(
                                     fm.modelData.id, v) }
-                            MouseArea { anchors.fill: parent
-                                anchors.rightMargin: 64
+                            MouseArea { id: fmArea; anchors.fill: parent
+                                anchors.rightMargin: 64; hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
                                 onClicked: root.goSub(fm.modelData.name,
                                                       "focus-mode") }
                             Rectangle { anchors.bottom: parent.bottom
@@ -639,9 +679,14 @@ Flickable {
                                 visible: fm.index
                                     < Backend.focusModes.length - 1 } } } } }
             Row { spacing: 10
-                Rectangle { width: 240; height: 34; radius: 9
-                    color: Theme.capsule; border.color: Theme.hairline
-                    border.width: 1
+                Rectangle { width: 240; height: Theme.fieldH
+                    radius: Theme.radiusRow
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.capsule; border.width: 1
+                    border.color: newFocusName.activeFocus
+                                  ? Theme.accent : Theme.hairline
+                    Behavior on border.color { ColorAnimation {
+                        duration: Theme.fadeMs } }
                     TextInput { id: newFocusName; anchors.fill: parent
                         anchors.leftMargin: 12; anchors.rightMargin: 12
                         verticalAlignment: TextInput.AlignVCenter
@@ -649,11 +694,15 @@ Flickable {
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize
                         Text { visible: newFocusName.text.length === 0
+                            anchors.left: parent.left
+                            anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
+                            elide: Text.ElideRight
                             text: qsTr("New Focus name…")
                             color: Theme.muted; font.family: Theme.font
                             font.pixelSize: Theme.fontSize } } }
                 GlassButton { label: qsTr("Add Focus")
+                    anchors.verticalCenter: parent.verticalCenter
                     onClicked: if (Backend.addFocusMode(newFocusName.text))
                                    newFocusName.text = "" } }
             BackendError { message: Backend.focusError } }
@@ -675,12 +724,17 @@ Flickable {
                         wrapMode: Text.WordWrap
                         text: qsTr("Notifications from these apps break through this Focus. Separate names with commas.")
                         color: Theme.muted; font.family: Theme.font
-                        font.pixelSize: Theme.subhead }
+                        font.pixelSize: Theme.subhead
+                        lineHeight: Theme.lineHeightBody }
                     Rectangle { anchors.left: parent.left
                         anchors.leftMargin: 14; anchors.right: parent.right
-                        anchors.rightMargin: 14; height: 34; radius: 9
-                        color: Theme.capsule
-                        border.color: Theme.hairline; border.width: 1
+                        anchors.rightMargin: 14; height: Theme.fieldH
+                        radius: Theme.radiusRow
+                        color: Theme.capsule; border.width: 1
+                        border.color: allowedInput.activeFocus
+                                      ? Theme.accent : Theme.hairline
+                        Behavior on border.color { ColorAnimation {
+                            duration: Theme.fadeMs } }
                         TextInput { id: allowedInput
                             anchors.fill: parent
                             anchors.leftMargin: 12
@@ -726,7 +780,8 @@ Flickable {
                             ? qsTr("No apps have requested this yet. When an app asks, its Allow / Ask / Deny choice is recorded here.")
                             : qsTr("This capability is not mediated by the portal permission store on Vision, so there is no per-app ledger to show — nothing is faked.")
                         color: Theme.muted; font.family: Theme.font
-                        font.pixelSize: Theme.fontSize }
+                        font.pixelSize: Theme.fontSize
+                        lineHeight: Theme.lineHeightBody }
                     Repeater { model: Backend.privacyPermissions
                         delegate: Item { id: pe
                             required property var modelData
@@ -745,12 +800,15 @@ Flickable {
                                 anchors.verticalCenter: parent.verticalCenter
                                 spacing: 1
                                 Text { text: pe.modelData.app
+                                       width: parent.width
                                        color: Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        elide: Text.ElideRight }
                                 Text { text: pe.modelData.table + " · "
                                            + pe.modelData.object
+                                       width: parent.width
+                                       elide: Text.ElideRight
                                        color: Theme.muted
                                        font.family: Theme.font
                                        font.pixelSize: Theme.subhead } }
@@ -780,7 +838,8 @@ Flickable {
         Text { width: parent.width; wrapMode: Text.WordWrap
             text: qsTr("Rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")
             color: Theme.muted; font.family: Theme.font
-            font.pixelSize: Theme.subhead; leftPadding: 14 }
+            font.pixelSize: Theme.subhead; leftPadding: 14
+            rightPadding: 14; lineHeight: Theme.lineHeightBody }
     }
     // macOS Add User sheet. The accounts backend is pending, so
     // password fields are disabled and Create stays off — no secret
