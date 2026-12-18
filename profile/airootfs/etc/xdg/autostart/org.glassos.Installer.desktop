@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Vision
+Exec=glass-installer
+Icon=org.glassos.Installer
+Terminal=false
+X-GNOME-Autostart-enabled=true
+OnlyShowIn=Glass;
