@@ -791,3 +791,100 @@ GlassWindow {
                         property real cellH: height / 6
                         Repeater { model: Calendar.monthGrid(win.year, win.month)
                             Rectangle { id: cell; required property var modelData
+                                width: monthGrid.cellW; height: monthGrid.cellH
+                                color: "transparent" 
+                                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                Rectangle { anchors.top: parent.top; width: parent.width
+                                            height: 1; color: Theme.separator }
+                                Rectangle { anchors.left: parent.left; width: 1
+                                            height: parent.height; color: Theme.separator }
+                                Rectangle { anchors.right: parent.right; anchors.rightMargin: 3
+                                    anchors.top: parent.top; anchors.topMargin: 4
+                                    width: Math.max(24, dateNum.implicitWidth + 12)
+                                    height: 24; radius: 12
+                                    visible: cell.modelData.isToday
+                                    color: win.calRed }
+                                Rectangle { anchors.right: parent.right; anchors.rightMargin: 3
+                                    anchors.top: parent.top; anchors.topMargin: 4
+                                    width: Math.max(24, dateNum.implicitWidth + 12)
+                                    height: 24; radius: 12; color: "transparent"
+                                    visible: win.selected === cell.modelData.date
+                                             && !cell.modelData.isToday
+                                    border.color: Theme.hairline; border.width: 1 }
+                                Text { id: dateNum
+                                    anchors.top: parent.top; anchors.right: parent.right
+                                    anchors.topMargin: 7; anchors.rightMargin: 9
+                                    text: cell.modelData.day === 1
+                                          ? "1 " + Calendar.dateLabel(
+                                                cell.modelData.date, "MMM")
+                                          : cell.modelData.day
+                                    color: cell.modelData.isToday ? "white"
+                                         : !cell.modelData.inMonth
+                                           || cell.modelData.weekday >= 6
+                                           ? Theme.muted : Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                    font.weight: cell.modelData.isToday
+                                                 || win.selected === cell.modelData.date
+                                                 ? Font.DemiBold : Font.Normal }
+                                Column { anchors.top: parent.top; anchors.topMargin: 34
+                                         anchors.left: parent.left; anchors.leftMargin: 5
+                                         anchors.right: parent.right; anchors.rightMargin: 5
+                                         spacing: 3; clip: true
+                                         height: parent.height - 38
+                                    Repeater { model: win.dayEvents(cell.modelData.date, win.rev).slice(0, monthGrid.cellH > 108 ? 3 : 2)
+                                        Rectangle { id: pill; required property var modelData
+                                            width: parent.width; height: 19; radius: 5
+                                            color: Qt.rgba(
+                                                Qt.color(win.colorFor(pill.modelData.color)).r,
+                                                Qt.color(win.colorFor(pill.modelData.color)).g,
+                                                Qt.color(win.colorFor(pill.modelData.color)).b,
+                                                Theme.dark ? 0.32 : 0.22)
+                                            Rectangle { width: 3; height: parent.height - 6
+                                                radius: 1.5; x: 3
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                color: win.colorFor(pill.modelData.color) }
+                                            Text { anchors.left: parent.left
+                                                   anchors.leftMargin: 9
+                                                   anchors.right: parent.right
+                                                   anchors.rightMargin: 4
+                                                   anchors.verticalCenter: parent.verticalCenter
+                                                   text: (pill.modelData.time
+                                                          ? win.compactTime(pill.modelData.time) + " " : "")
+                                                         + pill.modelData.title
+                                                   color: Theme.text; font.family: Theme.font
+                                                   font.pixelSize: 11
+                                                   elide: Text.ElideRight }
+                                            MouseArea { anchors.fill: parent
+                                                onClicked: {
+                                                    win.selectDate(cell.modelData.date)
+                                                    win.openEdit(pill.modelData) } } } }
+                                    Text { visible: win.dayEvents(cell.modelData.date, win.rev).length
+                                                    > (monthGrid.cellH > 108 ? 3 : 2)
+                                           text: qsTr("+%1 more").arg(
+                                               win.dayEvents(cell.modelData.date, win.rev).length
+                                               - (monthGrid.cellH > 108 ? 3 : 2))
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: 11 } }
+                                MouseArea { anchors.fill: parent; z: -1
+                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                    onClicked: mouse => {
+                                        if (mouse.button === Qt.RightButton) {
+                                            win.ctxDate = cell.modelData.date; win.ctxTime = ""
+                                            var pt2 = cell.mapToItem(win.contentItem, mouse.x, mouse.y)
+                                            win.ctxX = pt2.x; win.ctxY = pt2.y; win.ctxOpen = true
+                                        } else win.selectDate(cell.modelData.date) }
+                                    onDoubleClicked: win.openNew(cell.modelData.date, "") } } }
+                    }
+                }
+
+                // ---- Week / Day timelines ----
+                Column { id: timeline; visible: win.viewMode === "week" || win.viewMode === "day"
+                         opacity: visible ? 1 : 0
+                         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+                         width: parent.width; height: parent.height - 48
+                         spacing: 0
+                    property var dates: win.timelineDates()
+                    property real gutter: 52
+                    property real colW: (width - gutter) / dates.length
+                    property real hourH: 46
+                    // day headers
