@@ -373,3 +373,200 @@ Item {
                     && Math.abs(slider._spring.target - slider.value) > 1e-9)
                 slider._spring.setTarget(slider.value)
         }
+        function _syncDetents() {
+            for (var i = 0; i < slider.detents.length; ++i) {
+                var tick = detentRepeater.itemAt(i)
+                if (tick)
+                    tick.x = slider._thumbX(slider.detents[i]) - 1
+            }
+        }
+        onWidthChanged: slider._syncDetents()
+        onDetentsChanged: slider._syncDetents()
+        Component.onCompleted: {
+            slider._syncDetents()
+            slider._spring.jumpTo(slider.value)
+            slider._display = slider.value
+            slider._thumbScale.jumpTo(1)
+            slider._bubbleO.jumpTo(0)
+        }
+
+        // Track + fill (fill ends at thumb centre, radius-capped).
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            x: 10
+            width: parent.width - 20
+            height: 6
+            radius: 3
+            color: Theme.off
+        }
+        Rectangle {
+            anchors.verticalCenter: parent.verticalCenter
+            x: 10
+            width: Math.max(6, slider._thumbX(slider._display) - 10)
+            height: 6
+            radius: 3
+            color: Theme.accent
+        }
+        // Detent ticks (positions set imperatively in _syncDetents:
+        // delegate bindings to outer ids are the Qt 6.4 unbound-inline
+        // heap bug class, see DESIGN_ALIGNMENT_ALL.md §9).
+        Repeater {
+            id: detentRepeater
+            model: slider.detents
+            delegate: Rectangle {
+                id: detent
+                required property var modelData
+                width: 2
+                height: 10
+                radius: 1
+                color: Theme.muted
+                x: 0
+                anchors.verticalCenter: parent.verticalCenter
+            }
+        }
+        Rectangle {
+            id: thumb
+            width: 20
+            height: 20
+            radius: 10
+            color: "white"
+            border.width: 1
+            border.color: Theme.hairline
+            anchors.verticalCenter: parent.verticalCenter
+            x: slider._thumbX(slider._display) - 10
+            transformOrigin: Item.Center
+        }
+        // Value bubble: fades 100 ms in / 140 ms out, text is exact
+        // every frame (never waits for the spring).
+        Rectangle {
+            id: bubble
+            visible: slider.showBubble && opacity > 0.01
+            opacity: 0
+            width: bubbleText.implicitWidth + 16
+            height: 22
+            radius: 11
+            color: Theme.glassStrong
+            border.width: 1
+            border.color: Theme.hairline
+            x: Math.max(0, Math.min(slider.width - width,
+                                    slider._thumbX(slider._display) - width / 2))
+            y: -28
+            Text {
+                id: bubbleText
+                anchors.centerIn: parent
+                text: slider._format(slider.value)
+                color: Theme.text
+                font.family: Theme.font
+                font.pixelSize: Theme.subhead
+                font.weight: Font.DemiBold
+            }
+        }
+        Rectangle {
+            anchors.fill: parent
+            anchors.margins: -3
+            radius: 17
+            color: "transparent"
+            border.width: 2
+            border.color: Theme.accent
+            visible: slider.activeFocus
+        }
+
+        MouseArea {
+            anchors.fill: parent
+            enabled: slider.enabled
+            onPressed: mouse => {
+                slider.forceActiveFocus()
+                slider._dragging = true
+                slider._thumbScale.setTarget(1.08)
+                slider._bubbleO.response = 0.10
+                slider._bubbleO.setTarget(1)
+                slider._dragTo(mouse.x)
+            }
+            onPositionChanged: mouse => {
+                if (pressed)
+                    slider._dragTo(mouse.x)
+            }
+            onReleased: {
+                slider._dragging = false
+                slider._detentHeld = NaN
+                slider._thumbScale.setTarget(1)
+                slider._bubbleO.response = 0.14
+                slider._bubbleO.setTarget(0)
+            }
+            onCanceled: {
+                slider._dragging = false
+                slider._detentHeld = NaN
+                slider._thumbScale.setTarget(1)
+                slider._bubbleO.response = 0.14
+                slider._bubbleO.setTarget(0)
+            }
+            onWheel: wheel => {
+                if (!slider.enabled)
+                    return
+                var dir = wheel.angleDelta.y > 0 ? 1 : -1
+                slider._setValue(slider.value + dir * slider._step, false)
+            }
+        }
+        function _dragTo(mx) {
+            var frac = Math.max(0, Math.min(1,
+                (mx - 10) / Math.max(1, slider.width - 20)))
+            var v = slider.from + frac * slider._range
+            // Magnetic detents: snap within 3 px, break free past 6 px
+            // (hysteresis so hovering on a detent never flickers).
+            var pxPerUnit = (slider.width - 20) / Math.max(1e-9, slider._range)
+            if (!isNaN(slider._detentHeld)) {
+                if (Math.abs(v - slider._detentHeld) * pxPerUnit > 6)
+                    slider._detentHeld = NaN
+                else
+                    v = slider._detentHeld
+            }
+            if (isNaN(slider._detentHeld)) {
+                for (var i = 0; i < slider.detents.length; ++i) {
+                    if (Math.abs(v - slider.detents[i]) * pxPerUnit <= 3) {
+                        slider._detentHeld = slider.detents[i]
+                        v = slider.detents[i]
+                        break
+                    }
+                }
+            }
+            slider._setValue(v, true)
+        }
+        Keys.onLeftPressed: slider._setValue(slider.value - slider._step, false)
+        Keys.onRightPressed: slider._setValue(slider.value + slider._step, false)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_PageUp)
+                slider._setValue(slider.value + slider._step * 10, false)
+            else if (event.key === Qt.Key_PageDown)
+                slider._setValue(slider.value - slider._step * 10, false)
+            else if (event.key === Qt.Key_Home)
+                slider._setValue(slider.from, false)
+            else if (event.key === Qt.Key_End)
+                slider._setValue(slider.to, false)
+            else
+                return
+            event.accepted = true
+        }
+        function stepForTest(dtMs) {
+            slider._spring.stepForTest(dtMs)
+            slider._thumbScale.stepForTest(dtMs)
+            slider._bubbleO.stepForTest(dtMs)
+        }
+        // QA hook: show bubble without a pointer (screenshots).
+        function showBubbleForTest() {
+            slider._bubbleO.jumpTo(1)
+            bubble.opacity = 1
+        }
+    }
+
+    // =====================================================================
+    // Team8Segmented — 27-C08 sliding pill + 27-C09 pill drag.
+    // Equal-width segments by default: the pill is the only thing that
+    // moves, labels never shift (GlassSegmented reflows on weight change).
+    // =====================================================================
+    component Team8Segmented: Rectangle {
+        id: seg
+        property var options: []        // [{label, value}, ...]
+        property string value: ""
+        property bool equalWidths: true
+        property bool enabled: true
+        property string label: ""
