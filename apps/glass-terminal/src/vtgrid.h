@@ -7,10 +7,17 @@
 // lacked. Cells carry SGR attributes; CSI cursor/erase/insert/
 // delete/scroll-region, alternate screen (1049/47), save/restore
 // cursor, wrap-pending and OSC title/cwd/bell events are handled.
+// OSC 133 shell-integration marks (A prompt start, C command start,
+// D command finished + exit code) are recorded per prompt so the UI
+// can jump between prompts and show the last exit status; marks are
+// main-screen only and their line numbers are in plainText()
+// coordinates (scrollback + screen), kept correct as lines scroll
+// into scrollback and as the scrollback cap trims old lines.
 // Deliberately basic: no wide-char width table (CJK/emoji occupy
 // one cell), no mouse reporting, no sixel/kitty graphics, charset
 // switches are consumed and ignored. Scrollback (main screen only)
-// is capped; the alternate screen never enters it.
+// is capped; the alternate screen never enters it. Marks inside a
+// scroll region that later shifts (IL/DL) are not adjusted.
 class VtGrid {
 public:
     struct Cell {
@@ -22,6 +29,16 @@ public:
     struct Events { // drained by the backend after each feed()
         QStringList titles, cwds;
         int bells = 0;
+        bool marksChanged = false; // OSC 133 mark added/updated/cleared
+    };
+    // One shell prompt (OSC 133). line/commandLine index into
+    // plainText() lines; commandLine is -1 until C arrives,
+    // exitCode is -1 until D reports one (D may omit it).
+    struct PromptMark {
+        int line = 0;
+        int commandLine = -1;
+        int exitCode = -1;
+        bool finished = false;
     };
     VtGrid(int cols = 80, int rows = 24);
     // Copyable for QHash storage; the UTF-8 decoder state is not
@@ -39,6 +56,9 @@ public:
     bool alternate() const { return m_alt; }
     int scrollbackLines() const { return int(m_scrollback.size()); }
     Events takeEvents();
+    // Prompt marks oldest-first, in current plainText() line
+    // coordinates; marks trimmed out of scrollback are dropped.
+    QVector<PromptMark> promptMarks() const;
     // Scrollback + screen as plain text (find/export/transcript).
     QString plainText() const;
     // Same, as Qt rich text with SGR spans. defaultFg/Bg are CSS
@@ -56,8 +76,18 @@ private:
     void eraseInDisplay(int mode);
     void applySgr(const QVector<int>& params);
     void csiDispatch(const QByteArray& params, char finalByte);
-    void oscDispatch(const QByteArray& body);
+    void oscDispatch(const QString& body);
+    void shellMark(const QString& payload); // OSC 133 A/B/C/D
     void setAlternate(bool on);
+    // Marks are stored in "ever" line coordinates (every line that
+    // ever entered scrollback counts); subtracting the trimmed
+    // count yields the current plainText() index.
+    struct StoredMark {
+        qint64 line = 0, commandLine = -1;
+        int exitCode = -1;
+        bool finished = false;
+    };
+    qint64 cursorEverLine() const { return m_scrolledTotal + m_cy; }
     int m_cols, m_rows;
     QVector<Line> m_screen, m_savedScreen, m_scrollback;
     int m_cx = 0, m_cy = 0, m_savedCx = 0, m_savedCy = 0;
@@ -69,6 +99,10 @@ private:
     QStringDecoder m_decoder{QStringDecoder::Utf8};
     enum class State { Ground, Esc, Csi, Osc, OscEsc, Charset } m_state =
         State::Ground;
-    QByteArray m_csi, m_osc;
+    QByteArray m_csi;
+    QString m_osc; // decoded text: titles/cwds may be non-Latin-1
     Events m_events;
+    QVector<StoredMark> m_marks;
+    qint64 m_scrolledTotal = 0; // lines ever pushed to scrollback
+    qint64 m_trimmedTotal = 0;  // of those, lines since discarded
 };
