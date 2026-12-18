@@ -172,7 +172,7 @@ Window {
         Accessible.name: circ.name
         Accessible.description: circ.description
         Accessible.checked: circ.on
-        activeFocusOnTab: circ.available
+        activeFocusOnTab: circ.available && Theme.keyboardNavigation
         Keys.onSpacePressed: circ.clicked()
         Keys.onReturnPressed: circ.clicked()
         property color glyphColor: circ.on && circ.available ? "white"
@@ -244,7 +244,7 @@ Window {
         Accessible.name: tile.label
         Accessible.description: tile.subtitle
         Accessible.checked: tile.on
-        activeFocusOnTab: tile.available
+        activeFocusOnTab: tile.available && Theme.keyboardNavigation
         Keys.onSpacePressed: tile.clicked()
         Keys.onReturnPressed: tile.clicked()
         Rectangle { id: circle; width: 42; height: 42; radius: 21
@@ -395,7 +395,7 @@ Window {
                                       ? " by " + Mpris.artist : "")
                                   + ". " + Mpris.playbackStatus + "."
                                 : "Now Playing. Nothing playing. Open Music."
-                            activeFocusOnTab: true
+                            activeFocusOnTab: Theme.keyboardNavigation
                             Keys.onSpacePressed: nowPlaying.activate()
                             Keys.onReturnPressed: nowPlaying.activate()
                             function activate() {
@@ -719,7 +719,7 @@ Window {
                             duration: Theme.fadeMs } }
                         Accessible.role: Accessible.Button
                         Accessible.name: "Edit Controls"
-                        activeFocusOnTab: true
+                        activeFocusOnTab: Theme.keyboardNavigation
                         Keys.onSpacePressed: win.view = "edit"
                         Keys.onReturnPressed: win.view = "edit"
                         Text { id: editText; anchors.centerIn: parent
@@ -756,7 +756,7 @@ Window {
                                 damping: Theme.springDamping; epsilon: 0.002 } }
                             Accessible.role: Accessible.Button
                             Accessible.name: "Back to Control Centre"
-                            activeFocusOnTab: true
+                            activeFocusOnTab: Theme.keyboardNavigation
                             border.color: activeFocus ? Theme.accent
                                                       : Theme.hairline
                             border.width: activeFocus ? 2 : 1
