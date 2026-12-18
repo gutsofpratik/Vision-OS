@@ -11,10 +11,75 @@ Item {
     signal contextRequested(int row, real x, real y)
     signal backgroundContext(real x, real y)
     signal newFolderRequested()
+
+    // Dual pane: this view renders whichever pane model it is given
+    // (the Files singleton for pane one, a FilesPane for pane two).
+    property var model: Files
+    property string paneId: ""
+    property bool paneActive: true
+    // Main.performDrop(mode, event, destDir, destModel) -> action
+    property var dropHandler: null
+    signal paneActivated()
+    property bool dragging: false
+    property bool dragForceCopy: false // Option/Alt held at press
+    property int pendingToggle: -1
+    property bool suppressClick: false
+    function dragPaths(row) {
+        const rows = selectedRows.indexOf(row) >= 0 ? selectedRows : [row]
+        let out = []
+        for (let i = 0; i < rows.length; ++i) {
+            const m = model.infoMap(rows[i])
+            if (m.path) out.push(m.path)
+        }
+        return out
+    }
+    function dragMime(row) {
+        const paths = dragPaths(row)
+        let urls = []
+        for (let i = 0; i < paths.length; ++i) urls.push(model.fileUrl(paths[i]))
+        return { "text/uri-list": urls.join("\r\n"),
+                 "text/plain": paths.join("\n"),
+                 "application/x-vision-files": paneId + "\n"
+                     + (dragForceCopy ? "copy" : "auto") + "\n"
+                     + paths.join("\n") }
+    }
+    // Selection settles on press (Finder grammar) so the drag mime
+    // data is final before the drag threshold; pressing a selected
+    // item keeps a multi-selection for dragging, Ctrl/Cmd-toggle of
+    // a selected item defers to release so it can still be dragged.
+    function pressRow(row, modifiers) {
+        paneActivated()
+        dragForceCopy = (modifiers & Qt.AltModifier) !== 0
+        suppressClick = false
+        if ((modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                && selectedRows.indexOf(row) >= 0) {
+            pendingToggle = row; return
+        }
+        pendingToggle = -1
+        if (modifiers & Qt.ShiftModifier) clickRow(row, modifiers)
+        else if (selectedRows.indexOf(row) < 0) clickRow(row, modifiers)
+    }
+    function releaseRow(row) {
+        if (suppressClick) { suppressClick = false; pendingToggle = -1; return }
+        if (pendingToggle === row) {
+            pendingToggle = -1; clickRow(row, Qt.ControlModifier)
+        }
+    }
+    function clickRow(row, modifiers) {
+        let rows = selectedRows.slice()
+        if ((modifiers & Qt.ShiftModifier) && rows.length > 0) {
+            const from = rows[rows.length - 1]; rows = []
+            for (let i = Math.min(from, row); i <= Math.max(from, row); ++i) rows.push(i)
+        } else if (modifiers & (Qt.ControlModifier | Qt.MetaModifier)) {
+            const at = rows.indexOf(row)
+            if (at >= 0) rows.splice(at, 1); else rows.push(row)
+        } else rows = [row]
+        selectedRows = rows; selectionChanged(rows)
+    }
     GridView {
         anchors.fill: parent; anchors.margins: 20; clip: true
         cellWidth: 152; cellHeight: 138
-        model: Files
+        model: root.model; interactive: !root.dragging
         delegate: Rectangle {
             id: cell
             required property int index
@@ -26,8 +91,13 @@ Item {
             required property string suffix
             required property string kind
             width: 144; height: 130; radius: 12
-            color: root.selectedRows.indexOf(cell.index) >= 0 ? Theme.selection
+            color: root.selectedRows.indexOf(cell.index) >= 0
+                   ? (root.paneActive ? Theme.selection
+                                      : Theme.sidebarSelection)
                    : (area.containsMouse ? Theme.hover : "transparent")
+            border.width: folderDrop.containsDrag ? 2 : 0
+            border.color: Theme.accent
+            opacity: dragHandler.active ? 0.55 : 1
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             scale: area.pressed ? 0.97 : 1
             Behavior on scale { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
@@ -35,7 +105,7 @@ Item {
                 Item { width: parent.width; height: 84
                     Image { anchors.fill: parent
                             visible: cell.isImage
-                            source: cell.isImage ? Files.fileUrl(cell.path) : ""
+                            source: cell.isImage ? root.model.fileUrl(cell.path) : ""
                             asynchronous: true; cache: true
                             fillMode: Image.PreserveAspectCrop
                             sourceSize.width: 288; sourceSize.height: 168 }
@@ -51,19 +121,56 @@ Item {
                           tags: cell.tags } }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                         acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onPressed: mouse => {
+                            if (mouse.button === Qt.LeftButton)
+                                root.pressRow(cell.index, mouse.modifiers)
+                            else root.paneActivated() }
                         onClicked: mouse => {
                             if (mouse.button === Qt.RightButton) {
-                                root.selectedRows = [cell.index]
-                                root.selectionChanged(root.selectedRows)
+                                if (root.selectedRows.indexOf(cell.index) < 0)
+                                    root.clickRow(cell.index, 0)
                                 const pt = cell.mapToItem(null, mouse.x, mouse.y)
                                 root.contextRequested(cell.index, pt.x, pt.y)
-                            } else { root.selectedRows = [cell.index]
-                                     root.selectionChanged(root.selectedRows) } }
-                        onDoubleClicked: Files.openIndex(cell.index) }
+                            } else root.releaseRow(cell.index) }
+                        onDoubleClicked: root.model.openIndex(cell.index) }
+            DragHandler { id: dragHandler; target: null
+                acceptedButtons: Qt.LeftButton; dragThreshold: 10
+                grabPermissions: PointerHandler.CanTakeOverFromItems
+                    | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+                onActiveChanged: {
+                    root.dragging = active
+                    if (active) { root.paneActivated()
+                                   root.suppressClick = true } } }
+            Drag.active: dragHandler.active
+            Drag.dragType: Drag.Automatic
+            Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
+            Drag.proposedAction: root.dragForceCopy ? Qt.CopyAction
+                                                     : Qt.MoveAction
+            Drag.keys: ["text/uri-list", "application/x-vision-files"]
+            Drag.mimeData: root.dragMime(cell.index)
+            Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
+            DropArea { id: folderDrop; anchors.fill: parent
+                enabled: cell.isDir; keys: ["text/uri-list"]
+                onEntered: drag => {
+                    const a = root.dropHandler
+                        ? root.dropHandler("probe", drag, cell.path, root.model)
+                        : ""
+                    if (a.length > 0)
+                        drag.accept(a === "copy" ? Qt.CopyAction
+                                                  : Qt.MoveAction)
+                    else drag.accepted = false }
+                onDropped: drop => {
+                    const a = root.dropHandler
+                        ? root.dropHandler("drop", drop, cell.path, root.model)
+                        : ""
+                    if (a.length > 0)
+                        drop.accept(a === "copy" ? Qt.CopyAction
+                                                  : Qt.MoveAction)
+                    else drop.accepted = false } }
         }
     }
     Column { anchors.centerIn: parent; spacing: 14
-        visible: Files.count === 0
+        visible: root.model.count === 0
         EmptyState { icon: "gallery"; title: qsTr("Nothing here")
             detail: qsTr("This folder is empty, or the search matches nothing.") }
         GlassButton { anchors.horizontalCenter: parent.horizontalCenter
