@@ -975,3 +975,110 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.35
+                           text: qsTr("Check an installer file before opening it. Vision rates how well it will run and names anything that will block it — Linux apps, Windows .exe/.msi, Android .apk and macOS .app/.dmg.") }
+                    Row { width: parent.width; spacing: 8
+                        GlassTextField { id: compatPath; height: 36
+                                         width: parent.width - 300
+                                         placeholder: qsTr("~/Downloads/setup.exe")
+                                         onAccepted: win.compat =
+                                             Store.analyseFile(compatPath.text) }
+                        GlassButton { label: qsTr("Check"); primary: true
+                                      anchors.verticalCenter: parent.verticalCenter
+                                      onClicked: win.compat =
+                                          Store.analyseFile(compatPath.text) }
+                        GlassButton { label: qsTr("Install or Open")
+                                      anchors.verticalCenter: parent.verticalCenter
+                                      enabled: !Store.busy && win.compat !== null
+                                               && win.compat.canRoute
+                                      onClicked: Store.routeFile(compatPath.text) } }
+                    GroupedSection { width: parent.width
+                        title: win.compat
+                               ? (win.compat.file + " — " + win.compat.lane
+                                  + " · " + win.compat.score + "/100"
+                                  + (win.compat.exists ? " · " + win.compat.size
+                                                       : qsTr(" · not found")))
+                               : qsTr("Result")
+                        InfoRow { label: qsTr("Verdict")
+                                  value: win.compat ? win.compat.verdict
+                                                    : qsTr("No file checked yet") }
+                        InfoRow { label: qsTr("Opens with")
+                                  value: win.compat ? win.compat.route : "—" }
+                        InfoRow { label: qsTr("Runtime")
+                                  value: win.compat
+                                      ? (win.compat.tool === "" ? qsTr("Built in")
+                                         : win.compat.tool + (win.compat.toolPresent
+                                             ? qsTr(" — installed")
+                                             : qsTr(" — not installed")))
+                                      : "—" }
+                        InfoRow { label: qsTr("Blockers"); last: true
+                                  value: win.compat ? win.compat.blockers : "—" } }
+                    GroupedSection { width: parent.width; title: qsTr("Platforms")
+                        Repeater { model: Store.lanes
+                            delegate: Item { id: laneRow; required property var modelData
+                                required property int index
+                                width: pageCol.width; implicitHeight: 44
+                                Rectangle { width: 8; height: 8; radius: 4
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 14
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            color: laneRow.modelData.available
+                                                   ? "#2f9e6e" : Theme.off }
+                                Column { anchors.left: parent.left
+                                         anchors.leftMargin: 34
+                                         anchors.right: parent.right
+                                         anchors.rightMargin: 14
+                                         anchors.verticalCenter: parent.verticalCenter
+                                         spacing: 1
+                                    Text { text: laneRow.modelData.name + " · "
+                                                 + laneRow.modelData.tool
+                                           color: Theme.text; font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.weight: Font.DemiBold }
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: laneRow.modelData.note
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.callout } }
+                                Rectangle { visible: laneRow.index < Store.lanes.length - 1
+                                            anchors.bottom: parent.bottom
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 34
+                                            anchors.right: parent.right; height: 1
+                                            color: Theme.separator } } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout; lineHeight: 1.35
+                           text: qsTr("Apps that need kernel anti-cheat, banking checks or Metal graphics are refused rather than opened broken. Windows apps each get their own isolated environment.") } }
+            }
+        }
+    }
+
+    // ---- Install confirm sheet ----
+    GlassSheet { id: installSheet; title: qsTr("Install")
+        sheetWidth: 480; sheetHeight: 300
+        Column { spacing: 14; width: parent.width
+            Row { width: parent.width; spacing: 14
+                AppTile { width: 56; height: 56; radius: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: win.pendingInstall ? win.pendingInstall.name : "" }
+                Column { width: parent.width - 70; spacing: 3
+                    anchors.verticalCenter: parent.verticalCenter
+                    Text { width: parent.width; elide: Text.ElideRight
+                        text: win.pendingInstall
+                              ? win.pendingInstall.name : ""
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.title2
+                        font.weight: Font.Bold }
+                    Text { width: parent.width; elide: Text.ElideRight
+                        text: win.pendingInstall
+                            ? (win.pendingInstall.version + " · "
+                               + (win.pendingInstall.source || "Flatpak")
+                               + (win.pendingInstall.remotes
+                                  ? " · " + win.pendingInstall.remotes : "")
+                               + " · " + win.pendingInstall.appId) : ""
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.callout } } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                visible: win.pendingInstall !== null
+                    && (win.pendingInstall.description || "").length > 0
+                text: win.pendingInstall
+                      ? (win.pendingInstall.description || "") : ""
