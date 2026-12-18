@@ -41,3 +41,20 @@ since there is no undo, flag/info row buttons quiet until
 hover/selection, smart cards + list editor animate, quick-add Row
 anchor warning fixed, minimum window size. Screenshots:
 `iso/screenshots/polish8/team4/reminders-*-{dark,light}.png`.
+
+Per-subtask due dates + flags (Dec 19, 2026, app-depth chunk C):
+subtasks carry `due` + `flagged` in the same JSON (old files
+normalise; a hand-edited invalid due is cleared, never trusted).
+Inspector rows show a meta line (★ + due label, red when overdue);
+hover star toggles the flag, hover calendar opens a due picker
+(Today / Tomorrow / Next Week / No Date with checkmark). An open
+flagged subtask surfaces its parent in Flagged, an open subtask due
+today/overdue in Today, any open subtask due in Scheduled — counts
+and the overdue badge follow; list rows name overdue/flagged
+subtask counts. A repeating parent's next occurrence keeps subtask
+flags and shifts subtask due dates by the same repeat cycles
+(date-only stays date-only). Verified:
+tests/run-subtask-test.sh 18/18 PASS, targeted compile, qmllint 0,
+offscreen screenshot with seeded subtask due/flag data. Still
+missing: subtasks on a not-yet-saved reminder (labelled), drag
+reorder (chevrons remain), notification daemon, sync.
