@@ -47,6 +47,8 @@ GlassWindow {
             win.mode = st
         else if (st === "list" && Reminders.lists.length > 0) {
             win.mode = "list"; win.selectedListId = Reminders.lists[0].id }
+        else if (st === "quick") // QA: NL quick-add preview state
+            quickField.text = "Buy milk tomorrow 9am flagged #groceries"
     }
 
     property string mode: "today"      // today|scheduled|all|flagged|completed|list
@@ -133,10 +135,13 @@ GlassWindow {
     function quickAdd() {
         var title = quickField.text.trim()
         if (title.length === 0) return
+        // Natural language wins where spoken ("Buy milk tomorrow
+        // 9am flagged #food"); the smart list's default due/flag
+        // apply only where the text said nothing.
         var due = win.mode === "today" ? Reminders.dueToday()
                 : win.mode === "scheduled" ? Reminders.dueTomorrow() : ""
-        Reminders.addItem(title, due, 0, win.defaultListId(),
-                          win.mode === "flagged", "")
+        Reminders.addQuickItem(title, due, win.defaultListId(),
+                               win.mode === "flagged")
         if (!Reminders.error) quickField.text = ""
     }
     function openInspector(item) {
@@ -709,11 +714,35 @@ GlassWindow {
                                      ? qsTr("New reminder due today")
                                      : win.mode === "flagged"
                                        ? qsTr("New flagged reminder")
-                                       : qsTr("New reminder")
+                                       : qsTr("New reminder — try “Buy milk tomorrow 9am”")
                                  onAccepted: win.quickAdd() }
                 GlassGroup { anchors.verticalCenter: parent.verticalCenter
                     GlassIconButton { icon: "plus"; label: qsTr("Add")
                                       onClicked: win.quickAdd() } } }
+            // Live natural-language preview: exactly what Enter will
+            // create, so a stripped date phrase is never a surprise.
+            Item { id: quickPreview
+                   width: parent.width
+                   property var parsed: Reminders.parseQuickAdd(quickField.text)
+                   visible: win.mode !== "completed" && parsed.matched
+                            && quickField.text.trim().length > 0
+                   height: visible ? 20 : 0
+                Text { anchors.left: parent.left
+                       anchors.leftMargin: Theme.margin + 32
+                       anchors.right: parent.right
+                       anchors.rightMargin: Theme.margin
+                       anchors.verticalCenter: parent.verticalCenter
+                       elide: Text.ElideRight
+                       text: quickPreview.parsed.title.length === 0
+                           ? qsTr("Add a title — %1 recognised")
+                                 .arg(quickPreview.parsed.summary)
+                           : "→ “" + quickPreview.parsed.title + "”"
+                             + (quickPreview.parsed.summary.length > 0
+                                ? " · " + quickPreview.parsed.summary : "")
+                       color: quickPreview.parsed.title.length === 0
+                           ? Theme.danger : Theme.accent
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout } }
             Rectangle { anchors.left: parent.left
                         anchors.leftMargin: Theme.margin + 32
                         anchors.right: parent.right
@@ -721,7 +750,7 @@ GlassWindow {
                         height: 1; color: Theme.separator }
 
             Item { width: parent.width
-                   height: parent.height - 72 - 45
+                   height: parent.height - 72 - 45 - quickPreview.height
                    EmptyState { visible: rowsRepeater.count === 0
                                 anchors.centerIn: parent
                                 icon: win.searchQuery.length > 0 ? "search"
