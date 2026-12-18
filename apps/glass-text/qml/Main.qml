@@ -286,3 +286,119 @@ GlassWindow {
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
                 GlassIconButton { icon: "check"; label: qsTr("Save")
                                   selected: win.doc && win.doc.dirty
+                    onClicked: win.saveCurrent() }
+                GlassIconButton { icon: "gear"; label: qsTr("Preferences")
+                    onClicked: prefsSheet.open() } } }
+    }
+
+    Row { anchors.fill: parent; spacing: 0
+        // ---- Floating documents sidebar ----
+        Item { id: sidebarItem; visible: width > 1; clip: true
+               width: win.sidebarOpen ? 248 : 0
+               Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                     easing.type: Easing.OutCubic } }
+               height: parent.height
+            GlassSidebar { anchors.fill: parent; anchors.margins: 8
+                Flickable { anchors.fill: parent; anchors.margins: 12
+                            clip: true; contentWidth: width
+                            contentHeight: sideCol.implicitHeight
+                    Column { id: sideCol; width: parent.width; spacing: 18
+                        Item { width: parent.width; height: 28
+                            TrafficLights {
+                                anchors.left: parent.left
+                                anchors.leftMargin: 2
+                                anchors.verticalCenter: parent.verticalCenter
+                                onCloseClicked: win.close()
+                                onMinimiseClicked: win.showMinimized()
+                                onZoomClicked: win.toggleMaximised() } }
+                        Column { width: parent.width; spacing: 4
+                            SectionHeader { text: qsTr("Documents") }
+                            Repeater { model: win.docs
+                                delegate: Item { id: docItem
+                                    required property var modelData
+                                    required property int index
+                                    width: sideCol.width; height: Theme.sidebarRow
+                                    SidebarItem {
+                                        label: win.baseName(docItem.modelData.path)
+                                        icon: "file"
+                                        selected: docItem.index === win.current
+                                        // Dirty dot lives on the tab pill;
+                                        // a badge here would sit under the
+                                        // close button.
+                                        badge: ""
+                                        onClicked: win.switchTo(docItem.index) }
+                                    Rectangle { anchors.right: parent.right
+                                                anchors.rightMargin: 4
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                width: 20; height: 20; radius: 10
+                                                visible: docItem.index === win.current
+                                                    || docCloseArea.containsMouse
+                                                color: docCloseArea.containsMouse
+                                                    ? Theme.hover : Theme.capsule
+                                        GlassIcon { anchors.centerIn: parent
+                                                    name: "x"; width: 11; height: 11
+                                                    color: docItem.index
+                                                           === win.pendingClose
+                                                        ? Theme.danger : Theme.muted }
+                                        MouseArea { id: docCloseArea
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true
+                                            onClicked: win.closeTab(docItem.index) } } } } }
+                        Column { width: parent.width; spacing: 4
+                            SectionHeader { text: qsTr("Outline") }
+                            Text { visible: win.outline().length === 0
+                                   width: parent.width; wrapMode: Text.Wrap
+                                   text: qsTr("Headings will appear here.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            Repeater { model: win.outline()
+                                delegate: Item { id: outItem
+                                    required property var modelData
+                                    width: sideCol.width; height: Theme.sidebarRow
+                                    SidebarItem {
+                                        x: (outItem.modelData.level - 1) * 14
+                                        width: sideCol.width - x
+                                        label: outItem.modelData.title
+                                        icon: "note"
+                                        onClicked: editor.selectAndShow(
+                                            outItem.modelData.pos,
+                                            outItem.modelData.pos) } } } }
+                        Column { width: parent.width; spacing: 4
+                                 visible: win.recentsList.length > 0
+                            SectionHeader { text: qsTr("Recent") }
+                            Repeater { model: win.recentsList
+                                delegate: SidebarItem {
+                                    required property var modelData
+                                    width: sideCol.width
+                                    label: modelData.name; icon: "file"
+                                    onClicked: win.openPath(modelData.path) } } }
+                        Column { width: parent.width; spacing: 4
+                                 visible: win.folderList.length > 0
+                            SectionHeader { text: qsTr("In this folder") }
+                            Repeater { model: win.folderList
+                                delegate: SidebarItem {
+                                    required property var modelData
+                                    width: sideCol.width
+                                    label: modelData.name; icon: "folder"
+                                    onClicked: win.openPath(modelData.path) } } }
+                    } } } }
+        // ---- Main column ----
+        Item { id: mainArea
+               width: parent.width - sidebarItem.width
+               height: parent.height
+            Column { anchors.fill: parent
+                     anchors.leftMargin: 20; anchors.rightMargin: 20
+                     anchors.topMargin: Theme.toolbarHeight + 8
+                     anchors.bottomMargin: 8
+                     spacing: 8
+                // Tab pills + path
+                Row { width: parent.width; height: 32; spacing: 8
+                    Flickable { width: parent.width - 330; height: 32
+                                clip: true; contentWidth: tabRow.implicitWidth
+                        Row { id: tabRow; spacing: 6
+                            Repeater { model: win.docs
+                                delegate: Rectangle {
+                                    id: pill; required property var modelData
+                                    required property int index
+                                    width: pillLabel.implicitWidth + 56
+                                    height: 30; radius: 15
