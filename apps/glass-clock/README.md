@@ -21,16 +21,27 @@ timer sound playback, Bedtime/Sleep, stopwatch/timer in menu bar.
 Alarm daemon (Dec 18, 2026): `daemon/glass-alarmd` (QtCore/DBus)
 reads the same alarms.json (shared format in src/alarmstore.h),
 watches it, fires org.freedesktop.Notifications with a Snooze
-action + sound when a sound file exists, handles missed alarms
-(15-min late-fire window, older recorded missed), and ships
-systemd-user + D-Bus activation units in daemon/ for packaging
-at ISO go. Clock shows real daemon running/not-running status in
-the Alarms pane; while it runs the in-window banner stays silent
-(no double ring). Logic test: daemon/tests/run-logic-test.sh
-(4 scenarios, temp HOME + private bus + fake notification
-server). Honest gaps: no RTC/suspend wake, no bundled alarm
-sound yet (logged no-op), timer still app-only. See
-daemon/README.md.
+action, handles missed alarms (15-min late-fire window, older
+recorded missed + "Missed alarm" notification, listed in Clock
+until cleared), and ships systemd-user + D-Bus activation units
+in daemon/ for packaging at ISO go. Clock shows real daemon
+running/not-running status in the Alarms pane; while it runs the
+in-window banner stays silent (no double ring).
+
+Alarm RTC/sound (Dec 18, 2026): bundled original tones
+(sounds/, synthesised, glass-dawn/chime/pulse) with selection +
+volume + preview in the Alarms pane, repeating until
+Snooze/Dismiss (5-min cap); settings.json fields preserved on
+save (alarmSoundFile was previously dropped). RTC
+wake-from-suspend: daemon programs a wake 60 s before the next
+alarm via wakealarm write / rtcwake / transient systemd user
+timer with WakeSystem=true, no-stomp on foreign wake alarms,
+result shown in Clock — but wakealarm is root-owned on a stock
+system, so packaging must grant permission (udev rule or
+polkit system helper) or it honestly reports "not permitted"
+and fires on resume. Logic test: daemon/tests/run-logic-test.sh
+(7 scenarios, temp HOME + private bus + fake notification
+server/helpers). Timer still app-only. See daemon/README.md.
 
 Polish8 team4 (Dec 18, 2026): world clock rows/map refresh per
 minute (was rebuilding delegates every second); Add City popover
