@@ -195,6 +195,8 @@ GlassWindow {
         property string kind: "cloud"
         property bool isDay: true
         width: 30; height: 30
+        property bool darkNow: Theme.dark
+        onDarkNowChanged: requestPaint()
         onKindChanged: requestPaint()
         onIsDayChanged: requestPaint()
         onWidthChanged: requestPaint()
@@ -316,7 +318,8 @@ GlassWindow {
         Column { anchors.left: parent.left; anchors.leftMargin: 14
                  anchors.right: parent.right; anchors.rightMargin: 14
                  anchors.verticalCenter: parent.verticalCenter; spacing: 3
-            Text { text: card.label; color: Qt.rgba(1,1,1,0.65)
+            Text { text: card.label; color: Qt.rgba(1,1,1,0.78)
+                   width: parent.width; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
             Text { text: card.value; color: "white"; elide: Text.ElideRight
                    width: parent.width
@@ -426,9 +429,13 @@ GlassWindow {
                              anchors.verticalCenter: parent.verticalCenter
                              spacing: 1
                         Text { text: searchRow.modelData.name
+                               width: searchRow.width - 48
+                               elide: Text.ElideRight
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
                         Text { text: searchRow.modelData.region
+                               width: searchRow.width - 48
+                               elide: Text.ElideRight
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: 11 } }
                     GlassIcon { anchors.right: parent.right
@@ -494,24 +501,25 @@ GlassWindow {
                                         onClicked: Weather.useCurrentLocation() } }
                         Text { visible: Weather.locationNote.length > 0
                                width: parent.width; wrapMode: Text.Wrap
-                               color: Theme.muted; font.family: Theme.font
+                               color: Qt.rgba(1,1,1,0.72); font.family: Theme.font
                                font.pixelSize: 11; lineHeight: 1.3
                                leftPadding: 4; rightPadding: 4
                                text: Weather.locationNote }
-                        Row { width: parent.width
-                            Text { text: qsTr("Places"); color: Qt.rgba(1,1,1,0.55)
+                        Item { width: parent.width; height: 16
+                            Text { text: qsTr("Places"); color: Qt.rgba(1,1,1,0.68)
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead
                                    font.weight: Font.DemiBold
                                    leftPadding: 4 }
-                            Item { width: parent.width - 90; height: 1 }
-                            Text { visible: Weather.places.length > 0
+                            Text { anchors.right: parent.right
+                                   anchors.rightMargin: 4
+                                   visible: Weather.places.length > 0
                                    text: Weather.places.length
-                                   color: Theme.muted; font.family: Theme.font
+                                   color: Qt.rgba(1,1,1,0.72); font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
                         Text { visible: Weather.places.length === 0
                                width: parent.width; wrapMode: Text.Wrap
-                               color: Theme.muted; font.family: Theme.font
+                               color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                                font.pixelSize: Theme.fontSize; lineHeight: 1.35
                                leftPadding: 4
                                text: qsTr("No places yet. Search to add one.") }
@@ -719,7 +727,9 @@ GlassWindow {
                                                     alertRow.modelData.severity)
                                                 anchors.verticalCenter: parent.verticalCenter
                                         Text { id: sevText; anchors.centerIn: parent
-                                               color: "white"
+                                               color: alertRow.modelData.severity
+                                                      === "watch"
+                                                      ? "#1c1c20" : "white"
                                                font.family: Theme.font
                                                font.pixelSize: 10
                                                font.weight: Font.DemiBold
@@ -729,6 +739,9 @@ GlassWindow {
                                            color: "white"; font.family: Theme.font
                                            font.pixelSize: Theme.fontSize
                                            font.weight: Font.DemiBold
+                                           width: Math.min(implicitWidth,
+                                               alertRow.width - 190)
+                                           elide: Text.ElideRight
                                            text: alertRow.modelData.title }
                                     Text { anchors.verticalCenter: parent.verticalCenter
                                            color: Qt.rgba(1,1,1,0.75)
@@ -750,14 +763,18 @@ GlassWindow {
                                            text: (alertRow.modelData.official
                                                       ? qsTr("Official · ") : "")
                                                + alertRow.modelData.source }
-                                    Text { color: Theme.accent
+                                    Text { color: "white"
                                            font.family: Theme.font
                                            font.pixelSize: 11
                                            font.weight: Font.DemiBold
+                                           font.underline: moreArea.containsMouse
                                            text: alertRow.expanded
                                                ? qsTr("Show less")
                                                : qsTr("Show more")
-                                        MouseArea { anchors.fill: parent
+                                        MouseArea { id: moreArea
+                                            anchors.fill: parent
+                                            anchors.margins: -4
+                                            hoverEnabled: true
                                             onClicked: {
                                                 var next = {}
                                                 for (var k in win.expandedAlerts)
@@ -798,8 +815,11 @@ GlassWindow {
                 Rectangle { width: parent.width; height: 420; radius: 20
                        visible: win.place === null; clip: true
                        gradient: Gradient {
-                           GradientStop { position: 0; color: win.heroTop() }
-                           GradientStop { position: 1; color: win.heroBottom() } }
+                           GradientStop { position: 0
+                               color: Theme.dark ? win.heroTop() : "#d7e1ee" }
+                           GradientStop { position: 1
+                               color: Theme.dark ? win.heroBottom()
+                                                 : "#aebfd4" } }
                     Column { anchors.centerIn: parent; spacing: 14
                         EmptyState { width: 360
                                      icon: "weather"
@@ -842,6 +862,9 @@ GlassWindow {
                     Column { anchors.centerIn: parent; spacing: 0
                         Text { anchors.horizontalCenter: parent.horizontalCenter
                                text: win.place ? win.place.name : ""
+                               width: Math.min(implicitWidth, mainCol.width - 40)
+                               elide: Text.ElideRight
+                               horizontalAlignment: Text.AlignHCenter
                                color: "white"; font.family: Theme.font
                                font.pixelSize: 28; font.weight: Font.Medium }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
@@ -1043,7 +1066,7 @@ GlassWindow {
                                        horizontalAlignment: Text.AlignRight
                                        text: dayRow.modelData.precipProb > 0
                                            ? dayRow.modelData.precipProb + "%" : ""
-                                       color: Theme.accent
+                                       color: "#bfe0ff"
                                        font.family: Theme.font
                                        font.pixelSize: 11 }
                                 Text { id: loText; width: 38
@@ -1092,7 +1115,9 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        font.weight: Font.DemiBold }
-                                Rectangle { visible: dayRow.index < 9
+                                Rectangle { visible: win.place.daily
+                                                 && dayRow.index
+                                                    < win.place.daily.length - 1
                                     anchors.bottom: parent.bottom
                                     anchors.left: parent.left
                                     anchors.right: parent.right; height: 1
@@ -1213,7 +1238,7 @@ GlassWindow {
                       visible: win.place !== null; spacing: 10
                     Column { width: footerRow.width - 60; spacing: 4
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           color: Theme.muted; font.family: Theme.font
+                           color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: 11; lineHeight: 1.35
                            text: win.hasData
                                ? qsTr("Open-Meteo · ")
@@ -1224,11 +1249,11 @@ GlassWindow {
                                  + Math.round(win.place.elevation) + " m"
                                : qsTr("Open-Meteo") }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           color: Theme.muted; font.family: Theme.font
+                           color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: 11; lineHeight: 1.35
                            text: qsTr("Alerts: derived from Open-Meteo forecast thresholds (labelled, not official); US places also get official National Weather Service alerts (api.weather.gov). Severe alerts notify once via desktop notifications. Current location uses GeoClue2 only — never your IP address.") }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           color: Theme.muted; font.family: Theme.font
+                           color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
                            font.pixelSize: 11; lineHeight: 1.35
                            text: qsTr("Free Open-Meteo quota is shared by this network (10,000 weighted calls/day, non-commercial). A refresh sends 2 requests per place, a search 1; places refresh one at a time so the app never bursts the limit.") } }
                     GlassGroup {
