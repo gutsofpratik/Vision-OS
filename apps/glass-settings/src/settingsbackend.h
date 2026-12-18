@@ -504,6 +504,29 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool screenTimeUnlocked READ screenTimeUnlocked NOTIFY wiredChanged)
     Q_PROPERTY(QString screenTimeStatus READ screenTimeStatus NOTIFY wiredChanged)
     Q_PROPERTY(QString luksRecovery READ luksRecovery NOTIFY wiredChanged)
+    // Connect/System pending pass 2: app source = pacman SigLevel
+    // label; lockdown = USB-Deny + stealth composite (known=false
+    // until both halves read); store content = Flatpak-install
+    // polkit deny marker; app limit {known,on,limit,block,
+    // usageToday} from the glass-app-limit user timer marker +
+    // its usage state file; login accessibility / device
+    // profiles / enrolment are live filesystem+tool reads;
+    // btPairingAgent = pairing-agent process + BlueZ Pairable;
+    // vpnAppsStatus = live tunnel state (per-app routing itself
+    // has no cgroup backend and the pane says so);
+    // privacySystemServices maps capability title -> mediating
+    // service state read with systemctl.
+    Q_PROPERTY(QString appSource READ appSource NOTIFY wiredChanged)
+    Q_PROPERTY(bool lockdown READ lockdown NOTIFY wiredChanged)
+    Q_PROPERTY(bool lockdownKnown READ lockdownKnown NOTIFY wiredChanged)
+    Q_PROPERTY(QString storeContent READ storeContent NOTIFY wiredChanged)
+    Q_PROPERTY(QVariantMap appLimit READ appLimit NOTIFY wiredChanged)
+    Q_PROPERTY(QString loginAccessibility READ loginAccessibility NOTIFY wiredChanged)
+    Q_PROPERTY(QString deviceProfiles READ deviceProfiles NOTIFY wiredChanged)
+    Q_PROPERTY(QString enrolmentStatus READ enrolmentStatus NOTIFY wiredChanged)
+    Q_PROPERTY(QString btPairingAgent READ btPairingAgent NOTIFY bluetoothChanged)
+    Q_PROPERTY(QString vpnAppsStatus READ vpnAppsStatus NOTIFY networkChanged)
+    Q_PROPERTY(QVariantMap privacySystemServices READ privacySystemServices NOTIFY privacyChanged)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -1334,6 +1357,45 @@ public:
     // downtime/restrictions/web-content writes are refused.
     Q_INVOKABLE void setScreenTimeLocked(bool on);
     QString luksRecovery() const { return m_luksRecovery; }
+    QString appSource() const { return m_appSource; }
+    // label: Store & known developers|Store only|Anywhere ->
+    // pacman.conf [options] SigLevel Required DatabaseOptional |
+    // Required TrustedOnly | Never (one pkexec; the SigLevel
+    // re-read confirms). This gates package signatures only; it
+    // does not gate running downloaded apps — the pane says so.
+    Q_INVOKABLE void setAppSource(const QString& label);
+    bool lockdown() const { return m_lockdown; }
+    bool lockdownKnown() const { return m_lockdownKnown; }
+    // Composite: on = new USB accessories held unauthorised
+    // (authorized_default=0) + stealth (icmp_echo_ignore_all=1,
+    // persisted) in one pkexec, plus Bluetooth discoverable off.
+    // Off restores USB Allow + ping replies; discoverable stays
+    // off. State is derived from the two halves on every read,
+    // so changing either half alone turns lockdown off here too.
+    Q_INVOKABLE void setLockdown(bool on);
+    QString storeContent() const { return m_storeContent; }
+    // label: All|None|Age-appropriate. None installs a polkit
+    // rule denying Flatpak app/runtime installs (terminal pacman
+    // is not gated; the pane says so). Age-appropriate has no
+    // age-rating enforcement in Flatpak/pacman here and is
+    // refused honestly. Rules-file marker is the re-read.
+    Q_INVOKABLE void setStoreContent(const QString& label);
+    QVariantMap appLimit() const { return m_appLimit; }
+    // Daily total active-time limit (no per-app foreground meter
+    // exists; the pane says so): glass-app-limit user timer
+    // counts one minute per tick while loginctl IdleHint is not
+    // yes, notifies at the limit and, with block on, locks the
+    // session (and again within a minute of unlocking, until
+    // midnight). label: Off|2 hours|4 hours|6 hours|8 hours.
+    Q_INVOKABLE void setAppLimit(const QString& label);
+    Q_INVOKABLE void setAppLimitBlock(bool on);
+    QString loginAccessibility() const { return m_loginAccessibility; }
+    QString deviceProfiles() const { return m_deviceProfiles; }
+    QString enrolmentStatus() const { return m_enrolmentStatus; }
+    QString btPairingAgent() const { return m_btPairingAgent; }
+    QString vpnAppsStatus() const { return m_vpnAppsStatus; }
+    QVariantMap privacySystemServices() const {
+        return m_privacyServices; }
 signals:
     void connectChanged();
     void focusChanged();
@@ -1644,4 +1706,33 @@ private:
     // True (with wiredError set) when a Screen Time write must
     // be refused because settings are locked this session.
     bool screenTimeWriteRefused(const QString& what);
+    // Pending-pass-2 sync reads (called from readSecurityExtras /
+    // refreshBluetooth / readNetwork) + async service-state read.
+    void readAppSource();
+    void readStoreContent();
+    void readAppLimitSpec(); // marker + usage state file
+    void applyAppLimit();
+    void readLoginAccessibility();
+    void readDeviceProfiles();
+    void readLockdownState(); // usb + stealth halves -> composite
+    void readBtPairingAgent(); // /proc agent scan; Pairable in show
+    void readPrivacySystemServices();
+    QString m_appSource = QStringLiteral("Unknown");
+    bool m_lockdown = false, m_lockdownKnown = false;
+    int m_usbBusCount = 0;
+    QString m_storeContent = QStringLiteral("Unknown");
+    QVariantMap m_appLimit{
+        {QStringLiteral("known"), false},
+        {QStringLiteral("on"), false},
+        {QStringLiteral("limit"), QStringLiteral("Off")},
+        {QStringLiteral("block"), true},
+        {QStringLiteral("usageToday"),
+         QStringLiteral("Not counted yet today")}};
+    QString m_loginAccessibility = QStringLiteral("Not read yet");
+    QString m_deviceProfiles = QStringLiteral("Not read yet");
+    QString m_enrolmentStatus = QStringLiteral("Not read yet");
+    QString m_btPairingAgent = QStringLiteral("Not read yet");
+    QString m_btPairable; // yes|no|"" unknown, from bluetoothctl show
+    QString m_vpnAppsStatus = QStringLiteral("Not read yet");
+    QVariantMap m_privacyServices;
 };
