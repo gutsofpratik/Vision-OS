@@ -1,0 +1,129 @@
+#pragma once
+#include <QAbstractListModel>
+#include <QtQml/qqmlregistration.h>
+#include <QDir>
+#include <QFileInfo>
+#include <QStringList>
+#include <QVariantList>
+// Real directory listing (nothing seeded): folders first then name.
+// Views: list / columns (Miller) / gallery, persisted. Tags are real
+// and travel with the file: stored in the `user.glass.tags` extended
+// attribute (comma-joined), with a QSettings index of tagged paths so
+// the sidebar can list/filter tags without scanning the whole disk.
+// The xattr is the source of truth; the index is verified against it
+// and pruned. Filesystems without user xattrs surface the exact OS
+// error instead of pretending the tag saved.
+class FilesModel : public QAbstractListModel {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Files)
+    QML_SINGLETON
+    Q_PROPERTY(QString path READ path NOTIFY pathChanged)
+    Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
+    Q_PROPERTY(int count READ rowCount NOTIFY pathChanged)
+    Q_PROPERTY(QString viewMode READ viewMode WRITE setViewMode NOTIFY viewModeChanged)
+    Q_PROPERTY(QString tagFilter READ tagFilter NOTIFY pathChanged)
+    Q_PROPERTY(QStringList allTags READ allTags NOTIFY tagsChanged)
+    Q_PROPERTY(bool canGoBack READ canGoBack NOTIFY pathChanged)
+    Q_PROPERTY(bool canGoForward READ canGoForward NOTIFY pathChanged)
+    Q_PROPERTY(QString sortKey READ sortKey WRITE setSortKey NOTIFY sortChanged)
+    Q_PROPERTY(bool sortAscending READ sortAscending WRITE setSortAscending NOTIFY sortChanged)
+    Q_PROPERTY(bool showHidden READ showHidden WRITE setShowHidden NOTIFY showHiddenChanged)
+    Q_PROPERTY(bool searchRecursive READ searchRecursive WRITE setSearchRecursive NOTIFY filterChanged)
+    Q_PROPERTY(QString specialMode READ specialMode NOTIFY pathChanged) // "", "recents"
+    Q_PROPERTY(bool clipboardHasFiles READ clipboardHasFiles NOTIFY clipboardChanged)
+    Q_PROPERTY(bool canUndo READ canUndo NOTIFY undoChanged)
+    Q_PROPERTY(QString undoLabel READ undoLabel NOTIFY undoChanged)
+    Q_PROPERTY(bool inTrash READ inTrash NOTIFY pathChanged)
+public:
+    enum Roles { NameRole = Qt::UserRole + 1, PathRole, IsDirRole, SizeRole,
+                 ModifiedRole, SuffixRole, IsImageRole, TagsRole, KindRole, SizeBytesRole };
+    explicit FilesModel(QObject* parent = nullptr);
+    int rowCount(const QModelIndex& parent = {}) const override;
+    QVariant data(const QModelIndex& index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+    QString path() const { return m_dir.absolutePath(); }
+    QString filter() const { return m_filter; }
+    void setFilter(const QString& f);
+    QString viewMode() const { return m_viewMode; }
+    void setViewMode(const QString& mode);
+    QString tagFilter() const { return m_tagFilter; }
+    QStringList allTags() const { return m_allTags; }
+    bool canGoBack() const { return !m_back.isEmpty() || !m_tagFilter.isEmpty() || !m_special.isEmpty(); }
+    bool canGoForward() const { return !m_forward.isEmpty(); }
+    QString sortKey() const { return m_sortKey; }
+    void setSortKey(const QString& k);
+    bool sortAscending() const { return m_sortAscending; }
+    void setSortAscending(bool a);
+    bool showHidden() const { return m_showHidden; }
+    void setShowHidden(bool v);
+    bool searchRecursive() const { return m_searchRecursive; }
+    void setSearchRecursive(bool v);
+    QString specialMode() const { return m_special; }
+    bool clipboardHasFiles() const;
+    Q_INVOKABLE void navigate(const QString& path);
+    Q_INVOKABLE void openIndex(int row);   // folder -> navigate, file -> default app
+    Q_INVOKABLE void openPath(const QString& path);
+    Q_INVOKABLE void goUp();
+    Q_INVOKABLE void goHome();
+    // home/documents/downloads/desktop/pictures/music/movies/trash/computer
+    Q_INVOKABLE QString standardPath(const QString& kind) const;
+    Q_INVOKABLE void navigateStandard(const QString& kind);
+    Q_INVOKABLE bool createFolder(const QString& name);
+    Q_INVOKABLE bool renameIndex(int row, const QString& newName);
+    Q_INVOKABLE bool trashIndex(int row);  // QFile::moveToTrash, never hard-delete
+    Q_INVOKABLE QString infoFor(int row) const; // Get Info text, real stat only
+    Q_INVOKABLE QString fileUrl(const QString& path) const;
+    // Column view: one folder's entries as maps (name/path/isDir/size/
+    // modified/suffix/isImage/tags), same ordering + hidden rule as list.
+    Q_INVOKABLE QVariantList entriesFor(const QString& path) const;
+    // Tags
+    Q_INVOKABLE QStringList tagsForPath(const QString& path) const;
+    Q_INVOKABLE bool setTagsForPath(const QString& path, const QStringList& tags);
+    Q_INVOKABLE QStringList tagsForRow(int row) const;
+    Q_INVOKABLE bool setTagsForRow(int row, const QStringList& tags);
+    Q_INVOKABLE void showTag(const QString& tag); // model = tagged files
+    Q_INVOKABLE void clearTag();
+    Q_INVOKABLE void goBack();
+    Q_INVOKABLE void goForward();
+    Q_INVOKABLE void showRecents();
+    Q_INVOKABLE QString uniqueName(const QString& base) const;
+    Q_INVOKABLE bool duplicateIndex(int row);
+    Q_INVOKABLE bool trashPaths(const QStringList& paths);
+    Q_INVOKABLE void copyPaths(const QStringList& paths, bool cut);
+    Q_INVOKABLE bool pasteHere();
+    Q_INVOKABLE QVariantMap infoMap(int row) const;
+    Q_INVOKABLE QString previewText(const QString& path) const;
+    Q_INVOKABLE QString selectionSummary(const QVariantList& rows) const;
+    Q_INVOKABLE QStringList pathParts() const; // alternating label,path
+    // Team-2 completeness pass: every verb below is real or errors
+    // exactly (archive extract names the missing tool; eject uses
+    // udisksctl; undo covers rename/new-folder/trash/batch/compress).
+    Q_INVOKABLE QVariantList volumes() const; // mounted, non-pseudo
+    Q_INVOKABLE bool ejectVolume(const QString& device);
+    Q_INVOKABLE bool compressPaths(const QStringList& paths); // store-only .zip
+    // Same, with the archive base name from the Compress sheet
+    // (empty = Finder default: item name, or "Archive" for many).
+    Q_INVOKABLE bool compressPathsAs(const QStringList& paths,
+                                     const QString& archiveName);
+    Q_INVOKABLE bool extractPath(const QString& path); // zip/tar via bsdtar/unzip/tar
+    Q_INVOKABLE bool batchRename(const QStringList& paths, const QString& base, int startAt);
+    Q_INVOKABLE void copyPathText(const QStringList& paths);
+    Q_INVOKABLE bool makeAlias(const QStringList& paths); // symlink "<name> alias"
+    Q_INVOKABLE bool openTerminalHere();
+    Q_INVOKABLE bool emptyTrash();
+    Q_INVOKABLE bool putBackPaths(const QStringList& paths); // via .trashinfo
+    Q_INVOKABLE bool goToPath(const QString& text); // ~ expansion, file -> parent
+    Q_INVOKABLE QVariantMap checksumPath(const QString& path) const; // SHA-256
+    bool canUndo() const { return !m_undo.isEmpty(); }
+    QString undoLabel() const { return m_undo.isEmpty() ? QString() : m_undo.last().label; }
+    bool inTrash() const;
+    Q_INVOKABLE bool undoLast();
+signals:
+    void pathChanged(); void filterChanged(); void viewModeChanged();
+    void tagsChanged(); void sortChanged(); void showHiddenChanged();
+    void clipboardChanged(); void error(const QString& message);
+    void undoChanged(); void notice(const QString& message);
+private:
+    void reload();
+    void rebuildTagIndex(); // verify index vs xattrs, prune, recompute allTags
+    static QStringList readTags(const QString& path);
