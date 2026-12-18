@@ -154,3 +154,135 @@ GlassWindow {
             else if (i + 1 < lines.length && /^(=+|-+)\s*$/.test(lines[i + 1])
                      && line.trim().length > 0 && line.trim().length < 80)
                 items.push({ level: lines[i + 1][0] === "=" ? 1 : 2,
+                             title: line.trim(), pos: pos })
+            else {
+                var f = line.match(/^\s*(?:function|class|def|struct|enum|component)\s+([A-Za-z_][\w]*)/)
+                if (f) items.push({ level: 2, title: f[1] + "()", pos: pos }) }
+            pos += line.length + 1 }
+        return items }
+    function matchCount() {
+        if (!findField.text) return 0
+        var hay = win.matchCase ? editor.text : editor.text.toLowerCase()
+        var ndl = win.matchCase ? findField.text : findField.text.toLowerCase()
+        var n = 0, at = hay.indexOf(ndl)
+        while (at >= 0) { n++; at = hay.indexOf(ndl, at + 1) }
+        return n }
+    function findNext(backwards) {
+        var needle = findField.text
+        if (!needle) { win.findStatus = qsTr("Type something to find"); return }
+        var hay = win.matchCase ? editor.text : editor.text.toLowerCase()
+        var ndl = win.matchCase ? needle : needle.toLowerCase()
+        var at
+        if (backwards) {
+            at = hay.lastIndexOf(ndl, Math.max(0, editor.selectionStart - 1))
+            if (at < 0) at = hay.lastIndexOf(ndl) }
+        else {
+            at = hay.indexOf(ndl, editor.cursorPosition)
+            if (at < 0) at = hay.indexOf(ndl, 0) }
+        if (at < 0) { win.findStatus = qsTr("Not found"); return }
+        editor.selectAndShow(at, at + needle.length)
+        win.findStatus = qsTr("%1 matches").arg(win.matchCount()) }
+    function replaceOne() {
+        if (!findField.text) return
+        var sel = editor.selectedText
+        var matches = win.matchCase ? sel === findField.text
+                                    : sel.toLowerCase() === findField.text.toLowerCase()
+        if (!matches) { win.findNext(false); return }
+        var at = editor.selectionStart
+        editor.text = editor.text.substring(0, at) + replaceField.text
+                    + editor.text.substring(editor.selectionEnd)
+        editor.selectAndShow(at, at + replaceField.text.length)
+        win.markDirty(); win.findNext(false) }
+    function replaceAll() {
+        if (!findField.text) { win.findStatus = qsTr("Type something to find"); return }
+        var count = 0, out = "", hay = editor.text, i = 0
+        var hayCmp = win.matchCase ? hay : hay.toLowerCase()
+        var ndl = win.matchCase ? findField.text : findField.text.toLowerCase()
+        while (true) {
+            var at = hayCmp.indexOf(ndl, i)
+            if (at < 0) { out += hay.substring(i); break }
+            out += hay.substring(i, at) + replaceField.text; i = at + ndl.length; count++ }
+        if (count > 0) { editor.text = out; win.markDirty() }
+        win.findStatus = count === 1 ? qsTr("replaced 1 occurrence")
+                                     : qsTr("replaced %1 occurrences").arg(count) }
+    function markDirty() {
+        // Highlighter/format passes can emit textChanged without an
+        // edit; only a real difference from the stored text is dirty.
+        if (!win.doc || win.doc.dirty || editor.text === win.doc.text) return
+        var copy = win.docs.slice()
+        copy[win.current] = Object.assign({}, copy[win.current], { dirty: true })
+        win.docs = copy }
+    function cursorLineCol() {
+        var before = editor.text.substring(0, editor.cursorPosition)
+        var line = before.split("\n").length
+        var col = editor.cursorPosition - before.lastIndexOf("\n")
+        return qsTr("Ln %1, Col %2").arg(line).arg(col) }
+    function wordCount() {
+        var t = editor.text.trim()
+        return t ? t.split(/\s+/).length : 0 }
+    function setFontSize(n) {
+        win.fontSize = Math.max(11, Math.min(20, n))
+        Doc.setSetting("fontSize", String(win.fontSize)) }
+
+    component SectionHeader: Text {
+        color: Theme.muted; font.family: Theme.font
+        font.pixelSize: Theme.subhead; font.weight: Font.DemiBold
+    }
+
+    // ---- Toolbar: icon capsules only ----
+    GlassToolbar {
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right; height: Theme.toolbarHeight; z: 10
+        TrafficLights { visible: !win.sidebarOpen
+                        anchors.left: parent.left; anchors.leftMargin: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        onCloseClicked: win.close()
+                        onMinimiseClicked: win.showMinimized()
+                        onZoomClicked: win.toggleMaximised() }
+        Row { anchors.left: parent.left
+              anchors.leftMargin: 106 + 162 * (sidebarItem.width / 248)
+              anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            Text { text: win.doc ? win.baseName(win.doc.path) : qsTr("Text Editor")
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.title3; font.weight: Font.DemiBold
+                   elide: Text.ElideRight; width: Math.min(implicitWidth, 260)
+                   anchors.verticalCenter: parent.verticalCenter }
+            Rectangle { visible: scale > 0.01
+                        scale: win.doc && win.doc.dirty ? 1 : 0
+                        Behavior on scale { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutBack } }
+                        width: 8; height: 8; radius: 4; color: Theme.accent
+                        anchors.verticalCenter: parent.verticalCenter } }
+        Row { anchors.right: parent.right; anchors.rightMargin: 20
+              anchors.verticalCenter: parent.verticalCenter; spacing: 8
+            Rectangle { width: 168; height: 32; radius: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.capsule
+                        border.color: win.findOpen ? Theme.accent
+                                                   : Theme.hairline
+                        border.width: 1
+                GlassIcon { anchors.left: parent.left; anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            name: "search"; width: 15; height: 15
+                            color: Theme.muted }
+                Text { anchors.left: parent.left; anchors.leftMargin: 34
+                       anchors.verticalCenter: parent.verticalCenter
+                       text: qsTr("Search"); color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.fontSize }
+                MouseArea { anchors.fill: parent
+                    onClicked: { win.findOpen = true
+                                 findField.forceActiveFocus() } }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Find and replace") }
+            GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                GlassIconButton { icon: "sidebar"; label: qsTr("Documents")
+                                  selected: win.sidebarOpen
+                    onClicked: { win.sidebarOpen = !win.sidebarOpen
+                        Doc.setSetting("sidebar", win.sidebarOpen ? "1" : "0") } }
+                GlassIconButton { icon: "plus"; label: qsTr("New document")
+                    onClicked: { win.stash(); win.newTab(win.untitledPath(), "") } } }
+            GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                GlassIconButton { icon: "check"; label: qsTr("Save")
+                                  selected: win.doc && win.doc.dirty
