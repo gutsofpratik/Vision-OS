@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Books
+Comment=Local library from your Books folder, with a text reader
+Exec=glass-books
+Icon=org.glassos.Books
+Terminal=false
+Categories=Office;Viewer;
