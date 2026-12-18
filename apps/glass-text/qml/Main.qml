@@ -512,3 +512,120 @@ GlassWindow {
                             easing.type: Easing.OutCubic } }
                         color: Theme.sidebarGlass
                         border.color: Theme.hairline; border.width: 1
+                Row { id: findRow; anchors.centerIn: parent; spacing: 8
+                    GlassTextField { id: findField; width: 170
+                                     placeholder: qsTr("Find")
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onTextChanged: win.findStatus = findField.text
+                                         ? qsTr("%1 matches").arg(win.matchCount()) : ""
+                                     onAccepted: win.findNext(false) }
+                    GlassTextField { id: replaceField; width: 170
+                                     placeholder: qsTr("Replace with")
+                                     anchors.verticalCenter: parent.verticalCenter }
+                    Text { visible: win.findStatus.length > 0
+                           width: 104; elide: Text.ElideRight
+                           horizontalAlignment: Text.AlignHCenter
+                           text: win.findStatus; color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter }
+                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                        GlassIconButton { icon: "chevron-left"
+                                          label: qsTr("Previous match")
+                            onClicked: win.findNext(true) }
+                        GlassIconButton { icon: "chevron-right"
+                                          label: qsTr("Next match")
+                            onClicked: win.findNext(false) }
+                        GlassIconButton { icon: "edit"; label: qsTr("Replace")
+                            onClicked: win.replaceOne() }
+                        GlassIconButton { icon: "refresh"
+                                          label: qsTr("Replace all")
+                            onClicked: win.replaceAll() }
+                        GlassIconButton { icon: "eye"
+                                          label: qsTr("Match case")
+                                          selected: win.matchCase
+                            onClicked: win.matchCase = !win.matchCase }
+                        GlassIconButton { icon: "x"; label: qsTr("Close find")
+                            onClicked: win.findOpen = false } } } }
+
+            // Format capsule — floating over the editor.
+            Rectangle { z: 20
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        anchors.bottom: parent.bottom; anchors.bottomMargin: 40
+                        width: formatRow.implicitWidth + 16; height: 42
+                        radius: 21
+                        color: Theme.sidebarGlass
+                        border.color: Theme.hairline; border.width: 1
+                Row { id: formatRow; anchors.centerIn: parent; spacing: 8
+                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                        GlassIconButton { icon: "list"; label: qsTr("Wrap lines")
+                                          selected: win.wrap
+                            onClicked: { win.wrap = !win.wrap
+                                Doc.setSetting("wrap", win.wrap ? "1" : "0") } }
+                        GlassIconButton { icon: "terminal"
+                                          label: qsTr("Monospaced")
+                                          selected: win.mono
+                            onClicked: { win.mono = !win.mono
+                                Doc.setSetting("mono", win.mono ? "1" : "0") } } }
+                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                        GlassIconButton { icon: "minus"; label: qsTr("Smaller text")
+                            onClicked: win.setFontSize(win.fontSize - 1) }
+                        GlassIconButton { icon: "plus"; label: qsTr("Larger text")
+                            onClicked: win.setFontSize(win.fontSize + 1) } }
+                    Text { text: win.fontSize + " px"; color: Theme.muted
+                           font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter } } }
+        }
+    }
+    Shortcut { sequence: "Ctrl+S"; onActivated: win.saveCurrent() }
+    Shortcut { sequence: "Ctrl+T"
+               onActivated: { win.stash(); win.newTab(win.untitledPath(), "") } }
+    Shortcut { sequence: "Ctrl+W"; onActivated: win.closeTab(win.current) }
+    Shortcut { sequence: "Ctrl+F"
+               onActivated: { win.findOpen = !win.findOpen
+                              if (win.findOpen) findField.forceActiveFocus()
+                              else editor.forceActiveFocus() } }
+    Shortcut { sequence: "Escape"; enabled: win.findOpen
+               onActivated: { win.findOpen = false
+                              editor.forceActiveFocus() } }
+    Shortcut { sequence: "Ctrl+,"
+               onActivated: prefsSheet.open() }
+
+    // Preferences — a sheet is the mac grammar here (TextEdit
+    // Settings); every control writes the same saved settings the
+    // format capsule uses, so the two never disagree.
+    GlassSheet { id: prefsSheet; title: qsTr("Preferences")
+                 sheetWidth: 480; sheetHeight: 330
+        Column { anchors.fill: parent; spacing: 14
+            GroupedSection { width: parent.width
+                SettingsRow { label: qsTr("Wrap lines")
+                    GlassToggle { on: win.wrap
+                        onToggled: function(v) { win.wrap = v
+                            Doc.setSetting("wrap", v ? "1" : "0") } } }
+                SettingsRow { label: qsTr("Monospaced font")
+                    GlassToggle { on: win.mono
+                        onToggled: function(v) { win.mono = v
+                            Doc.setSetting("mono", v ? "1" : "0") } } }
+                SettingsRow { label: qsTr("Documents sidebar"); last: true
+                    GlassToggle { on: win.sidebarOpen
+                        onToggled: function(v) { win.sidebarOpen = v
+                            Doc.setSetting("sidebar", v ? "1" : "0") } } } }
+            GroupedSection { width: parent.width
+                SettingsRow { label: qsTr("Text size"); last: true
+                    Text { text: win.fontSize + " px"; color: Theme.muted
+                           font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter }
+                    GlassSlider { width: 170; from: 11; to: 20; step: 1
+                                  value: win.fontSize; suffix: " px"
+                                  label: qsTr("Text size")
+                        onMoved: function(v) { win.setFontSize(Math.round(v)) } } } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: qsTr("Documents are UTF-8 plain text. Preferences apply immediately and are saved for next time.") }
+            Row { anchors.right: parent.right; spacing: 10
+                GlassButton { label: qsTr("Done"); primary: true
+                              onClicked: prefsSheet.close() } } } }
+    Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
