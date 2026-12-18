@@ -114,5 +114,39 @@ are the pre-existing QVariantMap `.ok` class), offscreen
 screenshot with seeded tags in a throwaway HOME (local Qt 6.4
 needed the pre-existing `TextEdit.lineHeight` dropped for that
 run only — that property is newer-Qt and untouched in tree).
-Still missing: smart folders/saved searches, tag colours,
-hashtags typed in the body do not auto-tag.
+Still missing: tag colours, hashtags typed in the body do not
+auto-tag. (Smart folders landed below.)
+
+Smart folders (Dec 19, 2026, Task C): saved searches, closing the
+other half of the old gap. A smart folder is a named rule set in
+`smartfolders.json` — contains-text, tag, folder, pinned-only,
+with-attachments, edited-within (today/7/30/90/365 days) — at
+least one rule required, names unique case-insensitively and
+unable to shadow a pseudo-folder; invalid/duplicate entries in a
+hand-edited or synced file are dropped on load/import. Sidebar
+Smart Folders section with live counts (hover: edit/delete, delete
+confirms and never touches notes); editor sheet with rule pickers;
+"Save Search as Smart Folder…" in the list menu seeds the rule
+from the current search, and the toolbar search narrows a smart
+view further. Matching is ALL rules, live as notes change, over
+non-deleted notes; a locked-and-shut note matches visible
+metadata only (title/tags/folder/pin/date — body and attachments
+are ciphertext until unlocked). Composing from a smart view
+applies its folder/tag/pin. Renaming a folder or tag rewrites
+criteria pointing at it; deleting one clears that rule, and a
+smart folder left rule-less is removed rather than silently
+matching everything. Folder sync carries `smartfolders.json`
+(union by id, newer `updated` wins, name collisions keep the
+local one, corrupt remote file reported and left untouched;
+deletion not propagated, like folders). QA states:
+`GLASS_NOTES_STATE=smart|smart-edit`. Verified:
+tests/run-smart-test.sh 50/50 PASS, tag harness still ALL PASS,
+full app CMake build, qmllint 91 warnings vs 86 at HEAD (the +5
+are the same pre-existing unqualified-access class; this sandbox
+lacks the QtQuick.Dialogs/GlassNotes import paths), offscreen
+screenshots of the smart view + editor sheet with seeded data in
+a throwaway HOME (QA copy only: pre-existing `TextEdit.lineHeight`
+dropped for local Qt 6.4 and a stub QtQuick.Dialogs, neither in
+tree). Still missing: tag colours,
+hashtags typed in the body do not auto-tag, smart-folder
+deletion does not propagate through folder sync.
