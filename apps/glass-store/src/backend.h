@@ -5,6 +5,7 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include "appstream.h"
 // Store backend: real Flatpak remote search / remote-info / dry-run /
 // per-user install / uninstall (with leftover scan) / update, streamed
 // progress and exact stderr. No fake catalogue, no fake installs.
@@ -35,6 +36,8 @@ class StoreBackend : public QObject {
     Q_PROPERTY(QString snapshotStatus READ snapshotStatus NOTIFY changed)
     Q_PROPERTY(bool snapshotAvailable READ snapshotAvailable NOTIFY changed)
     Q_PROPERTY(bool rebootRecommended READ rebootRecommended NOTIFY changed)
+    Q_PROPERTY(QString appStreamStatus READ appStreamStatus NOTIFY changed)
+    Q_PROPERTY(int appStreamCount READ appStreamCount NOTIFY changed)
 public:
     explicit StoreBackend(QObject* parent = nullptr);
     QString status() const { return m_status; }
@@ -57,6 +60,8 @@ public:
     QString snapshotStatus() const { return m_snapshotStatus; }
     bool snapshotAvailable() const;
     bool rebootRecommended() const { return m_rebootRecommended; }
+    QString appStreamStatus() const { return m_appStream.status(); }
+    int appStreamCount() const { return m_appStream.componentCount(); }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void search(const QString& query);
     Q_INVOKABLE void browseCategory(const QString& category);
@@ -87,6 +92,13 @@ public:
     Q_INVOKABLE void updateApp(const QString& source, const QString& appId);
     // System Update: ALL Arch-related updates (pacman + AUR helper),
     // read-only check, snapshot-first apply, never a forced reboot.
+    // AppStream metadata (local metainfo + catalogs; see appstream.h).
+    // Rows in results/installed/updates are enriched automatically;
+    // metadataFor() looks one app up on demand for detail sheets.
+    Q_INVOKABLE void refreshAppStream();
+    Q_INVOKABLE QVariant metadataFor(const QString& source,
+                                     const QString& remote,
+                                     const QString& appId);
     Q_INVOKABLE void checkSystemUpdates();
     Q_INVOKABLE void applySystemUpdate(bool allowNoSnapshot);
 signals: void changed();
@@ -102,6 +114,13 @@ private:
     bool m_rebootRecommended = false;
     bool m_pendingSystemCheck = false, m_pendingUpdateCheck = false;
     QString systemStatusLine() const;
+    // Enrich rows with AppStream metadata (lazy first scan).
+    QVariantList enrichRows(const QVariantList& rows);
+    // After a search/category chain finishes: category-matching rows
+    // first (when browsing) + honest metadata coverage in the status.
+    void finishResults();
+    AppStreamIndex m_appStream;
+    QStringList m_pendingCategoryCats; // AppStream cats being browsed
     void noteReboot(const QVariantList& rows);
     void finishSystemCheck();
     bool m_busy = false;
