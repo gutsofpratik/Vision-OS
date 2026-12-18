@@ -282,6 +282,12 @@ GlassWindow {
         width: tb.icon.length > 0 ? 34
              : Math.max(32, tbText.implicitWidth + 16)
         height: 28; radius: 14
+        objectName: "localFocus"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: tb.clicked()
+        Keys.onReturnPressed: tb.clicked()
+        border.width: tb.activeFocus ? 2 : 0
+        border.color: Theme.accent
         color: tbArea.containsMouse ? Theme.hover : "transparent"
         GlassIcon { visible: tb.icon.length > 0; name: tb.icon
                     anchors.centerIn: parent; width: 16; height: 16
@@ -305,6 +311,12 @@ GlassWindow {
         property bool selected: false; property string badge: ""
         signal clicked()
         width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: 8
+        objectName: "localFocus"
+        activeFocusOnTab: true
+        Keys.onSpacePressed: sr.clicked()
+        Keys.onReturnPressed: sr.clicked()
+        border.width: sr.activeFocus ? 2 : 0
+        border.color: Theme.accent
         color: sr.selected ? Theme.sidebarSelection
              : (srArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -353,6 +365,12 @@ GlassWindow {
         property bool danger: false
         signal picked()
         width: parent ? parent.width : 220; height: 30; radius: 8
+        objectName: "localFocus"
+        activeFocusOnTab: mrow.enabledRow
+        Keys.onSpacePressed: if (mrow.enabledRow) mrow.picked()
+        Keys.onReturnPressed: if (mrow.enabledRow) mrow.picked()
+        border.width: mrow.activeFocus ? 2 : 0
+        border.color: Theme.accent
         color: mrowArea.containsMouse && mrow.enabledRow ? Theme.hover : "transparent"
         opacity: mrow.enabledRow ? 1 : 0.45
         GlassIcon { visible: mrow.checked; name: "check"; width: 13; height: 13
