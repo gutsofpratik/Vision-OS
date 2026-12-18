@@ -172,3 +172,159 @@ private:
     }
     void saveState() {
         while (m_fired.size() > 200) m_fired.removeFirst();
+        while (m_missed.size() > 100) m_missed.removeAt(0);
+        QJsonArray fired;
+        for (const QString& k : m_fired) fired << k;
+        saveJsonObject(statePath(),
+                       {{QStringLiteral("lastRun"),
+                         QDateTime::currentDateTime().toString(Qt::ISODate)},
+                        {QStringLiteral("fired"), fired},
+                        {QStringLiteral("missed"), m_missed}});
+    }
+    bool alreadyMissed(const QString& key) const {
+        for (const QJsonValue& v : m_missed)
+            if (v.toObject().value(QStringLiteral("key")).toString() == key)
+                return true;
+        return false;
+    }
+
+    void watchPaths() {
+        // Atomic saves replace the inode, dropping the file watch; watch
+        // the directory too and re-add files after every reload.
+        const QStringList want{alarmsPath(), snoozePath(), settingsPath(), dataDir()};
+        for (const QString& p : want)
+            if (!m_watcher.files().contains(p)
+                && !m_watcher.directories().contains(p)
+                && QFileInfo::exists(p))
+                m_watcher.addPath(p);
+    }
+
+    void reload(const QString& why) {
+        QDir().mkpath(dataDir());
+        QList<Alarm> alarms;
+        QString err;
+        if (loadAlarms(alarmsPath(), alarms, &err)) {
+            m_alarms = alarms;
+        } else {
+            // Keep the previous schedule; a corrupt file must not silently
+            // cancel every alarm (the app moves corrupt files aside).
+            logLine(QStringLiteral("reload (%1): %2 -- keeping previous %3 alarm(s)")
+                        .arg(why, err).arg(m_alarms.size()));
+        }
+        m_snooze = loadJsonObject(snoozePath());
+        watchPaths();
+        logLine(QStringLiteral("reload (%1): %2 alarm(s), %3 enabled, file %4")
+                    .arg(why).arg(m_alarms.size()).arg(enabledCount())
+                    .arg(alarmsPath()));
+        if (!m_constructing) evaluate(false);
+    }
+
+    // Core scheduling pass: fire anything due (incl. missed-window),
+    // record older misses, then arm the timer for the next occurrence.
+    // The timer is capped at 30 s so suspend/resume and clock changes
+    // are re-evaluated promptly even if the target is far away.
+    void evaluate(bool startup) {
+        const QDateTime now = QDateTime::currentDateTime();
+        bool stateDirty = false;
+
+        // --- snooze ---
+        const QDateTime snoozeAt = QDateTime::fromString(
+            m_snooze.value(QStringLiteral("fireAt")).toString(), Qt::ISODate);
+        if (snoozeAt.isValid() && snoozeAt <= now) {
+            const QString key = QStringLiteral("snooze@")
+                + snoozeAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss"));
+            const QString label = m_snooze.value(QStringLiteral("label")).toString();
+            const QString alarmId = m_snooze.value(QStringLiteral("alarmId")).toString();
+            clearSnooze();
+            if (now <= snoozeAt.addSecs(m_missedWindowMin * 60)
+                && !m_fired.contains(key)) {
+                m_fired << key;
+                stateDirty = true;
+                fire(alarmId, label.isEmpty() ? QStringLiteral("Alarm (snoozed)")
+                                              : label + QStringLiteral(" (snoozed)"),
+                     snoozeAt, snoozeAt < now.addSecs(-90));
+            } else {
+                logLine(QStringLiteral("snooze for %1 expired unfired (missed window passed)")
+                            .arg(snoozeAt.toString(Qt::ISODate)));
+            }
+        }
+
+        // --- alarms ---
+        QStringList spentOneTime;
+        for (const Alarm& a : m_alarms) {
+            if (!a.enabled || !a.isValid()) continue;
+            const QDateTime prev = previousOccurrence(a, now);
+            if (!prev.isValid()) continue;
+            const QString key = occurrenceKey(a.id, prev);
+            if (m_fired.contains(key) || alreadyMissed(key)) continue;
+            // Armed after this occurrence: it belongs to the next one.
+            if (a.armedAt.isValid() && prev < a.armedAt) continue;
+
+            const qint64 lateSecs = prev.secsTo(now);
+            const bool withinWindow = lateSecs <= qint64(m_missedWindowMin) * 60;
+            // First run: no lastRun to prove the daemon was expected to
+            // ring, so only a just-missed occurrence fires (see header).
+            const bool firstRunTooOld = startup && m_firstRun && lateSecs > 120;
+            if (withinWindow && !firstRunTooOld) {
+                m_fired << key;
+                stateDirty = true;
+                fire(a.id, a.label, prev, lateSecs > 90);
+                if (a.days == QStringLiteral("never")) spentOneTime << a.id;
+            } else if (lateSecs <= 24 * 3600
+                       && ((m_lastRun.isValid() && prev > m_lastRun)
+                           || (a.armedAt.isValid() && prev >= a.armedAt))) {
+                m_missed << QJsonObject{
+                    {QStringLiteral("key"), key},
+                    {QStringLiteral("label"), a.label},
+                    {QStringLiteral("at"), prev.toString(Qt::ISODate)},
+                    {QStringLiteral("noticedAt"), now.toString(Qt::ISODate)}};
+                stateDirty = true;
+                logLine(QStringLiteral("missed alarm recorded (not fired, %1 min late): %2 %3")
+                            .arg(lateSecs / 60)
+                            .arg(prev.toString(QStringLiteral("yyyy-MM-dd HH:mm")),
+                                 a.label));
+                if (a.days == QStringLiteral("never")) spentOneTime << a.id;
+            }
+        }
+        for (const QString& id : spentOneTime) disableAlarm(id);
+        if (stateDirty || startup) saveState();
+        m_firstRun = false;
+
+        // --- schedule next ---
+        m_nextAt = QDateTime();
+        m_nextWhat.clear();
+        for (const Alarm& a : m_alarms) {
+            const QDateTime when = nextOccurrence(a, now);
+            if (when.isValid() && (!m_nextAt.isValid() || when < m_nextAt)) {
+                m_nextAt = when;
+                m_nextWhat = a.label.isEmpty() ? QStringLiteral("Alarm") : a.label;
+            }
+        }
+        const QDateTime snoozeNext = QDateTime::fromString(
+            m_snooze.value(QStringLiteral("fireAt")).toString(), Qt::ISODate);
+        if (snoozeNext.isValid() && snoozeNext > now
+            && (!m_nextAt.isValid() || snoozeNext < m_nextAt)) {
+            m_nextAt = snoozeNext;
+            m_nextWhat = QStringLiteral("snoozed alarm");
+        }
+        qint64 ms = 60000; // idle re-check
+        if (m_nextAt.isValid()) {
+            ms = qBound<qint64>(50, now.msecsTo(m_nextAt), qint64(30000));
+            logLine(QStringLiteral("next alarm %1 (%2)")
+                        .arg(m_nextAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                             m_nextWhat));
+        } else {
+            logLine(QStringLiteral("no upcoming alarm"));
+        }
+        m_timer.start(int(ms));
+    }
+
+    void disableAlarm(const QString& id) {
+        // One-time alarm spent: flip enabled in the shared file (extra
+        // fields preserved). The watcher reload that follows is harmless:
+        // the fired/missed key is already in state.
+        QList<Alarm> alarms;
+        if (!loadAlarms(alarmsPath(), alarms)) return;
+        bool changed = false;
+        for (Alarm& a : alarms)
+            if (a.id == id && a.enabled) { a.enabled = false; changed = true; }
