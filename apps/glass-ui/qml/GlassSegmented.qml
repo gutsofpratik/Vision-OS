@@ -2,6 +2,11 @@ pragma ComponentBehavior: Bound
 import QtQuick
 // GlassSegmented: canonical control (formerly Team8Segmented, polish8).
 // No-bounce spring, interruptible, RM0/RM1, keyboard+focus.
+// Mac grammar: grey-white selected pill on a translucent track,
+// hairline separators between unselected segments, hover wash on the
+// segment under the pointer, labels elide inside their cell instead
+// of overflowing the capsule. Disabled desaturates (grey track/pill,
+// dimmed-but-legible labels) rather than fading the whole control.
 Rectangle {
     id: seg
     property var options: []        // [{label, value}, ...]
@@ -13,16 +18,20 @@ Rectangle {
     property bool animationsPaused: false
     signal changed(string value)
 
+    // Equal widths size to the widest label (measured in _syncCells),
+    // so the natural size never truncates; a caller-imposed narrower
+    // width elides labels inside their cells instead.
+    property real _naturalCell: 92
     implicitWidth: seg.equalWidths
-        ? Math.max(120, seg.options.length * 92)
+        ? Math.max(120, seg.options.length * Math.max(92, seg._naturalCell) + 8)
         : segRow.implicitWidth + 8
-    implicitHeight: 32
-    radius: 16
-    color: Theme.capsule
+    implicitHeight: Theme.segmentedH
+    radius: Theme.radiusCapsule
+    color: seg.enabled ? Theme.capsule : Theme.disabledCapsule
     border.width: 1
     border.color: Theme.hairline
-    opacity: seg.enabled ? 1 : 0.45
-    activeFocusOnTab: seg.enabled
+    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+    activeFocusOnTab: seg.enabled && seg.options.length > 0
     Accessible.role: Accessible.List
     Accessible.name: seg.label
 
@@ -38,18 +47,19 @@ Rectangle {
     // Precomputed here: Math.* inside the delegate breaks in an
     // unbound inline component on Qt 6.4 (context-object lookup).
     readonly property real _cellWidth: seg.equalWidths
-        ? (seg.width - 8) / Math.max(1, seg.options.length) : 0
+        ? Math.max(0, seg.width - 8) / Math.max(1, seg.options.length) : 0
     property bool _dragging: false
     property real _dragX: 0
+    property int _hoverIndex: -1
 
     property GlassSpring _pillX: GlassSpring {
-        response: 0.18; epsilon: 0.05
+        response: Theme.responseSnap; epsilon: 0.05
         reduceMotion: seg.reduceMotion
         paused: seg.animationsPaused
         onValueChanged: pill.x = value
     }
     property GlassSpring _pillW: GlassSpring {
-        response: 0.18; epsilon: 0.05
+        response: Theme.responseSnap; epsilon: 0.05
         reduceMotion: seg.reduceMotion
         paused: seg.animationsPaused
         onValueChanged: pill.width = value
@@ -74,6 +84,7 @@ Rectangle {
         }
     }
     function _syncCells() {
+        var natural = 92
         for (var i = 0; i < seg.options.length; ++i) {
             var item = segRepeater.itemAt(i)
             if (!item)
@@ -86,30 +97,91 @@ Rectangle {
             var label = item.children[0]
             if (label) {
                 label.text = seg.options[i].label
-                item.implicitCellWidth = label.implicitWidth + 22
-                label.opacity = item.selected ? 1 : 0.65
                 label.font.weight = item.selected
                     ? Font.DemiBold : Font.Normal
+                // Measure after the weight is set: DemiBold is wider,
+                // measuring first sized the selected cell too narrow.
+                item.implicitCellWidth = label.implicitWidth + 22
+                // Disabled labels stay legible (>= ~4.3:1 unselected,
+                // >= ~5.6:1 selected) instead of a blanket 0.45 fade.
+                label.opacity = seg.enabled
+                    ? (item.selected ? 1 : 0.65)
+                    : item.selected ? (Theme.dark ? 0.72 : 0.62)
+                                    : (Theme.dark ? 0.58 : 0.55)
             }
+            if (item.implicitCellWidth > natural)
+                natural = item.implicitCellWidth
             item.Accessible.name = seg.options[i].label
+            item.Accessible.selected = item.selected
             item.width = seg.equalWidths ? seg._cellWidth
                                          : item.implicitCellWidth
+            if (label)
+                label.width = Math.max(0, item.width - 16)
+            // Separator on the cell's left edge, hidden next to the
+            // selected pill (mac segmented grammar).
+            var divider = item.children[1]
+            if (divider) {
+                divider.visible = i > 0 && !item.selected
+                                  && i - 1 !== seg._index
+                divider.opacity = seg.enabled ? 1 : 0.5
+            }
+        }
+        seg._naturalCell = natural
+        seg._syncHover()
+    }
+    function _syncHover() {
+        var item = seg._hoverIndex >= 0
+                 ? segRepeater.itemAt(seg._hoverIndex) : null
+        hoverWash.visible = !!item && seg.enabled && !seg._dragging
+                            && seg._hoverIndex !== seg._index
+        if (item) {
+            hoverWash.x = 4 + item.x
+            hoverWash.width = item.width
         }
     }
+    function _indexAt(mx) {
+        for (var i = 0; i < seg.options.length; ++i) {
+            var ci = segRepeater.itemAt(i)
+            if (ci && mx >= 4 + ci.x && mx < 4 + ci.x + ci.width)
+                return i
+        }
+        return -1
+    }
     onValueChanged: { seg._syncCells(); seg._retargetPill(false) }
-    onWidthChanged: { seg._syncCells(); seg._retargetPill(false) }
-    onOptionsChanged: { seg._syncCells(); seg._retargetPill(false) }
+    // Resize / option-set / mode changes are geometry swaps, not
+    // selection moves: the pill stays glued (jump), never trails
+    // behind the cells on its spring.
+    onWidthChanged: { seg._syncCells(); seg._retargetPill(true) }
+    onOptionsChanged: { seg._syncCells(); seg._retargetPill(true) }
+    onEqualWidthsChanged: { seg._syncCells(); seg._retargetPill(true) }
+    onEnabledChanged: seg._syncCells()
     Component.onCompleted: { seg._syncCells(); seg._retargetPill(true) }
+    // Disabled-label alphas differ per appearance; resync on flip.
+    Connections {
+        target: Theme
+        function onDarkChanged() { seg._syncCells() }
+    }
 
+    Rectangle { // hover / pressed wash under the pill
+        id: hoverWash
+        y: (Theme.segmentedH - Theme.segmentedPillH) / 2
+        height: Theme.segmentedPillH
+        radius: Theme.segmentedPillH / 2
+        color: segArea.pressed ? Theme.sidebarSelection : Theme.hover
+        visible: false
+    }
     Rectangle {
         id: pill
-        y: 4
-        height: 24
-        radius: 12
-        color: Theme.dark ? Qt.rgba(1, 1, 1, 0.22) : "white"
+        y: (Theme.segmentedH - Theme.segmentedPillH) / 2
+        height: Theme.segmentedPillH
+        radius: Theme.segmentedPillH / 2
+        color: !seg.enabled ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.10)
+                                          : Qt.rgba(1, 1, 1, 0.55))
+             : Theme.dark ? Qt.rgba(1, 1, 1, 0.22) : "white"
         border.width: 1
         border.color: Theme.hairline
         visible: seg._index >= 0
+        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     }
     Row {
         id: segRow
@@ -119,6 +191,10 @@ Rectangle {
         Repeater {
             id: segRepeater
             model: seg.options
+            // Delegates are recreated when options change; the
+            // onOptionsChanged sync can run before they exist, so
+            // resync as each delegate lands.
+            onItemAdded: { seg._syncCells(); seg._retargetPill(true) }
             delegate: Item {
                 id: cell
                 // NO bindings in this delegate: Qt 6.4 heap
@@ -129,14 +205,24 @@ Rectangle {
                 property bool selected: false
                 property real implicitCellWidth: 92
                 width: 92
-                height: 24
+                height: Theme.segmentedPillH
                 Text {
                     id: cellText
                     anchors.centerIn: parent
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
                     color: Theme.text
                     opacity: 0.65
                     font.family: Theme.font
                     font.pixelSize: Theme.callout
+                }
+                Rectangle { // left separator, driven by _syncCells
+                    width: 1
+                    height: 14
+                    anchors.left: parent.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.separator
+                    visible: false
                 }
                 Accessible.role: Accessible.ListItem
             }
@@ -145,29 +231,46 @@ Rectangle {
     Rectangle {
         anchors.fill: parent
         anchors.margins: -3
-        radius: 19
+        radius: Theme.radiusCapsule + 3
         color: "transparent"
         border.width: 2
         border.color: Theme.accent
-        visible: seg.activeFocus
+        visible: seg.activeFocus && seg.enabled
     }
 
     MouseArea {
+        id: segArea
         anchors.fill: parent
         enabled: seg.enabled
+        hoverEnabled: true
         property real pressX: 0
+        onEntered: {
+            seg._hoverIndex = seg._indexAt(segArea.mouseX)
+            seg._syncHover()
+        }
+        onExited: {
+            seg._hoverIndex = -1
+            seg._syncHover()
+        }
         onPressed: mouse => {
             seg.forceActiveFocus()
             pressX = mouse.x
             seg._dragging = false
             seg._dragX = pill.x
+            seg._hoverIndex = seg._indexAt(mouse.x)
+            seg._syncHover()
         }
         onPositionChanged: mouse => {
-            if (!pressed)
+            if (!pressed) {
+                seg._hoverIndex = seg._indexAt(mouse.x)
+                seg._syncHover()
                 return
+            }
             if (!seg._dragging && Math.abs(mouse.x - pressX) > 4
-                    && mouse.x >= pill.x && mouse.x <= pill.x + pill.width)
+                    && mouse.x >= pill.x && mouse.x <= pill.x + pill.width) {
                 seg._dragging = true
+                seg._syncHover()
+            }
             if (seg._dragging) {
                 // Pill tracks 1:1, clamped inside the capsule.
                 var nx = Math.max(4, Math.min(seg.width - 4 - pill.width,
@@ -177,8 +280,16 @@ Rectangle {
             }
         }
         onReleased: mouse => {
+            // Dragging/clicking out of the control cancels (mac):
+            // no commit on release outside the capsule.
+            var inside = mouse.x >= 0 && mouse.x <= seg.width
+                         && mouse.y >= 0 && mouse.y <= seg.height
             if (seg._dragging) {
                 seg._dragging = false
+                if (!inside) {
+                    seg._retargetPill(false)
+                    return
+                }
                 // Snap to nearest segment centre; commit if changed.
                 var centre = pill.x + pill.width / 2
                 var best = seg._index
@@ -194,15 +305,8 @@ Rectangle {
                     }
                 }
                 seg._select(best)
-            } else {
-                for (var j = 0; j < seg.options.length; ++j) {
-                    var cj = segRepeater.itemAt(j)
-                    if (cj && mouse.x >= 4 + cj.x
-                            && mouse.x <= 4 + cj.x + cj.width) {
-                        seg._select(j)
-                        break
-                    }
-                }
+            } else if (inside) {
+                seg._select(seg._indexAt(mouse.x))
             }
         }
         onCanceled: {
@@ -211,7 +315,9 @@ Rectangle {
         }
     }
     function _select(index) {
-        if (index < 0 || index >= seg.options.length)
+        // Guard here, not just in the MouseArea: keyboard input must
+        // not commit while disabled (focus can outlive enabled).
+        if (!seg.enabled || index < 0 || index >= seg.options.length)
             return
         var v = seg.options[index].value
         if (v !== seg.value) {
@@ -220,9 +326,28 @@ Rectangle {
         }
         seg._retargetPill(false)
     }
-    Keys.onLeftPressed: seg._select(Math.max(0, seg._index - 1))
-    Keys.onRightPressed: seg._select(
-        Math.min(seg.options.length - 1, seg._index + 1))
+    function _step(dir) {
+        if (seg.options.length === 0)
+            return
+        if (seg._index < 0)
+            seg._select(dir > 0 ? 0 : seg.options.length - 1)
+        else
+            seg._select(Math.max(0, Math.min(seg.options.length - 1,
+                                             seg._index + dir)))
+    }
+    Keys.onLeftPressed: seg._step(-1)
+    Keys.onUpPressed: seg._step(-1)
+    Keys.onRightPressed: seg._step(1)
+    Keys.onDownPressed: seg._step(1)
+    Keys.onPressed: event => {
+        if (event.key === Qt.Key_Home)
+            seg._select(0)
+        else if (event.key === Qt.Key_End)
+            seg._select(seg.options.length - 1)
+        else
+            return
+        event.accepted = true
+    }
     function stepForTest(dtMs) {
         seg._pillX.stepForTest(dtMs)
         seg._pillW.stepForTest(dtMs)
