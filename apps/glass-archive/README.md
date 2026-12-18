@@ -68,3 +68,15 @@ tests/run-conflict-test.sh 43/43 PASS over real zip/tar.gz/7z
 fixtures, offscreen screenshot of the dialog on a real conflicting
 fixture (`--qa-extract-conflict <archive>`). Arch/VM session test
 still pending.
+
+Create paths (2026-12-18, app-depth chunk): zip/7z create now runs
+from the sources' common parent folder with relative paths, like
+tar — entries are "name" / "sub/name" (scattered sources keep their
+relative structure), never absolute home paths. A destination inside
+a source folder is refused before writing (the archive would contain
+itself), duplicate sources are deduplicated, and dash-named sources
+("-notes.txt") archive as paths, not tool switches. Verified:
+tests/run-create-test.sh 14/14 PASS + run-conflict-test.sh still ALL
+PASS over real zip/tar.gz/7z. Still missing: extract probe blocks
+the UI thread, 7z symlink targets not verified, password archives
+unsupported.
