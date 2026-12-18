@@ -137,7 +137,10 @@ Window {
                 onAccepted: win.launchSelected()
                 onArrowPressed: (dx, dy) => win.moveSelection(dx, dy)
                 onTabNavigate: dir => win.moveSelection(dir, 0)
-                onEscapePressed: ShellState.closeOverlays() }
+                onEscapePressed: ShellState.closeOverlays()
+                onLookUp: word => {
+                    ShellState.pendingSearchText = word
+                    ShellState.toggleSearch() } }
             Item { width: parent.width; height: parent.height - 110
                 // One selection plate glides between cells (arrow
                 // keys + hover) instead of per-cell colour swaps.

@@ -8,6 +8,8 @@ QtObject {
     property bool widgetsOpen: false
     property bool accessibilityOpen: false
     property bool locked: false
+    // Look-up word handed from another panel (Launcher) to Search.
+    property string pendingSearchText: ""
     function toggleSearch() { searchOpen = !searchOpen; if (searchOpen) { launcherOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
     function toggleLauncher() { launcherOpen = !launcherOpen; if (launcherOpen) { searchOpen = false; controlCentreOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }
     function toggleControlCentre() { controlCentreOpen = !controlCentreOpen; if (controlCentreOpen) { searchOpen = false; launcherOpen = false; notificationsOpen = false; widgetsOpen = false; accessibilityOpen = false } }

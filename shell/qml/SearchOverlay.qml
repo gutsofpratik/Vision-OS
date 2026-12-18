@@ -26,6 +26,10 @@ Window {
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property bool primed: true
+    onOpenChanged: if (win.open
+                          && ShellState.pendingSearchText.length > 0) {
+                       field.text = ShellState.pendingSearchText
+                       ShellState.pendingSearchText = "" }
     property bool rebuilding: false
     Timer { id: primeTimer; interval: 700
             onTriggered: win.primed = true }
@@ -674,6 +678,11 @@ Window {
         Column { anchors.fill: parent; anchors.margins: 14; spacing: 10
             TextFieldLike { id: field; width: parent.width; height: 48
                 placeholder: "Search"
+                // Look up: searching the word surfaces its
+                // Dictionary definition row (Results From gate
+                // still applies, as for typed searches).
+                onLookUp: word => { field.text = word
+                                    field.forceActiveFocus() }
                 onTextChanged: { if (field.text !== "") win.primed = true
                                  win.status = ""; win.rebuild() }
                 onAccepted: if (list.currentIndex >= 0)

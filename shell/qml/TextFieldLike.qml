@@ -17,6 +17,9 @@ Rectangle {
     // list surfaces (Search) keep cursor editing.
     signal arrowPressed(int dx, int dy)
     signal escapePressed()
+    // Settings > Trackpad > Look up & data detectors: the word
+    // under the gesture, for the host panel to look up.
+    signal lookUp(string word)
     // Settings > Keyboard > Keyboard navigation: Tab/Shift-Tab
     // move through results instead of leaving the field.
     signal tabNavigate(int dir)
@@ -232,4 +235,40 @@ Rectangle {
     // clicks in the text place the cursor / select as usual.
     MouseArea { anchors.fill: parent; z: -1
                 onClicked: input.forceActiveFocus() }
+    // Look up & data detectors (shared customize/*, read at
+    // gesture time so the picker applies live): three-finger tap
+    // reaches the shell as a middle click; force click has no
+    // pressure channel to Qt here, so that choice maps to
+    // press-and-hold on the word (the Settings row says so).
+    // Off disables both. The word is the selection, or the word
+    // under the pointer.
+    function lookUpMode() {
+        return String(ShellPrefs.sharedGet(
+            "customize/trackpad-look-up-data-detectors",
+            "Force click with one finger")) }
+    function wordAt(point) {
+        if (input.selectedText.length > 0)
+            return input.selectedText.trim()
+        var pos = input.positionAt(point.x - input.x, point.y - input.y)
+        var text = input.text
+        var start = pos, end = pos
+        while (start > 0 && /[A-Za-z0-9'-]/.test(text.charAt(start - 1)))
+            start--
+        while (end < text.length && /[A-Za-z0-9'-]/.test(text.charAt(end)))
+            end++
+        return text.substring(start, end) }
+    TapHandler {
+        acceptedButtons: Qt.MiddleButton
+        onTapped: (eventPoint) => {
+            if (root.lookUpMode() !== "Tap with three fingers") return
+            var w = root.wordAt(eventPoint.position)
+            if (w.length >= 2) root.lookUp(w) } }
+    TapHandler {
+        acceptedButtons: Qt.LeftButton
+        longPressThreshold: 0.6
+        onLongPressed: {
+            if (root.lookUpMode() !== "Force click with one finger")
+                return
+            var w = root.wordAt(point.position)
+            if (w.length >= 2) root.lookUp(w) } }
 }
