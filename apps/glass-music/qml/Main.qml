@@ -169,3 +169,157 @@ GlassWindow {
     function play(path, fromHistory) {
         if (!path) return
         if (Music.openExternally(path)) {
+            if (!fromHistory && win.nowPath && win.nowPath !== path) {
+                var h = win.history.slice(); h.push(win.nowPath)
+                if (h.length > 100) h = h.slice(h.length - 100)
+                win.history = h
+            }
+            win.nowPath = path
+            win.selected = path
+        }
+    }
+    function step(dir) {
+        if (dir < 0 && win.history.length > 0) {
+            var h = win.history.slice()
+            var prev = h.pop(); win.history = h
+            win.play(prev, true)
+            return
+        }
+        var list = win.queue.length > 0 && dir > 0
+            ? win.queue.map(function(p) { return win.trackByPath(p) })
+                       .filter(function(t) { return t !== null })
+            : win.currentTracks
+        if (list.length === 0) return
+        var at = -1
+        for (var i = 0; i < list.length; i++)
+            if (list[i].path === win.nowPath) at = i
+        var next
+        if (win.repeat && at >= 0) next = list[at]
+        else if (win.shuffle && list.length > 1) {
+            do { next = list[Math.floor(Math.random() * list.length)] }
+            while (next.path === win.nowPath)
+        } else next = list[(at + dir + list.length) % list.length]
+        if (win.queue.length > 0 && dir > 0 && !win.repeat) {
+            var q = win.queue.slice()
+            q.splice(q.indexOf(next.path), 1)
+            win.queue = q
+        }
+        win.play(next.path)
+    }
+    function setView(v) {
+        if (win.view !== v) viewFade.restart()
+        win.view = v
+        win.albumFilter = ""
+        win.artistFilter = ""
+        if (v !== "playlist") win.playlistName = ""
+    }
+
+    SequentialAnimation {
+        id: viewFade
+        ParallelAnimation {
+            NumberAnimation { target: mainArea; property: "opacity"
+                              to: 0.35; duration: Theme.reduceMotion ? 0 : 70 }
+            NumberAnimation { target: mainShift; property: "y"
+                              to: 5; duration: Theme.reduceMotion ? 0 : 70 } }
+        ParallelAnimation {
+            NumberAnimation { target: mainArea; property: "opacity"
+                              to: 1; duration: Theme.reduceMotion ? 0 : 180
+                              easing.type: Easing.OutCubic }
+            NumberAnimation { target: mainShift; property: "y"
+                              to: 0; duration: Theme.reduceMotion ? 0 : 180
+                              easing.type: Easing.OutCubic } }
+    }
+    function toggleSort(key) {
+        if (win.sortKey === key) win.sortAscending = !win.sortAscending
+        else { win.sortKey = key; win.sortAscending = true }
+    }
+    function moveSelection(dir) {
+        var list = win.currentTracks
+        if (list.length === 0) return
+        var at = -1
+        for (var i = 0; i < list.length; i++)
+            if (list[i].path === win.selected) at = i
+        var next = at < 0 ? (dir > 0 ? 0 : list.length - 1)
+                          : Math.max(0, Math.min(list.length - 1, at + dir))
+        win.selected = list[next].path
+    }
+
+    // ---- drawn icons -------------------------------------------------
+    component Icon: Canvas {
+        id: icon
+        property string kind: ""
+        property color stroke: Theme.text
+        property bool filled: false
+        width: 18; height: 18
+        onKindChanged: requestPaint()
+        onStrokeChanged: requestPaint()
+        onFilledChanged: requestPaint()
+        onPaint: {
+            var c = getContext("2d")
+            c.reset(); c.scale(width / 18, height / 18)
+            c.strokeStyle = icon.stroke; c.fillStyle = icon.stroke
+            c.lineWidth = 1.6; c.lineCap = "round"; c.lineJoin = "round"
+            var k = icon.kind
+            if (k === "note") {
+                c.beginPath(); c.moveTo(7, 13.5); c.lineTo(7, 3.5)
+                c.lineTo(14, 2.2); c.lineTo(14, 11.5); c.stroke()
+                c.beginPath(); c.ellipse(4.8, 13.8, 2.4, 1.8, -0.3, 0, Math.PI * 2)
+                c.fill()
+                c.beginPath(); c.ellipse(11.8, 11.8, 2.4, 1.8, -0.3, 0, Math.PI * 2)
+                c.fill()
+            } else if (k === "disc") {
+                c.beginPath(); c.arc(9, 9, 6.8, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.arc(9, 9, 2, 0, Math.PI * 2); c.stroke()
+            } else if (k === "mic") {
+                c.beginPath(); c.arc(9, 9, 6.8, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.arc(9, 7.4, 2.2, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(4.6, 14.6)
+                c.bezierCurveTo(5.6, 11.6, 12.4, 11.6, 13.4, 14.6); c.stroke()
+            } else if (k === "heart") {
+                c.beginPath(); c.moveTo(9, 15.5)
+                c.bezierCurveTo(2.5, 11, 2, 7.5, 4, 5)
+                c.bezierCurveTo(5.6, 3.2, 8.4, 3.6, 9, 5.4)
+                c.bezierCurveTo(9.6, 3.6, 12.4, 3.2, 14, 5)
+                c.bezierCurveTo(16, 7.5, 15.5, 11, 9, 15.5)
+                c.closePath()
+                if (icon.filled) c.fill(); else c.stroke()
+            } else if (k === "clock") {
+                c.beginPath(); c.arc(9, 9, 6.8, 0, Math.PI * 2); c.stroke()
+                c.beginPath(); c.moveTo(9, 5.6); c.lineTo(9, 9)
+                c.lineTo(12, 10.6); c.stroke()
+            } else if (k === "list") {
+                // Unrolled: Qt 6.4 qmlcachegen segfaults on indexed
+                // loops inside inline components (see glass-photos).
+                c.beginPath(); c.moveTo(6.5, 4.5); c.lineTo(15.5, 4.5); c.stroke()
+                c.beginPath(); c.moveTo(6.5, 9); c.lineTo(15.5, 9); c.stroke()
+                c.beginPath(); c.moveTo(6.5, 13.5); c.lineTo(15.5, 13.5); c.stroke()
+                c.beginPath(); c.arc(3.6, 4.5, 1.1, 0, Math.PI * 2); c.fill()
+                c.beginPath(); c.arc(3.6, 9, 1.1, 0, Math.PI * 2); c.fill()
+                c.beginPath(); c.arc(3.6, 13.5, 1.1, 0, Math.PI * 2); c.fill()
+            } else if (k === "play") {
+                c.beginPath(); c.moveTo(6, 3.5); c.lineTo(14.5, 9)
+                c.lineTo(6, 14.5); c.closePath(); c.fill()
+            } else if (k === "next" || k === "prev") {
+                var d = k === "next" ? 1 : -1
+                c.beginPath()
+                c.moveTo(9 - 4.5 * d, 4); c.lineTo(9 + 2.5 * d, 9)
+                c.lineTo(9 - 4.5 * d, 14); c.closePath(); c.fill()
+                c.beginPath(); c.moveTo(9 + 4.5 * d, 4)
+                c.lineTo(9 + 4.5 * d, 14); c.stroke()
+            } else if (k === "plus") {
+                c.beginPath(); c.moveTo(9, 3.5); c.lineTo(9, 14.5)
+                c.moveTo(3.5, 9); c.lineTo(14.5, 9); c.stroke()
+            } else if (k === "refresh") {
+                c.beginPath(); c.arc(9, 9, 6, -0.4, Math.PI * 1.45); c.stroke()
+                c.beginPath(); c.moveTo(15.4, 3.4); c.lineTo(15.2, 7.2)
+                c.lineTo(11.6, 6.4); c.stroke()
+            } else if (k === "queue") {
+                c.beginPath(); c.moveTo(6.5, 4.5); c.lineTo(15.5, 4.5); c.stroke()
+                c.beginPath(); c.moveTo(6.5, 9); c.lineTo(15.5, 9); c.stroke()
+                c.beginPath(); c.arc(3.6, 4.5, 1.1, 0, Math.PI * 2); c.fill()
+                c.beginPath(); c.arc(3.6, 9, 1.1, 0, Math.PI * 2); c.fill()
+                c.beginPath(); c.moveTo(11, 12); c.lineTo(15.5, 14.2)
+                c.lineTo(11, 16.4); c.closePath(); c.fill()
+            } else if (k === "x") {
+                c.beginPath(); c.moveTo(5, 5); c.lineTo(13, 13)
+                c.moveTo(13, 5); c.lineTo(5, 13); c.stroke()
