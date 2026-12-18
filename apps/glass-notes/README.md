@@ -56,8 +56,8 @@ JSON being silently overwritten on next save (moved aside as
 `.corrupt-<ts>`, saves are atomic QSaveFile), folder rename/delete
 hiding a folders.json write error behind the notes save,
 "On My Mac" -> "On My Vision". Still missing (backend-pending,
-labelled): tables editing depth, smart folders/tags. (Sync has
-since landed as folder sync, above.)
+labelled): tables editing depth, smart folders. (Sync has
+since landed as folder sync, above; tags below.)
 
 Share/export + Lock Note (Dec 18, 2026): share popover (Mail Note
 via mailto:, Email as PDF via `xdg-email --attach`, Copy Note with
@@ -90,3 +90,29 @@ their actual button (were hardcoded offsets) and scroll when tall;
 Move to Folder lives in the note menu (editor chips removed);
 selection pill carries selection, text stays primary; note-list
 hairlines. Screenshots: `iso/screenshots/polish8/team4/notes-*-{dark,light}.png`.
+
+Tags (Dec 19, 2026, app-depth chunk A): per-note tags, the other
+half of the old "smart folders/tags" gap. A tag is a name list on
+the note (`tags` in notes.json; 1-40 chars, letters/digits/-/_,
+at least one letter, leading `#` stripped, case-insensitive
+identity, max 20 per note; invalid/duplicate entries in a
+hand-edited or synced file are dropped on load/import). Sidebar
+Tags section lists every tag with its count (most-used casing
+shown); selecting one lists its notes across folders, composing
+from that view creates the note already tagged, and search
+matches tag names with or without `#`. Editor chips under the
+title add (with suggestions from tags already in use), remove,
+and click through to the tag view; sidebar hover renames (merging
+onto an existing tag) or deletes a tag everywhere, Recently
+Deleted included. Tags are metadata like title/folder: visible
+and editable on a locked note, never inside the ciphertext, and
+they travel with duplicates and folder sync; Markdown/Text
+export gains a hashtag line (PDF unchanged). QA state:
+`GLASS_NOTES_STATE=tags`. Verified: tests/run-tag-test.sh 42/42
+PASS, targeted compile, qmllint 9 warnings vs 6 at HEAD (the +3
+are the pre-existing QVariantMap `.ok` class), offscreen
+screenshot with seeded tags in a throwaway HOME (local Qt 6.4
+needed the pre-existing `TextEdit.lineHeight` dropped for that
+run only — that property is newer-Qt and untouched in tree).
+Still missing: smart folders/saved searches, tag colours,
+hashtags typed in the body do not auto-tag.
