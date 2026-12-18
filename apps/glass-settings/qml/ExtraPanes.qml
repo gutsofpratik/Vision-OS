@@ -331,3 +331,122 @@ Flickable {
                 SettingsRow { label: qsTr("Battery")
                     GlassToggle { on: prefs.ctrlBattery
                         onToggled: v => prefs.ctrlBattery = v } }
+                SettingsRow { label: qsTr("Show when active")
+                    Picker { options: ["Always", "When Active", "Never"]
+                             value: prefs.showWhenActive
+                             onPicked: v => prefs.showWhenActive = v } }
+                SettingsRow { label: qsTr("Reset controls")
+                    detail: qsTr("Restore the default menu bar controls")
+                    last: true
+                    GlassButton { label: qsTr("Reset")
+                        onClicked: { prefs.ctrlWifi = true
+                                     prefs.ctrlBluetooth = true
+                                     prefs.ctrlSound = true
+                                     prefs.ctrlBattery = true
+                                     prefs.showWhenActive = "Always" } } } } }
+
+        // --- Desktop & Dock ------------------------------------------
+        Column { visible: root.pane === "Desktop & Dock"
+                 width: parent.width; spacing: 22
+            GroupedSection { title: qsTr("Dock")
+                SettingsRow { label: qsTr("Size")
+                    GlassSlider { from: 0; to: 1; value: prefs.dockSize
+                        onMoved: v => prefs.dockSize = v } }
+                SettingsRow { label: qsTr("Magnification")
+                    GlassToggle { on: prefs.dockMagnify
+                        onToggled: v => prefs.dockMagnify = v } }
+                SettingsRow { label: qsTr("Magnification amount")
+                    GlassSlider { from: 0; to: 1; value: prefs.dockMag
+                        onMoved: v => prefs.dockMag = v } }
+                SettingsRow { label: qsTr("Position on screen")
+                    Picker { options: ["bottom", "left", "right"]
+                             value: prefs.dockPosition
+                             onPicked: v => prefs.dockPosition = v } }
+                SettingsRow { label: qsTr("Minimise animation")
+                    Picker { options: ["Genie", "Scale"]
+                             value: prefs.dockAnimation
+                             onPicked: v => prefs.dockAnimation = v } }
+                SettingsRow { label: qsTr("Double-click window title bar")
+                    Picker { options: ["Zoom", "Minimise", "Do Nothing"]
+                             value: prefs.dockDoubleClick
+                             onPicked: v => prefs.dockDoubleClick = v } }
+                SettingsRow { label: qsTr("Automatically hide and show the Dock")
+                    detail: qsTr("Saved preferences; shell integration pending")
+                    last: true
+                    GlassToggle { on: prefs.dockAutoHide
+                        onToggled: v => prefs.dockAutoHide = v } } }
+            GroupedSection { title: qsTr("Stage Manager & Widgets")
+                SettingsRow { label: qsTr("Stage Manager")
+                    GlassToggle { on: prefs.stageManager
+                        onToggled: v => prefs.stageManager = v } }
+                SettingsRow { label: qsTr("Widgets on desktop")
+                    last: true
+                    GlassToggle { on: prefs.widgetsOnDesktop
+                        onToggled: v => prefs.widgetsOnDesktop = v } } }
+            GroupedSection { title: qsTr("Windows")
+                SettingsRow { label: qsTr("Default web browser")
+                    detail: Backend.defaultBrowser }
+                SettingsRow { label: qsTr("Tile windows by dragging to screen edges")
+                    GlassToggle { on: prefs.tiling
+                        onToggled: v => prefs.tiling = v } }
+                SettingsRow { label: qsTr("Tiled windows have margins")
+                    last: true
+                    GlassToggle { on: prefs.tilingMargins
+                        onToggled: v => prefs.tilingMargins = v } } }
+            GroupedSection { title: qsTr("Mission Control")
+                SettingsRow { label: qsTr("Group windows by application")
+                    GlassToggle { on: prefs.mcGroupWindows
+                        onToggled: v => prefs.mcGroupWindows = v } }
+                SettingsRow { label: qsTr("Displays have separate Spaces")
+                    GlassToggle { on: prefs.mcSeparateSpaces
+                        onToggled: v => prefs.mcSeparateSpaces = v } }
+                SettingsRow { label: qsTr("Automatically rearrange Spaces based on most recent use")
+                    GlassToggle { on: prefs.mcAutoRearrange
+                        onToggled: v => prefs.mcAutoRearrange = v } }
+                SettingsRow { label: qsTr("When switching to an application, switch to a Space with open windows")
+                    last: true
+                    GlassToggle { on: prefs.mcSwitchAppSpace
+                        onToggled: v => prefs.mcSwitchAppSpace = v } } }
+            GroupedSection { title: qsTr("Shortcuts & Hot Corners")
+                SettingsRow { label: qsTr("Mission Control shortcut")
+                    detail: qsTr("Saved preference; shell integration pending")
+                    Picker { options: ["Ctrl+Up", "F3", "Off"]
+                             value: "Ctrl+Up"; onPicked: v => {} } }
+                SettingsRow { label: qsTr("Top-left corner")
+                    Picker { options: ["Mission Control", "Search", "Desktop",
+                                       "Lock Screen", "Off"]
+                             value: prefs.hotCornerTL
+                             onPicked: v => prefs.hotCornerTL = v } }
+                SettingsRow { label: qsTr("Top-right corner")
+                    Picker { options: ["Mission Control", "Search", "Desktop",
+                                       "Lock Screen", "Off"]
+                             value: prefs.hotCornerTR
+                             onPicked: v => prefs.hotCornerTR = v } }
+                SettingsRow { label: qsTr("Bottom-left corner")
+                    Picker { options: ["Mission Control", "Search", "Desktop",
+                                       "Lock Screen", "Off"]
+                             value: prefs.hotCornerBL
+                             onPicked: v => prefs.hotCornerBL = v } }
+                SettingsRow { label: qsTr("Bottom-right corner"); last: true
+                    Picker { options: ["Mission Control", "Search", "Desktop",
+                                       "Lock Screen", "Off"]
+                             value: prefs.hotCornerBR
+                             onPicked: v => prefs.hotCornerBR = v } } }
+            GroupedSection { title: qsTr("Desktop")
+                SettingsRow { label: qsTr("Desktop icons")
+                    detail: qsTr("Clean desktop by default; files live in Files")
+                    last: true } } }
+
+        // --- Search (Glass Search) -----------------------------------
+        Column { visible: root.pane === "Search"
+                 width: parent.width; spacing: 22
+            Row { spacing: 16
+                Rectangle { width: 56; height: 56; radius: 14
+                    anchors.verticalCenter: parent.verticalCenter
+                    gradient: Gradient {
+                        GradientStop { position: 0; color: "#7d5cff" }
+                        GradientStop { position: 1; color: "#5e5ce6" } }
+                    border.color: Qt.rgba(1,1,1,0.28); border.width: 1
+                    GlassIcon { anchors.centerIn: parent; name: "search"
+                                width: 28; height: 28; color: "white" } }
+                Column { anchors.verticalCenter: parent.verticalCenter
