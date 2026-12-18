@@ -310,8 +310,15 @@ Window {
         Item { id: viewport; anchors.fill: parent; clip: true
             // Main pane slides left out; detail slides in from the right.
             Item { id: mainPane; width: viewport.width; height: viewport.height
-                x: win.view === "main" ? 0 : -viewport.width
+                // Parallax recession, not a full-width exit: the
+                // main pane stays partly present under the detail.
+                x: win.view === "main" ? 0 : -viewport.width * 0.28
                 opacity: win.view === "main" ? 1 : 0.35
+                scale: win.view === "main" || Theme.reduceMotion ? 1 : 0.97
+                transformOrigin: Item.Left
+                Behavior on scale { enabled: !Theme.reduceMotion
+                    SpringAnimation { spring: Theme.springPanel
+                    damping: Theme.springDamping; epsilon: 0.002 } }
                 Behavior on x { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
