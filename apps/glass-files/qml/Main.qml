@@ -827,6 +827,7 @@ GlassWindow {
             Rectangle { width: parent.width; height: 252; radius: 12
                 color: Theme.grouped; clip: true
                 ListView { id: appList; anchors.fill: parent
+                    property var sheet: openWithSheet
                     anchors.margins: 6; clip: true
                     model: openWithSheet.shownApps
                     keyNavigationEnabled: true
@@ -835,8 +836,9 @@ GlassWindow {
                     delegate: Rectangle { id: appRow
                         required property int index
                         required property var modelData
-                        width: appList.width; height: 48; radius: 9
-                        color: appList.currentIndex === appRow.index
+                        readonly property var view: ListView.view
+                        width: appRow.view.width; height: 48; radius: 9
+                        color: appRow.view.currentIndex === appRow.index
                                ? Theme.selection : "transparent"
                         Row { anchors.fill: parent
                             anchors.leftMargin: 8; anchors.rightMargin: 10
@@ -874,14 +876,14 @@ GlassWindow {
                                     font.pixelSize: Theme.subhead } }
                             GlassIcon { name: "check"; width: 14; height: 14
                                 anchors.verticalCenter: parent.verticalCenter
-                                visible: appList.currentIndex === appRow.index
+                                visible: appRow.view.currentIndex === appRow.index
                                 color: Theme.accent } }
                         MouseArea { anchors.fill: parent
-                            onClicked: { appList.currentIndex = appRow.index
-                                         appList.forceActiveFocus() }
+                            onClicked: { appRow.view.currentIndex = appRow.index
+                                         appRow.view.forceActiveFocus() }
                             onDoubleClicked: {
-                                appList.currentIndex = appRow.index
-                                openWithSheet.confirmChoice() } } } }
+                                appRow.view.currentIndex = appRow.index
+                                appRow.view.sheet.confirmChoice() } } } }
                 Text { anchors.centerIn: parent; width: parent.width - 40
                     visible: openWithSheet.shownApps.length === 0
                     horizontalAlignment: Text.AlignHCenter
