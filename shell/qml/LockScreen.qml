@@ -490,3 +490,61 @@ Window {
                        font.family: Theme.font; font.pixelSize: 12; font.bold: a11yItem.on }
                 MouseArea { anchors.fill: parent
                     onClicked: {
+                        a11yItem.on = !a11yItem.on
+                        ShellPrefs.setString(
+                            a11yItem.modelData === "Reduce Motion"
+                                ? "a11y/reduce-motion" : "a11y/reduce-transparency",
+                            a11yItem.on ? "1" : "0")
+                        if (a11yItem.modelData === "Reduce Motion")
+                            win.reduceMotion = a11yItem.on
+                        else win.reduceTransparency = a11yItem.on } } } }
+        Row { anchors.right: parent.right; spacing: 10
+            Rectangle { width: 42; height: 42; radius: 21; color: win.panelGlass
+                border.color: win.glassEdge; border.width: 1
+                scale: a11yBtnArea.pressed ? 0.92 : 1.0
+                Behavior on scale { SpringAnimation { spring: Theme.springSnap
+                    damping: Theme.springDamping; epsilon: 0.002 } }
+                Accessible.role: Accessible.Button; Accessible.name: "Accessibility options"
+                Canvas { anchors.centerIn: parent; width: 20; height: 20
+                    property color stroke: win.ink
+                    onStrokeChanged: requestPaint()
+                    onPaint: { var ctx = getContext("2d"); ctx.reset()
+                        ctx.strokeStyle = stroke; ctx.fillStyle = stroke
+                        ctx.lineWidth = 1.8; ctx.lineCap = "round"
+                        ctx.beginPath(); ctx.arc(10, 3.6, 2.1, 0, Math.PI * 2); ctx.fill()
+                        ctx.beginPath(); ctx.moveTo(3.5, 7.5); ctx.lineTo(16.5, 7.5); ctx.stroke()
+                        ctx.beginPath(); ctx.moveTo(10, 7.5); ctx.lineTo(10, 12.5)
+                        ctx.lineTo(6.8, 18); ctx.moveTo(10, 12.5); ctx.lineTo(13.2, 18); ctx.stroke() } }
+                MouseArea { id: a11yBtnArea; anchors.fill: parent
+                    onClicked: { win.moreOpen = true; win.a11yOpen = !win.a11yOpen } } }
+            Rectangle { width: 42; height: 42; radius: 21; color: win.panelGlass
+                border.color: win.glassEdge; border.width: 1
+                scale: powerBtnArea.pressed ? 0.92 : 1.0
+                Behavior on scale { SpringAnimation { spring: Theme.springSnap
+                    damping: Theme.springDamping; epsilon: 0.002 } }
+                Accessible.role: Accessible.Button
+                Accessible.name: win.moreOpen ? "Close power options" : "Power options"
+                Canvas { anchors.centerIn: parent; width: 20; height: 20
+                    property color stroke: win.ink
+                    onStrokeChanged: requestPaint()
+                    onPaint: { var ctx = getContext("2d"); ctx.reset()
+                        ctx.strokeStyle = stroke; ctx.lineWidth = 1.9; ctx.lineCap = "round"
+                        ctx.beginPath(); ctx.arc(10, 11, 6.4, -Math.PI * 0.35, Math.PI * 1.35); ctx.stroke()
+                        ctx.beginPath(); ctx.moveTo(10, 2.4); ctx.lineTo(10, 9.4); ctx.stroke() } }
+                MouseArea { id: powerBtnArea; anchors.fill: parent
+                    onClicked: { win.moreOpen = !win.moreOpen
+                        if (!win.moreOpen) { win.a11yOpen = false; win.confirmAction = "" } } } } }
+    }
+    onVisibleChanged: if (visible) {
+        heroIn.restart(); clockIn.restart(); authIn.restart()
+        win.error = ""; win.revealed = false
+        win.moreOpen = false; win.a11yOpen = false; win.confirmAction = ""
+        win.refreshNotifs()
+        win.light = ShellPrefs.getString("appearance/light", "0") === "1"
+        if (ShellPrefs.getString("qa/lock-revealed", "") === "1") win.revealed = true
+        if (ShellPrefs.getString("qa/lock-more", "") === "1") {
+            win.moreOpen = true; win.a11yOpen = true }
+        password.text = ""; password.echoMode = TextInput.Password
+        password.forceActiveFocus()
+    }
+}
