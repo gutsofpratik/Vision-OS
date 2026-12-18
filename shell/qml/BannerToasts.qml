@@ -36,6 +36,7 @@ Window {
                           easing.type: Easing.OutQuint } }
 
     ListModel { id: bannerModel }
+    property bool bannersReady: false
 
     // Diff Notifications.banners into bannerModel by id: remove gone,
     // insert new at their stack position, refresh changed in place.
@@ -66,6 +67,9 @@ Window {
                         bannerModel.remove(j)
                 bannerModel.insert(i, { bannerId: incoming[i].id,
                                         bannerJson: json })
+                // New banner: alert earcon (Settings > Sound gates
+                // it inside System.playEarcon).
+                if (win.bannersReady) System.playEarcon("alert")
             }
         }
         if (incoming.length > 0) {
@@ -77,7 +81,7 @@ Window {
     }
     Connections { target: Notifications
                   function onBannersChanged() { win.syncBanners() } }
-    Component.onCompleted: win.syncBanners()
+    Component.onCompleted: { win.syncBanners(); win.bannersReady = true }
     // Keep the surface mapped for the last banner's exit transition.
     Timer { id: hideTimer; interval: 300
             onTriggered: if (Notifications.banners.length === 0)
