@@ -11,7 +11,7 @@ const QString kObjectPath = QStringLiteral("/org/mpris/MediaPlayer2");
 const QString kPlayerIface = QStringLiteral("org.mpris.MediaPlayer2.Player");
 // Stable per-track object path for mpris:trackid / SetPosition checks.
 QString trackIdFor(const QString& path) {
-    return QStringLiteral("/org/glassos/Music/track/%1")
+    return QStringLiteral("/org/glassos/Music/track/t%1")
         .arg(QString::number(qHash(path), 16));
 }
 } // namespace
