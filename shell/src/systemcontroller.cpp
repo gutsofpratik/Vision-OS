@@ -561,6 +561,142 @@ QVariantList SystemController::calendarEvents(const QString& term,
     }
     return out;
 }
+namespace {
+// Read-only JSON list from a Glass app's data folder
+// (<GenericData>/GlassOS/<app>/<file>), [] when absent/corrupt.
+QVariantList glassAppList(const QString& app, const QString& file) {
+    const QString path = QStandardPaths::writableLocation(
+                             QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/GlassOS/") + app + QLatin1Char('/')
+        + file;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return {};
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    return doc.isArray() ? doc.array().toVariantList()
+                         : QVariantList();
+}
+bool termIn(const QVariantMap& m, const QStringList& keys,
+            const QString& needle) {
+    for (const QString& k : keys)
+        if (m.value(k).toString().toLower().contains(needle))
+            return true;
+    return false;
+}
+} // namespace
+QVariantList SystemController::contactResults(const QString& term,
+                                              int limit) const {
+    QVariantList out;
+    const QString needle = term.trimmed().toLower();
+    if (needle.size() < 2 || limit <= 0) return out;
+    for (const QVariant& v : glassAppList(
+             QStringLiteral("glass-contacts"),
+             QStringLiteral("contacts.json"))) {
+        if (out.size() >= limit) break;
+        const QVariantMap m = v.toMap();
+        const QString name = m.value(QStringLiteral("name")).toString();
+        if (name.isEmpty() || !termIn(m, {QStringLiteral("name"),
+                QStringLiteral("email"), QStringLiteral("phone"),
+                QStringLiteral("org")}, needle))
+            continue;
+        QString detail = m.value(QStringLiteral("org")).toString();
+        if (detail.isEmpty())
+            detail = m.value(QStringLiteral("email")).toString();
+        if (detail.isEmpty())
+            detail = m.value(QStringLiteral("phone")).toString();
+        out.append(QVariantMap{{QStringLiteral("name"), name},
+                               {QStringLiteral("detail"), detail}});
+    }
+    return out;
+}
+QVariantList SystemController::dictionaryResults(const QString& term,
+                                                 int limit) const {
+    QVariantList out;
+    const QString needle = term.trimmed().toLower();
+    if (needle.size() < 2 || limit <= 0) return out;
+    for (const QVariant& v : glassAppList(
+             QStringLiteral("glass-dictionary"),
+             QStringLiteral("dictionary.json"))) {
+        if (out.size() >= limit) break;
+        const QVariantMap m = v.toMap();
+        const QString word = m.value(QStringLiteral("word")).toString();
+        if (word.isEmpty()
+                || !word.toLower().startsWith(needle))
+            continue;
+        out.append(QVariantMap{
+            {QStringLiteral("word"), word},
+            {QStringLiteral("definition"),
+             m.value(QStringLiteral("definition")).toString()}});
+    }
+    return out;
+}
+QVariantList SystemController::mailMessageResults(const QString& term,
+                                                  int limit) const {
+    QVariantList out;
+    const QString needle = term.trimmed().toLower();
+    if (needle.size() < 2 || limit <= 0) return out;
+    for (const QVariant& v : glassAppList(
+             QStringLiteral("glass-mail"),
+             QStringLiteral("drafts.json"))) {
+        if (out.size() >= limit) break;
+        const QVariantMap m = v.toMap();
+        if (!termIn(m, {QStringLiteral("subject"),
+                        QStringLiteral("to"),
+                        QStringLiteral("body")}, needle))
+            continue;
+        const QString subject =
+            m.value(QStringLiteral("subject")).toString();
+        out.append(QVariantMap{
+            {QStringLiteral("label"),
+             subject.isEmpty() ? QStringLiteral("(no subject)")
+                               : subject},
+            {QStringLiteral("detail"),
+             QStringLiteral("Mail draft")},
+            {QStringLiteral("app"), QStringLiteral("glass-mail")}});
+    }
+    // Conversations: list, or {conversations:[...]} wrapper.
+    QVariantList convs = glassAppList(
+        QStringLiteral("glass-messages"),
+        QStringLiteral("conversations.json"));
+    if (convs.isEmpty()) {
+        const QString path = QStandardPaths::writableLocation(
+                                 QStandardPaths::GenericDataLocation)
+            + QStringLiteral("/GlassOS/glass-messages/"
+                             "conversations.json");
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly)) {
+            const QJsonDocument doc =
+                QJsonDocument::fromJson(f.readAll());
+            if (doc.isObject())
+                convs = doc.object()
+                            .value(QStringLiteral("conversations"))
+                            .toArray().toVariantList();
+        }
+    }
+    for (const QVariant& v : convs) {
+        if (out.size() >= limit) break;
+        const QVariantMap m = v.toMap();
+        const QString name = m.value(QStringLiteral("name")).toString();
+        QString hit;
+        for (const QVariant& mv :
+             m.value(QStringLiteral("messages")).toList()) {
+            const QString text = mv.toMap()
+                .value(QStringLiteral("text")).toString();
+            if (text.toLower().contains(needle)) { hit = text; break; }
+        }
+        if (hit.isEmpty()
+                && !name.toLower().contains(needle))
+            continue;
+        out.append(QVariantMap{
+            {QStringLiteral("label"),
+             name.isEmpty() ? QStringLiteral("Conversation") : name},
+            {QStringLiteral("detail"),
+             hit.isEmpty() ? QStringLiteral("Messages")
+                           : hit.left(80)},
+            {QStringLiteral("app"),
+             QStringLiteral("glass-messages")}});
+    }
+    return out;
+}
 bool SystemController::lockSession(){ return run(QStringLiteral("loginctl"),{QStringLiteral("lock-session")}); }
 QString SystemController::userName() const {
 #ifdef GLASS_HAVE_PAM
