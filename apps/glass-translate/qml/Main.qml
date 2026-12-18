@@ -466,3 +466,16 @@ GlassWindow {
                                         ? Translator.removeHistory(sideRow.index)
                                         : Translator.removeFavourite(sideRow.index) }
                                 MouseArea { id: sideArea; anchors.fill: parent
+                                            hoverEnabled: true; z: -1
+                                            onClicked: win.restore(sideRow.modelData) } } } } }
+            } }
+    }
+    GlassDialog { id: clearDialog; destructive: true; glyph: "!"
+                  title: qsTr("Clear history?")
+                  message: qsTr("All %1 kept translation(s) will be removed from this device. Favourites are not affected.")
+                               .arg(Translator.history.length)
+                  confirmLabel: qsTr("Clear History")
+                  onConfirmed: Translator.clearHistory() }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.swap() }
+    Shortcut { sequence: "Ctrl+L"; onActivated: input.forceActiveFocus() }
+}
