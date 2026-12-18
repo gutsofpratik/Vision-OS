@@ -194,7 +194,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             QTimer::singleShot(0, this, [this, args, what] { run(args, what); });
         };
         if (m_job == QStringLiteral("arch installed")) {
-            m_installed = parseArchInstalled(out); m_output.clear();
+            m_installed = enrichRows(parseArchInstalled(out)); m_output.clear();
             if (!m_exe.isEmpty()) {
                 chainFlatpak({QStringLiteral("list"), QStringLiteral("--user"), QStringLiteral("--app"),
                               QStringLiteral("--columns=name,application,version")},
@@ -203,7 +203,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             }
             m_status = QStringLiteral("%1 installed Arch package(s).").arg(m_installed.size());
         } else if (m_job == QStringLiteral("installed list")) {
-            const QVariantList rows = parseRows(out, 3);
+            const QVariantList rows = enrichRows(parseRows(out, 3));
             if (m_appendStage) m_installed += rows; else m_installed = rows;
             m_appendStage = false;
             m_status = QStringLiteral("%1 installed app(s) — Arch + Flatpak.").arg(m_installed.size());
@@ -211,8 +211,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         } else if (m_job.startsWith(QStringLiteral("arch search"))
                    || m_job.startsWith(QStringLiteral("arch category"))
                    || m_job.startsWith(QStringLiteral("aur search"))) {
-            m_results = parseArchSearch(out, m_job.startsWith(QStringLiteral("aur"))
-                                            ? QStringLiteral("AUR") : QStringLiteral("Arch"));
+            m_results = enrichRows(parseArchSearch(out, m_job.startsWith(QStringLiteral("aur"))
+                                            ? QStringLiteral("AUR") : QStringLiteral("Arch")));
             m_output.clear();
             if (!m_exe.isEmpty() && !m_job.startsWith(QStringLiteral("aur"))) {
                 chainFlatpak(QStringList{QStringLiteral("search"),
@@ -224,16 +224,18 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             m_status = m_results.isEmpty()
                 ? QStringLiteral("No matches. Try a shorter search.")
                 : QStringLiteral("%1 real result(s) — review before installing.").arg(m_results.size());
+            finishResults();
         } else if (m_job.startsWith(QStringLiteral("search")) || m_job.startsWith(QStringLiteral("category"))) {
-            const QVariantList rows = parseRows(out, 6);
+            const QVariantList rows = enrichRows(parseRows(out, 6));
             if (m_appendStage) m_results += rows; else m_results = rows;
             m_appendStage = false;
             m_status = m_results.isEmpty()
                 ? QStringLiteral("No matches in Arch repositories or your remotes. Try a shorter search.")
                 : QStringLiteral("%1 real result(s) — Arch + Flatpak, dry-run before believing any size.").arg(m_results.size());
             m_output.clear();
+            finishResults();
         } else if (m_job == QStringLiteral("arch update check")) {
-            m_updates = noUpdates ? QVariantList() : parseArchUpdates(out);
+            m_updates = noUpdates ? QVariantList() : enrichRows(parseArchUpdates(out));
             m_systemUpdates = m_updates; noteReboot(m_systemUpdates);
             m_output.clear();
             if (!m_exe.isEmpty()) {
@@ -245,14 +247,14 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             m_status = m_updates.isEmpty() ? QStringLiteral("No Arch app updates available.")
                 : QStringLiteral("%1 Arch update(s) available.").arg(m_updates.size());
         } else if (m_job == QStringLiteral("update check")) {
-            const QVariantList rows = parseRows(out, 3);
+            const QVariantList rows = enrichRows(parseRows(out, 3));
             if (m_appendStage) m_updates += rows; else m_updates = rows;
             m_appendStage = false;
             m_status = m_updates.isEmpty() ? QStringLiteral("No app updates available.")
                 : QStringLiteral("%1 app update(s) available — Arch + Flatpak.").arg(m_updates.size());
             m_output.clear();
         } else if (m_job == QStringLiteral("system update check")) {
-            m_systemUpdates = noUpdates ? QVariantList() : parseArchUpdates(out);
+            m_systemUpdates = noUpdates ? QVariantList() : enrichRows(parseArchUpdates(out));
             noteReboot(m_systemUpdates);
             // Keep Store > Updates in sync for the Arch portion.
             QVariantList kept;
@@ -278,6 +280,7 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
                     m[QStringLiteral("remotes")] = QStringLiteral("AUR");
                     v = m;
                 }
+                rows = enrichRows(rows);
                 m_systemUpdates += rows; m_updates += rows;
             }
             m_output.clear();
@@ -359,21 +362,29 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
 
 QVariantList StoreBackend::categories() const {
     // Category browsing = a labelled search against the configured
-    // remotes (flatpak CLI exposes no AppStream category column here);
-    // results are real remote apps, never a seeded catalogue.
-    const QList<QPair<QString, QString>> cats = {
-        {QStringLiteral("Create"), QStringLiteral("photo editor")},
-        {QStringLiteral("Work"), QStringLiteral("office")},
-        {QStringLiteral("Develop"), QStringLiteral("code editor")},
-        {QStringLiteral("Play"), QStringLiteral("game")},
-        {QStringLiteral("Chat"), QStringLiteral("messenger")},
-        {QStringLiteral("Media"), QStringLiteral("music player")},
-        {QStringLiteral("Learn"), QStringLiteral("dictionary")},
-        {QStringLiteral("Utilities"), QStringLiteral("utility")}};
+    // remotes (flatpak CLI exposes no AppStream category column),
+    // merged with local AppStream metadata and ranked so category
+    // matches come first; results are real remote apps, never a
+    // seeded catalogue.
+    // query = labelled remote search (real results); appstream =
+    // freedesktop categories used to rank merged results and shown
+    // on rows. Rows without metadata are never hidden, only ranked
+    // after category matches — absence is labelled, not filtered.
+    struct Cat { const char* name; const char* query; QStringList appstream; };
+    const QList<Cat> cats = {
+        {"Create", "photo editor", {QStringLiteral("Graphics"), QStringLiteral("AudioVideo")}},
+        {"Work", "office", {QStringLiteral("Office")}},
+        {"Develop", "code editor", {QStringLiteral("Development")}},
+        {"Play", "game", {QStringLiteral("Game")}},
+        {"Chat", "messenger", {QStringLiteral("Network")}},
+        {"Media", "music player", {QStringLiteral("AudioVideo"), QStringLiteral("Audio"), QStringLiteral("Video")}},
+        {"Learn", "dictionary", {QStringLiteral("Education"), QStringLiteral("Science")}},
+        {"Utilities", "utility", {QStringLiteral("Utility"), QStringLiteral("System")}}};
     QVariantList out;
-    for (const auto& c : cats)
-        out.append(QVariantMap{{QStringLiteral("name"), c.first},
-                               {QStringLiteral("query"), c.second}});
+    for (const Cat& c : cats)
+        out.append(QVariantMap{{QStringLiteral("name"), QString::fromLatin1(c.name)},
+                               {QStringLiteral("query"), QString::fromLatin1(c.query)},
+                               {QStringLiteral("appstream"), c.appstream}});
     return out;
 }
 
@@ -452,6 +463,7 @@ void StoreBackend::search(const QString& query) {
     while (recent.size() > 8) recent.removeLast();
     st.setValue(QStringLiteral("recentSearches"), recent);
     m_appendStage = false;
+    m_pendingCategoryCats.clear();
     if (q.startsWith(QStringLiteral("aur:"))) {
         const QString term = q.mid(4).trimmed();
         if (m_aur.isEmpty() || term.isEmpty() || term.startsWith(QLatin1Char('-'))) {
@@ -482,6 +494,8 @@ void StoreBackend::browseCategory(const QString& category) {
         const QVariantMap c = v.toMap();
         if (c.value(QStringLiteral("name")).toString() == category) {
             const QString q = c.value(QStringLiteral("query")).toString();
+            m_pendingCategoryCats =
+                c.value(QStringLiteral("appstream")).toStringList();
             m_appendStage = false; m_chainQuery = q;
             if (!m_pacman.isEmpty()) {
                 run(QStringList{QStringLiteral("-Ss")} + q.split(QLatin1Char(' '), Qt::SkipEmptyParts),
@@ -917,6 +931,52 @@ void StoreBackend::applySystemUpdate(bool allowNoSnapshot) {
     }
     run({m_pacman, QStringLiteral("-Syu"), QStringLiteral("--noconfirm")},
         QStringLiteral("system update apply (no snapshot — confirmed)"), pk);
+}
+
+QVariantList StoreBackend::enrichRows(const QVariantList& rows) {
+    m_appStream.load(); // lazy, once; refreshAppStream() rescans
+    return m_appStream.enrichAll(rows);
+}
+void StoreBackend::finishResults() {
+    if (!m_pendingCategoryCats.isEmpty() && m_results.size() > 1) {
+        // Stable partition: AppStream category matches first.
+        QVariantList matching, rest;
+        for (const QVariant& v : m_results) {
+            if (AppStreamIndex::rowInCategories(v.toMap(), m_pendingCategoryCats))
+                matching.append(v);
+            else
+                rest.append(v);
+        }
+        if (!matching.isEmpty()) m_results = matching + rest;
+    }
+    m_pendingCategoryCats.clear();
+    if (!m_results.isEmpty()) {
+        int withMeta = 0;
+        for (const QVariant& v : m_results)
+            if (v.toMap().value(QStringLiteral("hasAppStream")).toBool())
+                ++withMeta;
+        m_status += QStringLiteral(" AppStream metadata for %1 of %2.")
+                        .arg(withMeta).arg(m_results.size());
+    }
+}
+void StoreBackend::refreshAppStream() {
+    m_appStream.load(true);
+    m_results = m_appStream.enrichAll(m_results);
+    m_installed = m_appStream.enrichAll(m_installed);
+    m_updates = m_appStream.enrichAll(m_updates);
+    m_systemUpdates = m_appStream.enrichAll(m_systemUpdates);
+    m_status = m_appStream.status();
+    emit changed();
+}
+QVariant StoreBackend::metadataFor(const QString& source,
+                                   const QString& remote,
+                                   const QString& appId) {
+    m_appStream.load();
+    return QVariant(m_appStream.enrich(QVariantMap{
+        {QStringLiteral("name"), appId}, {QStringLiteral("appId"), appId},
+        {QStringLiteral("source"), source},
+        {QStringLiteral("remotes"), remote},
+        {QStringLiteral("description"), QString()}}));
 }
 
 bool StoreBackend::snapshotAvailable() const {
