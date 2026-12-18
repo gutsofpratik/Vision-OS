@@ -14,6 +14,17 @@ import GlassCamera
 // stage dark with the reason on it instead of a fake viewfinder.
 GlassWindow {
     id: win
+    // True when no control holds keyboard focus (root item / no
+    // Accessible role), so bare-key shortcuts may fire; a focused
+    // button/field/segmented owns Space/Return/arrows instead
+    // (Shortcut otherwise wins over the focused item's Keys).
+    function focusIsBare() { return win.roleOf(win.activeFocusItem)
+                                    === Accessible.NoRole }
+    function roleOf(item: Item): int {
+        // qmllint disable plugin
+        return item ? item.Accessible.role : Accessible.NoRole
+        // qmllint enable plugin
+    }
     width: 1120; height: 760; minimumWidth: 760; minimumHeight: 540; visible: true; title: qsTr("Camera")
     color: "transparent"
     Component.onCompleted: {
@@ -764,8 +775,7 @@ GlassWindow {
                             : (win.panelOpen = false) }
     Shortcut { sequence: "Space"
                enabled: win.viewing === null && !win.panelOpen
-                        && (win.activeFocusItem === null
-                            || win.activeFocusItem.objectName !== "localFocus")
+                        && win.focusIsBare()
                onActivated: win.countdown > 0 ? win.cancelCountdown()
                                               : win.shoot() }
     Shortcut { sequence: "Left"; enabled: win.viewing !== null
