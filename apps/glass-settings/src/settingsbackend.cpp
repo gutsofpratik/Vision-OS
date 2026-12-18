@@ -188,7 +188,7 @@ QString SettingsBackend::paneSubtitle(const QString& pane) const {
 }
 QString SettingsBackend::initialPane() const {
     // Deep link: glass-settings --pane=Sound  (also GLASS_SETTINGS_PANE,
-    // used by screenshot QA). Unknown names fall back to Appearance.
+    // used by screenshot QA). Unknown names fall back to Wi-Fi.
     QString want = qEnvironmentVariable("GLASS_SETTINGS_PANE");
     for (const QString& a : QCoreApplication::arguments())
         if (a.startsWith(QStringLiteral("--pane="))) want = a.mid(7);
