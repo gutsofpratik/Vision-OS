@@ -1089,3 +1089,125 @@ GlassWindow {
                 Row { width: parent.width; spacing: 10
                     Text { anchors.verticalCenter: parent.verticalCenter
                            width: parent.width - 190; elide: Text.ElideRight
+                           text: win.convertFormula; color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.callout }
+                    CapsuleBtn { label: qsTr("Copy result")
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 onTapped: Calc.copyText(win.convertResult + " " + win.toUnit) }
+                    CapsuleBtn { label: qsTr("Add to history")
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 onTapped: win.doConvert(true) } }
+            }
+
+            // ---------- math notes ----------
+            Item {
+                visible: win.mode === "notes"
+                anchors.fill: parent; anchors.margins: 20; anchors.topMargin: 6
+                Column { anchors.fill: parent; spacing: 10
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: qsTr("Type one calculation per line — answers appear on the right. Lines that are not calculations stay as notes.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout }
+                    Rectangle { width: parent.width; height: parent.height - 64
+                                radius: 16; color: Theme.grouped
+                        Row { anchors.fill: parent; anchors.margins: 16; spacing: 14
+                            Flickable { id: notesFlick
+                                        width: parent.width - 180; height: parent.height
+                                        clip: true
+                                        contentHeight: Math.max(height, notesEdit.implicitHeight)
+                                TextEdit { id: notesEdit; width: notesFlick.width
+                                           color: Theme.text; selectionColor: Theme.selection
+                                           font.family: Theme.font; font.pixelSize: 15
+                                           wrapMode: TextEdit.NoWrap
+                                           text: "12400 / 4\n2380 + 1450 + 620\n85000 × 15%"
+                                           onTextChanged: if (win.notesReady
+                                                              && !win.demoSeed)
+                                                              Calc.notes = text } }
+                            Rectangle { width: 1; height: parent.height
+                                        color: Theme.separator }
+                            FontMetrics { id: notesMetrics
+                                          font.family: Theme.font
+                                          font.pixelSize: 15 }
+                            Item { width: 150; height: parent.height
+                                   clip: true
+                                Column { width: 150; spacing: 0
+                                         y: -notesFlick.contentY
+                                    Repeater { model: notesEdit.text.split("\n")
+                                        Text { required property string modelData
+                                               width: 150
+                                               height: notesMetrics.height
+                                               horizontalAlignment: Text.AlignRight
+                                               elide: Text.ElideLeft
+                                               verticalAlignment: Text.AlignVCenter
+                                               text: win.notesAnswer(modelData)
+                                               color: "#ff9f0a"
+                                               font.family: Theme.font
+                                               font.pixelSize: 15
+                                               font.weight: Font.Medium } } } } } }
+                    Row { width: parent.width; spacing: 10
+                        Text { anchors.verticalCenter: parent.verticalCenter
+                               width: parent.width - 210; elide: Text.ElideRight
+                               text: qsTr("Same parser as the keypad: π, sqrt( ), %, DEG/RAD.")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead }
+                        CapsuleBtn { label: qsTr("Copy answers")
+                                     anchors.verticalCenter: parent.verticalCenter
+                            onTapped: {
+                                var lines = notesEdit.text.split("\n")
+                                var out = new Array()
+                                for (var i = 0; i < lines.length; i++) {
+                                    var a = win.notesAnswer(lines[i])
+                                    out[out.length] = a
+                                        ? lines[i].trim() + " " + a : lines[i]
+                                }
+                                Calc.copyText(out.join("\n")) } }
+                        CapsuleBtn { label: qsTr("Clear")
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onTapped: { win.pendingClear = "notes"
+                                                 clearDialog.open() } } } }
+            }
+        }
+    }
+
+    // ================= mode menu =================
+    // Shared GlassContextMenu (the previous hand-rolled Rectangle had
+    // no model/openAt/shown/close, so clicking the mode button threw
+    // and never opened; only the --menu screenshot flag masked it).
+    GlassDialog { id: clearDialog; destructive: true; glyph: "!"
+                  title: win.pendingClear === "notes"
+                         ? qsTr("Clear Math Notes?") : qsTr("Clear history?")
+                  message: win.pendingClear === "notes"
+                      ? qsTr("The note and its answers will be removed. This cannot be undone.")
+                      : qsTr("All kept calculations will be removed. This cannot be undone.")
+                  confirmLabel: qsTr("Clear")
+                  onConfirmed: {
+                      if (win.pendingClear === "notes") notesEdit.text = ""
+                      else Calc.clearTape()
+                  } }
+    GlassContextMenu {
+        id: modeMenu
+        onDismissed: { win.menuOpen = false; keyCatcher.forceActiveFocus() }
+        onTriggered: (index, id) => {
+            win.menuOpen = false
+            if (id === "rpn") {
+                win.rpn = !win.rpn
+                win.savePrefs()
+                if (win.rpn) win.setMode("basic")
+                else keyCatcher.forceActiveFocus()
+            } else win.setMode(id)
+        }
+    }
+
+    // ================= keyboard =================
+    Item {
+        id: keyCatcher; anchors.fill: parent
+        focus: win.mode !== "convert" && win.mode !== "notes"
+        Keys.onPressed: function(event) {
+            if (win.mode === "convert" || win.mode === "notes") return
+            var ctrl = (event.modifiers & Qt.ControlModifier)
+                       || (event.modifiers & Qt.MetaModifier)
+            if (ctrl && event.key === Qt.Key_C) { Calc.copyText(win.displayMain()); event.accepted = true; return }
+            if (ctrl && event.key === Qt.Key_V && win.mode !== "programmer") {
+                var t = Calc.clipboardText()
+                    .replace(/×/g, "*").replace(/÷/g, "/")
+                    .replace(/−/g, "-").replace(/,/g, "")
