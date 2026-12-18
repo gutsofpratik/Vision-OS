@@ -525,3 +525,56 @@ Item {
     // control response (220 ms perceptual), content fades + rises 8 px,
     // chevron rotation is the caller's binding: rotation: progress * 90.
     // State commits instantly (expanded), height is the cosmetic tail;
+    // nested disclosures are independent springs.
+    // =====================================================================
+    component Disclosure: Item {
+        id: disc
+        property bool expanded: false
+        property real contentHeight: 0
+        property bool reduceMotion: Theme.reduceMotion
+        property bool animationsPaused: false
+        default property alias content: discContent.children
+        readonly property real progress: disc._p.value
+        clip: true
+        enabled: disc.expanded || disc._p.running
+
+        Item {
+            id: discContent
+            width: parent.width
+            height: disc.contentHeight
+            y: (1 - disc._p.value) * (disc.reduceMotion ? 0 : -8)
+            opacity: disc._p.value
+        }
+        property SpringValue _p: SpringValue {
+            response: 0.22
+            epsilon: 0.002
+            reduceMotion: false  // RM handled below: fade, no height travel
+            paused: disc.animationsPaused
+            onValueChanged: {
+                if (!disc.reduceMotion)
+                    disc.height = value * disc.contentHeight
+            }
+        }
+        function _apply(animate) {
+            if (disc.reduceMotion) {
+                // RM1: final height frame 1, opacity fade only.
+                disc._p.response = 0.10
+                if (animate)
+                    disc._p.setTarget(disc.expanded ? 1 : 0)
+                else
+                    disc._p.jumpTo(disc.expanded ? 1 : 0)
+                disc.height = disc.expanded ? disc.contentHeight : 0
+                return
+            }
+            disc._p.response = 0.22
+            if (animate)
+                disc._p.setTarget(disc.expanded ? 1 : 0)
+            else
+                disc._p.jumpTo(disc.expanded ? 1 : 0)
+        }
+        onExpandedChanged: disc._apply(true)
+        onContentHeightChanged: disc.height = disc._p.value * disc.contentHeight
+        Component.onCompleted: disc._apply(false)
+        function stepForTest(dtMs) { disc._p.stepForTest(dtMs) }
+    }
+}
