@@ -51,10 +51,14 @@ Rectangle {
         // Return/Enter: TextInput.accepted above covers both keys.
         Keys.onEscapePressed: event => {
             root.escapePressed(); event.accepted = true } }
-    Text { anchors.left: input.left; anchors.verticalCenter: parent.verticalCenter
+    Text { anchors.left: input.left; anchors.right: parent.right
+        anchors.rightMargin: 16; elide: Text.ElideRight
+        anchors.verticalCenter: parent.verticalCenter
         text: root.placeholder; color: Theme.muted
         font.family: Theme.font; font.pixelSize: 16
         visible: input.text === "" }
-    MouseArea { anchors.fill: parent
+    // Behind the input: clicks on the glyph/padding focus the field,
+    // clicks in the text place the cursor / select as usual.
+    MouseArea { anchors.fill: parent; z: -1
                 onClicked: input.forceActiveFocus() }
 }
