@@ -64,6 +64,18 @@ Window {
     property bool showBattery: true
     property bool showBatteryPct: true
     property bool showSearch: true
+    // Settings > Menu Bar / Date & Time (shared customize/*):
+    // clock style, flashing separators, 24-hour, date format.
+    property string clockStyle: "Glass"
+    property bool clockFlash: false
+    property bool clock24h: true
+    property string clockDateFormat: "d MMM yyyy"
+    property bool colonOn: true
+    function prefStr(key, fallback) {
+        var v = ShellPrefs.sharedGet("customize/" + key, "")
+        return v === undefined || v === null || v === "" ? fallback
+                                                         : String(v)
+    }
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
         return v === true || v === "true" || v === 1 || v === "1"
@@ -85,9 +97,15 @@ Window {
         win.showBatteryPct = win.pref("menu-bar-show-battery-percentage",
                                       true)
         win.showSearch = win.pref("menu-bar-search", true)
+        win.clockStyle = win.prefStr("menu-bar-clock-style", "Glass")
+        win.clockFlash = win.pref(
+            "menu-bar-flash-the-time-separators", false)
+        win.clock24h = win.pref("datetime-24-hour-time", true)
+        win.clockDateFormat = win.prefStr("datetime-date-format",
+                                          "d MMM yyyy")
         clock.tick()
-        clockTimer.interval = win.clockSeconds ? 1000
-                              : 60050 - (Date.now() % 60000)
+        clockTimer.interval = (win.clockSeconds || win.clockFlash)
+                              ? 1000 : 60050 - (Date.now() % 60000)
         clockTimer.restart()
     }
     Connections { target: ShellPrefs
@@ -497,25 +515,61 @@ Window {
                     Text { anchors.centerIn: parent; color: "white"
                            text: Notifications.count > 9 ? "9+" : Notifications.count
                            font.family: Theme.font; font.pixelSize: Theme.caption; font.bold: true } }
+                Canvas { id: analogue; width: 18; height: 18
+                       visible: win.clockStyle === "Analogue"
+                       anchors.verticalCenter: parent.verticalCenter
+                       onPaint: {
+                           var ctx = getContext("2d"); ctx.reset()
+                           var cx = 9, cy = 9, n = new Date()
+                           ctx.strokeStyle = Theme.text; ctx.lineWidth = 1.4
+                           ctx.beginPath(); ctx.arc(cx, cy, 8, 0, 6.2832)
+                           ctx.stroke()
+                           var ha = ((n.getHours() % 12)
+                                     + n.getMinutes() / 60) * 0.5236
+                               - 1.5708
+                           var ma = (n.getMinutes()
+                                     + n.getSeconds() / 60) * 0.1047
+                               - 1.5708
+                           ctx.lineWidth = 1.8; ctx.beginPath()
+                           ctx.moveTo(cx, cy)
+                           ctx.lineTo(cx + Math.cos(ha) * 4.5,
+                                      cy + Math.sin(ha) * 4.5); ctx.stroke()
+                           ctx.lineWidth = 1.2; ctx.beginPath()
+                           ctx.moveTo(cx, cy)
+                           ctx.lineTo(cx + Math.cos(ma) * 6.5,
+                                      cy + Math.sin(ma) * 6.5); ctx.stroke()
+                       } }
                 Text { id: clock; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
+                       font.bold: win.clockStyle === "Glass"
                        anchors.verticalCenter: parent.verticalCenter
                        function tick() {
+                           var sep = win.clockFlash && !win.colonOn
+                                     ? " " : ":"
+                           var timeFmt = (win.clock24h ? "HH" : "h")
+                               + "'" + sep + "'mm"
+                               + (win.clockSeconds
+                                  ? "'" + sep + "'ss" : "")
+                               + (win.clock24h ? "" : " AP")
                            var fmt = (win.clockDay ? "ddd " : "")
-                               + (win.clockDate ? "d MMM  " : "")
-                               + "h:mm" + (win.clockSeconds ? ":ss" : "")
-                               + " AP"
-                           text = Qt.formatDateTime(new Date(), fmt) }
+                               + (win.clockDate
+                                  ? win.clockDateFormat + "  " : "")
+                               + timeFmt
+                           text = Qt.formatDateTime(new Date(), fmt)
+                           analogue.requestPaint() }
                        Component.onCompleted: tick()
                        // Wake on the minute boundary (+50ms slack):
                        // a flat 10s poll showed the old minute for
                        // up to 10s after it rolled over.
                        Timer { id: clockTimer; running: true; repeat: true
-                               interval: win.clockSeconds ? 1000
+                               interval: (win.clockSeconds
+                                          || win.clockFlash) ? 1000
                                    : 60050 - (Date.now() % 60000)
-                               onTriggered: { clock.tick()
+                               onTriggered: {
+                                   win.colonOn = !win.colonOn
+                                   clock.tick()
                                    // Re-phase every fire: a fixed
                                    // interval drifts off the boundary.
-                                   if (!win.clockSeconds)
+                                   if (!win.clockSeconds && !win.clockFlash)
                                        clockTimer.interval =
                                            60050 - (Date.now() % 60000) } }
                        } } }
