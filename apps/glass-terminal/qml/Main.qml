@@ -902,3 +902,10 @@ GlassWindow {
     Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
     Shortcut { sequence: "Ctrl+0"; onActivated: win.setFontSize(13) }
+    Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.exportTranscript() }
+    Shortcut { sequence: "Ctrl+Shift+T"; onActivated: win.reopenTab() }
+    Shortcut { sequence: "Ctrl+1"; onActivated: if (win.tabs.length > 0) { win.current = 0; win.focusActive() } }
+    Shortcut { sequence: "Ctrl+2"; onActivated: if (win.tabs.length > 1) { win.current = 1; win.focusActive() } }
+    Shortcut { sequence: "Ctrl+3"; onActivated: if (win.tabs.length > 2) { win.current = 2; win.focusActive() } }
+    Shortcut { sequence: "Ctrl+4"; onActivated: if (win.tabs.length > 3) { win.current = 3; win.focusActive() } }
+}
