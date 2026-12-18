@@ -9,7 +9,7 @@ Rectangle {
     width: labelText.implicitWidth + 20; height: 24; radius: 12
     color: root.primary ? Theme.accent
          : area.containsMouse ? Theme.cardHover : Theme.off
-    border.color: root.activeFocus ? Theme.accent : Theme.hairline
+    border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
     scale: area.pressed ? 0.94 : 1.0
     Behavior on scale { SpringAnimation { spring: Theme.springSnap
