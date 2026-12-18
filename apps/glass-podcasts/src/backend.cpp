@@ -1,0 +1,182 @@
+#include "backend.h"
+#include <QDesktopServices>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QNetworkReply>
+#include <QNetworkRequest>
+#include <QRegularExpression>
+#include <QStandardPaths>
+#include <QUrl>
+#include <QVariantMap>
+#include <QXmlStreamReader>
+
+namespace {
+QString stripHtml(const QString& in) {
+    QString s = in;
+    s.remove(QRegularExpression(QStringLiteral("<[^>]*>")));
+    s = s.simplified();
+    if (s.size() > 280) s = s.left(280) + QStringLiteral("…");
+    return s;
+}
+} // namespace
+
+PodcastsBackend::PodcastsBackend(QObject* parent) : QObject(parent) { load(); }
+
+QString PodcastsBackend::storePath() const {
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
+    QDir().mkpath(dir);
+    return dir + QStringLiteral("/subscriptions.json");
+}
+
+void PodcastsBackend::load() {
+    QFile f(storePath());
+    if (!f.open(QIODevice::ReadOnly)) return; // first run: no subscriptions
+    QJsonArray arr = QJsonDocument::fromJson(f.readAll()).array();
+    for (const QJsonValue& v : arr) {
+        QJsonObject o = v.toObject();
+        if (o.value(QStringLiteral("url")).toString().isEmpty()) continue;
+        m_subs << QVariantMap{
+            {QStringLiteral("url"), o.value(QStringLiteral("url")).toString()},
+            {QStringLiteral("title"), o.value(QStringLiteral("title")).toString()}};
+    }
+}
+
+void PodcastsBackend::save() const {
+    QJsonArray arr;
+    for (const QVariant& v : m_subs) {
+        QVariantMap s = v.toMap();
+        arr << QJsonObject{
+            {QStringLiteral("url"), s.value(QStringLiteral("url")).toString()},
+            {QStringLiteral("title"), s.value(QStringLiteral("title")).toString()}};
+    }
+    QFile f(storePath());
+    if (f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(arr).toJson(QJsonDocument::Indented));
+}
+
+void PodcastsBackend::subscribe(const QString& url) { fetch(url.trimmed(), true); }
+void PodcastsBackend::openFeed(const QString& url) { fetch(url.trimmed(), false); }
+
+void PodcastsBackend::unsubscribe(const QString& url) {
+    for (int i = 0; i < m_subs.size(); ++i) {
+        if (m_subs.at(i).toMap().value(QStringLiteral("url")).toString() == url) {
+            m_subs.removeAt(i);
+            break;
+        }
+    }
+    if (m_currentUrl == url) {
+        m_currentUrl.clear();
+        m_feedTitle.clear();
+        m_episodes.clear();
+    }
+    save();
+    emit changed();
+}
+
+void PodcastsBackend::openLink(const QString& url) {
+    QUrl u(url);
+    if (u.scheme() == QStringLiteral("http") || u.scheme() == QStringLiteral("https"))
+        QDesktopServices::openUrl(u);
+}
+
+void PodcastsBackend::fetch(const QString& url, bool addIfNew) {
+    QUrl u(url);
+    if (!u.isValid() || (u.scheme() != QStringLiteral("http")
+                         && u.scheme() != QStringLiteral("https"))) {
+        m_error = QStringLiteral("Enter a full podcast RSS feed URL starting "
+                                 "with https:// — that does not look like one.");
+        emit changed();
+        return;
+    }
+    m_error.clear();
+    ++m_pending;
+    emit changed();
+    QNetworkRequest req(u);
+    req.setHeader(QNetworkRequest::UserAgentHeader,
+                  QStringLiteral("GlassOS Podcasts/0.1"));
+    req.setAttribute(QNetworkRequest::RedirectPolicyAttribute,
+                     QNetworkRequest::NoLessSafeRedirectPolicy);
+    QNetworkReply* reply = m_net.get(req);
+    connect(reply, &QNetworkReply::finished, this, [this, reply, url, addIfNew] {
+        reply->deleteLater();
+        --m_pending;
+        if (reply->error() != QNetworkReply::NoError) {
+            m_error = QStringLiteral("Could not fetch that feed (")
+                + reply->errorString()
+                + QStringLiteral("). Check the URL and your connection — "
+                                 "nothing was added.");
+            emit changed();
+            return;
+        }
+        // Parse RSS 2.0 (channel/item) and, minimally, Atom (feed/entry).
+        QXmlStreamReader xml(reply->readAll());
+        QString feedTitle;
+        QVariantList episodes;
+        bool inItem = false;
+        QVariantMap ep;
+        while (!xml.atEnd()) {
+            xml.readNext();
+            if (xml.isStartElement()) {
+                QString name = xml.name().toString();
+                if (name == QStringLiteral("item") || name == QStringLiteral("entry")) {
+                    inItem = true;
+                    ep.clear();
+                } else if (name == QStringLiteral("enclosure") && inItem) {
+                    ep[QStringLiteral("audio")] =
+                        xml.attributes().value(QStringLiteral("url")).toString();
+                } else if (name == QStringLiteral("link") && inItem) {
+                    QString href = xml.attributes().value(QStringLiteral("href")).toString();
+                    QString text = xml.readElementText().trimmed();
+                    ep[QStringLiteral("link")] = href.isEmpty() ? text : href;
+                } else if (name == QStringLiteral("title")) {
+                    QString text = xml.readElementText().trimmed();
+                    if (inItem) ep[QStringLiteral("title")] = text;
+                    else if (feedTitle.isEmpty()) feedTitle = text;
+                } else if ((name == QStringLiteral("pubDate")
+                            || name == QStringLiteral("published")
+                            || name == QStringLiteral("updated")) && inItem) {
+                    if (!ep.contains(QStringLiteral("date")))
+                        ep[QStringLiteral("date")] = xml.readElementText().trimmed();
+                } else if ((name == QStringLiteral("description")
+                            || name == QStringLiteral("summary")) && inItem) {
+                    if (!ep.contains(QStringLiteral("summary")))
+                        ep[QStringLiteral("summary")] =
+                            stripHtml(xml.readElementText());
+                }
+            } else if (xml.isEndElement()) {
+                QString name = xml.name().toString();
+                if ((name == QStringLiteral("item") || name == QStringLiteral("entry"))
+                    && inItem) {
+                    inItem = false;
+                    if (!ep.value(QStringLiteral("title")).toString().isEmpty())
+                        episodes << ep;
+                    if (episodes.size() >= 100) break;
+                }
+            }
+        }
+        if (xml.hasError() && episodes.isEmpty()) {
+            m_error = QStringLiteral("That URL did not return a readable RSS "
+                                     "feed (") + xml.errorString()
+                + QStringLiteral("). Nothing was added.");
+            emit changed();
+            return;
+        }
+        if (episodes.isEmpty()) {
+            m_error = QStringLiteral("That feed parsed but contains no episodes "
+                                     "with titles, so there is nothing to list.");
+            emit changed();
+            return;
+        }
+        m_feedTitle = feedTitle.isEmpty() ? url : feedTitle;
+        m_currentUrl = url;
+        m_episodes = episodes;
+        m_error.clear();
+        if (addIfNew) {
+            bool known = false;
+            for (int i = 0; i < m_subs.size(); ++i) {
+                QVariantMap s = m_subs.at(i).toMap();
+                if (s.value(QStringLiteral("url")).toString() == url) {
+                    s[QStringLiteral("title")] = m_feedTitle;
