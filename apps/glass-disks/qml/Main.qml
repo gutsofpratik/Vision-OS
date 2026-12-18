@@ -498,3 +498,41 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            visible: win.selected() !== null
                                     && win.selected().mounted
+                                    && !win.selected().canUnmount
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           text: win.selected() ? win.selected().unmountReason : "" }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: Disks.smartDevice.length > 0
+                                    && win.selected() !== null
+                                    && Disks.smartDevice === win.selected().device
+                                    && Disks.smartDetail.length > 0
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout; lineHeight: 1.35
+                           text: Disks.smartDetail } } } }
+    }
+
+    Item { anchors.left: parent.left; anchors.right: parent.right
+           anchors.bottom: parent.bottom; height: 38
+        Rectangle { anchors.top: parent.top; anchors.left: parent.left
+                    anchors.leftMargin: 20; anchors.right: parent.right
+                    anchors.rightMargin: 20; height: 1; color: Theme.separator }
+        Text { anchors.left: parent.left; anchors.leftMargin: 20
+               anchors.right: parent.right; anchors.rightMargin: 20
+               anchors.verticalCenter: parent.verticalCenter
+               elide: Text.ElideRight
+               text: Disks.status.length > 0 ? Disks.status
+                     : qsTr("%1 volume(s) · system volumes are never modified here")
+                           .arg(Disks.mounts.length)
+               color: Disks.isError ? Theme.danger : Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.callout } }
+
+    GlassDialog { id: confirmDialog; destructive: true; glyph: "!"
+                  confirmLabel: win.pendingAction.length > 0
+                                ? win.pendingAction : qsTr("Continue")
+                  onConfirmed: {
+                      if (win.selected())
+                          Disks.destructiveAction(win.pendingAction,
+                                                  win.selected().device)
+                  } }
+}
