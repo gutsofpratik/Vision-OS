@@ -137,7 +137,7 @@ GlassSidebar {
                         anchors.verticalCenter: parent.verticalCenter
                         elide: Text.ElideRight
                         text: volItem.modelData.name + "  ·  "
-                              + volItem.modelData.avail + qsTr(" free")
+                              + qsTr("%1 free").arg(volItem.modelData.avail)
                         color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
                     GlassIcon { id: ejectBtn; visible: volItem.modelData.ejectable
@@ -182,11 +182,15 @@ GlassSidebar {
                            : (tagArea.containsMouse ? Theme.hover : "transparent")
                     border.width: tagDrop.containsDrag ? 2 : 0
                     border.color: Theme.accent
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
                     TagDots { anchors.left: parent.left; anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         tags: [tagItem.modelData] }
                     Text { anchors.left: parent.left; anchors.leftMargin: 32
+                        anchors.right: parent.right; anchors.rightMargin: 8
                         anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
                         text: tagItem.modelData
                         color: root.model.tagFilter === tagItem.modelData
                                ? Theme.accent : Theme.text
