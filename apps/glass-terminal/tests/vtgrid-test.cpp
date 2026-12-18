@@ -1,4 +1,7 @@
-// Harness for src/vtgrid.* OSC 133 shell-integration marks:
+// Harness for src/vtgrid.* wide-character cells (CJK/emoji take
+// two cells, combining/ZWJ/VS16/skin-tone/flag pairs join the
+// previous cell, split pairs blank on overwrite/erase/shift/
+// resize) and OSC 133 shell-integration marks:
 // prompt/command/finish recording, exit codes, line indices staying
 // correct as output scrolls into scrollback and as the scrollback
 // cap trims, clear/ED3 invalidation, alternate-screen exclusion,
@@ -194,6 +197,134 @@ int main(int argc, char** argv) {
         g.feed(QByteArray("\x1b]133;A\x1b\\"));
         g.feed("$ ");
         check(g.promptMarks().size() == 1, "ST-terminated mark parses");
+    }
+
+    // Wide chars: CJK/kana/Hangul/fullwidth/emoji take two cells,
+    // ambiguous (Greek, box drawing) and halfwidth take one.
+    {
+        VtGrid g(40, 6);
+        g.feed("a\xe4\xb8\xad" "b"); // a + U+4E2D + b
+        check(g.cursorCol() == 4, "CJK char advances cursor by 2");
+        check(g.plainText() == QString::fromUtf8("a\xe4\xb8\xad" "b"),
+              "plainText keeps wide char, no spacer padding");
+        check(g.richText("#fff", "#000")
+                  .contains(QString::fromUtf8("\xe4\xb8\xad" "b")),
+              "richText wide glyph directly followed by next char");
+        g.feed("\r\n\xe3\x81\x82\xed\x95\x9c\xef\xbc\xa1"
+               "\xf0\x9f\x98\x80"); // kana, Hangul, fullwidth A, emoji
+        check(g.cursorCol() == 8, "kana/Hangul/fullwidth/emoji all wide");
+        g.feed("\r\n\xce\xb1\xe2\x94\x80\xef\xbd\xb1");
+        check(g.cursorCol() == 3,
+              "ambiguous Greek/box + halfwidth kana are one cell");
+    }
+
+    // Joiners: combining marks, skin tones, ZWJ sequences and
+    // flag pairs attach to the previous cell; VS16 widens a
+    // one-cell symbol but not a keycap digit.
+    {
+        VtGrid g(40, 6);
+        g.feed("e\xcc\x81"); // e + combining acute
+        check(g.cursorCol() == 1, "combining mark takes no cell");
+        check(g.plainText() == QString::fromUtf8("e\xcc\x81"),
+              "combining sequence preserved in plainText");
+        g.feed("\r\nx\x1b[31m\xcc\x81"); // SGR must not break joining
+        check(g.cursorCol() == 1, "combining after SGR still joins");
+        g.feed("\r\n\xf0\x9f\x91\x8d\xf0\x9f\x8f\xbd"); // thumbs up + tone
+        check(g.cursorCol() == 2, "skin tone joins emoji cell");
+        g.feed("\r\n\xf0\x9f\x91\xa8\xe2\x80\x8d\xf0\x9f\x91\xa9");
+        check(g.cursorCol() == 2, "ZWJ sequence is one wide cell");
+        g.feed("\r\n\xf0\x9f\x87\xae\xf0\x9f\x87\xb3"); // flag: RI+RI
+        check(g.cursorCol() == 2, "regional-indicator pair is one flag");
+        g.feed("\xf0\x9f\x87\xae"); // third RI starts a new cell
+        check(g.cursorCol() == 4, "third regional indicator starts new");
+        g.feed("\r\n\xe2\x9d\xa4\xef\xb8\x8f" "x"); // heart + VS16
+        check(g.cursorCol() == 3, "VS16 widens heart to two cells");
+        g.feed("\r\n1\xef\xb8\x8f");
+        check(g.cursorCol() == 1, "VS16 alone does not widen a digit");
+        g.feed("\r\n\xe0\xa4\x95\xe0\xa4\xbe"); // Devanagari ka + aa sign
+        check(g.cursorCol() == 1, "spacing combining mark joins");
+        g.feed("\r\n\xe2\x80\x8d"); // lone ZWJ
+        check(g.cursorCol() == 0, "lone ZWJ dropped, no cell taken");
+    }
+
+    // Wrapping at the right edge: a wide char that cannot fit
+    // blanks the last cell and wraps whole; one that exactly
+    // fills the line leaves wrap-pending for the next char.
+    {
+        VtGrid g(20, 5);
+        g.feed(QByteArray(19, 'a'));
+        g.feed("\xe4\xb8\xad"); // only one cell left: wraps
+        check(g.cursorRow() == 1 && g.cursorCol() == 2,
+              "wide char wraps whole to next line");
+        QStringList ls = g.plainText().split(QLatin1Char('\n'));
+        check(ls[0] == QString(19, QLatin1Char('a'))
+                  && ls[1] == QString::fromUtf8("\xe4\xb8\xad"),
+              "wrapped wide char on its own line, last cell blank");
+        VtGrid h(20, 5);
+        h.feed(QByteArray(18, 'a'));
+        h.feed("\xe4\xb8\xad" "b"); // fills line exactly, b wraps
+        check(h.cursorRow() == 1 && h.cursorCol() == 1,
+              "char after exact-fit wide char wraps");
+    }
+
+    // Overwriting or erasing one half of a wide pair blanks the
+    // other half; insert/delete shifting a pair apart blanks it.
+    {
+        VtGrid g(40, 6);
+        g.feed("\xe4\xb8\xad\xe6\x96\x87"); // two wide chars
+        g.feed("\x1b[H" "x"); // overwrite first lead
+        check(g.plainText()
+                  == QString::fromUtf8("x \xe6\x96\x87"),
+              "overwriting lead blanks its spacer");
+        g.feed("\x1b[1;4H" "y"); // overwrite second spacer (col 4)
+        check(g.plainText() == QStringLiteral("x  y"),
+              "overwriting spacer blanks its lead");
+        VtGrid e(40, 6);
+        e.feed("a\xe4\xb8\xad" "b");
+        e.feed("\x1b[H\x1b[2X"); // erase a + lead: spacer must go too
+        check(e.plainText() == QStringLiteral("   b"),
+              "erase ending on lead blanks spacer");
+        VtGrid ins(40, 6);
+        ins.feed("\xe4\xb8\xad\xe6\x96\x87");
+        ins.feed("\x1b[H\x1b[@"); // insert blank before pair: intact
+        check(ins.plainText()
+                  == QString::fromUtf8(" \xe4\xb8\xad\xe6\x96\x87"),
+              "insert before wide pair shifts it intact");
+        ins.feed("\x1b[1;3H\x1b[@"); // insert into the pair: splits
+        check(!ins.plainText().contains(
+                  QString::fromUtf8("\xe4\xb8\xad"))
+                  && ins.plainText().contains(
+                         QString::fromUtf8("\xe6\x96\x87")),
+              "insert splitting a wide pair blanks that glyph only");
+        VtGrid del(40, 6);
+        del.feed("\xe4\xb8\xad\xe6\x96\x87");
+        del.feed("\x1b[1;2H\x1b[P"); // delete the spacer cell
+        check(!del.plainText().contains(
+                  QString::fromUtf8("\xe4\xb8\xad")),
+              "delete of spacer blanks the lead");
+    }
+
+    // Resize truncating a spacer blanks the orphan lead; wide
+    // lines survive scrollback and the alternate screen.
+    {
+        VtGrid g(24, 5);
+        g.feed(QByteArray(22, 'a'));
+        g.feed("\xe4\xb8\xad"); // fills cols 23-24 exactly
+        g.resize(23, 5);
+        check(g.plainText() == QString(22, QLatin1Char('a')),
+              "resize truncating spacer blanks orphan lead");
+        VtGrid s(40, 5);
+        for (int i = 0; i < 10; ++i)
+            s.feed("\xe4\xb8\xad\xe6\x96\x87\r\n");
+        check(s.plainText().split(QLatin1Char('\n')).first()
+                  == QString::fromUtf8("\xe4\xb8\xad\xe6\x96\x87"),
+              "wide lines intact in scrollback");
+        s.feed("\x1b[?1049h\xf0\x9f\x98\x80");
+        check(s.cursorCol() == 2, "wide char in alternate screen");
+        s.feed("\x1b[?1049l");
+        check(s.plainText().contains(
+                  QString::fromUtf8("\xe4\xb8\xad\xe6\x96\x87")),
+              "main screen restored after alternate");
     }
 
     std::printf("%s: %d checks, %d failures\n",
