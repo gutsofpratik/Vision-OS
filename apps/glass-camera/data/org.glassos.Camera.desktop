@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Camera
+Comment=Camera and recent photos
+Exec=glass-camera
+Icon=org.glassos.Camera
+Terminal=false
+Categories=AudioVideo;Video;
