@@ -304,3 +304,135 @@ GlassWindow {
                 delegate: Rectangle { id: recentCard
                     required property var modelData
                     width: 78; height: 54; radius: 10; clip: true
+                    color: Qt.rgba(1, 1, 1, 0.10)
+                    border.color: win.viewing
+                                  && win.viewing.path === recentCard.modelData.path
+                                  ? Theme.accent
+                                  : (recentArea.containsMouse
+                                     ? Qt.rgba(1, 1, 1, 0.55)
+                                     : Qt.rgba(1, 1, 1, 0.25))
+                    border.width: win.viewing
+                                  && win.viewing.path === recentCard.modelData.path
+                                  ? 2 : 1
+                    Behavior on border.color { ColorAnimation {
+                        duration: Theme.fadeMs } }
+                    scale: recentArea.containsMouse && !Theme.reduceMotion
+                           ? 1.04 : 1
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                    Image { anchors.fill: parent
+                            fillMode: Image.PreserveAspectCrop
+                            asynchronous: true; cache: false
+                            sourceSize.width: 192
+                            source: "file://" + recentCard.modelData.path }
+                    MouseArea { id: recentArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: win.viewing = recentCard.modelData } } } } }
+
+    // ---- floating control capsule -------------------------------------
+    Rectangle { // soft shadow under the floating capsule
+        anchors.horizontalCenter: controlCapsule.horizontalCenter
+        y: controlCapsule.y + 5
+        width: controlCapsule.width; height: controlCapsule.height
+        radius: controlCapsule.radius; color: Theme.shadowSoft; z: 9 }
+    Rectangle {
+        id: controlCapsule
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 20
+        width: Math.min(560, parent.width - 40); height: 76
+        radius: 38; z: 10
+        color: Theme.sidebarGlass
+        border.color: Theme.hairline; border.width: 1
+        Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: 38; anchors.rightMargin: 38
+                    height: 1; color: Theme.specular; opacity: 0.6 }
+        Item { anchors.fill: parent
+            // last photo
+            Rectangle { id: lastThumb
+                        width: 52; height: 52; radius: 12; clip: true
+                        anchors.left: parent.left; anchors.leftMargin: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        scale: lastArea.pressed && !Theme.reduceMotion ? 0.94 : 1
+                        Behavior on scale { NumberAnimation {
+                            duration: Theme.reduceMotion ? 0 : 80
+                            easing.type: Easing.OutCubic } }
+                        color: Theme.off
+                        border.color: Theme.hairline; border.width: 1
+                Image { anchors.fill: parent
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true; cache: false
+                        source: Camera.recentPhotos.length > 0
+                                ? "file://" + Camera.recentPhotos[0].path : "" }
+                LocalIcon { anchors.centerIn: parent; kind: "camera"
+                            stroke: Theme.muted
+                            visible: Camera.recentPhotos.length === 0 }
+                MouseArea { id: lastArea; anchors.fill: parent
+                            enabled: Camera.recentPhotos.length > 0
+                            onClicked: win.viewing = Camera.recentPhotos[0] } }
+            GlassSegmented {
+                id: timerSeg
+                anchors.right: shutter.left; anchors.rightMargin: 18
+                anchors.verticalCenter: parent.verticalCenter
+                options: [{ label: qsTr("Off"), value: "0" },
+                          { label: qsTr("3s"), value: "3" },
+                          { label: qsTr("10s"), value: "10" }]
+                value: String(win.timerSeconds)
+                onChanged: function(v) {
+                    win.timerSeconds = parseInt(v)
+                    timerSeg.value = Qt.binding(
+                        function() { return String(win.timerSeconds) })
+                }
+            }
+            // shutter, dead-centre of the capsule
+            Rectangle { id: shutter
+                        width: 60; height: 60; radius: 30
+                        anchors.centerIn: parent
+                        color: "transparent"
+                        border.color: win.canCapture || win.countdown > 0
+                                      ? Theme.text : Theme.off
+                        border.width: 4
+                        opacity: win.canCapture || win.countdown > 0 ? 1 : 0.45
+                Rectangle { anchors.centerIn: parent
+                            width: shutterArea.pressed ? 42 : 48
+                            height: width; radius: width / 2
+                            color: win.mode === "video" ? Theme.danger : "white"
+                            border.color: Theme.hairline; border.width: 1
+                            Behavior on width { NumberAnimation {
+                                duration: Theme.fadeMs } } }
+                MouseArea { id: shutterArea; anchors.fill: parent
+                            enabled: win.canCapture || win.countdown > 0
+                            onClicked: win.countdown > 0
+                                       ? win.cancelCountdown() : win.shoot() }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Take photo") }
+            Row { anchors.right: parent.right; anchors.rightMargin: 14
+                  anchors.verticalCenter: parent.verticalCenter; spacing: 12
+                Text { text: qsTr("Photo"); color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.callout
+                       font.weight: Font.DemiBold
+                       anchors.verticalCenter: parent.verticalCenter }
+                GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                    GlassIconButton { icon: "eye"; label: qsTr("Composition grid")
+                                      selected: win.showGrid
+                                      onClicked: win.showGrid = !win.showGrid } } }
+        }
+    }
+
+    // ---- settings, floating glass panel (no side slab) ----------------
+    GlassSidebar {
+        visible: opacity > 0.01
+        opacity: win.panelOpen ? 1 : 0
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+        transform: Translate {
+            x: win.panelOpen ? 0 : 24
+            Behavior on x { NumberAnimation { duration: Theme.springMs
+                                              easing.type: Easing.OutCubic } } }
+        anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 8
+        anchors.right: parent.right; anchors.rightMargin: 20
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 20
+        width: 300; z: 20
+        Flickable { anchors.fill: parent; anchors.margins: 20; clip: true
+                    contentHeight: panelCol.implicitHeight
+            Column { id: panelCol; width: parent.width; spacing: 18
