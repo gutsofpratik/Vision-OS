@@ -816,3 +816,151 @@ bool FilesModel::compressPathsAs(const QStringList& paths,
     const quint32 cdStart = quint32(out.pos());
     for (const Central& c : centrals) {
         w32(0x02014b50); w16(20); w16(20); w16(0x0800); w16(0);
+        w16(dosTime); w16(dosDate); w32(c.crc); w32(c.size); w32(c.size);
+        w16(quint16(c.name.size())); w16(0); w16(0); w16(0); w16(0);
+        w32(c.dir ? 0x10u : 0u); w32(c.offset); out.write(c.name);
+    }
+    const quint32 cdSize = quint32(out.pos()) - cdStart;
+    w32(0x06054b50); w16(0); w16(0); w16(quint16(centrals.size()));
+    w16(quint16(centrals.size())); w32(cdSize); w32(cdStart); w16(0);
+    out.close();
+    pushUndo(tr("Compress"), {QString()}, {dst});
+    emit notice(tr("Created %1.").arg(QFileInfo(dst).fileName()));
+    reload(); return true;
+}
+bool FilesModel::extractPath(const QString& path) {
+    const QFileInfo fi(path);
+    const QString lower = fi.fileName().toLower();
+    const bool isZip = lower.endsWith(QStringLiteral(".zip"));
+    const bool isTar = lower.contains(QStringLiteral(".tar")) || lower.endsWith(QStringLiteral(".tgz"));
+    if (!isZip && !isTar) {
+        emit error(tr("%1 is not a .zip or .tar archive Glass can extract.").arg(fi.fileName()));
+        return false;
+    }
+    const QString bsdtar = QStandardPaths::findExecutable(QStringLiteral("bsdtar"));
+    const QString tool = !bsdtar.isEmpty() ? bsdtar
+        : QStandardPaths::findExecutable(isZip ? QStringLiteral("unzip") : QStringLiteral("tar"));
+    if (tool.isEmpty()) {
+        emit error(tr("Extract needs bsdtar%1, which is not installed.")
+                       .arg(isZip ? tr(" or unzip") : tr(" or tar")));
+        return false;
+    }
+    // Refuse traversal entries before extracting anything.
+    QProcess list;
+    list.start(tool, QFileInfo(tool).fileName() == QStringLiteral("unzip")
+        ? QStringList{QStringLiteral("-Z1"), path}
+        : QStringList{QStringLiteral("-tf"), path});
+    if (!list.waitForFinished(30000) || list.exitCode() != 0) {
+        emit error(tr("Could not list %1: %2").arg(fi.fileName(),
+            QString::fromUtf8(list.readAllStandardError()).trimmed()));
+        return false;
+    }
+    for (const QString& name : QString::fromUtf8(list.readAllStandardOutput())
+             .split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+        if (name.startsWith(QLatin1Char('/')) || name.split(QLatin1Char('/')).contains(QStringLiteral(".."))) {
+            emit error(tr("Refused: %1 contains an unsafe path (%2).").arg(fi.fileName(), name));
+            return false;
+        }
+    }
+    const QString dst = uniquePathIn(fi.absolutePath(), fi.completeBaseName());
+    if (!QDir().mkpath(dst)) { emit error(tr("Could not create %1.").arg(dst)); return false; }
+    QProcess proc;
+    proc.start(tool, QFileInfo(tool).fileName() == QStringLiteral("unzip")
+        ? QStringList{QStringLiteral("-o"), path, QStringLiteral("-d"), dst}
+        : QStringList{QStringLiteral("-xf"), path, QStringLiteral("-C"), dst});
+    if (!proc.waitForFinished(120000) || proc.exitCode() != 0) {
+        emit error(tr("Extract failed: %1")
+                       .arg(QString::fromUtf8(proc.readAllStandardError()).trimmed()));
+        return false;
+    }
+    pushUndo(tr("Extract"), {QString()}, {dst});
+    emit notice(tr("Extracted to %1.").arg(QFileInfo(dst).fileName()));
+    reload(); return true;
+}
+bool FilesModel::batchRename(const QStringList& paths, const QString& base, int startAt) {
+    const QString stem = base.trimmed();
+    if (paths.isEmpty() || stem.isEmpty()) return false;
+    if (stem.contains(QLatin1Char('/'))) {
+        emit error(tr("A name cannot contain \u201c/\u201d."));
+        return false;
+    }
+    // Two passes via temp names so swaps/collisions cannot clobber.
+    QStringList temps, finals, originals;
+    for (int i = 0; i < paths.size(); ++i) {
+        const QFileInfo fi(paths.at(i));
+        const QString ext = fi.isDir() || fi.suffix().isEmpty() ? QString()
+            : QLatin1Char('.') + fi.suffix();
+        const QString want = QStringLiteral("%1 %2%3").arg(stem).arg(startAt + i).arg(ext);
+        const QString tmp = fi.absoluteDir().filePath(
+            QStringLiteral(".glass-rename-%1-%2").arg(i).arg(fi.fileName()));
+        if (!QFile::rename(paths.at(i), tmp)) {
+            emit error(tr("Batch rename stopped at %1.").arg(fi.fileName()));
+            for (int j = 0; j < temps.size(); ++j) QFile::rename(temps.at(j), originals.at(j));
+            reload(); return false;
+        }
+        temps.append(tmp); originals.append(paths.at(i));
+        finals.append(fi.absoluteDir().filePath(want));
+    }
+    QStringList doneFrom, doneTo;
+    for (int i = 0; i < temps.size(); ++i) {
+        const QString dst = QFileInfo::exists(finals.at(i))
+            ? uniquePathIn(QFileInfo(finals.at(i)).absolutePath(),
+                           QFileInfo(finals.at(i)).fileName()) : finals.at(i);
+        if (QFile::rename(temps.at(i), dst)) { doneFrom.append(originals.at(i)); doneTo.append(dst); }
+    }
+    if (!doneFrom.isEmpty()) pushUndo(tr("Batch Rename"), doneFrom, doneTo);
+    emit notice(doneTo.size() == 1 ? tr("Renamed 1 item.")
+                                   : tr("Renamed %1 items.").arg(doneTo.size()));
+    reload(); return !doneTo.isEmpty();
+}
+void FilesModel::copyPathText(const QStringList& paths) {
+    QGuiApplication::clipboard()->setText(paths.join(QLatin1Char('\n')));
+    emit notice(tr("Path copied."));
+}
+bool FilesModel::makeAlias(const QStringList& paths) {
+    bool ok = true; QStringList made;
+    for (const QString& pth : paths) {
+        const QFileInfo fi(pth);
+        const QString dst = uniquePathIn(fi.absolutePath(),
+                                         fi.fileName() + tr(" alias"));
+        if (!QFile::link(pth, dst)) {
+            emit error(tr("Could not make an alias of %1.").arg(fi.fileName())); ok = false;
+        } else made.append(dst);
+    }
+    if (!made.isEmpty()) {
+        QStringList from; for (int i = 0; i < made.size(); ++i) from.append(QString());
+        pushUndo(tr("Make Alias"), from, made);
+    }
+    reload(); return ok;
+}
+bool FilesModel::openTerminalHere() {
+    const QString exe = QStandardPaths::findExecutable(QStringLiteral("glass-terminal"));
+    if (exe.isEmpty()) {
+        emit error(tr("Glass Terminal (glass-terminal) is not installed.")); return false;
+    }
+    QProcessEnvironment env = QProcessEnvironment::systemEnvironment();
+    env.insert(QStringLiteral("GLASS_TERMINAL_CWD"), m_dir.absolutePath());
+    QProcess proc; proc.setProgram(exe); proc.setProcessEnvironment(env);
+    if (!proc.startDetached()) {
+        emit error(tr("Could not start Glass Terminal.")); return false;
+    }
+    return true;
+}
+bool FilesModel::emptyTrash() {
+    const QString filesDir = standardPath(QStringLiteral("trash"));
+    const QString infoDir = QFileInfo(filesDir).absolutePath() + QStringLiteral("/info");
+    bool ok = true; int n = 0;
+    for (const QFileInfo& fi : QDir(filesDir).entryInfoList(
+             QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden)) {
+        const bool gone = fi.isDir() && !fi.isSymLink()
+            ? QDir(fi.absoluteFilePath()).removeRecursively()
+            : QFile::remove(fi.absoluteFilePath());
+        if (gone) { n++; QFile::remove(QDir(infoDir).filePath(fi.fileName() + QStringLiteral(".trashinfo"))); }
+        else ok = false;
+    }
+    if (!ok) emit error(tr("Some Trash items could not be deleted."));
+    else emit notice(n == 1 ? tr("Emptied Trash (1 item).")
+                            : tr("Emptied Trash (%1 items).").arg(n));
+    reload(); return ok;
+}
+bool FilesModel::putBackPaths(const QStringList& paths) {
