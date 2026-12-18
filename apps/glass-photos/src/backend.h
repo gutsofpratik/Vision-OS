@@ -94,6 +94,30 @@ public:
     // Copy a photo into an album folder (original stays put).
     // Returns the new path, or "" with status explaining.
     Q_INVOKABLE QString copyToAlbum(const QString& path, const QString& albumPath);
+    // --- Multi-selection (grid) -----------------------------------
+    // Selection rules live in src/selection.* (one definition of
+    // what Cmd/Shift-click mean); these are thin QML bridges.
+    Q_INVOKABLE QStringList selectionToggle(const QStringList& selection,
+                                            const QString& path) const;
+    Q_INVOKABLE QStringList selectionRange(const QStringList& visibleOrder,
+                                           const QString& anchor,
+                                           const QString& target) const;
+    Q_INVOKABLE QStringList selectionUnion(const QStringList& selection,
+                                           const QStringList& extra) const;
+    Q_INVOKABLE QStringList selectionPrune(const QStringList& selection,
+                                           const QStringList& allowed) const;
+    Q_INVOKABLE bool allFavourites(const QStringList& paths) const;
+    // Batch actions over a multi-selection. Each refreshes once,
+    // persists favourites once, and reports partial success
+    // honestly in `status` plus the returned map:
+    // {changed|copied|trashed, unchanged|alreadyThere, failed,
+    //  missing, succeeded: [paths that really landed]}.
+    // Missing files are counted, never silently claimed.
+    Q_INVOKABLE QVariantMap setFavourites(const QStringList& paths,
+                                          bool favourite);
+    Q_INVOKABLE QVariantMap copyManyToAlbum(const QStringList& paths,
+                                            const QString& albumPath);
+    Q_INVOKABLE QVariantMap moveManyToTrash(const QStringList& paths);
     bool liveTextEnabled() const { return m_liveTextEnabled; }
     bool liveTextBusy() const {
         return m_liveTextState == QStringLiteral("running");
