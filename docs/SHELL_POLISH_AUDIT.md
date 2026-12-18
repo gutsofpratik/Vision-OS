@@ -117,3 +117,144 @@ glass, no demo labels.
   D-Bus-unavailable warning line appears. Anchor the list between
   header and footer instead of subtracting a constant.
 - No per-app collapse/stack expand; time string is backend-static
+  (doesn't age while the centre is open).
+
+### Widgets
+- Honest weather ("Add a place…") and battery ("Mains power" /
+  no-battery text) ✓ — keep, never invent readings.
+- Calendar 292px grid in 328px inner width sits left-heavy;
+  `Team7WidgetCard.centreContent` centres card content.
+- Edit mode is Hide/Up/Down pills — no drag, no jiggle, no
+  S/M/L gallery, no stacking, no desktop widgets. Layout
+  persistence via ShellPrefs is real ✓.
+
+### Lock (`LockScreen.qml`)
+- Picture-only single user ✓ (avatar at rest, click reveals
+  name+password), no box ✓, PAM real with labelled prototype
+  fallback ✓, Escape never unlocks ✓, notifications show
+  app+summary only (body hidden) ✓.
+- Glyph-glass: comment promises a glyph-registered outline; code
+  draws only an offset glow. `Team7LockClock` uses `Text.Outline`
+  (translucent fill + white-translucent outline) over a faint glow.
+- Hidden password capsule is opacity 0 but still clickable and
+  focusable before reveal. `Team7LockUser` disables it until
+  revealed, and owns shake/error/Show-Hide behind signals.
+- Proportional digits make the centred clock shift each minute.
+  Team7 uses a fixed-width centre-aligned slot; true tabular
+  figures need `font.features`, which this Qt's Font type rejects
+  (qmllint) — revisit on Qt upgrade.
+- No Caps Lock warning, no password hint, no attempt throttling
+  UI; Sleep/Restart/Shut Down in the More menu have no
+  confirmation (same issue as menu bar).
+
+## Components delivered (`shell/qml/Team7*.qml`)
+
+All import only `QtQuick` + `GlassShell` (Theme/SystemIcon/
+GlassPanel/PillButton) and reference **no C++ singletons**
+(Apps/System/Notifications/ShellPrefs) — parents pass data in and
+handle signals, so each is independently wireable.
+
+| File | Replaces / fixes |
+|---|---|
+| `Team7GlassPanel.qml` | Copy-pasted panel Behaviors; one interruptible progress; `shown` for window visibility |
+| `Team7DockPlate.qml` | Dock plate: warped ruler same-coords, pixel-centred icon+dot, gap tracking, press dip, right-click signal |
+| `Team7TrackingMenu.qml` | Menu titles+dropdown: tracking, keyboard, disabled-hover fix, elide, exit stays visible |
+| `Team7ControlTile.qml` | CC tile: blue ON, hairline, actionMode chevron, elide, keyboard, Accessible |
+| `Team7GlassSlider.qml` | Exact fill at 0%, thumb, arrow keys, Accessible |
+| `Team7NotificationCard.qml` | Hover-reveal Snooze/Dismiss, urgency-dot guard, icon fallback, line caps |
+| `Team7LockClock.qml` | Real glyph outline + glow, fixed-width slot, no box |
+| `Team7LockUser.qml` | Picture-only user, disabled-until-revealed field, shake/error signals |
+| `Team7LauncherCell.qml` | Clipped icon, Error fallback, press dip, running dot |
+| `Team7SearchRow.qml` | Clipped icon tile, Error fallback, elide, Accessible |
+| `Team7WidgetCard.qml` | Centred content, edit pills as signals, hairline glass |
+
+## Wiring for the coordinator
+
+1. Add the 11 files to `shell/CMakeLists.txt` `QML_FILES`
+   (Team 7 did not edit CMake — ownership).
+2. Swap usages one surface at a time; each component's header
+   comment carries its contract. Order by risk: ControlTile/
+   GlassSlider → SearchRow/LauncherCell → NotificationCard →
+   WidgetCard → GlassPanel (all overlays) → TrackingMenu
+   (+ window-height-while-`shown`) → DockPlate → LockClock/LockUser.
+3. Menu bar: keep window height `28 + menu.panelHeight + 10`
+   while `menu.shown`; centre right-side texts; confirm before
+   Restart/Shut Down (also on lock More menu).
+4. Pass `reduceMotion` from a new shell Theme token fed by
+   ShellPrefs/Settings; same for reduce-transparency.
+5. Banner removal: animate slot height to 0 before model removal
+   completes (or ListView with remove/displaced transitions).
+
+## Verification
+
+- `qmllint` (CMake invocation: `--bare -I build/glass-shell
+  -I /usr/lib/x86_64-linux-gnu/qt6/qml --resource …GlassShell.qrc`)
+  on `shell/qml/Team7*.qml`: **0 warnings**.
+- Screenshots (dark + light, all components composed):
+  `screenshots/apps8/team7/team7-shell-dark.png`,
+  `team7-shell-light.png`. Rendered offscreen from the real
+  components + real Theme/SystemIcon/PillButton via a scratch
+  harness in `screenshots/apps8/team7/work/` (deleted after use);
+  sample labels are harness data, not shell state. Lock panel is
+  dark in both shots by design.
+- No ISO built. No existing shell file modified.
+
+## Finisher verification (Dec 18, 2026, second agent)
+
+Re-verified independently: `qmllint 6.4.2 --bare
+-I build/glass-shell -I /usr/lib/x86_64-linux-gnu/qt6/qml
+shell/qml/Team7*.qml` → **0 warnings, rc=0** (11 files), both
+before and after the fixes below. Both screenshots inspected
+visually: blue ON switches, grey OFF, exact slider fill + thumb,
+Lock chevron, disabled menu item readable in light theme (no
+white-on-light), checkmarks + separator, search kind tags,
+launcher running dots, notification card with no demo label,
+centred widget card + edit pills, lock glyph-outline clock with
+no box over dark panel in both themes, Dock warped ruler with
+peak + tooltip centred on the hovered icon, separator before
+stacks. Minor harness artefacts (not component defects): empty
+lower half of the Control Centre panel, letter tiles (harness
+passed no icon paths).
+
+Defects found by inspection and fixed **in Team7 files only**:
+
+1. `Team7TrackingMenu`: on close, `itemsFor(openTitle)` emptied
+   the model and panel x reset to 10, so the exit fade would show
+   a shrinking blank panel jumping left — defeating the stated
+   exit-animation fix. Added `lastTitle` retention for model + x.
+   `moveHighlight` also landed on a disabled item when every item
+   was disabled/separator; now clears to -1.
+2. `Team7WidgetCard`: `implicitHeight` omitted the title (content
+   column + 34px edit fudge), leaving edit pills tight against
+   the bottom edge in both screenshots. Now whole-column height
+   + margins.
+3. `Team7DockPlate`: icon image not clipped to its rounded tile
+   (the LauncherCell fix was missing here); tooltip
+   `visible: hoverIndex>=0` killed its fade-out and its text
+   emptied mid-fade — now opacity-driven with retained name;
+   press dip was suppressed when magnification was off.
+4. `Team7LauncherCell` / `Team7SearchRow` /
+   `Team7NotificationCard`: letter/bell fallback showed while the
+   icon was still *loading* (status ≠ Ready), the same flash
+   Team7DockPlate fixes. Now Error/no-icon only.
+
+Still open (coordinator, unchanged from audit above): CMake
+`QML_FILES` registration, per-surface wiring, menu-bar window
+height while `shown`, right-side text centring, Restart/Shut Down
+confirmation, reduce-motion/transparency Theme tokens, banner
+removal height animation, Trash target, Dock context menu/
+reorder/auto-hide, Launcher Left/Right arrows, notification
+centre height math + ageing time strings, lock Caps Lock/hint/
+throttling. Screenshots predate the four fixes above (visual
+delta: widget-card bottom padding only); re-shoot at integration.
+
+## Integration (Dec 18, 2026, shell-integration chunk)
+
+Decision: the **live wired set** (Main/Dock/MenuBar/ControlCentre/
+LockScreen/… in `shell/CMakeLists.txt`) is the one shell set. The 11
+`shell/qml/Team7*.qml` orphans (not in CMake, no code references) were
+**deleted** after porting every still-present audit finding into the
+live files:
+
+- Dock: magnification peak 4px offset fixed (pointer now plate
+  coords, same space as `cellCentre`); tooltip clears on icon-gap
