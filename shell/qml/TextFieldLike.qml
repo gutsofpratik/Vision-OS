@@ -96,6 +96,49 @@ Rectangle {
                 }
             }
         }
+        // Correct spelling automatically (Settings > Keyboard):
+        // a small common-typo list, applied to the word just
+        // finished (space/punctuation typed after it), first
+        // letter case preserved. Shell fields only -- this is
+        // not a system-wide spellchecker and the row says so.
+        if (out === before
+                && root.prefOn(
+                       "keyboard-correct-spelling-automatically",
+                       true)
+                && /[A-Za-z][ .,!?;:]/.test(before.slice(-2))) {
+            var typos = { "teh": "the", "adn": "and",
+                "taht": "that", "wiht": "with", "thier": "their",
+                "recieve": "receive", "seperate": "separate",
+                "occured": "occurred", "accomodate": "accommodate",
+                "definately": "definitely", "enviroment": "environment",
+                "goverment": "government", "independant": "independent",
+                "neccessary": "necessary", "noticable": "noticeable",
+                "occassion": "occasion", "posession": "possession",
+                "preferance": "preference", "publically": "publicly",
+                "refering": "referring", "remeber": "remember",
+                "rythm": "rhythm", "succesful": "successful",
+                "tendancy": "tendency", "tommorrow": "tomorrow",
+                "truely": "truly", "untill": "until",
+                "wierd": "weird", "writen": "written",
+                "langage": "language", "libary": "library",
+                "maintainance": "maintenance", "millenium": "millennium",
+                "questionaire": "questionnaire", "realy": "really",
+                "similiar": "similar", "speach": "speech",
+                "threshhold": "threshold", "vaccuum": "vacuum",
+                "vegeterian": "vegetarian", "withing": "within" }
+            var tail = before.charAt(before.length - 1)
+            var word = before.substring(0, before.length - 1)
+                .split(/[^A-Za-z]+/).pop()
+            var fixed = word ? typos[word.toLowerCase()] : undefined
+            if (fixed && fixed !== word.toLowerCase()) {
+                if (word.charAt(0) === word.charAt(0).toUpperCase())
+                    fixed = fixed.charAt(0).toUpperCase()
+                        + fixed.substring(1)
+                out = before.substring(
+                        0, before.length - 1 - word.length)
+                    + fixed + tail
+            }
+        }
         if (out === before
                 && root.prefOn("keyboard-add-full-stop-with-double-space",
                                true)
