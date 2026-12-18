@@ -3,6 +3,7 @@ import QtQml
 import GlassShell
 // Root: each child is a layer-shell Window configured in main.cpp by objectName.
 Item {
+    id: root
     Wallpaper { id: wallpaper }
     MenuBar { id: menuBar }
     Dock { id: dock }
@@ -24,7 +25,7 @@ Item {
     function applyShared() {
         Theme.light = ShellPrefs.appearanceLight()
         var accent = String(ShellPrefs.sharedGet("appearance/accent", ""))
-        if (accent !== "") Theme.accent = accent
+        if (accent !== "") Theme.accentBase = accent
         var alpha = Number(ShellPrefs.sharedGet("appearance/glassAlpha", 0.55))
         if (alpha > 0) Theme.glassAlpha = Math.min(0.95, Math.max(0.1, alpha))
         Theme.reduceMotion = asBool(
@@ -70,10 +71,53 @@ Item {
             "a11y/a11y-pointer-dwell-control", ""), false)
         Theme.autoPlayAnimated = asBool(ShellPrefs.sharedGet(
             "a11y/a11y-display-auto-play-animated-images", ""), true)
+        // Filter type/intensity (Accessibility > Display): the
+        // shell accent/alert colours follow them, but only while
+        // KWin Colour filters is actually on (kwinrc, read via
+        // System) -- picking a type alone never recolours the
+        // shell behind the feature toggle's back.
+        var filterType = String(ShellPrefs.sharedGet(
+            "a11y/a11y-display-filter-type", "Greyscale"))
+        Theme.colourFilterType = ["Red/Green", "Green/Red",
+                "Blue/Yellow"].indexOf(filterType) >= 0
+            ? filterType : "Greyscale"
+        colourFiltersOn = System.colourFiltersEnabled()
+        var intensity = Number(ShellPrefs.sharedGet(
+            "a11y/a11y-display-filter-intensity", 0.5))
+        Theme.colourFilterIntensity = colourFiltersOn
+            ? Math.min(1, Math.max(0,
+                isNaN(intensity) ? 0.5 : intensity)) : 0
+        // Pointer colour (Accessibility > Display): shell focus
+        // ring + dwell bar. Absent = Accent, the pre-row look.
+        var pointer = String(ShellPrefs.sharedGet(
+            "a11y/a11y-display-pointer-colour", "Accent"))
+        Theme.pointerColour = ["White", "Black"].indexOf(pointer) >= 0
+            ? pointer : "Accent"
+        // Caption style (Accessibility > Captions): restyles the
+        // banners that caption spoken announcements.
+        var caption = String(ShellPrefs.sharedGet(
+            "a11y/a11y-captions-caption-style", "Default"))
+        Theme.captionStyle = ["Large text", "Classic",
+                "Transparent background"].indexOf(caption) >= 0
+            ? caption : "Default"
+        // Swipe between pages (Mouse): horizontal scrolling in
+        // an open shell panel switches panels (ShellState).
+        Theme.mouseSwipePages = String(ShellPrefs.sharedGet(
+            "customize/mouse-swipe-between-pages",
+            "Scroll left or right with one finger")) !== "Off"
         Theme.tintColour = Theme.tintWithWallpaper
-            ? ShellPrefs.wallpaperAverageColour(Theme.light)
+            ? Theme.filtered(
+                  ShellPrefs.wallpaperAverageColour(Theme.light))
             : "transparent"
     }
+    // Colour filters lives in kwinrc, not the shared store, so
+    // the watcher above never sees its toggle: poll the one bool
+    // and re-apply only when it actually flips.
+    property bool colourFiltersOn: false
+    Timer { interval: 4000; repeat: true; running: true
+            onTriggered: if (System.colourFiltersEnabled()
+                             !== root.colourFiltersOn)
+                             root.applyShared() }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { applyShared() } }
     // Screenshot QA only: ShellPrefs qa/surface (+ qa/light, qa/menu,
