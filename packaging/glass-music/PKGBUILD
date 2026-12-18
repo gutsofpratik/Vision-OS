@@ -7,8 +7,8 @@ pkgdesc="Vision OS Music: Local music library"
 arch=('x86_64')
 url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
-depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'qt6-multimedia')
-makedepends=('cmake' 'ninja')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'qt6-multimedia' 'qt6-multimedia-ffmpeg')
+makedepends=('cmake' 'ninja' 'qt6-multimedia' 'qt6-multimedia-ffmpeg')
 source=()
 sha256sums=()
 
