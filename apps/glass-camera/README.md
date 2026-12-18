@@ -71,3 +71,28 @@ VideoOutput stage, QImageCapture shutter with V4L2 fallback
 (Multimedia in CMake + IMPORTS QtMultimedia, qt6-multimedia in the
 PKGBUILD). Code-only pass — not yet compile/run-verified; needs the
 Arch build + a real camera.
+
+Burst mode (2026-12-19): panel Capture gains Burst Off/5/10/20
+(B cycles it; capsule label reads "Burst ×N"). The shutter then
+saves that many stills in a row to Pictures — chained
+QImageCapture shots on the live Qt camera, or consecutive frames
+from one V4L2 stream on the fallback route (the stream setup is
+now shared with single-still capture). Frames save as
+"Glass Camera <stamp> Burst 03" so they sort in capture order;
+a progress pill counts "Burst 3 of 10" with Cancel, and Esc or
+the shutter also cancels — the frame in flight still lands and
+saved frames stay. A dropped frame does not kill the burst;
+three consecutive failures (or a device that stops delivering)
+end it, and the final status always states how many of the
+requested frames actually saved. Count clamps to 2..30 in the
+backend; 1 delegates to a single still. Rules live in the pure
+src/burst.h; tests/run-burst-test.sh proves them plus the
+backend's no-device paths (integration cases need QtMultimedia
+dev files; without them the runner says so and runs plan-only).
+Honest gaps: burst frame rate is whatever the camera delivers
+(no interval control yet), the filmstrip refreshes once at the
+end rather than per frame, and — like the rest of capture —
+end-to-end burst on real hardware is unproven in this sandbox
+(no /dev/video, no QtMultimedia); backend compile was verified
+against stub Multimedia headers and qmllint against stub
+modules, both clean. Still missing: video recording, effects.
