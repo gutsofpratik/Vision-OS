@@ -30,7 +30,20 @@
 //
 // Note map fields: id, title, body, preview (plain, computed), folder,
 // pinned, deleted, created, updated, attachments[{id,name,mime,size,path}],
-// locked, sessionUnlocked (both computed for QML).
+// tags (list of names, no leading '#'), locked, sessionUnlocked (both
+// computed for QML).
+//
+// Tags (macOS Notes grammar): free-form labels on a note, shown in a
+// sidebar Tags section; selecting one lists every non-deleted note
+// carrying it, across folders. A tag name is 1-40 chars of letters,
+// digits, '-' and '_' with at least one letter (a leading '#' is
+// stripped); matching is case-insensitive, the first-entered casing
+// is kept for display, at most 20 tags per note. Tags are metadata
+// like title/folder: visible (and editable) on a locked note, never
+// inside the ciphertext, and they travel with folder sync and
+// duplicates. Invalid or duplicate tags in a hand-edited or synced
+// file are dropped on load/import, never trusted. There are no
+// smart folders / saved searches yet.
 //
 // Locked notes: the stored map has NO body/attachments. Instead it
 // carries lock{v,kdf,iter,salt,iv,tag,cipher} (base64): AES-256-GCM
@@ -48,6 +61,9 @@ class NotesBackend : public QObject {
     QML_SINGLETON
     Q_PROPERTY(QVariantList notes READ notes NOTIFY changed)
     Q_PROPERTY(QStringList folders READ folders NOTIFY changed)
+    // [{name, count}] for every tag on a non-deleted note, sorted
+    // alphabetically (case-insensitive).
+    Q_PROPERTY(QVariantList tags READ tags NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     // Folder-sync state (all NOTIFY changed). syncStatus is the honest
     // one-liner for the sidebar; syncError lists problems from the
@@ -61,6 +77,7 @@ public:
     explicit NotesBackend(QObject* parent = nullptr);
     QVariantList notes() const;
     QStringList folders() const { return m_folders; }
+    QVariantList tags() const;
     QString error() const { return m_error; }
     QString syncFolder() const { return m_syncFolder; }
     bool syncConfigured() const { return !m_syncFolder.isEmpty(); }
@@ -70,6 +87,8 @@ public:
 
     // folder: a real folder name; pseudo-folders ("All Notes", "Pinned",
     // "Recently Deleted") or unknown names fall back to "Notes".
+    // "tag:<name>" creates the note in "Notes" carrying that tag, so
+    // composing from a tag view keeps the new note in view.
     Q_INVOKABLE QString createNote(const QString& folder);
     Q_INVOKABLE void updateNote(const QString& id, const QString& title,
                                 const QString& body);
@@ -89,9 +108,25 @@ public:
     Q_INVOKABLE void removeFolder(const QString& name); // notes move to "Notes"
     Q_INVOKABLE int folderCount(const QString& folder) const;
 
-    // folder: "All Notes" | "Pinned" | "Recently Deleted" | real folder.
-    // Pinned first, then most recently updated. Query matches title and
-    // the plain-text body (HTML stripped).
+    // ---- tags -----------------------------------------------------------
+    // addTag/removeTag return {ok, error} (+tag, the stored name, on
+    // add). Adding an existing tag (any casing) is a no-op success.
+    // renameTag merges into the target when a note carries both, and
+    // returns {ok, error, count} (non-deleted notes changed);
+    // deleteTag strips the tag from every note, Recently Deleted
+    // included, so a restore cannot resurrect it. Tag edits are
+    // metadata: like pin/folder they do not bump `updated`.
+    Q_INVOKABLE QVariantMap addTag(const QString& id, const QString& tag);
+    Q_INVOKABLE QVariantMap removeTag(const QString& id, const QString& tag);
+    Q_INVOKABLE QVariantMap renameTag(const QString& oldName,
+                                      const QString& newName);
+    Q_INVOKABLE QVariantMap deleteTag(const QString& name);
+    Q_INVOKABLE int tagCount(const QString& name) const;
+
+    // folder: "All Notes" | "Pinned" | "Recently Deleted" | real folder
+    // | "tag:<name>". Pinned first, then most recently updated. Query
+    // matches title, the plain-text body (HTML stripped), attachment
+    // names and tag names ("#work" and "work" both find #work).
     Q_INVOKABLE QVariantList search(const QString& query, const QString& folder) const;
     Q_INVOKABLE QVariantMap noteById(const QString& id) const;
     Q_INVOKABLE QString plainText(const QString& body) const;

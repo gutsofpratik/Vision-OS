@@ -130,6 +130,54 @@ QString safeFileStem(const QString& title) {
     return s.isEmpty() ? QStringLiteral("Untitled") : s;
 }
 QString htmlEscaped(const QString& s) { return s.toHtmlEscaped(); }
+// ---- tags ---------------------------------------------------------------
+// One canonical rule everywhere (UI entry, load, sync import): strip
+// leading '#', 1-40 chars of letters/digits/'-'/'_', at least one
+// letter. Returns empty for anything else. Casing is preserved;
+// identity is case-insensitive.
+constexpr int kMaxTagsPerNote = 20;
+QString cleanTag(const QString& raw) {
+    QString t = raw.trimmed();
+    while (t.startsWith(QLatin1Char('#'))) t.remove(0, 1);
+    t = t.trimmed();
+    if (t.isEmpty() || t.size() > 40) return QString();
+    bool hasLetter = false;
+    for (const QChar c : t) {
+        if (c.isLetter()) hasLetter = true;
+        else if (!c.isDigit() && c != QLatin1Char('-')
+                 && c != QLatin1Char('_'))
+            return QString();
+    }
+    return hasLetter ? t : QString();
+}
+QStringList noteTags(const QVariantMap& m) {
+    QStringList out;
+    for (const QVariant& v : m.value(QStringLiteral("tags")).toList()) {
+        const QString t = cleanTag(v.toString());
+        if (t.isEmpty()) continue;
+        bool dup = false;
+        for (const QString& e : out)
+            dup = dup || e.compare(t, Qt::CaseInsensitive) == 0;
+        if (!dup) out << t;
+        if (out.size() >= kMaxTagsPerNote) break;
+    }
+    return out;
+}
+QVariantList tagsVariant(const QStringList& tags) {
+    QVariantList out;
+    for (const QString& t : tags) out << t;
+    return out;
+}
+bool hasTag(const QVariantMap& m, const QString& name) {
+    for (const QString& t : noteTags(m))
+        if (t.compare(name, Qt::CaseInsensitive) == 0) return true;
+    return false;
+}
+// "tag:<name>" pseudo-folder -> tag name, empty for anything else.
+QString tagFolderName(const QString& folder) {
+    if (!folder.startsWith(QStringLiteral("tag:"))) return QString();
+    return cleanTag(folder.mid(4));
+}
 } // namespace
 
 NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
@@ -151,6 +199,8 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
         if (!m.contains(QStringLiteral("deleted"))) m[QStringLiteral("deleted")] = false;
         if (!m.contains(QStringLiteral("created")))
             m[QStringLiteral("created")] = m.value(QStringLiteral("updated"));
+        // Hand-edited tags are normalised, never trusted as-is.
+        m[QStringLiteral("tags")] = tagsVariant(noteTags(m));
         m_notes << m;
     }
     sortNotes(); // pinned first even before the first save
@@ -231,6 +281,8 @@ QVariantMap NotesBackend::enriched(const QVariantMap& m) const {
     const bool unlocked = locked && sit != m_session.constEnd();
     out[QStringLiteral("locked")] = locked;
     out[QStringLiteral("sessionUnlocked")] = unlocked;
+    // Tags are visible metadata (like the title), even locked-shut.
+    out[QStringLiteral("tags")] = tagsVariant(noteTags(m));
     if (locked && !unlocked) {
         out[QStringLiteral("body")] = QString();
         out[QStringLiteral("attachments")] = QVariantList{};
@@ -277,11 +329,17 @@ void NotesBackend::persistFolders() {
 }
 QString NotesBackend::createNote(const QString& folder) {
     const QString id = newId();
-    m_notes.prepend(QVariantMap{{QStringLiteral("id"), id}, {QStringLiteral("title"), QString()},
+    // Composing from a tag view: the note lands in "Notes" already
+    // carrying the tag, so it stays in the view it was created from.
+    const QString tag = tagFolderName(folder);
+    QVariantMap m{{QStringLiteral("id"), id}, {QStringLiteral("title"), QString()},
         {QStringLiteral("body"), QString()},
         {QStringLiteral("folder"), m_folders.contains(folder) ? folder : kHome},
         {QStringLiteral("pinned"), false}, {QStringLiteral("deleted"), false},
-        {QStringLiteral("created"), nowIso()}, {QStringLiteral("updated"), nowIso()}});
+        {QStringLiteral("created"), nowIso()}, {QStringLiteral("updated"), nowIso()}};
+    m[QStringLiteral("tags")] = tag.isEmpty() ? QVariantList{}
+                                              : QVariantList{tag};
+    m_notes.prepend(m);
     persist();
     return id;
 }
@@ -494,6 +552,8 @@ void NotesBackend::removeFolder(const QString& name) {
     if (!folderError.isEmpty()) { m_error = folderError; emit changed(); }
 }
 int NotesBackend::folderCount(const QString& folder) const {
+    const QString tag = tagFolderName(folder);
+    if (!tag.isEmpty()) return tagCount(tag);
     int n = 0;
     for (const QVariant& v : m_notes) {
         const QVariantMap m = v.toMap();
@@ -507,15 +567,154 @@ int NotesBackend::folderCount(const QString& folder) const {
     }
     return n;
 }
+QVariantList NotesBackend::tags() const {
+    // Canonical casing = first seen; count over non-deleted notes.
+    QStringList names;
+    QHash<QString, int> counts; // lower-cased name -> count
+    for (const QVariant& v : m_notes) {
+        const QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("deleted")).toBool()) continue;
+        for (const QString& t : noteTags(m)) {
+            const QString key = t.toLower();
+            if (!counts.contains(key)) names << t;
+            counts[key] = counts.value(key) + 1;
+        }
+    }
+    std::sort(names.begin(), names.end(),
+              [](const QString& a, const QString& b) {
+                  return a.compare(b, Qt::CaseInsensitive) < 0; });
+    QVariantList out;
+    for (const QString& t : names)
+        out << QVariantMap{{QStringLiteral("name"), t},
+                           {QStringLiteral("count"), counts.value(t.toLower())}};
+    return out;
+}
+int NotesBackend::tagCount(const QString& name) const {
+    const QString clean = cleanTag(name);
+    if (clean.isEmpty()) return 0;
+    int n = 0;
+    for (const QVariant& v : m_notes) {
+        const QVariantMap m = v.toMap();
+        if (!m.value(QStringLiteral("deleted")).toBool() && hasTag(m, clean))
+            ++n;
+    }
+    return n;
+}
+QVariantMap NotesBackend::addTag(const QString& id, const QString& tag) {
+    const QString clean = cleanTag(tag);
+    if (clean.isEmpty())
+        return errResult(QStringLiteral(
+            "Tags are one word: letters, numbers, - or _, up to 40 characters."));
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() != id) continue;
+        QStringList tags = noteTags(m);
+        for (const QString& t : tags)
+            if (t.compare(clean, Qt::CaseInsensitive) == 0) {
+                QVariantMap r = okResult(); // already there: no-op
+                r[QStringLiteral("tag")] = t;
+                return r;
+            }
+        if (tags.size() >= kMaxTagsPerNote)
+            return errResult(QStringLiteral(
+                "A note can have at most %1 tags.").arg(kMaxTagsPerNote));
+        tags << clean;
+        m[QStringLiteral("tags")] = tagsVariant(tags);
+        v = m;
+        persist();
+        QVariantMap r = okResult();
+        r[QStringLiteral("tag")] = clean;
+        return r;
+    }
+    return errResult(QStringLiteral("That note no longer exists."));
+}
+QVariantMap NotesBackend::removeTag(const QString& id, const QString& tag) {
+    const QString clean = cleanTag(tag);
+    if (clean.isEmpty()) return errResult(QStringLiteral("That tag is not valid."));
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("id")).toString() != id) continue;
+        QStringList tags = noteTags(m);
+        const int before = tags.size();
+        tags.erase(std::remove_if(tags.begin(), tags.end(),
+            [&clean](const QString& t) {
+                return t.compare(clean, Qt::CaseInsensitive) == 0; }),
+            tags.end());
+        if (tags.size() == before) return okResult(); // was not there
+        m[QStringLiteral("tags")] = tagsVariant(tags);
+        v = m;
+        persist();
+        return okResult();
+    }
+    return errResult(QStringLiteral("That note no longer exists."));
+}
+QVariantMap NotesBackend::renameTag(const QString& oldName,
+                                    const QString& newName) {
+    const QString from = cleanTag(oldName);
+    const QString to = cleanTag(newName);
+    if (from.isEmpty() || to.isEmpty())
+        return errResult(QStringLiteral(
+            "Tags are one word: letters, numbers, - or _, up to 40 characters."));
+    int changed = 0; bool anyChanged = false;
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (!hasTag(m, from)) continue;
+        anyChanged = true;
+        // Rebuild through noteTags' dedupe: renaming onto a tag the
+        // note already carries merges instead of duplicating.
+        QStringList tags;
+        for (const QString& t : noteTags(m))
+            tags << (t.compare(from, Qt::CaseInsensitive) == 0 ? to : t);
+        QVariantMap probe;
+        probe[QStringLiteral("tags")] = tagsVariant(tags);
+        m[QStringLiteral("tags")] = tagsVariant(noteTags(probe));
+        v = m;
+        if (!m.value(QStringLiteral("deleted")).toBool()) ++changed;
+    }
+    if (!anyChanged)
+        return errResult(QStringLiteral("No note has the tag #%1.").arg(from));
+    persist();
+    QVariantMap r = okResult();
+    r[QStringLiteral("count")] = changed;
+    r[QStringLiteral("tag")] = to;
+    return r;
+}
+QVariantMap NotesBackend::deleteTag(const QString& name) {
+    const QString clean = cleanTag(name);
+    if (clean.isEmpty()) return errResult(QStringLiteral("That tag is not valid."));
+    int changed = 0; bool anyChanged = false;
+    for (QVariant& v : m_notes) {
+        QVariantMap m = v.toMap();
+        if (!hasTag(m, clean)) continue;
+        anyChanged = true;
+        QStringList tags = noteTags(m);
+        tags.erase(std::remove_if(tags.begin(), tags.end(),
+            [&clean](const QString& t) {
+                return t.compare(clean, Qt::CaseInsensitive) == 0; }),
+            tags.end());
+        m[QStringLiteral("tags")] = tagsVariant(tags);
+        v = m;
+        if (!m.value(QStringLiteral("deleted")).toBool()) ++changed;
+    }
+    if (!anyChanged)
+        return errResult(QStringLiteral("No note has the tag #%1.").arg(clean));
+    persist();
+    QVariantMap r = okResult();
+    r[QStringLiteral("count")] = changed;
+    return r;
+}
 QVariantList NotesBackend::search(const QString& query, const QString& folder) const {
     const QString q = query.trimmed();
+    const QString tag = tagFolderName(folder);
     QVariantList out;
     for (const QVariant& v : m_notes) {
         const QVariantMap m = v.toMap();
         const bool deleted = m.value(QStringLiteral("deleted")).toBool();
         if (folder == QStringLiteral("Recently Deleted")) { if (!deleted) continue; }
         else if (deleted) continue;
-        else if (folder == QStringLiteral("Pinned")) {
+        else if (!tag.isEmpty()) {
+            if (!hasTag(m, tag)) continue;
+        } else if (folder == QStringLiteral("Pinned")) {
             if (!m.value(QStringLiteral("pinned")).toBool()) continue;
         } else if (folder != QStringLiteral("All Notes")
                    && m.value(QStringLiteral("folder")).toString() != folder) continue;
@@ -531,6 +730,11 @@ QVariantList NotesBackend::search(const QString& query, const QString& folder) c
             for (const QVariant& av : eff.value(QStringLiteral("attachments")).toList())
                 hit = hit || av.toMap().value(QStringLiteral("name")).toString()
                                  .contains(q, Qt::CaseInsensitive);
+            // "#work" and "work" both find the #work tag.
+            const QString qTag = q.startsWith(QLatin1Char('#'))
+                ? q.mid(1).trimmed() : q;
+            for (const QString& t : noteTags(m))
+                hit = hit || t.contains(qTag, Qt::CaseInsensitive);
             if (!hit) continue;
         }
         out << eff;
@@ -1032,6 +1236,11 @@ QVariantMap NotesBackend::exportNote(const QString& id, const QString& format,
     if (QFileInfo(path).suffix().compare(ext, Qt::CaseInsensitive) != 0)
         path += QLatin1Char('.') + ext;
     const QString title = noteTitle(n);
+    // Tags ride along in text exports as a hashtag line under the
+    // title (the PDF keeps the note body only, as before).
+    QStringList hashTags;
+    for (const QString& t : noteTags(n)) hashTags << QLatin1Char('#') + t;
+    const QString tagLine = hashTags.join(QLatin1Char(' '));
     bool ok = false;
     if (ext == QStringLiteral("pdf")) {
         ok = writePdf(path, title, bodyHtml(n));
@@ -1040,13 +1249,17 @@ QVariantMap NotesBackend::exportNote(const QString& id, const QString& format,
         const QString body = n.value(QStringLiteral("body")).toString();
         if (body.contains(QLatin1Char('<'))) doc.setHtml(body);
         else doc.setPlainText(body);
-        ok = writeTextFile(path, QStringLiteral("# %1\n\n%2\n")
-            .arg(title, doc.toMarkdown().trimmed()));
+        ok = writeTextFile(path, QStringLiteral("# %1\n\n%2%3\n")
+            .arg(title,
+                 tagLine.isEmpty() ? QString() : tagLine + QStringLiteral("\n\n"),
+                 doc.toMarkdown().trimmed()));
     } else {
         const QString plain = plainText(n.value(QStringLiteral("body")).toString());
-        ok = writeTextFile(path, plain.trimmed().isEmpty()
-            ? title + QLatin1Char('\n')
-            : title + QStringLiteral("\n\n") + plain.trimmed() + QLatin1Char('\n'));
+        QString text = title + QLatin1Char('\n');
+        if (!tagLine.isEmpty()) text += QLatin1Char('\n') + tagLine + QLatin1Char('\n');
+        if (!plain.trimmed().isEmpty())
+            text += QLatin1Char('\n') + plain.trimmed() + QLatin1Char('\n');
+        ok = writeTextFile(path, text);
     }
     if (!ok) return errResult(QStringLiteral("Could not write %1.").arg(path));
     QVariantMap r = okResult();
@@ -1250,6 +1463,9 @@ QVariantMap storedMapFor(const QVariantMap& remote, QString& error) {
     const QString id = remote.value(QStringLiteral("id")).toString();
     if (!safeId(id)) { error = QStringLiteral("bad note id"); return {}; }
     QVariantMap m = remote;
+    // Tags travel as plain metadata (also on locked notes); a remote
+    // writer's invalid/duplicate tags are dropped, never trusted.
+    m[QStringLiteral("tags")] = tagsVariant(noteTags(m));
     const bool locked = m.value(QStringLiteral("locked")).toBool();
     if (locked) {
         // A locked note arriving with a plaintext body means a broken
