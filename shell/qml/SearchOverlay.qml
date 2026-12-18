@@ -302,3 +302,137 @@ Window {
             if ((/^[0-9]/.test(t) || t.charAt(0) === "(" || t.charAt(0) === ".")
                     && /[+\-*/%^]/.test(t)) {
                 var crow = win.calcRow(q)
+                if (crow) out.push(crow)
+            }
+            out = out.concat(win.settingsResults(t, 3))
+                     .concat(win.appResults(t, 6))
+                     .concat(win.actionResults(t, 3, false))
+            if (t.length >= 2) out = out.concat(win.fileResults(t, 4))
+        }
+        win.results = out
+        list.currentIndex = out.length > 0 ? 0 : -1
+    }
+    function kindLabel(kind) {
+        return kind === "app" ? "App" : kind === "file" ? "File"
+             : kind === "settings" ? "Settings" : kind === "action" ? "Action"
+             : kind === "calc" ? "Calculator" : ""
+    }
+    function emptyText() {
+        if (win.mode === "files") return win.term === "" ? "Type a filename to search your folders"
+                                                         : "No files match “" + win.term + "”"
+        if (win.mode === "apps") return "No apps match “" + win.term + "”"
+        if (win.mode === "actions") return "No actions match “" + win.term + "”"
+        if (win.mode === "controls") return "No controls match “" + win.term + "”"
+        return "No results for “" + win.term + "”"
+    }
+    function launchSettings() {
+        var entry = win.hasApp("glass-settings")
+        var ok = entry ? Apps.launch(entry.index) : Apps.launchExec("glass-settings")
+        if (ok) ShellState.closeOverlays()
+        else win.status = "Settings isn't available"
+    }
+    function doAction(id) {
+        if (id === "lock") { ShellState.closeOverlays(); ShellState.locked = true }
+        else if (id === "launcher") { ShellState.closeOverlays(); ShellState.launcherOpen = true }
+        else if (id === "controls") {
+            ShellState.closeOverlays(); ShellState.controlCentreOpen = true; System.refresh()
+        } else if (id === "settings") win.launchSettings()
+        else if (id === "files" || id === "terminal") {
+            var entry = win.hasApp(id === "files" ? "glass-files" : "glass-terminal")
+            if (entry && Apps.launch(entry.index)) ShellState.closeOverlays()
+            else win.status = "That app isn't available"
+        } else if (id === "wifi") {
+            win.status = System.setWifi(!System.wifiOn) ? "" : "Wi-Fi couldn't change"
+            win.rebuild()
+        } else if (id === "bluetooth") {
+            win.status = System.setBluetooth(!System.bluetoothOn) ? "" : "Bluetooth couldn't change"
+            win.rebuild()
+        } else if (id === "mute") {
+            win.status = System.setMuted(!System.volumeMuted) ? "" : "Sound couldn't change"
+            win.rebuild()
+        } else if (id === "vol-up" || id === "vol-down") {
+            if (System.volume < 0) win.status = "Volume isn't available"
+            else win.status = System.setVolume(System.volume + (id === "vol-up" ? 10 : -10))
+                              ? "" : "Volume couldn't change"
+            win.rebuild()
+        } else if (id === "bright-up" || id === "bright-down") {
+            if (System.brightness < 0) win.status = "Brightness isn't available"
+            else win.status = System.setBrightness(System.brightness + (id === "bright-up" ? 10 : -10))
+                              ? "" : "Brightness couldn't change"
+            win.rebuild()
+        } else if (id === "reload-apps") {
+            Apps.reload(); win.appEntries = Apps.entries(); win.rebuild()
+            win.status = ""
+        }
+    }
+    function activate(r) {
+        if (!r || r.kind === "none") return
+        if (r.kind === "app") {
+            if (Apps.launch(r.index)) ShellState.closeOverlays()
+            else win.status = "Could not launch " + r.label
+        } else if (r.kind === "file") {
+            if (Apps.openPath(r.path)) ShellState.closeOverlays()
+            else win.status = "Could not open " + r.label
+        } else if (r.kind === "settings") win.launchSettings()
+        else if (r.kind === "action") win.doAction(r.action)
+        else if (r.kind === "calc")
+            win.status = System.copyText(r.value) ? "Copied " + r.value : "Copy failed"
+    }
+
+    GlassPanel { id: panel
+        opacity: win.open ? 1 : 0
+        scale: win.open ? 1 : 0.96
+        transformOrigin: Item.Top
+        transform: Translate { y: win.open ? 0 : -14
+            Behavior on y { SpringAnimation { spring: Theme.springPanel
+                damping: Theme.springDamping; epsilon: 0.1 } } }
+        Behavior on opacity { NumberAnimation {
+            duration: win.open ? Theme.panelInMs : Theme.panelOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        anchors.fill: parent; anchors.margins: 8
+        Column { anchors.fill: parent; anchors.margins: 14; spacing: 10
+            TextFieldLike { id: field; width: parent.width; height: 48
+                placeholder: "Search"
+                onTextChanged: { win.status = ""; win.rebuild() }
+                onAccepted: if (list.currentIndex >= 0)
+                                win.activate(win.results[list.currentIndex])
+                onNavigate: dir => {
+                    if (win.results.length === 0) return
+                    list.currentIndex = Math.max(0, Math.min(
+                        win.results.length - 1, list.currentIndex + dir))
+                    list.positionViewAtIndex(list.currentIndex,
+                                            ListView.Contain)
+                }
+                onEscapePressed: ShellState.closeOverlays() }
+            // Prefix grammar chips: tap inserts the prefix (discoverable,
+            // no forced dialog). Active chip = current mode.
+            Row { id: chipRow; spacing: 6
+                Repeater { model: [
+                        { label: "All", prefix: "", mode: "" },
+                        { label: "> Actions", prefix: "> ", mode: "actions" },
+                        { label: "a: Apps", prefix: "a: ", mode: "apps" },
+                        { label: "f: Files", prefix: "f: ", mode: "files" },
+                        { label: "c: Controls", prefix: "c: ", mode: "controls" },
+                        { label: "= Calc", prefix: "= ", mode: "calc" } ]
+                    Rectangle { id: chip; required property var modelData
+                        width: chipText.implicitWidth + 20; height: 26
+                        radius: 13
+                        color: win.mode === chip.modelData.mode
+                               ? Theme.accent
+                               : chipHover.hovered ? Theme.cardHover
+                                                   : Theme.card
+                        border.color: Theme.hairline; border.width: 1
+                        scale: chipArea.pressed ? 0.94 : 1.0
+                        Behavior on scale { SpringAnimation {
+                            spring: Theme.springSnap
+                            damping: Theme.springDamping; epsilon: 0.002 } }
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
+                        Text { id: chipText; anchors.centerIn: parent
+                               text: chip.modelData.label
+                               color: win.mode === chip.modelData.mode
+                                      ? "white" : Theme.text
+                               font.family: Theme.font; font.pixelSize: 11
+                               font.bold: win.mode === chip.modelData.mode }
