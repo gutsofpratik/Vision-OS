@@ -82,20 +82,32 @@ GlassWindow {
         win.pendingInstall = app; win.selected = app
         installSheet.open()
     }
+    function showPermissionsFor(app, installed) {
+        Store.showPermissions(app.source || "Flatpak", win.remoteOf(app),
+                              app.appId, installed)
+        permissionsSheet.open()
+    }
     function installNote(app) {
         if (!app) return ""
         const src = app.source || "Flatpak"
+        const offline = Store.connectivityKnown && !Store.online
+            ? qsTr(" You're offline: Install queues this and retries "
+                   + "when the connection returns — it is not "
+                   + "installed yet.") : ""
         if (src === "Arch")
             return qsTr("Arch repository package. Installing asks for "
                         + "admin authorisation and is never a partial "
-                        + "upgrade.")
+                        + "upgrade. Arch packages are not sandboxed.")
+                   + offline
         if (src === "AUR")
             return qsTr("AUR package — built from source on this device "
                         + "by your AUR helper. Review it first; the AUR "
                         + "is community-maintained, not Arch-official.")
+                   + offline
         return qsTr("Flatpak from %1, installed for your user only. "
-                    + "No store account; permissions are shown by the "
-                    + "install output.").arg(win.remoteOf(app))
+                    + "No store account — check Permissions to see "
+                    + "exactly what it can reach.").arg(win.remoteOf(app))
+               + offline
     }
     function openCategory(id, name) {
         win.page = id; win.currentCategory = name; win.selected = null
@@ -363,7 +375,42 @@ GlassWindow {
             Text { width: parent.width; elide: Text.ElideRight
                    text: Store.status
                    color: (Store.flatpakAvailable || Store.pacmanAvailable) ? Theme.muted : Theme.danger
-                   font.family: Theme.font; font.pixelSize: Theme.callout } }
+                   font.family: Theme.font; font.pixelSize: Theme.callout }
+            // Offline / cache / queue banner: cached data and queued
+            // work are always labelled, never passed off as live.
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                        visible: (Store.connectivityKnown && !Store.online)
+                                 || Store.queuedActions.length > 0
+                                 || (win.browsePage && Store.resultsFromCache)
+                        height: visible ? bannerRow.implicitHeight + 20 : 0
+                Row { id: bannerRow; anchors.left: parent.left
+                      anchors.leftMargin: 14; anchors.right: parent.right
+                      anchors.rightMargin: 14
+                      anchors.verticalCenter: parent.verticalCenter
+                      spacing: 10
+                    GlassIcon { name: "globe"; width: 16; height: 16
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Theme.muted }
+                    Text { width: parent.width - 230; wrapMode: Text.Wrap
+                           anchors.verticalCenter: parent.verticalCenter
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.callout; lineHeight: 1.35
+                           text: ((Store.connectivityKnown && !Store.online)
+                                      ? qsTr("You're offline. ") : "")
+                                 + ((win.browsePage && Store.resultsFromCache)
+                                      ? Store.resultsCacheText + " " : "")
+                                 + (Store.queuedActions.length > 0
+                                      ? qsTr("%1 action(s) queued — not installed or updated yet.")
+                                            .arg(Store.queuedActions.length) : "") }
+                    GlassButton { label: qsTr("View Queue")
+                                  visible: Store.queuedActions.length > 0
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  onClicked: win.page = "updates" }
+                    GlassButton { label: qsTr("Clear Cache")
+                                  visible: Store.resultsFromCache
+                                           || Store.updatesFromCache
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  onClicked: Store.clearCache() } } } }
 
         Flickable { id: scroller; clip: true
             anchors.left: parent.left; anchors.right: parent.right
@@ -605,6 +652,8 @@ GlassWindow {
                                        font.pixelSize: Theme.callout } }
                             GetPill { anchors.right: parent.right
                                       anchors.rightMargin: 6; y: 20
+                                      label: Store.connectivityKnown && !Store.online
+                                             ? qsTr("Queue") : qsTr("Get")
                                       enabled: !Store.busy
                                       onClicked: win.askInstall(row.modelData) }
                             // Expanded detail: description, actions, live output
@@ -695,8 +744,15 @@ GlassWindow {
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout }
                                 Row { spacing: 8
-                                    GetPill { label: qsTr("Get"); enabled: !Store.busy
+                                    GetPill { enabled: !Store.busy
+                                        label: Store.connectivityKnown && !Store.online
+                                               ? qsTr("Queue") : qsTr("Get")
                                         onClicked: win.askInstall(row.modelData) }
+                                    GlassButton { label: qsTr("Permissions")
+                                        enabled: !Store.permissionsBusy
+                                        onClicked: win.showPermissionsFor(
+                                            row.modelData,
+                                            !!row.modelData.installed) }
                                     GlassButton { label: qsTr("Details")
                                         enabled: !Store.busy
                                         onClicked: Store.detailApp(row.modelData.source || "Flatpak",
@@ -755,7 +811,7 @@ GlassWindow {
                                       iconSource: instRow.modelData.iconSource || "" }
                             Column { anchors.left: parent.left; anchors.leftMargin: 62
                                      anchors.right: parent.right
-                                     anchors.rightMargin: 260
+                                     anchors.rightMargin: 380
                                      anchors.verticalCenter: parent.verticalCenter
                                      spacing: 2
                                 Text { text: instRow.modelData.name + "  "
@@ -782,6 +838,10 @@ GlassWindow {
                                     label: qsTr("Open")
                                     visible: (instRow.modelData.source || "Flatpak") === "Flatpak"
                                     onClicked: Store.launchApp(instRow.modelData.appId) }
+                                GetPill { enabled: !Store.permissionsBusy
+                                    label: qsTr("Permissions")
+                                    onClicked: win.showPermissionsFor(
+                                        instRow.modelData, true) }
                                 GetPill { enabled: !Store.busy
                                     label: win.pendingUninstall === (instRow.modelData.source || "Flatpak") + ":" + instRow.modelData.appId
                                            ? qsTr("Confirm") : qsTr("Remove")
@@ -835,6 +895,66 @@ GlassWindow {
                 // ---------- Updates ----------
                 Column { visible: win.page === "updates"
                          width: parent.width; spacing: 14
+                    // Queued installs/updates: persisted, labelled as
+                    // not done yet, retryable/removable. Flatpak items
+                    // also retry automatically when back online.
+                    GroupedSection { width: parent.width
+                                     visible: Store.queuedActions.length > 0
+                                     title: qsTr("Waiting to retry")
+                        Repeater { model: Store.queuedActions
+                            delegate: Item { id: queueRow
+                                required property var modelData
+                                required property int index
+                                width: pageCol.width; implicitHeight: 64
+                                Column { anchors.left: parent.left
+                                         anchors.leftMargin: 14
+                                         anchors.right: queueBtns.left
+                                         anchors.rightMargin: 12
+                                         anchors.verticalCenter: parent.verticalCenter
+                                         spacing: 2
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           text: queueRow.modelData.label
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.weight: Font.DemiBold }
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout
+                                           text: qsTr("Queued %1 · %2 · not installed or updated yet")
+                                               .arg(queueRow.modelData.queuedAtText)
+                                               .arg(queueRow.modelData.state === "failed"
+                                                    ? qsTr("auto-retry gave up — retry manually")
+                                                    : (queueRow.modelData.auto
+                                                       ? qsTr("retries automatically when online")
+                                                       : qsTr("needs your tap (admin authorisation)"))) }
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           visible: !!(queueRow.modelData.lastError)
+                                           color: Theme.muted
+                                           font.family: Theme.monoFont
+                                           font.pixelSize: Theme.caption
+                                           text: queueRow.modelData.lastError || "" } }
+                                Row { id: queueBtns; spacing: 8
+                                      anchors.right: parent.right
+                                      anchors.rightMargin: 14
+                                      anchors.verticalCenter: parent.verticalCenter
+                                    GlassButton { label: qsTr("Retry")
+                                                  enabled: !Store.busy
+                                                  onClicked: Store.retryQueued(queueRow.modelData.id) }
+                                    GlassButton { label: qsTr("Remove")
+                                                  danger: true
+                                                  enabled: !Store.busy
+                                                  onClicked: Store.removeQueued(queueRow.modelData.id) } }
+                                Rectangle { visible: queueRow.index < Store.queuedActions.length - 1
+                                            anchors.bottom: parent.bottom
+                                            anchors.left: parent.left
+                                            anchors.leftMargin: 14
+                                            anchors.right: parent.right; height: 1
+                                            color: Theme.separator } } } }
                     Row { spacing: 8
                         GlassButton { label: qsTr("Check for Updates")
                                       enabled: !Store.busy
@@ -842,6 +962,10 @@ GlassWindow {
                         GlassButton { label: qsTr("Update All Flatpak"); primary: true
                                       enabled: !Store.busy && Store.updates.length > 0
                                       onClicked: Store.applyUpdates() } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           text: Store.updatesCheckedText }
                     Column { width: parent.width; spacing: 6
                         Repeater { model: Store.updates
                             delegate: Item { id: updRow; required property var modelData
@@ -882,8 +1006,17 @@ GlassWindow {
                                height: emptyUpdates.visible ? emptyUpdates.implicitHeight : 0
                         EmptyState { id: emptyUpdates; anchors.horizontalCenter: parent.horizontalCenter
                                          visible: Store.updates.length === 0 && !Store.busy
-                                         icon: "check"; title: qsTr("You're up to date")
-                                         detail: qsTr("No Arch or Flatpak app updates are available. Arch system updates also appear under System Update.") }
+                                         icon: "check"
+                                         title: Store.updatesPartial
+                                                ? qsTr("Couldn't check everything")
+                                                : Store.updatesFromCache
+                                                  ? qsTr("No updates at last check")
+                                                  : qsTr("You're up to date")
+                                         detail: Store.updatesPartial
+                                                ? qsTr("Part of the update check failed, so whether updates exist is unknown — not \"up to date\". Check again when you're online.")
+                                                : Store.updatesFromCache
+                                                  ? qsTr("This is the cached list — check again when you're online to be sure.")
+                                                  : qsTr("No Arch or Flatpak app updates are available. Arch system updates also appear under System Update.") }
                         } } }
 
 
@@ -959,9 +1092,14 @@ GlassWindow {
                         Item { width: parent.width
                                height: emptySystem.visible ? emptySystem.implicitHeight : 0
                             EmptyState { id: emptySystem; anchors.horizontalCenter: parent.horizontalCenter
-                                         visible: Store.systemUpdates.length === 0
-                                         icon: "check"; title: qsTr("You're up to date")
-                                         detail: qsTr("Arch system packages are checked read-only (checkupdates). App updates are under Updates.") } } }
+                                         visible: Store.systemUpdates.length === 0 && !Store.busy
+                                         icon: "check"
+                                         title: Store.systemFromCache
+                                                ? qsTr("No updates at last check")
+                                                : qsTr("You're up to date")
+                                         detail: Store.systemFromCache
+                                                ? qsTr("This is the cached list — check again when you're online to be sure.")
+                                                : qsTr("Arch system packages are checked read-only (checkupdates). App updates are under Updates.") } } }
                     Rectangle { visible: Store.jobOutput.length > 0
                                 width: parent.width; radius: 12; color: Theme.grouped
                                 height: Math.min(220, sysOutText.implicitHeight + 28)
@@ -1054,6 +1192,27 @@ GlassWindow {
                             GlassButton { label: qsTr("Rescan Metadata")
                                           enabled: !Store.busy
                                           onClicked: Store.refreshAppStream() } } }
+                    GroupedSection { width: parent.width; title: qsTr("Connection and cache")
+                        Column { width: parent.width; spacing: 8
+                                 topPadding: 12; bottomPadding: 12
+                                 leftPadding: 14; rightPadding: 14
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: Store.connectivityText }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: (Store.resultsCacheText
+                                              ? Store.resultsCacheText + " " : "")
+                                         + Store.updatesCheckedText }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: qsTr("The last search and update lists are kept on this device so the Store still works offline; they are always labelled with their age. Installs and updates requested offline queue under Updates and retry when you're back — Flatpak automatically, Arch and system updates only when you tap Retry.") }
+                            GlassButton { label: qsTr("Clear Cache")
+                                          enabled: !Store.busy
+                                          onClicked: Store.clearCache() } } }
                     GroupedSection { width: parent.width; title: qsTr("Add a Flatpak source")
                         Column { width: parent.width; spacing: 10
                                  topPadding: 12; bottomPadding: 12
@@ -1159,7 +1318,7 @@ GlassWindow {
     GlassSheet { id: installSheet; title: qsTr("Install")
         sheetWidth: 480
         sheetHeight: win.pendingInstall && win.pendingInstall.screenshot
-                     ? 440 : 320
+                     ? 480 : 360
         Column { spacing: 14; width: parent.width
             Row { width: parent.width; spacing: 14
                 AppTile { width: 56; height: 56; radius: 14
@@ -1227,13 +1386,21 @@ GlassWindow {
             Row { spacing: 8; anchors.right: parent.right
                 GlassButton { label: qsTr("Cancel")
                     onClicked: installSheet.close() }
+                GlassButton { label: qsTr("Permissions")
+                    enabled: !Store.permissionsBusy
+                             && win.pendingInstall !== null
+                    onClicked: { const a = win.pendingInstall
+                                 installSheet.close()
+                                 win.showPermissionsFor(a, !!a.installed) } }
                 GlassButton { label: qsTr("Review Install")
                     enabled: !Store.busy && win.pendingInstall !== null
                     onClicked: { const a = win.pendingInstall
                                  installSheet.close()
                                  Store.dryRunApp(a.source || "Flatpak",
                                                  win.remoteOf(a), a.appId) } }
-                GlassButton { label: qsTr("Install"); primary: true
+                GlassButton { primary: true
+                    label: Store.connectivityKnown && !Store.online
+                           ? qsTr("Queue Install") : qsTr("Install")
                     enabled: !Store.busy && win.pendingInstall !== null
                         && !win.pendingInstall.installed
                     onClicked: { const a = win.pendingInstall
@@ -1241,4 +1408,91 @@ GlassWindow {
                                  Store.installApp(a.source || "Flatpak",
                                                   win.remoteOf(a),
                                                   a.appId) } } } } }
+
+    // ---- Permissions sheet (read-only) ----
+    // Flatpak: effective permissions + the user's own overrides, or
+    // the remote metadata's declared sandbox before install. Arch:
+    // honest "not sandboxed". Raw flatpak output stays visible.
+    GlassSheet { id: permissionsSheet; title: qsTr("Permissions")
+        sheetWidth: 560; sheetHeight: 580
+        Column { spacing: 12; width: parent.width; height: parent.height
+            Text { width: parent.width; elide: Text.ElideRight
+                   text: Store.permissions.title || ""
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.title2; font.weight: Font.Bold }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: Store.permissionsBusy
+                         ? qsTr("Reading permissions…")
+                         : (Store.permissions.summary || "")
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.fontSize; lineHeight: 1.35 }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: !!(Store.permissions.note)
+                   text: Store.permissions.note || ""
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout; lineHeight: 1.35 }
+            Flickable { width: parent.width; clip: true
+                        height: parent.height - 210
+                        contentWidth: width
+                        contentHeight: permCol.implicitHeight
+                Column { id: permCol; width: parent.width; spacing: 0
+                    Repeater { model: Store.permissions.rows || []
+                        delegate: Item { id: permRowItem
+                            required property var modelData
+                            required property int index
+                            width: permCol.width
+                            implicitHeight: Math.max(44,
+                                permTextCol.implicitHeight + 16)
+                            Rectangle { width: 8; height: 8; radius: 4
+                                        x: 2; y: 16
+                                        color: permRowItem.modelData.level === "broad"
+                                               ? Theme.danger
+                                               : permRowItem.modelData.level === "caution"
+                                                 ? "#e8a13a" : "#2f9e6e" }
+                            Column { id: permTextCol; spacing: 1
+                                     anchors.left: parent.left
+                                     anchors.leftMargin: 22
+                                     anchors.right: parent.right
+                                     anchors.verticalCenter: parent.verticalCenter
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       text: permRowItem.modelData.label
+                                             + (permRowItem.modelData.level === "broad"
+                                                ? qsTr("  ·  broad access") : "")
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.weight: Font.DemiBold }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       visible: !!(permRowItem.modelData.detail)
+                                       text: permRowItem.modelData.detail || ""
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout
+                                       lineHeight: 1.3 }
+                                Text { width: parent.width; elide: Text.ElideRight
+                                       text: permRowItem.modelData.origin
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.caption } }
+                            Rectangle { anchors.bottom: parent.bottom
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 22
+                                        anchors.right: parent.right; height: 1
+                                        color: Theme.separator } } }
+                    Rectangle { width: parent.width; radius: 12
+                                visible: !!(Store.permissions.raw)
+                                color: Theme.grouped
+                                height: Math.min(180,
+                                    permRawText.implicitHeight + 24)
+                        Flickable { anchors.fill: parent
+                                    anchors.margins: 12; clip: true
+                                    contentWidth: width
+                                    contentHeight: permRawText.implicitHeight
+                            Text { id: permRawText; width: parent.width
+                                   wrapMode: Text.Wrap
+                                   text: Store.permissions.raw || ""
+                                   color: Theme.text
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.caption
+                                   lineHeight: 1.35 } } } } }
+            Row { spacing: 8; anchors.right: parent.right
+                GlassButton { label: qsTr("Done"); primary: true
+                              onClicked: permissionsSheet.close() } } } }
 }
