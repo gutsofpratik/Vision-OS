@@ -49,6 +49,19 @@ Item {
         Theme.tintWithWallpaper = asBool(ShellPrefs.sharedGet(
             "customize/appearance-tint-windows-with-wallpaper-colour",
             ""), true)
+        var sidebar = String(ShellPrefs.sharedGet(
+            "customize/appearance-sidebar-icon-size", "Medium"))
+        Theme.sidebarIconSize = sidebar === "Small" ? 14
+            : sidebar === "Large" ? 18 : 16
+        Theme.scrollBars = String(ShellPrefs.sharedGet(
+            "customize/appearance-show-scroll-bars", "Automatic"))
+        Theme.scrollBarClick = String(ShellPrefs.sharedGet(
+            "customize/appearance-click-in-the-scroll-bar-to",
+            "Jump to the next page"))
+        Theme.keyboardNavigation = asBool(ShellPrefs.sharedGet(
+            "customize/keyboard-keyboard-navigation", ""), false)
+        Theme.autoPlayAnimated = asBool(ShellPrefs.sharedGet(
+            "a11y/a11y-display-auto-play-animated-images", ""), true)
         Theme.tintColour = Theme.tintWithWallpaper
             ? ShellPrefs.wallpaperAverageColour(Theme.light)
             : "transparent"

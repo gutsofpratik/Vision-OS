@@ -23,6 +23,17 @@ QtObject {
     // style for Dock + Widgets plates, and tinting shell glass
     // with the wallpaper's average colour (tintColour set by
     // Main.qml from ShellPrefs; transparent = no tint).
+    // Settings > Appearance (customize/appearance-*): sidebar icon
+    // size scales menu-bar status icons; scroll-bar mode/click
+    // drive GlassScrollBar on shell lists. Settings > Keyboard >
+    // Keyboard navigation gates Tab-through-results + focus ring;
+    // Accessibility > Auto-play animated images gates AnimatedImage
+    // playback on wallpaper/lock. All applied in Main.qml, live.
+    property int sidebarIconSize: 16
+    property string scrollBars: "Automatic"
+    property string scrollBarClick: "Jump to the next page"
+    property bool keyboardNavigation: false
+    property bool autoPlayAnimated: true
     property string iconWidgetStyle: "Default"
     property bool tintWithWallpaper: false
     property color tintColour: "transparent"
