@@ -20,6 +20,7 @@
 #include <QProcess>
 #include <QRandomGenerator>
 #include <QRegularExpression>
+#include <QSaveFile>
 #include <QScreen>
 #include <QSet>
 #include <QStandardPaths>
@@ -39,6 +40,7 @@ SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     QTimer::singleShot(0, this, [this] {
         refreshDefaultApps();
         refreshLoginItems();
+        refreshFirewall();
     });
 }
 
@@ -1411,12 +1413,15 @@ QVariantList SettingsBackend::networkInterfaces() const {
     return out;
 }
 QString SettingsBackend::firewallStatus() const {
-    if (!QStandardPaths::findExecutable(QStringLiteral("ufw")).isEmpty())
-        return tr("ufw is installed");
+    if (!m_firewallStatus.isEmpty()) return m_firewallStatus;
+    // Before the first read lands, installed-tool detection is all
+    // that can honestly be said (the read replaces this at startup).
     if (!QStandardPaths::findExecutable(QStringLiteral("firewall-cmd")).isEmpty())
-        return tr("firewalld is installed");
+        return tr("firewalld is installed — reading state…");
+    if (!QStandardPaths::findExecutable(QStringLiteral("ufw")).isEmpty())
+        return tr("ufw is installed — reading state…");
     if (!QStandardPaths::findExecutable(QStringLiteral("nft")).isEmpty())
-        return tr("nftables is installed");
+        return tr("nftables is installed — reading state…");
     return tr("No firewall tool found (ufw / firewalld / nftables)");
 }
 QString SettingsBackend::energyStatus() const {
@@ -5678,4 +5683,357 @@ void SettingsBackend::setKScreen(const QString& output, const QString& verb,
         emit displayChanged();
         refreshKScreen(); // settle on compositor truth
     });
+}
+
+// --- Firewall (firewalld / ufw / nftables) --------------------------------
+// Detection prefers a tool that is actually running: firewalld via
+// `firewall-cmd --state` (unprivileged, exact), then the systemd
+// units firewalld/ufw/nftables. With nothing running, the first
+// installed CLI (firewall-cmd, ufw, nft) is the one the toggle
+// would start. No CLI at all = known=false + exact status text;
+// the ISO package list ships no firewall yet, so that is the
+// expected state until one is installed.
+void SettingsBackend::refreshFirewall() {
+    if (m_firewallBusy) return;
+    m_firewallBusy = true; emit connectChanged();
+    readFirewall([this] {
+        m_firewallBusy = false; emit connectChanged();
+    });
+}
+void SettingsBackend::readFirewall(std::function<void()> done) {
+    // Caller owns m_firewallBusy.
+    struct Tmp { QString activeTool; QStringList errors; };
+    auto tmp = std::make_shared<Tmp>();
+    auto finish = [this, tmp, done] {
+        QString installed;
+        if (!QStandardPaths::findExecutable(
+                QStringLiteral("firewall-cmd")).isEmpty())
+            installed = QStringLiteral("firewalld");
+        else if (!QStandardPaths::findExecutable(
+                     QStringLiteral("ufw")).isEmpty())
+            installed = QStringLiteral("ufw");
+        else if (!QStandardPaths::findExecutable(
+                     QStringLiteral("nft")).isEmpty())
+            installed = QStringLiteral("nftables");
+        m_firewallTool = !tmp->activeTool.isEmpty() ? tmp->activeTool
+                                                    : installed;
+        m_firewallKnown = !m_firewallTool.isEmpty();
+        m_firewallEnabled = !tmp->activeTool.isEmpty();
+        m_firewallStatus = !m_firewallKnown
+            ? tr("No firewall tool found (ufw / firewalld / nftables)")
+            : m_firewallEnabled
+                ? tr("%1 is on").arg(m_firewallTool)
+                : tr("%1 is off").arg(m_firewallTool);
+        emit connectChanged();
+        if (done) done();
+    };
+    // systemd units, in preference order; is-active exits non-zero
+    // for inactive, the word on stdout is the state either way.
+    auto checkUnits = std::make_shared<std::function<void(int)>>();
+    static const QStringList units = {QStringLiteral("firewalld"),
+                                      QStringLiteral("ufw"),
+                                      QStringLiteral("nftables")};
+    *checkUnits = [this, tmp, finish, checkUnits](int i) {
+        if (i >= units.size() || !tmp->activeTool.isEmpty()) {
+            finish(); return;
+        }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("is-active"), units.at(i)}, 8000,
+            tr("Install systemd (it is in the base system) to read "
+               "service state."),
+            [tmp, checkUnits, i](const CmdResult& r) {
+            if (r.out.trimmed() == QStringLiteral("active"))
+                tmp->activeTool = units.at(i);
+            (*checkUnits)(i + 1);
+        });
+    };
+    if (QStandardPaths::findExecutable(
+            QStringLiteral("firewall-cmd")).isEmpty()) {
+        (*checkUnits)(0);
+        return;
+    }
+    run(QStringLiteral("firewall-cmd"), {QStringLiteral("--state")},
+        8000, tr("Install firewalld for the firewall backend."),
+        [this, tmp, checkUnits](const CmdResult& r) {
+        // --state exits 0 printing "running", 252 "not running";
+        // anything else (D-Bus down etc.) falls through to units.
+        if (r.out.trimmed() == QStringLiteral("running")) {
+            tmp->activeTool = QStringLiteral("firewalld");
+            (*checkUnits)(units.size());
+            return;
+        }
+        (*checkUnits)(0);
+    });
+}
+void SettingsBackend::setFirewallEnabled(bool on) {
+    if (m_firewallBusy) return;
+    if (m_firewallTool.isEmpty()) {
+        m_firewallError = tr("No firewall tool is installed, so there "
+            "is nothing to turn %1. Install firewalld, ufw or "
+            "nftables first.").arg(on ? tr("on") : tr("off"));
+        emit connectChanged();
+        return;
+    }
+    QStringList args;
+    if (m_firewallTool == QStringLiteral("ufw"))
+        args = {QStringLiteral("ufw"), QStringLiteral("--force"),
+                on ? QStringLiteral("enable")
+                   : QStringLiteral("disable")};
+    else
+        args = {QStringLiteral("systemctl"),
+                on ? QStringLiteral("enable")
+                   : QStringLiteral("disable"),
+                QStringLiteral("--now"), m_firewallTool};
+    m_firewallBusy = true; m_firewallError.clear();
+    emit connectChanged();
+    // pkexec asks for administrator approval; 120s leaves room to
+    // type a password. A dismissed prompt (exit 126) surfaces its
+    // exact stderr, then the re-read settles the toggle.
+    run(QStringLiteral("pkexec"), args, 120000,
+        tr("Install polkit (it is in the Vision package list) so "
+           "Settings can ask for administrator approval."),
+        [this, on](const CmdResult& r) {
+        const QString writeError = r.ok ? QString() : r.error;
+        readFirewall([this, on, writeError] {
+            m_firewallBusy = false;
+            if (!writeError.isEmpty())
+                m_firewallError = writeError;
+            else if (m_firewallEnabled != on)
+                m_firewallError = tr("The firewall did not turn %1 "
+                    "(%2).").arg(on ? tr("on") : tr("off"),
+                                 m_firewallStatus);
+            emit connectChanged();
+        });
+    });
+}
+
+// --- Proxies (kioslaverc + environment.d) ---------------------------------
+// KDE apps read ~/.config/kioslaverc [Proxy Settings] live; other
+// apps read http_proxy-style variables, which a running session
+// cannot change for already-running processes — so manual values
+// are also mirrored to ~/.config/environment.d/50-vision-proxy.conf
+// and honestly labelled "next sign-in" for those apps. GNOME
+// gsettings is not written: no GNOME stack ships in the ISO.
+static QString kioProxyPath() {
+    return QStandardPaths::writableLocation(
+               QStandardPaths::ConfigLocation)
+           + QStringLiteral("/kioslaverc");
+}
+static QString proxyEnvPath() {
+    return QStandardPaths::writableLocation(
+               QStandardPaths::ConfigLocation)
+           + QStringLiteral("/environment.d/50-vision-proxy.conf");
+}
+// KIO stores "scheme://host port"; the pane shows host:port.
+static QString kioToHostPort(const QString& v) {
+    QString t = v.trimmed();
+    const int scheme = t.indexOf(QStringLiteral("://"));
+    if (scheme >= 0) t = t.mid(scheme + 3);
+    const int space = t.lastIndexOf(QLatin1Char(' '));
+    if (space > 0) t = t.left(space) + QLatin1Char(':') + t.mid(space + 1);
+    return t;
+}
+static QString hostPortToKio(const QString& scheme, const QString& hp) {
+    if (hp.isEmpty()) return QString();
+    const int colon = hp.lastIndexOf(QLatin1Char(':'));
+    return scheme + QStringLiteral("://") + hp.left(colon)
+           + QLatin1Char(' ') + hp.mid(colon + 1);
+}
+static QString proxyModeLabel(int type) {
+    switch (type) {
+    case 1: return QStringLiteral("Manual");
+    case 2: return QStringLiteral("Automatic (PAC)");
+    case 3: return QStringLiteral("Auto-discovery (WPAD)");
+    case 4: return QStringLiteral("Environment variables");
+    default: return QStringLiteral("Off");
+    }
+}
+QVariantMap SettingsBackend::proxySettings() const {
+    QSettings s(kioProxyPath(), QSettings::IniFormat);
+    s.beginGroup(QStringLiteral("Proxy Settings"));
+    QVariantMap m;
+    m[QStringLiteral("mode")] =
+        proxyModeLabel(s.value(QStringLiteral("ProxyType"), 0).toInt());
+    m[QStringLiteral("http")] = kioToHostPort(
+        s.value(QStringLiteral("httpProxy")).toString());
+    m[QStringLiteral("https")] = kioToHostPort(
+        s.value(QStringLiteral("httpsProxy")).toString());
+    m[QStringLiteral("socks")] = kioToHostPort(
+        s.value(QStringLiteral("socksProxy")).toString());
+    m[QStringLiteral("pacUrl")] =
+        s.value(QStringLiteral("Proxy Config Script")).toString();
+    m[QStringLiteral("noProxy")] =
+        s.value(QStringLiteral("NoProxyFor")).toString();
+    return m;
+}
+void SettingsBackend::refreshProxy() { emit connectChanged(); }
+// Rewrite/remove the environment.d mirror to match the kioslaverc
+// state. Returns "" or the exact failure.
+static QString syncProxyEnv(const QVariantMap& p) {
+    const QString path = proxyEnvPath();
+    const bool manual = p.value(QStringLiteral("mode")).toString()
+                        == QStringLiteral("Manual");
+    if (!manual) {
+        if (QFile::exists(path) && !QFile::remove(path))
+            return QObject::tr("Could not remove %1, so apps at next "
+                               "sign-in may still use the old proxy.")
+                       .arg(path);
+        return QString();
+    }
+    auto envUrl = [](const QString& scheme, const QString& hp) {
+        return hp.isEmpty() ? QString()
+                            : scheme + QStringLiteral("://") + hp;
+    };
+    const QString http = envUrl(QStringLiteral("http"),
+        p.value(QStringLiteral("http")).toString());
+    const QString https = envUrl(QStringLiteral("http"),
+        p.value(QStringLiteral("https")).toString());
+    const QString socks = envUrl(QStringLiteral("socks5"),
+        p.value(QStringLiteral("socks")).toString());
+    const QString noProxy =
+        p.value(QStringLiteral("noProxy")).toString();
+    QStringList lines = {QStringLiteral(
+        "# Written by Vision Settings (Network > Proxies).")};
+    auto add = [&lines](const QString& key, const QString& value) {
+        if (!value.isEmpty())
+            lines << key + QLatin1Char('=') + value;
+    };
+    add(QStringLiteral("http_proxy"), http);
+    add(QStringLiteral("HTTP_PROXY"), http);
+    add(QStringLiteral("https_proxy"), https);
+    add(QStringLiteral("HTTPS_PROXY"), https);
+    add(QStringLiteral("all_proxy"), socks);
+    add(QStringLiteral("ALL_PROXY"), socks);
+    add(QStringLiteral("no_proxy"), noProxy);
+    add(QStringLiteral("NO_PROXY"), noProxy);
+    if (!QDir().mkpath(QFileInfo(path).absolutePath()))
+        return QObject::tr("Could not create %1.")
+                   .arg(QFileInfo(path).absolutePath());
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)
+        || f.write((lines.join(QLatin1Char('\n'))
+                    + QLatin1Char('\n')).toUtf8()) < 0
+        || !f.commit())
+        return QObject::tr("Could not write %1 (%2).")
+                   .arg(path, f.errorString());
+    return QString();
+}
+void SettingsBackend::setProxyMode(const QString& label) {
+    static const QMap<QString, int> types = {
+        {QStringLiteral("Off"), 0}, {QStringLiteral("Manual"), 1},
+        {QStringLiteral("Automatic (PAC)"), 2},
+        {QStringLiteral("Auto-discovery (WPAD)"), 3},
+        {QStringLiteral("Environment variables"), 4}};
+    if (!types.contains(label)) {
+        m_proxyError = tr("Unknown proxy mode \"%1\".").arg(label);
+        emit connectChanged();
+        return;
+    }
+    QSettings s(kioProxyPath(), QSettings::IniFormat);
+    s.beginGroup(QStringLiteral("Proxy Settings"));
+    s.setValue(QStringLiteral("ProxyType"), types.value(label));
+    s.endGroup(); s.sync();
+    if (s.status() != QSettings::NoError) {
+        m_proxyError = tr("Could not write %1.").arg(kioProxyPath());
+        emit connectChanged();
+        return;
+    }
+    const QVariantMap now = proxySettings();
+    m_proxyError = now.value(QStringLiteral("mode")).toString() == label
+        ? syncProxyEnv(now)
+        : tr("Proxy mode did not change (still %1).")
+              .arg(now.value(QStringLiteral("mode")).toString());
+    emit connectChanged();
+}
+void SettingsBackend::applyProxy(const QString& http, const QString& https,
+                                 const QString& socks,
+                                 const QString& pacUrl,
+                                 const QString& noProxy) {
+    static const QRegularExpression hostPort(QStringLiteral(
+        "^[A-Za-z0-9._-]+:([0-9]{1,5})$"));
+    auto badServer = [](const QString& name, const QString& v) {
+        if (v.isEmpty()) return QString();
+        const auto match = hostPort.match(v);
+        const int port = match.hasMatch() ? match.captured(1).toInt() : 0;
+        return match.hasMatch() && port >= 1 && port <= 65535
+            ? QString()
+            : QObject::tr("%1 must be host:port, for example "
+                          "proxy.example.com:8080 (got \"%2\").")
+                  .arg(name, v);
+    };
+    QString error = badServer(tr("HTTP proxy"), http.trimmed());
+    if (error.isEmpty()) error = badServer(tr("HTTPS proxy"), https.trimmed());
+    if (error.isEmpty()) error = badServer(tr("SOCKS proxy"), socks.trimmed());
+    const QString pac = pacUrl.trimmed();
+    if (error.isEmpty() && !pac.isEmpty()
+        && (!(pac.startsWith(QStringLiteral("http://"))
+              || pac.startsWith(QStringLiteral("https://")))
+            || pac.contains(QLatin1Char(' '))
+            || pac.contains(QLatin1Char('"'))))
+        error = tr("Configuration URL must be an http(s) address "
+                   "with no spaces (got \"%1\").").arg(pac);
+    const QString bypass = noProxy.trimmed();
+    if (error.isEmpty()
+        && (bypass.contains(QLatin1Char(' '))
+            || bypass.contains(QLatin1Char('"'))
+            || bypass.contains(QLatin1Char('\n'))))
+        error = tr("Bypass list must be comma-separated hosts with "
+                   "no spaces (got \"%1\").").arg(bypass);
+    if (!error.isEmpty()) {
+        m_proxyError = error; emit connectChanged(); return;
+    }
+    QSettings s(kioProxyPath(), QSettings::IniFormat);
+    s.beginGroup(QStringLiteral("Proxy Settings"));
+    s.setValue(QStringLiteral("httpProxy"),
+               hostPortToKio(QStringLiteral("http"), http.trimmed()));
+    s.setValue(QStringLiteral("httpsProxy"),
+               hostPortToKio(QStringLiteral("http"), https.trimmed()));
+    s.setValue(QStringLiteral("socksProxy"),
+               hostPortToKio(QStringLiteral("socks"), socks.trimmed()));
+    s.setValue(QStringLiteral("Proxy Config Script"), pac);
+    s.setValue(QStringLiteral("NoProxyFor"), bypass);
+    const bool manual = !http.trimmed().isEmpty()
+                        || !https.trimmed().isEmpty()
+                        || !socks.trimmed().isEmpty();
+    if (manual)
+        s.setValue(QStringLiteral("ProxyType"), 1);
+    else if (!pac.isEmpty())
+        s.setValue(QStringLiteral("ProxyType"), 2);
+    s.endGroup(); s.sync();
+    if (s.status() != QSettings::NoError) {
+        m_proxyError = tr("Could not write %1.").arg(kioProxyPath());
+        emit connectChanged();
+        return;
+    }
+    const QVariantMap now = proxySettings();
+    if (now.value(QStringLiteral("http")).toString() != http.trimmed()
+        || now.value(QStringLiteral("https")).toString() != https.trimmed()
+        || now.value(QStringLiteral("socks")).toString() != socks.trimmed()
+        || now.value(QStringLiteral("pacUrl")).toString() != pac
+        || now.value(QStringLiteral("noProxy")).toString() != bypass)
+        m_proxyError = tr("Proxy settings did not save as entered; "
+                          "the values shown are what is on disk.");
+    else
+        m_proxyError = syncProxyEnv(now);
+    emit connectChanged();
+}
+
+// --- Help -----------------------------------------------------------------
+void SettingsBackend::openHelp() {
+    const QString exe = QStandardPaths::findExecutable(
+        QStringLiteral("glass-help"));
+    if (exe.isEmpty()) {
+        m_helpError = tr("Vision Help (glass-help) is not installed, "
+                         "so help cannot open yet.");
+        emit connectChanged();
+        return;
+    }
+    if (!QProcess::startDetached(exe, {})) {
+        m_helpError = tr("Vision Help could not be started (%1).")
+                          .arg(exe);
+        emit connectChanged();
+        return;
+    }
+    m_helpError.clear();
+    emit connectChanged();
 }
