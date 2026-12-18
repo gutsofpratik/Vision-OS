@@ -34,6 +34,8 @@
 #include <QFileInfo>
 #include <QMimeDatabase>
 #include <QUrl>
+#include <QCryptographicHash>
+#include <QSet>
 namespace {
 QString dataFile(const QString& name) {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation);
@@ -65,7 +67,11 @@ bool saveList(const QString& name, const QVariantList& list) {
     return f.commit();
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
-QString nowIso() { return QDateTime::currentDateTime().toString(Qt::ISODate); }
+// Millisecond precision: folder sync compares `updated` against
+// purge tombstones, and second resolution loses same-second races.
+QString nowIso() {
+    return QDateTime::currentDateTime().toString(Qt::ISODateWithMs);
+}
 const QString kHome = QStringLiteral("Notes");
 QString attachmentDir(const QString& noteId) {
     QString dir = QStandardPaths::writableLocation(QStandardPaths::AppDataLocation)
@@ -148,6 +154,7 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
         m_notes << m;
     }
     sortNotes(); // pinned first even before the first save
+    loadSyncState();
 }
 void NotesBackend::sortNotes() {
     std::stable_sort(m_notes.begin(), m_notes.end(), [](const QVariant& a, const QVariant& b) {
@@ -399,6 +406,9 @@ void NotesBackend::restoreNote(const QString& id) {
         QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
             m[QStringLiteral("deleted")] = false;
+            // A restore is a real edit: bump `updated` so folder sync
+            // sees it as newer than a purge tombstone from elsewhere.
+            m[QStringLiteral("updated")] = nowIso();
             if (!m_folders.contains(m.value(QStringLiteral("folder")).toString()))
                 m[QStringLiteral("folder")] = kHome;
             v = m; break;
@@ -410,7 +420,9 @@ void NotesBackend::purgeNote(const QString& id) {
     dropSession(id);
     for (int i = 0; i < m_notes.size(); ++i)
         if (m_notes[i].toMap().value(QStringLiteral("id")).toString() == id) {
-            deleteAttachments(m_notes[i].toMap()); m_notes.removeAt(i); break;
+            deleteAttachments(m_notes[i].toMap()); m_notes.removeAt(i);
+            recordTombstone(id); // so folder sync propagates the purge
+            break;
         }
     persist();
 }
@@ -419,6 +431,7 @@ void NotesBackend::emptyTrash() {
         if (v.toMap().value(QStringLiteral("deleted")).toBool()) {
             dropSession(v.toMap().value(QStringLiteral("id")).toString());
             deleteAttachments(v.toMap());
+            recordTombstone(v.toMap().value(QStringLiteral("id")).toString());
         }
     m_notes.erase(std::remove_if(m_notes.begin(), m_notes.end(),
         [](const QVariant& v) {
@@ -1099,6 +1112,968 @@ QVariantMap NotesBackend::emailNotePdf(const QString& id) {
     return r;
 }
 
+// ---- folder sync --------------------------------------------------------
+//
+// Layout in the user-chosen folder:
+//   notes/<id>.json          one stored note map per file
+//   attachments/<id>/<file>  attachment files (.enc when locked)
+//   folders.json             folder name list (union-merged)
+//   tombstones/<id>.json     {id, deletedAt} permanent deletions
+// The merge is three-way against m_syncBase (last-synced hash per
+// note): only-local-changed pushes, only-remote-changed pulls, both
+// changed preserves the remote version as a conflict-copy note before
+// the local version takes the canonical file. A corrupt or invalid
+// remote file is reported and left byte-for-byte untouched.
+namespace {
+// Canonical JSON for hashing: sorted keys, integral doubles printed
+// as integers (a size stored as qint64 here parses back as double
+// from JSON there; both must hash the same).
+QString canonicalJson(const QVariant& v) {
+    switch (v.typeId()) {
+    case QMetaType::QVariantMap: {
+        const QVariantMap m = v.toMap();
+        QStringList keys = m.keys();
+        keys.sort();
+        QStringList parts;
+        for (const QString& k : keys)
+            parts << canonicalJson(k) + QLatin1Char(':')
+                         + canonicalJson(m.value(k));
+        return QLatin1Char('{') + parts.join(QLatin1Char(',')) + QLatin1Char('}');
+    }
+    case QMetaType::QVariantList: {
+        QStringList parts;
+        for (const QVariant& e : v.toList()) parts << canonicalJson(e);
+        return QLatin1Char('[') + parts.join(QLatin1Char(',')) + QLatin1Char(']');
+    }
+    case QMetaType::QString: {
+        const QByteArray raw = QJsonDocument(
+            QJsonArray{v.toString()}).toJson(QJsonDocument::Compact);
+        return QString::fromUtf8(raw.mid(1, raw.size() - 2));
+    }
+    case QMetaType::Bool:
+        return v.toBool() ? QStringLiteral("true") : QStringLiteral("false");
+    case QMetaType::Double: {
+        const double d = v.toDouble();
+        if (d == qFloor(d) && qAbs(d) < 9.0e15)
+            return QString::number(static_cast<qint64>(d));
+        return QString::number(d, 'g', 17);
+    }
+    default:
+        if (!v.isValid() || v.isNull()) return QStringLiteral("null");
+        if (v.canConvert<qint64>()) return QString::number(v.toLongLong());
+        return canonicalJson(v.toString());
+    }
+}
+QString syncHash(const QVariantMap& m) {
+    return QString::fromLatin1(QCryptographicHash::hash(
+        canonicalJson(m).toUtf8(), QCryptographicHash::Sha256).toHex());
+}
+bool safeId(const QString& id) {
+    static const QRegularExpression re(
+        QStringLiteral("^[A-Za-z0-9][A-Za-z0-9-]{7,63}$"));
+    return re.match(id).hasMatch();
+}
+// A bare file name, never a path: sync-folder content is untrusted
+// input (another device, a shared folder), so "../" must not escape.
+QString safeBaseName(const QString& name) {
+    const QString base = QFileInfo(name).fileName().trimmed();
+    if (base.isEmpty() || base == QStringLiteral(".")
+        || base == QStringLiteral(".."))
+        return QString();
+    return base;
+}
+bool atomicWriteFile(const QString& path, const QByteArray& data,
+                     bool ownerOnly = false) {
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    if (f.write(data) != data.size()) { f.cancelWriting(); return false; }
+    if (!f.commit()) return false;
+    if (ownerOnly)
+        QFile::setPermissions(path, QFileDevice::ReadOwner
+                                        | QFileDevice::WriteOwner);
+    return true;
+}
+bool atomicCopyFile(const QString& src, const QString& dst) {
+    if (QFileInfo(src).canonicalFilePath()
+        == QFileInfo(dst).canonicalFilePath()
+        && QFileInfo::exists(dst))
+        return true;
+    QFile in(src);
+    if (!in.open(QIODevice::ReadOnly)) return false;
+    QSaveFile out(dst);
+    if (!out.open(QIODevice::WriteOnly)) return false;
+    char buf[65536];
+    qint64 n;
+    while ((n = in.read(buf, sizeof(buf))) > 0)
+        if (out.write(buf, n) != n) { out.cancelWriting(); return false; }
+    if (n < 0) { out.cancelWriting(); return false; }
+    return out.commit();
+}
+QString fileHash(const QString& path) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return QString();
+    QCryptographicHash h(QCryptographicHash::Sha256);
+    if (!h.addData(&f)) return QString();
+    return QString::fromLatin1(h.result().toHex());
+}
+// The note as it travels: attachment paths are device-local and are
+// replaced by bare file names; a locked note carries NO body and NO
+// attachment metadata -- only its ciphertext lock map. Session
+// plaintext is never consulted here, unlocked or not.
+QVariantMap syncMapFor(const QVariantMap& stored) {
+    QVariantMap m = stored;
+    m.remove(QStringLiteral("preview"));
+    m.remove(QStringLiteral("sessionUnlocked"));
+    if (m.value(QStringLiteral("locked")).toBool()) {
+        m.remove(QStringLiteral("body"));
+        m.remove(QStringLiteral("attachments"));
+        return m;
+    }
+    QVariantList atts;
+    for (const QVariant& av : m.value(QStringLiteral("attachments")).toList()) {
+        QVariantMap a = av.toMap();
+        QString file = safeBaseName(a.value(QStringLiteral("path")).toString());
+        if (file.isEmpty())
+            file = a.value(QStringLiteral("id")).toString() + QLatin1Char('-')
+                 + safeBaseName(a.value(QStringLiteral("name")).toString());
+        a.remove(QStringLiteral("path"));
+        a[QStringLiteral("file")] = file;
+        atts << a;
+    }
+    if (m.contains(QStringLiteral("attachments")))
+        m[QStringLiteral("attachments")] = atts;
+    return m;
+}
+// Inverse of syncMapFor for an incoming remote map. Returns empty +
+// error when the map is not safe/valid to import.
+QVariantMap storedMapFor(const QVariantMap& remote, QString& error) {
+    const QString id = remote.value(QStringLiteral("id")).toString();
+    if (!safeId(id)) { error = QStringLiteral("bad note id"); return {}; }
+    QVariantMap m = remote;
+    const bool locked = m.value(QStringLiteral("locked")).toBool();
+    if (locked) {
+        // A locked note arriving with a plaintext body means a broken
+        // or hostile writer; refuse it rather than import plaintext
+        // under a lock flag.
+        if (m.contains(QStringLiteral("body"))
+            || m.contains(QStringLiteral("attachments"))) {
+            error = QStringLiteral("locked note carries plaintext");
+            return {};
+        }
+        if (!m.value(QStringLiteral("lock")).toMap()
+                 .contains(QStringLiteral("data"))) {
+            error = QStringLiteral("locked note has no ciphertext");
+            return {};
+        }
+        return m;
+    }
+    m.remove(QStringLiteral("lock"));
+    QVariantList atts;
+    for (const QVariant& av : m.value(QStringLiteral("attachments")).toList()) {
+        QVariantMap a = av.toMap();
+        const QString aid = a.value(QStringLiteral("id")).toString();
+        QString file = safeBaseName(a.value(QStringLiteral("file")).toString());
+        if (file.isEmpty())
+            file = aid + QLatin1Char('-')
+                 + safeBaseName(a.value(QStringLiteral("name")).toString());
+        if (!safeId(aid) || file.isEmpty() || file == aid + QLatin1Char('-')) {
+            error = QStringLiteral("bad attachment entry");
+            return {};
+        }
+        a.remove(QStringLiteral("file"));
+        a[QStringLiteral("name")] =
+            safeBaseName(a.value(QStringLiteral("name")).toString());
+        if (a.value(QStringLiteral("name")).toString().isEmpty())
+            a[QStringLiteral("name")] = file;
+        a[QStringLiteral("path")] =
+            attachmentDir(id) + QLatin1Char('/') + file;
+        atts << a;
+    }
+    if (m.contains(QStringLiteral("attachments")))
+        m[QStringLiteral("attachments")] = atts;
+    return m;
+}
+// Attachment file names (same basename on both sides) for a note.
+// Unlocked: from metadata. Locked: the .enc files present in the
+// given directory (metadata is inside the ciphertext).
+QStringList attachmentFileNames(const QVariantMap& syncMap,
+                                const QString& encDir) {
+    QStringList names;
+    if (syncMap.value(QStringLiteral("locked")).toBool()) {
+        static const QRegularExpression encRe(
+            QStringLiteral("^[A-Za-z0-9][A-Za-z0-9-]{7,63}\\.enc$"));
+        for (const QString& f : QDir(encDir).entryList(
+                 {QStringLiteral("*.enc")}, QDir::Files))
+            if (encRe.match(f).hasMatch()) names << f;
+        return names;
+    }
+    for (const QVariant& av : syncMap.value(QStringLiteral("attachments")).toList()) {
+        const QString file =
+            safeBaseName(av.toMap().value(QStringLiteral("file")).toString());
+        if (!file.isEmpty() && !names.contains(file)) names << file;
+    }
+    return names;
+}
+// Copy attachment files srcDir -> dstDir. Missing source or a failed
+// copy is a problem, never a silent skip. With overwrite=false an
+// existing differing file is reported and left alone (attachment ids
+// are write-once; a difference means corruption or a race).
+bool copyAttachments(const QString& id, const QStringList& names,
+                     const QString& srcDir, const QString& dstDir,
+                     bool overwrite, QStringList& problems) {
+    bool allOk = true;
+    QDir().mkpath(dstDir);
+    for (const QString& name : names) {
+        const QString src = srcDir + QLatin1Char('/') + name;
+        const QString dst = dstDir + QLatin1Char('/') + name;
+        if (!QFileInfo::exists(src)) {
+            problems << QStringLiteral("Attachment %1 of note %2 is missing.")
+                            .arg(name, id.left(8));
+            allOk = false;
+            continue;
+        }
+        if (QFileInfo::exists(dst)) {
+            if (fileHash(src) == fileHash(dst)) continue;
+            if (!overwrite) {
+                problems << QStringLiteral(
+                    "Attachment %1 of note %2 differs on both sides; "
+                    "neither copy was overwritten.").arg(name, id.left(8));
+                allOk = false;
+                continue;
+            }
+        }
+        if (!atomicCopyFile(src, dst)) {
+            problems << QStringLiteral("Could not copy attachment %1.")
+                            .arg(name);
+            allOk = false;
+        }
+    }
+    return allOk;
+}
+// After one side wins a note, its attachment set is authoritative:
+// files the winner no longer references are removed on the loser
+// side (this is how attachment removal propagates).
+void pruneAttachmentDir(const QString& dir, const QStringList& keep) {
+    for (const QString& f : QDir(dir).entryList(QDir::Files))
+        if (!keep.contains(f)) QFile::remove(dir + QLatin1Char('/') + f);
+}
+} // namespace
+
+void NotesBackend::loadSyncState() {
+    const QString path = dataFile(QStringLiteral("sync-state.json"));
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) return;
+    const QByteArray raw = f.readAll();
+    QJsonParseError e;
+    const QJsonDocument doc = QJsonDocument::fromJson(raw, &e);
+    if (e.error != QJsonParseError::NoError || !doc.isObject()) {
+        if (!raw.trimmed().isEmpty())
+            QFile::rename(path, path + QStringLiteral(".corrupt-")
+                + QDateTime::currentDateTime().toString(
+                      QStringLiteral("yyyyMMdd-HHmmss")));
+        m_syncError = QStringLiteral(
+            "Sync settings were unreadable and were moved aside; "
+            "choose the sync folder again.");
+        return;
+    }
+    const QVariantMap s = doc.object().toVariantMap();
+    m_syncFolder = s.value(QStringLiteral("folder")).toString();
+    m_lastSync = s.value(QStringLiteral("lastSync")).toString();
+    m_lastSummary = s.value(QStringLiteral("lastSummary")).toString();
+    const QVariantMap base = s.value(QStringLiteral("base")).toMap();
+    for (auto it = base.constBegin(); it != base.constEnd(); ++it)
+        if (safeId(it.key())) m_syncBase[it.key()] = it.value().toString();
+    const QVariantMap tombs = s.value(QStringLiteral("tombstones")).toMap();
+    for (auto it = tombs.constBegin(); it != tombs.constEnd(); ++it)
+        if (safeId(it.key())) m_tombstones[it.key()] = it.value().toString();
+}
+bool NotesBackend::saveSyncState() {
+    QVariantMap base, tombs;
+    for (auto it = m_syncBase.constBegin(); it != m_syncBase.constEnd(); ++it)
+        base[it.key()] = it.value();
+    for (auto it = m_tombstones.constBegin(); it != m_tombstones.constEnd(); ++it)
+        tombs[it.key()] = it.value();
+    const QVariantMap s{{QStringLiteral("folder"), m_syncFolder},
+                        {QStringLiteral("lastSync"), m_lastSync},
+                        {QStringLiteral("lastSummary"), m_lastSummary},
+                        {QStringLiteral("base"), base},
+                        {QStringLiteral("tombstones"), tombs}};
+    return atomicWriteFile(dataFile(QStringLiteral("sync-state.json")),
+        QJsonDocument(QJsonObject::fromVariantMap(s)).toJson(), true);
+}
+void NotesBackend::recordTombstone(const QString& id) {
+    if (!safeId(id)) return;
+    m_tombstones[id] = nowIso();
+    saveSyncState();
+}
+QString NotesBackend::syncStatus() const {
+    if (m_syncFolder.isEmpty())
+        return QStringLiteral(
+            "Off — notes stay on this device. Choose a folder (for "
+            "example one Syncthing, Nextcloud or a cloud drive "
+            "mirrors) to sync through it.");
+    QString s = QStringLiteral("Folder: %1").arg(m_syncFolder);
+    if (m_lastSync.isEmpty())
+        s += QStringLiteral(" · not synced yet");
+    else
+        s += QStringLiteral(" · last synced %1")
+                 .arg(QDateTime::fromString(m_lastSync, Qt::ISODate)
+                          .toString(QStringLiteral("d MMM, HH:mm")));
+    if (!m_lastSummary.isEmpty()) s += QStringLiteral(" · ") + m_lastSummary;
+    return s;
+}
+bool NotesBackend::setSyncFolder(const QString& url) {
+    QString path = QUrl(url).isLocalFile() ? QUrl(url).toLocalFile() : url;
+    path = QDir::cleanPath(path);
+    const auto fail = [this](const QString& message) {
+        m_syncError = message;
+        emit changed();
+        return false;
+    };
+    if (path.isEmpty() || path == QStringLiteral("/"))
+        return fail(QStringLiteral("Choose a folder for sync."));
+    QString appData = QDir::cleanPath(
+        QStandardPaths::writableLocation(QStandardPaths::AppDataLocation));
+    // Resolve symlinks so a link into the app data folder is caught.
+    const QString canon = QFileInfo(path).canonicalFilePath();
+    if (!canon.isEmpty()) path = canon;
+    const QString appCanon = QFileInfo(appData).canonicalFilePath();
+    if (!appCanon.isEmpty()) appData = appCanon;
+    if (path == appData || path.startsWith(appData + QLatin1Char('/')))
+        return fail(QStringLiteral(
+            "That is the app's own data folder; choose a different folder."));
+    if (QFileInfo::exists(path) && !QFileInfo(path).isDir())
+        return fail(QStringLiteral("That path is not a folder."));
+    if (!QDir().mkpath(path + QStringLiteral("/notes"))
+        || !QDir().mkpath(path + QStringLiteral("/attachments"))
+        || !QDir().mkpath(path + QStringLiteral("/tombstones")))
+        return fail(QStringLiteral("That folder could not be written to."));
+    if (path != m_syncFolder) {
+        // A new folder is a new merge partner: forget the old base
+        // (and, when switching between folders, old tombstones) so
+        // the first sync merges instead of overwriting or deleting.
+        if (!m_syncFolder.isEmpty()) m_tombstones.clear();
+        m_syncBase.clear();
+        m_lastSync.clear();
+        m_lastSummary.clear();
+        m_syncFolder = path;
+    }
+    m_syncError.clear();
+    if (!saveSyncState())
+        return fail(QStringLiteral("Could not save sync settings."));
+    emit changed();
+    return true;
+}
+bool NotesBackend::clearSyncFolder() {
+    m_syncFolder.clear();
+    m_syncBase.clear();
+    m_lastSync.clear();
+    m_lastSummary.clear();
+    m_syncError.clear();
+    // Tombstones stay: they are this device's record of permanent
+    // deletions if sync is set up again. Nothing is deleted here or
+    // in the folder.
+    if (!saveSyncState()) {
+        m_syncError = QStringLiteral("Could not save sync settings.");
+        emit changed();
+        return false;
+    }
+    emit changed();
+    return true;
+}
+QVariantMap NotesBackend::syncNow() {
+    if (m_syncing)
+        return errResult(QStringLiteral("A sync is already running."));
+    if (m_syncFolder.isEmpty())
+        return errResult(QStringLiteral("Choose a sync folder first."));
+    if (!QFileInfo(m_syncFolder).isDir()) {
+        // Never recreate a missing folder: an unmounted drive or a
+        // not-yet-synced directory must not look like an empty library.
+        m_syncError = QStringLiteral(
+            "The sync folder is not available: %1").arg(m_syncFolder);
+        emit changed();
+        return errResult(m_syncError);
+    }
+    const QString notesDir = m_syncFolder + QStringLiteral("/notes");
+    const QString attsDir = m_syncFolder + QStringLiteral("/attachments");
+    const QString tombsDir = m_syncFolder + QStringLiteral("/tombstones");
+    if (!QDir().mkpath(notesDir) || !QDir().mkpath(attsDir)
+        || !QDir().mkpath(tombsDir)) {
+        m_syncError = QStringLiteral(
+            "The sync folder could not be written to: %1").arg(m_syncFolder);
+        emit changed();
+        return errResult(m_syncError);
+    }
+    m_syncing = true;
+    QStringList problems;
+    int pushed = 0, pulled = 0, conflicts = 0, deleted = 0, unchanged = 0;
+    int foldersAdded = 0;
+    const auto remoteNotePath = [&](const QString& id) {
+        return notesDir + QLatin1Char('/') + id + QStringLiteral(".json");
+    };
+    const auto remoteAttDir = [&](const QString& id) {
+        return attsDir + QLatin1Char('/') + id;
+    };
+    // Re-read before overwriting/deleting: if the file changed since
+    // we read it (the mirroring service delivered a newer version
+    // mid-sync), abort this note instead of clobbering unseen work.
+    const auto remoteHashNow = [&](const QString& id, bool& exists) {
+        exists = QFileInfo::exists(remoteNotePath(id));
+        if (!exists) return QString();
+        QFile f(remoteNotePath(id));
+        if (!f.open(QIODevice::ReadOnly)) return QStringLiteral("?");
+        const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+        if (!doc.isObject()) return QStringLiteral("?");
+        return syncHash(doc.object().toVariantMap());
+    };
+    const auto writeRemoteNote = [&](const QString& id,
+                                     const QVariantMap& syncMap,
+                                     const QString& expectedHash) {
+        bool exists = false;
+        const QString now = remoteHashNow(id, exists);
+        if (exists != !expectedHash.isEmpty() || now != expectedHash) {
+            problems << QStringLiteral(
+                "Note %1 changed in the sync folder during sync; "
+                "it was left untouched. Sync again.").arg(id.left(8));
+            return false;
+        }
+        if (!atomicWriteFile(remoteNotePath(id),
+                QJsonDocument(QJsonObject::fromVariantMap(syncMap)).toJson(),
+                true)) {
+            problems << QStringLiteral(
+                "Could not write note %1 to the sync folder.")
+                            .arg(id.left(8));
+            return false;
+        }
+        return true;
+    };
+    const auto deleteRemoteNote = [&](const QString& id,
+                                      const QString& expectedHash) {
+        bool exists = false;
+        const QString now = remoteHashNow(id, exists);
+        if (!exists) return true;
+        if (now != expectedHash) {
+            problems << QStringLiteral(
+                "Note %1 changed in the sync folder during sync; "
+                "it was not deleted. Sync again.").arg(id.left(8));
+            return false;
+        }
+        const bool ok = QFile::remove(remoteNotePath(id));
+        QDir(remoteAttDir(id)).removeRecursively();
+        if (!ok)
+            problems << QStringLiteral(
+                "Could not delete note %1 from the sync folder.")
+                            .arg(id.left(8));
+        return ok;
+    };
+    // Attachments first, note file last (the commit point): a failed
+    // attachment copy leaves the previous consistent version in place.
+    const auto pushNote = [&](const QString& id, const QVariantMap& stored,
+                              const QString& expectedHash) {
+        const QVariantMap syncMap = syncMapFor(stored);
+        QStringList names =
+            attachmentFileNames(syncMap, attachmentDir(id));
+        // While a locked note is unlocked here we know its attachment
+        // list, so a missing .enc is a loud problem instead of a
+        // silently incomplete push. (Shut locked notes cannot be
+        // checked this way; their metadata is ciphertext.)
+        const auto sit = m_session.constFind(id);
+        if (sit != m_session.constEnd())
+            for (const QVariant& av : sit->attachments) {
+                const QString enc = safeBaseName(
+                    av.toMap().value(QStringLiteral("enc")).toString());
+                if (!enc.isEmpty() && !names.contains(enc)) names << enc;
+            }
+        if (!copyAttachments(id, names, attachmentDir(id),
+                             remoteAttDir(id), true, problems))
+            return false;
+        if (!writeRemoteNote(id, syncMap, expectedHash)) return false;
+        pruneAttachmentDir(remoteAttDir(id), names);
+        return true;
+    };
+    const auto ensureFolder = [&](const QString& name) {
+        const QString clean = name.trimmed();
+        if (!clean.isEmpty() && clean.size() <= 40 && !isPseudo(clean)
+            && !m_folders.contains(clean)) {
+            m_folders << clean;
+            ++foldersAdded;
+        }
+    };
+    const auto pullNote = [&](const QString& id,
+                              const QVariantMap& remoteSyncMap) {
+        QString error;
+        QVariantMap stored = storedMapFor(remoteSyncMap, error);
+        if (stored.isEmpty()) {
+            problems << QStringLiteral("Note %1 was not imported: %2.")
+                            .arg(id.left(8), error);
+            return false;
+        }
+        const QStringList names =
+            attachmentFileNames(remoteSyncMap, remoteAttDir(id));
+        if (!copyAttachments(id, names, remoteAttDir(id),
+                             attachmentDir(id), true, problems))
+            return false;
+        if (!stored.contains(QStringLiteral("title")))
+            stored[QStringLiteral("title")] = QString();
+        if (!stored.value(QStringLiteral("locked")).toBool()
+            && !stored.contains(QStringLiteral("body")))
+            stored[QStringLiteral("body")] = QString();
+        if (!stored.contains(QStringLiteral("deleted")))
+            stored[QStringLiteral("deleted")] = false;
+        if (!stored.contains(QStringLiteral("pinned")))
+            stored[QStringLiteral("pinned")] = false;
+        if (!stored.contains(QStringLiteral("created")))
+            stored[QStringLiteral("created")] =
+                stored.value(QStringLiteral("updated"));
+        ensureFolder(stored.value(QStringLiteral("folder")).toString());
+        if (!m_folders.contains(
+                stored.value(QStringLiteral("folder")).toString()))
+            stored[QStringLiteral("folder")] = kHome;
+        bool replaced = false;
+        for (QVariant& v : m_notes)
+            if (v.toMap().value(QStringLiteral("id")).toString() == id) {
+                v = stored; replaced = true; break;
+            }
+        if (!replaced) m_notes << stored;
+        pruneAttachmentDir(attachmentDir(id), names);
+        return true;
+    };
+    // Preserve the incoming version as a visible conflict copy (and
+    // push that copy) before the local version may take the
+    // canonical file. Idempotent via conflictOf/conflictHash.
+    const auto makeConflictCopy = [&](const QVariantMap& remoteSyncMap,
+                                      const QString& remoteHash) {
+        const QString id = remoteSyncMap.value(QStringLiteral("id")).toString();
+        for (const QVariant& v : m_notes) {
+            const QVariantMap m = v.toMap();
+            if (m.value(QStringLiteral("conflictOf")).toString() == id
+                && m.value(QStringLiteral("conflictHash")).toString()
+                       == remoteHash) {
+                const QString copyId =
+                    m.value(QStringLiteral("id")).toString();
+                if (m_syncBase.contains(copyId)) return true;
+                bool exists = false;
+                const QString now = remoteHashNow(copyId, exists);
+                if (exists && now == syncHash(syncMapFor(m))) {
+                    m_syncBase[copyId] = now;
+                    return true;
+                }
+                if (exists) {
+                    // The copy itself diverged in the folder; never
+                    // overwrite it to resolve the original conflict.
+                    problems << QStringLiteral(
+                        "Conflict copy %1 also changed in the sync "
+                        "folder; nothing was overwritten.")
+                                    .arg(copyId.left(8));
+                    return false;
+                }
+                if (!pushNote(copyId, m, QString())) return false;
+                m_syncBase[copyId] = syncHash(syncMapFor(m));
+                return true;
+            }
+        }
+        QString error;
+        QVariantMap copy = storedMapFor(remoteSyncMap, error);
+        if (copy.isEmpty()) {
+            problems << QStringLiteral(
+                "A conflicting version of note %1 could not be "
+                "preserved: %2. Nothing was overwritten.")
+                            .arg(id.left(8), error);
+            return false;
+        }
+        const QString copyId = newId();
+        const QString title =
+            copy.value(QStringLiteral("title")).toString().trimmed();
+        copy[QStringLiteral("id")] = copyId;
+        copy[QStringLiteral("title")] = (title.isEmpty()
+            ? QStringLiteral("Untitled") : title)
+            + QStringLiteral(" (conflict copy)");
+        copy[QStringLiteral("deleted")] = false;
+        copy[QStringLiteral("pinned")] = false;
+        copy[QStringLiteral("created")] = nowIso();
+        copy[QStringLiteral("updated")] = nowIso();
+        copy[QStringLiteral("conflictOf")] = id;
+        copy[QStringLiteral("conflictHash")] = remoteHash;
+        // Attachment metadata paths were built for the original id;
+        // point them at the copy's own attachment directory.
+        QVariantList atts;
+        for (const QVariant& av :
+             copy.value(QStringLiteral("attachments")).toList()) {
+            QVariantMap a = av.toMap();
+            a[QStringLiteral("path")] = attachmentDir(copyId)
+                + QLatin1Char('/')
+                + QFileInfo(a.value(QStringLiteral("path")).toString())
+                      .fileName();
+            atts << a;
+        }
+        if (copy.contains(QStringLiteral("attachments")))
+            copy[QStringLiteral("attachments")] = atts;
+        ensureFolder(copy.value(QStringLiteral("folder")).toString());
+        if (!m_folders.contains(copy.value(QStringLiteral("folder")).toString()))
+            copy[QStringLiteral("folder")] = kHome;
+        const QStringList names =
+            attachmentFileNames(remoteSyncMap, remoteAttDir(id));
+        if (!copyAttachments(copyId, names, remoteAttDir(id),
+                             attachmentDir(copyId), true, problems)) {
+            QDir(attachmentDir(copyId)).removeRecursively();
+            return false;
+        }
+        m_notes << copy;
+        if (!pushNote(copyId, copy, QString())) return false;
+        m_syncBase[copyId] = syncHash(syncMapFor(copy));
+        return true;
+    };
+
+    // Folders: union merge. A folder deleted here reappears if the
+    // folder still lists it (deletion is not propagated); its notes
+    // are never at risk. A corrupt folders.json is left untouched.
+    {
+        const QString path = m_syncFolder + QStringLiteral("/folders.json");
+        QStringList remoteFolders;
+        bool remoteOk = true;
+        if (QFileInfo::exists(path)) {
+            QFile f(path);
+            const QJsonDocument doc = f.open(QIODevice::ReadOnly)
+                ? QJsonDocument::fromJson(f.readAll()) : QJsonDocument();
+            if (!doc.isArray()) {
+                remoteOk = false;
+                problems << QStringLiteral(
+                    "folders.json in the sync folder is unreadable; "
+                    "it was left untouched.");
+            } else {
+                for (const QJsonValue& v : doc.array())
+                    if (v.isString()) remoteFolders << v.toString();
+            }
+        }
+        for (const QString& name : remoteFolders) ensureFolder(name);
+        const QSet<QString> mergedSet(m_folders.constBegin(),
+                                      m_folders.constEnd());
+        const QSet<QString> remoteSet(remoteFolders.constBegin(),
+                                      remoteFolders.constEnd());
+        if (remoteOk && mergedSet != remoteSet) {
+            QVariantList list;
+            for (const QString& name : m_folders) list << name;
+            if (!atomicWriteFile(path, QJsonDocument(
+                    QJsonArray::fromVariantList(list)).toJson(), true))
+                problems << QStringLiteral(
+                    "Could not write folders.json to the sync folder.");
+        }
+    }
+
+    // Read the remote side. Invalid files are blocked: reported,
+    // never overwritten, and their local counterpart is skipped.
+    QMap<QString, QVariantMap> remote;
+    QSet<QString> blocked;
+    for (const QString& file : QDir(notesDir).entryList(
+             {QStringLiteral("*.json")}, QDir::Files)) {
+        const QString stem = file.left(file.size() - 5);
+        if (!safeId(stem)) {
+            problems << QStringLiteral(
+                "Ignored %1 in the sync folder (unexpected name).").arg(file);
+            continue;
+        }
+        QFile f(notesDir + QLatin1Char('/') + file);
+        const QJsonDocument doc = f.open(QIODevice::ReadOnly)
+            ? QJsonDocument::fromJson(f.readAll()) : QJsonDocument();
+        if (!doc.isObject()) {
+            blocked << stem;
+            problems << QStringLiteral(
+                "Note file %1 in the sync folder is unreadable; "
+                "it was left untouched.").arg(file);
+            continue;
+        }
+        const QVariantMap m = doc.object().toVariantMap();
+        QString error;
+        if (m.value(QStringLiteral("id")).toString() != stem)
+            error = QStringLiteral("id does not match the file name");
+        else if ((m.contains(QStringLiteral("title"))
+                  && m.value(QStringLiteral("title")).typeId()
+                         != QMetaType::QString)
+                 || (m.contains(QStringLiteral("body"))
+                     && m.value(QStringLiteral("body")).typeId()
+                            != QMetaType::QString)
+                 || (m.contains(QStringLiteral("folder"))
+                     && m.value(QStringLiteral("folder")).typeId()
+                            != QMetaType::QString))
+            error = QStringLiteral("bad field types");
+        else
+            storedMapFor(m, error); // validation only
+        if (!error.isEmpty()) {
+            blocked << stem;
+            problems << QStringLiteral(
+                "Note file %1 in the sync folder was refused (%2); "
+                "it was left untouched.").arg(file, error);
+            continue;
+        }
+        remote[stem] = m;
+    }
+    QSet<QString> remoteTombs;
+    for (const QString& file : QDir(tombsDir).entryList(
+             {QStringLiteral("*.json")}, QDir::Files)) {
+        const QString stem = file.left(file.size() - 5);
+        QFile f(tombsDir + QLatin1Char('/') + file);
+        const QJsonDocument doc = f.open(QIODevice::ReadOnly)
+            ? QJsonDocument::fromJson(f.readAll()) : QJsonDocument();
+        const QVariantMap m = doc.isObject()
+            ? doc.object().toVariantMap() : QVariantMap{};
+        const QString at = m.value(QStringLiteral("deletedAt")).toString();
+        if (!safeId(stem)
+            || m.value(QStringLiteral("id")).toString() != stem
+            || !QDateTime::fromString(at, Qt::ISODate).isValid()) {
+            problems << QStringLiteral(
+                "Ignored %1 in the sync folder (bad tombstone).").arg(file);
+            continue;
+        }
+        remoteTombs << stem;
+        if (at > m_tombstones.value(stem)) m_tombstones[stem] = at;
+    }
+
+    QMap<QString, QVariantMap> local;
+    for (const QVariant& v : m_notes)
+        local[v.toMap().value(QStringLiteral("id")).toString()] = v.toMap();
+    QSet<QString> allIds;
+    for (auto it = local.constBegin(); it != local.constEnd(); ++it)
+        allIds << it.key();
+    for (auto it = remote.constBegin(); it != remote.constEnd(); ++it)
+        allIds << it.key();
+    for (auto it = m_syncBase.constBegin(); it != m_syncBase.constEnd(); ++it)
+        allIds << it.key();
+    for (auto it = m_tombstones.constBegin(); it != m_tombstones.constEnd(); ++it)
+        allIds << it.key();
+    QStringList sortedIds(allIds.constBegin(), allIds.constEnd());
+    sortedIds.sort();
+    QSet<QString> removedTombs;
+
+    for (const QString& id : sortedIds) {
+        if (blocked.contains(id)) continue;
+        const bool hasLocal = local.contains(id);
+        const bool hasRemote = remote.contains(id);
+        const QString base = m_syncBase.value(id);
+        QVariantMap localMap = local.value(id);
+        const QVariantMap remoteMap = remote.value(id);
+        if (hasLocal && !safeId(id)) {
+            problems << QStringLiteral(
+                "A local note has an unexpected id and was not synced.");
+            continue;
+        }
+        if (hasLocal && localMap.value(QStringLiteral("locked")).toBool()
+            && !localMap.value(QStringLiteral("lock")).toMap()
+                    .contains(QStringLiteral("data"))) {
+            // Locked flag without ciphertext is corrupt; syncing it
+            // could leak or destroy the body. Skip, loudly.
+            problems << QStringLiteral(
+                "Note %1 is marked locked but has no ciphertext; "
+                "it was not synced.").arg(id.left(8));
+            continue;
+        }
+        QString hl = hasLocal ? syncHash(syncMapFor(localMap)) : QString();
+        const QString hr = hasRemote ? syncHash(remoteMap) : QString();
+
+        if (m_tombstones.contains(id)) {
+            const QString at = m_tombstones.value(id);
+            const auto changed = [&](bool present, const QString& hash,
+                                     const QVariantMap& m) {
+                if (!present) return false;
+                if (!base.isEmpty()) return hash != base;
+                return m.value(QStringLiteral("updated")).toString() > at;
+            };
+            const bool localChanged = changed(hasLocal, hl, localMap)
+                || m_session.contains(id);
+            const bool remoteChanged = changed(hasRemote, hr, remoteMap);
+            if (!localChanged && !remoteChanged) {
+                bool didDelete = false;
+                if (hasLocal) {
+                    deleteAttachments(localMap);
+                    for (int i = 0; i < m_notes.size(); ++i)
+                        if (m_notes[i].toMap()
+                                .value(QStringLiteral("id")).toString() == id) {
+                            m_notes.removeAt(i);
+                            break;
+                        }
+                    didDelete = true;
+                }
+                if (hasRemote && deleteRemoteNote(id, hr)) didDelete = true;
+                if (didDelete) ++deleted;
+                m_syncBase.remove(id);
+                continue;
+            }
+            // Edited since the deletion: the edit wins, the tombstone
+            // is withdrawn everywhere, and the merge below proceeds.
+            m_tombstones.remove(id);
+            removedTombs << id;
+            ++conflicts;
+            if (hasLocal && localChanged) {
+                // The edit may predate the purge (made offline), so
+                // stamp the resurrection: other devices compare
+                // `updated` against their tombstone and must see
+                // this version as newer, not re-delete it.
+                QDateTime stamp = QDateTime::currentDateTime();
+                const QDateTime tombAt =
+                    QDateTime::fromString(at, Qt::ISODate);
+                if (tombAt.isValid() && stamp <= tombAt)
+                    stamp = tombAt.addMSecs(1);
+                localMap[QStringLiteral("updated")] =
+                    stamp.toString(Qt::ISODateWithMs);
+                for (QVariant& v : m_notes)
+                    if (v.toMap().value(QStringLiteral("id")).toString() == id) {
+                        v = localMap;
+                        break;
+                    }
+                local[id] = localMap;
+                hl = syncHash(syncMapFor(localMap));
+            }
+        }
+
+        if (hasLocal && hasRemote) {
+            if (hl == hr) {
+                // Same version: heal missing attachment files either
+                // way; differing files are reported, never clobbered.
+                QStringList names = attachmentFileNames(
+                    remoteMap, remoteAttDir(id));
+                for (const QString& n : attachmentFileNames(
+                         syncMapFor(localMap), attachmentDir(id)))
+                    if (!names.contains(n)) names << n;
+                bool ok = true;
+                QDir().mkpath(attachmentDir(id));
+                QDir().mkpath(remoteAttDir(id));
+                for (const QString& name : names) {
+                    const QString lp = attachmentDir(id)
+                        + QLatin1Char('/') + name;
+                    const QString rp = remoteAttDir(id)
+                        + QLatin1Char('/') + name;
+                    const bool le = QFileInfo::exists(lp);
+                    const bool re = QFileInfo::exists(rp);
+                    if (le && re) {
+                        if (fileHash(lp) != fileHash(rp)) {
+                            problems << QStringLiteral(
+                                "Attachment %1 of note %2 differs on "
+                                "both sides; neither copy was "
+                                "overwritten.").arg(name, id.left(8));
+                            ok = false;
+                        }
+                    } else if (le || re) {
+                        if (!atomicCopyFile(le ? lp : rp, le ? rp : lp)) {
+                            problems << QStringLiteral(
+                                "Could not copy attachment %1.").arg(name);
+                            ok = false;
+                        }
+                    } else {
+                        problems << QStringLiteral(
+                            "Attachment %1 of note %2 is missing on "
+                            "both sides.").arg(name, id.left(8));
+                        ok = false;
+                    }
+                }
+                if (ok) { m_syncBase[id] = hl; ++unchanged; }
+            } else if (!base.isEmpty() && hl == base
+                       && !m_session.contains(id)) {
+                if (pullNote(id, remoteMap)) {
+                    m_syncBase[id] = hr; ++pulled;
+                }
+            } else if (!base.isEmpty() && hr == base) {
+                if (pushNote(id, localMap, hr)) {
+                    m_syncBase[id] = hl; ++pushed;
+                }
+            } else {
+                // Both changed (or first sync with differing copies,
+                // or the note is open unlocked here): preserve the
+                // incoming version as a conflict copy first.
+                ++conflicts;
+                if (makeConflictCopy(remoteMap, hr)
+                    && pushNote(id, localMap, hr)) {
+                    m_syncBase[id] = hl; ++pushed;
+                }
+            }
+        } else if (hasLocal) {
+            // No remote file and no tombstone: new here, or the file
+            // has not arrived yet. Push (re-create) -- a missing file
+            // alone never deletes a local note.
+            if (pushNote(id, localMap, QString())) {
+                m_syncBase[id] = hl; ++pushed;
+            }
+        } else if (hasRemote) {
+            if (!base.isEmpty() && hr == base) {
+                // Deleted here since the last sync; propagate and
+                // leave a tombstone for other devices.
+                if (deleteRemoteNote(id, hr)) {
+                    m_tombstones[id] = nowIso();
+                    m_syncBase.remove(id);
+                    ++deleted;
+                }
+            } else {
+                if (!base.isEmpty()) ++conflicts; // delete-vs-edit
+                if (pullNote(id, remoteMap)) {
+                    m_syncBase[id] = hr; ++pulled;
+                }
+            }
+        } else {
+            m_syncBase.remove(id);
+        }
+    }
+
+    // Tombstone files: publish surviving ones, withdraw overridden.
+    for (auto it = m_tombstones.constBegin();
+         it != m_tombstones.constEnd(); ++it) {
+        const QString path = tombsDir + QLatin1Char('/') + it.key()
+            + QStringLiteral(".json");
+        bool current = false;
+        if (QFileInfo::exists(path)) {
+            QFile f(path);
+            const QJsonDocument doc = f.open(QIODevice::ReadOnly)
+                ? QJsonDocument::fromJson(f.readAll()) : QJsonDocument();
+            current = doc.isObject()
+                && doc.object().value(QStringLiteral("deletedAt")).toString()
+                       == it.value();
+        }
+        if (!current) {
+            const QVariantMap t{{QStringLiteral("id"), it.key()},
+                                {QStringLiteral("deletedAt"), it.value()}};
+            if (!atomicWriteFile(path, QJsonDocument(
+                    QJsonObject::fromVariantMap(t)).toJson(), true))
+                problems << QStringLiteral(
+                    "Could not write a deletion marker to the sync folder.");
+        }
+    }
+    for (const QString& id : removedTombs)
+        if (remoteTombs.contains(id))
+            QFile::remove(tombsDir + QLatin1Char('/') + id
+                          + QStringLiteral(".json"));
+
+    QStringList parts;
+    if (pushed) parts << QStringLiteral("%1 sent").arg(pushed);
+    if (pulled) parts << QStringLiteral("%1 received").arg(pulled);
+    if (conflicts)
+        parts << QStringLiteral("%1 conflict cop%2")
+                     .arg(conflicts)
+                     .arg(conflicts == 1 ? QStringLiteral("y")
+                                         : QStringLiteral("ies"));
+    if (deleted) parts << QStringLiteral("%1 deleted").arg(deleted);
+    if (foldersAdded)
+        parts << QStringLiteral("%1 folder%2 added")
+                     .arg(foldersAdded)
+                     .arg(foldersAdded == 1 ? QString() : QStringLiteral("s"));
+    m_lastSync = nowIso();
+    m_lastSummary = parts.isEmpty() ? QStringLiteral("already up to date")
+                                    : parts.join(QStringLiteral(" · "));
+    if (!saveSyncState())
+        problems << QStringLiteral("Could not save sync settings.");
+    persistFolders();
+    persist();
+    if (!m_error.isEmpty()) problems << m_error;
+    m_syncError = problems.join(QLatin1Char('\n'));
+    m_syncing = false;
+    emit changed();
+    QVariantMap r{{QStringLiteral("ok"), problems.isEmpty()},
+                  {QStringLiteral("pushed"), pushed},
+                  {QStringLiteral("pulled"), pulled},
+                  {QStringLiteral("conflicts"), conflicts},
+                  {QStringLiteral("deleted"), deleted},
+                  {QStringLiteral("unchanged"), unchanged},
+                  {QStringLiteral("foldersAdded"), foldersAdded},
+                  {QStringLiteral("problems"), problems}};
+    if (!problems.isEmpty()) r[QStringLiteral("error")] = problems.first();
+    return r;
+}
 void NotesBackend::formatSelection(QObject* document, int selStart,
                                    int selEnd, const QString& kind) {
     auto* quickDoc = qobject_cast<QQuickTextDocument*>(document);
