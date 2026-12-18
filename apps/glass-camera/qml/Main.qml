@@ -550,3 +550,139 @@ GlassWindow {
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
                         GlassToggle { on: win.mirror
+                                      anchors.right: parent.right
+                                      anchors.verticalCenter: parent.verticalCenter
+                                      onToggled: v => win.mirror = v } }
+                    Item { width: parent.width; height: 34
+                        Text { text: qsTr("Format"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassSegmented {
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            options: [{ label: "JPEG", value: "jpg" },
+                                      { label: "PNG", value: "png" }]
+                            value: win.saveFormat
+                            onChanged: v => win.saveFormat = v } }
+                }
+                Column { width: parent.width; spacing: 8
+                    Text { text: qsTr("Save to"); color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold }
+                    Row { width: parent.width; spacing: 8
+                        Text { width: parent.width - 52
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: Camera.picturesDir; color: Theme.text
+                               font.family: Theme.monoFont
+                               font.pixelSize: Theme.callout
+                               elide: Text.ElideMiddle }
+                        GlassGroup {
+                            anchors.verticalCenter: parent.verticalCenter
+                            GlassIconButton { icon: "folder"
+                                              label: qsTr("Open Pictures")
+                                              onClicked: Camera.openPictures() } } }
+                }
+                Text { visible: Camera.status.length > 0
+                       width: parent.width; wrapMode: Text.Wrap
+                       text: Camera.status; color: Theme.muted
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout; lineHeight: 1.35 }
+            } }
+    }
+
+    // ---- recent-photo viewer overlay ---------------------------------
+    Rectangle {
+        visible: opacity > 0.01
+        opacity: win.viewing !== null ? 1 : 0
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs
+                                                easing.type: Easing.OutCubic } }
+        anchors.fill: parent; z: 15000
+        color: Qt.rgba(0, 0, 0, 0.88)
+        Column { anchors.fill: parent; anchors.margins: 20; spacing: 14
+            Item { width: parent.width; height: 40
+                Column { spacing: 1
+                         anchors.left: parent.left
+                         anchors.right: viewerActions.left
+                         anchors.rightMargin: 16
+                         anchors.verticalCenter: parent.verticalCenter
+                    Text { width: parent.width; elide: Text.ElideRight
+                           text: win.viewing ? win.viewing.name : ""
+                           color: "white"; font.family: Theme.font
+                           font.pixelSize: Theme.title3
+                           font.weight: Font.DemiBold }
+                    Text { text: win.viewing
+                               ? qsTr("%1 × %2 · %3 KB · %4")
+                                     .arg(win.viewing.width).arg(win.viewing.height)
+                                     .arg(win.viewing.sizeKb).arg(win.viewing.modified)
+                               : ""
+                           color: Qt.rgba(1, 1, 1, 0.65)
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout } }
+                GlassGroup { id: viewerActions
+                    anchors.right: parent.right
+                    anchors.verticalCenter: parent.verticalCenter
+                    GlassIconButton { icon: "chevron-left"
+                                      label: qsTr("Previous photo")
+                        onClicked: win.stepViewing(-1) }
+                    GlassIconButton { icon: "chevron-right"
+                                      label: qsTr("Next photo")
+                        onClicked: win.stepViewing(1) }
+                    GlassIconButton { icon: "trash"
+                                      label: qsTr("Move to Trash")
+                        onClicked: trashDialog.open() }
+                    GlassIconButton { icon: "expand"
+                                      label: qsTr("Open in viewer")
+                        onClicked: if (win.viewing) Camera.openPhoto(win.viewing.path) }
+                    GlassIconButton { icon: "x"; label: qsTr("Close")
+                        onClicked: win.viewing = null } } }
+            Image { width: parent.width; height: parent.height - 54
+                    fillMode: Image.PreserveAspectFit; asynchronous: true
+                    cache: false
+                    scale: win.viewing !== null && !Theme.reduceMotion ? 1 : 0.99
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.springMs; easing.type: Easing.OutCubic } }
+                    source: win.viewing ? "file://" + win.viewing.path : "" } }
+        MouseArea { anchors.fill: parent; z: -1
+                    onClicked: win.viewing = null }
+    }
+    GlassDialog {
+        id: trashDialog
+        destructive: true
+        title: qsTr("Move to Trash?")
+        message: win.viewing
+            ? qsTr("\u201c%1\u201d will move to the system trash. "
+                   + "You can restore it from there.").arg(win.viewing.name)
+            : ""
+        confirmLabel: qsTr("Move to Trash")
+        onConfirmed: if (win.viewing) {
+            var p = win.viewing.path
+            win.viewing = null
+            Camera.moveToTrash(p)
+        }
+    }
+    Shortcut { sequence: "Escape"
+               enabled: win.viewing !== null || win.countdown > 0
+                        || win.panelOpen
+               onActivated: win.countdown > 0 ? win.cancelCountdown()
+                            : win.viewing !== null ? (win.viewing = null)
+                            : (win.panelOpen = false) }
+    Shortcut { sequence: "Space"
+               enabled: win.viewing === null && !win.panelOpen
+               onActivated: win.countdown > 0 ? win.cancelCountdown()
+                                              : win.shoot() }
+    Shortcut { sequence: "Left"; enabled: win.viewing !== null
+               onActivated: win.stepViewing(-1) }
+    Shortcut { sequence: "Right"; enabled: win.viewing !== null
+               onActivated: win.stepViewing(1) }
+    Shortcut { sequence: "G"; enabled: win.viewing === null
+               onActivated: win.showGrid = !win.showGrid }
+    Shortcut { sequence: "T"; enabled: win.viewing === null
+               onActivated: win.timerSeconds =
+                   win.timerSeconds === 0 ? 3
+                   : (win.timerSeconds === 3 ? 10 : 0) }
+    Shortcut { sequence: "I"; enabled: win.viewing === null
+               onActivated: win.panelOpen = !win.panelOpen }
+    Shortcut { sequence: "Ctrl+R"
