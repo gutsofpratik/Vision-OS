@@ -11,7 +11,11 @@ import GlassPhotos
 // of the current photo, selectable/copyable, gated by the shared
 // Settings pref customize/language-live-text — off hides the
 // entry entirely) and a real edit panel. Edits write a new
-// "-edited" PNG, never overwrite; trash is the system trash. No
+// "-edited" PNG, never overwrite; trash is the system trash.
+// Multi-selection is macOS grammar: Cmd/Ctrl-click toggles,
+// Shift-click ranges from the anchor, Cmd+Shift adds the range,
+// Ctrl+A takes the visible set; batch favourite / add-to-album /
+// trash report partial success honestly (backend counts). No
 // seeded photos, no fake EXIF: every number shown comes from the
 // file/header.
 GlassWindow {
@@ -39,6 +43,15 @@ GlassWindow {
             win.openPhoto(Photos.items[0].path)
             win.panel = "info"
         }
+        if (Photos.qaState === "multiselect" && Photos.items.length > 0) {
+            var paths = []
+            for (var i = 0; i < Math.min(3, Photos.items.length); i++)
+                paths.push(Photos.items[i].path)
+            win.selectedPaths = paths
+            win.anchorPath = paths[0]
+            win.selected = paths[0]
+            win.meta = Photos.metadata(paths[0])
+        }
         if (Photos.qaState === "livetext" && Photos.items.length > 0
                 && Photos.liveTextEnabled) {
             win.openPhoto(Photos.items[0].path)
@@ -48,7 +61,13 @@ GlassWindow {
 
     // ---- state -------------------------------------------------------
     property string current: ""          // viewer path, "" = grid
-    property string selected: ""         // grid selection
+    property string selected: ""         // grid focus (inspector)
+    property var selectedPaths: []       // multi-selection (paths)
+    property string anchorPath: ""       // shift-range anchor
+    readonly property bool multiSelected: win.selectedPaths.length > 1
+    readonly property bool selectionAllFavourite:
+        Photos.favourites.length >= 0
+        && Photos.allFavourites(win.selectedPaths)
     property var meta: ({})
     property string query: ""
     property string sortMode: "name"     // name | date | size
@@ -62,6 +81,7 @@ GlassWindow {
     property real adjContrast: 0
     property real adjSaturation: 0
     property string trashPath: ""
+    property var trashPaths: []          // batch trash (multi)
     property string section: "library" // library|collections|favourites|recent|map|videos|screenshots|people|deleted|album
     property string browseMode: "all"  // years|months|days|all
     property bool sidebarOpen: true
@@ -76,6 +96,12 @@ GlassWindow {
     onCurrentChanged: {
         if (!win.current) {
             win.slideshow = false
+            // Stepping in the viewer may leave the multi-selection
+            // behind; back on the grid the focus must be inside it.
+            if (win.selected && win.selectedPaths.indexOf(win.selected) < 0) {
+                win.selectedPaths = [win.selected]
+                win.anchorPath = win.selected
+            }
             if (win.panel === "edit" || win.panel === "livetext")
                 win.panel = ""
         }
@@ -122,6 +148,7 @@ GlassWindow {
         || win.section === "people" || win.section === "deleted"
     function setSection(sec, album) {
         win.section = sec; win.current = ""
+        win.selectedPaths = []; win.anchorPath = ""; win.selected = ""
         if (album !== undefined) Photos.setAlbum(album)
         win.rebuildRows()
     }
@@ -154,6 +181,70 @@ GlassWindow {
             out.sort(function(a, b) {
                 return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : 1 })
         return out
+    }
+    function visiblePaths() {
+        var items = win.visibleItems(), out = []
+        for (var i = 0; i < items.length; i++) out.push(items[i].path)
+        return out
+    }
+    function isSelectedPath(path) {
+        return win.selectedPaths.indexOf(path) >= 0
+    }
+    // One place selection state changes: set + focus + inspector
+    // metadata stay in step; an empty set clears the focus.
+    function applySelection(paths, focus) {
+        win.selectedPaths = paths
+        if (paths.length === 0) { win.selected = ""; return }
+        win.selected = paths.indexOf(focus) >= 0 ? focus
+                                                 : paths[paths.length - 1]
+        win.meta = Photos.metadata(win.selected)
+    }
+    function clearSelection() {
+        win.selectedPaths = []; win.anchorPath = ""; win.selected = ""
+    }
+    function selectAllVisible() {
+        var paths = win.visiblePaths()
+        if (paths.length === 0) return
+        win.anchorPath = paths[0]
+        win.applySelection(paths, win.selected || paths[0])
+    }
+    // Tile click, macOS grammar. Right-click inside a
+    // multi-selection keeps it (the menu acts on all of it);
+    // right-click outside starts a fresh single selection.
+    function clickTile(path, mouse) {
+        var cmd = (mouse.modifiers & Qt.ControlModifier)
+                  || (mouse.modifiers & Qt.MetaModifier)
+        var shift = mouse.modifiers & Qt.ShiftModifier
+        if (mouse.button === Qt.RightButton) {
+            if (!win.isSelectedPath(path)) {
+                win.anchorPath = path
+                win.applySelection([path], path)
+            } else {
+                win.selected = path
+                win.meta = Photos.metadata(path)
+            }
+            return
+        }
+        if (shift && win.anchorPath) {
+            var ranged = Photos.selectionRange(win.visiblePaths(),
+                                               win.anchorPath, path)
+            win.applySelection(cmd ? Photos.selectionUnion(
+                                         win.selectedPaths, ranged)
+                                   : ranged, path)
+        } else if (cmd) {
+            win.anchorPath = path
+            win.applySelection(Photos.selectionToggle(
+                                   win.selectedPaths, path), path)
+        } else {
+            win.anchorPath = path
+            win.applySelection([path], path)
+        }
+    }
+    function trashSelection() {
+        if (win.selectedPaths.length === 0) return
+        win.trashPaths = win.selectedPaths.slice()
+        win.trashPath = win.selected
+        trashDialog.open()
     }
     // Justified packing: fill each row until the natural height would
     // drop to the target, then scale the whole row to fit exactly.
@@ -258,9 +349,28 @@ GlassWindow {
         flushRow()
         win.rows = result
         win.rowsHeight = y
+        // Selection only ever holds visible photos: narrowing the
+        // search, switching album (cleared in setSection) or a
+        // batch trash drops what left the view; survivors of a
+        // partial trash stay selected so the failure is visible.
+        if (win.selectedPaths.length > 0) {
+            var vis = []
+            for (var v = 0; v < items.length; v++) vis.push(items[v].path)
+            var kept = Photos.selectionPrune(win.selectedPaths, vis)
+            if (kept.length !== win.selectedPaths.length)
+                win.applySelection(kept, win.selected)
+            if (win.anchorPath && vis.indexOf(win.anchorPath) < 0)
+                win.anchorPath = kept.length > 0 ? kept[0] : ""
+        }
     }
     function openPhoto(path) {
         win.current = path
+        // Opening one of a multi-selection keeps the set for the
+        // return to the grid; opening outside it starts fresh.
+        if (!win.isSelectedPath(path)) {
+            win.selectedPaths = [path]
+            win.anchorPath = path
+        }
         win.selected = path
         win.meta = Photos.metadata(path)
         win.zoomScale = 0
@@ -278,7 +388,7 @@ GlassWindow {
                 return
             }
     }
-    function moveSelection(dir) {
+    function moveSelection(dir, extend) {
         var items = win.visibleItems()
         if (items.length === 0) return
         var at = -1
@@ -286,8 +396,16 @@ GlassWindow {
             if (items[i].path === win.selected) at = i
         var next = at < 0 ? 0
                    : Math.max(0, Math.min(items.length - 1, at + dir))
-        win.selected = items[next].path
-        win.meta = Photos.metadata(win.selected)
+        var path = items[next].path
+        if (extend && win.anchorPath) {
+            // Shift+arrow grows/shrinks the anchor range.
+            win.applySelection(Photos.selectionRange(
+                                   win.visiblePaths(),
+                                   win.anchorPath, path), path)
+        } else {
+            win.anchorPath = path
+            win.applySelection([path], path)
+        }
     }
     function step(dir) {
         var items = win.visibleItems()
@@ -340,7 +458,10 @@ GlassWindow {
             c.lineWidth = 1.6
             c.lineCap = "round"; c.lineJoin = "round"
             var k = icon.kind
-            if (k === "heart") {
+            if (k === "check") {
+                c.beginPath(); c.moveTo(4, 9.5); c.lineTo(7.5, 13)
+                c.lineTo(14, 5); c.stroke()
+            } else if (k === "heart") {
                 c.beginPath()
                 c.moveTo(9, 15.5)
                 c.bezierCurveTo(2.5, 11, 2, 7.5, 4, 5)
@@ -902,7 +1023,10 @@ GlassWindow {
                              : win.section === "people" ? qsTr("People & Pets")
                              : win.section === "deleted" ? qsTr("Recently Deleted")
                              : win.albumName
-                        subtitle: win.query
+                        subtitle: win.multiSelected
+                            ? qsTr("%1 selected")
+                                  .arg(win.selectedPaths.length)
+                            : win.query
                             ? qsTr("%1 results for “%2”")
                                   .arg(win.visibleCache.length).arg(win.query)
                             : qsTr("%1 photos").arg(win.visibleCache.length)
@@ -913,14 +1037,38 @@ GlassWindow {
                         anchors.right: parent.right; anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
+                        // Multi-selection actions replace sort/zoom
+                        // (header width is finite at minimum size).
+                        Row { visible: win.multiSelected; spacing: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            GlassButton {
+                                label: win.selectionAllFavourite
+                                       ? qsTr("Unfavourite")
+                                       : qsTr("Favourite")
+                                onClicked: Photos.setFavourites(
+                                    win.selectedPaths,
+                                    !win.selectionAllFavourite) }
+                            GlassButton { id: addToAlbumBtn
+                                label: qsTr("Add to Album…")
+                                onClicked: {
+                                    tileMenu.path = win.selected
+                                    tileMenu.rebuild()
+                                    var pt = addToAlbumBtn.mapToItem(
+                                        win, 0, addToAlbumBtn.height + 6)
+                                    tileMenu.openAt(pt.x, pt.y) } }
+                            GlassButton { label: qsTr("Move to Trash")
+                                onClicked: win.trashSelection() }
+                            GlassButton { label: qsTr("Deselect")
+                                onClicked: win.clearSelection() } }
                         GlassSegmented { equalWidths: false
                             visible: win.browseMode === "all"
+                                     && !win.multiSelected
                             options: [{ label: qsTr("Name"), value: "name" },
                                       { label: qsTr("Date"), value: "date" },
                                       { label: qsTr("Size"), value: "size" }]
                             value: win.sortMode
                             onChanged: v => win.sortMode = v }
-                        GlassGroup { pad: 2
+                        GlassGroup { pad: 2; visible: !win.multiSelected
                             GlassSlider {
                                 width: 104; from: 0.55; to: 1.6
                                 value: win.rowTarget / 200
@@ -1163,18 +1311,37 @@ GlassWindow {
                                             radius: 8; color: "transparent"
                                             border.width: 3
                                             border.color: Theme.accent
-                                            opacity: win.selected
-                                                === tile.modelData.item.path ? 1 : 0
+                                            opacity: win.isSelectedPath(
+                                                tile.modelData.item.path)
+                                                ? 1 : 0
                                             Behavior on opacity { NumberAnimation {
                                                 duration: Theme.fadeMs } } }
+                                        // Check badge once more than one
+                                        // photo is selected (macOS Photos).
+                                        Rectangle {
+                                            visible: win.multiSelected
+                                                && win.isSelectedPath(
+                                                    tile.modelData.item.path)
+                                            anchors.top: parent.top
+                                            anchors.left: parent.left
+                                            anchors.margins: 8
+                                            width: 24; height: 24; radius: 12
+                                            color: Theme.accent
+                                            border.width: 1.5
+                                            border.color: "white"
+                                            Icon { anchors.centerIn: parent
+                                                   width: 14; height: 14
+                                                   kind: "check"
+                                                   stroke: "white" } }
                                         MouseArea {
                                             id: tileArea
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             acceptedButtons: Qt.LeftButton | Qt.RightButton
                                             onClicked: mouse => {
-                                                win.selected = tile.modelData.item.path
-                                                win.meta = Photos.metadata(tile.modelData.item.path)
+                                                win.clickTile(
+                                                    tile.modelData.item.path,
+                                                    mouse)
                                                 if (mouse.button === Qt.RightButton) {
                                                     var p = tile.mapToItem(win, mouse.x, mouse.y)
                                                     tileMenu.path = tile.modelData.item.path
@@ -1182,7 +1349,16 @@ GlassWindow {
                                                     tileMenu.openAt(p.x, p.y)
                                                 }
                                             }
-                                            onDoubleClicked: win.openPhoto(tile.modelData.item.path)
+                                            onDoubleClicked: mouse => {
+                                                // Cmd/Shift double-click is
+                                                // selection, not opening.
+                                                if (!(mouse.modifiers
+                                                      & (Qt.ControlModifier
+                                                         | Qt.MetaModifier
+                                                         | Qt.ShiftModifier)))
+                                                    win.openPhoto(
+                                                        tile.modelData.item.path)
+                                            }
                                         }
                                     }
                                 }
@@ -1546,7 +1722,8 @@ GlassWindow {
                                         color: Theme.separator }
                             GlassButton {
                                 label: qsTr("Move to Trash"); danger: true
-                                onClicked: { win.trashPath = win.current
+                                onClicked: { win.trashPaths = []
+                                             win.trashPath = win.current
                                              trashDialog.open() }
                             }
                             Text {
@@ -1688,9 +1865,19 @@ GlassWindow {
         id: tileMenu
         property string path: ""
         function rebuild() {
+            // Right-click inside a multi-selection: batch labels
+            // with the real count; Open/Live Text/Reveal stay
+            // about the clicked photo and say so by staying singular.
+            var multi = win.multiSelected
+                        && win.isSelectedPath(tileMenu.path)
+            var n = win.selectedPaths.length
             var items = [
                 { label: qsTr("Open"), id: "open", shortcut: "Return" },
-                { label: qsTr("Favourite"), id: "fav" }
+                { label: multi
+                         ? (win.selectionAllFavourite
+                            ? qsTr("Unfavourite %1 Photos").arg(n)
+                            : qsTr("Favourite %1 Photos").arg(n))
+                         : qsTr("Favourite"), id: "fav" }
             ]
             // Same gate as the toolbar: off pref, no entry at all.
             if (Photos.liveTextEnabled)
@@ -1700,13 +1887,18 @@ GlassWindow {
             var albums = Photos.albums
             for (var i = 0; i < albums.length; i++)
                 if (albums[i].path.indexOf("/") === 0)
-                    items.push({ label: qsTr("Add to \u201c%1\u201d")
-                                     .arg(albums[i].name),
+                    items.push({ label: multi
+                                     ? qsTr("Add %1 Photos to \u201c%2\u201d")
+                                           .arg(n).arg(albums[i].name)
+                                     : qsTr("Add to \u201c%1\u201d")
+                                           .arg(albums[i].name),
                                  id: "album:" + albums[i].path })
             items.push({ separator: true })
             items.push({ label: qsTr("Show in Folder"), id: "reveal" })
-            items.push({ label: qsTr("Move to Trash"), id: "trash",
-                         danger: true })
+            items.push({ label: multi
+                             ? qsTr("Move %1 Photos to Trash").arg(n)
+                             : qsTr("Move to Trash"), id: "trash",
+                         danger: true, shortcut: "Ctrl+Delete" })
             tileMenu.model = items
         }
         onTriggered: (index, id) => {
@@ -1715,14 +1907,33 @@ GlassWindow {
                 win.openPhoto(tileMenu.path)
                 win.openLiveText()
             }
-            else if (id === "fav") Photos.toggleFavourite(tileMenu.path)
-            else if (id.indexOf("album:") === 0)
-                Photos.copyToAlbum(tileMenu.path, id.substring(6))
+            else if (id === "fav") {
+                if (win.multiSelected
+                        && win.isSelectedPath(tileMenu.path))
+                    Photos.setFavourites(win.selectedPaths,
+                                         !win.selectionAllFavourite)
+                else
+                    Photos.toggleFavourite(tileMenu.path)
+            }
+            else if (id.indexOf("album:") === 0) {
+                if (win.multiSelected
+                        && win.isSelectedPath(tileMenu.path))
+                    Photos.copyManyToAlbum(win.selectedPaths,
+                                           id.substring(6))
+                else
+                    Photos.copyToAlbum(tileMenu.path, id.substring(6))
+            }
             else if (id === "reveal") Photos.revealInFolder(tileMenu.path)
             else if (id === "trash") {
-                win.trashPath = tileMenu.path
-                win.meta = Photos.metadata(tileMenu.path)
-                trashDialog.open()
+                if (win.multiSelected
+                        && win.isSelectedPath(tileMenu.path)) {
+                    win.trashSelection()
+                } else {
+                    win.trashPaths = []
+                    win.trashPath = tileMenu.path
+                    win.meta = Photos.metadata(tileMenu.path)
+                    trashDialog.open()
+                }
             }
         }
     }
@@ -1770,15 +1981,28 @@ GlassWindow {
         id: trashDialog
         destructive: true
         title: qsTr("Move to Trash?")
-        message: qsTr("“%1” will move to the system trash. "
-                      + "You can restore it from there.").arg(win.meta.name || "")
+        message: win.trashPaths.length > 1
+                 ? qsTr("%1 photos will move to the system trash. "
+                        + "You can restore them from there.")
+                       .arg(win.trashPaths.length)
+                 : qsTr("“%1” will move to the system trash. "
+                        + "You can restore it from there.")
+                       .arg(win.meta.name || "")
         confirmLabel: qsTr("Move to Trash")
         onConfirmed: {
+            var paths = win.trashPaths
             var path = win.trashPath || win.current
-            if (win.current === path) win.current = ""
-            if (win.selected === path) win.selected = ""
+            win.trashPaths = []
             win.trashPath = ""
-            Photos.moveToTrash(path)
+            if (paths.length > 1) {
+                if (paths.indexOf(win.current) >= 0) win.current = ""
+                // Pruning on refresh drops the trashed from the
+                // selection; any that failed stay selected.
+                Photos.moveManyToTrash(paths)
+            } else {
+                if (win.current === path) win.current = ""
+                Photos.moveToTrash(path)
+            }
         }
     }
 
@@ -1789,9 +2013,23 @@ GlassWindow {
     Shortcut { sequence: "Escape"; enabled: !!win.current
                onActivated: win.current = "" }
     Shortcut { sequence: "Escape"
-               enabled: !win.current && win.query.length > 0
+               enabled: !win.current && win.multiSelected
+                        && !newAlbumSheet.visible && !trashDialog.shown
+               onActivated: win.clearSelection() }
+    Shortcut { sequence: "Escape"
+               enabled: !win.current && !win.multiSelected
+                        && win.query.length > 0
                         && !newAlbumSheet.visible && !trashDialog.shown
                onActivated: searchPill.text = "" }
+    Shortcut { sequence: "Ctrl+A"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare()
+               onActivated: win.selectAllVisible() }
+    Shortcut { sequence: "Ctrl+Delete"
+               enabled: !win.current && win.gridSection
+                        && win.selectedPaths.length > 0
+                        && !searchPill.focused && win.focusIsBare()
+               onActivated: win.trashSelection() }
     Shortcut { sequence: "Return"
                enabled: !win.current && win.gridSection && win.selected.length > 0
                         && win.focusIsBare()
@@ -1800,11 +2038,19 @@ GlassWindow {
     Shortcut { sequence: "Left"
                enabled: !win.current && win.gridSection
                         && !searchPill.focused && win.focusIsBare()
-               onActivated: win.moveSelection(-1) }
+               onActivated: win.moveSelection(-1, false) }
+    Shortcut { sequence: "Shift+Left"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare()
+               onActivated: win.moveSelection(-1, true) }
     Shortcut { sequence: "Right"
                enabled: !win.current && win.gridSection
                         && !searchPill.focused && win.focusIsBare()
-               onActivated: win.moveSelection(1) }
+               onActivated: win.moveSelection(1, false) }
+    Shortcut { sequence: "Shift+Right"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare()
+               onActivated: win.moveSelection(1, true) }
     Shortcut { sequence: "Space"
                enabled: !win.current && win.gridSection && win.selected.length > 0
                         && !searchPill.focused && !newAlbumSheet.visible
