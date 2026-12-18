@@ -30,7 +30,7 @@ paths, device/fifo entries, link entries pointing outside, entries
 writing through an earlier link, and zip archives containing
 symlinks (targets unverifiable from a zip listing). Nothing is
 written when refused — harness-verified. Password-protected
-archives are not supported and are labelled as such.
+zip/7z archives pause for their password (see below).
 
 Build order: `glass-ui` first, then this package
 (`packaging/glass-archive/PKGBUILD`). Joins
@@ -80,3 +80,23 @@ tests/run-create-test.sh 14/14 PASS + run-conflict-test.sh still ALL
 PASS over real zip/tar.gz/7z. Still missing: extract probe blocks
 the UI thread, 7z symlink targets not verified, password archives
 unsupported.
+
+Password archives (Dec 19, 2026, app-depth chunk C): encrypted
+zip/7z now work. Header-encrypted 7z pauses on list; non-header 7z
+(entries flagged `Encrypted = +`, labelled password-protected in
+the header) and zip (detected via `zipinfo -v` file security
+status, "not encrypted" excluded) pause on extract/verify —
+before anything is written. The dialog retries in place on a wrong
+password; Cancel writes nothing. The password is fed to 7z on
+stdin (repeated, since 7z re-prompts per encrypted zip entry and
+blocks on EOF), never on argv (encrypted zip extract/verify run
+through 7z instead of `unzip -P`), never logged or persisted; it
+is kept in memory per archive path for the session so list ->
+extract does not re-ask, and forgotten on cancel/wrong attempt.
+Creating encrypted archives is not offered. Verified:
+tests/run-password-test.sh 21/21 PASS over real header/non-header
+7z + password zip fixtures, conflict + create suites still ALL
+PASS, targeted compile, qmllint 0, offscreen password-dialog
+screenshot (`--qa-password <archive>`). Still missing: extract
+probe blocks the UI thread, 7z symlink targets not verified from
+the listing, creating encrypted archives.
