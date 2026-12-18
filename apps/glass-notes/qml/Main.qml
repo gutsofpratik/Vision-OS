@@ -886,3 +886,10 @@ GlassWindow {
         message: qsTr("This cannot be undone.")
         confirmLabel: qsTr("Delete forever"); cancelLabel: qsTr("Cancel")
         onConfirmed: { Notes.purgeNote(win.selectedId)
+                       win.selectAfterRemoval() } }
+    GlassDialog { id: emptyTrashDialog; destructive: true
+        title: qsTr("Empty Recently Deleted?")
+        message: qsTr("Every note in Recently Deleted is erased forever.")
+        confirmLabel: qsTr("Empty"); cancelLabel: qsTr("Cancel")
+        onConfirmed: { Notes.emptyTrash(); win.selectAfterRemoval() } }
+}
