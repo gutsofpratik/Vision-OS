@@ -45,40 +45,72 @@ GlassWindow {
                                         || win.tab === "disk"
     function setTab(id) {
         win.tab = id; win.selectedPid = -1
-        win.sortKey = id === "memory" ? "rssKb" : id === "energy" ? "cpuTimeSec"
-                    : id === "disk" ? "ioWriteKb" : id === "network" ? "rateKb" : "cpu"
+        win.sortKey = win.defaultSortKey()
         win.sortAsc = false
     }
+    // Column chooser (macOS: right-click a column header). The
+    // backend owns the catalog/defaults/persistence (src/columns.*);
+    // QML owns labels, widths and the numeric sort companion key.
+    function columnDef(key) {
+        var defs = {
+            "name":       { label: win.tab === "network" ? qsTr("Interface")
+                                                         : qsTr("Process Name"), w: 0 },
+            "cpu":        { label: qsTr("% CPU"), w: 90, num: true },
+            "cpuTimeSec": { label: qsTr("CPU Time"), w: 110, num: true },
+            "rssKb":      { label: qsTr("Memory"), w: 110, num: true },
+            "memPercent": { label: qsTr("% Memory"), w: 96, num: true },
+            "threads":    { label: qsTr("Threads"), w: 84, num: true },
+            "ioReadKb":   { label: qsTr("Bytes Read"), w: 120, num: true },
+            "ioWriteKb":  { label: qsTr("Bytes Written"), w: 130, num: true },
+            "ioRate":     { label: qsTr("I/O /s"), w: 110, num: true, sort: "ioRateKb" },
+            "state":      { label: qsTr("State"), w: 104 },
+            "user":       { label: qsTr("User"), w: 116 },
+            "pid":        { label: qsTr("PID"), w: 72, num: true },
+            "ppid":       { label: qsTr("Parent PID"), w: 92, num: true },
+            "rxRate":     { label: qsTr("Received /s"), w: 120, num: true, sort: "rxRateKb" },
+            "txRate":     { label: qsTr("Sent /s"), w: 120, num: true, sort: "txRateKb" },
+            "rxTotal":    { label: qsTr("Received"), w: 120, num: true, sort: "rxTotalKb" },
+            "txTotal":    { label: qsTr("Sent"), w: 120, num: true, sort: "txTotalKb" },
+            "packets":    { label: qsTr("Packets"), w: 170, num: true, sort: "packetsTotal" },
+            "errors":     { label: qsTr("Errors"), w: 150, num: true, sort: "errorsTotal" },
+            "dropped":    { label: qsTr("Dropped"), w: 150, num: true, sort: "droppedTotal" },
+            "mtu":        { label: qsTr("MTU"), w: 72, num: true },
+            "operstate":  { label: qsTr("Link State"), w: 104 } }
+        var d = defs[key] || { label: key, w: 110 }
+        d.key = key
+        if (!d.sort) d.sort = key
+        return d
+    }
     function columns() {
-        if (win.tab === "network") return [
-            { key: "name", label: qsTr("Interface"), w: 0 },
-            { key: "rxRate", label: qsTr("Received /s"), w: 120, num: true },
-            { key: "txRate", label: qsTr("Sent /s"), w: 120, num: true },
-            { key: "rxTotal", label: qsTr("Received"), w: 120, num: true },
-            { key: "txTotal", label: qsTr("Sent"), w: 120, num: true },
-            { key: "packets", label: qsTr("Packets"), w: 170, num: true } ]
-        var tail = [ { key: "user", label: qsTr("User"), w: 116 },
-                     { key: "pid", label: qsTr("PID"), w: 72, num: true } ]
-        if (win.tab === "memory") return [
-            { key: "name", label: qsTr("Process Name"), w: 0 },
-            { key: "rssKb", label: qsTr("Memory"), w: 110, num: true },
-            { key: "memPercent", label: qsTr("% Memory"), w: 96, num: true },
-            { key: "threads", label: qsTr("Threads"), w: 84, num: true } ].concat(tail)
-        if (win.tab === "energy") return [
-            { key: "name", label: qsTr("Process Name"), w: 0 },
-            { key: "cpuTimeSec", label: qsTr("CPU Time"), w: 110, num: true },
-            { key: "cpu", label: qsTr("% CPU"), w: 90, num: true },
-            { key: "threads", label: qsTr("Threads"), w: 84, num: true } ].concat(tail)
-        if (win.tab === "disk") return [
-            { key: "name", label: qsTr("Process Name"), w: 0 },
-            { key: "ioReadKb", label: qsTr("Bytes Read"), w: 120, num: true },
-            { key: "ioWriteKb", label: qsTr("Bytes Written"), w: 130, num: true },
-            { key: "ioRate", label: qsTr("I/O /s"), w: 110, num: true } ].concat(tail)
-        return [
-            { key: "name", label: qsTr("Process Name"), w: 0 },
-            { key: "cpu", label: qsTr("% CPU"), w: 90, num: true },
-            { key: "cpuTimeSec", label: qsTr("CPU Time"), w: 110, num: true },
-            { key: "threads", label: qsTr("Threads"), w: 84, num: true } ].concat(tail)
+        var keys = Mon.visibleColumns[win.tab] || Mon.defaultColumns(win.tab)
+        return Array.from(keys).map(function(k) { return win.columnDef(k) })
+    }
+    function defaultSortKey() {
+        return win.tab === "memory" ? "rssKb" : win.tab === "energy" ? "cpuTimeSec"
+             : win.tab === "disk" ? "ioWriteKb" : win.tab === "network" ? "rateKb" : "cpu"
+    }
+    function columnMenuModel() {
+        var visible = Mon.visibleColumns[win.tab] || []
+        var model = Array.from(Mon.columnCatalog(win.tab)).map(function(k) {
+            var locked = k === "name"
+            return { label: win.columnDef(k).label, id: "col:" + k,
+                     checked: visible.indexOf(k) >= 0,
+                     enabled: !locked,
+                     why: locked ? qsTr("Always shown") : undefined } })
+        var isDefault = JSON.stringify(Array.from(visible))
+                        === JSON.stringify(Array.from(Mon.defaultColumns(win.tab)))
+        model.push({ separator: true })
+        model.push({ label: qsTr("Reset Columns"), id: "resetCols",
+                     enabled: !isDefault,
+                     why: isDefault ? qsTr("Already the default") : undefined })
+        return model
+    }
+    function stateWord(code) {
+        var words = { "R": qsTr("Running"), "S": qsTr("Sleeping"),
+                      "D": qsTr("Disk sleep"), "Z": qsTr("Zombie"),
+                      "T": qsTr("Stopped"), "t": qsTr("Tracing stop"),
+                      "X": qsTr("Dead"), "I": qsTr("Idle") }
+        return words[code] || code || "—"
     }
     function cellText(p, key) {
         if (key === "name") return p.name + (p.state && p.state !== "S" && p.state !== "R"
@@ -89,6 +121,8 @@ GlassWindow {
         if (key === "cpuTimeSec") return p.cpuTime
         if (key === "ioReadKb") return p.ioRead
         if (key === "ioWriteKb") return p.ioWrite
+        if (key === "state") return win.stateWord(p.state)
+        if (key === "mtu") return p.mtu > 0 ? String(p.mtu) : "—"
         return String(p[key] !== undefined ? p[key] : "")
     }
     function rows() {
@@ -334,7 +368,9 @@ GlassWindow {
               enabled: win.selectedPid > 0, why: qsTr("Select a process first") },
             { label: qsTr("Resume Selected"), id: "continue",
               enabled: win.selectedPid > 0, why: qsTr("Select a process first") },
-            { label: qsTr("Export Process List (CSV)"), id: "export" } ]
+            { label: qsTr("Export Process List (CSV)"), id: "export" },
+            { separator: true },
+            { label: qsTr("Columns…"), id: "columns" } ]
         onTriggered: (index, id) => {
             if (id === "mine" || id === "all") win.viewFilter = id
             else if (id === "i1") { refreshTimer.interval = 1000; refreshTimer.running = true }
@@ -342,7 +378,25 @@ GlassWindow {
             else if (id === "i5") { refreshTimer.interval = 5000; refreshTimer.running = true }
             else if (id === "pause") refreshTimer.running = false
             else if (id === "stop" || id === "continue") Mon.signalProcess(win.selectedPid, id)
-            else if (id === "export") Mon.exportCsv() } }
+            else if (id === "export") Mon.exportCsv()
+            else if (id === "columns") {
+                const p = moreBtn.mapToItem(null, 0, moreBtn.height)
+                columnMenu.model = win.columnMenuModel()
+                columnMenu.openAt(p.x - 180, p.y + 6) } } }
+    // Right-click a column header (or View options > Columns…):
+    // checkmarked chooser, persisted per tab by the backend.
+    GlassContextMenu { id: columnMenu
+        onTriggered: (index, id) => {
+            if (id === "resetCols") {
+                Mon.resetColumns(win.tab)
+                win.sortKey = win.defaultSortKey(); win.sortAsc = false
+            } else if (id.indexOf("col:") === 0) {
+                var key = id.slice(4)
+                var wasVisible = (Mon.visibleColumns[win.tab] || []).indexOf(key) >= 0
+                if (Mon.toggleColumn(win.tab, key) && wasVisible
+                        && win.sortKey === win.columnDef(key).sort) {
+                    // Never sort by a column that just disappeared.
+                    win.sortKey = win.defaultSortKey(); win.sortAsc = false } } } }
     GlassSheet { id: inspectorSheet; title: qsTr("Process Inspector")
         sheetWidth: 560; sheetHeight: 452
         Column { spacing: 12; width: parent.width
@@ -440,14 +494,15 @@ GlassWindow {
         anchors.top: parent.top; anchors.topMargin: win.toolbarHeight + 2
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: 20; anchors.rightMargin: 20; height: 28; z: 1
+        clip: true
         Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: 1
                     color: Theme.separator }
         Row { anchors.fill: parent
             Repeater { model: win.columns()
                 delegate: Item { id: hcell; required property var modelData
                     width: hcell.modelData.w > 0 ? hcell.modelData.w
-                        : header.width - win.columns().reduce(
-                              function(s, c) { return s + c.w }, 0)
+                        : Math.max(140, header.width - win.columns().reduce(
+                              function(s, c) { return s + c.w }, 0))
                     height: header.height
                     Row { anchors.verticalCenter: parent.verticalCenter
                           anchors.right: hcell.modelData.num ? parent.right : undefined
@@ -458,20 +513,30 @@ GlassWindow {
                         Text { text: hcell.modelData.label
                                width: Math.min(implicitWidth, hcell.width - 30)
                                elide: Text.ElideRight
-                               color: win.sortKey === hcell.modelData.key
+                               color: win.sortKey === hcell.modelData.sort
                                       ? Theme.text : Theme.muted
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                font.weight: Font.DemiBold }
-                        GlassIcon { visible: win.sortKey === hcell.modelData.key
+                        GlassIcon { visible: win.sortKey === hcell.modelData.sort
                                     name: "chevron-down"; width: 11; height: 11
                                     rotation: win.sortAsc ? 180 : 0
                                     color: Theme.muted
                                     anchors.verticalCenter: parent.verticalCenter } }
-                    MouseArea { anchors.fill: parent; onClicked: {
-                        if (win.sortKey === hcell.modelData.key) win.sortAsc = !win.sortAsc
-                        else { win.sortKey = hcell.modelData.key
-                               win.sortAsc = hcell.modelData.key === "name" } } } } } }
+                    MouseArea { anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onClicked: function(mouse) {
+                            if (mouse.button === Qt.RightButton) {
+                                var p = hcell.mapToItem(null, mouse.x, mouse.y)
+                                columnMenu.model = win.columnMenuModel()
+                                columnMenu.openAt(p.x, p.y + 6)
+                            } else if (win.sortKey === hcell.modelData.sort)
+                                win.sortAsc = !win.sortAsc
+                            else { win.sortKey = hcell.modelData.sort
+                                   win.sortAsc = hcell.modelData.key === "name"
+                                                 || hcell.modelData.key === "user"
+                                                 || hcell.modelData.key === "state"
+                                                 || hcell.modelData.key === "operstate" } } } } } }
     }
 
     // ---- Table: alternating rows, no gridlines, tabular numbers -----
@@ -505,8 +570,8 @@ GlassWindow {
                 Repeater { model: win.columns()
                     delegate: Item { id: cell; required property var modelData
                         width: cell.modelData.w > 0 ? cell.modelData.w
-                            : table.width - win.columns().reduce(
-                                  function(s, c) { return s + c.w }, 0)
+                            : Math.max(140, table.width - win.columns().reduce(
+                                  function(s, c) { return s + c.w }, 0))
                         height: row.height
                         Text { anchors.verticalCenter: parent.verticalCenter
                                anchors.right: cell.modelData.num ? parent.right : undefined
