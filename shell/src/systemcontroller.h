@@ -125,6 +125,23 @@ public:
     // spd-say/espeak. Returns false when the row is off, the word
     // is empty/oversized, or no speech tool is installed.
     Q_INVOKABLE bool speakTypingFeedback(const QString& word);
+    // Settings > Accessibility > Type to speak: the shell's
+    // Accessibility panel calls this with the typed text; gated
+    // here by the shared a11y pref, spoken with the shared
+    // voice/rate via spd-say/espeak. False when the row is off,
+    // the text is empty, or no speech tool is installed.
+    Q_INVOKABLE bool speakTyped(const QString& text);
+    // Settings > Accessibility > Accessibility Shortcut panel
+    // toggles. Screen reader mirrors the Settings backend exactly
+    // (kaccessrc flag + Orca autostart entry + start/stop Orca;
+    // false when Orca is not installed). Zoom is the KWin zoom
+    // effect (kwinrc [Plugins] zoomEnabled + reconfigure), the
+    // same store the Settings Zoom row writes. State is re-read
+    // from those stores, never cached or faked.
+    Q_INVOKABLE bool screenReaderEnabled() const;
+    Q_INVOKABLE bool setScreenReader(bool on);
+    Q_INVOKABLE bool zoomEffectEnabled() const;
+    Q_INVOKABLE bool setZoomEffect(bool on);
 signals:
     void changed();
     void authFinished(bool ok, const QString& message);
