@@ -6,6 +6,7 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QVector>
+#include <QSet>
 class NotificationAdaptor;
 // Notification centre + banner store, and the shell's
 // org.freedesktop.Notifications D-Bus server (via NotificationAdaptor).
@@ -34,6 +35,15 @@ class NotificationAdaptor;
 // the summary of notifications that break through Focus, via
 // spd-say/espeak when installed.
 // Snoozed items leave the centre list until they wake.
+// Scheduled summary (Settings > Notifications): low/normal,
+// non-time-sensitive banners are held and delivered together at
+// the top of the hour (critical/time-sensitive/call/IM banner
+// immediately; turning the row off releases held banners).
+// Display sleeping: while every connected DRM connector reports
+// DPMS off, non-critical banners wait for wake unless the
+// "when the display is sleeping" row allows them.
+// Login items: a new ~/.config/autostart entry posts a banner
+// when Settings > Login Items > Notify is on (default).
 class NotificationServer : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Notifications)
@@ -118,6 +128,8 @@ private:
         bool sound = true;            // banner plays the alert earcon
         QString previews;          // "" = inherit the global policy
         QString grouping = QStringLiteral("Automatic");
+        bool summaryHeld = false;  // waiting for the hourly summary
+        bool sleepHeld = false;    // waiting for the display to wake
     };
     struct AppPolicy {
         bool allow = true;
@@ -138,6 +150,9 @@ private:
     void tick();
     void seedDemoIfRequested();
     void reloadFocus();          // shared store -> effective mode
+    bool displaySleeping() const;
+    void releaseHeld(bool summary, bool sleep);
+    void checkLoginItems();
     bool breakthrough(const Item& it) const;
     void speakAnnouncement(const Item& it) const;
     QVector<Item> m_items;      // newest first
@@ -148,6 +163,11 @@ private:
     bool m_timeSensitive = true, m_hideBadges = false, m_dimLock = false;
     QString m_showPreviews = QStringLiteral("When unlocked");
     bool m_showOnLock = true;
+    bool m_scheduledSummary = false;
+    bool m_allowWhileSleeping = false;
+    int m_lastSummaryHour = -1;
+    QFileSystemWatcher m_autostartWatcher;
+    QSet<QString> m_knownAutostart;
     QFileSystemWatcher m_focusWatcher;
     bool m_registered = false;
     QString m_serviceError;
