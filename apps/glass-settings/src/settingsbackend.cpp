@@ -2133,6 +2133,40 @@ void SettingsBackend::listKnownWifi(std::function<void()> done) {
                            mb[QStringLiteral("name")].toString().toLower();
                 });
                 m_knownWifi = *rows;
+                // Known-network order from the same re-read (see
+                // header): equal priorities = Strongest signal,
+                // priority following timestamp = Most recent,
+                // anything else = Manual order. Hotspot excluded;
+                // profiles whose priority could not be read do not
+                // vote. Fewer than two voting profiles is equal by
+                // definition, never a guessed manual order.
+                {
+                    QVector<QPair<qint64, int>> votes;
+                    for (const QVariant& v : *rows) {
+                        const QVariantMap m = v.toMap();
+                        if (m[QStringLiteral("name")].toString()
+                                == QStringLiteral("Hotspot")
+                            || !m.contains(QStringLiteral("priority")))
+                            continue;
+                        votes.append({
+                            m.value(QStringLiteral("timestamp"))
+                                .toLongLong(),
+                            m[QStringLiteral("priority")].toInt()});
+                    }
+                    bool allEqual = true, byRecency = votes.size() > 1;
+                    for (int a = 0; a < votes.size(); ++a)
+                        for (int b = 0; b < votes.size(); ++b) {
+                            if (votes[a].second != votes[b].second)
+                                allEqual = false;
+                            if (votes[a].first > votes[b].first
+                                && votes[a].second < votes[b].second)
+                                byRecency = false;
+                        }
+                    m_knownWifiOrder = allEqual
+                        ? tr("Strongest signal")
+                        : byRecency ? tr("Most recent")
+                                    : tr("Manual order");
+                }
                 m_knownWifiBusy = false;
                 emit knownWifiChanged();
                 if (done) done();
@@ -2142,16 +2176,30 @@ void SettingsBackend::listKnownWifi(std::function<void()> done) {
                 rows->at(i).toMap()[QStringLiteral("uuid")].toString();
             run(QStringLiteral("nmcli"),
                 {QStringLiteral("-g"),
-                 QStringLiteral("802-11-wireless.ssid"),
+                 QStringLiteral("802-11-wireless.ssid,"
+                                "connection.autoconnect-priority,"
+                                "connection.timestamp"),
                  QStringLiteral("connection"), QStringLiteral("show"),
                  QStringLiteral("uuid"), uuid},
                 8000, kNmHint,
                 [rows, step, i](const CmdResult& r2) {
                 if (r2.ok) {
-                    QString ssid = r2.out.split(QLatin1Char('\n')).first();
+                    const QStringList vals =
+                        r2.out.split(QLatin1Char('\n'));
+                    QString ssid = vals.value(0);
                     if (ssid.endsWith(QLatin1Char('\r'))) ssid.chop(1);
                     QVariantMap m = rows->at(i).toMap();
                     m[QStringLiteral("ssid")] = ssid;
+                    bool okPrio = false, okTs = false;
+                    const int prio =
+                        vals.value(1).trimmed().toInt(&okPrio);
+                    const qint64 ts =
+                        vals.value(2).trimmed().toLongLong(&okTs);
+                    if (okPrio)
+                        m[QStringLiteral("priority")] = prio;
+                    if (okTs)
+                        m[QStringLiteral("timestamp")] =
+                            QVariant::fromValue<qint64>(ts);
                     (*rows)[i] = m;
                 }
                 (*step)(i + 1);
@@ -2237,6 +2285,140 @@ void SettingsBackend::setKnownWifiAutoJoin(const QString& uuid, bool on) {
                 emit knownWifiChanged();
             });
         });
+    });
+}
+
+void SettingsBackend::setKnownWifiOrder(const QString& label) {
+    if (label != tr("Strongest signal") && label != tr("Most recent")
+        && label != tr("Manual order")) {
+        m_knownWifiError = tr("Unknown known-network order: %1")
+                               .arg(label);
+        emit knownWifiChanged();
+        return;
+    }
+    if (m_knownWifiBusy) return;
+    m_knownWifiBusy = true; m_knownWifiError.clear();
+    emit knownWifiChanged();
+    // Fresh profile list + per-profile priority/timestamp: the
+    // order must apply to the profiles NetworkManager holds now.
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("NAME,UUID,TYPE"),
+         QStringLiteral("connection"), QStringLiteral("show")},
+        10000, kNmHint, [this, label](const CmdResult& r) {
+        if (!r.ok) {
+            m_knownWifiBusy = false; m_knownWifiError = r.error;
+            emit knownWifiChanged(); return;
+        }
+        struct Prof { QString name, uuid; int prio = 0;
+                      qint64 ts = 0; };
+        auto profs = std::make_shared<QVector<Prof>>();
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = splitTerse(line);
+            if (f.size() < 3
+                || f.at(2) != QStringLiteral("802-11-wireless")
+                || f.at(0) == QStringLiteral("Hotspot"))
+                continue; // never prioritise the hotspot profile
+            profs->append({f.at(0), f.at(1), 0, 0});
+        }
+        if (profs->isEmpty()) {
+            m_knownWifiBusy = false;
+            m_knownWifiError = tr(
+                "No saved Wi-Fi networks yet — join a network "
+                "first, then the known-network order applies to it.");
+            emit knownWifiChanged(); return;
+        }
+        auto step = std::make_shared<std::function<void(int)>>();
+        *step = [this, label, profs, step](int i) {
+            if (i < profs->size()) {
+                run(QStringLiteral("nmcli"),
+                    {QStringLiteral("-g"),
+                     QStringLiteral("connection.autoconnect-priority,"
+                                    "connection.timestamp"),
+                     QStringLiteral("connection"),
+                     QStringLiteral("show"), QStringLiteral("uuid"),
+                     profs->at(i).uuid},
+                    8000, kNmHint,
+                    [profs, step, i](const CmdResult& r2) {
+                    if (r2.ok) {
+                        const QStringList vals =
+                            r2.out.split(QLatin1Char('\n'));
+                        (*profs)[i].prio =
+                            vals.value(0).trimmed().toInt();
+                        (*profs)[i].ts =
+                            vals.value(1).trimmed().toLongLong();
+                    }
+                    (*step)(i + 1);
+                });
+                return;
+            }
+            // Centre on the current median priority so Service
+            // order's Ethernet/Wi-Fi separation (+10/-10) survives;
+            // offsets clamp to +/-4 however many networks exist.
+            QVector<int> prios;
+            for (const Prof& pr : *profs) prios.append(pr.prio);
+            std::sort(prios.begin(), prios.end());
+            const int base = prios.at(prios.size() / 2);
+            QVector<Prof> ranked = *profs;
+            if (label == tr("Most recent"))
+                std::sort(ranked.begin(), ranked.end(),
+                          [](const Prof& a, const Prof& b) {
+                              return a.ts > b.ts; });
+            else if (label == tr("Manual order"))
+                std::sort(ranked.begin(), ranked.end(),
+                          [](const Prof& a, const Prof& b) {
+                              return a.name.toLower()
+                                     < b.name.toLower(); });
+            const int n = ranked.size();
+            auto jobs = std::make_shared<QVector<QStringList>>();
+            for (int rank = 0; rank < n; ++rank) {
+                const int offset = label == tr("Strongest signal")
+                    ? 0
+                    : qBound(-4, qRound((n - 1) / 2.0 - rank), 4);
+                jobs->append({ranked.at(rank).uuid,
+                              QString::number(base + offset)});
+            }
+            auto write = std::make_shared<std::function<void(int)>>();
+            auto errors = std::make_shared<QStringList>();
+            *write = [this, label, jobs, write, errors](int j) {
+                if (j < jobs->size()) {
+                    run(QStringLiteral("nmcli"),
+                        {QStringLiteral("connection"),
+                         QStringLiteral("modify"),
+                         QStringLiteral("uuid"), jobs->at(j).at(0),
+                         QStringLiteral("connection."
+                                        "autoconnect-priority"),
+                         jobs->at(j).at(1)},
+                        15000, kNmHint,
+                        [write, errors, j](const CmdResult& r3) {
+                        if (!r3.ok) errors->append(r3.error);
+                        (*write)(j + 1);
+                    });
+                    return;
+                }
+                const QString writeError = errors->join(
+                    QLatin1Char('\n'));
+                // Settle on the re-read list + derived order, never
+                // the writes' word alone. Manual order may derive
+                // as Most recent when the frozen list order happens
+                // to match recency — same effective order, no error.
+                listKnownWifi([this, label, writeError] {
+                    if (!writeError.isEmpty())
+                        m_knownWifiError = writeError;
+                    else if (m_knownWifiOrder != label
+                             && label != tr("Manual order"))
+                        m_knownWifiError = tr(
+                            "Known-network order was set to %1, but "
+                            "NetworkManager's priorities still read "
+                            "as %2.")
+                            .arg(label, m_knownWifiOrder);
+                    emit knownWifiChanged();
+                });
+            };
+            (*write)(0);
+        };
+        (*step)(0);
     });
 }
 

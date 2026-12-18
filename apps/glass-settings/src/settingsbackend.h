@@ -158,6 +158,13 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool knownWifiBusy READ knownWifiBusy NOTIFY knownWifiChanged)
     Q_PROPERTY(QString knownWifiError READ knownWifiError NOTIFY knownWifiChanged)
     Q_PROPERTY(QVariantList knownWifiNetworks READ knownWifiNetworks NOTIFY knownWifiChanged)
+    // Known-network order derived from the saved profiles'
+    // autoconnect priorities + timestamps on every known-list
+    // read: "Strongest signal" (all priorities equal, NM chooses)
+    // | "Most recent" (priority follows last-joined time) |
+    // "Manual order" (priorities differ some other way). Empty
+    // until the first read lands.
+    Q_PROPERTY(QString knownWifiOrder READ knownWifiOrder NOTIFY knownWifiChanged)
     // Default apps (xdg): current id + display name per role and the
     // candidate .desktop apps for that role [{id, name}].
     Q_PROPERTY(bool defaultsBusy READ defaultsBusy NOTIFY defaultsChanged)
@@ -393,9 +400,21 @@ public:
     bool knownWifiBusy() const { return m_knownWifiBusy; }
     QString knownWifiError() const { return m_knownWifiError; }
     QVariantList knownWifiNetworks() const { return m_knownWifi; }
+    QString knownWifiOrder() const { return m_knownWifiOrder; }
     Q_INVOKABLE void refreshKnownWifi();
     Q_INVOKABLE void forgetKnownWifi(const QString& uuid);
     Q_INVOKABLE void setKnownWifiAutoJoin(const QString& uuid, bool on);
+    // Known-network order (Wi-Fi > Known Networks > Preferred
+    // order, and Advanced > Known-network order — one setting):
+    // writes connection.autoconnect-priority on every saved Wi-Fi
+    // profile (Hotspot excluded), centred on the current median
+    // priority so Service order's Ethernet/Wi-Fi separation is
+    // preserved. Strongest signal = all equal; Most recent =
+    // newer profile timestamp, higher priority; Manual order =
+    // freeze the Known Networks list order (by name) as
+    // priorities. Settled on the listKnownWifi re-read; no saved
+    // networks is an honest error, never a silent no-op.
+    Q_INVOKABLE void setKnownWifiOrder(const QString& label);
 
     bool defaultsBusy() const { return m_defaultsBusy; }
     QString defaultsError() const { return m_defaultsError; }
@@ -880,6 +899,7 @@ private:
     bool m_knownWifiBusy = false;
     QString m_knownWifiError;
     QVariantList m_knownWifi;
+    QString m_knownWifiOrder;
     bool m_defaultsBusy = false;
     QString m_defaultsError;
     QString m_defaultBrowserId, m_defaultBrowserName;
