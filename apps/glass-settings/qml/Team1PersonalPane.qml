@@ -820,3 +820,108 @@ Flickable {
                         Text { anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter
                                text: Backend.hostName.length > 0
+                                     ? Backend.hostName : qsTr("Glass HD")
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               font.weight: Font.DemiBold }
+                        Row { anchors.right: parent.right
+                              anchors.verticalCenter: parent.verticalCenter
+                              spacing: 10
+                            Text { anchors.verticalCenter: parent.verticalCenter
+                                   text: storeSection.usedText
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            GlassButton { label: qsTr("All Volumes…")
+                                          onClicked: storeSection.volumesOpen
+                                                     = !storeSection.volumesOpen } } }
+                    Rectangle { width: parent.width; height: 18; radius: 6
+                        color: Theme.off; clip: true
+                        Rectangle { height: parent.height
+                            color: Theme.accent
+                            width: Backend.storageUsedFraction >= 0
+                                ? parent.width * Backend.storageUsedFraction : 0 }
+                        Text { anchors.right: parent.right
+                               anchors.rightMargin: 10
+                               anchors.verticalCenter: parent.verticalCenter
+                               visible: storeSection.freeText.length > 0
+                                        && Backend.storageUsedFraction < 0.82
+                               text: storeSection.freeText
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               font.weight: Font.DemiBold } }
+                    Row { spacing: 16
+                        Row { spacing: 6
+                            Rectangle { width: 8; height: 8; radius: 4
+                                        color: Theme.accent
+                                        anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Used"); color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        Row { spacing: 6
+                            Rectangle { width: 8; height: 8; radius: 4
+                                        color: Theme.off
+                                        border.color: Theme.hairline; border.width: 1
+                                        anchors.verticalCenter: parent.verticalCenter }
+                            Text { text: qsTr("Free"); color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        Text { visible: storeSection.volumesOpen
+                               text: Backend.storageSummary
+                                     + qsTr(" · other volumes: backend pending")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead } } } }
+            Text { text: qsTr("Recommendations"); color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   font.weight: Font.DemiBold; leftPadding: 14 }
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: recCol.implicitHeight
+                Column { id: recCol; width: parent.width
+                    Item { width: parent.width
+                           implicitHeight: Math.max(76, rec1.implicitHeight + 24)
+                        Rectangle { width: 32; height: 32; radius: 8
+                            anchors.left: parent.left; anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "#0a84ff"
+                            GlassIcon { anchors.centerIn: parent; name: "download"
+                                        width: 18; height: 18; color: "white" } }
+                        Column { id: rec1
+                            anchors.left: parent.left; anchors.leftMargin: 58
+                            anchors.right: recBtn1.left; anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                            Text { text: qsTr("Store in Glass Cloud")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { width: parent.width; wrapMode: Text.WordWrap
+                                   text: qsTr("Store files, photos and messages in Glass Cloud and save space by keeping only recent files on this computer. Cloud storage backend pending.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        GlassButton { id: recBtn1; label: qsTr("Backend pending")
+                                      enabled: false
+                                      anchors.right: parent.right
+                                      anchors.rightMargin: 14
+                                      anchors.verticalCenter: parent.verticalCenter } }
+                    Rectangle { anchors.left: parent.left; anchors.leftMargin: 58
+                                anchors.right: parent.right; height: 1
+                                color: Theme.separator }
+                    Item { width: parent.width
+                           implicitHeight: Math.max(76, rec2.implicitHeight + 24)
+                        Rectangle { width: 32; height: 32; radius: 8
+                            anchors.left: parent.left; anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "#1c1c20"
+                            GlassIcon { anchors.centerIn: parent; name: "play"
+                                        width: 18; height: 18; color: "white" } }
+                        Column { id: rec2
+                            anchors.left: parent.left; anchors.leftMargin: 58
+                            anchors.right: recBtn2.left; anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                            Text { text: qsTr("Optimise Storage")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { width: parent.width; wrapMode: Text.WordWrap
+                                   text: qsTr("Save space by automatically removing films and shows you have already watched. Saved preference · backend pending.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        GlassButton { id: recBtn2
+                            property bool val: { var rev = root.prefRev
