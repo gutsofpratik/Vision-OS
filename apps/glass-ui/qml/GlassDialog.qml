@@ -1,0 +1,115 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Window
+// macOS-first alert/dialog: dim backdrop, centred glass panel, hairline,
+// soft shadow, optional glyph disc, blue default button (red when
+// destructive), Esc cancels, Enter confirms, Tab cycles only between
+// the dialog buttons (focus trapped while shown).
+// Motion spec (whole dialog family): `shown` drives the animation and
+// `visible` stays true until the panel has faded out, so BOTH entrance
+// and exit animate (fade + scale 0.94->1, springMs, OutCubic, no
+// bounce) and either can be interrupted/reversed mid-flight by calling
+// open()/close() again. Reduce Motion collapses durations via Theme.
+// No Windows dialog look. Original component.
+Item {
+    id: root
+    property string title: ""
+    property string message: ""
+    property string glyph: ""
+    property string confirmLabel: qsTr("OK")
+    property string cancelLabel: qsTr("Cancel")
+    property bool showCancel: true
+    property bool destructive: false
+    // Near-opaque panel: Theme.glassStrong alpha (~0.69) lets window
+    // content ghost through dialog text; mac alerts are solid.
+    readonly property color panelColor: Qt.rgba(Theme.glassStrong.r,
+        Theme.glassStrong.g, Theme.glassStrong.b,
+        Math.max(0.96, Theme.glassStrong.a))
+    readonly property bool shown: _shown
+    property bool _shown: false
+    signal confirmed(); signal cancelled()
+    visible: root._shown || panel.opacity > 0.01
+    anchors.fill: parent
+    z: 20000
+
+    function open() { root._shown = true; confirmBtn.forceActiveFocus() }
+    function close() { root._shown = false }
+    function doConfirm() { root.close(); root.confirmed() }
+    function doCancel() { root.close(); root.cancelled() }
+
+    Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.35)
+                opacity: root._shown ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
+                MouseArea { anchors.fill: parent; enabled: root._shown
+                            onClicked: confirmBtn.forceActiveFocus() } }
+    Rectangle { x: panel.x; y: panel.y + 6; width: panel.width
+                height: panel.height; radius: Theme.radiusDialog
+                color: Theme.shadowSoft; opacity: panel.opacity }
+    Rectangle {
+        id: panel
+        anchors.centerIn: parent
+        width: Math.max(200, Math.min(400, root.width - 40))
+        height: Math.min(col.implicitHeight + 44,
+                         Math.max(160, root.height - 40)); radius: Theme.radiusDialog
+        color: root.panelColor
+        border.color: Theme.hairline; border.width: 1
+        opacity: root._shown ? 1 : 0
+        scale: root._shown || Theme.reduceMotion ? 1 : Theme.dialogScaleFrom
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                    : root._shown ? Theme.dialogInMs : Theme.dialogOutMs
+            easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0
+                    : root._shown ? Theme.dialogInMs : Theme.dialogOutMs
+            easing.type: Easing.OutCubic } }
+        Column { id: col; anchors.fill: parent; anchors.margins: 22; spacing: 10
+            Rectangle {
+                visible: root.glyph.length > 0
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: 52; height: 52; radius: Theme.radiusCard
+                color: root.destructive ? Theme.danger : Theme.accent
+                border.color: Theme.hairline; border.width: 1
+                Text { anchors.centerIn: parent; text: root.glyph
+                       color: "white"; font.family: Theme.font
+                       font.pixelSize: 24; font.bold: true } }
+            Text { width: parent.width; wrapMode: Text.Wrap; text: root.title
+                   visible: root.title.length > 0
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.title3; font.bold: true
+                   horizontalAlignment: Text.AlignHCenter }
+            Text { width: parent.width; wrapMode: Text.Wrap; text: root.message
+                   visible: root.message.length > 0
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.fontSize; lineHeight: 1.25
+                   horizontalAlignment: Text.AlignHCenter }
+            Item { width: 1; height: 4 }
+            // Equal-width buttons, centred as one group (mac alert grammar).
+            Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
+                GlassButton { id: cancelBtn; label: root.cancelLabel
+                              visible: root.showCancel
+                              width: Math.max(96, cancelBtn.implicitWidth,
+                                              confirmBtn.implicitWidth)
+                              KeyNavigation.tab: confirmBtn
+                              KeyNavigation.backtab: confirmBtn
+                              onClicked: root.doCancel() }
+                GlassButton { id: confirmBtn; label: root.confirmLabel
+                              primary: !root.destructive
+                              danger: root.destructive
+                              width: Math.max(96, cancelBtn.implicitWidth,
+                                              confirmBtn.implicitWidth)
+                              KeyNavigation.tab: root.showCancel ? cancelBtn : confirmBtn
+                              KeyNavigation.backtab: root.showCancel ? cancelBtn : confirmBtn
+                              onClicked: root.doConfirm() } } } }
+    Shortcut { sequence: "Escape"; enabled: root._shown
+               onActivated: root.doCancel() }
+    // Focused button's own Return handler normally wins; if focus was
+    // lost, Enter confirms -- but never overrides a focused Cancel.
+    Shortcut { sequence: "Return"; enabled: root._shown
+               onActivated: root.showCancel && cancelBtn.activeFocus
+                            ? root.doCancel() : root.doConfirm() }
+    Shortcut { sequence: "Enter"; enabled: root._shown
+               onActivated: root.showCancel && cancelBtn.activeFocus
+                            ? root.doCancel() : root.doConfirm() }
+    Accessible.role: Accessible.Dialog; Accessible.name: root.title
+}
