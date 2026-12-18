@@ -124,3 +124,25 @@ GlassWindow {
                                font.pixelSize: Theme.fontSize; font.bold: true
                                text: epCol.modelData.title }
                         Text { width: parent.width; wrapMode: Text.Wrap
+                               visible: epCol.modelData.date !== undefined
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: 11
+                               text: epCol.modelData.date !== undefined
+                                   ? epCol.modelData.date : "" }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               visible: epCol.modelData.summary !== undefined
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               text: epCol.modelData.summary !== undefined
+                                   ? epCol.modelData.summary : "" }
+                        Row { spacing: 8
+                            GlassButton { label: qsTr("Open audio")
+                                visible: epCol.modelData.audio !== undefined
+                                onClicked: Podcasts.openLink(epCol.modelData.audio) }
+                            GlassButton { label: qsTr("Open episode page")
+                                visible: epCol.modelData.link !== undefined
+                                onClicked: Podcasts.openLink(epCol.modelData.link) } }
+                        Rectangle { width: parent.width; height: 1
+                                    color: Theme.hairline } } }
+                Item { width: 1; height: 12 } } } }
+}
