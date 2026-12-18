@@ -1,6 +1,8 @@
 #pragma once
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
+#include <QTimer>
+#include <QVector>
 // Honest system hooks: shell out to NetworkManager/BlueZ/PipeWire CLIs that
 // ship in the ISO; every call reports success/failure to QML, never fakes state.
 // Availability is reported separately from on/off so the UI can show
@@ -24,8 +26,19 @@ class SystemController : public QObject {
     Q_PROPERTY(QString userName READ userName CONSTANT)
     Q_PROPERTY(bool authAvailable READ authAvailable NOTIFY changed)
     Q_PROPERTY(bool authenticating READ authenticating NOTIFY changed)
+    // Caps Lock for the lock screen. Real state, honestly sourced:
+    // keyboard LED via /sys/class/leds (*capslock*) first, then evdev
+    // EVIOCGLED on readable /dev/input keyboards, then -- only when no
+    // LED is readable -- inference from typed letters (Qt exposes no
+    // Caps Lock modifier, so QML reports letter case XOR Shift).
+    // capsLockKnown is false until one of those actually reports;
+    // capsLockSource names which one, for the UI label. Never guessed.
+    Q_PROPERTY(bool capsLock READ capsLock NOTIFY changed)
+    Q_PROPERTY(bool capsLockKnown READ capsLockKnown NOTIFY changed)
+    Q_PROPERTY(QString capsLockSource READ capsLockSource NOTIFY changed)
 public:
     explicit SystemController(QObject* parent=nullptr);
+    ~SystemController() override;
     bool wifiOn() const { return m_wifi; }
     bool wifiAvailable() const { return m_wifiAvail; }
     bool bluetoothOn() const { return m_bt; }
@@ -37,7 +50,14 @@ public:
     QString userName() const;
     bool authAvailable() const;
     bool authenticating() const { return m_authenticating; }
+    bool capsLock() const { return m_capsLock; }
+    bool capsLockKnown() const { return m_capsKnown; }
+    QString capsLockSource() const { return m_capsSource; }
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void refreshCapsLock();
+    // QML typing inference (letter case XOR Shift, CapsLock key flip).
+    // Ignored while a real LED source is reporting -- LED wins.
+    Q_INVOKABLE void noteCapsLockInference(bool on);
     Q_INVOKABLE bool setWifi(bool on);
     Q_INVOKABLE bool setBluetooth(bool on);
     Q_INVOKABLE bool setVolume(int pct);
@@ -55,7 +75,13 @@ signals:
 private:
     bool run(const QString& prog,const QStringList& args,QString* out=nullptr) const;
     QString backlightDir() const;
+    void setCapsLock(bool on,bool known,const QString& source);
     bool m_wifi=false,m_wifiAvail=false,m_bt=false,m_btAvail=false,m_muted=false;
     bool m_authenticating=false;
+    bool m_capsLock=false,m_capsKnown=false;
+    QString m_capsSource;
+    QTimer m_capsTimer;
+    QVector<int> m_evdevFds;   // readable keyboards with a Caps LED
+    int m_capsPolls=0;
     int m_vol=-1,m_bright=-1,m_batt=-1;
 };
