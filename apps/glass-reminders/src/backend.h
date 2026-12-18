@@ -116,6 +116,32 @@ public:
     Q_INVOKABLE QVariantList filtered(const QString& mode,
                                       const QString& listId,
                                       const QString& query) const;
+    // Natural-language quick add. parseQuickAdd recognises date /
+    // time / repeat / flag / priority / #tag phrases at the START or
+    // END of the text only ("Buy milk tomorrow 9am flagged #food",
+    // "Remind me to call mom next Friday", "Water plants every
+    // Friday") and returns {title, due, repeat, flagged, priority,
+    // tags, matched, summary} with the phrases stripped from the
+    // title. Conservative by design: a phrase buried mid-title is
+    // left alone ("Tomorrowland tickets" is just a title), invalid
+    // dates ("Feb 30", "at 25:00") are never stripped or invented,
+    // and repeats the model cannot represent ("every other week")
+    // stay in the title. Date-only phrases stay date-only (due end
+    // of day); a bare time means today, rolling to tomorrow once
+    // past; "next Friday" is strictly future, bare "Friday" includes
+    // today. parseQuickAddAt takes an ISO "now" for deterministic
+    // tests; empty/invalid means the real clock.
+    Q_INVOKABLE QVariantMap parseQuickAdd(const QString& text) const;
+    Q_INVOKABLE QVariantMap parseQuickAddAt(const QString& text,
+                                            const QString& nowIso) const;
+    // Quick-add entry point: parsed fields win; defaultDue /
+    // defaultFlagged (from the current smart list) apply only where
+    // the text said nothing. Returns the new id, or "" with `error`
+    // set (e.g. the text was only a date, no title).
+    Q_INVOKABLE QString addQuickItem(const QString& text,
+                                     const QString& defaultDue,
+                                     const QString& defaultListId,
+                                     bool defaultFlagged);
     // Due-date helpers for the editor's quick chips.
     Q_INVOKABLE QString dueToday() const;     // today 09:00 (or +1h if past)
     Q_INVOKABLE QString dueTomorrow() const;  // tomorrow 09:00
