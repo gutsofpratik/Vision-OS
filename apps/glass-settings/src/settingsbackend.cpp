@@ -2855,6 +2855,8 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
     };
     auto tmp = std::make_shared<Tmp>();
     auto finish = [this, tmp, done] {
+        tmp->errors.removeDuplicates(); // e.g. nmcli absent fails
+                                        // every step identically
         m_networkError = tmp->errors.join(QLatin1Char('\n'));
         emit networkChanged();
         if (done) done();
@@ -3019,15 +3021,25 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
     auto readConnections = [this, tmp, readDevice] {
         run(QStringLiteral("nmcli"),
             {QStringLiteral("-t"), QStringLiteral("-f"),
-             QStringLiteral("NAME,UUID,TYPE,ACTIVE,DEVICE"),
+             QStringLiteral("NAME,UUID,TYPE,ACTIVE,DEVICE,"
+                            "AUTOCONNECT,AUTOCONNECT-PRIORITY"),
              QStringLiteral("connection"), QStringLiteral("show")},
             10000, kNmHint,
             [this, tmp, readDevice](const CmdResult& r) {
             if (!r.ok) {
                 tmp->errors.append(r.error);
+                // Aggregates are unknown, not off/manual, when the
+                // profile list itself could not be read.
+                m_wifiAutoJoinKnown = false;
+                m_wifiAutoJoinAll = false;
+                m_wifiAutoJoinCount = 0;
+                m_wifiAutoJoinTotal = 0;
+                m_serviceOrder.clear();
                 readDevice(); return;
             }
             QVariantList vpns;
+            int wifiAutoTotal = 0, wifiAutoOn = 0;
+            QVector<int> ethPrio, wifiPrio;
             m_hotspotActive = false;
             m_hotspotProfile = false;
             m_hotspotUuid.clear();
@@ -3052,6 +3064,25 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                         {QStringLiteral("device"), device}});
                     continue;
                 }
+                // Aggregates for the global auto-join switch and
+                // service order. The Hotspot profile is excluded:
+                // auto-joining / prioritising it would auto-start
+                // sharing, which neither row promises.
+                const bool isHotspot =
+                    name == QStringLiteral("Hotspot")
+                    && type == QStringLiteral("802-11-wireless");
+                if (!isHotspot
+                    && type == QStringLiteral("802-11-wireless")) {
+                    ++wifiAutoTotal;
+                    if (f.size() >= 6
+                        && f.at(5).trimmed() == QStringLiteral("yes"))
+                        ++wifiAutoOn;
+                    wifiPrio.append(f.size() >= 7
+                                        ? f.at(6).trimmed().toInt() : 0);
+                }
+                if (type == QStringLiteral("802-3-ethernet"))
+                    ethPrio.append(f.size() >= 7
+                                       ? f.at(6).trimmed().toInt() : 0);
                 if (type == QStringLiteral("802-3-ethernet")
                     && (tmp->ethUuid.isEmpty() || active))
                     tmp->ethUuid = uuid;
@@ -3079,6 +3110,37 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                     m_networkInfo[QStringLiteral("device")] = device;
                     m_networkInfo[QStringLiteral("type")] = type;
                 }
+            }
+            m_wifiAutoJoinTotal = wifiAutoTotal;
+            m_wifiAutoJoinCount = wifiAutoOn;
+            // Known = the profile list was read (even when empty);
+            // unknown only when nmcli itself failed, above.
+            m_wifiAutoJoinKnown = true;
+            m_wifiAutoJoinAll =
+                wifiAutoTotal > 0 && wifiAutoOn == wifiAutoTotal;
+            // A missing service type counts as priority 0 (the
+            // NetworkManager default), so writing +10/-10 settles
+            // on re-read even on a Wi-Fi-only or Ethernet-only
+            // machine. Overlapping ranges are a manual order.
+            if (ethPrio.isEmpty() && wifiPrio.isEmpty()) {
+                m_serviceOrder.clear();
+            } else {
+                const QVector<int> ethVals =
+                    ethPrio.isEmpty() ? QVector<int>{0} : ethPrio;
+                const QVector<int> wifiVals =
+                    wifiPrio.isEmpty() ? QVector<int>{0} : wifiPrio;
+                const int ethMin = *std::min_element(ethVals.begin(),
+                                                     ethVals.end());
+                const int ethMax = *std::max_element(ethVals.begin(),
+                                                     ethVals.end());
+                const int wifiMin = *std::min_element(wifiVals.begin(),
+                                                      wifiVals.end());
+                const int wifiMax = *std::max_element(wifiVals.begin(),
+                                                      wifiVals.end());
+                m_serviceOrder = ethMin > wifiMax
+                        ? tr("Ethernet first")
+                    : wifiMin > ethMax ? tr("Wi-Fi first")
+                                       : tr("Manual order");
             }
             m_vpns = vpns;
             m_networkInfo[QStringLiteral("primaryUuid")] =
@@ -3161,6 +3223,134 @@ void SettingsBackend::nmModify(const QString& uuid,
          QStringLiteral("uuid"), uuid, field, value},
         15000, kNmHint,
         [done](const CmdResult& r) { done(r.ok ? QString() : r.error); });
+}
+void SettingsBackend::nmModifyMany(
+        const QVector<QStringList>& jobs,
+        std::function<void(const QString&)> done) {
+    auto step = std::make_shared<std::function<void(int)>>();
+    auto errors = std::make_shared<QStringList>();
+    *step = [this, jobs, done, step, errors](int i) {
+        if (i >= jobs.size()) {
+            done(errors->join(QLatin1Char('\n')));
+            return;
+        }
+        const QStringList job = jobs.at(i); // {uuid, field, value}
+        nmModify(job.at(0), job.at(1), job.at(2),
+                 [step, errors, i](const QString& error) {
+            if (!error.isEmpty()) errors->append(error);
+            (*step)(i + 1);
+        });
+    };
+    (*step)(0);
+}
+void SettingsBackend::setWifiAutoJoinKnown(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    // Fresh profile list: the aggregate must apply to the profiles
+    // NetworkManager holds now, not a stale pane snapshot.
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("NAME,UUID,TYPE"),
+         QStringLiteral("connection"), QStringLiteral("show")},
+        10000, kNmHint, [this, on](const CmdResult& r) {
+        if (!r.ok) { networkFail(r.error); return; }
+        QVector<QStringList> jobs;
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = splitTerse(line);
+            if (f.size() < 3
+                || f.at(2) != QStringLiteral("802-11-wireless")
+                || f.at(0) == QStringLiteral("Hotspot"))
+                continue; // never auto-start the hotspot profile
+            jobs.append({f.at(1),
+                         QStringLiteral("connection.autoconnect"),
+                         on ? QStringLiteral("yes")
+                            : QStringLiteral("no")});
+        }
+        if (jobs.isEmpty()) {
+            networkFail(tr("No saved Wi-Fi networks yet — join a "
+                           "network first, then auto-join applies "
+                           "to it."));
+            return;
+        }
+        nmModifyMany(jobs, [this, on](const QString& writeError) {
+            readNetwork([this, on, writeError] {
+                m_networkBusy = false;
+                const bool settled = m_wifiAutoJoinKnown
+                    && (on ? m_wifiAutoJoinCount == m_wifiAutoJoinTotal
+                           : m_wifiAutoJoinCount == 0);
+                if (!writeError.isEmpty())
+                    m_networkError = writeError;
+                else if (!settled)
+                    m_networkError = tr(
+                        "Auto-join was turned %1 for every saved "
+                        "network, but NetworkManager still reports "
+                        "%2 of %3 auto-joining.")
+                        .arg(on ? tr("on") : tr("off"))
+                        .arg(m_wifiAutoJoinCount)
+                        .arg(m_wifiAutoJoinTotal);
+                emit networkChanged();
+                refreshKnownWifi(); // per-network list must agree
+            });
+        });
+    });
+}
+void SettingsBackend::setServiceOrder(const QString& label) {
+    int ethPrio, wifiPrio;
+    if (label == tr("Ethernet first")) { ethPrio = 10; wifiPrio = -10; }
+    else if (label == tr("Wi-Fi first")) { ethPrio = -10; wifiPrio = 10; }
+    else if (label == tr("Manual order")) { ethPrio = 0; wifiPrio = 0; }
+    else {
+        networkFail(tr("Unknown service order: %1").arg(label));
+        return;
+    }
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear(); emit networkChanged();
+    run(QStringLiteral("nmcli"),
+        {QStringLiteral("-t"), QStringLiteral("-f"),
+         QStringLiteral("NAME,UUID,TYPE"),
+         QStringLiteral("connection"), QStringLiteral("show")},
+        10000, kNmHint,
+        [this, label, ethPrio, wifiPrio](const CmdResult& r) {
+        if (!r.ok) { networkFail(r.error); return; }
+        QVector<QStringList> jobs;
+        for (const QString& line :
+             r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            const QStringList f = splitTerse(line);
+            if (f.size() < 3) continue;
+            const bool eth =
+                f.at(2) == QStringLiteral("802-3-ethernet");
+            const bool wifi =
+                f.at(2) == QStringLiteral("802-11-wireless")
+                && f.at(0) != QStringLiteral("Hotspot");
+            if (!eth && !wifi) continue;
+            jobs.append({f.at(1),
+                         QStringLiteral("connection."
+                                        "autoconnect-priority"),
+                         QString::number(eth ? ethPrio : wifiPrio)});
+        }
+        if (jobs.isEmpty()) {
+            networkFail(tr("No saved Ethernet or Wi-Fi profiles "
+                           "exist, so there is no service order "
+                           "to set."));
+            return;
+        }
+        nmModifyMany(jobs, [this, label](const QString& writeError) {
+            readNetwork([this, label, writeError] {
+                m_networkBusy = false;
+                if (!writeError.isEmpty())
+                    m_networkError = writeError;
+                else if (m_serviceOrder != label)
+                    m_networkError = tr(
+                        "Service order was set to %1, but "
+                        "NetworkManager still reports %2.")
+                        .arg(label, m_serviceOrder.isEmpty()
+                                        ? tr("unknown")
+                                        : m_serviceOrder);
+                emit networkChanged();
+            });
+        });
+    });
 }
 void SettingsBackend::setMetered(bool on) {
     const QString uuid =
