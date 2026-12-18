@@ -1,6 +1,9 @@
 #pragma once
+#include <QDBusObjectPath>
+#include <QHash>
 #include <QNetworkAccessManager>
 #include <QObject>
+#include <QTimer>
 #include <QtQml/qqmlregistration.h>
 #include <QString>
 #include <QVariantList>
@@ -12,6 +15,18 @@
 // as JSON in the app data folder, so an offline start shows the last
 // real data clearly marked stale — never invented weather. With no
 // successful fetch ever, a place shows no weather and says why.
+//
+// Current location comes from GeoClue2 (system D-Bus,
+// org.freedesktop.GeoClue2) only. If GeoClue2 is unavailable or not
+// authorised, the UI says so and the user searches manually — the
+// location is never guessed from the IP address.
+//
+// Severe-weather alerts are per place: thresholds derived from the
+// Open-Meteo forecast (labelled derived, not official) plus, for US
+// coordinates, official National Weather Service alerts from
+// api.weather.gov (labelled official). New severe alerts are sent
+// once via org.freedesktop.Notifications (ids persisted, so the
+// 30-minute refresh never re-notifies the same alert).
 class WeatherBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Weather)
@@ -24,6 +39,8 @@ class WeatherBackend : public QObject {
     Q_PROPERTY(QString searchNote READ searchNote NOTIFY changed)
     Q_PROPERTY(bool fahrenheit READ fahrenheit WRITE setFahrenheit NOTIFY changed)
     Q_PROPERTY(int selectedIndex READ selectedIndex WRITE setSelectedIndex NOTIFY changed)
+    Q_PROPERTY(bool locating READ locating NOTIFY changed)
+    Q_PROPERTY(QString locationNote READ locationNote NOTIFY changed)
 public:
     explicit WeatherBackend(QObject* parent = nullptr);
     QVariantList places() const { return m_places; }
@@ -38,6 +55,8 @@ public:
     void setFahrenheit(bool v);
     int selectedIndex() const { return m_selected; }
     void setSelectedIndex(int v);
+    bool locating() const { return m_locating; }
+    QString locationNote() const { return m_locationNote; }
     // Search-as-you-type: fills searchResults (name/region/lat/lon/…).
     Q_INVOKABLE void searchPlaces(const QString& query);
     Q_INVOKABLE void clearSearch();
@@ -49,8 +68,15 @@ public:
     Q_INVOKABLE void removePlace(int index);
     Q_INVOKABLE void refreshAll();
     Q_INVOKABLE void refreshPlace(int index);
+    // Ask GeoClue2 for the current location and select (creating or
+    // updating) the "current location" place. Failure sets
+    // locationNote with the honest reason + manual-search fallback.
+    Q_INVOKABLE void useCurrentLocation();
 signals:
     void changed();
+private slots:
+    void onLocationUpdated(const QDBusObjectPath& oldPath,
+                           const QDBusObjectPath& newPath);
 private:
     QString storePath() const;
     void load();
@@ -65,6 +91,18 @@ private:
     void fetchForecastNow(int index);
     void processFetchQueue();
     void finishFetch();
+    // GeoClue2 client lifecycle (system bus).
+    void locationFailed(const QString& note);
+    void cleanupLocationClient();
+    void readLocation(const QString& locationPath);
+    void applyLocationFix(double lat, double lon, double accuracyM,
+                          const QString& description);
+    void reverseGeocodeCurrent(double lat, double lon);
+    // Alert chain tail: NWS official alerts (US only), then notify.
+    int findPlace(double lat, double lon) const;
+    void fetchNwsAlerts(double lat, double lon);
+    void notifyNewAlerts(int index);
+    void sendNotification(const QVariantMap& alert, const QString& placeName);
     void beginRequest();
     void endRequest();
     QVariantList m_places;        // maps, see backend.cpp for keys
@@ -79,5 +117,13 @@ private:
     QString m_searchQuery; // in-flight query, for dedupe
     QVector<QPair<double, double>> m_fetchQueue; // place coordinates
     bool m_fetchActive = false;
+    bool m_locating = false;
+    bool m_locationReading = false; // a fix is being read; ignore repeats
+    QString m_locationNote;
+    QString m_clientPath; // GeoClue2 client object path, while locating
+    QTimer m_locationTimer;
+    // Alert ids already notified (id -> epoch seconds), persisted so
+    // refreshes and restarts do not repeat a notification.
+    QHash<QString, qint64> m_notifiedAlerts;
     QNetworkAccessManager m_net;
 };
