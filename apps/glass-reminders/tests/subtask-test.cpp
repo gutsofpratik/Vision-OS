@@ -1,0 +1,160 @@
+// Backend harness: per-subtask due dates + flags. Real JSON files in
+// a temp XDG_DATA_HOME (runner sets it), real backend, no fakes:
+// old-schema normalisation, smart-list surfacing, counts, invalid
+// due rejection, repeat-occurrence shifting, persistence reload.
+// Run via tests/run-subtask-test.sh.
+#include "backend.h"
+#include <QCoreApplication>
+#include <QDateTime>
+#include <QDir>
+#include <QFile>
+#include <QStandardPaths>
+#include <cstdio>
+
+static int failures = 0;
+static void check(bool ok, const QString& what) {
+    std::printf("%s %s\n", ok ? "PASS" : "FAIL", qPrintable(what));
+    if (!ok) ++failures;
+}
+static bool containsTitle(const QVariantList& rows, const QString& title) {
+    for (const QVariant& v : rows)
+        if (v.toMap().value("title").toString() == title) return true;
+    return false;
+}
+static QVariantMap rowFor(const QVariantList& rows, const QString& title) {
+    for (const QVariant& v : rows)
+        if (v.toMap().value("title").toString() == title) return v.toMap();
+    return {};
+}
+
+int main(int argc, char* argv[]) {
+    QCoreApplication app(argc, argv);
+    QCoreApplication::setOrganizationName("glass-test");
+    QCoreApplication::setApplicationName("glass-reminders-subtask-test");
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::AppDataLocation);
+    QDir().mkpath(dir);
+    const QString today = QDate::currentDate().toString(Qt::ISODate);
+    const QString yesterday =
+        QDate::currentDate().addDays(-1).toString(Qt::ISODate);
+
+    // Old-schema file: subtask without due/flagged, one hand-edited
+    // invalid due. Both normalise; nothing is invented.
+    {
+        QFile f(dir + "/reminders.json");
+        f.open(QIODevice::WriteOnly);
+        f.write(QStringLiteral(
+            "[{\"id\":\"old1\",\"title\":\"Old parent\",\"notes\":\"\","
+            "\"due\":\"\",\"priority\":0,\"flagged\":false,\"done\":false,"
+            "\"listId\":\"\",\"created\":\"2026-01-01\",\"completedAt\":\"\","
+            "\"subtasks\":["
+            "{\"id\":\"s1\",\"title\":\"legacy\",\"done\":false,"
+            "\"created\":\"\",\"completedAt\":\"\"},"
+            "{\"id\":\"s2\",\"title\":\"bad due\",\"done\":false,"
+            "\"created\":\"\",\"completedAt\":\"\",\"due\":\"next friday\","
+            "\"flagged\":true}]}]").toUtf8());
+    }
+    RemindersBackend rem;
+    QVariantList subs = rem.subtasks("old1");
+    check(subs.size() == 2
+              && subs.at(0).toMap().value("due").toString().isEmpty()
+              && !subs.at(0).toMap().value("flagged").toBool(),
+          "old-schema subtask gains empty due + unflagged");
+    check(subs.at(1).toMap().value("due").toString().isEmpty()
+              && subs.at(1).toMap().value("flagged").toBool(),
+          "hand-edited invalid subtask due cleared, flag kept");
+    check(containsTitle(rem.filtered("flagged", "", ""), "Old parent"),
+          "open flagged subtask surfaces parent in Flagged");
+
+    // Parent with no due/flag of its own; subtask drives smart lists.
+    const QString pid = rem.addItem("Trip prep", "", 0, "", false, "");
+    check(!pid.isEmpty(), "parent created");
+    const QString sid = rem.addSubtask(pid, "Book train");
+    check(!sid.isEmpty(), "subtask created");
+    check(!containsTitle(rem.filtered("today", "", ""), "Trip prep")
+              && !containsTitle(rem.filtered("scheduled", "", ""),
+                                "Trip prep"),
+          "no due anywhere: absent from Today/Scheduled");
+
+    rem.setSubtaskDue(pid, sid, yesterday + " 09:00");
+    subs = rem.subtasks(pid);
+    check(subs.first().toMap().value("overdue").toBool()
+              && subs.first().toMap().value("dueLabel").toString()
+                     .startsWith("Overdue"),
+          "past subtask due decorates overdue + label");
+    check(containsTitle(rem.filtered("today", "", ""), "Trip prep")
+              && containsTitle(rem.filtered("scheduled", "", ""),
+                               "Trip prep")
+              && containsTitle(rem.filtered("overdue", "", ""),
+                               "Trip prep"),
+          "overdue subtask surfaces parent in Today/Scheduled/Overdue");
+    QVariantMap row = rowFor(rem.filtered("all", "", ""), "Trip prep");
+    check(row.value("subtaskOverdue").toInt() == 1
+              && row.value("subtaskNextDueLabel").toString()
+                     .startsWith("Overdue"),
+          "row decorations carry subtask overdue + next due label");
+    check(rem.overdueCount() >= 1 && rem.todayCount() >= 1,
+          "counts include subtask-driven parent");
+
+    // Invalid due rejected with error, previous value kept.
+    rem.setSubtaskDue(pid, sid, "tomorrow-ish");
+    check(!rem.error().isEmpty()
+              && rem.subtasks(pid).first().toMap().value("due").toString()
+                     == yesterday + " 09:00",
+          "invalid subtask due rejected, old value kept");
+
+    // Flag toggle + completing the subtask removes it from surfacing.
+    rem.toggleSubtaskFlag(pid, sid);
+    check(containsTitle(rem.filtered("flagged", "", ""), "Trip prep"),
+          "flagged subtask surfaces parent in Flagged");
+    rem.toggleSubtask(pid, sid); // done
+    check(!containsTitle(rem.filtered("today", "", ""), "Trip prep")
+              && !containsTitle(rem.filtered("flagged", "", ""),
+                                "Trip prep"),
+          "completed subtask no longer surfaces parent");
+    check(!rem.subtasks(pid).first().toMap().value("overdue").toBool(),
+          "completed subtask is not overdue");
+    rem.toggleSubtask(pid, sid); // reopen
+    rem.setSubtaskDue(pid, sid, ""); // clear
+    check(!containsTitle(rem.filtered("scheduled", "", ""), "Trip prep"),
+          "clearing subtask due removes parent from Scheduled");
+
+    // Repeating parent: next occurrence shifts subtask due by the
+    // same cycles, keeps the flag, reopens the subtask.
+    const QString rid = rem.addItem("Water plants", yesterday + " 23:59",
+                                    0, "", false, "");
+    rem.setItemExtras(rid, "Daily", "None", "", "", "");
+    const QString rsid = rem.addSubtask(rid, "Balcony pots");
+    rem.setSubtaskDue(rid, rsid, yesterday); // date-only
+    rem.toggleSubtaskFlag(rid, rsid);
+    rem.toggleDone(rid); // completes + spawns next occurrence
+    QVariantMap spawn;
+    for (const QVariant& v : rem.filtered("all", "", ""))
+        if (v.toMap().value("title").toString() == "Water plants"
+            && !v.toMap().value("done").toBool())
+            spawn = v.toMap();
+    check(!spawn.isEmpty(), "repeat spawned next occurrence");
+    const QDate spawnDue =
+        QDate::fromString(spawn.value("due").toString().left(10),
+                          Qt::ISODate);
+    const int shift = int(QDate::fromString(yesterday, Qt::ISODate)
+                              .daysTo(spawnDue));
+    QVariantList spawnSubs = rem.subtasks(spawn.value("id").toString());
+    check(spawnSubs.size() == 1
+              && !spawnSubs.first().toMap().value("done").toBool()
+              && spawnSubs.first().toMap().value("flagged").toBool(),
+          "spawned subtask reopened with flag kept");
+    check(spawnSubs.first().toMap().value("due").toString()
+              == QDate::fromString(yesterday, Qt::ISODate)
+                     .addDays(shift).toString(Qt::ISODate),
+          "spawned subtask due shifted by same cycles, still date-only");
+
+    // Persistence: a fresh backend over the same files sees it all.
+    RemindersBackend rem2;
+    check(containsTitle(rem2.filtered("flagged", "", ""), "Water plants")
+              && rem2.subtasks(spawn.value("id").toString()).size() == 1,
+          "subtask due/flag survive reload from disk");
+    (void)today;
+    std::printf(failures ? "FAILURES: %d\n" : "ALL PASS\n", failures);
+    return failures ? 1 : 0;
+}
