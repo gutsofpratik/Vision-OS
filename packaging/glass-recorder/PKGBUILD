@@ -1,0 +1,22 @@
+# Vision OS glass-recorder package. Monorepo PKGBUILD: builds ../../apps/glass-recorder in place.
+# Build on Arch:  cd packaging/glass-recorder && makepkg -f   (glass-ui first)
+pkgname=glass-recorder
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Vision OS Voice Memos: Record voice memos with PipeWire or ALSA"
+arch=('x86_64')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'alsa-utils' 'pipewire')
+makedepends=('cmake' 'ninja')
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../../apps/glass-recorder" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
