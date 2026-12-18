@@ -138,6 +138,12 @@ noto-fonts-emoji
 ttf-jetbrains-mono
 ttf-dejavu
 
+# --- OCR: Photos Live Text (tesseract, on-device) --------------------------
+tesseract
+tesseract-data-eng
+tesseract-data-hin
+tesseract-data-mar
+
 # --- Interim first-party placeholders --------------------------------------
 # Until the Qt6/QML Glass apps land, these keep the live session usable.
 # They are placeholders, not the product; each gets replaced by a Glass app.
