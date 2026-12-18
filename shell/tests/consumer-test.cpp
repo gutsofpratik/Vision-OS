@@ -1,5 +1,7 @@
 // Harness for Settings Personal/Input shell consumers: scheduled
-// summary hold/release, login-item banner, Search contacts /
+// summary hold/release, login-item banner, sharing/mirroring
+// notification hold + preview hiding (GLASS_SHELL_SHARING_FIXTURE),
+// speak-typing-feedback gate, Search contacts /
 // dictionary / mail-messages sources, Apps sort-by + recent Dock.
 // Runs against a throwaway XDG home (run-consumer-test.sh).
 #include "notificationserver.h"
@@ -160,6 +162,61 @@ int main(int argc, char** argv) {
         "Exec=/bin/true\n");
     spin(800);
     expect(server.count() == before2, "login notify off stays quiet");
+
+    // Sharing/mirroring: hide previews + hold banners (fixture).
+    sharedSet("notifications/notifications-hide-previews-while-screen-sharing",
+              true);
+    sharedSet("notifications/notifications-when-mirroring-or-sharing-the-display",
+              false);
+    qputenv("GLASS_SHELL_SHARING_FIXTURE", "1");
+    spin(1200); // fixture is read on the 1s tick
+    const int bannersBeforeShare = server.banners().size();
+    server.notify("Mail", 0, "", "Secret subject", "secret body", {},
+                  {{"urgency", 1}}, -1);
+    expect(server.banners().size() == bannersBeforeShare,
+           "sharing holds normal banner");
+    bool previewHidden = false;
+    for (const QVariant& v : server.items())
+        if (v.toMap().value("summary").toString() == "Secret subject")
+            previewHidden =
+                v.toMap().value("body").toString().isEmpty();
+    expect(previewHidden, "sharing hides preview body in centre");
+    server.notify("Alarm", 0, "", "Urgent share", "urgent body", {},
+                  {{"urgency", 2}}, -1);
+    expect(server.banners().size() == bannersBeforeShare + 1,
+           "critical banners while sharing");
+    bool critPreviewHidden = false;
+    for (const QVariant& v : server.banners())
+        if (v.toMap().value("summary").toString() == "Urgent share")
+            critPreviewHidden =
+                v.toMap().value("body").toString().isEmpty();
+    expect(critPreviewHidden, "critical preview hidden while sharing");
+    // Allow row on: held banner delivers even mid-share.
+    sharedSet("notifications/notifications-when-mirroring-or-sharing-the-display",
+              true);
+    spin(1200);
+    bool heldDelivered = false;
+    for (const QVariant& v : server.banners())
+        if (v.toMap().value("summary").toString() == "Secret subject")
+            heldDelivered = true;
+    expect(heldDelivered, "allow-while-sharing releases held banner");
+    // Sharing ends: previews come back.
+    qputenv("GLASS_SHELL_SHARING_FIXTURE", "0");
+    spin(1200);
+    bool previewBack = false;
+    for (const QVariant& v : server.items())
+        if (v.toMap().value("summary").toString() == "Secret subject")
+            previewBack =
+                v.toMap().value("body").toString() == "secret body";
+    expect(previewBack, "preview returns when sharing ends");
+    qunsetenv("GLASS_SHELL_SHARING_FIXTURE");
+
+    // Speak typing feedback gate: off (default) never speaks.
+    expect(!sys.speakTypingFeedback("hello"),
+           "typing feedback off stays silent");
+    sharedSet("a11y/a11y-speech-speak-typing-feedback", false);
+    expect(!sys.speakTypingFeedback("hello"),
+           "typing feedback explicitly off stays silent");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
