@@ -542,6 +542,10 @@ Window {
                                width: widgetCol.width - 12 }
                     }
                 }
+                GlassScrollBar { target: flick
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom }
             }
         }
     }

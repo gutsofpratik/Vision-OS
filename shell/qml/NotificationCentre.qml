@@ -115,6 +115,10 @@ Window {
                             } }
                     }
                 }
+                GlassScrollBar { target: flick
+                    anchors.right: parent.right
+                    anchors.top: parent.top
+                    anchors.bottom: parent.bottom }
                 Column { anchors.centerIn: parent; spacing: 10
                          visible: Notifications.count === 0
                     SystemIcon { name: "bell"; width: 34; height: 34
