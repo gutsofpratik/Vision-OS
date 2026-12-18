@@ -34,3 +34,14 @@ install(FILES data/org.glassos.Store.metainfo.xml
     DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
 install(FILES data/org.glassos.Store.svg
     DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps)
+
+# Pure download-policy harness (metered gate + offload units);
+# off by default so packaging builds are unchanged.
+option(GLASS_STORE_TESTS "Build glass-store unit harnesses" OFF)
+if(GLASS_STORE_TESTS)
+    enable_testing()
+    add_executable(downloadpolicy-test tests/downloadpolicy_test.cpp)
+    target_include_directories(downloadpolicy-test PRIVATE src)
+    target_link_libraries(downloadpolicy-test PRIVATE Qt6::Core)
+    add_test(NAME downloadpolicy COMMAND downloadpolicy-test)
+endif()
