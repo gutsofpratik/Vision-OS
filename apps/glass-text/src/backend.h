@@ -1,13 +1,21 @@
 #pragma once
+#include <QMap>
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QString>
 #include <QVariantList>
 #include <QVariantMap>
 class QSyntaxHighlighter;
-// UTF-8 plain-text load/save + basic syntax tint + recents/folder listing.
-// loadFile/saveFile return {ok,path,text,error} so each tab owns its state.
-// Saves are atomic (QSaveFile) and write failures are reported, not hidden.
+// Plain-text load/save + basic syntax tint + recents/folder listing.
+// loadFile/saveFile return {ok,path,text,error,format} so each tab owns
+// its state. Encoding (UTF-8, UTF-8 BOM, UTF-16LE/BE by BOM) and the
+// dominant line ending (LF/CRLF/CR) are detected on load, shown as
+// `format` ("UTF-8 · CRLF"), and re-applied on save — opening and
+// saving a Windows or UTF-16 file never silently rewrites its bytes.
+// Binary / undecodable files are refused rather than damaged. Saves
+// are atomic (QSaveFile), follow symlinks to their target (the link
+// itself is never replaced), preserve the file's permissions, and
+// write failures are reported, not hidden.
 // Syntax tint is a real QSyntaxHighlighter on the editor's QTextDocument
 // (markdown / code / plain rules by extension) — editing offsets untouched.
 class TextBackend : public QObject {
@@ -36,7 +44,23 @@ public:
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();
 private:
+    struct FileFormat {
+        QString encoding = QStringLiteral("UTF-8"); // +BOM / UTF-16LE/BE
+        QString lineEnding = QStringLiteral("\n");
+        QString label() const {
+            return encoding + QStringLiteral(" · ")
+                + (lineEnding == QStringLiteral("\r\n")
+                       ? QStringLiteral("CRLF")
+                       : lineEnding == QStringLiteral("\r")
+                             ? QStringLiteral("CR")
+                             : QStringLiteral("LF"));
+        }
+    };
     QString expand(const QString& p) const;
+    // Absolute, cleaned key for the format map (path as given and its
+    // symlink target both map to the loaded format).
+    QString formatKey(const QString& full) const;
     QString m_path, m_status;
+    QMap<QString, FileFormat> m_formats;
     QSyntaxHighlighter* m_highlighter = nullptr;
 };
