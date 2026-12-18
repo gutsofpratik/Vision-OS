@@ -388,3 +388,119 @@ GlassWindow {
                             Rectangle { anchors.bottom: parent.bottom
                                         anchors.left: parent.left; anchors.leftMargin: 20
                                         anchors.right: parent.right
+                                        height: 1; color: Theme.separator } } }
+                    Text { visible: Clock.zones.length === 0
+                           anchors.horizontalCenter: parent.horizontalCenter
+                           topPadding: 18
+                           text: qsTr("Tap + to add a city")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } } }
+        }
+        // Add-city search popover (toolbar +)
+        MouseArea { anchors.fill: parent; z: 65; visible: win.addCityOpen
+                    onClicked: win.addCityOpen = false }
+        Shortcut { sequence: "Escape"
+                   enabled: win.addCityOpen || win.editorOpen
+                   onActivated: { win.addCityOpen = false
+                                  win.editorOpen = false } }
+        GlassPanel { visible: win.addCityOpen; z: 70
+            anchors.top: parent.top; anchors.topMargin: 10
+            anchors.right: parent.right; anchors.rightMargin: 4
+            width: 380; radius: Theme.radiusPopover; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+            border.color: Theme.hairline; border.width: 1
+            height: addCityCol.implicitHeight + 24
+            opacity: win.addCityOpen ? 1 : 0
+            scale: win.addCityOpen || Theme.reduceMotion ? 1
+                                                         : Theme.popoverScaleFrom
+            transformOrigin: Item.TopRight
+            Behavior on opacity { NumberAnimation { duration: Theme.popoverInMs
+                                                    easing.type: Easing.OutCubic } }
+            Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0
+                                                  : Theme.popoverInMs
+                                                  easing.type: Easing.OutCubic } }
+            Column { id: addCityCol; anchors.fill: parent; anchors.margins: 12
+                     spacing: 10
+                Row { width: parent.width
+                    Text { width: parent.width - 36; text: qsTr("Add City")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.title3; font.weight: Font.DemiBold
+                           anchors.verticalCenter: parent.verticalCenter }
+                    GlassIconButton { icon: "x"; label: qsTr("Close")
+                        implicitWidth: 28; implicitHeight: 24
+                        onClicked: win.addCityOpen = false } }
+                GlassTextField { id: zoneSearch; width: parent.width
+                    placeholder: qsTr("Search for a city")
+                    onAccepted: {
+                        var hits = Clock.searchZones(text)
+                        for (var i = 0; i < hits.length; ++i)
+                            if (!hits[i].added) {
+                                Clock.addZone(hits[i].id); text = ""
+                                win.addCityOpen = false; return } } }
+                Column { width: parent.width; spacing: 2
+                    Text { visible: zoneSearch.text.trim().length >= 2
+                                   && suggRepeater.count === 0
+                           text: qsTr("No matching city")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize; leftPadding: 10 }
+                    Repeater { id: suggRepeater
+                        model: Clock.searchZones(zoneSearch.text)
+                        Rectangle { required property var modelData
+                            width: addCityCol.width; height: 36; radius: 8
+                            color: suggArea.containsMouse ? Theme.selection
+                                                          : "transparent"
+                            opacity: modelData.added ? 0.45 : 1
+                            Text { anchors.left: parent.left; anchors.leftMargin: 10
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: parent.modelData.city
+                                       + (parent.modelData.region
+                                          ? "  ·  " + parent.modelData.region : "")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { anchors.right: parent.right; anchors.rightMargin: 10
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: parent.modelData.added ? qsTr("Added")
+                                                                : parent.modelData.time
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            MouseArea { id: suggArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: !parent.modelData.added
+                                        onClicked: {
+                                            Clock.addZone(parent.modelData.id)
+                                            zoneSearch.text = ""
+                                            win.addCityOpen = false } } } } } } }
+
+        // ================= Alarms =================
+        Column { visible: win.mode === "alarms"
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+            anchors.fill: parent; anchors.margins: 20; anchors.topMargin: 14
+            spacing: 12
+            Text { visible: Clock.alarms.length > 0
+                   text: { win.minTick; Clock.alarms.length;
+                       return Clock.nextAlarm().length > 0
+                           ? qsTr("Next alarm %1").arg(Clock.nextAlarm())
+                           : Clock.alarms.length === 1 ? qsTr("1 alarm")
+                           : qsTr("%1 alarms").arg(Clock.alarms.length) }
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout }
+
+            GlassPanel {
+                id: alarmEditor
+                parent: win.contentItem; z: 70
+                visible: win.editorOpen
+                anchors.top: parent.top
+                anchors.topMargin: Theme.toolbarHeight + 10
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: Math.min(780, parent.width - 40)
+                radius: Theme.radiusPopover
+                color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+                border.color: Theme.hairline; border.width: 1
+                opacity: win.editorOpen ? 1 : 0
+                scale: win.editorOpen || Theme.reduceMotion ? 1
+                                                            : Theme.popoverScaleFrom
+                transformOrigin: Item.Top
+                Behavior on opacity { NumberAnimation { duration: Theme.popoverInMs
+                                                        easing.type: Easing.OutCubic } }
+                Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0
+                                                      : Theme.popoverInMs
