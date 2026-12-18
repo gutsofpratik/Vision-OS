@@ -2,6 +2,7 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
+#include <QFileSystemWatcher>
 #include <QTimer>
 #include <QVariantList>
 #include <QVector>
@@ -17,9 +18,13 @@ class NotificationAdaptor;
 //  - Registration never steals the name: if another daemon (mako, dunst,
 //    Plasma) already owns org.freedesktop.Notifications, serviceRegistered
 //    stays false and the centre shows why banners from apps won't arrive.
-// Focus (quiet) mode: non-critical notifications skip the banner and land
-// silently in the centre; critical (urgency 2) always banners. Persisted
-// in QSettings. Snoozed items leave the centre list until they wake.
+// Focus: effective mode from the shared focus/* store (glass-ui.conf,
+// written by Settings, watched live) — manual activeMode or a mode
+// whose schedule window is running. While effective, non-critical
+// banners are held except allowed apps and (when enabled)
+// time-sensitive categories; critical always banners. hideBadges /
+// dimLockScreen mirror the active mode's options for MenuBar/Lock.
+// Snoozed items leave the centre list until they wake.
 class NotificationServer : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Notifications)
@@ -29,6 +34,9 @@ class NotificationServer : public QObject {
     Q_PROPERTY(int count READ count NOTIFY itemsChanged)
     Q_PROPERTY(int snoozedCount READ snoozedCount NOTIFY itemsChanged)
     Q_PROPERTY(bool focusMode READ focusMode WRITE setFocusMode NOTIFY focusModeChanged)
+    Q_PROPERTY(QString focusModeName READ focusModeName NOTIFY focusModeChanged)
+    Q_PROPERTY(bool hideBadges READ hideBadges NOTIFY focusModeChanged)
+    Q_PROPERTY(bool dimLockScreen READ dimLockScreen NOTIFY focusModeChanged)
     Q_PROPERTY(bool serviceRegistered READ serviceRegistered NOTIFY serviceChanged)
     Q_PROPERTY(QString serviceError READ serviceError NOTIFY serviceChanged)
 public:
@@ -37,7 +45,10 @@ public:
     QVariantList banners() const;  // live toasts, newest first
     int count() const;
     int snoozedCount() const;
-    bool focusMode() const { return m_focus; }
+    bool focusMode() const { return !m_effectiveMode.isEmpty(); }
+    QString focusModeName() const { return m_effectiveName; }
+    bool hideBadges() const { return m_hideBadges; }
+    bool dimLockScreen() const { return m_dimLock; }
     bool serviceRegistered() const { return m_registered; }
     QString serviceError() const { return m_serviceError; }
 
@@ -81,6 +92,8 @@ private:
         qint64 snoozedUntilMs = 0;   // 0 = not snoozed
         int urgency = 1;             // 0 low, 1 normal, 2 critical
         bool resident = false;
+        QString category, desktopEntry;
+        bool timeSensitive = false;
     };
     Item* find(uint id);
     QVariantMap toMap(const Item& it) const;
@@ -89,10 +102,15 @@ private:
     void removeItem(uint id, uint reason);
     void tick();
     void seedDemoIfRequested();
+    void reloadFocus();          // shared store -> effective mode
+    bool breakthrough(const Item& it) const;
     QVector<Item> m_items;      // newest first
     QVector<uint> m_bannerIds;  // newest first
     uint m_nextId = 1;
-    bool m_focus = false;
+    QString m_effectiveMode, m_effectiveName;
+    QStringList m_allowedApps;
+    bool m_timeSensitive = true, m_hideBadges = false, m_dimLock = false;
+    QFileSystemWatcher m_focusWatcher;
     bool m_registered = false;
     QString m_serviceError;
     QTimer m_tick;
