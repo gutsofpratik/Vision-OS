@@ -108,15 +108,20 @@ GlassWindow {
                                font.family: Theme.font; font.pixelSize: Theme.title2
                                font.weight: Font.DemiBold } }
                     Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                             width: 132
                         Text { text: Backend.userName; color: Theme.text
+                               width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.weight: Font.DemiBold }
-                        Text { text: qsTr("Glass account"); color: Theme.muted
+                        Text { text: qsTr("Local account"); color: Theme.muted
+                               width: parent.width; elide: Text.ElideRight
                                font.family: Theme.font; font.pixelSize: Theme.subhead } }
-                    GlassIcon { name: "chevron-right"; width: 13; height: 13
-                                color: Theme.muted
-                                anchors.verticalCenter: parent.verticalCenter }
                 }
+                GlassIcon { name: "chevron-right"; width: 13; height: 13
+                            color: Theme.muted
+                            anchors.right: parent.right
+                            anchors.rightMargin: 10
+                            anchors.verticalCenter: parent.verticalCenter }
                 MouseArea { id: profileArea; anchors.fill: parent
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
@@ -210,12 +215,23 @@ GlassWindow {
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                font.weight: Font.DemiBold
-                               leftPadding: 10; topPadding: 14; bottomPadding: 4 }
+                               leftPadding: 10
+                               topPadding: grp.index > 0 ? 2 : 14
+                               bottomPadding: 4 }
                         Repeater { model: grp.modelData.panes
                             delegate: Rectangle { id: item
                                 required property string modelData
                                 width: parent ? parent.width : 208
                                 height: 32; radius: 8
+                                border.width: item.activeFocus ? 2 : 0
+                                border.color: Theme.accent
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: {
+                                    win.goPane(item.modelData)
+                                    search.text = "" }
+                                Keys.onReturnPressed: {
+                                    win.goPane(item.modelData)
+                                    search.text = "" }
                                 color: win.pane === item.modelData && search.text.length === 0
                                        ? Theme.accent
                                        : (area.containsMouse ? Theme.hover : "transparent")
@@ -256,9 +272,13 @@ GlassWindow {
                                   onClicked: win.goForward() } }
             Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
                 Text { text: win.pane; color: Theme.text
-                       font.family: Theme.font; font.pixelSize: 15
+                       width: Math.min(implicitWidth, 420)
+                       elide: Text.ElideRight
+                       font.family: Theme.font; font.pixelSize: Theme.title3
                        font.weight: Font.DemiBold }
                 Text { text: Backend.paneSubtitle(win.pane)
+                       width: Math.min(implicitWidth, 420)
+                       elide: Text.ElideRight
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.subhead } } }
         // Search-to-row results replace the pane while searching.
@@ -279,7 +299,10 @@ GlassWindow {
                                    anchors.left: parent.left; anchors.leftMargin: 8
                                    anchors.verticalCenter: parent.verticalCenter }
                         Text { anchors.left: parent.left; anchors.leftMargin: 44
+                               anchors.right: parent.right
+                               anchors.rightMargin: 36
                                anchors.verticalCenter: parent.verticalCenter
+                               elide: Text.ElideRight
                                text: hit.modelData; color: Theme.text
                                font.family: Theme.font; font.pixelSize: Theme.fontSize }
                         GlassIcon { anchors.right: parent.right; anchors.rightMargin: 12
