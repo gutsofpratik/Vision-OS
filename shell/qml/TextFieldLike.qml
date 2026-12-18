@@ -17,11 +17,15 @@ Rectangle {
     // list surfaces (Search) keep cursor editing.
     signal arrowPressed(int dx, int dy)
     signal escapePressed()
+    // Settings > Keyboard > Keyboard navigation: Tab/Shift-Tab
+    // move through results instead of leaving the field.
+    signal tabNavigate(int dir)
     property bool gridArrows: false
     readonly property bool fieldFocused: input.activeFocus
     height: 44; radius: 22; color: Theme.card
     border.color: input.activeFocus ? Theme.accent : Theme.hairline
-    border.width: input.activeFocus ? 2 : 1
+    border.width: input.activeFocus
+        ? (Theme.keyboardNavigation ? 3 : 2) : 1
     Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
     Behavior on border.width { NumberAnimation { duration: Theme.fadeMs
         easing.type: Easing.OutQuint } }
@@ -32,7 +36,87 @@ Rectangle {
         width: 17; height: 17; color: Theme.muted
         anchors.left: parent.left; anchors.leftMargin: 15
         anchors.verticalCenter: parent.verticalCenter }
+    // Settings > Keyboard text options (customize/keyboard-*,
+    // read live) + Text Replacements (customize/text-replacements
+    // JSON): enforced in Vision shell text fields (Search,
+    // Launcher) as you type. Transforms only touch the text just
+    // before the cursor, never rewrite earlier words.
+    property bool applyingTransform: false
+    function prefOn(key, fallback) {
+        var v = ShellPrefs.sharedGet("customize/" + key, "")
+        if (v === "" || v === undefined || v === null) return fallback
+        return v === true || v === "true" || v === 1 || v === "1"
+    }
+    function replacements() {
+        try {
+            var arr = JSON.parse(String(ShellPrefs.sharedGet(
+                "customize/text-replacements", "[]")))
+            return Array.isArray(arr) ? arr : []
+        } catch (e) { return [] }
+    }
+    function applyTextOptions() {
+        if (root.applyingTransform) return
+        var text = input.text, cur = input.cursorPosition
+        if (cur <= 0) return
+        var before = text.substring(0, cur)
+        var after = text.substring(cur)
+        var out = before
+        // Text replacement: "<shortcut><space>" expands.
+        if (before.endsWith(" ")) {
+            var word = before.substring(0, before.length - 1)
+                .split(/\s+/).pop()
+            var reps = root.replacements()
+            for (var i = 0; i < reps.length; ++i) {
+                // Case-insensitive: Capitalise may already have
+                // upper-cased the shortcut's first letter.
+                if (reps[i].from
+                        && reps[i].from.toLowerCase()
+                           === word.toLowerCase() && reps[i].to) {
+                    out = before.substring(
+                        0, before.length - 1 - word.length)
+                        + reps[i].to + " "
+                    break
+                }
+            }
+        }
+        if (out === before
+                && root.prefOn("keyboard-add-full-stop-with-double-space",
+                               true)
+                && /[A-Za-z0-9]  $/.test(before))
+            out = before.substring(0, before.length - 2) + ". "
+        if (out === before
+                && root.prefOn("keyboard-use-smart-quotes-and-dashes",
+                               true)) {
+            if (before.endsWith("--"))
+                out = before.substring(0, before.length - 2) + "\u2014"
+            else if (before.endsWith("..."))
+                out = before.substring(0, before.length - 3) + "\u2026"
+            else if (before.endsWith("\u0022")) {
+                var prev = before.charAt(before.length - 2)
+                out = before.substring(0, before.length - 1)
+                    + (prev === "" || prev === " " || prev === "(" 
+                       ? "\u201c" : "\u201d")
+            } else if (before.endsWith("\u0027")) {
+                var prev2 = before.charAt(before.length - 2)
+                out = before.substring(0, before.length - 1)
+                    + (prev2 === "" || prev2 === " " || prev2 === "(" 
+                       ? "\u2018" : "\u2019")
+            }
+        }
+        if (out === before
+                && root.prefOn("keyboard-capitalise-words-automatically",
+                               true)
+                && /(^|[.!?] )[a-z]$/.test(before))
+            out = before.substring(0, before.length - 1)
+                + before.charAt(before.length - 1).toUpperCase()
+        if (out === before) return
+        root.applyingTransform = true
+        input.text = out + after
+        input.cursorPosition = out.length
+        root.applyingTransform = false
+    }
     TextInput { id: input; clip: true; color: Theme.text
+        onTextChanged: root.applyTextOptions()
         anchors.left: root.showIcon ? glyph.right : parent.left
         anchors.leftMargin: root.showIcon ? 9 : 16
         anchors.right: parent.right; anchors.rightMargin: 16
@@ -70,7 +154,13 @@ Rectangle {
             }
         }
         Keys.onEscapePressed: event => {
-            root.escapePressed(); event.accepted = true } }
+            root.escapePressed(); event.accepted = true }
+        Keys.onTabPressed: event => {
+            if (Theme.keyboardNavigation) {
+                root.tabNavigate(1); event.accepted = true } }
+        Keys.onBacktabPressed: event => {
+            if (Theme.keyboardNavigation) {
+                root.tabNavigate(-1); event.accepted = true } } }
     Text { anchors.left: input.left; anchors.right: parent.right
         anchors.rightMargin: 16; elide: Text.ElideRight
         anchors.verticalCenter: parent.verticalCenter
