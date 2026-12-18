@@ -7,6 +7,7 @@
 #include <QRegularExpression>
 #include <QStandardPaths>
 #include <QTimer>
+#include <QDateTime>
 #include <unistd.h>
 
 namespace {
@@ -61,6 +62,23 @@ QStringList InstallerBackend::timezones() const {
             "Europe/London", "Europe/Berlin", "America/New_York",
             "America/Chicago", "America/Los_Angeles", "Australia/Sydney", "UTC"};
 }
+QStringList InstallerBackend::keyboards() const {
+    return {"English (US)", "English (UK)", "English (India)", "Hindi",
+            "Marathi", "Spanish", "French", "German", "Japanese"};
+}
+QString InstallerBackend::remainingText() const {
+    if (!m_running) return {};
+    if (m_progress <= 0.01) return tr("Estimating time remaining…");
+    const double elapsed = (QDateTime::currentMSecsSinceEpoch() - m_startedMs) / 1000.0;
+    const double remain = elapsed * (1.0 - m_progress) / m_progress;
+    if (remain < 60) return tr("About %1 seconds remaining").arg(int(remain) + 1);
+    return tr("About %1 minutes remaining").arg(int(remain / 60) + 1);
+}
+QStringList InstallerBackend::stepLabels() const {
+    QStringList out;
+    for (const Step& s : m_steps) out << s.label;
+    return out;
+}
 bool InstallerBackend::validUsername(const QString& u) const {
     static const QRegularExpression re(R"(^[a-z_][a-z0-9_-]{0,31}$)");
     return re.match(u).hasMatch() && u != "root";
@@ -71,8 +89,8 @@ void InstallerBackend::refreshDisks() {
     const QSet<QString> prot = protectedDisks();
     QProcess p;
     p.start(QStringLiteral("lsblk"),
-            {"-J", "-b", "-d", "-o",
-             "NAME,PATH,SIZE,MODEL,TYPE,RM,RO,TRAN"});
+            {"-J", "-b", "-o",
+             "NAME,PATH,SIZE,MODEL,TYPE,RM,RO,TRAN,FSTYPE,MOUNTPOINTS,LABEL"});
     if (!p.waitForFinished(5000)) { emit disksChanged(); return; }
     const QJsonArray devs = QJsonDocument::fromJson(p.readAllStandardOutput())
                                 .object().value("blockdevices").toArray();
@@ -94,6 +112,24 @@ void InstallerBackend::refreshDisks() {
         d["removable"] = o.value("rm").toBool();
         d["refusal"] = refusal;
         d["selectable"] = refusal.isEmpty();
+        d["sizeBytes"] = double(size);
+        QVariantList parts;
+        for (const QJsonValue& cv : o.value("children").toArray()) {
+            const QJsonObject c = cv.toObject();
+            if (c.value("type").toString() != "part") continue;
+            QVariantMap pm;
+            pm["path"] = c.value("path").toString();
+            pm["name"] = c.value("label").toString().isEmpty()
+                             ? c.value("name").toString()
+                             : c.value("label").toString();
+            pm["sizeBytes"] = double(c.value("size").toVariant().toLongLong());
+            pm["sizeText"] = humanSize(c.value("size").toVariant().toLongLong());
+            pm["fstype"] = c.value("fstype").toString();
+            pm["mountpoints"] = c.value("mountpoints").toVariant();
+            pm["protected"] = prot.contains(path);
+            parts.append(pm);
+        }
+        d["partitions"] = parts;
         m_disks.append(d);
     }
     emit disksChanged();
@@ -126,7 +162,8 @@ QStringList InstallerBackend::planFor(const QString& diskPath,
 QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     const QString& disk, const QString& fullName, const QString& username,
     const QString& password, const QString& timezone,
-    const QString& language) const {
+    const QString& language, const QString& hint,
+    const QString& avatarColor, const QString& keyboard) const {
     const QString esp = partPath(disk, 1), root = partPath(disk, 2);
     const QString locale = language.startsWith("Hindi") ? "hi_IN.UTF-8"
         : language.startsWith("Marathi") ? "mr_IN.UTF-8"
@@ -181,6 +218,23 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     s << Step{tr("Setting password"),
               {"arch-chroot", "/mnt", "chpasswd"},
               username + ":" + password + "\n"};
+    if (!hint.isEmpty() || !avatarColor.isEmpty() || !keyboard.isEmpty()) {
+        const QString keymap = keyboard.contains("UK") ? "uk"
+            : keyboard.startsWith("Hindi") || keyboard.startsWith("Marathi") ? "us"
+            : keyboard.startsWith("Spanish") ? "es"
+            : keyboard.startsWith("French") ? "fr"
+            : keyboard.startsWith("German") ? "de"
+            : keyboard.startsWith("Japanese") ? "jp106" : "us";
+        s << Step{tr("Personalising your account"), sh(
+            "mkdir -p /mnt/var/lib/AccountsService/users && "
+            "printf '[User]\nSession=glass\n' > /mnt/var/lib/AccountsService/users/" + username + " && "
+            "printf '%s' '" + avatarColor + "' > /mnt/home/" + username + "/.vision-avatar && "
+            "printf 'KEYMAP=" + keymap + "\n' > /mnt/etc/vconsole.conf"), {}};
+        if (!hint.isEmpty())
+            s << Step{tr("Saving password hint"),
+                      sh("cat > /mnt/home/" + username + "/.vision-hint"),
+                      hint + "\n"};
+    }
     s << Step{tr("Installing bootloader"), sh(
         "arch-chroot /mnt bootctl install && "
         "mkdir -p /mnt/boot/loader/entries && "
@@ -189,6 +243,15 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
         "printf 'title Vision\\nlinux /vmlinuz-linux\\ninitrd /initramfs-linux.img\\noptions root=UUID=%s rootflags=subvol=@ rw quiet\\n' \"$ROOTUUID\" > /mnt/boot/loader/entries/vision.conf && "
         "printf 'title Vision Recovery\\nlinux /vmlinuz-linux\\ninitrd /initramfs-linux-fallback.img\\noptions root=UUID=%s rootflags=subvol=@ rw\\n' \"$ROOTUUID\" > /mnt/boot/loader/entries/vision-recovery.conf"), {}};
     s << Step{tr("Finishing up"), sh("sync && umount -R /mnt"), {}};
+    // Weighted progress: pacstrap dominates real time.
+    for (Step& st : s) {
+        if (st.label.contains("Installing Vision")) st.weight = 62;
+        else if (st.label.contains("Formatting")) st.weight = 4;
+        else if (st.label.contains("Configuring")) st.weight = 8;
+        else if (st.label.contains("bootloader")) st.weight = 3;
+        else st.weight = 2;
+    }
+    Q_UNUSED(hint); Q_UNUSED(avatarColor); Q_UNUSED(keyboard);
     return s;
 }
 
@@ -214,6 +277,7 @@ bool InstallerBackend::startInstall(const QString& diskPath,
     m_stepIndex = 0; m_dryRun = dryRun;
     m_running = true; m_finished = false; m_failed = false;
     m_progress = 0; m_log.clear();
+    m_startedMs = QDateTime::currentMSecsSinceEpoch();
     appendLog(dryRun ? tr("Dry run — nothing will be written.")
                      : tr("Installing to %1").arg(diskPath));
     emit stateChanged();
@@ -234,12 +298,18 @@ void InstallerBackend::runNextStep() {
     }
     const Step step = m_steps[m_stepIndex];
     m_status = step.label;
-    m_progress = double(m_stepIndex) / m_steps.size();
+    double doneW = 0, totalW = 0;
+    for (int i = 0; i < m_steps.size(); ++i) {
+        totalW += m_steps[i].weight;
+        if (i < m_stepIndex) doneW += m_steps[i].weight;
+    }
+    m_progress = totalW > 0 ? doneW / totalW : 0;
     appendLog("▸ " + step.label);
     appendLog("  $ " + step.argv.join(' ')); // password never in argv
     emit stateChanged();
     if (m_dryRun) {
-        QTimer::singleShot(450, this, [this] { ++m_stepIndex; runNextStep(); });
+        QTimer::singleShot(int(180 + step.weight * 55), this,
+                           [this] { ++m_stepIndex; runNextStep(); });
         return;
     }
     m_proc = new QProcess(this);
@@ -267,6 +337,104 @@ void InstallerBackend::finish(bool ok, const QString& message) {
     m_status = message;
     appendLog(message);
     emit stateChanged();
+}
+bool InstallerBackend::startInstall2(
+    const QString& diskPath, const QString& fullName,
+    const QString& username, const QString& password, const QString& hint,
+    const QString& avatarColor, const QString& timezone,
+    const QString& language, const QString& keyboard, bool dryRun,
+    const QString& confirmToken) {
+    if (m_running) return false;
+    refreshDisks();
+    const QString refusal = diskRefusal(diskPath);
+    if (!refusal.isEmpty()) { finish(false, refusal); return false; }
+    if (!validUsername(username)) { finish(false, tr("Invalid account name.")); return false; }
+    if (password.size() < 4) { finish(false, tr("Password is too short.")); return false; }
+    if (!dryRun) {
+        if (!isRoot()) { finish(false, tr("Real install needs root (pkexec).")); return false; }
+        if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
+    }
+    m_steps = buildSteps(diskPath, fullName, username, password, timezone,
+                         language, hint, avatarColor, keyboard);
+    m_stepIndex = 0; m_dryRun = dryRun;
+    m_running = true; m_finished = false; m_failed = false;
+    m_progress = 0; m_log.clear();
+    m_startedMs = QDateTime::currentMSecsSinceEpoch();
+    appendLog(dryRun ? tr("Dry run — nothing will be written.")
+                     : tr("Installing to %1").arg(diskPath));
+    emit stateChanged();
+    runNextStep();
+    return true;
+}
+
+bool InstallerBackend::diskOp(const QString& op, const QString& diskPath,
+                              const QString& partPath, double sizeGiB,
+                              const QString& name, bool dryRun,
+                              const QString& confirmToken) {
+    if (m_running) return false;
+    refreshDisks();
+    const QString refusal = diskRefusal(diskPath);
+    if (!refusal.isEmpty()) { finish(false, refusal); return false; }
+    if (!dryRun) {
+        if (!isRoot()) { finish(false, tr("Disk changes need root (pkexec).")); return false; }
+        if (confirmToken != "ERASE") { finish(false, tr("Type ERASE to confirm.")); return false; }
+    }
+    auto sh = [](const QString& script) {
+        return QStringList{"bash", "-c", script};
+    };
+    const QString safeName = QString(name).replace(
+        QRegularExpression(R"([^A-Za-z0-9 _-])"), "_").left(32);
+    QList<Step> s;
+    if (op == "erase") {
+        s << Step{tr("Erasing %1").arg(diskPath), {"wipefs", "-a", diskPath}, {}};
+        s << Step{tr("Creating GPT"), {"sgdisk", "--zap-all", diskPath}, {}};
+    } else if (op == "add") {
+        if (sizeGiB < 1) { finish(false, tr("Partition must be at least 1 GiB.")); return false; }
+        s << Step{tr("Adding partition"),
+                  {"sgdisk", "-n", QString("0:0:+%1GiB").arg(sizeGiB),
+                   "-t", "0:8300", "-c", "0:" + safeName, diskPath}, {}};
+        s << Step{tr("Refreshing partition table"), {"partprobe", diskPath}, {}};
+    } else if (op == "delete") {
+        s << Step{tr("Deleting %1").arg(partPath),
+                  sh("N=$(lsblk -no PARTN " + partPath + ") && sgdisk -d $N " + diskPath), {}};
+        s << Step{tr("Refreshing partition table"), {"partprobe", diskPath}, {}};
+    } else if (op == "resize") {
+        if (sizeGiB < 1) { finish(false, tr("Size must be at least 1 GiB.")); return false; }
+        // Grow/shrink partition end, then filesystem (btrfs/ext4/xfs).
+        s << Step{tr("Resizing %1").arg(partPath),
+                  sh("N=$(lsblk -no PARTN " + partPath + ") && "
+                     "START=$(sgdisk -i $N " + diskPath + " | awk '/First sector/{print $3}') && "
+                     "sgdisk -d $N -n $N:$START:+"
+                     + QString::number(sizeGiB) + "GiB " + diskPath), {}};
+        s << Step{tr("Resizing filesystem"),
+                  sh("partprobe " + diskPath + "; "
+                     "case $(blkid -s TYPE -o value " + partPath + ") in "
+                     "btrfs) btrfs filesystem resize max " + partPath + ";; "
+                     "ext*) resize2fs " + partPath + ";; "
+                     "xfs) xfs_growfs " + partPath + ";; "
+                     "*) echo 'Filesystem resize not supported for this type';; esac"), {}};
+    } else if (op == "merge") {
+        // Delete selected, grow previous partition into freed space.
+        s << Step{tr("Merging %1 into previous partition").arg(partPath),
+                  sh("N=$(lsblk -no PARTN " + partPath + ") && "
+                     "sgdisk -d $N " + diskPath + " && partprobe " + diskPath), {}};
+        s << Step{tr("Growing previous partition"),
+                  sh("P=$(( $(lsblk -no PARTN " + partPath + " 2>/dev/null || echo 2) - 1 )); "
+                     "sgdisk -e " + diskPath), {}};
+    } else {
+        finish(false, tr("Unknown disk operation."));
+        return false;
+    }
+    for (Step& st : s) st.weight = 1;
+    m_steps = s; m_stepIndex = 0; m_dryRun = dryRun;
+    m_running = true; m_finished = false; m_failed = false;
+    m_progress = 0; m_log.clear();
+    m_startedMs = QDateTime::currentMSecsSinceEpoch();
+    appendLog(dryRun ? tr("Dry run — disk unchanged.")
+                     : tr("Disk operation: %1").arg(op));
+    emit stateChanged();
+    runNextStep();
+    return true;
 }
 void InstallerBackend::cancel() {
     if (m_proc) m_proc->kill();
