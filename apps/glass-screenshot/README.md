@@ -57,3 +57,17 @@ asks: recent-capture trash and Clear Marks now confirm. Still
 missing: portal capture (spectacle backend), OCR, crop tool,
 include-cursor and save-location options; spectacle absent in
 sandbox so live capture remains unexercised.
+Crop + keyboard pass (2026-12-18): Crop tool in the markup capsule —
+drag handles / draw a new selection over the displayed image, dimmed
+outside + rule-of-thirds + source-pixel size pill, aspect presets
+(Free/Original/1:1/4:3/16:9), Full Frame reset, arrows move,
+Option+arrows resize, Return exports, Esc cancels (Preview grammar).
+Export writes a separate "-cropped" PNG beside the source, never
+overwriting and never modifying the original: with no marks the
+backend crops the source file at full resolution; with marks the
+stage grab is cropped instead (marks baked in, intermediate removed).
+Copy while cropping copies the cropped copy. Cropped files appear in
+Recent Captures. Colour swatches, recent cards and the refresh
+button are Tab-focusable with accent rings; Return-to-capture yields
+to a focused control. Still missing: portal capture (spectacle
+backend), OCR, include-cursor and save-location options.
