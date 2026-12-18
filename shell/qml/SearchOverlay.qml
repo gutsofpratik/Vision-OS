@@ -436,3 +436,107 @@ Window {
                                       ? "white" : Theme.text
                                font.family: Theme.font; font.pixelSize: 11
                                font.bold: win.mode === chip.modelData.mode }
+                        HoverHandler { id: chipHover }
+                        MouseArea { id: chipArea; anchors.fill: parent
+                            onClicked: { field.text = chip.modelData.prefix
+                                         field.forceActiveFocus() } } } }
+            }
+            Item { width: parent.width
+                   height: parent.height - field.height - chipRow.height - 20
+                          - (win.status !== "" ? 24 : 0)
+                // Sliding selection pill behind the rows (own item:
+                // ListView highlight component proved unreliable here).
+                Rectangle { width: parent.width; height: 52; radius: 14
+                    color: Theme.accent
+                    y: list.currentIndex * 54 - list.contentY
+                    opacity: list.currentIndex >= 0 ? 1 : 0
+                    Behavior on y { SpringAnimation {
+                        spring: Theme.springSnap
+                        damping: Theme.springDamping; epsilon: 0.1 } }
+                    Behavior on opacity { NumberAnimation { duration: 120 } } }
+                ListView { id: list; anchors.fill: parent; clip: true
+                    spacing: 2; model: win.results
+                    delegate: Rectangle { id: row; required property var modelData
+                        required property int index
+                        width: list.width; height: 52; radius: 14
+                        color: "transparent"
+                        property real entered: 0
+                        opacity: entered
+                        transform: Translate {
+                            y: (1 - row.entered) * 8 }
+                        SequentialAnimation {
+                            PauseAnimation {
+                                duration: Math.min(row.index, 8) * 28 }
+                            NumberAnimation { target: row
+                                property: "entered"; from: 0; to: 1
+                                duration: 320; easing.type: Easing.OutQuint }
+                            running: true }
+                        Rectangle { id: tile; width: 36; height: 36; radius: 10
+                            color: row.index === list.currentIndex
+                                   ? Qt.rgba(1,1,1,0.22) : Theme.card
+                            anchors.left: parent.left; anchors.leftMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            Image { id: iconImg; anchors.centerIn: parent
+                                width: 30; height: 30
+                                source: row.modelData.icon
+                                        ? "file://" + row.modelData.icon : ""
+                                sourceSize.width: 60; sourceSize.height: 60
+                                visible: status === Image.Ready }
+                            SystemIcon { anchors.centerIn: parent
+                                width: 18; height: 18
+                                name: row.modelData.kind === "settings"
+                                      ? "gear"
+                                      : row.modelData.kind === "calc"
+                                        ? "check" : "search"
+                                color: row.index === list.currentIndex
+                                       ? "white" : Theme.muted
+                                visible: !row.modelData.icon
+                                       || iconImg.status === Image.Error } }
+                        Column { anchors.left: tile.right
+                            anchors.leftMargin: 11
+                            anchors.right: tag.left; anchors.rightMargin: 8
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 1
+                            Text { text: row.modelData.label; elide: Text.ElideRight
+                                width: parent.width
+                                color: row.index === list.currentIndex
+                                       ? "white" : Theme.text
+                                font.family: Theme.font; font.pixelSize: 14
+                                font.bold: true }
+                            Text { text: row.modelData.detail
+                                elide: Text.ElideRight; width: parent.width
+                                visible: text !== ""
+                                color: row.index === list.currentIndex
+                                       ? Qt.rgba(1,1,1,0.78) : Theme.muted
+                                font.family: Theme.font; font.pixelSize: 12 } }
+                        Text { id: tag; anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: win.kindLabel(row.modelData.kind)
+                            color: row.index === list.currentIndex
+                                   ? Qt.rgba(1,1,1,0.78) : Theme.muted
+                            font.family: Theme.font; font.pixelSize: 11 }
+                        MouseArea { anchors.fill: parent; hoverEnabled: true
+                            onEntered: list.currentIndex = row.index
+                            onClicked: win.activate(row.modelData) }
+                    }
+                }
+                Text { anchors.centerIn: parent
+                       visible: win.results.length === 0
+                       text: win.emptyText(); color: Theme.muted
+                       font.family: Theme.font; font.pixelSize: 13 }
+            }
+            Text { text: win.status; visible: win.status !== ""
+                   color: Theme.muted; elide: Text.ElideRight
+                   width: parent.width
+                   font.family: Theme.font; font.pixelSize: 12 }
+        }
+    }
+    onVisibleChanged: if (visible) {
+        win.appEntries = win.qaEntries() || Apps.entries()
+        win.status = ""
+        field.clear()
+        win.rebuild()
+        field.forceActiveFocus()
+    }
+}
