@@ -1,0 +1,122 @@
+[
+  {
+    "file": "glass-first-light-dark.jpg",
+    "master": "glass-first-light-dark.png",
+    "name": "First Light",
+    "appearance": "dark",
+    "default": true,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-first-light-light.jpg",
+    "master": "glass-first-light-light.png",
+    "name": "First Light",
+    "appearance": "light",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-abyss-dark.jpg",
+    "master": "glass-abyss-dark.png",
+    "name": "Abyss",
+    "appearance": "dark",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-abyss-light.jpg",
+    "master": "glass-abyss-light.png",
+    "name": "Abyss",
+    "appearance": "light",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-graphite-dark.jpg",
+    "master": "glass-graphite-dark.png",
+    "name": "Graphite",
+    "appearance": "dark",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-graphite-light.jpg",
+    "master": "glass-graphite-light.png",
+    "name": "Graphite",
+    "appearance": "light",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-aurora-glass-dark.jpg",
+    "master": "glass-aurora-glass-dark.png",
+    "name": "Aurora Glass",
+    "appearance": "dark",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-aurora-glass-light.jpg",
+    "master": "glass-aurora-glass-light.png",
+    "name": "Aurora Glass",
+    "appearance": "light",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-ember-dark.jpg",
+    "master": "glass-ember-dark.png",
+    "name": "Ember",
+    "appearance": "dark",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-ember-light.jpg",
+    "master": "glass-ember-light.png",
+    "name": "Ember",
+    "appearance": "light",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-glacier-dark.jpg",
+    "master": "glass-glacier-dark.png",
+    "name": "Glacier",
+    "appearance": "dark",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  },
+  {
+    "file": "glass-glacier-light.jpg",
+    "master": "glass-glacier-light.png",
+    "name": "Glacier",
+    "appearance": "light",
+    "default": false,
+    "width": 2560,
+    "height": 1440,
+    "licence": "Original Glass OS artwork"
+  }
+]
