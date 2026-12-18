@@ -71,7 +71,11 @@ public:
     // The password copy is wiped after use; a second call while one is in
     // flight is refused through authFinished(false, ...), not queued.
     Q_INVOKABLE void authenticate(const QString& password);
-    Q_INVOKABLE bool lockSession(); // loginctl lock-session (external lockers)
+    Q_INVOKABLE bool lockSession();
+    // Settings > Sound earcons, gated by the shared customize/*
+    // prefs read at play time. kind: alert|volume|startup.
+    // Returns false when disabled, set to None, or no player/tone.
+    Q_INVOKABLE bool playEarcon(const QString& kind); // loginctl lock-session (external lockers)
 signals:
     void changed();
     void authFinished(bool ok, const QString& message);
