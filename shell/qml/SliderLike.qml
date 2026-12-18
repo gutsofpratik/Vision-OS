@@ -12,7 +12,7 @@ import GlassShell
 Item {
     id: root
     property int value: 50
-    property int shown: 50
+    property real shown: 50
     property bool enabled: true
     property string icon: ""
     property string iconRight: ""
@@ -65,10 +65,10 @@ Item {
                                : Qt.rgba(1, 1, 1, 0.34)
             Rectangle { id: fill
                 width: root.enabled ? parent.width * root.shown / 100 : 0
-                height: parent.height; radius: 3
+                height: parent.height; radius: height / 2
                 color: Theme.light ? Theme.accent : "white"
-                Behavior on width { SpringAnimation {
-                    spring: area.pressed ? 0 : Theme.springSnap
+                Behavior on width { enabled: !area.pressed
+                    SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.1 } } } }
         // Oval white knob riding the fill end, clamped inside the track.
         Rectangle { id: knob
@@ -83,16 +83,16 @@ Item {
                 damping: Theme.springDamping; epsilon: 0.002 } }
             border.color: root.activeFocus ? Theme.accent : Theme.hairline
             border.width: root.activeFocus ? 2 : 1
-            Behavior on x { SpringAnimation {
-                spring: area.pressed ? 0 : Theme.springSnap
+            Behavior on x { enabled: !area.pressed
+                SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.1 } } }
     }
     MouseArea { id: area; anchors.fill: parent; enabled: root.enabled
         property real pressX: 0
         function apply(x) {
             var t = (x - track.x) / track.width
-            root.shown = root.clamp(Math.round(100 * t))
-            root.moved(root.shown)
+            root.shown = root.clamp(100 * t)
+            root.moved(Math.round(root.shown))
         }
         onPressed: e => { root.forceActiveFocus(); area.pressX = e.x
                           if (e.x >= track.x - 8) apply(e.x) }
@@ -104,5 +104,5 @@ Item {
                     && Math.abs(e.x - area.pressX) < 6)
                 root.leadingClicked()
             else
-                root.released(root.shown) } }
+                root.released(Math.round(root.shown)) } }
 }
