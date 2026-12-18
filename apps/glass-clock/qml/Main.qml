@@ -964,3 +964,29 @@ GlassWindow {
                         onClicked: {
                             win.timerSound = sndOpt.modelData
                             Clock.saveTimerSound(win.timerSound)
+                            soundPop.close() } } } } } }
+    // Space starts/stops the stopwatch and timer (macOS grammar).
+    Shortcut { sequence: "Space"; enabled: win.mode === "stopwatch"
+               onActivated: {
+                   if (win.swRunning) win.swRunning = false
+                   else { win.swStart = Date.now() - win.swElapsed
+                          win.swRunning = true } } }
+    Shortcut { sequence: "Space"; enabled: win.mode === "timer"
+               onActivated: {
+                   if (win.timerRunning) {
+                       win.timerRemainingMs =
+                           Math.max(0, win.timerEndAt - Date.now())
+                       win.timerRunning = false
+                   } else {
+                       win.applyTimerFields()
+                       if (win.timerRemainingMs <= 0)
+                           win.timerRemainingMs = win.timerTotal * 1000
+                       win.timerEndAt = Date.now() + win.timerRemainingMs
+                       win.timerRunning = true
+                       Clock.saveTimerSeconds(win.timerTotal) } } }
+    Text { anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+           anchors.left: parent.left; anchors.leftMargin: 20
+           visible: Clock.error.length > 0
+           text: Clock.error; color: Theme.danger
+           font.family: Theme.font; font.pixelSize: 12 }
+}
