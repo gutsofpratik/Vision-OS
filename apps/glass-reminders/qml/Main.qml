@@ -388,7 +388,7 @@ GlassWindow {
                                            anchors.bottomMargin: 8
                                            text: smartCard.modelData.label
                                            color: win.mode === smartCard.modelData.id
-                                               ? Theme.accent : Theme.muted
+                                               ? Theme.text : Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout
                                            font.weight: Font.DemiBold }
@@ -439,9 +439,7 @@ GlassWindow {
                                            anchors.verticalCenter: parent.verticalCenter
                                            width: parent.width - 96
                                            text: listRow.modelData.name
-                                           color: win.mode === "list"
-                                               && win.selectedListId === listRow.modelData.id
-                                               ? Theme.accent : Theme.text
+                                           color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.fontSize
                                            font.weight: win.mode === "list"
@@ -510,16 +508,23 @@ GlassWindow {
                                             width: 24; height: 24; radius: 12
                                             color: modelData
                                             border.color: win.editListColor === modelData
-                                                ? Theme.text : Theme.hairline
+                                                ? Theme.text
+                                                : swatchArea.containsMouse
+                                                  ? Theme.accent : Theme.hairline
                                             border.width: win.editListColor === modelData
-                                                ? 2 : 1
+                                                || swatchArea.containsMouse ? 2 : 1
                                             GlassIcon { anchors.centerIn: parent
                                                    visible: win.editListColor
                                                             === parent.modelData
                                                    name: "check"
                                                    width: 13; height: 13
-                                                   color: "white" }
-                                            MouseArea { anchors.fill: parent
+                                                   color: ["#ffd60a", "#64d2ff",
+                                                           "#ff9f0a", "#30d158"]
+                                                       .indexOf(parent.modelData) >= 0
+                                                       ? "#1c1c20" : "white" }
+                                            MouseArea { id: swatchArea
+                                                anchors.fill: parent
+                                                hoverEnabled: true
                                                 onClicked: win.editListColor
                                                            = parent.modelData }
                                         } } }
@@ -559,9 +564,14 @@ GlassWindow {
             Item { width: parent.width; height: 72
                 Column { anchors.left: parent.left
                          anchors.leftMargin: Theme.margin
+                         anchors.right: parent.right
+                         anchors.rightMargin: Theme.margin + 52
                          anchors.verticalCenter: parent.verticalCenter
                          spacing: 2
-                    Text { text: win.currentTitle(); color: win.currentColor()
+                    Text { text: win.currentTitle()
+                           width: parent.width; elide: Text.ElideRight
+                           color: Theme.dark ? win.currentColor()
+                                  : Qt.darker(win.currentColor(), 1.45)
                            font.family: Theme.font
                            font.pixelSize: Theme.title1
                            font.weight: Font.DemiBold }
@@ -579,7 +589,8 @@ GlassWindow {
                                return base
                            }
                            color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.callout } }
+                           font.pixelSize: Theme.callout
+                           width: parent.width; elide: Text.ElideRight } }
                 GlassGroup { anchors.right: parent.right
                              anchors.rightMargin: Theme.margin
                              anchors.verticalCenter: parent.verticalCenter
@@ -676,7 +687,10 @@ GlassWindow {
                                                    visible: remRow.modelData.done
                                                    name: "check"
                                                    width: 13; height: 13
-                                                   color: "white" }
+                                                   color: ["#ffd60a", "#64d2ff",
+                                                           "#ff9f0a", "#30d158"]
+                                                       .indexOf(remRow.modelData.listColor) >= 0
+                                                       ? "#1c1c20" : "white" }
                                             MouseArea { anchors.fill: parent
                                                 anchors.margins: -6
                                                 onClicked: Reminders.toggleDone(remRow.modelData.id) }
@@ -706,7 +720,9 @@ GlassWindow {
                                                        font.pixelSize: 14
                                                        font.strikeout: remRow.modelData.done
                                                        opacity: remRow.modelData.done ? 0.55 : 1
-                                                       width: parent.width - 40
+                                                       width: parent.width
+                                                           - (remRow.modelData.priority > 0
+                                                              ? 34 : 0)
                                                        elide: Text.ElideRight } }
                                             Text { visible: remRow.modelData.notes
                                                             && remRow.modelData.notes.length > 0
@@ -716,7 +732,8 @@ GlassWindow {
                                                    font.pixelSize: Theme.callout
                                                    width: parent.width
                                                    elide: Text.ElideRight }
-                                            Row { spacing: 8
+                                            Row { spacing: 8; width: parent.width
+                                                  clip: true
                                                 Text { visible: remRow.modelData.dueLabel.length > 0
                                                        text: remRow.modelData.dueLabel
                                                        color: remRow.modelData.overdue
@@ -732,12 +749,18 @@ GlassWindow {
                                                            function(t) { return "#" + t.trim() }).join(" ")
                                                        color: Theme.accent
                                                        font.family: Theme.font
-                                                       font.pixelSize: Theme.callout }
+                                                       font.pixelSize: Theme.callout
+                                                       width: Math.min(implicitWidth,
+                                                           parent.width * 0.38)
+                                                       elide: Text.ElideRight }
                                                 Text { visible: (remRow.modelData.location || "").length > 0
                                                        text: remRow.modelData.location
                                                        color: Theme.muted
                                                        font.family: Theme.font
-                                                       font.pixelSize: Theme.callout }
+                                                       font.pixelSize: Theme.callout
+                                                       width: Math.min(implicitWidth,
+                                                           parent.width * 0.3)
+                                                       elide: Text.ElideRight }
                                                 Text { visible: remRow.modelData.repeat
                                                                 && remRow.modelData.repeat !== "Never"
                                                        text: "↻ " + remRow.modelData.repeat
@@ -753,7 +776,9 @@ GlassWindow {
                                                     Text { text: remRow.modelData.listName
                                                            color: Theme.muted
                                                            font.family: Theme.font
-                                                           font.pixelSize: Theme.callout } } } }
+                                                           font.pixelSize: Theme.callout
+                                                           width: Math.min(implicitWidth, 110)
+                                                           elide: Text.ElideRight } } } }
                                         Row { anchors.right: parent.right
                                               anchors.rightMargin: 8
                                               anchors.top: parent.top
@@ -864,7 +889,7 @@ GlassWindow {
                                     Text { text: dueField.text.length >= 10
                                                ? dueField.text.substring(0, 10)
                                                : qsTr("No date")
-                                           color: "#ff6482"; font.family: Theme.font
+                                           color: Theme.dark ? "#ff6482" : "#c2255c"; font.family: Theme.font
                                            font.pixelSize: 12 } }
                                 GlassToggle { on: win.editDateOn
                                     onToggled: function(v) {
@@ -929,11 +954,12 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
                                 Rectangle { width: 130; height: 26; radius: 8
-                                            color: Theme.hover
+                                            color: repeatArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.editRepeat
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: 12 }
                                     MouseArea { id: repeatArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.openPicker(repeatArea.parent,
                                             "editRepeat",
                                             win.pickerOpts(["Never","Daily","Weekly","Monthly","Yearly"])) } } }
@@ -945,11 +971,12 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
                                 Rectangle { width: 130; height: 26; radius: 8
-                                            color: Theme.hover
+                                            color: earlyArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.editEarly
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: 12 }
                                     MouseArea { id: earlyArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.openPicker(earlyArea.parent,
                                             "editEarly",
                                             win.pickerOpts(["None","5 minutes before","15 minutes before",
@@ -1015,9 +1042,14 @@ GlassWindow {
                                     id: listChip
                                     required property var modelData
                                     height: 28; radius: 14
-                                    width: chipRow.implicitWidth + 24
+                                    width: Math.min(chipRow.implicitWidth + 24, 232)
                                     color: win.editListId === modelData.id
-                                        ? Theme.selection : Theme.capsule
+                                        ? Theme.selection
+                                        : chipArea.containsMouse ? Theme.capsuleHover
+                                                                 : Theme.capsule
+                                    border.width: 1
+                                    border.color: win.editListId === modelData.id
+                                        ? Theme.accent : "transparent"
                                     Row { id: chipRow; anchors.centerIn: parent
                                           spacing: 6
                                         Rectangle { width: 9; height: 9
@@ -1027,8 +1059,11 @@ GlassWindow {
                                         Text { text: listChip.modelData.name
                                                color: Theme.text
                                                font.family: Theme.font
-                                               font.pixelSize: Theme.fontSize } }
-                                    MouseArea { anchors.fill: parent
+                                               font.pixelSize: Theme.fontSize
+                                               width: Math.min(implicitWidth, 187)
+                                               elide: Text.ElideRight } }
+                                    MouseArea { id: chipArea; anchors.fill: parent
+                                        hoverEnabled: true
                                         onClicked: win.editListId
                                                    = listChip.modelData.id }
                                 } } } }
