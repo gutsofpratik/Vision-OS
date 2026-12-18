@@ -61,6 +61,19 @@ GlassWindow {
     property bool onMyMacOpen: true
     property string alertChoice: "None"
     property string repeatChoice: "Never"
+    // Recurrence detail (real RRULE in the backend, not a note):
+    property int repeatInterval: 1
+    property string repeatEnd: "Never"   // Never | On date | After
+    property string repeatUntil: ""      // YYYY-MM-DD when On date
+    property int repeatCount: 10         // when After
+    property var repeatByDay: []         // weekly: ["MO","WE",...]
+    property string monthlyMode: "date"  // date | weekday (nth weekday)
+    property var editorExdates: []       // skipped occurrence dates
+    property string editingOccurrenceDate: "" // "" = series/plain edit
+    property string editingSeriesDate: ""
+    property string editScope: "series"  // series | occurrence | following
+    property string pendingDeleteScope: "series"
+    property string pendingDeleteOccurrence: ""
     property string travelChoice: "None"
     property bool dateFieldsOpen: false
     property int ctxHighlight: 0
@@ -218,10 +231,95 @@ GlassWindow {
             if (days[i].date === win.selected) return [days[i]]
         return days
     }
+    readonly property var weekdayCodes: ["MO","TU","WE","TH","FR","SA","SU"]
+    function resetRepeat() {
+        win.repeatChoice = "Never"; win.remRepeat = "Never"
+        win.repeatInterval = 1; win.repeatEnd = "Never"
+        win.repeatUntil = ""; win.repeatCount = 10
+        win.repeatByDay = []; win.monthlyMode = "date"
+        win.editorExdates = []
+        win.editingOccurrenceDate = ""; win.editingSeriesDate = ""
+        win.editScope = "series"
+    }
+    // Build the canonical RRULE from the inspector state. The date
+    // field supplies DTSTART (weekday / day-of-month / nth-weekday).
+    function buildRRule() {
+        var freq = win.editorType === "reminder" ? win.remRepeat
+                                                 : win.repeatChoice
+        if (freq === "Never") return ""
+        var parts = ["FREQ=" + freq.toUpperCase()]
+        if (win.repeatInterval > 1) parts.push("INTERVAL=" + win.repeatInterval)
+        if (freq === "Weekly" && win.repeatByDay.length > 0)
+            parts.push("BYDAY=" + win.repeatByDay.join(","))
+        if (freq === "Monthly" && win.monthlyMode === "weekday") {
+            var day = parseInt(evDate.text.substring(8, 10))
+            var nth = Math.ceil(day / 7)
+            // Last such weekday of the month reads as -1 when the
+            // date is in the final week and a 5th would not exist
+            // every month; keep the explicit nth otherwise.
+            var code = win.weekdayCodeFor(evDate.text)
+            parts.push("BYDAY=" + nth + code)
+        }
+        if (win.repeatEnd === "After")
+            parts.push("COUNT=" + Math.max(1, win.repeatCount))
+        else if (win.repeatEnd === "On date" && win.repeatUntil.length === 10)
+            parts.push("UNTIL=" + win.repeatUntil.replace(/-/g, ""))
+        return parts.join(";")
+    }
+    function weekdayCodeFor(dateStr) {
+        // Backend is the calendar-maths owner: dateLabel "ddd" gives
+        // Mon..Sun; map to RRULE codes.
+        var names = { "Mon": "MO", "Tue": "TU", "Wed": "WE", "Thu": "TH",
+                      "Fri": "FR", "Sat": "SA", "Sun": "SU" }
+        return names[Calendar.dateLabel(dateStr, "ddd")] || "MO"
+    }
+    // Load an event's stored RRULE into the inspector state.
+    function applyRRule(ev) {
+        win.resetRepeat()
+        win.editorExdates = ev.exdates ? ev.exdates.slice() : []
+        var rule = ev.rrule || ""
+        if (!rule) { win.syncRepeatFields(); return }
+        var kv = {}
+        rule.split(";").forEach(function(part) {
+            var i = part.indexOf("=")
+            if (i > 0) kv[part.substring(0, i)] = part.substring(i + 1)
+        })
+        var freq = { "DAILY": "Daily", "WEEKLY": "Weekly",
+                     "MONTHLY": "Monthly", "YEARLY": "Yearly" }[kv.FREQ]
+        if (!freq) return
+        win.repeatChoice = freq; win.remRepeat = freq
+        win.repeatInterval = parseInt(kv.INTERVAL || "1") || 1
+        if (kv.COUNT) {
+            win.repeatEnd = "After"
+            win.repeatCount = parseInt(kv.COUNT) || 10
+        } else if (kv.UNTIL) {
+            win.repeatEnd = "On date"
+            var u = kv.UNTIL
+            win.repeatUntil = u.substring(0, 4) + "-" + u.substring(4, 6)
+                            + "-" + u.substring(6, 8)
+        }
+        if (kv.BYDAY) {
+            var tokens = kv.BYDAY.split(",")
+            if (freq === "Weekly") win.repeatByDay = tokens
+            else if (freq === "Monthly") win.monthlyMode = "weekday"
+        }
+        win.syncRepeatFields()
+    }
+    // Text fields lose their binding once typed in; push the
+    // loaded rule values in explicitly on open.
+    function syncRepeatFields() {
+        insRepeatUntil.text = win.repeatUntil
+        insRepeatCount.text = "" + win.repeatCount
+        evRepeatUntil.text = win.repeatUntil
+        evRepeatCount.text = "" + win.repeatCount
+        evRepeatInterval.text = "" + win.repeatInterval
+    }
     function openNew(date, time) {
-        win.alertChoice = "None"; win.repeatChoice = "Never"
+        win.alertChoice = "None"
         win.travelChoice = "None"; win.dateFieldsOpen = false
-        win.remRepeat = "Never"; win.remPriority = "None"
+        win.remPriority = "None"
+        win.resetRepeat()
+        win.syncRepeatFields()
         win.editingId = ""
         win.editorColor = "blue"
         win.editorAllDay = !time
@@ -240,9 +338,20 @@ GlassWindow {
         return (h < 10 ? "0" : "") + h + ":" + (mm < 10 ? "0" : "") + mm
     }
     function openEdit(ev) {
-        win.editingId = ev.id
+        // Occurrence maps carry seriesId/occurrenceDate; overrides
+        // edit themselves. A later occurrence defaults to editing
+        // only that occurrence (scope picker can widen it).
+        win.editingId = ev.isOverride ? ev.id : (ev.seriesId || ev.id)
         win.editorColor = ev.color || "blue"
         win.editorAllDay = !ev.time
+        win.applyRRule(ev)
+        win.editingSeriesDate = ev.seriesDate || ev.date
+        if (ev.isRecurring && ev.occurrenceDate
+                && ev.occurrenceDate !== win.editingSeriesDate) {
+            win.editingOccurrenceDate = ev.occurrenceDate
+            win.editScope = "occurrence"
+        }
+        if (win.isReminderEv(ev)) win.editorType = "reminder"
         evTitle.text = ev.title; evDate.text = ev.date
         evStart.text = ev.time || "09:00"
         evEnd.text = ev.endTime || "10:00"
@@ -255,29 +364,39 @@ GlassWindow {
     }
     function saveEvent() {
         var ok
+        var rrule = win.buildRRule()
         if (win.editingId.length > 0)
-            ok = Calendar.updateEvent(win.editingId, evTitle.text, evDate.text,
+            ok = Calendar.updateEventEx(win.editingId, evTitle.text, evDate.text,
                 win.editorAllDay ? "" : evStart.text,
                 win.editorAllDay ? "" : evEnd.text,
-                evLocation.text, evNotes.text, win.editorColor)
+                evLocation.text, evNotes.text, win.editorColor,
+                rrule, win.editorExdates, win.editScope,
+                win.editingOccurrenceDate)
         else
-            ok = Calendar.addEvent(evTitle.text, evDate.text,
+            ok = Calendar.addEventEx(evTitle.text, evDate.text,
                 win.editorAllDay ? "" : evStart.text,
                 win.editorAllDay ? "" : evEnd.text,
-                evLocation.text, evNotes.text, win.editorColor).length > 0
+                evLocation.text, evNotes.text, win.editorColor,
+                rrule, win.editorExdates).length > 0
         if (ok) { win.selectDate(evDate.text); editor.close(); win.inspectorOpen = false }
+    }
+    function askDelete() {
+        win.pendingDeleteId = win.editingId
+        win.pendingDeleteScope = win.editScope
+        win.pendingDeleteOccurrence = win.editingOccurrenceDate
+        win.inspectorOpen = false
+        editor.close()
+        deleteDialog.open()
     }
 
     function saveInspector() {
         evTitle.text = insTitle.text; evLocation.text = insLocation.text
         var meta = ""
         if (win.editorType === "reminder")
-            meta = "[Reminder] Repeat: " + win.remRepeat
-                 + " · Priority: " + win.remPriority + "\n"
+            meta = "[Reminder] Priority: " + win.remPriority + "\n"
         else {
             var bits = ""
             if (win.alertChoice !== "None") bits += "Alert: " + win.alertChoice + " · "
-            if (win.repeatChoice !== "Never") bits += "Repeat: " + win.repeatChoice + " · "
             if (win.travelChoice !== "None") bits += "Travel: " + win.travelChoice + " · "
             if (insInvitees.text.trim().length > 0)
                 bits += "Invitees: " + insInvitees.text.trim() + " · "
@@ -487,6 +606,11 @@ GlassWindow {
                                    width: parent.width }
                             Text { text: Calendar.dateLabel(hit.modelData.date, "ddd d MMM yyyy")
                                        + "  ·  " + win.timeRange(hit.modelData)
+                                       + (hit.modelData.rrule
+                                          ? "  ·  ↻ " + Calendar.describeRecurrence(
+                                                hit.modelData.rrule,
+                                                hit.modelData.seriesDate
+                                                || hit.modelData.date) : "")
                                        + (hit.modelData.location
                                           ? "  ·  " + hit.modelData.location : "")
                                    color: Theme.muted; font.family: Theme.font
@@ -848,7 +972,8 @@ GlassWindow {
                                                    anchors.right: parent.right
                                                    anchors.rightMargin: 4
                                                    anchors.verticalCenter: parent.verticalCenter
-                                                   text: (pill.modelData.time
+                                                   text: (pill.modelData.rrule ? "↻ " : "")
+                                                         + (pill.modelData.time
                                                           ? win.compactTime(pill.modelData.time) + " " : "")
                                                          + pill.modelData.title
                                                    color: Theme.text; font.family: Theme.font
@@ -1132,6 +1257,17 @@ GlassWindow {
                                     Text { text: win.timeRange(card.modelData)
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: 12 }
+                                    Row { spacing: 5
+                                          visible: !!(card.modelData.rrule)
+                                        GlassIcon { name: "repeat"; width: 12; height: 12
+                                            anchors.verticalCenter: parent.verticalCenter
+                                            color: Theme.muted }
+                                        Text { text: Calendar.describeRecurrence(
+                                                   card.modelData.rrule,
+                                                   card.modelData.seriesDate
+                                                   || card.modelData.date)
+                                               color: Theme.muted; font.family: Theme.font
+                                               font.pixelSize: 12 } }
                                     Text { visible: card.modelData.location.length > 0
                                            text: card.modelData.location
                                            color: Theme.muted; font.family: Theme.font
@@ -1327,8 +1463,161 @@ GlassWindow {
                                         onClicked: win.openPicker(pickArea.parent,
                                             pickRow.modelData.prop,
                                             win.pickerOpts(pickRow.modelData.opts)) } } } }
+                        // Repeat detail: interval, weekly days,
+                        // monthly mode, end condition, summary,
+                        // skipped occurrences, edit scope.
+                        Column { width: parent.width; spacing: 8
+                                 visible: win.repeatChoice !== "Never"
+                            Row { width: parent.width
+                                Text { width: parent.width - 150; height: 26
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Every"); color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                Rectangle { width: 150; height: 26; radius: 8; color: Theme.hover
+                                    Text { anchors.centerIn: parent
+                                        text: win.repeatInterval + " "
+                                            + (win.repeatChoice === "Daily" ? qsTr("day(s)")
+                                               : win.repeatChoice === "Weekly" ? qsTr("week(s)")
+                                               : win.repeatChoice === "Monthly" ? qsTr("month(s)")
+                                               : qsTr("year(s)"))
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                    MouseArea { id: intervalArea; anchors.fill: parent
+                                        onClicked: win.openPicker(intervalArea.parent,
+                                            "repeatInterval",
+                                            [1,2,3,4,6,8,12].map(function(n) {
+                                                return { label: "" + n, value: n } })) } } }
+                            Row { width: parent.width; spacing: 4
+                                  visible: win.repeatChoice === "Weekly"
+                                Repeater { model: win.weekdayCodes
+                                    Rectangle { id: dayChip
+                                        required property string modelData
+                                        required property int index
+                                        width: (parent.width - 24) / 7; height: 26
+                                        radius: 13
+                                        readonly property bool on:
+                                            win.repeatByDay.indexOf(dayChip.modelData) >= 0
+                                        color: dayChip.on ? win.calRed : Theme.hover
+                                        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                                        Text { anchors.centerIn: parent
+                                            text: ["M","T","W","T","F","S","S"][dayChip.index]
+                                            color: dayChip.on ? "white" : Theme.text
+                                            font.family: Theme.font; font.pixelSize: 12
+                                            font.weight: Font.DemiBold }
+                                        MouseArea { anchors.fill: parent
+                                            onClicked: {
+                                                var days = win.repeatByDay.slice()
+                                                var i = days.indexOf(dayChip.modelData)
+                                                if (i >= 0) days.splice(i, 1)
+                                                else days.push(dayChip.modelData)
+                                                // Keep Mon..Sun order for a stable rule.
+                                                win.repeatByDay = win.weekdayCodes.filter(
+                                                    function(c) { return days.indexOf(c) >= 0 }) } }
+                                        Accessible.role: Accessible.CheckBox
+                                        Accessible.name: dayChip.modelData
+                                        Accessible.checked: dayChip.on } } }
+                            Row { width: parent.width
+                                  visible: win.repeatChoice === "Monthly"
+                                Text { width: parent.width - 150; height: 26
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Monthly on"); color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                Rectangle { width: 150; height: 26; radius: 8; color: Theme.hover
+                                    Text { anchors.centerIn: parent
+                                        text: win.monthlyMode === "weekday"
+                                              ? qsTr("Nth weekday") : qsTr("Same date")
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                    MouseArea { id: monthlyArea; anchors.fill: parent
+                                        onClicked: win.openPicker(monthlyArea.parent,
+                                            "monthlyMode",
+                                            [{ label: qsTr("Same date"), value: "date" },
+                                             { label: qsTr("Nth weekday"), value: "weekday" }]) } } }
+                            Row { width: parent.width
+                                Text { width: parent.width - 150; height: 26
+                                    verticalAlignment: Text.AlignVCenter
+                                    text: qsTr("Ends"); color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                Rectangle { width: 150; height: 26; radius: 8; color: Theme.hover
+                                    Text { anchors.centerIn: parent; text: win.repeatEnd
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12 }
+                                    MouseArea { id: endsArea; anchors.fill: parent
+                                        onClicked: win.openPicker(endsArea.parent,
+                                            "repeatEnd",
+                                            win.pickerOpts(["Never", "On date", "After"])) } } }
+                            Row { width: parent.width; spacing: 6
+                                  visible: win.repeatEnd !== "Never"
+                                Field { id: insRepeatUntil; width: 130
+                                    visible: win.repeatEnd === "On date"
+                                    placeholder: "YYYY-MM-DD"
+                                    text: win.repeatUntil
+                                    onTextChanged: win.repeatUntil = text }
+                                Field { id: insRepeatCount; width: 70
+                                    visible: win.repeatEnd === "After"
+                                    placeholder: "10"
+                                    text: "" + win.repeatCount
+                                    onTextChanged: win.repeatCount =
+                                        Math.max(1, parseInt(text) || 1) }
+                                Text { anchors.verticalCenter: parent.verticalCenter
+                                    text: win.repeatEnd === "After"
+                                          ? qsTr("occurrences") : qsTr("last day")
+                                    color: Theme.muted; font.family: Theme.font
+                                    font.pixelSize: Theme.callout } }
+                            Row { spacing: 6; width: parent.width
+                                GlassIcon { name: "repeat"; width: 13; height: 13
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Theme.muted }
+                                Text { width: parent.width - 19; wrapMode: Text.Wrap
+                                    text: Calendar.describeRecurrence(
+                                              win.buildRRule(), evDate.text)
+                                    color: Theme.muted; font.family: Theme.font
+                                    font.pixelSize: Theme.caption } }
+                            Column { width: parent.width; spacing: 4
+                                     visible: win.editorExdates.length > 0
+                                     && win.editScope === "series"
+                                Text { text: qsTr("Skipped occurrences")
+                                    color: Theme.muted; font.family: Theme.font
+                                    font.pixelSize: Theme.caption
+                                    font.weight: Font.DemiBold }
+                                Repeater { model: win.editorExdates
+                                    Row { id: exRow
+                                        required property string modelData
+                                        width: parent.width; spacing: 8
+                                        Text { width: parent.width - 76
+                                            text: Calendar.dateLabel(
+                                                exRow.modelData, "ddd d MMM yyyy")
+                                            color: Theme.text; font.family: Theme.font
+                                            font.pixelSize: Theme.callout }
+                                        GlassButton { label: qsTr("Restore")
+                                            onClicked: win.editorExdates =
+                                                win.editorExdates.filter(
+                                                    function(d) {
+                                                        return d !== exRow.modelData }) } } } } }
+                        // Edit scope for a recurring occurrence.
+                        Column { width: parent.width; spacing: 6
+                                 visible: win.editingOccurrenceDate.length > 0
+                            Text { text: qsTr("Apply changes to")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.caption
+                                font.weight: Font.DemiBold }
+                            GlassSegmented { width: parent.width
+                                options: [{ label: qsTr("This event"), value: "occurrence" },
+                                          { label: qsTr("Following"), value: "following" },
+                                          { label: qsTr("All events"), value: "series" }]
+                                value: win.editScope
+                                onChanged: value => {
+                                    win.editScope = value
+                                    // Series edits start from the series
+                                    // date; occurrence edits from the
+                                    // occurrence date.
+                                    evDate.text = value === "series"
+                                        ? win.editingSeriesDate
+                                        : win.editingOccurrenceDate } }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                visible: win.editScope === "occurrence"
+                                text: qsTr("Only this occurrence changes; the rest of the series keeps its repeat rule.")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.caption } }
                         Text { width: parent.width; wrapMode: Text.Wrap
-                            text: qsTr("Alert/repeat are saved as a note only — recurring occurrences do not appear yet and alerts need a daemon (backend-pending).")
+                            text: qsTr("Alerts are saved as a note only — they need a daemon (backend-pending). Repeat creates real occurrences.")
                             color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.caption } } }
                 GlassPanel { visible: win.editorType === "event"
                     width: parent.width; radius: 14; color: Theme.capsule; border.width: 0; height: 48
@@ -1390,7 +1679,17 @@ GlassWindow {
                                     MouseArea { id: remRepeatArea; anchors.fill: parent
                                         onClicked: win.openPicker(remRepeatArea.parent,
                                             "remRepeat",
-                                            win.pickerOpts(["Never","Daily","Weekly","Monthly","Yearly"])) } } } } }
+                                            win.pickerOpts(["Never","Daily","Weekly","Monthly","Yearly"])) } } }
+                            Row { spacing: 6; width: parent.width
+                                  visible: win.remRepeat !== "Never"
+                                GlassIcon { name: "repeat"; width: 13; height: 13
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: Theme.muted }
+                                Text { width: parent.width - 19; wrapMode: Text.Wrap
+                                    text: Calendar.describeRecurrence(
+                                              win.buildRRule(), evDate.text)
+                                    color: Theme.muted; font.family: Theme.font
+                                    font.pixelSize: Theme.caption } } } }
                     SectionLabel { text: qsTr("Organization") }
                     GlassPanel { width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
                         height: orgCol.implicitHeight + 24
@@ -1431,17 +1730,15 @@ GlassWindow {
                 Row { width: parent.width; spacing: 8
                     visible: win.editingId.length > 0
                     GlassButton { label: qsTr("Delete"); danger: true
-                        onClicked: { win.pendingDeleteId = win.editingId
-                                     win.inspectorOpen = false
-                                     deleteDialog.open() } }
+                        onClicked: win.askDelete() }
                     GlassButton { label: qsTr("Duplicate")
                         onClicked: {
-                            var id = Calendar.addEvent(
+                            var id = Calendar.addEventEx(
                                 insTitle.text, evDate.text,
                                 win.editorAllDay ? "" : evStart.text,
                                 win.editorAllDay ? "" : evEnd.text,
                                 insLocation.text, insNotes.text,
-                                win.editorColor)
+                                win.editorColor, win.buildRRule(), [])
                             if (id.length > 0) win.inspectorOpen = false } } }
                 Row { width: parent.width; spacing: 8
                     GlassButton { label: qsTr("Cancel")
@@ -1553,7 +1850,7 @@ GlassWindow {
     GlassSheet {
         id: editor
         title: win.editingId.length > 0 ? qsTr("Edit event") : qsTr("New event")
-        sheetWidth: 500; sheetHeight: 560
+        sheetWidth: 500; sheetHeight: 700
         Column { width: parent.width; spacing: 12
             Field { id: evTitle; width: parent.width
                     placeholder: qsTr("Event title")
@@ -1610,7 +1907,70 @@ GlassWindow {
                                return c.key === win.editorColor })[0].name
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } } }
-            Column { width: parent.width; spacing: 4
+            Column { width: parent.width; spacing: 6
+                SectionLabel { text: qsTr("Repeat") }
+                GlassSegmented { width: parent.width
+                    options: [{ label: qsTr("Never"), value: "Never" },
+                              { label: qsTr("Daily"), value: "Daily" },
+                              { label: qsTr("Weekly"), value: "Weekly" },
+                              { label: qsTr("Monthly"), value: "Monthly" },
+                              { label: qsTr("Yearly"), value: "Yearly" }]
+                    value: win.repeatChoice
+                    onChanged: value => { win.repeatChoice = value
+                                          win.remRepeat = value } }
+                Row { width: parent.width; spacing: 8
+                      visible: win.repeatChoice !== "Never"
+                    Text { anchors.verticalCenter: parent.verticalCenter
+                        text: qsTr("Every"); color: Theme.text
+                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    Field { id: evRepeatInterval; width: 56; placeholder: "1"
+                        text: "" + win.repeatInterval
+                        onTextChanged: win.repeatInterval =
+                            Math.max(1, Math.min(366, parseInt(text) || 1)) }
+                    GlassSegmented { equalWidths: false
+                        options: [{ label: qsTr("Ends never"), value: "Never" },
+                                  { label: qsTr("On date"), value: "On date" },
+                                  { label: qsTr("After"), value: "After" }]
+                        value: win.repeatEnd
+                        onChanged: value => win.repeatEnd = value }
+                    Field { id: evRepeatUntil; width: 110; placeholder: "YYYY-MM-DD"
+                        visible: win.repeatEnd === "On date"
+                        text: win.repeatUntil
+                        onTextChanged: win.repeatUntil = text }
+                    Field { id: evRepeatCount; width: 56; placeholder: "10"
+                        visible: win.repeatEnd === "After"
+                        text: "" + win.repeatCount
+                        onTextChanged: win.repeatCount =
+                            Math.max(1, parseInt(text) || 1) } }
+                Row { spacing: 6; width: parent.width
+                      visible: win.repeatChoice !== "Never"
+                    GlassIcon { name: "repeat"; width: 13; height: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.muted }
+                    Text { width: parent.width - 19; wrapMode: Text.Wrap
+                        text: Calendar.describeRecurrence(
+                                  win.buildRRule(), evDate.text)
+                              + (win.repeatChoice === "Weekly"
+                                 ? qsTr(" — pick weekdays in the Day inspector.")
+                                 : win.repeatChoice === "Monthly"
+                                 ? qsTr(" — nth-weekday mode is in the Day inspector.")
+                                 : "")
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.caption } }
+                Column { width: parent.width; spacing: 6
+                         visible: win.editingOccurrenceDate.length > 0
+                    SectionLabel { text: qsTr("Apply changes to") }
+                    GlassSegmented { width: parent.width
+                        options: [{ label: qsTr("This event"), value: "occurrence" },
+                                  { label: qsTr("Following"), value: "following" },
+                                  { label: qsTr("All events"), value: "series" }]
+                        value: win.editScope
+                        onChanged: value => {
+                            win.editScope = value
+                            evDate.text = value === "series"
+                                ? win.editingSeriesDate
+                                : win.editingOccurrenceDate } } } }
+            Column { width: parent.width; spacing: 6
                 SectionLabel { text: qsTr("Notes") }
                 Rectangle { width: parent.width; height: 76
                             radius: 14; color: Theme.capsule
@@ -1634,9 +1994,7 @@ GlassWindow {
             Row { width: parent.width; spacing: 8
                 GlassButton { label: qsTr("Delete"); danger: true
                               visible: win.editingId.length > 0
-                              onClicked: {
-                                  win.pendingDeleteId = win.editingId
-                                  editor.close(); deleteDialog.open() } }
+                              onClicked: win.askDelete() }
                 Item { width: parent.width - (win.editingId.length > 0 ? 320 : 220)
                        height: 1 }
                 GlassButton { label: qsTr("Cancel"); onClicked: editor.close() }
@@ -1648,9 +2006,19 @@ GlassWindow {
     GlassDialog {
         id: deleteDialog
         destructive: true
-        title: qsTr("Delete this event?")
-        message: qsTr("The event is removed from this device. This cannot be undone.")
+        title: win.pendingDeleteScope === "occurrence"
+               ? qsTr("Delete this occurrence?")
+               : win.pendingDeleteScope === "following"
+               ? qsTr("Delete this and following events?")
+               : qsTr("Delete this event?")
+        message: win.pendingDeleteScope === "occurrence"
+               ? qsTr("Only this occurrence is removed; the rest of the series stays. This cannot be undone.")
+               : win.pendingDeleteScope === "following"
+               ? qsTr("This occurrence and every later one are removed; earlier occurrences stay. This cannot be undone.")
+               : qsTr("The event is removed from this device. This cannot be undone.")
         confirmLabel: qsTr("Delete"); cancelLabel: qsTr("Cancel")
-        onConfirmed: Calendar.removeEvent(win.pendingDeleteId)
+        onConfirmed: Calendar.removeEventEx(win.pendingDeleteId,
+                                            win.pendingDeleteScope,
+                                            win.pendingDeleteOccurrence)
     }
 }
