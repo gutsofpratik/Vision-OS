@@ -1,0 +1,1 @@
+{"KPackageStructure":"KWin/Script","KPlugin":{"Description":"Reports the focused window to the Vision OS menu bar compatibility layer","Id":"glass-focus-reporter","License":"GPL-3.0-or-later","Name":"Glass Focus Reporter","Version":"0.1"},"X-Plasma-API":"javascript","X-Plasma-MainScript":"code/main.js"}
