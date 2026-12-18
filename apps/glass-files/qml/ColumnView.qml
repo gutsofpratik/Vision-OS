@@ -128,3 +128,45 @@ Item {
                            wrapMode: Text.Wrap }
                     Text { width: parent.width
                            text: root.preview !== null
+                                 ? root.preview.size + " · " + root.preview.modified
+                                 : ""
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 11; wrapMode: Text.Wrap }
+                    TagDots { tags: root.previewTags }
+                    Flow { width: parent.width; spacing: 6
+                        Repeater { model: root.previewTags
+                            delegate: Rectangle { id: chip
+                                required property string modelData
+                                width: chipText.implicitWidth + 30; height: 24
+                                radius: 12; color: Theme.capsule
+                                border.color: Theme.hairline; border.width: 1
+                                Text { id: chipText; anchors.left: parent.left
+                                       anchors.leftMargin: 10
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       text: chip.modelData
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: Theme.subhead }
+                                GlassIcon { anchors.right: parent.right
+                                       anchors.rightMargin: 7
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       name: "x"; width: 10; height: 10
+                                       color: Theme.muted }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: Files.setTagsForPath(
+                                        root.previewPath,
+                                        root.previewTags.filter(
+                                            function(t) { return t !== chip.modelData })) } } } }
+                    Row { spacing: 8
+                        GlassTextField { id: newTag; width: 150
+                                         placeholder: qsTr("Add a tag")
+                                         onAccepted: addTagButton.clicked() }
+                        GlassButton { id: addTagButton; label: qsTr("Add")
+                            onClicked: {
+                                if (newTag.text.trim().length === 0) return
+                                Files.setTagsForPath(root.previewPath,
+                                    root.previewTags.concat([newTag.text.trim()]))
+                                newTag.text = ""
+                            } } }
+                    GlassButton { label: qsTr("Open"); primary: true
+                                  onClicked: Files.openPath(root.previewPath) } } } } }
+}
