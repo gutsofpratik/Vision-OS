@@ -406,3 +406,111 @@ Window {
                                     Image { id: artImg; anchors.fill: parent
                                         source: Mpris.artUrl
                                         fillMode: Image.PreserveAspectCrop
+                                        asynchronous: true
+                                        visible: status === Image.Ready }
+                                    Glyph { anchors.centerIn: parent
+                                        kind: "music"; width: 24; height: 24
+                                        tint: Theme.muted
+                                        visible: artImg.status
+                                                 !== Image.Ready } }
+                                Text { text: !Mpris.available
+                                           ? "Nothing playing"
+                                           : Mpris.title !== "" ? Mpris.title
+                                           : "Unknown title"
+                                       color: Theme.text; elide: Text.ElideRight
+                                       width: parent.width
+                                       font.family: Theme.font; font.pixelSize: 14
+                                       font.bold: true }
+                                Text { text: !Mpris.available ? "Open Music"
+                                           : Mpris.artist !== "" ? Mpris.artist
+                                           : Mpris.album !== "" ? Mpris.album
+                                           : Mpris.playerName
+                                       color: Mpris.available ? Theme.muted
+                                                              : Theme.accent
+                                       elide: Text.ElideRight
+                                       width: parent.width
+                                       font.family: Theme.font; font.pixelSize: 12 }
+                                Row { spacing: 18; topPadding: 2
+                                    Repeater {
+                                        model: ["prev", "play", "next"]
+                                        Item { id: transport
+                                            required property string modelData
+                                            readonly property bool usable:
+                                                transport.modelData === "prev"
+                                                ? Mpris.canPrev
+                                                : transport.modelData === "next"
+                                                ? Mpris.canNext
+                                                : Mpris.canPlayPause
+                                            width: 26; height: 26
+                                            opacity: transport.usable ? 1 : 0.38
+                                            Behavior on opacity {
+                                                NumberAnimation {
+                                                    duration: Theme.fadeMs } }
+                                            scale: transportArea.pressed
+                                                   && transport.usable
+                                                   ? 0.88 : 1.0
+                                            Behavior on scale {
+                                                SpringAnimation {
+                                                    spring: Theme.springSnap
+                                                    damping: Theme.springDamping
+                                                    epsilon: 0.002 } }
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name: transport.modelData
+                                                === "prev" ? "Previous track"
+                                                : transport.modelData === "next"
+                                                ? "Next track"
+                                                : Mpris.playbackStatus
+                                                  === "Playing" ? "Pause"
+                                                : "Play"
+                                            Accessible.description:
+                                                transport.usable ? ""
+                                                : Mpris.available
+                                                  ? "Not available for this player"
+                                                  : "Nothing playing"
+                                            Glyph { anchors.centerIn: parent
+                                                kind: transport.modelData
+                                                      === "play"
+                                                      && Mpris.playbackStatus
+                                                         === "Playing"
+                                                      ? "pause"
+                                                      : transport.modelData
+                                                width: transport.modelData === "play"
+                                                       ? 24 : 21
+                                                height: width
+                                                tint: Theme.text }
+                                            MouseArea { id: transportArea
+                                                anchors.fill: parent
+                                                anchors.margins: -4
+                                                onClicked: {
+                                                    if (!transport.usable) {
+                                                        win.status = Mpris.available
+                                                            ? "That control isn't available for this player"
+                                                            : "Nothing is playing"
+                                                    } else if (transport.modelData
+                                                               === "prev")
+                                                        Mpris.previous()
+                                                    else if (transport.modelData
+                                                             === "next")
+                                                        Mpris.next()
+                                                    else Mpris.playPause() } } }
+                                    }
+                                }
+                            }
+                            MouseArea { id: npArea; anchors.fill: parent; z: -1
+                                onClicked: if (!Mpris.available) {
+                                    ShellState.closeOverlays()
+                                    Apps.launchExec("glass-music") } }
+                        }
+                    }
+                    // Row 3: Focus capsule + Stage / Mirroring circles.
+                    Row { id: rowFocus; width: parent.width; spacing: 10
+                        opacity: win.stage(1)
+                        transform: Translate { y: (1 - win.stage(1)) * 12 }
+                        Capsule { width: leftTop.width; height: 66
+                            label: "Focus"; icon: "focus"; holdable: true
+                            on: Notifications.focusMode
+                            subtitle: Notifications.focusMode ? "On" : "Off"
+                            onClicked: Notifications.setFocusMode(
+                                           !Notifications.focusMode)
+                            onHeld: win.view = "focus" }
+                        // No Stage Manager in the compositor yet: honest
