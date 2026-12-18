@@ -735,3 +735,31 @@ Flickable {
                     Behavior on border.color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     TextInput { id: joinPw; anchors.fill: parent
+                        anchors.leftMargin: 12; anchors.rightMargin: 12
+                        verticalAlignment: TextInput.AlignVCenter
+                        clip: true; echoMode: TextInput.Password
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        onAccepted: joinConfirm.clicked() } } }
+            BackendError { message: Backend.wifiError
+                           width: parent.width }
+            Row { anchors.right: parent.right; spacing: 10
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: { joinPw.text = ""
+                                           joinSheet.close() } }
+                GlassButton { id: joinConfirm; label: qsTr("Join")
+                    primary: true; enabled: !Backend.wifiBusy
+                    onClicked: {
+                        Backend.connectWifi(root.joinSsid, joinPw.text)
+                        joinPw.text = ""; joinSheet.close() } } } } }
+    // Destructive + live: confirm before forgetting a device.
+    GlassDialog { id: forgetDialog; destructive: true
+        title: qsTr("Forget “%1”?").arg(root.forgetName)
+        message: qsTr("This computer will no longer pair with this device automatically. You can pair it again later.")
+        confirmLabel: qsTr("Forget Device")
+        Component.onCompleted: {
+            forgetDialog.parent = root.Window.contentItem
+            forgetDialog.anchors.fill = forgetDialog.parent }
+        onConfirmed: Backend.bluetoothDeviceAction(
+            "remove", root.forgetAddress) }
+}
