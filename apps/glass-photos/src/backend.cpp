@@ -150,3 +150,152 @@ QVariantMap PhotosBackend::metadata(const QString& path) const {
                               : QString()},
             {QStringLiteral("path"), path}};
 }
+bool PhotosBackend::isFavourite(const QString& path) const { return m_favourites.contains(path); }
+void PhotosBackend::toggleFavourite(const QString& path) {
+    if (m_favourites.contains(path)) m_favourites.removeAll(path);
+    else m_favourites.append(path);
+    bool saved = saveFavourites();
+    refresh();
+    if (!saved) {
+        m_status = QStringLiteral("favourite changed for this session only — could not write %1").arg(favouritesFile());
+        emit changed();
+    }
+}
+QString PhotosBackend::editCopy(const QString& path, const QString& op) {
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    QImage img = reader.read();
+    if (img.isNull()) {
+        m_status = QStringLiteral("could not decode %1: %2").arg(QFileInfo(path).fileName(), reader.errorString());
+        emit changed(); return QString();
+    }
+    if (reader.supportsAnimation() && reader.imageCount() > 1) {
+        m_status = QStringLiteral("%1 is animated — editing would keep only the first frame, so nothing was written.")
+            .arg(QFileInfo(path).fileName());
+        emit changed(); return QString();
+    }
+    QImage out;
+    if (op == QStringLiteral("rotate-left")) out = img.transformed(QTransform().rotate(-90));
+    else if (op == QStringLiteral("rotate-right")) out = img.transformed(QTransform().rotate(90));
+    else if (op == QStringLiteral("flip-horizontal")) out = img.mirrored(true, false);
+    else if (op == QStringLiteral("flip-vertical")) out = img.mirrored(false, true);
+    else if (op == QStringLiteral("centre-square")) {
+        int side = qMin(img.width(), img.height());
+        out = img.copy((img.width() - side) / 2, (img.height() - side) / 2, side, side);
+    } else if (op.startsWith(QStringLiteral("crop-"))) {
+        double want = op == QStringLiteral("crop-4x3") ? 4.0 / 3.0
+                    : op == QStringLiteral("crop-3x2") ? 3.0 / 2.0 : 16.0 / 9.0;
+        int w = img.width(), h = img.height();
+        if (double(w) / h > want) w = int(h * want); else h = int(w / want);
+        out = img.copy((img.width() - w) / 2, (img.height() - h) / 2, w, h);
+    } else if (op.startsWith(QStringLiteral("bright")) || op.startsWith(QStringLiteral("dark"))
+               || op.contains(QStringLiteral("contrast"))) {
+        double factor = op.contains(QStringLiteral("contrast"))
+            ? (op.startsWith(QStringLiteral("more")) ? 1.15 : 0.87) : 1.0;
+        int delta = op == QStringLiteral("brighter") ? 18 : op == QStringLiteral("darker") ? -18 : 0;
+        out = img.convertToFormat(QImage::Format_ARGB32);
+        for (int y = 0; y < out.height(); y++) {
+            QRgb* line = reinterpret_cast<QRgb*>(out.scanLine(y));
+            for (int x = 0; x < out.width(); x++) {
+                auto adj = [&](int v) { return qBound(0, int(std::lround((v - 128) * factor)) + 128 + delta, 255); };
+                line[x] = qRgba(adj(qRed(line[x])), adj(qGreen(line[x])), adj(qBlue(line[x])), qAlpha(line[x]));
+            }
+        }
+    } else {
+        m_status = QStringLiteral("unknown edit operation: %1").arg(op); emit changed(); return QString();
+    }
+    QFileInfo info(path);
+    QString dest = info.absolutePath() + QLatin1Char('/') + info.completeBaseName() + QStringLiteral("-edited.png");
+    for (int n = 2; QFileInfo::exists(dest); n++)
+        dest = info.absolutePath() + QLatin1Char('/') + info.completeBaseName()
+             + QStringLiteral("-edited-") + QString::number(n) + QStringLiteral(".png");
+    if (!out.save(dest, "PNG")) {
+        m_status = QStringLiteral("could not write %1").arg(dest); emit changed(); return QString();
+    }
+    refresh();
+    m_status = QStringLiteral("saved edited copy: %1 (original untouched)").arg(dest);
+    emit changed();
+    return dest;
+}
+
+QString PhotosBackend::adjustCopy(const QString& path, int brightness,
+                                  int contrast, int saturation) {
+    QImageReader reader(path);
+    reader.setAutoTransform(true);
+    QImage img = reader.read();
+    if (img.isNull()) {
+        m_status = QStringLiteral("could not decode %1: %2")
+            .arg(QFileInfo(path).fileName(), reader.errorString());
+        emit changed(); return QString();
+    }
+    if (reader.supportsAnimation() && reader.imageCount() > 1) {
+        m_status = QStringLiteral("%1 is animated \u2014 editing would keep only the first frame, so nothing was written.")
+            .arg(QFileInfo(path).fileName());
+        emit changed(); return QString();
+    }
+    const double cFactor = 1.0 + qBound(-100, contrast, 100) / 100.0 * 0.6;
+    const int delta = qBound(-100, brightness, 100) * 128 / 100;
+    const double sFactor = 1.0 + qBound(-100, saturation, 100) / 100.0;
+    QImage out = img.convertToFormat(QImage::Format_ARGB32);
+    for (int y = 0; y < out.height(); y++) {
+        QRgb* line = reinterpret_cast<QRgb*>(out.scanLine(y));
+        for (int x = 0; x < out.width(); x++) {
+            int r = qRed(line[x]), g = qGreen(line[x]), b = qBlue(line[x]);
+            const int grey = (r * 299 + g * 587 + b * 114) / 1000;
+            auto adj = [&](int v) {
+                v = int(std::lround(grey + (v - grey) * sFactor));
+                return qBound(0, int(std::lround((v - 128) * cFactor)) + 128 + delta, 255);
+            };
+            line[x] = qRgba(adj(r), adj(g), adj(b), qAlpha(line[x]));
+        }
+    }
+    QFileInfo info(path);
+    QString dest = info.absolutePath() + QLatin1Char('/') + info.completeBaseName()
+        + QStringLiteral("-edited.png");
+    for (int n = 2; QFileInfo::exists(dest); n++)
+        dest = info.absolutePath() + QLatin1Char('/') + info.completeBaseName()
+             + QStringLiteral("-edited-") + QString::number(n) + QStringLiteral(".png");
+    if (!out.save(dest, "PNG")) {
+        m_status = QStringLiteral("could not write %1").arg(dest);
+        emit changed(); return QString();
+    }
+    refresh();
+    m_status = QStringLiteral("saved edited copy: %1 (original untouched)").arg(dest);
+    emit changed();
+    return dest;
+}
+QString PhotosBackend::createAlbum(const QString& name) {
+    QString clean = name.trimmed();
+    clean.replace(QLatin1Char('/'), QLatin1Char('-'));
+    if (clean.isEmpty() || clean.startsWith(QLatin1Char('.'))) {
+        // A leading dot makes a hidden folder the album list never shows.
+        m_status = QStringLiteral("album name cannot be empty or start with a dot.");
+        emit changed(); return QString();
+    }
+    QString path = picturesDir() + QLatin1Char('/') + clean;
+    if (QFileInfo::exists(path)) {
+        m_status = QStringLiteral("an album or file named \u201c%1\u201d already exists in ~/Pictures.").arg(clean);
+        emit changed(); return QString();
+    }
+    if (!QDir().mkpath(path)) {
+        m_status = QStringLiteral("could not create %1").arg(path);
+        emit changed(); return QString();
+    }
+    refresh();
+    setAlbum(path);
+    m_status = QStringLiteral("created album \u201c%1\u201d in ~/Pictures.").arg(clean);
+    emit changed();
+    return path;
+}
+bool PhotosBackend::moveToTrash(const QString& path) {
+    QString trashed;
+    if (!QFile::moveToTrash(path, &trashed)) {
+        m_status = QStringLiteral("could not move %1 to the trash \u2014 nothing was deleted.")
+            .arg(QFileInfo(path).fileName());
+        emit changed(); return false;
+    }
+    m_favourites.removeAll(path);
+    bool saved = saveFavourites();
+    refresh();
+    m_status = saved
+        ? QStringLiteral("moved %1 to the trash.").arg(QFileInfo(path).fileName())
