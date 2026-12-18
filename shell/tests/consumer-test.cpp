@@ -1,7 +1,8 @@
 // Harness for Settings Personal/Input shell consumers: scheduled
 // summary hold/release, login-item banner, sharing/mirroring
 // notification hold + preview hiding (GLASS_SHELL_SHARING_FIXTURE),
-// speak-typing-feedback gate, Search contacts /
+// speak-typing-feedback gate, Accessibility panel consumers
+// (type-to-speak gate, zoom/screen-reader stores), Search contacts /
 // dictionary / mail-messages sources, Apps sort-by + recent Dock.
 // Runs against a throwaway XDG home (run-consumer-test.sh).
 #include "notificationserver.h"
@@ -217,6 +218,59 @@ int main(int argc, char** argv) {
     sharedSet("a11y/a11y-speech-speak-typing-feedback", false);
     expect(!sys.speakTypingFeedback("hello"),
            "typing feedback explicitly off stays silent");
+
+    // Accessibility panel consumers: Type to speak gate, Zoom
+    // (kwinrc) and Screen reader (kaccessrc + autostart) toggles.
+    // Fake spd-say/orca on PATH record/sleep instead of speaking.
+    const QString fakeBin = conf + "/fake-bin";
+    writeFile(fakeBin + "/spd-say",
+              "#!/bin/sh\necho \"$@\" >> \"$GLASS_TEST_SPEECH_LOG\"\n");
+    writeFile(fakeBin + "/orca", "#!/bin/sh\nexec sleep 5\n");
+    for (const char* tool : {"spd-say", "orca"})
+        QFile::setPermissions(fakeBin + "/" + tool,
+                              QFileDevice::ReadOwner
+                                  | QFileDevice::WriteOwner
+                                  | QFileDevice::ExeOwner);
+    const QString speechLog = conf + "/speech.log";
+    qputenv("GLASS_TEST_SPEECH_LOG", speechLog.toUtf8());
+    qputenv("PATH", (fakeBin + ":"
+                     + QString::fromUtf8(qgetenv("PATH"))).toUtf8());
+    sharedSet("a11y/accessibility-type-to-speak", false);
+    expect(!sys.speakTyped("hello typed"),
+           "type to speak off stays silent");
+    sharedSet("a11y/accessibility-type-to-speak", true);
+    expect(!sys.speakTyped("   "), "type to speak empty stays silent");
+    expect(sys.speakTyped("hello typed"),
+           "type to speak on speaks via spd-say");
+    spin(500);
+    QFile log(speechLog);
+    expect(log.open(QIODevice::ReadOnly)
+               && QString::fromUtf8(log.readAll())
+                      .contains("hello typed"),
+           "spd-say received the typed text");
+
+    const QString a11yRoot = conf + "/a11y-fixture";
+    qputenv("GLASS_SHELL_CONFIG_ROOT", a11yRoot.toUtf8());
+    expect(!sys.zoomEffectEnabled(), "zoom starts off");
+    expect(sys.setZoomEffect(true) && sys.zoomEffectEnabled(),
+           "zoom toggle writes kwinrc zoomEnabled");
+    QFile kwinrc(a11yRoot + "/kwinrc");
+    expect(kwinrc.open(QIODevice::ReadOnly)
+               && QString::fromUtf8(kwinrc.readAll())
+                      .contains("zoomEnabled=true"),
+           "kwinrc carries zoomEnabled=true");
+    expect(sys.setZoomEffect(false) && !sys.zoomEffectEnabled(),
+           "zoom toggle off re-reads as off");
+    expect(!sys.screenReaderEnabled(), "screen reader starts off");
+    expect(sys.setScreenReader(true) && sys.screenReaderEnabled(),
+           "screen reader on writes kaccessrc + autostart");
+    expect(QFile::exists(a11yRoot
+                         + "/autostart/org.glassos.screen-reader"
+                           ".desktop"),
+           "screen reader autostart entry exists");
+    expect(sys.setScreenReader(false) && !sys.screenReaderEnabled(),
+           "screen reader off removes autostart, re-reads off");
+    qunsetenv("GLASS_SHELL_CONFIG_ROOT");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
