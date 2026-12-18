@@ -4,9 +4,11 @@ import QtQuick.Window
 import GlassUI
 import GlassScreenshot
 // Screenshot — full screen, window or region capture with an optional
-// delay, markup (pen, highlight, rectangle, ellipse, arrow) saved as a
-// separate annotated copy, and recent captures from Pictures. The
-// original capture is never modified.
+// delay, markup (pen, highlight, rectangle, ellipse, arrow, text) and
+// crop-before-export (drag handles, aspect presets, Return applies,
+// Esc cancels — Preview grammar), each saved as a separate copy, and
+// recent captures from Pictures. The original capture is never
+// modified.
 GlassWindow {
     id: win
     width: 1080; height: 740; visible: true; title: qsTr("Screenshot")
@@ -18,12 +20,17 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.reduceMotion = Prefs.reduceMotion
         var args = Qt.application.arguments
-        if (args.length > 1) Shot.openExisting(args[1])
+        for (var i = 1; i < args.length; i++) {
+            if (args[i] === "--crop") win.tool = "crop" // QA render
+            else Shot.openExisting(args[i])
+        }
     }
     property string mode: "full" // full | window | region
     property int delay: 0
     property int countdown: 0
-    property string tool: "pen" // pen | highlight | rect | ellipse | arrow | text
+    property string tool: "pen" // pen | highlight | rect | ellipse | arrow | text | crop
+    onToolChanged: if (win.tool === "crop" && Shot.lastFile.length > 0)
+                       cropOverlay.forceActiveFocus()
     property bool copyAfter: false
     property var textDraft: null   // {x, y} while typing a label
     property string ink: "#e5484d"
@@ -41,6 +48,7 @@ GlassWindow {
         if (!dest) return
         // The grab is of the whole stage: keep the floating markup
         // capsule and any open label field out of the saved copy.
+        win.contentItem.forceActiveFocus()
         markupCapsule.visible = false
         textField.visible = false
         stage.grabToImage(function(result) {
@@ -48,6 +56,7 @@ GlassWindow {
                 function() { return markupCapsule.opacity > 0.01 })
             textField.visible = Qt.binding(
                 function() { return win.textDraft !== null })
+            toolSeg.forceActiveFocus()
             var ok = result.saveToFile(dest)
             Shot.noteSaved(dest, ok)
             if (ok && thenCopy) Shot.copyToClipboard(dest)
@@ -55,7 +64,12 @@ GlassWindow {
     }
     function copyCurrent() {
         if (!Shot.lastFile) return
-        if (win.strokes.length > 0) win.saveAnnotated(true)
+        if (win.tool === "crop") {
+            // Copy means the cropped copy, not the full frame.
+            win.cropCopyAfter = true
+            win.applyCrop()
+        }
+        else if (win.strokes.length > 0) win.saveAnnotated(true)
         else Shot.copyToClipboard(Shot.lastFile)
     }
     function undoMark() {
@@ -69,6 +83,116 @@ GlassWindow {
         var r = win.redoStack.slice(); var next = r.pop()
         win.redoStack = r; win.strokes = win.strokes.concat([next])
         win.redraw()
+    }
+
+    // ---- Crop selection (normalised to the displayed image) ----
+    property var cropSel: ({ x: 0, y: 0, w: 1, h: 1 })
+    property string cropAspect: "free" // free | original | 1:1 | 4:3 | 16:9
+    property bool cropBusy: false
+    property bool cropCopyAfter: false
+    // Painted image rect inside the stage (PreserveAspectFit letterbox).
+    readonly property real imgX: 1 + (shotImg.width - shotImg.paintedWidth) / 2
+    readonly property real imgY: 1 + (shotImg.height - shotImg.paintedHeight) / 2
+    // Locked aspect as w/h in normalised coords (0 = free). Pixel
+    // aspect r means (w*srcW)/(h*srcH) = r, so w/h = r*srcH/srcW.
+    function cropRatio() {
+        var sw = shotImg.sourceSize.width, sh = shotImg.sourceSize.height
+        if (sw <= 0 || sh <= 0) return 0
+        var r = win.cropAspect === "original" ? sw / sh
+              : win.cropAspect === "1:1" ? 1
+              : win.cropAspect === "4:3" ? 4 / 3
+              : win.cropAspect === "16:9" ? 16 / 9 : 0
+        return r > 0 ? r * sh / sw : 0
+    }
+    function setCrop(s) {
+        var minW = shotImg.paintedWidth > 0 ? 24 / shotImg.paintedWidth : 0.02
+        var minH = shotImg.paintedHeight > 0 ? 24 / shotImg.paintedHeight : 0.02
+        s.w = Math.max(Math.min(minW, 1), Math.min(1, s.w))
+        s.h = Math.max(Math.min(minH, 1), Math.min(1, s.h))
+        s.x = Math.max(0, Math.min(1 - s.w, s.x))
+        s.y = Math.max(0, Math.min(1 - s.h, s.y))
+        win.cropSel = s
+    }
+    // Shrink s to the locked aspect around its centre (preset pick /
+    // Full reset); drags enforce aspect at their own anchor instead.
+    function fitCropAspect(s) {
+        var nr = win.cropRatio()
+        if (nr <= 0) { win.setCrop(s); return }
+        var cx = s.x + s.w / 2, cy = s.y + s.h / 2
+        if (s.w / s.h > nr) s.w = s.h * nr; else s.h = s.w / nr
+        s.x = cx - s.w / 2; s.y = cy - s.h / 2
+        win.setCrop(s)
+    }
+    function resetCrop() { win.fitCropAspect({ x: 0, y: 0, w: 1, h: 1 }) }
+    function applyCrop() {
+        if (!Shot.lastFile || win.cropBusy || win.tool !== "crop") return
+        var sel = win.cropSel
+        var dest = Shot.croppedPath()
+        if (!dest) return
+        win.cropBusy = true
+        if (win.strokes.length === 0) {
+            // No marks: crop the source file at full resolution.
+            var ok = Shot.cropToFile(Shot.lastFile, dest,
+                                     sel.x, sel.y, sel.w, sel.h, false)
+            Shot.noteCropped(dest, ok)
+            if (ok && win.cropCopyAfter) Shot.copyToClipboard(dest)
+            win.cropCopyAfter = false
+            win.cropBusy = false
+            if (ok) { toolSeg.forceActiveFocus(); win.tool = "pen" }
+            return
+        }
+        // Marks live on the stage canvas: grab the stage (chrome
+        // hidden, as in saveAnnotated), then crop the grab by the
+        // selection mapped into stage-normalised coords. The grab is
+        // a throwaway intermediate, removed after a successful crop.
+        var intermediate = Shot.annotatedPath()
+        win.contentItem.forceActiveFocus()
+        markupCapsule.visible = false
+        textField.visible = false
+        cropOverlay.visible = false
+        cropBar.visible = false
+        stage.grabToImage(function(result) {
+            markupCapsule.visible = Qt.binding(
+                function() { return markupCapsule.opacity > 0.01 })
+            textField.visible = Qt.binding(
+                function() { return win.textDraft !== null })
+            cropOverlay.visible = Qt.binding(
+                function() { return win.tool === "crop"
+                                    && Shot.lastFile.length > 0 })
+            cropBar.visible = Qt.binding(
+                function() { return win.tool === "crop"
+                                    && Shot.lastFile.length > 0 })
+            var ok = result.saveToFile(intermediate)
+                     && Shot.cropToFile(
+                         intermediate, dest,
+                         (win.imgX + sel.x * shotImg.paintedWidth) / stage.width,
+                         (win.imgY + sel.y * shotImg.paintedHeight) / stage.height,
+                         sel.w * shotImg.paintedWidth / stage.width,
+                         sel.h * shotImg.paintedHeight / stage.height,
+                         true)
+            Shot.noteCropped(dest, ok)
+            if (ok && win.cropCopyAfter) Shot.copyToClipboard(dest)
+            win.cropCopyAfter = false
+            win.cropBusy = false
+            if (ok) { toolSeg.forceActiveFocus(); win.tool = "pen" }
+        })
+    }
+    // True when no control holds keyboard focus (root item / no
+    // Accessible role), so bare-key shortcuts may fire; a focused
+    // button/field/segmented owns Space/Return/arrows instead.
+    function focusIsBare() { return win.roleOf(win.activeFocusItem)
+                                    === Accessible.NoRole }
+    function roleOf(item: Item): int {
+        // qmllint disable plugin
+        return item ? item.Accessible.role : Accessible.NoRole
+        // qmllint enable plugin
+    }
+    function cancelCrop() {
+        if (win.tool !== "crop") return
+        // Focus was on the overlay/bar; hand it back to the tool
+        // picker before hiding them, not stranded on an invisible item.
+        toolSeg.forceActiveFocus()
+        win.tool = "pen"
     }
     Timer { interval: 1000; repeat: true
             running: Shot.busy && win.countdown > 0
@@ -144,7 +268,9 @@ GlassWindow {
         Text { width: parent.width; elide: Text.ElideRight
                color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout
-               text: !Shot.available
+               text: win.tool === "crop" && Shot.lastFile.length > 0
+                     ? qsTr("Drag the handles or draw a new selection. Arrows move, Option+arrows resize, Return exports the cropped copy, Esc cancels — the original is untouched.")
+                     : !Shot.available
                      ? qsTr("Marking up existing images still works — open one or pick a recent capture.")
                      : win.strokes.length > 0
                        ? qsTr("%1 mark(s) — saved as a separate annotated copy; the capture is never modified.")
@@ -163,6 +289,7 @@ GlassWindow {
                     source: Shot.lastFile ? "file://" + Shot.lastFile : ""
                     onSourceChanged: { win.strokes = []; win.redoStack = []
                                        win.textDraft = null
+                                       win.cropSel = { x: 0, y: 0, w: 1, h: 1 }
                                        win.redraw(); shotFade.restart() }
                     NumberAnimation { id: shotFade; target: shotImg
                         property: "opacity"; from: 0.35; to: 1
@@ -302,9 +429,277 @@ GlassWindow {
                         win.redraw()
                     }
                     win.textDraft = null
+                    toolSeg.forceActiveFocus()
                 }
-                Keys.onEscapePressed: win.textDraft = null
+                Keys.onEscapePressed: { win.textDraft = null
+                                        toolSeg.forceActiveFocus() }
             }
+            // ---- Crop overlay: dim outside, thirds, 8 handles ----
+            Item { id: cropOverlay; anchors.fill: parent; z: 12
+                   visible: win.tool === "crop" && Shot.lastFile.length > 0
+                   objectName: "localFocus"
+                   activeFocusOnTab: visible
+                   Accessible.role: Accessible.Grouping
+                   Accessible.name: qsTr("Crop selection")
+                   readonly property real sx: win.imgX
+                       + win.cropSel.x * shotImg.paintedWidth
+                   readonly property real sy: win.imgY
+                       + win.cropSel.y * shotImg.paintedHeight
+                   readonly property real sw: win.cropSel.w
+                       * shotImg.paintedWidth
+                   readonly property real sh: win.cropSel.h
+                       * shotImg.paintedHeight
+                Keys.onEscapePressed: if (win.tool === "crop")
+                                          win.cancelCrop()
+                Keys.onReturnPressed: if (win.tool === "crop")
+                                          win.applyCrop()
+                Keys.onEnterPressed: if (win.tool === "crop")
+                                         win.applyCrop()
+                Keys.onPressed: function(event) {
+                    var step = event.modifiers & Qt.ShiftModifier ? 10 : 1
+                    var dx = 0, dy = 0
+                    if (event.key === Qt.Key_Left) dx = -step
+                    else if (event.key === Qt.Key_Right) dx = step
+                    else if (event.key === Qt.Key_Up) dy = -step
+                    else if (event.key === Qt.Key_Down) dy = step
+                    else return
+                    var s = { x: win.cropSel.x, y: win.cropSel.y,
+                              w: win.cropSel.w, h: win.cropSel.h }
+                    if (event.modifiers & Qt.AltModifier) {
+                        s.w += dx / Math.max(1, shotImg.paintedWidth)
+                        s.h += dy / Math.max(1, shotImg.paintedHeight)
+                        var nr = win.cropRatio()
+                        if (nr > 0) {
+                            if (dx !== 0) s.h = s.w / nr
+                            else s.w = s.h * nr
+                        }
+                    } else {
+                        s.x += dx / Math.max(1, shotImg.paintedWidth)
+                        s.y += dy / Math.max(1, shotImg.paintedHeight)
+                    }
+                    win.setCrop(s)
+                    event.accepted = true
+                }
+                // Dim everything outside the selection (image area only).
+                Rectangle { x: win.imgX; y: win.imgY
+                            width: shotImg.paintedWidth
+                            height: cropOverlay.sy - win.imgY
+                            color: Qt.rgba(0, 0, 0, 0.45) }
+                Rectangle { x: win.imgX; y: cropOverlay.sy + cropOverlay.sh
+                            width: shotImg.paintedWidth
+                            height: win.imgY + shotImg.paintedHeight
+                                    - (cropOverlay.sy + cropOverlay.sh)
+                            color: Qt.rgba(0, 0, 0, 0.45) }
+                Rectangle { x: win.imgX; y: cropOverlay.sy
+                            width: cropOverlay.sx - win.imgX
+                            height: cropOverlay.sh
+                            color: Qt.rgba(0, 0, 0, 0.45) }
+                Rectangle { x: cropOverlay.sx + cropOverlay.sw
+                            y: cropOverlay.sy
+                            width: win.imgX + shotImg.paintedWidth
+                                   - (cropOverlay.sx + cropOverlay.sw)
+                            height: cropOverlay.sh
+                            color: Qt.rgba(0, 0, 0, 0.45) }
+                Rectangle { x: cropOverlay.sx; y: cropOverlay.sy
+                            width: cropOverlay.sw; height: cropOverlay.sh
+                            color: "transparent"
+                            border.width: cropOverlay.activeFocus ? 2 : 1
+                            border.color: cropOverlay.activeFocus
+                                          ? Theme.accent : "white"
+                    Repeater { model: [1, 2]
+                        delegate: Rectangle {
+                            required property int modelData
+                            x: cropOverlay.sw * modelData / 3; y: 0
+                            width: 1; height: cropOverlay.sh
+                            color: Qt.rgba(1, 1, 1, 0.35) } }
+                    Repeater { model: [1, 2]
+                        delegate: Rectangle {
+                            required property int modelData
+                            x: 0; y: cropOverlay.sh * modelData / 3
+                            width: cropOverlay.sw; height: 1
+                            color: Qt.rgba(1, 1, 1, 0.35) } } }
+                Repeater { model: [[0, 0], [0.5, 0], [1, 0], [1, 0.5],
+                                   [1, 1], [0.5, 1], [0, 1], [0, 0.5]]
+                    delegate: Rectangle {
+                        required property var modelData
+                        x: cropOverlay.sx + cropOverlay.sw * modelData[0] - 5
+                        y: cropOverlay.sy + cropOverlay.sh * modelData[1] - 5
+                        width: 10; height: 10; radius: 2; color: "white"
+                        border.width: 1; border.color: Theme.accent } }
+                Rectangle { id: cropSizePill
+                            x: Math.max(win.imgX, Math.min(
+                                   cropOverlay.sx + cropOverlay.sw / 2
+                                   - width / 2,
+                                   win.imgX + shotImg.paintedWidth - width))
+                            y: cropOverlay.sy + cropOverlay.sh + 8
+                                   + height
+                               <= win.imgY + shotImg.paintedHeight
+                               ? cropOverlay.sy + cropOverlay.sh + 8
+                               : cropOverlay.sy + cropOverlay.sh
+                                 - height - 8
+                            width: cropSizeText.implicitWidth + 16
+                            height: 22; radius: 11
+                            color: Qt.rgba(0, 0, 0, 0.62)
+                    Text { id: cropSizeText; anchors.centerIn: parent
+                           color: "white"; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           text: qsTr("%1 × %2")
+                                 .arg(Math.round(win.cropSel.w
+                                      * shotImg.sourceSize.width))
+                                 .arg(Math.round(win.cropSel.h
+                                      * shotImg.sourceSize.height)) } }
+                MouseArea { id: cropArea; anchors.fill: parent
+                            hoverEnabled: true
+                    property string mode: ""
+                    property real startX: 0
+                    property real startY: 0
+                    property var startSel: null
+                    function zone(mx, my) {
+                        var l = cropOverlay.sx, t = cropOverlay.sy
+                        var r = l + cropOverlay.sw, b = t + cropOverlay.sh
+                        var tol = 9
+                        var zx = Math.abs(mx - l) <= tol ? "w"
+                               : Math.abs(mx - r) <= tol ? "e" : ""
+                        var zy = Math.abs(my - t) <= tol ? "n"
+                               : Math.abs(my - b) <= tol ? "s" : ""
+                        if ((zx || zy) && mx >= l - tol && mx <= r + tol
+                            && my >= t - tol && my <= b + tol)
+                            return zy + zx
+                        if (mx > l && mx < r && my > t && my < b)
+                            return "move"
+                        return "new"
+                    }
+                    function cursorFor(m) {
+                        if (m === "nw" || m === "se")
+                            return Qt.SizeFDiagCursor
+                        if (m === "ne" || m === "sw")
+                            return Qt.SizeBDiagCursor
+                        if (m === "n" || m === "s")
+                            return Qt.SizeVerCursor
+                        if (m === "e" || m === "w")
+                            return Qt.SizeHorCursor
+                        if (m === "move") return Qt.SizeAllCursor
+                        return Qt.CrossCursor
+                    }
+                    onPressed: function(mouse) {
+                        cropOverlay.forceActiveFocus()
+                        cropArea.mode = cropArea.zone(mouse.x, mouse.y)
+                        cropArea.startX = mouse.x
+                        cropArea.startY = mouse.y
+                        cropArea.startSel = { x: win.cropSel.x,
+                            y: win.cropSel.y, w: win.cropSel.w,
+                            h: win.cropSel.h }
+                        if (cropArea.mode === "new") {
+                            var px = Math.max(0, Math.min(1,
+                                (mouse.x - win.imgX)
+                                / Math.max(1, shotImg.paintedWidth)))
+                            var py = Math.max(0, Math.min(1,
+                                (mouse.y - win.imgY)
+                                / Math.max(1, shotImg.paintedHeight)))
+                            cropArea.startSel = { x: px, y: py, w: 0, h: 0 }
+                            win.cropSel = { x: px, y: py,
+                                            w: 0.001, h: 0.001 }
+                        }
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (!cropArea.pressed) {
+                            cropArea.cursorShape = cropArea.cursorFor(
+                                cropArea.zone(mouse.x, mouse.y))
+                            return
+                        }
+                        var pw = Math.max(1, shotImg.paintedWidth)
+                        var ph = Math.max(1, shotImg.paintedHeight)
+                        var curX = Math.max(0, Math.min(1,
+                            (mouse.x - win.imgX) / pw))
+                        var curY = Math.max(0, Math.min(1,
+                            (mouse.y - win.imgY) / ph))
+                        var s0 = cropArea.startSel
+                        var s = { x: s0.x, y: s0.y, w: s0.w, h: s0.h }
+                        var m = cropArea.mode
+                        if (m === "move") {
+                            s.x = s0.x + (mouse.x - cropArea.startX) / pw
+                            s.y = s0.y + (mouse.y - cropArea.startY) / ph
+                        } else if (m === "new") {
+                            s.x = Math.min(s0.x, curX)
+                            s.y = Math.min(s0.y, curY)
+                            s.w = Math.abs(curX - s0.x)
+                            s.h = Math.abs(curY - s0.y)
+                            var nr0 = win.cropRatio()
+                            if (nr0 > 0) {
+                                s.h = s.w / nr0
+                                if (curY < s0.y) s.y = s0.y - s.h
+                            }
+                        } else {
+                            var l = s0.x, t = s0.y
+                            var r = s0.x + s0.w, b = s0.y + s0.h
+                            if (m.indexOf("w") >= 0) l = curX
+                            if (m.indexOf("e") >= 0) r = curX
+                            if (m.indexOf("n") >= 0) t = curY
+                            if (m.indexOf("s") >= 0) b = curY
+                            var minW = 24 / pw, minH = 24 / ph
+                            if (r - l < minW) {
+                                if (m.indexOf("w") >= 0) l = r - minW
+                                else r = l + minW
+                            }
+                            if (b - t < minH) {
+                                if (m.indexOf("n") >= 0) t = b - minH
+                                else b = t + minH
+                            }
+                            var nr = win.cropRatio()
+                            if (nr > 0) {
+                                if (m.length === 2
+                                    || m === "e" || m === "w") {
+                                    var nh = (r - l) / nr
+                                    if (m.indexOf("n") >= 0) t = b - nh
+                                    else if (m.indexOf("s") >= 0) b = t + nh
+                                    else { var cy = (t + b) / 2
+                                           t = cy - nh / 2; b = cy + nh / 2 }
+                                } else {
+                                    var nw = (b - t) * nr
+                                    var cx = (l + r) / 2
+                                    l = cx - nw / 2; r = cx + nw / 2
+                                }
+                            }
+                            s = { x: l, y: t, w: r - l, h: b - t }
+                        }
+                        win.setCrop(s)
+                    }
+                    onReleased: cropArea.mode = "" } }
+            // Crop bar: aspect presets + apply/cancel (Preview grammar).
+            GlassGroup { id: cropBar; z: 18
+                         visible: win.tool === "crop"
+                                  && Shot.lastFile.length > 0
+                         anchors.horizontalCenter: parent.horizontalCenter
+                         anchors.top: parent.top; anchors.topMargin: 12
+                         pad: 6; implicitHeight: 44
+                GlassSegmented { equalWidths: false
+                    anchors.verticalCenter: parent.verticalCenter
+                    value: win.cropAspect
+                    options: [ { label: qsTr("Free"), value: "free" },
+                               { label: qsTr("Original"), value: "original" },
+                               { label: "1:1", value: "1:1" },
+                               { label: "4:3", value: "4:3" },
+                               { label: "16:9", value: "16:9" } ]
+                    onChanged: function(v) {
+                        win.cropAspect = v
+                        win.fitCropAspect({ x: win.cropSel.x,
+                            y: win.cropSel.y, w: win.cropSel.w,
+                            h: win.cropSel.h })
+                        cropOverlay.forceActiveFocus() } }
+                Rectangle { width: 1; height: 22; color: Theme.separator
+                            anchors.verticalCenter: parent.verticalCenter }
+                GlassButton { anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Full Frame")
+                              onClicked: { win.resetCrop()
+                                           cropOverlay.forceActiveFocus() } }
+                GlassButton { anchors.verticalCenter: parent.verticalCenter
+                              label: qsTr("Cancel")
+                              onClicked: win.cancelCrop() }
+                GlassButton { anchors.verticalCenter: parent.verticalCenter
+                              label: win.cropBusy ? qsTr("Exporting…")
+                                                  : qsTr("Export Crop")
+                              primary: true; enabled: !win.cropBusy
+                              onClicked: win.applyCrop() } }
             DropArea {
                 anchors.fill: parent; z: 15
                 onDropped: drop => {
@@ -339,18 +734,21 @@ GlassWindow {
                              duration: Theme.fadeMs
                              easing.type: Easing.OutCubic } }
                          pad: 6; implicitHeight: 44
-                GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                GlassSegmented { id: toolSeg; equalWidths: false
+                    anchors.verticalCenter: parent.verticalCenter
                     value: win.tool
                     options: [ { label: qsTr("Pen"), value: "pen" },
                                { label: qsTr("Mark"), value: "highlight" },
                                { label: qsTr("Box"), value: "rect" },
                                { label: qsTr("Oval"), value: "ellipse" },
                                { label: qsTr("Arrow"), value: "arrow" },
-                               { label: qsTr("Text"), value: "text" } ]
+                               { label: qsTr("Text"), value: "text" },
+                               { label: qsTr("Crop"), value: "crop" } ]
                     onChanged: function(v) { win.tool = v } }
                 Rectangle { width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
-                Row { anchors.verticalCenter: parent.verticalCenter; spacing: 5
+                Row { visible: win.tool !== "crop"
+                    anchors.verticalCenter: parent.verticalCenter; spacing: 5
                     leftPadding: 6; rightPadding: 6
                     Repeater { model: ["#e5484d", "#e8b93e", "#46b96a",
                                        "#0a84ff", "#ffffff", "#1c1c20"]
@@ -358,8 +756,13 @@ GlassWindow {
                             required property string modelData
                             width: 20; height: 20; radius: 10
                             color: swatch.modelData
-                            border.width: 1
-                            border.color: Theme.hairline
+                            objectName: "localFocus"
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: win.ink = swatch.modelData
+                            Keys.onReturnPressed: win.ink = swatch.modelData
+                            border.width: swatch.activeFocus ? 3 : 1
+                            border.color: swatch.activeFocus
+                                          ? Theme.accent : Theme.hairline
                             scale: swatchArea.containsMouse
                                    && !Theme.reduceMotion ? 1.18
                                    : (win.ink === swatch.modelData ? 1.1 : 1)
@@ -380,15 +783,19 @@ GlassWindow {
                             Accessible.role: Accessible.RadioButton
                             Accessible.name: swatch.modelData
                             Accessible.checked: win.ink === swatch.modelData } } }
-                Rectangle { width: 1; height: 22; color: Theme.separator
+                Rectangle { visible: win.tool !== "crop"
+                            width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
-                GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                GlassSegmented { visible: win.tool !== "crop"
+                    equalWidths: false
+                    anchors.verticalCenter: parent.verticalCenter
                     value: String(win.strokeWidth)
                     options: [ { label: "2", value: "2" },
                                { label: "4", value: "4" },
                                { label: "8", value: "8" } ]
                     onChanged: function(v) { win.strokeWidth = parseInt(v) } }
-                Rectangle { width: 1; height: 22; color: Theme.separator
+                Rectangle { visible: win.tool !== "crop"
+                            width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
                 GlassIconButton { icon: "chevron-left"; label: qsTr("Undo")
                                   anchors.verticalCenter: parent.verticalCenter
@@ -415,7 +822,14 @@ GlassWindow {
                        font.weight: Font.DemiBold
                        anchors.verticalCenter: parent.verticalCenter }
                 GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                    Rectangle { width: 34; height: 28; radius: 14
+                    Rectangle { id: refreshRecentsBtn
+                        width: 34; height: 28; radius: 14
+                        objectName: "localFocus"
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: Shot.refreshRecents()
+                        Keys.onReturnPressed: Shot.refreshRecents()
+                        border.width: refreshRecentsBtn.activeFocus ? 2 : 0
+                        border.color: Theme.accent
                         color: recentsArea.containsMouse ? Theme.hover : "transparent"
                         Canvas { anchors.centerIn: parent; width: 18; height: 18
                             onPaint: { var c = getContext("2d"); c.reset()
@@ -452,11 +866,22 @@ GlassWindow {
                        model: Shot.recents
                 delegate: Column { id: recent; required property var modelData
                     width: 148; spacing: 4
-                    Rectangle { width: 148; height: 82; radius: 10
+                    Rectangle { id: recentCard
+                                width: 148; height: 82; radius: 10
                                 color: Theme.grouped; clip: true
-                                border.width: Shot.lastFile
+                                objectName: "localFocus"
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: Shot.openExisting(
+                                    recent.modelData.path)
+                                Keys.onReturnPressed: Shot.openExisting(
+                                    recent.modelData.path)
+                                Accessible.role: Accessible.Button
+                                Accessible.name: recent.modelData.name
+                                border.width: recentCard.activeFocus
+                                              || Shot.lastFile
                                               === recent.modelData.path ? 3 : 1
-                                border.color: Shot.lastFile
+                                border.color: recentCard.activeFocus
+                                              || Shot.lastFile
                                               === recent.modelData.path
                                               ? Theme.accent : Theme.hairline
                                 scale: recentArea.containsMouse
@@ -542,6 +967,8 @@ GlassWindow {
     Shortcut { sequence: "Return"
                enabled: !Shot.busy && Shot.available
                         && win.textDraft === null && openField.text.length === 0
+                        && win.tool !== "crop"
+                        && win.focusIsBare()
                onActivated: win.startCapture() }
     Item { anchors.left: parent.left; anchors.right: parent.right
            anchors.bottom: parent.bottom; height: 44
