@@ -1,0 +1,11 @@
+NAME="Vision OS"
+PRETTY_NAME="Vision OS v0.1 (live)"
+ID=glassos
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;120;180;255"
+HOME_URL="https://openhorizonlab.org"
+DOCUMENTATION_URL="https://openhorizonlab.org"
+SUPPORT_URL="https://openhorizonlab.org"
+BUG_REPORT_URL="https://openhorizonlab.org"
+LOGO=glassos
