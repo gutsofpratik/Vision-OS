@@ -616,7 +616,7 @@ Window {
                                  && cell.modelData.running === true }
                     // Dwell pause filling under the icon.
                     Rectangle { radius: 1.5
-                        color: Theme.accent
+                        color: Theme.focusRing
                         width: win.vertical ? 3
                                : win.iconSize * win.dwellProgress
                         height: win.vertical
@@ -707,7 +707,7 @@ Window {
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         // Dwell pause filling under the icon.
                         Rectangle { radius: 1.5
-                            color: Theme.accent
+                            color: Theme.focusRing
                             width: win.vertical ? 3
                                    : win.iconSize * win.dwellProgress
                             height: win.vertical
