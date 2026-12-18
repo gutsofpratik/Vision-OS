@@ -1041,3 +1041,125 @@ QString SettingsBackend::defaultBrowser() const {
 // Apply is snapshot-first: snapper snapshot, then pkexec pacman -Syu.
 // No snapshot tool = no apply, explained — never fake, never silent.
 QString SettingsBackend::snapshotStatus() const {
+    if (!QStandardPaths::findExecutable(QStringLiteral("snapper")).isEmpty())
+        return tr("Snapper found — a snapshot is taken before updating");
+    if (!QStandardPaths::findExecutable(QStringLiteral("timeshift")).isEmpty())
+        return tr("Timeshift found — snapshot support is not wired yet, updates will not apply");
+    return tr("No snapshot tool (snapper) found — updates can be checked but not applied");
+}
+static bool isCorePackage(const QString& n) {
+    static const QStringList core = {
+        QStringLiteral("linux"), QStringLiteral("linux-lts"),
+        QStringLiteral("linux-zen"), QStringLiteral("linux-hardened"),
+        QStringLiteral("linux-firmware"), QStringLiteral("systemd"),
+        QStringLiteral("glibc"), QStringLiteral("pacman"),
+        QStringLiteral("mesa"), QStringLiteral("nvidia-open"),
+        QStringLiteral("nvidia"), QStringLiteral("kwin"),
+        QStringLiteral("qt6-base"), QStringLiteral("pipewire"),
+        QStringLiteral("networkmanager"), QStringLiteral("bluez")};
+    return core.contains(n) || n.startsWith(QStringLiteral("linux-"));
+}
+void SettingsBackend::checkSystemUpdates() {
+    if (m_sysBusy) return;
+    const QString cu = QStandardPaths::findExecutable(QStringLiteral("checkupdates"));
+    const QString pac = QStandardPaths::findExecutable(QStringLiteral("pacman"));
+    if (cu.isEmpty() && pac.isEmpty()) {
+        m_sysChecked = true; m_sysUpdates.clear();
+        m_sysStatus = tr("pacman is not installed here — system updates cannot be checked, nothing invented.");
+        emit systemUpdateChanged(); return;
+    }
+    m_sysBusy = true;
+    m_sysStatus = cu.isEmpty()
+        ? tr("Checking with pacman -Qu (existing sync database, may be stale)…")
+        : tr("Checking Arch repositories (read-only)…");
+    emit systemUpdateChanged();
+    run(cu.isEmpty() ? QStringLiteral("pacman") : QStringLiteral("checkupdates"),
+        cu.isEmpty() ? QStringList{QStringLiteral("-Qu")} : QStringList{},
+        120000, tr("pacman"),
+        [this, cu](const CmdResult& r) {
+            m_sysBusy = false; m_sysChecked = true;
+            // checkupdates exits 2 = no updates; run() marks !ok.
+            const bool none = !r.ok && !cu.isEmpty()
+                && r.error.contains(QStringLiteral("exit 2"));
+            if (!r.ok && !none) {
+                m_sysUpdates.clear();
+                m_sysStatus = tr("Update check failed: %1").arg(r.error);
+                emit systemUpdateChanged(); return;
+            }
+            m_sysUpdates.clear();
+            static const QRegularExpression re(
+                QStringLiteral("^(\\S+)\\s+(\\S+)\\s+->\\s+(\\S+)"));
+            int coreCount = 0;
+            if (!none) {
+                for (const QString& line : r.out.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                    const auto m = re.match(line.trimmed());
+                    if (!m.hasMatch()) continue;
+                    const bool core = isCorePackage(m.captured(1));
+                    if (core) ++coreCount;
+                    m_sysUpdates.append(QVariantMap{
+                        {QStringLiteral("name"), m.captured(1)},
+                        {QStringLiteral("from"), m.captured(2)},
+                        {QStringLiteral("to"), m.captured(3)},
+                        {QStringLiteral("core"), core}});
+                }
+            }
+            m_sysStatus = m_sysUpdates.isEmpty()
+                ? tr("Vision is up to date — no Arch updates available.")
+                : tr("%1 Arch update(s) available (%2 kernel/core). App updates also appear in the Store.")
+                      .arg(m_sysUpdates.size()).arg(coreCount);
+            emit systemUpdateChanged();
+        });
+}
+void SettingsBackend::applySystemUpdates() {
+    if (m_sysBusy) return;
+    if (!m_sysChecked || m_sysUpdates.isEmpty()) {
+        m_sysStatus = tr("Check for updates first — nothing to apply yet.");
+        emit systemUpdateChanged(); return;
+    }
+    const QString pk = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
+    const QString snapper = QStandardPaths::findExecutable(QStringLiteral("snapper"));
+    if (pk.isEmpty()) {
+        m_sysStatus = tr("pkexec is not installed — admin authorisation unavailable, update not applied.");
+        emit systemUpdateChanged(); return;
+    }
+    if (QStandardPaths::findExecutable(QStringLiteral("pacman")).isEmpty()) {
+        m_sysStatus = tr("pacman is not installed — update not applied.");
+        emit systemUpdateChanged(); return;
+    }
+    if (snapper.isEmpty()) {
+        m_sysStatus = tr("Snapshot-first: no snapper found, so the update was not applied. Install snapper on Btrfs, then retry.");
+        emit systemUpdateChanged(); return;
+    }
+    m_sysBusy = true;
+    m_sysStatus = tr("Taking a pre-update snapshot…");
+    emit systemUpdateChanged();
+    run(QStringLiteral("pkexec"),
+        {snapper, QStringLiteral("-c"), QStringLiteral("root"),
+         QStringLiteral("create"), QStringLiteral("--description"),
+         QStringLiteral("Vision pre-update")},
+        300000, tr("pkexec"),
+        [this](const CmdResult& r) {
+            if (!r.ok) {
+                m_sysBusy = false;
+                m_sysStatus = tr("Snapshot failed, update not applied: %1").arg(r.error);
+                emit systemUpdateChanged(); return;
+            }
+            m_sysStatus = tr("Snapshot taken. Updating the system (pacman -Syu)…");
+            emit systemUpdateChanged();
+            run(QStringLiteral("pkexec"),
+                {QStandardPaths::findExecutable(QStringLiteral("pacman")),
+                 QStringLiteral("-Syu"), QStringLiteral("--noconfirm")},
+                3600000, tr("pkexec"),
+                [this](const CmdResult& r2) {
+                    m_sysBusy = false;
+                    if (!r2.ok) {
+                        m_sysStatus = tr("System update failed (snapshot kept for rollback): %1")
+                                          .arg(r2.error);
+                        emit systemUpdateChanged(); return;
+                    }
+                    m_sysUpdates.clear(); m_sysChecked = false;
+                    m_sysStatus = tr("System updated. Restart to use the new kernel/core packages.");
+                    emit systemUpdateChanged();
+                });
+        });
+}
