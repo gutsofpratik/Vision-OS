@@ -25,12 +25,16 @@ jobs:
           useradd -m builder || true
           chown -R builder:builder "$GITHUB_WORKSPACE"
           mkdir -p repo/x86_64
-          built=0; failed=""
-          for d in packaging/*/; do
+          sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
+          built=0; failed=""; seen=""
+          # glass-ui first + install it: every app find_package(GlassUI)
+          for d in packaging/glass-ui/ packaging/glass-icon-theme/ packaging/*/; do
             [ -f "$d/PKGBUILD" ] || continue
+            case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
             echo "== $d"
             if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
-              cp "$d"/*.pkg.tar.* repo/x86_64/ 2>/dev/null && built=$((built+1))
+              if cp "$d"/*.pkg.tar.* repo/x86_64/ 2>/dev/null; then built=$((built+1)); fi
+              case "$d" in *glass-ui*|*glass-icon-theme*) pacman -U --noconfirm "$d"/*.pkg.tar.* || true;; esac
             else
               echo "::warning::build failed: $d"; failed="$failed $d"
             fi
