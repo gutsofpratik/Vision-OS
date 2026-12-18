@@ -8243,13 +8243,92 @@ void SettingsBackend::readSharingExtras(std::function<void()> done) {
         emit networkChanged();
         if (done) done();
     };
-    auto readKill = [this, finish] {
+    auto readRemote = [this, finish] {
+        readUnitState(QStringLiteral("cockpit.socket"), false,
+            [this, finish](bool known, bool active) {
+                m_remoteMgmtKnown = known;
+                m_remoteMgmt = active;
+                finish();
+            });
+    };
+    auto readScreen = [this, readRemote] {
+        readUnitState(QStringLiteral("gnome-remote-desktop"),
+                      true,
+            [this, readRemote](bool known, bool active) {
+                if (known) {
+                    m_screenSharingKnown = true;
+                    m_screenSharing = active;
+                    readRemote();
+                    return;
+                }
+                // Fallback server: wayvnc under a Vision unit.
+                // No binary either = known stays false (the
+                // toggle reads off and turning it on names the
+                // install fix), never a guessed state.
+                if (QStandardPaths::findExecutable(
+                        QStringLiteral("wayvnc")).isEmpty()) {
+                    m_screenSharingKnown = false;
+                    m_screenSharing = false;
+                    readRemote();
+                    return;
+                }
+                readUnitState(
+                    QStringLiteral("glass-screen-sharing"), true,
+                    [this, readRemote](bool known2, bool active2) {
+                        m_screenSharingKnown = known2;
+                        m_screenSharing = active2;
+                        readRemote();
+                    });
+            });
+    };
+    auto readAskJoin = [this, readScreen] {
+        readUnitEnabled(QStringLiteral("glass-ask-join.timer"),
+                        true,
+            [this, readScreen](bool known, bool on) {
+                if (!known)
+                    m_askToJoin.clear();
+                else if (!on)
+                    m_askToJoin = QStringLiteral("Off");
+                else {
+                    // Mode lives in the unit file marker the
+                    // setter wrote; no marker = unknown, not a
+                    // guessed Notify.
+                    QFile f(configBaseDir()
+                            + QStringLiteral(
+                                "/systemd/user/"
+                                "glass-ask-join.service"));
+                    QString text;
+                    if (f.open(QIODevice::ReadOnly))
+                        text = QString::fromUtf8(f.readAll());
+                    m_askToJoin =
+                        text.contains(QStringLiteral(
+                            "# vision-ask-join: Ask"))
+                            ? QStringLiteral("Ask")
+                        : text.contains(QStringLiteral(
+                              "# vision-ask-join: Notify"))
+                            ? QStringLiteral("Notify")
+                            : QString();
+                }
+                readScreen();
+            });
+    };
+    auto readVpnDisc = [this, readAskJoin] {
+        readUnitEnabled(
+            QStringLiteral("glass-vpn-disconnect-on-lock.service"),
+            true,
+            [this, readAskJoin](bool known, bool on) {
+                m_vpnDiscSwitchKnown = known;
+                m_vpnDiscSwitch = on;
+                readAskJoin();
+            });
+    };
+    auto readKill = [this, readVpnDisc] {
         readUnitEnabled(
             QStringLiteral("glass-vpn-killswitch.service"), false,
-            [this, finish](bool known, bool on) {
+            [this, readVpnDisc](bool known, bool on) {
                 m_vpnKillSwitchKnown = known;
                 m_vpnKillSwitch = on;
-                finish();
+                readVpnDisc();
             });
     };
     auto readHotspotTimer = [this, readKill] {
@@ -8363,6 +8442,412 @@ void SettingsBackend::setHotspotPowerSaving(bool on) {
                                     ? tr("enabled") : tr("disabled"))
                              : tr("unknown"));
             emit networkChanged();
+        });
+    });
+}
+
+void SettingsBackend::setUserService(
+        const QString& unit, const QString& content, bool on,
+        std::function<void(const QString&)> done) {
+    const QString unitDir =
+        configBaseDir() + QStringLiteral("/systemd/user");
+    QDir().mkpath(unitDir);
+    QString error;
+    if (!writeTextFile(unitDir + QLatin1Char('/') + unit,
+                       content, error)) {
+        done(error);
+        return;
+    }
+    run(QStringLiteral("systemctl"),
+        {QStringLiteral("--user"), QStringLiteral("daemon-reload")},
+        15000, kSystemdHint2, [this, unit, on, done](
+                                  const CmdResult& r) {
+        if (!r.ok) { done(r.error); return; }
+        run(QStringLiteral("systemctl"),
+            {QStringLiteral("--user"),
+             on ? QStringLiteral("enable")
+                : QStringLiteral("disable"),
+             QStringLiteral("--now"), unit},
+            20000, kSystemdHint2,
+            [done](const CmdResult& r2) {
+                done(r2.ok ? QString() : r2.error);
+            });
+    });
+}
+
+// Helper scripts for the timer/service rows below live in the
+// user's data dir; the unit ExecStart points at the file, so no
+// shell quoting has to survive systemd's own substitution.
+static QString visionScriptPath(const QString& name) {
+    const QString data = qEnvironmentVariable("XDG_DATA_HOME");
+    const QString base = data.isEmpty()
+        ? QDir::homePath() + QStringLiteral("/.local/share")
+        : data;
+    const QString dir = base + QStringLiteral("/vision-os");
+    QDir().mkpath(dir);
+    return dir + QLatin1Char('/') + name;
+}
+
+void SettingsBackend::setAskToJoinNetworks(const QString& mode) {
+    if (mode != QStringLiteral("Notify")
+            && mode != QStringLiteral("Ask")
+            && mode != QStringLiteral("Off")) {
+        networkFail(tr("Not an ask-to-join mode: %1").arg(mode));
+        return;
+    }
+    if (m_networkBusy) return;
+    // Every 5 minutes, only while Wi-Fi is on and not joined:
+    // unknown = in the scan with no saved 802-11-wireless
+    // profile. One notification per changed unknown set (or
+    // hourly); Ask offers Join for the strongest open unknown
+    // network, Wi-Fi settings for a secured one (joining that
+    // needs a password this script must not invent).
+    const QString scriptPath =
+        visionScriptPath(QStringLiteral("glass-ask-join.sh"));
+    const QString script = QStringLiteral(
+        "#!/bin/sh\n"
+        "# Managed by Vision Settings: ask-to-join watcher.\n"
+        "mode=$1\n"
+        "nm=%1\n"
+        "ns=%2\n"
+        "[ \"$($nm -t -f WIFI radio)\" = enabled ] || exit 0\n"
+        "$nm -t -f TYPE,STATE device status"
+        " | grep -q '^wifi:connected' && exit 0\n"
+        "known=$(mktemp); scan=$(mktemp)\n"
+        "trap 'rm -f \"$known\" \"$scan\"' EXIT\n"
+        "$nm -t -f NAME,TYPE connection show"
+        " | awk -F: '$2==\"802-11-wireless\"{print $1}'"
+        " > \"$known\"\n"
+        "$nm -t -f SSID,SIGNAL,SECURITY device wifi list"
+        " --rescan no | sort -t: -k2 -nr > \"$scan\"\n"
+        "best=''; bestsec=''; names=''\n"
+        "while IFS=: read -r ssid sig sec; do\n"
+        "  [ -n \"$ssid\" ] || continue\n"
+        "  grep -qxF \"$ssid\" \"$known\" && continue\n"
+        "  case \" $names \" in *\" $ssid \"*) continue;; esac\n"
+        "  names=\"$names $ssid\"\n"
+        "  if [ -z \"$best\" ]; then best=$ssid;"
+        " bestsec=$sec; fi\n"
+        "done < \"$scan\"\n"
+        "[ -n \"$best\" ] || exit 0\n"
+        "dir=${XDG_CACHE_HOME:-$HOME/.cache}/vision-ask-join\n"
+        "mkdir -p \"$dir\"\n"
+        "key=$(printf %s \"$names\" | cksum | cut -d' ' -f1)\n"
+        "now=$(date +%s); prev=''; last=0\n"
+        "[ -f \"$dir/state\" ]"
+        " && read -r prev last < \"$dir/state\"\n"
+        "if [ \"$key\" = \"$prev\" ]"
+        " && [ $((now - last)) -lt 3600 ]; then exit 0; fi\n"
+        "printf '%s %s\\n' \"$key\" \"$now\" > \"$dir/state\"\n"
+        "if [ \"$mode\" = notify ]; then\n"
+        "  $ns -a Vision 'Wi-Fi networks available'"
+        " \"Not joined. In range:$names\"\n"
+        "  exit 0\n"
+        "fi\n"
+        "if [ -z \"$bestsec\" ] || [ \"$bestsec\" = -- ]; then\n"
+        "  act=$($ns -a Vision -t 55000 --action=join=Join"
+        " 'Join Wi-Fi network?'"
+        " \"$best is open and in range.\")\n"
+        "  [ \"$act\" = join ]"
+        " && $nm device wifi connect \"$best\"\n"
+        "else\n"
+        "  act=$($ns -a Vision -t 55000"
+        " --action=open='Wi-Fi settings'"
+        " 'Join Wi-Fi network?' \"$best is in range.\")\n"
+        "  [ \"$act\" = open ]"
+        " && (glass-settings >/dev/null 2>&1 &)\n"
+        "fi\n"
+        "true\n")
+        .arg(exeOr(QStringLiteral("nmcli")),
+             exeOr(QStringLiteral("notify-send")));
+    QString error;
+    if (!writeTextFile(scriptPath, script, error)) {
+        networkFail(error);
+        return;
+    }
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision: ask to join Wi-Fi networks\n"
+        "# vision-ask-join: %1\n\n"
+        "[Service]\nType=oneshot\nTimeoutStartSec=70\n"
+        "ExecStart=/bin/sh \"%2\" %3\n")
+        .arg(mode, scriptPath,
+             mode == QStringLiteral("Ask")
+                 ? QStringLiteral("ask")
+                 : QStringLiteral("notify"));
+    const QString timer = QStringLiteral(
+        "[Unit]\nDescription=Vision: ask-to-join check\n\n"
+        "[Timer]\nOnBootSec=2min\nOnUnitActiveSec=5min\n\n"
+        "[Install]\nWantedBy=timers.target\n");
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    setUserUnitTimer(QStringLiteral("glass-ask-join.timer"),
+                     service, timer,
+                     mode != QStringLiteral("Off"),
+                     [this, mode](const QString& setError) {
+        readSharingExtras([this, mode, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (m_askToJoin != mode)
+                m_networkError = tr(
+                    "Ask to join networks was set to %1, but "
+                    "its timer still reports %2.")
+                    .arg(mode, m_askToJoin.isEmpty()
+                                   ? tr("unknown")
+                                   : m_askToJoin);
+            emit networkChanged();
+        });
+    });
+}
+
+void SettingsBackend::setVpnDisconnectOnSwitch(bool on) {
+    if (m_networkBusy) return;
+    // logind emits Session Lock when the session locks, which
+    // user switching does. The match is narrowed to this
+    // session's object path when XDG_SESSION_ID is known, so
+    // another user locking theirs does not drop our VPN.
+    const QString scriptPath = visionScriptPath(
+        QStringLiteral("glass-vpn-disconnect-on-lock.sh"));
+    const QString sid = qEnvironmentVariable("XDG_SESSION_ID");
+    QString match = QStringLiteral(
+        "type='signal',interface='org.freedesktop.login1."
+        "Session',member='Lock'");
+    if (!sid.isEmpty()) {
+        QString escaped = sid;
+        escaped.replace(QLatin1Char('-'),
+                        QStringLiteral("_2d"));
+        match += QStringLiteral(
+                     ",path='/org/freedesktop/login1/session/%1'")
+                     .arg(escaped);
+    }
+    const QString script = QStringLiteral(
+        "#!/bin/sh\n"
+        "# Managed by Vision Settings: disconnect VPN on lock.\n"
+        "nm=%1\n"
+        "%2 --system \"%3\" | while read -r line; do\n"
+        "  case \"$line\" in\n"
+        "    *\"member=Lock\"*)\n"
+        "      $nm -t -f NAME,TYPE connection show --active"
+        " | awk -F: '$2==\"vpn\"||$2==\"wireguard\""
+        "{print $1}'"
+        " | while read -r name; do\n"
+        "          $nm connection down \"$name\"\n"
+        "        done\n"
+        "      ;;\n"
+        "  esac\n"
+        "done\n")
+        .arg(exeOr(QStringLiteral("nmcli")),
+             exeOr(QStringLiteral("dbus-monitor")), match);
+    QString error;
+    if (!writeTextFile(scriptPath, script, error)) {
+        networkFail(error);
+        return;
+    }
+    const QString service = QStringLiteral(
+        "[Unit]\nDescription=Vision: disconnect VPN when the "
+        "session locks (user switching)\n"
+        "After=graphical-session.target\n\n"
+        "[Service]\nExecStart=/bin/sh \"%1\"\n"
+        "Restart=on-failure\nRestartSec=5\n\n"
+        "[Install]\nWantedBy=default.target\n")
+        .arg(scriptPath);
+    m_networkBusy = true;
+    m_networkError.clear();
+    emit networkChanged();
+    setUserService(
+        QStringLiteral("glass-vpn-disconnect-on-lock.service"),
+        service, on, [this, on](const QString& setError) {
+        readSharingExtras([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (!m_vpnDiscSwitchKnown
+                     || m_vpnDiscSwitch != on)
+                m_networkError = tr(
+                    "Disconnect when switching users was turned "
+                    "%1, but its watcher still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_vpnDiscSwitchKnown
+                             ? (m_vpnDiscSwitch
+                                    ? tr("enabled")
+                                    : tr("disabled"))
+                             : tr("unknown"));
+            emit networkChanged();
+        });
+    });
+}
+
+void SettingsBackend::setScreenSharing(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear();
+    emit networkChanged();
+    auto settle = [this, on](const QString& setError) {
+        readSharingExtras([this, on, setError] {
+            m_networkBusy = false;
+            if (!setError.isEmpty())
+                m_networkError = setError;
+            else if (!m_screenSharingKnown
+                     || m_screenSharing != on)
+                m_networkError = tr(
+                    "Screen sharing was turned %1, but the "
+                    "sharing service still reports %2.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_screenSharingKnown
+                             ? (m_screenSharing ? tr("active")
+                                                : tr("inactive"))
+                             : tr("unknown"));
+            emit networkChanged();
+        });
+    };
+    // Existence first: no unit writes for a server that is not
+    // installed (same rule as Samba/Rygel sharing).
+    readUnitState(QStringLiteral("gnome-remote-desktop"), true,
+        [this, on, settle](bool known, bool) {
+        if (known) {
+            run(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 on ? QStringLiteral("enable")
+                    : QStringLiteral("disable"),
+                 QStringLiteral("--now"),
+                 QStringLiteral("gnome-remote-desktop")},
+                30000, kSystemdHint2,
+                [settle](const CmdResult& r) {
+                    settle(r.ok ? QString() : r.error);
+                });
+            return;
+        }
+        const QString wayvnc = QStandardPaths::findExecutable(
+            QStringLiteral("wayvnc"));
+        if (wayvnc.isEmpty()) {
+            m_networkBusy = false;
+            m_networkError = tr(
+                "No screen-sharing server is installed "
+                "(gnome-remote-desktop.service not found and "
+                "no wayvnc binary), so there is nothing to "
+                "turn %1. Install gnome-remote-desktop or "
+                "wayvnc first.")
+                .arg(on ? tr("on") : tr("off"));
+            emit networkChanged();
+            return;
+        }
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision: screen sharing "
+            "(wayvnc)\nAfter=graphical-session.target\n\n"
+            "[Service]\nExecStart=%1\nRestart=on-failure\n"
+            "RestartSec=5\n\n"
+            "[Install]\nWantedBy=default.target\n")
+            .arg(wayvnc);
+        setUserService(QStringLiteral("glass-screen-sharing"
+                                      ".service"),
+                       service, on, settle);
+    });
+}
+
+void SettingsBackend::setRemoteManagement(bool on) {
+    if (m_networkBusy) return;
+    m_networkBusy = true; m_networkError.clear();
+    emit networkChanged();
+    readUnitState(QStringLiteral("cockpit.socket"), false,
+        [this, on](bool known, bool) {
+        if (!known) {
+            networkFail(tr(
+                "Cockpit is not installed (cockpit.socket not "
+                "found), so there is no remote management to "
+                "turn %1. Install cockpit first.")
+                .arg(on ? tr("on") : tr("off")));
+            return;
+        }
+        run(QStringLiteral("pkexec"),
+            {QStringLiteral("systemctl"),
+             on ? QStringLiteral("enable")
+                : QStringLiteral("disable"),
+             QStringLiteral("--now"),
+             QStringLiteral("cockpit.socket")},
+            120000, kPkexecHint,
+            [this, on](const CmdResult& r) {
+            const QString setError = r.ok ? QString() : r.error;
+            readSharingExtras([this, on, setError] {
+                m_networkBusy = false;
+                if (!setError.isEmpty())
+                    m_networkError = setError;
+                else if (!m_remoteMgmtKnown
+                         || m_remoteMgmt != on)
+                    m_networkError = tr(
+                        "Remote management was turned %1, but "
+                        "cockpit.socket still reports %2.")
+                        .arg(on ? tr("on") : tr("off"),
+                             m_remoteMgmtKnown
+                                 ? (m_remoteMgmt
+                                        ? tr("active")
+                                        : tr("inactive"))
+                                 : tr("unknown"));
+                emit networkChanged();
+            });
+        });
+    });
+}
+
+void SettingsBackend::setOptimisedCharging(bool on) {
+    if (m_wiredBusy) return;
+    QDir ps(sysRootDir() + QStringLiteral("/class/power_supply"));
+    QString path, name;
+    for (const QString& e :
+         ps.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QString f = ps.filePath(e)
+            + QStringLiteral("/charge_control_end_threshold");
+        if (QFile::exists(f)) { path = f; name = e; break; }
+    }
+    if (path.isEmpty()) {
+        wiredFail(tr("This battery does not expose a charge "
+                     "limit (no charge_control_end_threshold "
+                     "in sysfs), so optimised charging cannot "
+                     "be enforced."));
+        return;
+    }
+    // sysfs resets at boot, so persistence is a udev rule that
+    // reapplies the cap when the battery appears; off removes
+    // the rule and restores 100 now. One pkexec for both.
+    const int percent = on ? 80 : 100;
+    const QString rulePath = etcRootDir()
+        + QStringLiteral("/udev/rules.d/"
+                         "99-vision-charge-limit.rules");
+    const QString rule = QStringLiteral(
+        "# Managed by Vision Settings: optimised charging cap.\n"
+        "SUBSYSTEM==\"power_supply\", ATTR{type}==\"Battery\", "
+        "RUN+=\"/bin/sh -c 'echo 80 > %1'\"\n").arg(path);
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    QStringList args{QStringLiteral("sh"), QStringLiteral("-c")};
+    if (on)
+        args << QStringLiteral(
+                    "mkdir -p \"$(dirname \"$2\")\" && "
+                    "printf %s \"$3\" > \"$2\" && "
+                    "echo \"$4\" > \"$1\"")
+             << QStringLiteral("sh") << path << rulePath << rule
+             << QString::number(percent);
+    else
+        args << QStringLiteral(
+                    "rm -f \"$2\"; echo \"$3\" > \"$1\"")
+             << QStringLiteral("sh") << path << rulePath
+             << QString::number(percent);
+    run(QStringLiteral("pkexec"), args, 120000, kPkexecHint,
+        [this, on, percent](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readWired([this, on, percent, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (!m_chargeKnown
+                     || qAbs(m_chargeLimit * 100 - percent) > 1)
+                m_wiredError = tr(
+                    "Optimised charging was turned %1, but the "
+                    "battery still reports a %2% limit.")
+                    .arg(on ? tr("on") : tr("off"),
+                         m_chargeKnown
+                             ? QString::number(
+                                   qRound(m_chargeLimit * 100))
+                             : tr("unknown"));
+            emit wiredChanged();
         });
     });
 }

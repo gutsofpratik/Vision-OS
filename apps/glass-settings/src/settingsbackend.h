@@ -400,6 +400,15 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool hotspotPowerSavingKnown READ hotspotPowerSavingKnown NOTIFY networkChanged)
     Q_PROPERTY(bool vpnKillSwitch READ vpnKillSwitch NOTIFY networkChanged)
     Q_PROPERTY(bool vpnKillSwitchKnown READ vpnKillSwitchKnown NOTIFY networkChanged)
+    // Ask-to-join mode read back from the glass-ask-join timer +
+    // its unit file marker: "Notify" / "Ask" / "Off", "" unknown.
+    Q_PROPERTY(QString askToJoinNetworks READ askToJoinNetworks NOTIFY networkChanged)
+    Q_PROPERTY(bool vpnDisconnectOnSwitch READ vpnDisconnectOnSwitch NOTIFY networkChanged)
+    Q_PROPERTY(bool vpnDisconnectOnSwitchKnown READ vpnDisconnectOnSwitchKnown NOTIFY networkChanged)
+    Q_PROPERTY(bool screenSharing READ screenSharing NOTIFY networkChanged)
+    Q_PROPERTY(bool screenSharingKnown READ screenSharingKnown NOTIFY networkChanged)
+    Q_PROPERTY(bool remoteManagement READ remoteManagement NOTIFY networkChanged)
+    Q_PROPERTY(bool remoteManagementKnown READ remoteManagementKnown NOTIFY networkChanged)
     Q_PROPERTY(bool diskSleep READ diskSleep NOTIFY wiredChanged)
     Q_PROPERTY(bool diskSleepKnown READ diskSleepKnown NOTIFY wiredChanged)
     Q_PROPERTY(QString wakeSchedule READ wakeSchedule NOTIFY wiredChanged)
@@ -968,6 +977,40 @@ public:
     // the re-read. No endpoint found = honest refusal, because
     // enabling would lock the VPN itself out.
     Q_INVOKABLE void setVpnKillSwitch(bool on);
+    QString askToJoinNetworks() const { return m_askToJoin; }
+    // User timer (5 min): when Wi-Fi is on but not joined, scan
+    // for networks with no saved profile. Notify posts one
+    // notification per changed set of unknown SSIDs; Ask adds a
+    // Join action for the strongest open unknown network (or
+    // opens Wi-Fi settings for a secured one). Off disables the
+    // timer. Mode settles on is-enabled + the unit-file marker.
+    Q_INVOKABLE void setAskToJoinNetworks(const QString& mode);
+    bool vpnDisconnectOnSwitch() const { return m_vpnDiscSwitch; }
+    bool vpnDisconnectOnSwitchKnown() const {
+        return m_vpnDiscSwitchKnown; }
+    // User service watching logind's Session Lock signal (user
+    // switching locks the session): on Lock it downs every
+    // active VPN/WireGuard profile via nmcli. is-enabled
+    // re-read confirms; no reconnect is promised on unlock.
+    Q_INVOKABLE void setVpnDisconnectOnSwitch(bool on);
+    bool screenSharing() const { return m_screenSharing; }
+    bool screenSharingKnown() const { return m_screenSharingKnown; }
+    // gnome-remote-desktop user service when installed, else a
+    // Vision user unit running wayvnc when that binary exists;
+    // neither present = honest install error, never a fake on.
+    Q_INVOKABLE void setScreenSharing(bool on);
+    bool remoteManagement() const { return m_remoteMgmt; }
+    bool remoteManagementKnown() const { return m_remoteMgmtKnown; }
+    // Cockpit web console socket (cockpit.socket) via one
+    // pkexec systemctl enable/disable --now; absent package =
+    // honest install error. (Remote login/SSH is its own row.)
+    Q_INVOKABLE void setRemoteManagement(bool on);
+    // Optimised charging = charge_control_end_threshold capped
+    // at 80 (on) / restored to 100 (off), written now and
+    // persisted across reboots with a udev rule, one pkexec;
+    // sysfs re-read confirms. No threshold file = honest error.
+    // No routine learning is claimed.
+    Q_INVOKABLE void setOptimisedCharging(bool on);
     bool diskSleep() const { return m_diskSleep; }
     bool diskSleepKnown() const { return m_diskSleepKnown; }
     // Rotational disks: device/power/control auto (on) / on (off)
@@ -1236,6 +1279,10 @@ private:
     QString m_sharedFolders = QStringLiteral("Not read yet");
     bool m_hotspotPowerSaving = false, m_hotspotPowerSavingKnown = false;
     bool m_vpnKillSwitch = false, m_vpnKillSwitchKnown = false;
+    QString m_askToJoin; // "" unknown, else Notify/Ask/Off
+    bool m_vpnDiscSwitch = false, m_vpnDiscSwitchKnown = false;
+    bool m_screenSharing = false, m_screenSharingKnown = false;
+    bool m_remoteMgmt = false, m_remoteMgmtKnown = false;
     bool m_diskSleep = false, m_diskSleepKnown = false;
     QString m_wakeSchedule = QStringLiteral("Not read yet");
     bool m_wakeOn = false;
@@ -1263,6 +1310,10 @@ private:
                           const QString& service,
                           const QString& timer, bool on,
                           std::function<void(const QString&)> done);
+    // Same for one long-running user service unit.
+    void setUserService(const QString& unit,
+                        const QString& content, bool on,
+                        std::function<void(const QString&)> done);
     void armWakeSchedule(); // pkexec rtcwake to next matching slot
     void readDiskSleepState(); // sync sysfs rotational-disk state
     void readSecurityExtras(std::function<void()> done);
