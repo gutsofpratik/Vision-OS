@@ -322,3 +322,140 @@ void AboutBackend::refresh() {
     add(QStringLiteral("Home folder"), QDir::homePath());
     flushSection();
 
+    // ---- System Information tree ------------------------------------
+    // Hardware / Network / Software with expandable children, every
+    // value read live from /proc, /sys or the filesystem. No serial
+    // numbers, MAC or IP addresses are collected.
+    m_tree.clear();
+    QMap<QString, QString> byLabel;
+    for (const QVariant& v : m_info) {
+        QVariantMap r = v.toMap();
+        byLabel.insert(r.value(QStringLiteral("label")).toString(),
+                       r.value(QStringLiteral("value")).toString());
+    }
+    auto row = [](const QString& label, const QString& value) {
+        return QVariantMap{{QStringLiteral("label"), label},
+                           {QStringLiteral("value"), orUnknown(value)}};
+    };
+    auto rows = [&row, &byLabel](const QStringList& labels) {
+        QVariantList out;
+        for (const QString& l : labels)
+            if (byLabel.contains(l)) out << row(l, byLabel.value(l));
+        return out;
+    };
+    auto node = [](const QString& name, const QVariantList& r,
+                   const QVariantList& children = QVariantList()) {
+        return QVariantMap{{QStringLiteral("name"), name},
+                           {QStringLiteral("rows"), r},
+                           {QStringLiteral("children"), children}};
+    };
+    // USB / PCI device counts + names from sysfs.
+    QStringList usbNames;
+    {
+        QDir usb(QStringLiteral("/sys/bus/usb/devices"));
+        for (const QString& e : usb.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            QString product = readFile(usb.filePath(e)
+                                       + QStringLiteral("/product")).trimmed();
+            if (!product.isEmpty()) usbNames << product;
+        }
+    }
+    int pciCount = QDir(QStringLiteral("/sys/bus/pci/devices"))
+                       .entryList(QDir::Dirs | QDir::NoDotAndDotDot).size();
+    // Network interfaces: name + link state only (no MAC/IP).
+    QVariantList netRows, wifiRows;
+    {
+        QDir net(QStringLiteral("/sys/class/net"));
+        for (const QString& e : net.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            QString base = net.filePath(e) + QLatin1Char('/');
+            QString state = readFile(base + QStringLiteral("operstate")).trimmed();
+            bool wireless = QDir(base + QStringLiteral("wireless")).exists();
+            netRows << row(e, (state.isEmpty() ? QStringLiteral("unknown state")
+                                               : state)
+                                  + (wireless ? QStringLiteral(" · Wi-Fi")
+                                              : QString()));
+            if (wireless)
+                wifiRows << row(e, state.isEmpty()
+                                       ? QStringLiteral("unknown state") : state);
+        }
+        if (netRows.isEmpty())
+            netRows << row(QStringLiteral("Interfaces"),
+                           QStringLiteral("None found in /sys/class/net"));
+        if (wifiRows.isEmpty())
+            wifiRows << row(QStringLiteral("Wi-Fi"),
+                            QStringLiteral("No wireless interface detected"));
+    }
+    // Installed applications (.desktop files) + fonts, counted live.
+    int appCount = 0;
+    for (const QString& dir : {QStringLiteral("/usr/share/applications"),
+                               QStringLiteral("/usr/local/share/applications"),
+                               QDir::homePath()
+                                   + QStringLiteral("/.local/share/applications")})
+        appCount += QDir(dir).entryList({QStringLiteral("*.desktop")},
+                                        QDir::Files).size();
+    int fontCount = 0;
+    {
+        QDirIterator it(QStringLiteral("/usr/share/fonts"),
+                        {QStringLiteral("*.ttf"), QStringLiteral("*.otf"),
+                         QStringLiteral("*.ttc")},
+                        QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) { it.next(); ++fontCount; }
+    }
+    QString biosVendor = readFile(
+        QStringLiteral("/sys/devices/virtual/dmi/id/bios_vendor")).trimmed();
+    QString biosVersion = readFile(
+        QStringLiteral("/sys/devices/virtual/dmi/id/bios_version")).trimmed();
+    QVariantList hwOverview = rows({QStringLiteral("Device name"),
+                                    QStringLiteral("Device model"),
+                                    QStringLiteral("Processor"),
+                                    QStringLiteral("CPU cores"),
+                                    QStringLiteral("CPU max frequency"),
+                                    QStringLiteral("Memory (RAM)"),
+                                    QStringLiteral("Graphics"),
+                                    QStringLiteral("Storage (/)"),
+                                    QStringLiteral("Operating system"),
+                                    QStringLiteral("Kernel")});
+    if (!biosVendor.isEmpty() || !biosVersion.isEmpty())
+        hwOverview << row(QStringLiteral("Firmware (BIOS/UEFI)"),
+                          (biosVendor + QLatin1Char(' ') + biosVersion).trimmed());
+    QVariantList usbRows;
+    usbRows << row(QStringLiteral("USB devices"),
+                   usbNames.isEmpty()
+                       ? QStringLiteral("None named in /sys/bus/usb")
+                       : QString::number(usbNames.size())
+                             + QStringLiteral(" named device(s)"));
+    for (const QString& n : usbNames.mid(0, 12))
+        usbRows << row(QStringLiteral("Device"), n);
+    m_tree << node(QStringLiteral("Hardware"), hwOverview, QVariantList{
+        node(QStringLiteral("Processor"),
+             rows({QStringLiteral("Processor"), QStringLiteral("CPU cores"),
+                   QStringLiteral("CPU max frequency"),
+                   QStringLiteral("CPU architecture")})),
+        node(QStringLiteral("Graphics/Displays"),
+             rows({QStringLiteral("Graphics"), QStringLiteral("Display"),
+                   QStringLiteral("Display 1"), QStringLiteral("Display 2")})),
+        node(QStringLiteral("Memory"),
+             rows({QStringLiteral("Memory (RAM)"), QStringLiteral("Swap")})),
+        node(QStringLiteral("Storage"),
+             rows({QStringLiteral("Storage (/)"),
+                   QStringLiteral("File system")})),
+        node(QStringLiteral("Power"),
+             rows({QStringLiteral("Battery"), QStringLiteral("Uptime")})),
+        node(QStringLiteral("USB"), usbRows),
+        node(QStringLiteral("PCI"),
+             QVariantList{row(QStringLiteral("PCI devices"),
+                              pciCount > 0
+                                  ? QString::number(pciCount)
+                                        + QStringLiteral(" device(s) in /sys/bus/pci")
+                                  : QStringLiteral("None found in /sys/bus/pci"))}),
+    });
+    m_tree << node(QStringLiteral("Network"), netRows, QVariantList{
+        node(QStringLiteral("Interfaces"), netRows),
+        node(QStringLiteral("Wi-Fi"), wifiRows),
+    });
+    QVariantList swOverview = rows({QStringLiteral("Vision OS version"),
+                                    QStringLiteral("Operating system"),
+                                    QStringLiteral("Kernel"),
+                                    QStringLiteral("Qt version"),
+                                    QStringLiteral("Session"),
+                                    QStringLiteral("Signed-in user"),
+                                    QStringLiteral("Home folder"),
