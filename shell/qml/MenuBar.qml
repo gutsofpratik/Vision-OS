@@ -281,3 +281,114 @@ Window {
         width: customRow.implicitWidth + 18; height: 22; radius: 11
         color: Theme.card; border.color: Theme.hairline; border.width: 1
         Row { id: customRow; anchors.centerIn: parent; spacing: 12
+            Text { text: "‹"; font.pixelSize: 16
+                   color: FocusedApp.canBack ? Theme.text : Theme.muted
+                   MouseArea { anchors.fill: parent; anchors.margins: -5
+                       enabled: FocusedApp.canBack
+                       onClicked: FocusedApp.invokeAction("app:back", -1) } }
+            Text { text: "↶"; font.pixelSize: 13
+                   color: FocusedApp.canUndo ? Theme.text : Theme.muted
+                   MouseArea { anchors.fill: parent; anchors.margins: -5
+                       enabled: FocusedApp.canUndo
+                       onClicked: FocusedApp.invokeAction("app:undo", -1) } }
+            Text { text: "↷"; font.pixelSize: 13
+                   color: FocusedApp.canUndo ? Theme.text : Theme.muted
+                   MouseArea { anchors.fill: parent; anchors.margins: -5
+                       enabled: FocusedApp.canUndo
+                       onClicked: FocusedApp.invokeAction("app:redo", -1) } }
+        }
+    }
+        Row { anchors.right: parent.right; anchors.rightMargin: 14; anchors.top: parent.top; height: 28; spacing: 8
+            SystemIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: 16; height: 16
+                anchors.verticalCenter: parent.verticalCenter
+                color: System.wifiOn ? Theme.text : Theme.muted
+                visible: System.wifiAvailable
+                MouseArea { anchors.fill: parent; anchors.margins: -6
+                            onClicked: ShellState.toggleControlCentre() } }
+            SystemIcon { name: "bluetooth"; width: 15; height: 15
+                anchors.verticalCenter: parent.verticalCenter
+                color: System.bluetoothOn ? Theme.text : Theme.muted
+                visible: System.bluetoothAvailable
+                MouseArea { anchors.fill: parent; anchors.margins: -6
+                            onClicked: ShellState.toggleControlCentre() } }
+            SystemIcon { name: System.volumeMuted ? "sound-mute" : "sound"
+                width: 16; height: 16; anchors.verticalCenter: parent.verticalCenter
+                color: Theme.text; visible: System.volume >= 0
+                MouseArea { anchors.fill: parent; anchors.margins: -6
+                            onClicked: ShellState.toggleControlCentre() } }
+            SystemIcon { name: "battery"; width: 20; height: 16
+                anchors.verticalCenter: parent.verticalCenter
+                color: Theme.text; visible: System.battery >= 0 }
+            Text { text: System.battery >= 0 ? System.battery + "%" : ""; visible: System.battery >= 0
+                   anchors.verticalCenter: parent.verticalCenter
+                   color: Theme.text; font.family: Theme.font; font.pixelSize: 13 }
+            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                color: hoverSearch.hovered ? Theme.off : "transparent"
+                SystemIcon { anchors.centerIn: parent; name: "search"
+                       width: 16; height: 16; color: Theme.text }
+                HoverHandler { id: hoverSearch }
+                MouseArea { anchors.fill: parent; onClicked: ShellState.toggleSearch() } }
+            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                color: hoverControlCentre.hovered ? Theme.off : "transparent"
+                SystemIcon { anchors.centerIn: parent; name: "control-centre"
+                       width: 16; height: 16; color: Theme.text }
+                HoverHandler { id: hoverControlCentre }
+                MouseArea { anchors.fill: parent; onClicked: ShellState.toggleControlCentre() } }
+            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+                color: hoverWidgets.hovered ? Theme.off : "transparent"
+                SystemIcon { anchors.centerIn: parent; name: "widgets"
+                       width: 16; height: 16; color: Theme.text }
+                HoverHandler { id: hoverWidgets }
+                MouseArea { anchors.fill: parent; onClicked: ShellState.toggleWidgets() } }
+            Text { text: "Focus"; visible: Notifications.focusMode
+                   anchors.verticalCenter: parent.verticalCenter
+                   color: Theme.accent; font.family: Theme.font; font.pixelSize: 13; font.bold: true
+                   MouseArea { anchors.fill: parent; onClicked: ShellState.toggleNotifications() } }
+            // Clock click opens Notification Centre (macOS-first). The
+            // badge counts centre items; referencing Notifications here
+            // also instantiates the singleton (and its D-Bus server)
+            // at shell startup.
+            Row { spacing: 5; anchors.verticalCenter: parent.verticalCenter
+                Rectangle { width: 16; height: 16; radius: 8; color: Theme.accent
+                            visible: Notifications.count > 0
+                            anchors.verticalCenter: parent.verticalCenter
+                    Text { anchors.centerIn: parent; color: "white"
+                           text: Notifications.count > 9 ? "9+" : Notifications.count
+                           font.family: Theme.font; font.pixelSize: 10; font.bold: true } }
+                Text { id: clock; color: Theme.text; font.family: Theme.font; font.pixelSize: 13
+                       anchors.verticalCenter: parent.verticalCenter
+                       function tick() { text = Qt.formatDateTime(new Date(), "ddd d MMM  h:mm AP") }
+                       Component.onCompleted: tick()
+                       Timer { interval: 10000; running: true; repeat: true; onTriggered: clock.tick() }
+                       MouseArea { anchors.fill: parent
+                                   onClicked: ShellState.toggleNotifications() } } }
+        }
+    GlassPanel { id: menuPanel
+        visible: win.openMenu !== "" || opacity > 0.01
+        x: Math.max(6, Math.min(win.menuX, win.width - width - 6)); y: 32
+        width: 264; height: menuCol.implicitHeight + 12; radius: 14
+        color: Theme.glassStrong
+        opacity: win.openMenu !== "" ? 1 : 0
+        scale: win.openMenu !== "" ? 1 : 0.97
+        transformOrigin: Item.TopLeft
+        Behavior on x { SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.1 } }
+        Behavior on height { SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.1 } }
+        Behavior on opacity { NumberAnimation {
+            duration: win.openMenu !== "" ? Theme.popInMs : Theme.popOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        // Sliding highlight pill (one pill glides between rows).
+        Rectangle { x: 6; width: menuPanel.width - 12; height: 28; radius: 6
+            color: Theme.accent
+            y: 6 + win.itemY(win.itemsFor(win.shownMenu),
+                              Math.max(0, win.highlight))
+            opacity: win.openMenu !== "" && win.highlight >= 0
+                     && win.itemsFor(win.shownMenu)[win.highlight]
+                     && !win.itemsFor(win.shownMenu)[win.highlight].sep
+                     && win.itemsFor(win.shownMenu)[win.highlight].enabled !== false
+                     ? 1 : 0
+            Behavior on y { SpringAnimation { spring: Theme.springSnap
+                damping: Theme.springDamping; epsilon: 0.1 } }
