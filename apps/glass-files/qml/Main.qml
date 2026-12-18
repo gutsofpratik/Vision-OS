@@ -261,3 +261,141 @@ GlassWindow {
             { label: qsTr("Duplicate"), id: "duplicate", shortcut: "Ctrl+D" },
             { label: qsTr("Copy"), id: "copy", shortcut: "Ctrl+C" },
             { label: qsTr("Cut"), id: "cut", shortcut: "Ctrl+X" },
+            { label: qsTr("Rename…"), id: "rename", shortcut: "Return" },
+            { separator: true },
+            { label: qsTr("Get Info"), id: "info", shortcut: "Ctrl+I" },
+            { separator: true },
+            { label: qsTr("Compress…"), id: "compress" },
+            { label: qsTr("Extract Here"), id: "extract" },
+            { label: qsTr("Make Alias"), id: "alias" },
+            { label: qsTr("Copy Path"), id: "copypath", shortcut: "Ctrl+Shift+C" },
+            { label: qsTr("Checksum (SHA-256)…"), id: "checksum" },
+            { label: qsTr("Rename Items…"), id: "batchrename" },
+            { label: qsTr("Put Back"), id: "putback", enabled: Files.inTrash,
+              why: qsTr("Only for items in Trash") },
+            { separator: true },
+            { label: qsTr("Move to Trash"), id: "trash", shortcut: "Delete", danger: true } ]
+        onTriggered: (index, id) => win.fileAction(id) }
+    GlassContextMenu { id: bgMenu
+        model: [
+            { label: qsTr("New Folder…"), id: "newfolder", shortcut: "Ctrl+Shift+N" },
+            { label: qsTr("Paste"), id: "paste", shortcut: "Ctrl+V",
+              enabled: Files.clipboardHasFiles,
+              why: qsTr("Copy a file first") },
+            { separator: true },
+            { label: qsTr("Select All"), id: "selectall", shortcut: "Ctrl+A" },
+            { label: qsTr("Show Hidden Files"), id: "hidden", checked: Files.showHidden },
+            { separator: true },
+            { label: qsTr("Go to Folder…"), id: "goto", shortcut: "Ctrl+Shift+G" },
+            { label: qsTr("Open Terminal Here"), id: "terminal" },
+            { label: qsTr("Undo %1").arg(Files.undoLabel), id: "undo",
+              shortcut: "Ctrl+Z", enabled: Files.canUndo,
+              why: qsTr("Nothing to undo") },
+            { label: qsTr("Empty Trash…"), id: "emptytrash", danger: true,
+              enabled: Files.inTrash && Files.count > 0,
+              why: qsTr("Open Trash first") } ]
+        onTriggered: (index, id) => {
+            if (id === "newfolder") newFolderSheet.open()
+            else if (id === "paste") Files.pasteHere()
+            else if (id === "hidden") Files.showHidden = !Files.showHidden
+            else if (id === "selectall") win.selectAll()
+            else if (id === "goto") goToSheet.open()
+            else if (id === "terminal") Files.openTerminalHere()
+            else if (id === "undo") Files.undoLast()
+            else if (id === "emptytrash") emptyTrashAlert.open() } }
+    function selectAll() {
+        let rows = []
+        for (let i = 0; i < Files.count; ++i) rows.push(i)
+        setSelection(rows)
+    }
+    function fileAction(id) {
+        if (selected < 0) return
+        if (id === "open") Files.openIndex(selected)
+        else if (id === "quicklook") quickLook.open()
+        else if (id === "duplicate") Files.duplicateIndex(selected)
+        else if (id === "copy") Files.copyPaths(selectedPaths(), false)
+        else if (id === "cut") Files.copyPaths(selectedPaths(), true)
+        else if (id === "rename") renameSheet.open()
+        else if (id === "info") inspectorOn = true
+        else if (id === "compress") compressSheet.open()
+        else if (id === "extract") Files.extractPath(selectedPaths()[0])
+        else if (id === "alias") Files.makeAlias(selectedPaths())
+        else if (id === "copypath") Files.copyPathText(selectedPaths())
+        else if (id === "checksum") { win.checksum = Files.checksumPath(selectedPaths()[0]); checksumSheet.open() }
+        else if (id === "batchrename") batchSheet.open()
+        else if (id === "putback") Files.putBackPaths(selectedPaths())
+        else if (id === "trash") Files.trashPaths(selectedPaths())
+    }
+    // ---- Sheets ----
+    // Sheet field with real focus + base-name selection (Finder rename
+    // grammar: the extension stays unselected). Local because the
+    // shared GlassTextField exposes no focus/selection API.
+    component SheetField: Rectangle {
+        id: sf
+        property alias text: sfInput.text
+        property string placeholder: ""
+        signal accepted()
+        implicitHeight: 34; radius: 17
+        color: Theme.capsule
+        border.width: sfInput.activeFocus ? 2 : 1
+        border.color: sfInput.activeFocus ? Theme.accent : Theme.hairline
+        Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
+        TextInput { id: sfInput; anchors.fill: parent
+            anchors.leftMargin: 14; anchors.rightMargin: 14
+            verticalAlignment: TextInput.AlignVCenter; clip: true
+            color: Theme.text; font.family: Theme.font
+            font.pixelSize: Theme.fontSize
+            selectionColor: Theme.selection; selectedTextColor: Theme.text
+            onAccepted: sf.accepted() }
+        Text { visible: sfInput.text.length === 0
+            anchors.left: parent.left; anchors.leftMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            text: sf.placeholder; color: Theme.muted
+            font.family: Theme.font; font.pixelSize: Theme.fontSize }
+        function focusField() { sfInput.forceActiveFocus()
+                                sfInput.cursorPosition = sfInput.text.length }
+        function focusBaseName() {
+            sfInput.forceActiveFocus()
+            const dot = sfInput.text.lastIndexOf(".")
+            sfInput.select(0, dot > 0 ? dot : sfInput.text.length) }
+    }
+    // Shared sheet footer: Cancel left of the primary verb, right-aligned
+    // on one baseline (mac sheet grammar), 8px apart.
+    component SheetButtons: Row {
+        property string cancelLabel: qsTr("Cancel")
+        property string primaryLabel: ""
+        property bool primaryEnabled: true
+        signal cancelled()
+        signal confirmed()
+        spacing: 8
+        GlassButton { label: parent.cancelLabel
+                      onClicked: parent.cancelled() }
+        GlassButton { label: parent.primaryLabel; primary: true
+                      enabled: parent.primaryEnabled
+                      onClicked: if (parent.primaryEnabled)
+                                     parent.confirmed() }
+    }
+    GlassSheet { id: newFolderSheet; title: qsTr("New Folder")
+        sheetWidth: 420; sheetHeight: 216
+        onVisibleChanged: if (visible) folderName.focusField()
+        Column { spacing: 14; width: parent.width
+            Text { width: parent.width; wrapMode: Text.Wrap
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.callout; lineHeight: 1.35
+                text: qsTr("In “%1”. Leave empty for “untitled folder”.")
+                      .arg(win.folderTitle()) }
+            SheetField { id: folderName; width: parent.width
+                placeholder: Files.uniqueName(qsTr("untitled folder"))
+                onAccepted: createFolderBtn.confirmed() }
+            SheetButtons { id: createFolderBtn; anchors.right: parent.right
+                primaryLabel: qsTr("Create")
+                onCancelled: newFolderSheet.close()
+                onConfirmed: {
+                    Files.createFolder(folderName.text.trim().length > 0
+                        ? folderName.text.trim() : qsTr("untitled folder"))
+                    folderName.text = ""; newFolderSheet.close() } } } }
+    GlassSheet { id: renameSheet; title: qsTr("Rename")
+        sheetWidth: 440; sheetHeight: 244
+        property string original: ""
+        property string meta: ""
+        onVisibleChanged: if (visible && win.selected >= 0) {
