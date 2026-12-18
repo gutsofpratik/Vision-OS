@@ -939,3 +939,113 @@ GlassWindow {
                                                 seed: trackRow.modelData.album
                                             }
                                             Column {
+                                                anchors.left: rowArt.right
+                                                anchors.leftMargin: 10
+                                                anchors.right: parent.right
+                                                anchors.verticalCenter: parent.verticalCenter
+                                                spacing: 1
+                                                Text {
+                                                    width: parent.width
+                                                    text: trackRow.modelData.title
+                                                    elide: Text.ElideRight
+                                                    color: Theme.text
+                                                    font.family: Theme.font
+                                                    font.pixelSize: Theme.fontSize
+                                                    font.weight: trackRow.modelData.path === win.nowPath
+                                                                 ? Font.DemiBold : Font.Normal
+                                                }
+                                                Text {
+                                                    visible: trackRow.modelData.path === win.nowPath
+                                                    text: qsTr("Opened in default player")
+                                                    color: Theme.accent
+                                                    font.family: Theme.font
+                                                    font.pixelSize: 11
+                                                }
+                                            }
+                                        }
+                                        Text { width: (parent.width - 232) * 0.29
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               text: trackRow.modelData.artist
+                                               elide: Text.ElideRight
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize }
+                                        Text { width: (parent.width - 232) * 0.24
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               text: trackRow.modelData.album
+                                               elide: Text.ElideRight
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize }
+                                        Text { width: 52
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               text: "\u2014:\u2014"
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: 12 }
+                                        Text { width: 56
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               text: trackRow.modelData.format
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: 12 }
+                                        Text { width: 64
+                                               anchors.verticalCenter: parent.verticalCenter
+                                               opacity: rowArea.containsMouse ? 0 : 1
+                                               Behavior on opacity { NumberAnimation {
+                                                   duration: Theme.fadeMs } }
+                                               text: qsTr("%1 MB").arg(trackRow.modelData.sizeMB)
+                                               color: Theme.muted
+                                               font.family: Theme.font
+                                               font.pixelSize: 12 }
+                                    }
+                                    IconBtn {
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 44
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        kind: "heart"
+                                        label: qsTr("Favourite")
+                                        active: trackRow.modelData.favourite
+                                        visible: opacity > 0.01
+                                        opacity: rowArea.containsMouse
+                                                 || trackRow.modelData.favourite ? 1 : 0
+                                        Behavior on opacity { NumberAnimation {
+                                            duration: Theme.fadeMs } }
+                                        onClicked: Music.toggleFavourite(trackRow.modelData.path)
+                                    }
+                                    IconBtn {
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 8
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        kind: "play"
+                                        label: qsTr("Play in default player")
+                                        visible: opacity > 0.01
+                                        opacity: rowArea.containsMouse ? 1 : 0
+                                        Behavior on opacity { NumberAnimation {
+                                            duration: Theme.fadeMs } }
+                                        onClicked: win.play(trackRow.modelData.path)
+                                    }
+                                    MouseArea {
+                                        id: rowArea
+                                        anchors.fill: parent; z: -1
+                                        hoverEnabled: true
+                                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                        onClicked: mouse => {
+                                            win.selected = trackRow.modelData.path
+                                            if (mouse.button === Qt.RightButton) {
+                                                var p = trackRow.mapToItem(win, mouse.x, mouse.y)
+                                                trackMenu.path = trackRow.modelData.path
+                                                trackMenu.rebuild()
+                                                trackMenu.openAt(p.x, p.y)
+                                            }
+                                        }
+                                        onDoubleClicked: win.play(trackRow.modelData.path)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Albums grid
+                Flickable {
