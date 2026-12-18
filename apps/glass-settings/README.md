@@ -621,3 +621,124 @@ module missing in sandbox): Wi-Fi/Network/Energy/Users/Security
 wallpaper-asset lines. Test hooks (inert when unset):
 GLASS_SETTINGS_ETC_ROOT, GLASS_SETTINGS_PROC_ROOT,
 GLASS_SETTINGS_PROC_MOUNTS.
+
+## Dec 19, 2026 — Connect/System pending pass (chunk D)
+11 rows wired (pending-mention rows Connect 6 → 5, System
+30 → 22; the rest stay labelled). Newly wired, all re-read
+confirmed with verbatim tool errors:
+- **Automatically allow signed software** (Connect firewall,
+  System Security + firewall — one setting): system timer
+  (2 min) running `/etc/vision/signed-auto-allow.sh`; a
+  listening socket whose executable is owned by a pacman
+  package (distro packaging is the signature here, row says
+  so) gets its port opened in firewalld runtime+permanent,
+  and ports the watcher opened close again when the listener
+  goes away (tracked in `/var/lib/vision-signed-auto-allow/`;
+  a port opened by hand is never adopted or removed). One
+  pkexec installs/removes script+units, is-enabled re-read
+  confirms; missing firewalld/pacman/ss errors before any
+  prompt.
+- **Limit IP address tracking** (Wi-Fi + network details):
+  marker block in `/etc/hosts` mapping a curated tracker/ad
+  domain list to 0.0.0.0 (one pkexec, hosts re-read). It
+  blocks those domains system-wide; it does not hide the IP
+  address — no relay exists, the row says so.
+- **Screen Time passcode + Lock Screen Time settings**: 4–8
+  digit code stored only as a salted SHA-256 in a 0600 file
+  (`~/.config/vision-screentime.json`); set/change/remove in
+  a sheet (current code required once set), lock toggle
+  refuses without a passcode and needs the code to turn off.
+  While locked and not unlocked this session, Downtime,
+  Content & Privacy Restrictions and web-content writes are
+  refused in the backend. It gates Settings changes only —
+  it does not lock the computer, and the sheet says so.
+- **Web content** (Content & Privacy Restrictions): Limit
+  adult websites writes Cloudflare family DNS (1.1.1.3 /
+  1.0.0.3) as the active profile's manual DNS (reapply +
+  re-read); Unrestricted clears it only when it is the
+  family resolvers (custom manual DNS is never wiped);
+  Allowed websites only errors honestly (no allowlist
+  proxy). Value derives from the profile's manual DNS;
+  unknown before the first network read.
+- **Usage graphs** shows top programs by CPU time since boot
+  (/proc, same read as Energy usage by app; no per-app
+  screen-time history is recorded, row says so). **Recovery
+  key** reads LUKS key slots via `cryptsetup luksDump` on
+  the first crypttab device and names the `luksAddKey`
+  command. **Family Add Member** opens the real local-account
+  sheet (purchase/location sharing stay pending).
+Still honestly pending: Bluetooth ear/mic/noise (firmware),
+pairing confirmation (no agent), per-app VPN, Focus allowed
+people/filters, app/communication limits, always-allowed
+apps, store-content and communication pickers, Family
+sharing/ask-to-buy, login-window style + accessibility
+options, app-source gatekeeping, lockdown mode, privacy
+system-services ledger, share-across-devices.
+Verification: glass-settings builds clean in a fresh build dir
+(one pre-existing capture warning at settingsbackend.cpp:848);
+qmllint Connect+System 5 warnings, all pre-existing
+(filter/trusted/callLater/join, none on new rows/keys);
+structural lint 7 QML 0 errors; pages/subpages JSON parse and
+every Backend.* reference resolves; C++ harness against fake
+pkexec/systemctl/cryptsetup + temp etc/config fixtures:
+31/31 checks pass (tracker block on/idempotent/off, signed
+watcher install/remove, LUKS slot count, usage read, web
+filter unknown/allowed-only refusal, passcode
+set/change-refusal/lock/gates/unlock/remove + hash-only
+storage). The signed-auto-allow shell script itself was run
+against fake ss/pacman/firewall-cmd: opens pacman-owned
+listeners, closes departed ones, never adopts/removes a
+hand-opened port, cleanup closes only tracked ports.
+Offscreen smoke of Screen Time/Security/Wi-Fi/Family +
+st-restrictions + passcode sheet: stays running, only known
+missing-wallpaper-asset lines. Screenshot QA and hardware
+checks (firewalld watcher, family DNS on a real profile,
+LUKS slots) remain the coordinator's step. Test hooks (inert
+when unset): GLASS_SETTINGS_ETC_ROOT.
+
+## Dec 19, 2026 — Personal pending pass (shell consumers)
+Personal pending rows 63 → 61 (detail/value mentions "pending";
+Position on screen also wired, its detail said "not available
+yet" so the counter never counted it). Input untouched (41);
+Connect/System pane files untouched. Three Personal rows now
+have real shell consumers, all live via the shared customize/*
+store:
+- **Desktop & Dock > Position on screen** (bottom/left/right):
+  Dock.qml transposes one delegate set along whichever edge is
+  chosen (plate, magnification inward, tooltip/context inward,
+  running dot + dwell bar in the edge gap, auto-hide reveal
+  strip on that edge); shell/src/main.cpp anchors the layer
+  surface to the same edge and re-anchors live on shared-store
+  changes. Unknown values fall back to bottom in both.
+- **Displays > Allow resolution changes from the menu bar**:
+  the menu-bar Display icon lists the primary output's modes
+  (System.displayModes: kscreen-doctor -j, deduped by size,
+  current mode checked) and applies one (output.<name>.mode.
+  <id>, confirmed by re-reading currentModeId; failure stays
+  open and says so). The gate lives in SystemController: row
+  off (default) refuses list and apply, icon opens Control
+  Centre as before. Row detail says the icon itself is shown
+  from Menu Bar settings.
+- **Accessibility Shortcut > Colour filters**: shell
+  Accessibility panel tile over kwinrc [Plugins]
+  colorblindnesscorrectionEnabled — the same store the
+  Settings Colour filters row writes — re-read after write,
+  KWin reconfigure requested.
+Verification: glass-shell + glass-settings build clean in
+fresh /tmp build dirs; all_qmllint shell 6 warnings and
+settings 7, all pre-existing lines, none on new code (one new
+MenuBar push warning found and fixed during the pass);
+structural lint shell 22 QML + settings 7 QML, 0 errors;
+consumer harness 52/52 (new: colour-filters store on/off +
+kwinrc contents; resolution gate off lists/refuses/never
+calls apply, on dedupes by size with current winning its
+size, invalid output/mode refused, apply confirmed by
+re-read with checkmark moving, row off again refuses);
+offscreen smoke bottom/left/right stays running with only
+missing-icon lines, and GLASS_SCREENSHOT dock captures show
+the plate horizontal on bottom and vertical on left/right
+with separator + running dot on the correct edge (letter
+tiles: MacTahoe icons not installed in the sandbox).
+Screenshot QA on a real KWin session (layer anchoring,
+exclusive zone on side edges) and kscreen mode switching on
+hardware remain the coordinator's step.
