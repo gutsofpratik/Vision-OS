@@ -626,3 +626,124 @@ Window {
                             label: System.volumeMuted ? "Sound volume, muted"
                                                        : "Sound volume"
                             icon: System.volumeMuted ? "sound-mute" : "sound"
+                            iconRight: "sound"
+                            enabled: System.volume >= 0
+                            value: System.volume >= 0 ? System.volume : 0
+                            onMoved: v => { volTimer.pending = v; volTimer.restart() }
+                            onReleased: v => { volTimer.stop()
+                                win.status = System.setVolume(v)
+                                    ? "" : "Volume couldn't change" }
+                            // Tap small speaker = mute toggle.
+                            onLeadingClicked: win.status =
+                                System.setMuted(!System.volumeMuted)
+                                ? "" : "Sound couldn't change" }
+                        CircleBtn { id: airplayBtn; width: 34; height: 34
+                            anchors.right: parent.right; anchors.rightMargin: 12
+                            anchors.bottom: parent.bottom; anchors.bottomMargin: 5
+                            glyph: "airplay"; checkable: false
+                            name: "AirPlay and mirroring options"
+                            description: "Screen mirroring isn't available yet"
+                            onClicked: win.view = "cast" }
+                    }
+                    // Quick controls: four glyph-only glass circles.
+                    Row { id: quickRow
+                          anchors.horizontalCenter: parent.horizontalCenter
+                          spacing: 14; topPadding: 2
+                          opacity: win.stage(4)
+                          transform: Translate { y: (1 - win.stage(4)) * 12 }
+                        Repeater {
+                            model: [
+                                { icon: "lock", name: "Lock" },
+                                { icon: "gear", name: "Settings" },
+                                { icon: "search", name: "Search" },
+                                { icon: Theme.light ? "focus" : "sun",
+                                  name: Theme.light
+                                        ? "Switch to dark appearance"
+                                        : "Switch to light appearance" } ]
+                            CircleBtn { id: quick
+                                required property var modelData
+                                required property int index
+                                width: 62; height: 62
+                                icon: quick.modelData.icon
+                                name: quick.modelData.name
+                                checkable: false
+                                onClicked: {
+                                    if (quick.index === 0) {
+                                        ShellState.locked = true
+                                        ShellState.closeOverlays()
+                                    } else if (quick.index === 1) {
+                                        win.openSettings("General")
+                                    } else if (quick.index === 2) {
+                                        ShellState.toggleSearch()
+                                    } else {
+                                        Theme.light = !Theme.light
+                                        ShellPrefs.setString(
+                                            "appearance/light",
+                                            Theme.light ? "1" : "0")
+                                    } } }
+                        }
+                    }
+                    Text { text: win.status; color: Theme.muted
+                           visible: win.status !== ""
+                           opacity: win.stage(5)
+                           anchors.horizontalCenter: parent.horizontalCenter
+                           horizontalAlignment: Text.AlignHCenter
+                           width: parent.width; elide: Text.ElideRight
+                           font.family: Theme.font; font.pixelSize: 11 }
+                    // Edit Controls: small capsule, centred.
+                    Rectangle { id: editBtn
+                        opacity: win.stage(5)
+                        transform: Translate { y: (1 - win.stage(5)) * 12 }
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: editText.implicitWidth + 28; height: 30
+                        radius: 15; color: editHover.hovered
+                                              ? Theme.cardHover : Theme.card
+                        border.color: editBtn.activeFocus ? Theme.accent
+                                                          : Theme.hairline
+                        border.width: editBtn.activeFocus ? 2 : 1
+                        scale: editArea.pressed ? 0.94 : 1.0
+                        Behavior on scale { SpringAnimation {
+                            spring: Theme.springSnap
+                            damping: Theme.springDamping; epsilon: 0.002 } }
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Edit Controls"
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: win.view = "edit"
+                        Keys.onReturnPressed: win.view = "edit"
+                        Text { id: editText; anchors.centerIn: parent
+                               text: "Edit Controls"; color: Theme.text
+                               font.family: Theme.font; font.pixelSize: 12 }
+                        HoverHandler { id: editHover }
+                        MouseArea { id: editArea; anchors.fill: parent
+                            onClicked: win.view = "edit" } }
+                }
+            }
+
+            // Detail pane: replaces panel content, slides in from right.
+            Item { id: detailPane; width: viewport.width; height: viewport.height
+                x: win.view === "main" ? viewport.width : 0
+                opacity: win.view === "main" ? 0.35 : 1
+                Behavior on x { SpringAnimation { spring: Theme.springPanel
+                    damping: Theme.springDamping; epsilon: 0.25 } }
+                Behavior on opacity { NumberAnimation { duration: 240
+                    easing.type: Easing.OutQuint } }
+                Column { id: detailCol; anchors.fill: parent; anchors.margins: 14; spacing: 12
+                    Row { spacing: 10
+                        opacity: win.detailStage(0)
+                        transform: Translate { x: (1 - win.detailStage(0)) * 10 }
+                        Rectangle { width: 30; height: 30; radius: 15
+                            color: backHover.hovered ? Theme.cardHover : Theme.card
+                            border.color: Theme.hairline; border.width: 1
+                            scale: backArea.pressed ? 0.9 : 1
+                            Behavior on scale { SpringAnimation {
+                                spring: Theme.springSnap
+                                damping: Theme.springDamping; epsilon: 0.002 } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Back to Control Centre"
+                            SystemIcon { anchors.centerIn: parent
+                                name: "chevron-left"; width: 16; height: 16
+                                color: Theme.text }
+                            HoverHandler { id: backHover }
+                            MouseArea { id: backArea; anchors.fill: parent
