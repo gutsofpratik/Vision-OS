@@ -392,3 +392,125 @@ Window {
                      ? 1 : 0
             Behavior on y { SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.1 } }
+            Behavior on opacity { NumberAnimation { duration: 90 } } }
+        Column { id: menuCol; anchors.left: parent.left; anchors.right: parent.right
+                 anchors.top: parent.top; anchors.margins: 6; spacing: 0
+            Repeater { model: win.itemsFor(win.shownMenu)
+                Item { id: menuItem; required property var modelData
+                       required property int index
+                    width: menuCol.width
+                    height: menuItem.modelData.sep ? 9 : 28
+                    Rectangle { anchors.centerIn: parent; width: parent.width - 16
+                        height: 1; color: Theme.hairline
+                        visible: menuItem.modelData.sep === true }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 8
+                           anchors.verticalCenter: parent.verticalCenter
+                           visible: !menuItem.modelData.sep
+                           text: menuItem.modelData.checked ? "✓" : ""
+                           color: win.highlight === menuItem.index
+                                  && menuItem.modelData.enabled !== false
+                                  ? "white" : Theme.text
+                           font.family: Theme.font; font.pixelSize: 12 }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 26
+                           anchors.verticalCenter: parent.verticalCenter
+                           visible: !menuItem.modelData.sep
+                           text: menuItem.modelData.label || ""
+                           color: menuItem.modelData.enabled === false ? Theme.muted
+                                : win.highlight === menuItem.index ? "white" : Theme.text
+                           font.family: Theme.font; font.pixelSize: 13 }
+                    SystemIcon { anchors.right: parent.right
+                           anchors.rightMargin: 10
+                           anchors.verticalCenter: parent.verticalCenter
+                           visible: !!menuItem.modelData.submenu
+                           name: "chevron-right"; width: 13; height: 13
+                           color: win.highlight === menuItem.index
+                                  ? "white" : Theme.muted }
+                    Text { anchors.right: parent.right; anchors.rightMargin: 10
+                           anchors.verticalCenter: parent.verticalCenter
+                           visible: !menuItem.modelData.sep
+                                    && !menuItem.modelData.submenu
+                           text: menuItem.modelData.detail || ""
+                           color: win.highlight === menuItem.index
+                                  && menuItem.modelData.enabled !== false
+                                  ? Qt.rgba(1,1,1,0.75) : Theme.muted
+                           font.family: Theme.font; font.pixelSize: 11 }
+                    MouseArea { anchors.fill: parent; hoverEnabled: true
+                        enabled: win.openMenu !== ""
+                                 && !menuItem.modelData.sep
+                        onEntered: { // Disabled rows never take the
+                            // highlight (white text, no pill).
+                            win.highlight =
+                                menuItem.modelData.enabled === false
+                                ? -1 : menuItem.index
+                            if (menuItem.modelData.submenu)
+                                win.openSubmenu(menuItem.modelData,
+                                                menuItem.index)
+                            else { win.submenu = []; win.submenuFor = ""
+                                   win.subHighlight = -1 } }
+                        onClicked: {
+                            if (menuItem.modelData.submenu)
+                                win.openSubmenu(menuItem.modelData,
+                                                menuItem.index)
+                            else if (menuItem.modelData.enabled !== false)
+                                win.run(menuItem.modelData.action,
+                                        menuItem.modelData.dbusId) } }
+                } }
+        }
+    }
+
+    GlassPanel { id: submenuPanel
+        visible: win.submenu.length > 0 || opacity > 0.01
+        x: Math.min(menuPanel.x + menuPanel.width - 4,
+                    Math.max(6, win.width - width - 6))
+        y: win.submenuY
+        width: 220; height: subCol.implicitHeight + 12; radius: 14
+        color: Theme.glassStrong
+        opacity: win.submenu.length > 0 ? 1 : 0
+        scale: win.submenu.length > 0 ? 1 : 0.97
+        transformOrigin: Item.TopLeft
+        Behavior on y { SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.1 } }
+        Behavior on height { SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.1 } }
+        Behavior on opacity { NumberAnimation {
+            duration: win.submenu.length > 0 ? Theme.popInMs : Theme.popOutMs
+            easing.type: Easing.OutQuint } }
+        Behavior on scale { SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        Rectangle { x: 6; width: submenuPanel.width - 12; height: 28
+            radius: 6; color: Theme.accent
+            y: 6 + Math.max(0, win.subHighlight) * 28
+            opacity: win.submenu.length > 0 && win.subHighlight >= 0 ? 1 : 0
+            Behavior on y { SpringAnimation { spring: Theme.springSnap
+                damping: Theme.springDamping; epsilon: 0.1 } }
+            Behavior on opacity { NumberAnimation { duration: 90 } } }
+        Column { id: subCol; anchors.left: parent.left
+                 anchors.right: parent.right; anchors.top: parent.top
+                 anchors.margins: 6; spacing: 0
+            Repeater { model: win.shownSubmenu
+                Item { id: subItem; required property var modelData
+                       required property int index
+                    width: subCol.width; height: 28
+                    Text { anchors.left: parent.left; anchors.leftMargin: 8
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: subItem.modelData.checked ? "✓" : ""
+                           color: win.subHighlight === subItem.index
+                                  ? "white" : Theme.text
+                           font.family: Theme.font; font.pixelSize: 12 }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 26
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: subItem.modelData.label || ""
+                           color: win.subHighlight === subItem.index
+                                  ? "white" : Theme.text
+                           font.family: Theme.font; font.pixelSize: 13 }
+                    MouseArea { anchors.fill: parent; hoverEnabled: true
+                        enabled: win.submenu.length > 0
+                        onEntered: win.subHighlight =
+                            subItem.modelData.enabled === false
+                            ? -1 : subItem.index
+                        onClicked: if (subItem.modelData.enabled !== false)
+                            win.run(subItem.modelData.action,
+                                    subItem.modelData.dbusId) } } }
+        }
+    }
+}
