@@ -43,6 +43,18 @@ QtObject {
     readonly property color grouped: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(1,1,1,0.66)
     readonly property color content: dark ? "#1e1e21" : "#ffffff"
     readonly property color sidebarSelection: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
+    readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)
+    // Disabled controls (mac grammar): desaturate to grey, do NOT fade
+    // the whole control with opacity — blanket 0.45 put a disabled
+    // primary label at ~2.3:1 (dark) / ~1.8:1 (light) over the body.
+    // These tokens keep the label >= 5.6:1 against its own fill in
+    // both appearances (WCAG AA for normal text is 4.5:1; disabled
+    // controls are exempt, but the label must stay legible).
+    readonly property color disabledText: dark ? Qt.rgba(1,1,1,0.72) : Qt.rgba(0,0,0,0.62)
+    // Grey fill replacing accent/danger on a disabled prominent button.
+    readonly property color disabledFill: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
+    // Weaker capsule for a disabled secondary button / segmented track.
+    readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(1,1,1,0.35)
     readonly property color hover: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(0,0,0,0.045)
     readonly property color selection: Qt.rgba(accent.r, accent.g, accent.b, 0.28)
     readonly property color danger: "#e5484d"
