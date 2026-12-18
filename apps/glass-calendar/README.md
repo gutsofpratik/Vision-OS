@@ -28,9 +28,9 @@ their default end time past midnight (23:30 -> 00:30, now clamped
 save (moved aside as `.corrupt-<ts>`, saves are atomic QSaveFile),
 "On My Mac" -> "On My Vision", "1 event(s)" plural, alert/repeat
 label now honest that occurrences do not recur yet. Still missing
-(backend-pending, labelled): CalDAV/account sync, recurring-event
-expansion, alert notifications (daemon), invitations, multi-day
-events, time-zone support.
+(backend-pending, labelled): CalDAV/account sync, alert notifications (daemon), invitations, multi-day
+events, time-zone support. (Recurring-event expansion landed in
+the recurrence pass below.)
 
 Polish8 team4 (Dec 18, 2026): exact Calendars/Invitations switch states
 with the mini-month pinned to the sidebar bottom in both (no spacer
@@ -42,3 +42,27 @@ reminder Repeat/Priority are anchored picker popovers with checkmarks
 editing an event no longer drops its notes; all-day strip grows to 3
 rows; search popover + view switches fade in. Screenshots:
 `iso/screenshots/polish8/team4/calendar-*-{dark,light}.png`.
+
+Recurrence pass (Dec 18, 2026): real RRULE expansion in the backend
+(`FREQ=DAILY|WEEKLY|MONTHLY|YEARLY`, `INTERVAL`, `COUNT`, `UNTIL`,
+`BYDAY` incl. ordinal `2TU`/`-1FR`, `BYMONTHDAY` incl. negative,
+`BYMONTH`, `BYSETPOS`, `WKST`; unsupported parts are refused with a
+named error). DTSTART is always the first occurrence; Jan-31 monthly
+skips short months and Feb-29 yearly skips non-leap years (RFC 5545).
+Exceptions: EXDATE skipped occurrences (still count toward COUNT,
+restorable in the inspector) and edited single occurrences stored as
+overrides (`recurrenceId` + `originalDate`). Edit/delete scope in
+inspector and editor sheet: This event / This and following (series
+split: master truncated with UNTIL, remaining COUNT carried over) /
+All events (moving the series start shifts exceptions and override
+anchors). Inspector repeat detail: interval, weekly weekday chips,
+monthly same-date vs nth-weekday, Ends never/on-date/after-N, live
+human summary (`describeRecurrence`), skipped-occurrence list.
+Reminders repeat through the same engine (no longer a note). Month
+pills/agenda/search show a repeat indicator + summary; search returns
+one hit per series dated at its next occurrence. Old events whose
+notes say "Repeat: Weekly" (pre-recurrence builds) are NOT
+auto-converted — that would guess; re-save them with Repeat set.
+Still missing (backend-pending, labelled): CalDAV/account sync,
+alert notifications (daemon), invitations, multi-day events,
+time-zone support (UNTIL datetimes read as local wall time).
