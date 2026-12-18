@@ -1,6 +1,7 @@
 #pragma once
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
+#include <QStringList>
 #include <QTimer>
 #include <QVector>
 // Honest system hooks: shell out to NetworkManager/BlueZ/PipeWire CLIs that
@@ -108,12 +109,29 @@ private:
     void refreshNetwork();
     void checkKnownWifi();
     void notifyKnownNetworks(const QStringList& ssids);
+    void notifyShell(const QString& summary, const QString& body);
+    // Settings > Devices / Apps consumers, polled every 4s:
+    // USB connection notifications (new /sys/bus/usb/devices entry)
+    // and removable-media action (new mount under /run/media/<user>
+    // or /media/<user>: Ask notifies, Open in Files opens it, Do
+    // nothing ignores it). First scan seeds silently.
+    void checkDevices();
+    // Settings > Accessibility > Speak selection: selection
+    // clipboard changes, debounced, spoken via spd-say/espeak
+    // with the shared a11y voice/rate (same store as Settings).
+    void noteSelection();
+    void speakSelection();
     bool m_wifi=false,m_wifiAvail=false,m_bt=false,m_btAvail=false,m_muted=false;
     bool m_authenticating=false;
     bool m_capsLock=false,m_capsKnown=false;
     QString m_capsSource;
     QTimer m_capsTimer;
     QTimer m_netTimer;
+    QTimer m_deviceTimer;
+    QTimer m_speakTimer;
+    QStringList m_usbSeen, m_mountSeen;
+    bool m_devicesSeeded = false;
+    QString m_pendingSpeech, m_lastSpoken;
     QString m_vpnName;
     QStringList m_knownSsids;      // cached saved-profile SSIDs
     qint64 m_knownSsidsAt = 0;     // ms epoch of last cache fill
