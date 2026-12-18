@@ -385,3 +385,115 @@ Flickable {
         Column { visible: root.pane === "General" && root.sub.length === 0
                  width: parent.width; spacing: 8; topPadding: 10; bottomPadding: 6
             Rectangle { width: 64; height: 64; radius: 16
+                anchors.horizontalCenter: parent.horizontalCenter
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "#aeaeb2" }
+                    GradientStop { position: 1; color: "#636366" } }
+                border.color: Qt.rgba(1, 1, 1, 0.35); border.width: 1
+                GlassIcon { anchors.centerIn: parent; name: "gear"
+                            width: 38; height: 38; color: "white"
+                            strokeWidth: 1.6 } }
+            Text { anchors.horizontalCenter: parent.horizontalCenter
+                   text: qsTr("General"); color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.title1
+                   font.weight: Font.Bold }
+            Text { width: Math.min(parent.width, 460)
+                   anchors.horizontalCenter: parent.horizontalCenter
+                   horizontalAlignment: Text.AlignHCenter
+                   wrapMode: Text.WordWrap
+                   text: qsTr("Manage your overall setup and preferences for Glass, such as software updates, device language, nearby sharing, and more.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout } }
+        Rectangle { visible: root.sub.length === 0 && root.pane !== "General"
+            width: parent.width; radius: 12; color: Theme.grouped
+            border.color: Theme.separator; border.width: 1
+            implicitHeight: Math.max(76, heroText.implicitHeight + 28)
+            PaneIcon { pane: root.pane; width: 38; height: 38; radius: 10
+                anchors.left: parent.left; anchors.leftMargin: 14
+                anchors.verticalCenter: parent.verticalCenter }
+            Column { id: heroText
+                anchors.left: parent.left; anchors.leftMargin: 64
+                anchors.right: parent.right; anchors.rightMargin: 14
+                anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                Text { text: root.pane; color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.title3
+                       font.weight: Font.DemiBold }
+                Text { width: parent.width; wrapMode: Text.WordWrap
+                       text: Backend.paneSubtitle(root.pane)
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.callout } } }
+
+        // General › Software Update (ref: update card, Installed,
+        // Automatic Updates, licence note, ? help). Real check/apply,
+        // snapshot-first; nothing claims an update exists unchecked.
+        Column { id: updSection
+                 visible: root.pane === "General" && root.sub === "update"
+                 width: parent.width; spacing: 16
+            property bool updateArmed: false
+            property bool moreOpen: false
+            property bool autoOpen: false
+            property bool licenceOpen: false
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: updCol.implicitHeight
+                Column { id: updCol; width: parent.width
+                    Item { width: parent.width; implicitHeight: 64
+                        Rectangle { width: 36; height: 36; radius: 9
+                            anchors.left: parent.left; anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            gradient: Gradient {
+                                GradientStop { position: 0; color: "#aeaeb2" }
+                                GradientStop { position: 1; color: "#636366" } }
+                            border.color: Qt.rgba(1, 1, 1, 0.28); border.width: 1
+                            GlassIcon { anchors.centerIn: parent; name: "gear"
+                                        width: 21; height: 21; color: "white" } }
+                        Column { anchors.left: parent.left; anchors.leftMargin: 62
+                                 anchors.right: updBtns.left
+                                 anchors.rightMargin: 12
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 1
+                            Text { text: Backend.systemUpdates.length > 0
+                                         ? qsTr("Vision Update")
+                                         : qsTr("Software Update")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   font.weight: Font.DemiBold }
+                            Text { width: parent.width; wrapMode: Text.WordWrap
+                                   text: Backend.systemUpdateBusy
+                                         ? qsTr("Checking…")
+                                         : Backend.systemUpdateStatus.length > 0
+                                           ? Backend.systemUpdateStatus
+                                           : qsTr("Check for Glass system updates. Checking is read-only; applying takes a snapshot first.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        Row { id: updBtns; anchors.right: parent.right
+                              anchors.rightMargin: 14
+                              anchors.verticalCenter: parent.verticalCenter
+                              spacing: 8
+                            GlassButton { label: qsTr("Check for Updates")
+                                          enabled: !Backend.systemUpdateBusy
+                                          onClicked: Backend.checkSystemUpdates() }
+                            GlassButton { label: updSection.updateArmed
+                                                     ? qsTr("Confirm Update")
+                                                     : qsTr("Update Now")
+                                          primary: true
+                                          enabled: !Backend.systemUpdateBusy
+                                                   && Backend.systemUpdates.length > 0
+                                          onClicked: {
+                                              if (!updSection.updateArmed) {
+                                                  updSection.updateArmed = true
+                                                  return
+                                              }
+                                              updSection.updateArmed = false
+                                              Backend.applySystemUpdates()
+                                          } }
+                            GlassIcon { name: "info"; width: 16; height: 16
+                                        color: Theme.muted
+                                        anchors.verticalCenter: parent.verticalCenter
+                                MouseArea { anchors.fill: parent
+                                            anchors.margins: -6
+                                            onClicked: updSection.moreOpen
+                                                       = !updSection.moreOpen } } } }
+                    Rectangle { visible: updSection.moreOpen
+                        anchors.left: parent.left; anchors.leftMargin: 14
+                        anchors.right: parent.right; anchors.rightMargin: 14
