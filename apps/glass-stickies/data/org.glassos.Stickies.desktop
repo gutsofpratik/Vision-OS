@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Stickies
+Comment=Sticky notes that stay on this device
+Exec=glass-stickies
+Icon=org.glassos.Stickies
+Terminal=false
+Categories=Utility;
