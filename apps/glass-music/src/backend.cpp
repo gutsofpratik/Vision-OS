@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "lyrics.h"
 #include "mpris.h"
+#include "tracktags.h"
 #include <QAudioDevice>
 #include <QAudioOutput>
 #include <QMediaDevices>
@@ -125,7 +126,9 @@ void MusicBackend::rescan() {
     while (it.hasNext() && m_tracks.size() < 5000) {
         QString path = it.next(); QFileInfo fi(path);
         // "Artist - Title" filename convention; anything else stays a
-        // plain title with an honest Unknown Artist (no tag reader).
+        // plain title with an honest Unknown Artist. (Genre/composer
+        // below do come from embedded tags; title/artist/album tags
+        // are still only read for the playing track.)
         QString base = fi.completeBaseName();
         // Strip a leading track number ("01. ", "01 - ", "1 ") so it is
         // never mistaken for the artist.
@@ -157,10 +160,20 @@ void MusicBackend::rescan() {
             if (parent != musicDir() && !parent.isEmpty())
                 artist = QFileInfo(parent).fileName();
         }
+        // Genre/composer from the file's embedded tags (seek-based,
+        // src/tracktags.*); untagged tracks honestly carry none and
+        // stay out of the Genres/Composers views.
+        const TrackTags::Tags tags = TrackTags::fromEmbedded(path);
         m_tracks << QVariantMap{
             {QStringLiteral("title"), title},
             {QStringLiteral("artist"), artist},
             {QStringLiteral("album"), album},
+            {QStringLiteral("genre"),
+             tags.genres.join(QStringLiteral(", "))},
+            {QStringLiteral("genres"), tags.genres},
+            {QStringLiteral("composer"),
+             tags.composers.join(QStringLiteral(", "))},
+            {QStringLiteral("composers"), tags.composers},
             {QStringLiteral("path"), path},
             {QStringLiteral("folder"), fi.absolutePath()},
             {QStringLiteral("format"), fi.suffix().toUpper()},
@@ -191,6 +204,10 @@ QVariantList MusicBackend::search(const QString& query, bool favouritesOnly) con
             && !m.value(QStringLiteral("artist")).toString()
                 .contains(q, Qt::CaseInsensitive)
             && !m.value(QStringLiteral("album")).toString()
+                .contains(q, Qt::CaseInsensitive)
+            && !m.value(QStringLiteral("genre")).toString()
+                .contains(q, Qt::CaseInsensitive)
+            && !m.value(QStringLiteral("composer")).toString()
                 .contains(q, Qt::CaseInsensitive)) continue;
         out << v; }
     return out;
