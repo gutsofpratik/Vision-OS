@@ -4871,7 +4871,9 @@ void SettingsBackend::setKScreen(const QString& output, const QString& verb,
     }
     const QString base = QStringLiteral("output.") + output;
     if (verb == QLatin1String("mode")) {
-        if (!nameRe.match(value).hasMatch()) return;
+        static const QRegularExpression modeRe(
+            QStringLiteral("^[A-Za-z0-9._@-]{1,40}$"));
+        if (!modeRe.match(value).hasMatch()) return;
         arg = base + QStringLiteral(".mode.") + value;
     } else if (verb == QLatin1String("scale")) {
         bool ok = false; const double s = value.toDouble(&ok);
