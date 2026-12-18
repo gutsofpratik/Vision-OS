@@ -161,6 +161,16 @@
 //     /usr/share/tessdata, read-only list.
 //   Add backup disk              -> opens the Disks app, where
 //     volumes are prepared; snapshots stay on the root volume.
+//   Prefer tabs                  -> dolphinrc [General]
+//     OpenExternallyCalledFolderInNewTab (Dolphin opens folders
+//     requested by other apps in a tab of the existing window).
+//   Close windows on quit        -> ksmserverrc [General]
+//     loginMode (emptySession = windows are not restored at the
+//     next sign-in; restorePreviousLogout = they are).
+//   Switch to a Space            -> kwinrc [TabBox] DesktopMode
+//     (0 = window switcher includes windows from every Space and
+//     switching to one switches to its Space; 1 = current Space
+//     only).
 //
 // No fake state: a write that does not re-read as written, a device
 // that is not present, or a tool that fails sets `error` verbatim
@@ -296,6 +306,12 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(QString translationLanguages
                READ translationLanguages NOTIFY changed)
+    // Desktop & Dock windows/Spaces (dolphinrc / ksmserverrc /
+    // kwinrc [TabBox], see header).
+    Q_PROPERTY(bool preferTabs READ preferTabs NOTIFY changed)
+    Q_PROPERTY(bool closeWindowsOnQuit READ closeWindowsOnQuit
+               NOTIFY changed)
+    Q_PROPERTY(bool switchToSpace READ switchToSpace NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -384,6 +400,9 @@ public:
     QString translationLanguages() const {
         return m_translationLanguages;
     }
+    bool preferTabs() const { return m_preferTabs; }
+    bool closeWindowsOnQuit() const { return m_closeWindowsOnQuit; }
+    bool switchToSpace() const { return m_switchToSpace; }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -487,6 +506,11 @@ public:
     Q_INVOKABLE void setReceiveFrom(const QString& label);
     // Open the Disks app to prepare another volume.
     Q_INVOKABLE void openDisks();
+    // dolphinrc / ksmserverrc / kwinrc [TabBox] (see header);
+    // each write is confirmed by re-reading the file.
+    Q_INVOKABLE void setPreferTabs(bool on);
+    Q_INVOKABLE void setCloseWindowsOnQuit(bool on);
+    Q_INVOKABLE void setSwitchToSpace(bool on);
 signals:
     void changed();
 private:
@@ -530,4 +554,6 @@ private:
     QString m_pairedDevices, m_appExpose, m_showWindowsMode;
     QString m_regulatoryInfo, m_translationLanguages;
     double m_zoomStep = 0.16; // ZoomFactor 1.2 on the 1.05-2.0 map
+    bool m_preferTabs = false, m_closeWindowsOnQuit = false;
+    bool m_switchToSpace = true; // TabBox DesktopMode default: all
 };
