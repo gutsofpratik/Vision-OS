@@ -28,12 +28,6 @@ Window {
             out.push({ app: order[j], items: byApp[order[j]] })
         win.groups = out
     }
-    function defaultKey(item) {
-        var acts = item.actions || []
-        for (var i = 0; i < acts.length; ++i)
-            if (acts[i].key === "default") return "default"
-        return ""
-    }
     Connections { target: Notifications
                   function onItemsChanged() { win.rebuild() } }
     Component.onCompleted: win.rebuild()
@@ -93,8 +87,10 @@ Window {
                                         staggerIndex: index
                                         width: group.width; item: modelData
                                         onCardClicked: {
-                                            var k = win.defaultKey(modelData)
-                                            if (k !== "") Notifications.invokeAction(modelData.id, k)
+                                            // Default action opens the app;
+                                            // no default = stay in centre.
+                                            if (Notifications.invokeDefaultAction(modelData.id))
+                                                ShellState.notificationsOpen = false
                                         }
                                         onActionClicked: key =>
                                             Notifications.invokeAction(modelData.id, key)
