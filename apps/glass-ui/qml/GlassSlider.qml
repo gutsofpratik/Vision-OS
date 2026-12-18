@@ -23,6 +23,14 @@ Item {
     activeFocusOnTab: slider.enabled
     Accessible.role: Accessible.Slider
     Accessible.name: slider.label
+    Accessible.focusable: slider.enabled
+    Accessible.description: slider._format(slider.value)
+    onEnabledChanged: if (!slider.enabled) {
+        slider._dragging = false
+        slider._detentHeld = NaN
+        slider._thumbScale.setTarget(1)
+        slider._bubbleO.setTarget(0)
+    }
 
     readonly property real _range: slider.to - slider.from
     readonly property real _step: slider.step > 0 ? slider.step
@@ -177,7 +185,7 @@ Item {
         color: "transparent"
         border.width: 2
         border.color: Theme.accent
-        visible: slider.activeFocus
+        visible: slider.activeFocus && slider.enabled
     }
 
     MouseArea {
@@ -217,6 +225,7 @@ Item {
         }
     }
     function _dragTo(mx) {
+        if (!slider.enabled) return
         var frac = Math.max(0, Math.min(1,
             (mx - 10) / Math.max(1, slider.width - 20)))
         var v = slider.from + frac * slider._range
@@ -240,9 +249,10 @@ Item {
         }
         slider._setValue(v, true)
     }
-    Keys.onLeftPressed: slider._setValue(slider.value - slider._step, false)
-    Keys.onRightPressed: slider._setValue(slider.value + slider._step, false)
+    Keys.onLeftPressed: if (slider.enabled) slider._setValue(slider.value - slider._step, false)
+    Keys.onRightPressed: if (slider.enabled) slider._setValue(slider.value + slider._step, false)
     Keys.onPressed: event => {
+        if (!slider.enabled) return // focus can outlive enabled
         if (event.key === Qt.Key_PageUp)
             slider._setValue(slider.value + slider._step * 10, false)
         else if (event.key === Qt.Key_PageDown)
