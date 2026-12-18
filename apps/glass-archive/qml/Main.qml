@@ -147,16 +147,23 @@ GlassWindow {
                      subtitle: qsTr("Inspect before you extract") }
         // Quiet centred drop zone until an archive is open
         Rectangle { visible: Arc.rows.length === 0
-                    anchors.centerIn: parent; width: 640; height: 300
-                    radius: 18; color: Theme.grouped
-                    border.width: 1; border.color: Theme.separator }
-        Column { visible: Arc.rows.length === 0
-                 anchors.centerIn: parent; width: 560; spacing: 18
+                    anchors.centerIn: parent
+                    width: Math.min(640, parent.width)
+                    height: Math.min(300, parent.height)
+                    radius: 18
+                    color: Theme.dark ? Theme.grouped
+                                      : Qt.rgba(0, 0, 0, 0.035)
+                    border.width: 1; border.color: Theme.hairline }
+        Column { id: dropCol; visible: Arc.rows.length === 0
+                 anchors.centerIn: parent
+                 width: Math.min(560, parent.width - 40); spacing: 18
             EmptyState { anchors.horizontalCenter: parent.horizontalCenter
                          icon: "archive"; title: qsTr("Drop an archive")
                          detail: qsTr("Zip, tar, tar.gz, tar.xz, tar.bz2 and 7z. Contents are listed before anything is extracted, and unsafe paths are refused.") }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 8
-                GlassTextField { id: path; width: 400; height: 36
+                GlassTextField { id: path
+                                 width: Math.max(180, dropCol.width - 110)
+                                 height: 36
                                  placeholder: qsTr("~/Downloads/example.zip")
                                  anchors.verticalCenter: parent.verticalCenter
                                  onAccepted: Arc.list(path.text) }
@@ -168,11 +175,11 @@ GlassWindow {
         Column { visible: Arc.rows.length > 0
                  anchors.fill: parent; spacing: 12
             Item { width: 1; height: 2 }
-            GlassTitle { width: parent.width; size: Theme.title1
+            GlassTitle { width: parent.width; clip: true; size: Theme.title1
                          title: Arc.archiveName
                          subtitle: Arc.archiveInfo }
             Row { id: extractRow; width: parent.width; spacing: 10
-                GlassSegmented { id: destSeg
+                GlassSegmented { id: destSeg; equalWidths: false
                                  anchors.verticalCenter: parent.verticalCenter
                     value: win.extractNewFolder ? "new" : "beside"
                     options: [ { label: qsTr("New folder"), value: "new" },
@@ -211,7 +218,11 @@ GlassWindow {
                    font.pixelSize: Theme.callout
                    text: qsTr("%1 entr(ies) point outside the destination and block extraction.")
                          .arg(Arc.unsafeCount) }
-            Rectangle { width: parent.width; radius: 14; color: Theme.grouped
+            Rectangle { width: parent.width; radius: 14
+                        color: Theme.dark ? Theme.grouped
+                                          : Qt.rgba(0, 0, 0, 0.03)
+                        border.width: 1; border.color: Theme.hairline
+                        clip: true
                         height: parent.height - (Arc.unsafeCount > 0 ? 198 : 168)
                 Column { anchors.fill: parent; spacing: 0
                     Row { width: parent.width; height: 32; spacing: 0
@@ -303,6 +314,8 @@ GlassWindow {
     }
 
     Text { anchors.centerIn: parent
+           width: Math.min(560, parent.width - 80)
+           horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
            visible: win.mode === "open" && Arc.rows.length > 0
                     && win.visibleRows().length === 0
            text: qsTr("No entries match “%1”").arg(win.filter)
@@ -320,7 +333,7 @@ GlassWindow {
              anchors.leftMargin: 20; anchors.rightMargin: 20
              anchors.bottomMargin: win.statusH; spacing: 12
         Item { width: 1; height: 2 }
-        GlassTitle { id: createTitle; width: parent.width
+        GlassTitle { id: createTitle; width: parent.width; clip: true
                      size: Theme.largeTitle
                      title: qsTr("New Archive")
                      subtitle: Arc.sources.length > 0
@@ -341,7 +354,11 @@ GlassWindow {
                           enabled: Arc.sources.length > 0
                           anchors.verticalCenter: parent.verticalCenter
                           onClicked: Arc.clearSources() } }
-        Rectangle { width: parent.width; radius: 14; color: Theme.grouped
+        Rectangle { width: parent.width; radius: 14
+                    color: Theme.dark ? Theme.grouped
+                                      : Qt.rgba(0, 0, 0, 0.03)
+                    border.width: 1; border.color: Theme.hairline
+                    clip: true
                     height: Math.max(90, parent.height - createTitle.height
                         - addRow.height - formatRow.height - destRow.height
                         - createNote.height - 74)
@@ -388,6 +405,8 @@ GlassWindow {
                                font.pixelSize: Theme.subhead } }
                     Text { anchors.right: parent.right; anchors.rightMargin: 58
                            anchors.verticalCenter: parent.verticalCenter
+                           width: 164; elide: Text.ElideRight
+                           horizontalAlignment: Text.AlignRight
                            text: srow.modelData.kind + " · "
                                  + srow.modelData.sizeText
                            color: Theme.muted; font.family: Theme.monoFont
