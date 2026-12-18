@@ -501,3 +501,116 @@ GlassWindow {
             MouseArea { id: rowArea; anchors.fill: parent; z: -1
                         hoverEnabled: true
                         onDoubleClicked: {
+                            if (row.modelData.pid !== undefined && win.tab !== "network") {
+                                win.inspector = Mon.processInfo(row.modelData.pid)
+                                inspectorSheet.open() } }
+                        onClicked: {
+                if (row.modelData.pid !== undefined) {
+                    win.selectedPid = row.modelData.pid
+                    win.selectedName = row.modelData.name } } } }
+        EmptyState { visible: table.count === 0; anchors.centerIn: parent
+                     icon: win.filter ? "search" : "info"
+                     title: win.filter ? qsTr("No matches")
+                                       : qsTr("Sampling…")
+                     detail: win.filter
+                             ? qsTr("Nothing matches “%1”.").arg(win.filter)
+                             : qsTr("Figures appear after the second sample.") }
+    }
+
+    // ---- Bottom centred stats card ----------------------------------
+    // Left: first three figures (CPU: System / User / Idle).
+    // Centre: CPU LOAD graph (per-tab history). Right: Threads /
+    // Processes on CPU, the remaining figures on the other tabs.
+    // Memory / Energy / Disk keep their detail as a quiet strip below.
+    Rectangle { id: summary
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.bottom: statusBar.top; anchors.bottomMargin: 8
+        width: Math.min(920, parent.width - 40)
+        height: win.detailVisible ? 230 : 168
+        radius: 18; color: Theme.grouped
+        border.color: Theme.hairline; border.width: 1
+        Behavior on height { NumberAnimation { duration: Theme.springMs
+                                               easing.type: Easing.OutCubic } }
+        Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: 24; anchors.rightMargin: 24
+                    height: 1; color: Theme.specular; opacity: 0.55 }
+        Column { anchors.fill: parent; anchors.margins: 18; spacing: 12
+            Row { id: cardRow; width: parent.width
+                  height: win.detailVisible ? 122 : 132; spacing: 18
+                Column { width: 196; anchors.verticalCenter: parent.verticalCenter
+                    Repeater { model: win.stats().slice(0, 3)
+                        delegate: StatRow { required property var modelData
+                            width: 196
+                            label: modelData.l; value: modelData.v } } }
+                Rectangle { width: 1; height: parent.height - 16
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.separator }
+                Column { width: cardRow.width - 196 - 196 - 18 * 4 - 2
+                         anchors.verticalCenter: parent.verticalCenter
+                         spacing: 5
+                    Item { width: parent.width; height: 18
+                        Text { anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: win.graphCaption(); color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.subhead
+                               font.weight: Font.DemiBold
+                               font.letterSpacing: 0.8 }
+                        Text { anchors.right: parent.right
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: win.graphValue(); color: Theme.text
+                               font.family: Theme.monoFont
+                               font.pixelSize: Theme.callout
+                               elide: Text.ElideRight } }
+                    Canvas { id: graph; width: parent.width; height: 82
+                        onWidthChanged: requestPaint()
+                        Connections { target: Mon; function onChanged() { graph.requestPaint() } }
+                        Connections { target: win; function onTabChanged() { graph.requestPaint() } }
+                        onPaint: {
+                            var ctx = getContext("2d"); ctx.clearRect(0, 0, width, height)
+                            ctx.strokeStyle = Theme.separator; ctx.lineWidth = 1
+                            for (var g = 1; g < 4; g++) { ctx.beginPath()
+                                ctx.moveTo(0, height * g / 4); ctx.lineTo(width, height * g / 4)
+                                ctx.stroke() }
+                            var h = win.graphData()
+                            if (h.length < 2) {
+                                ctx.fillStyle = Theme.muted; ctx.font = "12px Inter"
+                                ctx.fillText(qsTr("Sampling — the graph needs two samples"), 8, height / 2)
+                                return }
+                            var maxV = (win.tab === "disk" || win.tab === "network")
+                                ? Math.max.apply(null, h.concat([1])) * 1.15 : 100
+                            // Latest sample pinned to the right edge; the
+                            // 2-minute window fills in from there.
+                            var step = width / 59
+                            function px(i) { return width - (h.length - 1 - i) * step }
+                            function py(v) { return height - 3
+                                - (height - 8) * Math.min(maxV, v) / maxV }
+                            ctx.beginPath()
+                            for (var i = 0; i < h.length; i++)
+                                i === 0 ? ctx.moveTo(px(i), py(h[i]))
+                                        : ctx.lineTo(px(i), py(h[i]))
+                            ctx.strokeStyle = Theme.accent; ctx.lineWidth = 2
+                            ctx.lineJoin = "round"; ctx.stroke()
+                            ctx.lineTo(px(h.length - 1), height)
+                            ctx.lineTo(px(0), height); ctx.closePath()
+                            ctx.fillStyle = Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                                    Theme.accent.b, 0.14); ctx.fill() } }
+                    Item { width: parent.width; height: 18
+                        Text { anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: win.tab === "disk" || win.tab === "network"
+                                     ? qsTr("Last 2 minutes · auto-scaled")
+                                     : qsTr("Last 2 minutes · 0–100%")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead }
+                        // Per-core load as quiet mini bars (CPU tab).
+                        Row { visible: win.tab === "cpu"
+                              anchors.right: parent.right
+                              anchors.bottom: parent.bottom; spacing: 3
+                            Repeater { model: Mon.perCore
+                                delegate: Item { id: coreBar
+                                    required property var modelData
+                                    width: 5; height: 18
+                                    Rectangle { anchors.bottom: parent.bottom
+                                                width: parent.width; height: parent.height
