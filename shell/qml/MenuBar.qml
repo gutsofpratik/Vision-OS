@@ -38,6 +38,9 @@ Window {
     readonly property var shownSubmenu: win.submenu.length > 0
                                         ? win.submenu : win.lastSubmenu
     property real menuX: 14
+    property real titlePillX: 12
+    property real titlePillW: 0
+    property bool titlePillShown: false
     property int highlight: -1
     property int highlightRow: 0
     onHighlightChanged: if (win.highlight >= 0)
@@ -122,7 +125,31 @@ Window {
             }
     }
     function closeAll() { win.openMenu = ""; win.highlight = -1
-                          win.confirmAction = "" }
+                          win.confirmAction = ""
+                          submenuOpenTimer.stop()
+                          submenuCloseTimer.stop() }
+    // Hover intent: opening waits a beat (sweeping across rows does
+    // not flash submenus), closing grants diagonal-travel grace.
+    // Keyboard open (Right/Return) stays instant via openSubmenu.
+    property var pendingSubmenuItem: null
+    property int pendingSubmenuIndex: -1
+    Timer { id: submenuOpenTimer; interval: Theme.submenuOpenMs
+        onTriggered: if (win.pendingSubmenuItem
+                         && win.openMenu !== "")
+                         win.openSubmenu(win.pendingSubmenuItem,
+                                         win.pendingSubmenuIndex) }
+    Timer { id: submenuCloseTimer; interval: Theme.submenuCloseMs
+        onTriggered: { win.submenu = []; win.submenuFor = ""
+                       win.subHighlight = -1 } }
+    function hoverSubmenu(item, idx) {
+        submenuCloseTimer.stop()
+        if (win.submenuFor === (item.label || "")) return
+        win.pendingSubmenuItem = item; win.pendingSubmenuIndex = idx
+        if (Theme.submenuOpenMs === 0) submenuOpenTimer.triggered()
+        else submenuOpenTimer.restart() }
+    function hoverNoSubmenu() {
+        submenuOpenTimer.stop(); win.pendingSubmenuItem = null
+        if (win.submenu.length > 0) submenuCloseTimer.restart() }
 
     function itemsFor(name) {
         if (name === "Vision") return [
@@ -291,6 +318,22 @@ Window {
                     color: Theme.hairline } }
     MouseArea { anchors.fill: parent; visible: win.openMenu !== ""
                 onClicked: win.closeAll() }
+    // Tracking pill glides behind the open/hovered title instead of
+    // each title fading its own background in place.
+    Rectangle { id: titlePill; y: 3; height: 22; radius: 6
+        x: win.titlePillX; width: win.titlePillW
+        color: Theme.off
+        opacity: win.titlePillShown ? 1 : 0
+        Behavior on x { enabled: titlePill.opacity > 0.5
+                        && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springSnap
+            damping: Theme.springDamping; epsilon: 0.1 } }
+        Behavior on width { enabled: titlePill.opacity > 0.5
+                            && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springSnap
+            damping: Theme.springDamping; epsilon: 0.1 } }
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.hoverMs } } }
     Row { id: titleRow; anchors.left: parent.left; anchors.leftMargin: 12
           anchors.top: parent.top; height: 28; spacing: 2
         // No traffic lights here: those belong to windows only.
@@ -298,13 +341,19 @@ Window {
             Rectangle { id: title; required property string modelData
                 width: titleText.implicitWidth + 16; height: 22; radius: 6
                 anchors.verticalCenter: parent.verticalCenter
-                color: win.openMenu === title.modelData ? Theme.off
-                     : titleHover.hovered ? Theme.card : "transparent"
+                color: "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Text { id: titleText; anchors.centerIn: parent; text: title.modelData
                        color: Theme.text; font.family: Theme.font; font.pixelSize: 13
                        font.bold: title.modelData === "Vision" || title.modelData === FocusedApp.appName }
-                HoverHandler { id: titleHover }
+                HoverHandler { id: titleHover
+                    onHoveredChanged: {
+                        if (hovered) {
+                            win.titlePillX = 12 + title.x
+                            win.titlePillW = title.width
+                            win.titlePillShown = true
+                        } else if (win.openMenu === "")
+                            win.titlePillShown = false } }
                 MouseArea { anchors.fill: parent; hoverEnabled: true
                     onEntered: if (win.openMenu !== "" && win.openMenu !== title.modelData) {
                                    win.openMenu = title.modelData
@@ -313,6 +362,7 @@ Window {
                     onClicked: {
                         if (win.openMenu === title.modelData) {
                             win.closeAll()
+                            win.titlePillShown = titleHover.hovered
                         } else {
                             win.openMenu = title.modelData
                             win.menuX = 12 + title.x
@@ -531,10 +581,9 @@ Window {
                                 menuItem.modelData.enabled === false
                                 ? -1 : menuItem.index
                             if (menuItem.modelData.submenu)
-                                win.openSubmenu(menuItem.modelData,
-                                                menuItem.index)
-                            else { win.submenu = []; win.submenuFor = ""
-                                   win.subHighlight = -1 } }
+                                win.hoverSubmenu(menuItem.modelData,
+                                                 menuItem.index)
+                            else win.hoverNoSubmenu() }
                         onClicked: {
                             if (menuItem.modelData.submenu)
                                 win.openSubmenu(menuItem.modelData,
@@ -557,6 +606,10 @@ Window {
         opacity: win.submenu.length > 0 ? 1 : 0
         scale: win.submenu.length > 0 ? 1 : 0.97
         transformOrigin: Item.TopLeft
+        Behavior on x { enabled: submenuPanel.opacity > 0.5
+                        && !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springPanel
+            damping: Theme.springDamping; epsilon: 0.1 } }
         Behavior on y { enabled: submenuPanel.opacity > 0.5
                         && !Theme.reduceMotion
             SpringAnimation { spring: Theme.springPanel
@@ -605,9 +658,10 @@ Window {
                            font.family: Theme.font; font.pixelSize: 13 }
                     MouseArea { anchors.fill: parent; hoverEnabled: true
                         enabled: win.submenu.length > 0
-                        onEntered: win.subHighlight =
+                        onEntered: { submenuCloseTimer.stop()
+                                     win.subHighlight =
                             subItem.modelData.enabled === false
-                            ? -1 : subItem.index
+                            ? -1 : subItem.index }
                         onClicked: if (subItem.modelData.enabled !== false)
                             win.run(subItem.modelData.action,
                                     subItem.modelData.dbusId) } } }
