@@ -138,3 +138,39 @@ QA deep links for screenshot proof: `--pane=` (existing) plus
 `GLASS_SETTINGS_SHEET` (add-user, change-password; wifi-join and
 bt-forget only open over a real listed network/device). Inert
 when unset. Screenshots: `screenshots/polish8/team2/`.
+
+## Dec 18, 2026 — Tier-A wiring (known Wi-Fi, defaults, login items)
+- **Desktop & Dock / Menu Bar / widgets**: audited shell consumers
+  (Dock/MenuBar/WidgetsPanel) against Team1PersonalPane's shared
+  flags — all 16 `customize/*` keys match exactly, defaults equal.
+  The superseded, unshipped ExtraPanes copy of those rows was
+  local-only; it now reads/writes the same shared store.
+- **Wi-Fi › Known Networks** is live via nmcli: saved
+  802-11-wireless profiles (real SSID read per profile), per-profile
+  auto-join (`connection.autoconnect`, re-read confirmed), Forget
+  (`connection delete` behind a confirm dialog, re-list confirmed).
+  Preferred order / copy password stay labelled backend-pending.
+- **Default apps** are live via xdg: browser read/set with
+  `xdg-settings` (read falls back to the xdg-mime http handler),
+  mail + file manager via `xdg-mime` (`x-scheme-handler/mailto`,
+  `inode/directory`). Candidates come from installed `.desktop`
+  files (MimeType/Categories); every set is confirmed by re-reading,
+  mismatches and tool stderr surface verbatim. Wired in Apps,
+  Internet Accounts, General, Appearance and Desktop & Dock rows.
+- **Login Items** (General, and Apps › Open at Login) are live:
+  `~/.config/autostart` user items list/enable/disable/remove/add
+  (add copies an installed app's `.desktop` from a picker);
+  `/etc/xdg/autostart` system items list read-only, user files
+  shadow system files of the same name. Disable writes both
+  `Hidden=true` and `X-GNOME-Autostart-enabled=false`; every change
+  is confirmed by re-reading the files.
+Verification: glass-ui + glass-settings compile, qmllint warning
+count unchanged vs HEAD (11, all pre-existing FileDialog-module /
+indexOf in this sandbox), offscreen smoke of Wi-Fi/known, Apps,
+General/login-items, Appearance, Internet Accounts, Desktop & Dock
+and Menu Bar (QtQuick.Dialogs stubbed in /tmp — the module is
+missing in this sandbox, pre-existing), and a C++ harness against
+fake nmcli/xdg tools + temp XDG dirs: 35/35 checks pass (defaults
+read/set/confirm + invalid candidate, login list/disable/enable/
+system-read-only/add/duplicate/remove, known list/auto-join
+off/on/forget/bad-uuid).
