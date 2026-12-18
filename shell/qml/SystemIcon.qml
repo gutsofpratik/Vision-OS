@@ -95,6 +95,9 @@ Canvas {
         else if (n === "eye") { ctx.beginPath(); ctx.moveTo(3, 12);
             ctx.quadraticCurveTo(7.5, 6, 12, 6); ctx.quadraticCurveTo(16.5, 6, 21, 12);
             ctx.quadraticCurveTo(16.5, 18, 12, 18); ctx.quadraticCurveTo(7.5, 18, 3, 12); ctx.stroke(); C(12, 12, 2.8) }
+        else if (n === "capslock") { // up arrow over a bar (the ⇪ key glyph)
+            P([12, 3.5, 18.5, 10.5, 14.8, 10.5, 14.8, 16.5, 9.2, 16.5, 9.2, 10.5, 5.5, 10.5], true);
+            L(6, 20.5, 18, 20.5) }
         else if (n === "warning") { P([12, 4, 21, 19.5, 3, 19.5], true); L(12, 10, 12, 14.2); D(12, 17, 0.9) }
         else if (n === "info") { C(12, 12, 8.5); L(12, 11, 12, 16.2); D(12, 7.6, 0.9) }
         else { C(12, 12, 7) } // unknown name: quiet ring, never a letter
