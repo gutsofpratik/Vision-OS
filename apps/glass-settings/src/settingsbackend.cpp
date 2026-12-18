@@ -5815,10 +5815,12 @@ void SettingsBackend::setFirewallEnabled(bool on) {
 // and honestly labelled "next sign-in" for those apps. GNOME
 // gsettings is not written: no GNOME stack ships in the ISO.
 static QString kioProxyPath() {
-    return QStandardPaths::writableLocation(
-               QStandardPaths::ConfigLocation)
-           + QStringLiteral("/kioslaverc");
+    return configBaseDir() + QStringLiteral("/kioslaverc");
 }
+// NOTE: kioslaverc is read/written with iniGet/iniSet, never
+// QSettings — QSettings IniFormat escapes the space in
+// [Proxy Settings] / "Proxy Config Script" to %20 and quotes
+// comma values, which KConfig does not read back.
 static QString proxyEnvPath() {
     return QStandardPaths::writableLocation(
                QStandardPaths::ConfigLocation)
@@ -5849,21 +5851,22 @@ static QString proxyModeLabel(int type) {
     }
 }
 QVariantMap SettingsBackend::proxySettings() const {
-    QSettings s(kioProxyPath(), QSettings::IniFormat);
-    s.beginGroup(QStringLiteral("Proxy Settings"));
+    const QString path = kioProxyPath();
+    const QString sec = QStringLiteral("Proxy Settings");
     QVariantMap m;
-    m[QStringLiteral("mode")] =
-        proxyModeLabel(s.value(QStringLiteral("ProxyType"), 0).toInt());
+    m[QStringLiteral("mode")] = proxyModeLabel(
+        iniGet(path, sec, QStringLiteral("ProxyType"),
+               QStringLiteral("0")).toInt());
     m[QStringLiteral("http")] = kioToHostPort(
-        s.value(QStringLiteral("httpProxy")).toString());
+        iniGet(path, sec, QStringLiteral("httpProxy"), QString()));
     m[QStringLiteral("https")] = kioToHostPort(
-        s.value(QStringLiteral("httpsProxy")).toString());
+        iniGet(path, sec, QStringLiteral("httpsProxy"), QString()));
     m[QStringLiteral("socks")] = kioToHostPort(
-        s.value(QStringLiteral("socksProxy")).toString());
-    m[QStringLiteral("pacUrl")] =
-        s.value(QStringLiteral("Proxy Config Script")).toString();
+        iniGet(path, sec, QStringLiteral("socksProxy"), QString()));
+    m[QStringLiteral("pacUrl")] = iniGet(
+        path, sec, QStringLiteral("Proxy Config Script"), QString());
     m[QStringLiteral("noProxy")] =
-        s.value(QStringLiteral("NoProxyFor")).toString();
+        iniGet(path, sec, QStringLiteral("NoProxyFor"), QString());
     return m;
 }
 void SettingsBackend::refreshProxy() { emit connectChanged(); }
@@ -5929,12 +5932,11 @@ void SettingsBackend::setProxyMode(const QString& label) {
         emit connectChanged();
         return;
     }
-    QSettings s(kioProxyPath(), QSettings::IniFormat);
-    s.beginGroup(QStringLiteral("Proxy Settings"));
-    s.setValue(QStringLiteral("ProxyType"), types.value(label));
-    s.endGroup(); s.sync();
-    if (s.status() != QSettings::NoError) {
-        m_proxyError = tr("Could not write %1.").arg(kioProxyPath());
+    QString writeError;
+    if (!iniSet(kioProxyPath(), QStringLiteral("Proxy Settings"),
+                QStringLiteral("ProxyType"),
+                QString::number(types.value(label)), writeError)) {
+        m_proxyError = writeError;
         emit connectChanged();
         return;
     }
@@ -5982,26 +5984,32 @@ void SettingsBackend::applyProxy(const QString& http, const QString& https,
     if (!error.isEmpty()) {
         m_proxyError = error; emit connectChanged(); return;
     }
-    QSettings s(kioProxyPath(), QSettings::IniFormat);
-    s.beginGroup(QStringLiteral("Proxy Settings"));
-    s.setValue(QStringLiteral("httpProxy"),
-               hostPortToKio(QStringLiteral("http"), http.trimmed()));
-    s.setValue(QStringLiteral("httpsProxy"),
-               hostPortToKio(QStringLiteral("http"), https.trimmed()));
-    s.setValue(QStringLiteral("socksProxy"),
-               hostPortToKio(QStringLiteral("socks"), socks.trimmed()));
-    s.setValue(QStringLiteral("Proxy Config Script"), pac);
-    s.setValue(QStringLiteral("NoProxyFor"), bypass);
+    const QString sec = QStringLiteral("Proxy Settings");
     const bool manual = !http.trimmed().isEmpty()
                         || !https.trimmed().isEmpty()
                         || !socks.trimmed().isEmpty();
-    if (manual)
-        s.setValue(QStringLiteral("ProxyType"), 1);
-    else if (!pac.isEmpty())
-        s.setValue(QStringLiteral("ProxyType"), 2);
-    s.endGroup(); s.sync();
-    if (s.status() != QSettings::NoError) {
-        m_proxyError = tr("Could not write %1.").arg(kioProxyPath());
+    // Sequential iniSet writes; first failure stops and surfaces,
+    // and the re-read below shows whatever actually landed.
+    const QVector<QPair<QString, QString>> writes = {
+        {QStringLiteral("httpProxy"),
+         hostPortToKio(QStringLiteral("http"), http.trimmed())},
+        {QStringLiteral("httpsProxy"),
+         hostPortToKio(QStringLiteral("http"), https.trimmed())},
+        {QStringLiteral("socksProxy"),
+         hostPortToKio(QStringLiteral("socks"), socks.trimmed())},
+        {QStringLiteral("Proxy Config Script"), pac},
+        {QStringLiteral("NoProxyFor"), bypass}};
+    QString writeError;
+    for (const auto& w : writes)
+        if (!iniSet(kioProxyPath(), sec, w.first, w.second,
+                    writeError))
+            break;
+    if (writeError.isEmpty() && (manual || !pac.isEmpty()))
+        iniSet(kioProxyPath(), sec, QStringLiteral("ProxyType"),
+               manual ? QStringLiteral("1") : QStringLiteral("2"),
+               writeError);
+    if (!writeError.isEmpty()) {
+        m_proxyError = writeError;
         emit connectChanged();
         return;
     }
