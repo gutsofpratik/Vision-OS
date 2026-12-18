@@ -31,7 +31,10 @@
 // No fake state: every toggle/slider shows only what the backend
 // confirmed by re-reading after a change, and every failure surfaces
 // the tool's exact stderr (or "tool not installed") in the pane.
-// Privacy (portal Permission Ledger) is still an honest placeholder.
+//   Focus     -> shared focus/* store, enforced by the shell
+//                notification server (banners, schedule, allowed apps)
+//   Privacy   -> flatpak permission ledger (portal PermissionStore)
+//   Display   -> kscreen-doctor -j (modes/scale/rotation/HDR/mirror)
 // Users/Energy/Printers read real state; their privileged writes
 // (account create/password, logind policy, CUPS admin) stay labelled.
 class SettingsBackend : public QObject {
@@ -214,6 +217,21 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(double nightShiftTemp READ nightShiftTemp NOTIFY wiredChanged)
     Q_PROPERTY(bool nightShiftUntilTomorrow READ nightShiftUntilTomorrow NOTIFY wiredChanged)
     Q_PROPERTY(double pointerSize READ pointerSize NOTIFY wiredChanged)
+    // Focus: modes + active mode from the shared focus/* store the
+    // shell enforces. focusModes: [{id,name,active,custom}]
+    Q_PROPERTY(QString focusActiveMode READ focusActiveMode NOTIFY focusChanged)
+    Q_PROPERTY(QVariantList focusModes READ focusModes NOTIFY focusChanged)
+    Q_PROPERTY(QString focusError READ focusError NOTIFY focusChanged)
+    // Privacy: portal permission ledger via flatpak permission-list
+    // [{table,object,app,permissions}] + exact error surface.
+    Q_PROPERTY(bool privacyBusy READ privacyBusy NOTIFY privacyChanged)
+    Q_PROPERTY(QString privacyError READ privacyError NOTIFY privacyChanged)
+    Q_PROPERTY(QVariantList privacyPermissions READ privacyPermissions NOTIFY privacyChanged)
+    // KScreen outputs [{name,connected,enabled,primary,scale,rotation,
+    // hdr,modes:[{id,width,height,refresh,current}],currentMode,
+    // posX,posY}] from kscreen-doctor -j; empty + displayError when
+    // kscreen-doctor is absent (never invented outputs).
+    Q_PROPERTY(QVariantList kscreenOutputs READ kscreenOutputs NOTIFY displayChanged)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -495,7 +513,42 @@ public:
     Q_INVOKABLE void setNightShiftUntilTomorrow(bool on);
     double pointerSize() const { return m_pointerSize; }
     Q_INVOKABLE void setPointerSize(double v);
+    QString focusActiveMode() const;
+    QVariantList focusModes() const;
+    QString focusError() const { return m_focusError; }
+    Q_INVOKABLE void refreshFocus();
+    // mode: dnd|work|personal|sleep|<custom slug>; on=false clears.
+    Q_INVOKABLE void setFocusActive(const QString& mode, bool on);
+    Q_INVOKABLE bool addFocusMode(const QString& name);
+    Q_INVOKABLE void removeFocusMode(const QString& mode);
+    // key whitelist: scheduleEnabled,scheduleStart,scheduleEnd,
+    // scheduleDays,timeSensitive,hideBadges,dimLockScreen,shareStatus
+    Q_INVOKABLE QVariant focusOption(const QString& mode, const QString& key,
+                                     const QVariant& fallback) const;
+    Q_INVOKABLE void setFocusOption(const QString& mode, const QString& key,
+                                    const QVariant& value);
+    Q_INVOKABLE QStringList focusAllowedApps(const QString& mode) const;
+    Q_INVOKABLE void setFocusAllowedApps(const QString& mode,
+                                         const QStringList& apps);
+    bool privacyBusy() const { return m_privacyBusy; }
+    QString privacyError() const { return m_privacyError; }
+    QVariantList privacyPermissions() const { return m_privacyPerms; }
+    Q_INVOKABLE void refreshPrivacy();
+    // label: Allow|Ask|Deny -> flatpak yes|unset(removed)|no, re-read.
+    Q_INVOKABLE void setPrivacyPermission(const QString& table,
+        const QString& object, const QString& app, const QString& label);
+    Q_INVOKABLE void removePrivacyPermission(const QString& table,
+        const QString& object, const QString& app);
+    QVariantList kscreenOutputs() const { return m_kscreen; }
+    Q_INVOKABLE void refreshKScreen();
+    // verb: mode|scale|rotation|enable|disable|primary|hdr|mirror
+    // value: mode id / scale / normal|left|right|inverted / on|off /
+    //        "" / on|off / target output name ("" = unmirror)
+    Q_INVOKABLE void setKScreen(const QString& output, const QString& verb,
+                                const QString& value);
 signals:
+    void focusChanged();
+    void privacyChanged();
     void wifiChanged();
     void knownWifiChanged();
     void defaultsChanged();
@@ -616,4 +669,9 @@ private:
     double m_dblClick = 0.75;
     bool m_precision = true, m_nightUntil = false;
     double m_nightTemp = 0.5, m_pointerSize = 0.17;
+    QString m_focusError;
+    bool m_privacyBusy = false;
+    QString m_privacyError;
+    QVariantList m_privacyPerms;
+    QVariantList m_kscreen;
 };
