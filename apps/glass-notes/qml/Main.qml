@@ -432,3 +432,127 @@ GlassWindow {
                 Accessible.role: Accessible.Button
                 Accessible.name: styleRow.modelData.label } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        Row { width: parent.width; spacing: 2
+            Repeater { model: [
+                    { label: "B", kind: "bold", tip: qsTr("Bold") },
+                    { label: "I", kind: "italic", tip: qsTr("Italic") },
+                    { label: "U", kind: "underline", tip: qsTr("Underline") },
+                    { label: "S", kind: "strike", tip: qsTr("Strikethrough") } ]
+                ToolBtn { required property var modelData
+                          width: (parent.width - 6) / 4
+                          label: modelData.label; tip: modelData.tip
+                          bold: modelData.kind === "bold"
+                          italic: modelData.kind === "italic"
+                          underline: modelData.kind === "underline"
+                          strike: modelData.kind === "strike"
+                          onClicked: { win.format(modelData.kind)
+                                       win.menuOpen = "" } } } }
+        Row { width: parent.width; spacing: 2
+            Repeater { model: [
+                    { label: qsTr("Bulleted"), kind: "bullet" },
+                    { label: qsTr("Numbered"), kind: "numbered" },
+                    { label: qsTr("Checklist"), kind: "checklist" } ]
+                ToolBtn { required property var modelData
+                          width: (parent.width - 4) / 3
+                          label: modelData.label; tip: modelData.label
+                          onClicked: { win.format(modelData.kind)
+                                       win.menuOpen = "" } } } }
+        Row { width: parent.width; spacing: 2
+            Repeater { model: [
+                    { label: qsTr("Checked"), kind: "checkdone" },
+                    { label: qsTr("Quote"), kind: "quote" },
+                    { label: qsTr("Code"), kind: "code" } ]
+                ToolBtn { required property var modelData
+                          width: (parent.width - 4) / 3
+                          label: modelData.label; tip: modelData.label
+                          onClicked: { win.format(modelData.kind)
+                                       win.menuOpen = "" } } } } }
+    MenuPop { menuId: "table"
+        MenuRow { label: qsTr("Insert Table")
+                  onPicked: { win.format("table"); win.menuOpen = "" } }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        Repeater { model: [
+                { label: qsTr("Add Row Below"), kind: "table-add-row" },
+                { label: qsTr("Add Column Right"), kind: "table-add-col" },
+                { label: qsTr("Delete Row"), kind: "table-del-row" },
+                { label: qsTr("Delete Column"), kind: "table-del-col" } ]
+            MenuRow { required property var modelData
+                      label: modelData.label
+                      onPicked: { win.format(modelData.kind)
+                                  win.menuOpen = "" } } }
+        Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
+               topPadding: 6; bottomPadding: 6
+               text: qsTr("Row and column actions apply to the table your cursor is in.")
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.caption } }
+    MenuPop { menuId: "share"
+        Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
+               topPadding: 6; bottomPadding: 6
+               text: qsTr("Sharing needs an account — not connected yet. Your note stays on this device.")
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.callout } }
+    MenuPop { menuId: "attach"
+        Text { width: parent.width; wrapMode: Text.Wrap; leftPadding: 10
+               topPadding: 6; bottomPadding: 6
+               text: qsTr("Attachments aren't built yet — photos and files can't be added to notes.")
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.callout } }
+    MenuPop { menuId: "note"
+        MenuRow { label: win.selectedNote(win.rev).pinned ? qsTr("Unpin Note")
+                                                          : qsTr("Pin Note")
+                  onPicked: { Notes.togglePin(win.selectedId); win.menuOpen = "" } }
+        MenuRow { label: qsTr("Duplicate Note")
+                  onPicked: { win.menuOpen = ""
+                              var id = Notes.duplicateNote(win.selectedId)
+                              if (id.length > 0) win.openNote(Notes.noteById(id)) } }
+        MenuRow { label: qsTr("Lock Note — not built yet"); enabledRow: false }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        Text { leftPadding: 10; topPadding: 4; bottomPadding: 2
+               text: qsTr("Move to Folder"); color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.subhead
+               font.weight: Font.DemiBold }
+        Repeater { model: Notes.folders
+            MenuRow { required property string modelData
+                      label: modelData
+                      checked: win.selectedNote(win.rev).folder === modelData
+                      onPicked: { Notes.setFolder(win.selectedId, modelData)
+                                  win.menuOpen = "" } } }
+        Rectangle { width: parent.width; height: 1; color: Theme.separator }
+        MenuRow { visible: win.folder !== "Recently Deleted"
+                  label: qsTr("Delete Note"); danger: true
+                  onPicked: { win.menuOpen = ""; Notes.removeNote(win.selectedId)
+                              win.selectAfterRemoval() } }
+        MenuRow { visible: win.folder === "Recently Deleted"
+                  label: qsTr("Restore Note")
+                  onPicked: { win.menuOpen = ""; Notes.restoreNote(win.selectedId)
+                              win.selectAfterRemoval() } }
+        MenuRow { visible: win.folder === "Recently Deleted"
+                  label: qsTr("Delete Forever"); danger: true
+                  onPicked: { win.menuOpen = ""; win.pendingPurge = true
+                              purgeDialog.open() } } }
+
+    // ---- body ---------------------------------------------------------
+    Row {
+        anchors.fill: parent
+
+        // Floating folders sidebar (animated collapse, interruptible)
+        Item {
+            width: win.sidebarOpen ? Theme.sidebarWidth + 16 : 0
+            height: parent.height; clip: true
+            Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                  easing.type: Easing.OutCubic } }
+            GlassSidebar { anchors.fill: parent; anchors.margins: 8
+                opacity: win.sidebarOpen ? 1 : 0
+                Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+                Flickable { anchors.fill: parent; clip: true
+                            contentHeight: sideCol.implicitHeight + 24
+                    Column { id: sideCol
+                             anchors.left: parent.left
+                             anchors.right: parent.right
+                             anchors.top: parent.top; anchors.margins: 12
+                             spacing: 14
+                        Item { width: parent.width; height: 28
+                            Row { anchors.right: parent.right; spacing: 2
+                                GlassIconButton { icon: "folder"; label: qsTr("New folder")
+                                    implicitWidth: 30; implicitHeight: 28
+                                    onClicked: folderField.forceFocus() }
