@@ -248,3 +248,67 @@ Wallpaper › Collection… row, and its stale "wallpaper backend
 lands" text replaced (the picker is live). Search labels all land
 on sidebar panes; subtitles cover all 31. Historical notes above
 that mention the superseded files describe earlier passes.
+
+## Dec 18, 2026 — remaining-backends pass (Task C)
+Pending rows 573 → 512 by the row counter (detail/value mentions
+"pending"); the rest stay labelled. Newly wired, all re-read
+confirmed with verbatim tool errors:
+- **Network (nmcli)**: airplane mode (`radio all`), active
+  addressing (IP/subnet/router/MAC/DNS/search domains in Wi-Fi
+  details, interface, TCP/IP and DNS pages), metered toggle and
+  private Wi-Fi address (cloned-mac-address) on the active profile,
+  Wake-on-LAN on the Ethernet profile, VPN profile list with
+  connect/disconnect, hotspot on/off + SSID/password read-back +
+  band. Importing a VPN profile still goes through
+  `nmcli connection import` (the add form stays labelled).
+- **Sharing**: Remote login (SSH) really starts/stops `sshd` via
+  systemctl (polkit may ask), confirmed by `is-active`, in both
+  Sharing pages. Other sharing toggles stay labelled (no server
+  packages in the ISO list).
+- **Energy**: charge-limit slider writes
+  `charge_control_end_threshold` when the battery exposes it
+  (error names the admin/udev fix when not writable); Prevent
+  automatic sleeping holds a systemd sleep inhibitor via a user
+  unit (also on battery — the row says so).
+- **Date & Time**: automatic time is `timedatectl set-ntp`, time
+  source is read from `timesync-status`, and the closest-city
+  picker became a real time-zone picker (`set-timezone`).
+- **Default apps**: calendar/music/photos via xdg-mime families,
+  terminal via `xdg-terminals.list` + KDE `TerminalApplication`.
+- **Input (kcminputrc/kdeglobals, KWin reconfigure via busctl)**:
+  key repeat rate/delay (Keyboard + Accessibility), Caps Lock
+  xkb option, trackpad tap/natural/tracking and mouse
+  natural/tracking/scroll/precision/scroll-direction written to
+  per-device `[Libinput][vendor][product][name]` sections for
+  detected devices (no device = honest error), double-click
+  interval, pointer size. If KWin is not running the stored value
+  applies at next sign-in; rows say so.
+- **Displays**: Night Shift schedule/until-tomorrow/temperature
+  via kwinrc `[NightColor]` + KWin reconfigure.
+- **Accessibility**: Mono audio via pactl `module-remap-sink`
+  (previous default sink remembered and restored; module unloaded
+  on off).
+- **Printers**: default paper size via `lpoptions -o media=`.
+- **Storage/General/Advanced**: Empty Trash now (confirm dialog),
+  automatic 30-day Trash emptying and automatic update checks as
+  systemd user timers, Export settings writes a secrets-free text
+  file to Documents, serial number from DMI, LUKS + Secure Boot
+  status in Security, Bluetooth connect-automatically = BlueZ
+  trust.
+Verification: glass-ui + glass-settings compile clean (one
+pre-existing capture warning in bluetooth list code); structural
+lint 7 QML 0 errors; pages/subpages JSON parse; every `Backend.*`
+QML reference resolves to a declared property/invokable and every
+real-row key has a delegate handler; C++ harness against fake
+nmcli/systemctl/timedatectl/pactl/lpoptions/xdg tools + temp
+XDG/sysfs/input fixtures: 72/72 checks pass (network addressing/
+metered/private/WoL/VPN/SSH/hotspot/airplane, NTP/time zone, mono
+on/off, paper, charge limit, user units, trash, export, keyboard/
+trackpad/mouse config, Night Shift, default calendar/music/
+photos/terminal). qmllint: 4 warnings, all pre-existing
+(Bluetooth trusted-map access x2, shared-keys indexOf, FileDialog
+selectedFile.toString). Offscreen smoke with fake tools: 13 panes
++ 10 wired subpages stay running, only missing-wallpaper-asset
+lines (shell package not installed in the sandbox). Screenshot QA
+on the ISO/VM is still the coordinator's step. Test hooks (inert when unset): `GLASS_SETTINGS_SYS_ROOT`,
+`GLASS_SETTINGS_PROC_INPUT`.
