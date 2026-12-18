@@ -1,0 +1,22 @@
+# Vision OS glass-contacts package. Monorepo PKGBUILD: builds ../../apps/glass-contacts in place.
+# Build on Arch:  cd packaging/glass-contacts && makepkg -f   (glass-ui first)
+pkgname=glass-contacts
+pkgver=0.1.0
+pkgrel=2
+pkgdesc="Vision OS Contacts: Address book with search"
+arch=('x86_64')
+url="https://trykrafto.xyz"
+license=('GPL-3.0-or-later')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+makedepends=('cmake' 'ninja')
+source=()
+sha256sums=()
+
+build() {
+  cmake -S "$startdir/../../apps/glass-contacts" -B "$srcdir/build" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
+  cmake --build "$srcdir/build"
+}
+package() {
+  DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+}
