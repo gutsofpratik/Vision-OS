@@ -1,0 +1,152 @@
+#include "backend.h"
+#include <QDir>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QHash>
+#include <QImage>
+#include <QImageReader>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QStandardPaths>
+#include <QTransform>
+#include <QDesktopServices>
+#include <QUrl>
+#include <QDateTime>
+#include <QSaveFile>
+#include <algorithm>
+#include <cmath>
+
+PhotosBackend::PhotosBackend(QObject* parent) : QObject(parent) { loadFavourites(); }
+static QString favouritesFile() {
+    return QStandardPaths::writableLocation(QStandardPaths::AppConfigLocation)
+        + QStringLiteral("/favourites.json");
+}
+void PhotosBackend::loadFavourites() {
+    QFile f(favouritesFile());
+    if (!f.open(QIODevice::ReadOnly)) return;
+    QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    for (const QJsonValue& v : doc.array()) if (v.isString()) m_favourites.append(v.toString());
+}
+bool PhotosBackend::saveFavourites() {
+    QDir().mkpath(QFileInfo(favouritesFile()).absolutePath());
+    QSaveFile f(favouritesFile());
+    if (!f.open(QIODevice::WriteOnly)) return false;
+    QJsonArray arr; for (const QString& p : m_favourites) arr.append(p);
+    QByteArray bytes = QJsonDocument(arr).toJson();
+    return f.write(bytes) == bytes.size() && f.commit();
+}
+QString PhotosBackend::picturesDir() const {
+    return QDir::homePath() + QStringLiteral("/Pictures");
+}
+void PhotosBackend::rebuildItems() {
+    m_items.clear();
+    for (const QString& path : m_photos) {
+        QFileInfo info(path);
+        QImageReader reader(path);
+        QSize size = reader.size();
+        double aspect = (size.width() > 0 && size.height() > 0)
+            ? double(size.width()) / double(size.height()) : 1.0;
+        m_items.append(QVariantMap{
+            {QStringLiteral("path"), path},
+            {QStringLiteral("name"), info.fileName()},
+            {QStringLiteral("folder"), info.absolutePath()},
+            {QStringLiteral("width"), size.width()},
+            {QStringLiteral("height"), size.height()},
+            {QStringLiteral("aspect"), qBound(0.35, aspect, 3.2)},
+            {QStringLiteral("sizeKb"), qint64(info.size() / 1024)},
+            {QStringLiteral("modified"), info.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm"))},
+            {QStringLiteral("modifiedEpoch"), info.lastModified().toSecsSinceEpoch()},
+            {QStringLiteral("favourite"), m_favourites.contains(path)},
+            {QStringLiteral("format"), QString::fromLatin1(reader.format()).toUpper()}});
+    }
+}
+void PhotosBackend::refresh() {
+    m_all.clear();
+    QString root = QDir::homePath() + QStringLiteral("/Pictures");
+    QStringList filters{QStringLiteral("*.jpg"), QStringLiteral("*.jpeg"), QStringLiteral("*.png"),
+                        QStringLiteral("*.webp"), QStringLiteral("*.gif"), QStringLiteral("*.bmp")};
+    QDirIterator it(root, filters, QDir::Files, QDirIterator::Subdirectories);
+    while (it.hasNext() && m_all.size() < 5000) m_all.append(it.next());
+    m_all.sort(Qt::CaseInsensitive);
+    m_albums.clear();
+    m_albums.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("All Photos")},
+        {QStringLiteral("path"), QString()}, {QStringLiteral("count"), m_all.size()},
+        {QStringLiteral("cover"), m_all.isEmpty() ? QString() : m_all.first()}});
+    QStringList liveFavourites;
+    for (const QString& p : m_favourites)
+        if (QFileInfo::exists(p)) liveFavourites.append(p);
+    m_albums.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("Favourites")},
+        {QStringLiteral("path"), QStringLiteral("favourites")},
+        {QStringLiteral("count"), liveFavourites.size()},
+        {QStringLiteral("cover"), liveFavourites.isEmpty() ? QString() : liveFavourites.first()}});
+    QString newest;
+    for (const QString& p : m_all)
+        if (newest.isEmpty()
+            || QFileInfo(p).lastModified() > QFileInfo(newest).lastModified())
+            newest = p;
+    m_albums.append(QVariantMap{{QStringLiteral("name"), QStringLiteral("Recents")},
+        {QStringLiteral("path"), QStringLiteral("recents")},
+        {QStringLiteral("count"), qMin(m_all.size(), 200)},
+        {QStringLiteral("cover"), newest}});
+    // One album per immediate subfolder that actually contains photos.
+    QHash<QString, QStringList> byFolder;
+    for (const QString& p : m_all) {
+        QString rel = QDir(root).relativeFilePath(p);
+        QStringList parts = rel.split(QLatin1Char('/'));
+        if (parts.size() > 1) byFolder[parts.first()].append(p);
+    }
+    // Empty subfolders are real albums too (a just-created album must
+    // appear in the sidebar before its first photo lands).
+    for (const QString& d : QDir(root).entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+        if (!byFolder.contains(d)) byFolder[d] = QStringList();
+    QStringList names = byFolder.keys(); names.sort(Qt::CaseInsensitive);
+    for (const QString& name : names)
+        m_albums.append(QVariantMap{{QStringLiteral("name"), name},
+            {QStringLiteral("path"), root + QLatin1Char('/') + name},
+            {QStringLiteral("count"), byFolder[name].size()},
+            {QStringLiteral("cover"), byFolder[name].isEmpty() ? QString() : byFolder[name].first()}});
+    if (!QDir(root).exists())
+        m_status = QStringLiteral("~/Pictures does not exist yet — nothing to show, nothing seeded.");
+    else if (m_all.size() >= 5000 && it.hasNext())
+        m_status = QStringLiteral("Showing the first 5,000 photos — this library is larger than Photos can list yet.");
+    else
+        m_status = QStringLiteral("%1 photos").arg(m_all.size());
+    setAlbum(m_album);
+}
+void PhotosBackend::setAlbum(const QString& albumPath) {
+    m_album = albumPath;
+    if (albumPath.isEmpty()) m_photos = m_all;
+    else if (albumPath == QStringLiteral("favourites")) {
+        m_photos.clear();
+        for (const QString& p : m_favourites) if (QFileInfo::exists(p)) m_photos.append(p);
+    } else if (albumPath == QStringLiteral("recents")) {
+        m_photos = m_all;
+        std::sort(m_photos.begin(), m_photos.end(), [](const QString& a, const QString& b) {
+            return QFileInfo(a).lastModified() > QFileInfo(b).lastModified();
+        });
+        if (m_photos.size() > 200) m_photos = m_photos.mid(0, 200);
+    } else {
+        m_photos.clear();
+        QString prefix = albumPath.endsWith(QLatin1Char('/')) ? albumPath : albumPath + QLatin1Char('/');
+        for (const QString& p : m_all) if (p.startsWith(prefix)) m_photos.append(p);
+    }
+    rebuildItems();
+    emit changed();
+}
+QVariantMap PhotosBackend::metadata(const QString& path) const {
+    QFileInfo info(path);
+    QImageReader reader(path);
+    QSize size = reader.size();
+    return {{QStringLiteral("name"), info.fileName()},
+            {QStringLiteral("folder"), info.absolutePath()},
+            {QStringLiteral("sizeKb"), qint64(info.size() / 1024)},
+            {QStringLiteral("modified"), info.lastModified().toString(QStringLiteral("yyyy-MM-dd HH:mm"))},
+            {QStringLiteral("width"), size.width()}, {QStringLiteral("height"), size.height()},
+            {QStringLiteral("format"), QString::fromLatin1(reader.format()).toUpper()},
+            {QStringLiteral("readable"), reader.canRead()},
+            {QStringLiteral("megapixels"),
+             size.width() > 0 ? QString::number(size.width() * double(size.height()) / 1e6, 'f', 1)
+                              : QString()},
+            {QStringLiteral("path"), path}};
+}
