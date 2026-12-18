@@ -319,3 +319,154 @@ GlassWindow {
             return
         }
         if (act === "neg") {
+            var e = win.justEvaluated ? win.lastRaw : win.expr
+            if (e.length === 0) return
+            win.expr = e.startsWith("-(") && e.endsWith(")")
+                ? e.substring(2, e.length - 1) : "-(" + e + ")"
+            win.justEvaluated = false; win.refreshPreview(); return
+        }
+        if (act === "inv") {
+            var v1 = win.justEvaluated ? win.lastRaw : win.expr
+            if (v1.length) { win.expr = "1/(" + v1 + ")"; win.justEvaluated = false; win.refreshPreview() }
+            return
+        }
+        if (act === "angle") { win.degrees = !win.degrees
+                               win.refreshPreview(); win.savePrefs(); return }
+        if (act === "second") { win.second = !win.second; return }
+        if (act === "mc") { Calc.memoryClear(); return }
+        if (act === "mr") { win.insertText("(" + String(Calc.memory) + ")", true); return }
+        if (act === "ms") { Calc.memoryStore(win.currentValue()); return }
+        if (act === "m+") { Calc.memoryAdd(win.currentValue()); return }
+        if (act === "m-") { Calc.memorySubtract(win.currentValue()); return }
+        if (act === "rand") { win.insertText(String(Math.random().toFixed(6)), true); return }
+        // Postfix / binary sci keys act on the current value: after "="
+        // they continue from the result (x² squares it), never start a
+        // fresh expression beginning "^2". With nothing typed, inert.
+        if (["^2", "^3", "^(1/", "×10^(", ")"].indexOf(act) >= 0) {
+            if (!win.justEvaluated && win.expr.trim().length === 0) return
+            win.insertText(act, false); return
+        }
+        var isOperator = ["+", "-", "×", "÷", "^", "%", "!"].indexOf(act) >= 0
+        // Pressing a second operator replaces the trailing one (mac
+        // behaviour) instead of building "5++" the parser must reject.
+        if (["+", "-", "×", "÷"].indexOf(act) >= 0 && !win.justEvaluated
+                && win.expr.length > 1
+                && ["+", "-", "×", "÷"].indexOf(win.expr.slice(-1)) >= 0) {
+            win.expr = win.expr.slice(0, -1) + act
+            win.pendingOp = act; win.refreshPreview(); return
+        }
+        // One decimal point per number segment.
+        if (act === ".") {
+            var seg = win.expr.split(/[+\-×÷(^]/).pop()
+            if (seg.indexOf(".") >= 0) return
+        }
+        win.pendingOp = isOperator ? act : win.pendingOp
+        if (/^[0-9.]$/.test(act)) win.pendingOp = ""
+        win.insertText(act, !isOperator)
+    }
+
+    // ================= programmer =================
+    function progDisplay() {
+        if (win.progEntry.length) return win.progEntry
+        var v = win.progValue
+        if (win.progBase === 10) return Calc.format(v)
+        return (v >>> 0).toString(win.progBase).toUpperCase()
+    }
+    function progChar() {
+        var v = win.progValue
+        if (win.progUnicode) return v > 31 && v < 0x110000 ? String.fromCodePoint(v) : ""
+        return v > 31 && v < 127 ? String.fromCharCode(v) : ""
+    }
+    function progSetFromEntry() {
+        if (!win.progEntry.length) return
+        var neg = win.progEntry.startsWith("-")
+        var digits = neg ? win.progEntry.substring(1) : win.progEntry
+        var v = parseInt(digits || "0", win.progBase)
+        win.progValue = (neg ? -v : v) | 0
+    }
+    function progApply(op, a, b) {
+        if (op === "+") return (a + b) | 0
+        if (op === "-") return (a - b) | 0
+        if (op === "×") return Math.imul(a, b)
+        if (op === "÷") return b === 0 ? a : (a / b) | 0
+        if (op === "AND") return a & b
+        if (op === "OR") return a | b
+        if (op === "XOR") return a ^ b
+        if (op === "NOR") return ~(a | b)
+        if (op === "X<<Y") return a << (b & 31)
+        if (op === "X>>Y") return a >> (b & 31)
+        return b
+    }
+    function progCommit() {
+        win.progSetFromEntry()
+        if (win.progPending.length) {
+            win.progValue = win.progApply(win.progPending, win.progAcc, win.progValue)
+            win.progPending = ""
+        }
+        win.progEntry = ""; win.progFresh = true
+    }
+    function progPress(act) {
+        var binOps = ["+", "-", "×", "÷", "AND", "OR", "XOR", "NOR", "X<<Y", "X>>Y"]
+        if (/^[0-9A-F]$/.test(act)) {
+            if (parseInt(act, 16) >= win.progBase) return
+            if (win.progFresh) { win.progEntry = ""; win.progFresh = false }
+            // Cap at 32-bit width for the base (8 hex / 10 dec / 11 oct)
+            // so the entry can never disagree with the wrapped value.
+            var maxDigits = win.progBase === 16 ? 8 : win.progBase === 10 ? 10 : 11
+            if (win.progEntry.replace("-", "").length < maxDigits) win.progEntry += act
+            win.progSetFromEntry(); return
+        }
+        if (act === "ac") {
+            win.progValue = 0; win.progEntry = ""; win.progPending = ""
+            win.progAcc = 0; win.progFresh = true; win.errorText = ""
+            win.progStack = []; return
+        }
+        if (act === "back") {
+            win.progEntry = win.progEntry.substring(0, win.progEntry.length - 1)
+            if (win.progEntry.length && win.progEntry !== "-") win.progSetFromEntry()
+            else win.progValue = 0
+            return
+        }
+        if (act === "neg" || act === "NEG") {
+            win.progSetFromEntry(); win.progValue = (-win.progValue) | 0
+            win.progEntry = ""; win.progFresh = true; return
+        }
+        if (act === "NOT") {
+            win.progSetFromEntry(); win.progValue = ~win.progValue
+            win.progEntry = ""; win.progFresh = true; return
+        }
+        if (act === "<<" || act === ">>" || act === "RoL" || act === "RoR") {
+            var hadEntry = win.progEntry.length > 0
+            win.progSetFromEntry()
+            var n = 1
+            // A typed count shifts by that count when an operator is
+            // pending is ambiguous; mac shifts by one per press, so do
+            // exactly that and keep the entry as the value.
+            void hadEntry
+            if (act === "<<") win.progValue = win.progValue << n
+            else if (act === ">>") win.progValue = win.progValue >> n
+            else if (act === "RoL") win.progValue = (win.progValue << n) | (win.progValue >>> (32 - n))
+            else win.progValue = (win.progValue >>> n) | (win.progValue << (32 - n))
+            win.progValue = win.progValue | 0
+            win.progEntry = ""; win.progFresh = true; return
+        }
+        if (binOps.indexOf(act) >= 0) {
+            win.progCommit()
+            win.progAcc = win.progValue; win.progPending = act
+            win.progFresh = true; return
+        }
+        if (act === "(") {
+            // Push the outer context; a typed value with no pending
+            // operator multiplies implicitly: 2(3+4) = 14. A typed
+            // operand WITH a pending operator commits first, so
+            // 2+3(4) keeps the 3: (2+3)×4, not 2+(4).
+            if (win.progPending.length && win.progEntry.length) {
+                win.progCommit()
+                win.progStack = win.progStack.concat(
+                    [{ acc: win.progValue, op: "×" }])
+            } else if (win.progPending.length)
+                win.progStack = win.progStack.concat(
+                    [{ acc: win.progAcc, op: win.progPending }])
+            else if (win.progEntry.length || win.progValue !== 0) {
+                win.progSetFromEntry()
+                win.progStack = win.progStack.concat(
