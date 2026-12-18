@@ -96,6 +96,8 @@ GlassWindow {
                              : ta.selected ? Theme.accent : Theme.text }
         }
         Text { anchors.horizontalCenter: parent.horizontalCenter; y: 40
+               width: parent.width; elide: Text.ElideRight
+               horizontalAlignment: Text.AlignHCenter
                text: ta.label; color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.subhead }
         MouseArea { id: taArea; anchors.fill: parent; hoverEnabled: true
@@ -109,10 +111,13 @@ GlassWindow {
         height: 36
         Rectangle { width: 8; height: 8; radius: 4; y: 3
                     color: parent.dot }
-        Text { x: 14; text: parent.label; color: Theme.text
+        Text { x: 14; width: parent.width - 18; elide: Text.ElideRight
+               text: parent.label; color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: Font.DemiBold }
-        Text { x: 14; y: 20; text: parent.value; color: Theme.muted
+        Text { x: 14; y: 20; width: parent.width - 18
+               elide: Text.ElideRight
+               text: parent.value; color: Theme.muted
                font.family: Theme.font; font.pixelSize: Theme.callout }
     }
     component DetailCell: Item {
@@ -203,8 +208,8 @@ GlassWindow {
             anchors.top: parent.top; anchors.topMargin: 8
             anchors.bottom: parent.bottom; anchors.bottomMargin: 8
             width: win.sidebarVisible ? 248 : 0
-            ListView { id: sidebar; anchors.fill: parent
-                       anchors.margins: 8; clip: true
+            ListView { id: sidebar; width: 232; height: parent.height - 24
+                       x: 8; y: 8; clip: true
                        model: win.sidebarRows()
                 delegate: Item { id: srow; required property var modelData
                     width: sidebar.width
@@ -289,20 +294,23 @@ GlassWindow {
         }
 
         // ---- Detail ----
-        Flickable { x: sidebarPane.x + sidebarPane.width + 12
+        Flickable { id: detailFlick
+                    x: sidebarPane.x + sidebarPane.width + 12
                     width: parent.width - x - 20
                     anchors.top: parent.top; anchors.bottom: parent.bottom
                     clip: true; contentHeight: detailCol.implicitHeight + 48
             Column { id: detailCol; y: 22; width: parent.width; spacing: 20
                 // Gentle crossfade when the selection changes.
-                SequentialAnimation { id: detailFade
-                    NumberAnimation { target: detailCol; property: "opacity"
-                                      to: 0.35; duration: Theme.fadeMs / 2 }
-                    NumberAnimation { target: detailCol; property: "opacity"
-                                      to: 1; duration: Theme.fadeMs } }
+                NumberAnimation { id: detailFade; target: detailCol
+                    property: "opacity"; to: 1; duration: Theme.fadeMs
+                    easing.type: Easing.OutCubic }
                 Connections { target: win
                     function onSelectedKeyChanged() {
-                        if (!Theme.reduceMotion) detailFade.restart() } }
+                        detailFlick.contentY = 0
+                        if (!Theme.reduceMotion) {
+                            detailCol.opacity = 0.35
+                            detailFade.restart()
+                        } } }
                 Text { visible: Disks.error.length > 0
                        width: parent.width; wrapMode: Text.Wrap
                        color: Theme.danger; font.family: Theme.font
@@ -367,6 +375,9 @@ GlassWindow {
                                         border.color: Theme.hairline
                                         border.width: 1
                                 Text { anchors.centerIn: parent
+                                       width: parent.width - 12
+                                       elide: Text.ElideRight
+                                       horizontalAlignment: Text.AlignHCenter
                                        text: win.selected()
                                              ? win.selected().totalText : ""
                                        color: Theme.text
@@ -376,8 +387,10 @@ GlassWindow {
                             Text { width: 118; horizontalAlignment: Text.AlignHCenter
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: 9
-                                   text: qsTr("SHARED BY %1 VOLUME(S)")
-                                             .arg(win.siblingCount(win.selected())) } } }
+                                   text: win.siblingCount(win.selected()) === 1
+                                         ? qsTr("1 VOLUME")
+                                         : qsTr("SHARED BY %1 VOLUMES")
+                                               .arg(win.siblingCount(win.selected())) } } }
                     // Usage bar + legend
                     Column { width: parent.width; spacing: 10
                         Rectangle { width: parent.width; height: 18; radius: 5
@@ -418,7 +431,7 @@ GlassWindow {
                                      value: win.selected()
                                             ? win.selected().otherText : "" }
                             Legend { width: parent.width / 3
-                                     dot: Theme.off; label: qsTr("Free")
+                                     dot: Theme.muted; label: qsTr("Free")
                                      value: win.selected()
                                             ? win.selected().availText : "" } }
                         Text { visible: win.selected() !== null
