@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Store
+Comment=Install apps with a pre-install dry run
+Exec=glass-store
+Icon=org.glassos.Store
+Terminal=false
+Categories=System;PackageManager;
