@@ -57,7 +57,9 @@ GlassWindow {
         accountSheet.open()
     }
     function inviteWhen(inv) {
-        return Calendar.dateLabel(inv.date, "ddd d MMM")
+        var span = inv.endDate && inv.endDate > inv.date
+                 ? " – " + Calendar.dateLabel(inv.endDate, "ddd d MMM") : ""
+        return Calendar.dateLabel(inv.date, "ddd d MMM") + span
              + (inv.time ? " · " + win.fmt12(inv.time)
                            + (inv.endTime ? "–" + win.fmt12(inv.endTime) : "")
                          : " · " + qsTr("All day"))
@@ -96,6 +98,7 @@ GlassWindow {
     property var editorExdates: []       // skipped occurrence dates
     property string editingOccurrenceDate: "" // "" = series/plain edit
     property string editingSeriesDate: ""
+    property int editingSpanDays: 0 // extra days beyond the start date
     property string editScope: "series"  // series | occurrence | following
     property string pendingDeleteScope: "series"
     property string pendingDeleteOccurrence: ""
@@ -139,8 +142,17 @@ GlassWindow {
         return t.substring(3, 5) === "00" ? t.substring(0, 2) : t
     }
     function timeRange(ev) {
-        if (!ev.time) return qsTr("All day")
-        return ev.endTime ? ev.time + " – " + ev.endTime : ev.time
+        var base = !ev.time ? qsTr("All day")
+                 : ev.endTime ? ev.time + " – " + ev.endTime : ev.time
+        if (!ev.isMultiDay) return base
+        // Multi-day: name the covered range, plus which day of the
+        // span this view is showing when the backend annotated it.
+        var range = Calendar.dateLabel(ev.date, "d MMM") + " – "
+                  + Calendar.dateLabel(ev.endDate, "d MMM")
+        if (ev.spanIndex !== undefined)
+            range += " · " + qsTr("day %1 of %2")
+                         .arg(ev.spanIndex + 1).arg(ev.spanDays)
+        return base + " · " + range
     }
     function isReminderEv(ev) {
         return ev.notes && ev.notes.indexOf("[Reminder]") === 0
@@ -226,7 +238,9 @@ GlassWindow {
             var evs = win.dayEvents(dates[c], token)
             var timed = []
             for (var i = 0; i < evs.length; i++)
-                if (evs[i].time) timed.push(evs[i])
+                // Multi-day events live in the all-day strip (macOS
+                // grammar), never as a timed block on each day.
+                if (evs[i].time && !evs[i].isMultiDay) timed.push(evs[i])
             for (var j = 0; j < timed.length; j++) {
                 var s = win.minutes(timed[j].time)
                 var e = Math.max(s + 30, win.minutes(timed[j].endTime))
@@ -348,7 +362,9 @@ GlassWindow {
         win.editingId = ""
         win.editorColor = "blue"
         win.editorAllDay = !time
+        win.editingSpanDays = 0
         evTitle.text = ""; evDate.text = date || win.selected
+        evEndDate.text = evDate.text
         evStart.text = time || "09:00"
         evEnd.text = time ? win.plusHour(time) : "10:00"
         evLocation.text = ""; evNotes.text = ""
@@ -378,6 +394,10 @@ GlassWindow {
         }
         if (win.isReminderEv(ev)) win.editorType = "reminder"
         evTitle.text = ev.title; evDate.text = ev.date
+        evEndDate.text = ev.endDate && ev.endDate > ev.date
+                       ? ev.endDate : ev.date
+        win.editingSpanDays = Calendar.daysBetween(evDate.text,
+                                                   evEndDate.text)
         evStart.text = ev.time || "09:00"
         evEnd.text = ev.endTime || "10:00"
         evLocation.text = ev.location || ""; evNotes.text = ev.notes || ""
@@ -396,13 +416,13 @@ GlassWindow {
                 win.editorAllDay ? "" : evEnd.text,
                 evLocation.text, evNotes.text, win.editorColor,
                 rrule, win.editorExdates, win.editScope,
-                win.editingOccurrenceDate)
+                win.editingOccurrenceDate, evEndDate.text)
         else
             ok = Calendar.addEventEx(evTitle.text, evDate.text,
                 win.editorAllDay ? "" : evStart.text,
                 win.editorAllDay ? "" : evEnd.text,
                 evLocation.text, evNotes.text, win.editorColor,
-                rrule, win.editorExdates).length > 0
+                rrule, win.editorExdates, evEndDate.text).length > 0
         if (ok) { win.selectDate(evDate.text); editor.close(); win.inspectorOpen = false }
     }
     function askDelete() {
@@ -1253,7 +1273,10 @@ GlassWindow {
                                                    anchors.rightMargin: 4
                                                    anchors.verticalCenter: parent.verticalCenter
                                                    text: (pill.modelData.rrule ? "↻ " : "")
-                                                         + (pill.modelData.time
+                                                         + (pill.modelData.isMultiDay
+                                                            && !pill.modelData.isSpanStart
+                                                          ? "… "
+                                                          : pill.modelData.time
                                                           ? win.compactTime(pill.modelData.time) + " " : "")
                                                          + pill.modelData.title
                                                    color: Theme.text; font.family: Theme.font
@@ -1330,7 +1353,8 @@ GlassWindow {
                         height: Math.max(30, Math.min(3, Math.max.apply(null,
                             timeline.dates.map(function(d) {
                                 return win.dayEvents(d, win.rev).filter(
-                                    function(e) { return !e.time }).length
+                                    function(e) { return !e.time
+                                                       || e.isMultiDay }).length
                             }).concat([1]))) * 22 + 8)
                         Behavior on height { NumberAnimation {
                             duration: Theme.springMs; easing.type: Easing.OutCubic } }
@@ -1345,7 +1369,8 @@ GlassWindow {
                                 width: timeline.colW; height: allDayRow.height; clip: true
                                 Column { anchors.fill: parent; anchors.margins: 2; spacing: 2
                                     Repeater { model: win.dayEvents(ad.modelData, win.rev)
-                                                       .filter(function(e) { return !e.time })
+                                                       .filter(function(e) { return !e.time
+                                                                                 || e.isMultiDay })
                                         Rectangle { id: adPill; required property var modelData
                                             width: parent.width - 4; height: 20; radius: 5
                                             border.width: 1
@@ -1358,7 +1383,17 @@ GlassWindow {
                                                 Theme.dark ? 0.32 : 0.22)
                                             Text { anchors.fill: parent; anchors.leftMargin: 7
                                                    verticalAlignment: Text.AlignVCenter
-                                                   text: adPill.modelData.title
+                                                   text: (adPill.modelData.isMultiDay
+                                                          && !adPill.modelData.isSpanStart
+                                                        ? "… " : "")
+                                                         + (adPill.modelData.time
+                                                            && adPill.modelData.isSpanStart
+                                                          ? win.compactTime(adPill.modelData.time) + " " : "")
+                                                         + adPill.modelData.title
+                                                         + (adPill.modelData.isMultiDay
+                                                            && adPill.modelData.isSpanEnd
+                                                            && adPill.modelData.endTime
+                                                          ? " –" + win.compactTime(adPill.modelData.endTime) : "")
                                                    color: Theme.text; font.family: Theme.font
                                                    font.pixelSize: 11; elide: Text.ElideRight }
                                             MouseArea { id: adArea; anchors.fill: parent
@@ -1734,7 +1769,12 @@ GlassWindow {
                         Item { width: parent.width; height: 24
                             Row { width: parent.width
                                 Text { width: parent.width - 150
+                                    elide: Text.ElideRight
                                     text: Calendar.dateLabel(evDate.text, "dddd, d MMMM yyyy")
+                                          + (evEndDate.text > evDate.text
+                                             ? " – " + Calendar.dateLabel(
+                                                   evEndDate.text, "d MMMM yyyy")
+                                             : "")
                                     color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Text { width: 150; horizontalAlignment: Text.AlignRight
                                     text: win.editorAllDay ? qsTr("All day")
@@ -1745,10 +1785,11 @@ GlassWindow {
                             Accessible.role: Accessible.Button
                             Accessible.name: qsTr("Edit date and time") }
                         Item { width: parent.width; clip: true
-                            height: win.dateFieldsOpen ? 32 : 0
+                            height: win.dateFieldsOpen ? 70 : 0
                             Behavior on height { NumberAnimation {
                                 duration: Theme.springMs
                                 easing.type: Easing.OutCubic } }
+                        Column { width: parent.width; spacing: 6
                         Row { width: parent.width; spacing: 6
                             Field { id: insDate; width: 104; text: evDate.text
                                 placeholder: "YYYY-MM-DD"
@@ -1758,7 +1799,26 @@ GlassWindow {
                                 onTextChanged: evStart.text = text }
                             Field { width: 70; text: evEnd.text; placeholder: "10:00"
                                 visible: !win.editorAllDay
-                                onTextChanged: evEnd.text = text } } }
+                                onTextChanged: evEnd.text = text } }
+                        Row { width: parent.width; spacing: 6
+                            Text { width: 44; height: 32
+                                verticalAlignment: Text.AlignVCenter
+                                text: qsTr("Ends"); color: Theme.muted
+                                font.family: Theme.font
+                                font.pixelSize: Theme.fontSize }
+                            Field { id: insEndDate; width: 104
+                                text: evEndDate.text
+                                placeholder: "YYYY-MM-DD"
+                                onTextChanged: evEndDate.text = text }
+                            Text { height: 32
+                                verticalAlignment: Text.AlignVCenter
+                                text: evEndDate.text > evDate.text
+                                      ? qsTr("%1 days").arg(
+                                            Calendar.daysBetween(
+                                                evDate.text, evEndDate.text) + 1)
+                                      : qsTr("Same day")
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.callout } } } }
                         Row { width: parent.width
                             Text { width: parent.width - 54; height: 26
                                 verticalAlignment: Text.AlignVCenter
@@ -1951,7 +2011,11 @@ GlassWindow {
                                     // occurrence date.
                                     evDate.text = value === "series"
                                         ? win.editingSeriesDate
-                                        : win.editingOccurrenceDate } }
+                                        : win.editingOccurrenceDate
+                                    // Keep the same span from the
+                                    // newly shown start date.
+                                    evEndDate.text = Calendar.addDays(
+                                        evDate.text, win.editingSpanDays) } }
                             Text { width: parent.width; wrapMode: Text.Wrap
                                 visible: win.editScope === "occurrence"
                                 text: qsTr("Only this occurrence changes; the rest of the series keeps its repeat rule.")
@@ -2085,7 +2149,8 @@ GlassWindow {
                                 win.editorAllDay ? "" : evStart.text,
                                 win.editorAllDay ? "" : evEnd.text,
                                 insLocation.text, insNotes.text,
-                                win.editorColor, win.buildRRule(), [])
+                                win.editorColor, win.buildRRule(), [],
+                                evEndDate.text)
                             if (id.length > 0) win.inspectorOpen = false } } }
                 Row { width: parent.width; spacing: 8
                     GlassButton { label: qsTr("Cancel")
@@ -2207,14 +2272,26 @@ GlassWindow {
                     placeholder: qsTr("Event title")
                     onAccepted: win.saveEvent() }
             Row { width: parent.width; spacing: 10
-                Column { width: 150; spacing: 4
+                Column { width: 140; spacing: 4
                     SectionLabel { text: qsTr("Date") }
                     Field { id: evDate; width: parent.width
                             placeholder: "YYYY-MM-DD" } }
-                Column { width: parent.width - 160; spacing: 4
+                Column { width: 140; spacing: 4
+                    SectionLabel { text: qsTr("Ends") }
+                    Field { id: evEndDate; width: parent.width
+                            placeholder: "YYYY-MM-DD" } }
+                Column { width: parent.width - 300; spacing: 4
                     SectionLabel { text: qsTr("Day") }
                     Text { height: 30; verticalAlignment: Text.AlignVCenter
+                           width: parent.width; elide: Text.ElideRight
                            text: Calendar.dateLabel(evDate.text, "dddd, d MMMM yyyy")
+                                 + (evEndDate.text > evDate.text
+                                    ? " – " + Calendar.dateLabel(
+                                          evEndDate.text, "d MMMM yyyy")
+                                      + " · " + qsTr("%1 days").arg(
+                                          Calendar.daysBetween(
+                                              evDate.text, evEndDate.text) + 1)
+                                    : "")
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } } }
             Row { width: parent.width; spacing: 10
@@ -2328,7 +2405,9 @@ GlassWindow {
                             win.editScope = value
                             evDate.text = value === "series"
                                 ? win.editingSeriesDate
-                                : win.editingOccurrenceDate } } } }
+                                : win.editingOccurrenceDate
+                            evEndDate.text = Calendar.addDays(
+                                evDate.text, win.editingSpanDays) } } } }
             Column { width: parent.width; spacing: 6
                 SectionLabel { text: qsTr("Notes") }
                 Rectangle { width: parent.width; height: 76
