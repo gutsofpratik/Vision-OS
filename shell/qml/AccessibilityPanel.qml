@@ -8,7 +8,9 @@ import GlassShell
 // watcher). Only features checked in Settings appear, and every
 // toggle drives the real store: Screen reader = kaccessrc + Orca
 // autostart (System), Zoom = KWin zoom effect (kwinrc, System),
-// Reduce motion = the shared a11y key Theme reads. Type to speak
+// Colour filters = KWin colour-blindness correction (kwinrc,
+// System, same store as the Settings row), Reduce motion = the
+// shared a11y key Theme reads. Type to speak
 // shows its field only while that row is on; Enter/Speak speaks
 // via spd-say/espeak (System.speakTyped, gated there too).
 // Opened from the menu-bar accessibility icon or Search actions.
@@ -25,13 +27,16 @@ Window {
         damping: Theme.springDamping; epsilon: 0.25 } }
     property bool showScreenReader: false
     property bool showZoom: true
+    property bool showColourFilters: false
     property bool showReduceMotion: false
     property bool typeToSpeak: false
     property bool screenReaderOn: false
     property bool zoomOn: false
+    property bool colourFiltersOn: false
     property string status: ""
     readonly property bool anyShortcut: win.showScreenReader
-        || win.showZoom || win.showReduceMotion
+        || win.showZoom || win.showColourFilters
+        || win.showReduceMotion
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
         return v === true || v === "true" || v === 1 || v === "1"
@@ -44,12 +49,15 @@ Window {
         win.showScreenReader = win.pref(
             "a11y-shortcut-screen-reader", false)
         win.showZoom = win.pref("a11y-shortcut-zoom", true)
+        win.showColourFilters = win.pref(
+            "a11y-shortcut-colour-filters", false)
         win.showReduceMotion = win.pref(
             "a11y-shortcut-reduce-motion", false)
         win.typeToSpeak = win.pref("accessibility-type-to-speak",
                                    false)
         win.screenReaderOn = System.screenReaderEnabled()
         win.zoomOn = System.zoomEffectEnabled()
+        win.colourFiltersOn = System.colourFiltersEnabled()
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
@@ -112,6 +120,16 @@ Window {
                 onToggled: value => {
                     if (!System.setZoomEffect(value))
                         win.status = "Zoom couldn't change"
+                    else win.status = ""
+                    win.refreshPrefs() } }
+            ToggleTile { width: parent.width
+                visible: win.showColourFilters
+                label: "Colour filters"
+                subtitle: "KWin colour-blindness correction"
+                icon: "eye"; on: win.colourFiltersOn
+                onToggled: value => {
+                    if (!System.setColourFilters(value))
+                        win.status = "Colour filters couldn't change"
                     else win.status = ""
                     win.refreshPrefs() } }
             ToggleTile { width: parent.width
