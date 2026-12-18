@@ -454,7 +454,7 @@ Window {
             Behavior on opacity { NumberAnimation {
                 duration: win.reduceMotion ? 0 : 280; easing.type: Easing.OutQuint } }
             width: 292; radius: 23; color: win.panelGlass
-            border.color: password.activeFocus ? Theme.accent : win.glassEdge
+            border.color: password.activeFocus ? Theme.focusRing : win.glassEdge
             border.width: password.activeFocus ? 1.5 : 1
             anchors.horizontalCenter: parent.horizontalCenter
             SystemIcon { anchors.left: parent.left; anchors.leftMargin: 15
