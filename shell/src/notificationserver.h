@@ -44,6 +44,18 @@ class NotificationAdaptor;
 // "when the display is sleeping" row allows them.
 // Login items: a new ~/.config/autostart entry posts a banner
 // when Settings > Login Items > Notify is on (default).
+// Screen sharing / mirroring (Settings > Notifications): while a
+// screencast (PipeWire Stream/Output/Video node from KWin/the
+// portal), a mirrored output pair (kscreen-doctor: two enabled
+// outputs at one position) or a remote-desktop server (wayvnc /
+// gnome-remote-desktop process) is active, "Hide previews while
+// screen sharing" blanks notification bodies on every shell
+// surface and "When mirroring or sharing the display" off holds
+// non-critical banners until sharing ends (critical still
+// banners, preview-hidden). Detection polls every 5s and only
+// while a pref needs it; a missing tool means "not sharing",
+// never a guessed hold. GLASS_SHELL_SHARING_FIXTURE=1/0 is the
+// harness fixture hook (same pattern as the IIO/backlight ones).
 class NotificationServer : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Notifications)
@@ -130,6 +142,7 @@ private:
         QString grouping = QStringLiteral("Automatic");
         bool summaryHeld = false;  // waiting for the hourly summary
         bool sleepHeld = false;    // waiting for the display to wake
+        bool sharingHeld = false;  // waiting for sharing to end
     };
     struct AppPolicy {
         bool allow = true;
@@ -151,7 +164,13 @@ private:
     void seedDemoIfRequested();
     void reloadFocus();          // shared store -> effective mode
     bool displaySleeping() const;
-    void releaseHeld(bool summary, bool sleep);
+    void releaseHeld(bool summary, bool sleep, bool sharing = false);
+    // Sharing/mirroring detection (see header note): async poll,
+    // cached in m_sharingActive; transitions pull/release banners
+    // and re-render previews.
+    void pollSharing();
+    void setSharingActive(bool active);
+    void pullSharingBanners();
     void checkLoginItems();
     bool breakthrough(const Item& it) const;
     void speakAnnouncement(const Item& it) const;
@@ -166,6 +185,11 @@ private:
     bool m_scheduledSummary = false;
     int m_summaryIntervalHours = 1; // Settings > Summary schedule
     bool m_allowWhileSleeping = false;
+    bool m_hidePreviewsSharing = true;
+    bool m_allowWhileSharing = false;
+    bool m_sharingActive = false;
+    bool m_sharingPollBusy = false;
+    int m_tickCount = 0;
     int m_lastSummaryHour = -1;
     QFileSystemWatcher m_autostartWatcher;
     QSet<QString> m_knownAutostart;
