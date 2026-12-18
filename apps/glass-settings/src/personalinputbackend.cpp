@@ -348,6 +348,10 @@ static QString etcRoot() {
     const QString env = qEnvironmentVariable("GLASS_SETTINGS_ETC_ROOT");
     return env.isEmpty() ? QStringLiteral("/etc") : env;
 }
+static QString sysRoot() {
+    const QString env = qEnvironmentVariable("GLASS_SETTINGS_SYS_ROOT");
+    return env.isEmpty() ? QStringLiteral("/sys") : env;
+}
 struct SnapshotList {
     bool ok = false;
     QString error;
@@ -810,6 +814,80 @@ void PersonalInputBackend::readAll() {
         } else {
             m_secretService = tr("Not running");
         }
+    }
+
+    // Secret-service collections/items (counts only, via busctl
+    // get-property; nothing is unlocked and no secret is read).
+    if (QStandardPaths::findExecutable(QStringLiteral("busctl"))
+            .isEmpty()) {
+        m_secretCollections = tr("Unknown — busctl not installed");
+    } else {
+        QString out, err;
+        if (!runCapture(
+                QStringLiteral("busctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("get-property"),
+                 QStringLiteral("org.freedesktop.secrets"),
+                 QStringLiteral("/org/freedesktop/secrets"),
+                 QStringLiteral("org.freedesktop.Secret.Service"),
+                 QStringLiteral("Collections")},
+                out, err, 3000)) {
+            m_secretCollections = tr("Not running");
+        } else {
+            static const QRegularExpression pathRe(
+                QStringLiteral("\"(/org/freedesktop/secrets/"
+                               "[^\"]+)\""));
+            QStringList collections;
+            auto it = pathRe.globalMatch(out);
+            while (it.hasNext()) collections << it.next().captured(1);
+            int items = 0;
+            for (const QString& collection : collections) {
+                QString itemOut, itemErr;
+                if (!runCapture(
+                        QStringLiteral("busctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("get-property"),
+                         QStringLiteral("org.freedesktop.secrets"),
+                         collection,
+                         QStringLiteral(
+                             "org.freedesktop.Secret.Collection"),
+                         QStringLiteral("Items")},
+                        itemOut, itemErr, 3000))
+                    continue;
+                auto itemIt = pathRe.globalMatch(itemOut);
+                while (itemIt.hasNext()) {
+                    itemIt.next();
+                    ++items;
+                }
+            }
+            m_secretCollections =
+                tr("%1 collection(s) · %2 item(s)")
+                    .arg(collections.size()).arg(items);
+        }
+    }
+
+    // Archive-unused timer (systemd user) + hid_apple fnmode.
+    m_archiveUnused = false;
+    if (QFile::exists(configDir()
+                      + QStringLiteral("/systemd/user/"
+                                       "glass-archive-unused.timer"))) {
+        QString out, err;
+        m_archiveUnused = runCapture(
+            QStringLiteral("systemctl"),
+            {QStringLiteral("--user"), QStringLiteral("is-enabled"),
+             QStringLiteral("glass-archive-unused.timer")},
+            out, err, 3000)
+            && out == QStringLiteral("enabled");
+    }
+    m_fnStandardKeys = false;
+    {
+        QFile fnmode(sysRoot()
+                     + QStringLiteral("/module/hid_apple/parameters/"
+                                      "fnmode"));
+        if (fnmode.open(QIODevice::ReadOnly))
+            m_fnStandardKeys =
+                QString::fromUtf8(fnmode.readAll()).trimmed()
+                == QStringLiteral("2");
     }
 
     // Saved Wi-Fi profiles (count only; secrets are not read).
@@ -2080,4 +2158,122 @@ void PersonalInputBackend::setEfiBootNext(const QString& label) {
                  "the normal BootOrder applies again.").arg(label);
         emit changed();
     }
+}
+
+static QString archiveUnit(const QString& ext) {
+    return configDir()
+        + QStringLiteral("/systemd/user/glass-archive-unused.") + ext;
+}
+void PersonalInputBackend::setArchiveUnused(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    if (on) {
+        const QString flatpak =
+            QStandardPaths::findExecutable(QStringLiteral("flatpak"));
+        if (flatpak.isEmpty()) {
+            fail(tr("Flatpak is not installed, so unused runtimes "
+                    "cannot be archived."));
+            return;
+        }
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision archive unused Flatpak "
+            "runtimes\n\n[Service]\nType=oneshot\n"
+            "ExecStart=%1 uninstall --user --unused -y\n")
+            .arg(flatpak);
+        const QString timer = QStringLiteral(
+            "[Unit]\nDescription=Vision archive unused Flatpak "
+            "runtimes monthly\n\n[Timer]\nOnCalendar=monthly\n"
+            "Persistent=true\n\n[Install]\n"
+            "WantedBy=timers.target\n");
+        if (!writeText(archiveUnit(QStringLiteral("service")),
+                       service, error)
+            || !writeText(archiveUnit(QStringLiteral("timer")),
+                          timer, error)) {
+            fail(error); return;
+        }
+        QString out;
+        if (!runTool(QStringLiteral("systemctl"),
+                     {QStringLiteral("--user"),
+                      QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         QStringLiteral("glass-archive-unused.timer")},
+                        out)) {
+            QFile::remove(archiveUnit(QStringLiteral("service")));
+            QFile::remove(archiveUnit(QStringLiteral("timer")));
+            fail(tr("systemd could not enable the archive-unused "
+                    "timer: %1").arg(out));
+            return;
+        }
+    } else {
+        QString out;
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"), QStringLiteral("disable"),
+                 QStringLiteral("--now"),
+                 QStringLiteral("glass-archive-unused.timer")}, out);
+        QFile::remove(archiveUnit(QStringLiteral("service")));
+        QFile::remove(archiveUnit(QStringLiteral("timer")));
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out);
+    }
+    readAll();
+    if (m_archiveUnused != on)
+        fail(tr("Archive-unused timer did not re-read as written."));
+    else emit changed();
+}
+
+void PersonalInputBackend::setFnStandardKeys(bool on) {
+    m_error.clear(); m_status.clear();
+    const QString fnmodePath = sysRoot()
+        + QStringLiteral("/module/hid_apple/parameters/fnmode");
+    if (!QFile::exists(fnmodePath)) {
+        fail(tr("The hid_apple driver is not loaded, so there is "
+                "no Apple keyboard function-key mode to set on "
+                "this computer."));
+        return;
+    }
+    if (QStandardPaths::findExecutable(QStringLiteral("pkexec"))
+            .isEmpty()) {
+        fail(tr("pkexec is not installed, so administrator "
+                "approval cannot be asked for the keyboard "
+                "change."));
+        return;
+    }
+    const QString value = on ? QStringLiteral("2")
+                             : QStringLiteral("1");
+    QString cache = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    if (cache.isEmpty()) cache = QDir::tempPath();
+    QDir().mkpath(cache);
+    const QString tmpConf =
+        cache + QStringLiteral("/hid_apple.conf");
+    QString error;
+    if (!writeText(tmpConf,
+                   QStringLiteral("options hid_apple fnmode=%1\n")
+                       .arg(value),
+                   error)) {
+        fail(error); return;
+    }
+    QString out, err;
+    if (!runCapture(
+            QStringLiteral("pkexec"),
+            {QStringLiteral("sh"), QStringLiteral("-c"),
+             QStringLiteral("printf %s \"$1\" > \"$2\" && "
+                            "install -D -m 0644 \"$3\" \"$4\""),
+             QStringLiteral("sh"), value, fnmodePath, tmpConf,
+             etcRoot() + QStringLiteral("/modprobe.d/hid_apple.conf")},
+            out, err, 120000)) {
+        fail(tr("Setting the function-key mode failed: %1")
+                 .arg(err.isEmpty() ? out : err));
+        return;
+    }
+    readAll();
+    if (m_fnStandardKeys != on)
+        fail(tr("Function-key mode was set to fnmode=%1, but "
+                "hid_apple still reports it %2.")
+                 .arg(value, m_fnStandardKeys ? tr("on") : tr("off")));
+    else emit changed();
 }

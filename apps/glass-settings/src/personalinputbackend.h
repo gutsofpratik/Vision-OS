@@ -77,6 +77,13 @@
 //   Startup disk                 -> efibootmgr BootNext (one-time
 //     next boot, one pkexec, re-read confirmed); not-EFI or a
 //     missing efibootmgr shows as Not available with its error.
+//   All passwords                -> secret-service collection/item
+//     counts over D-Bus (busctl); nothing is unlocked or read.
+//   Archive unused apps          -> monthly systemd user timer
+//     running flatpak uninstall --user --unused.
+//   Standard function keys       -> hid_apple fnmode sysfs +
+//     /etc/modprobe.d persistence (Apple keyboards only; absent
+//     driver fails honestly).
 //   Import settings              -> applies the file Export settings
 //     writes (~/Documents/vision-settings-export.txt) back into
 //     the two QSettings stores it was dumped from.
@@ -174,6 +181,11 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(QStringList efiBootOptions READ efiBootOptions
                NOTIFY changed)
     Q_PROPERTY(QString efiBootNext READ efiBootNext NOTIFY changed)
+    Q_PROPERTY(QString secretCollections READ secretCollections
+               NOTIFY changed)
+    Q_PROPERTY(bool archiveUnused READ archiveUnused NOTIFY changed)
+    Q_PROPERTY(bool fnStandardKeys READ fnStandardKeys
+               NOTIFY changed)
     Q_PROPERTY(QString secretService READ secretService NOTIFY changed)
     Q_PROPERTY(QString wifiProfiles READ wifiProfiles NOTIFY changed)
     Q_PROPERTY(QString dragStyle READ dragStyle NOTIFY changed)
@@ -234,6 +246,9 @@ public:
     QString rootVolume() const { return m_rootVolume; }
     QStringList efiBootOptions() const { return m_efiBootOptions; }
     QString efiBootNext() const { return m_efiBootNext; }
+    QString secretCollections() const { return m_secretCollections; }
+    bool archiveUnused() const { return m_archiveUnused; }
+    bool fnStandardKeys() const { return m_fnStandardKeys; }
     QString secretService() const { return m_secretService; }
     QString wifiProfiles() const { return m_wifiProfiles; }
     QString dragStyle() const { return m_dragStyle; }
@@ -295,6 +310,8 @@ public:
     // label from efiBootOptions ("Default (BootOrder)" clears
     // BootNext; "Boot0001 · Name" sets it for the next boot only).
     Q_INVOKABLE void setEfiBootNext(const QString& label);
+    Q_INVOKABLE void setArchiveUnused(bool on);
+    Q_INVOKABLE void setFnStandardKeys(bool on);
     // Apply ~/Documents/vision-settings-export.txt (see header).
     Q_INVOKABLE void importSettings();
 signals:
@@ -326,5 +343,7 @@ private:
     QString m_backupAuto, m_lastBackup, m_oldestBackup, m_rootVolume;
     QStringList m_efiBootOptions;
     QString m_efiBootNext, m_efiError;
+    QString m_secretCollections;
+    bool m_archiveUnused = false, m_fnStandardKeys = false;
     bool m_tiledMargins = false;
 };
