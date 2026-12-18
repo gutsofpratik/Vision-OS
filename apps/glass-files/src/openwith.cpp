@@ -318,7 +318,7 @@ QStringList expandExec(const App& app, const QStringList& files) {
     QStringList urls;
     for (const QString& f : files)
         urls.append(QUrl::fromLocalFile(QFileInfo(f).absoluteFilePath())
-                        .toString());
+                        .toString(QUrl::FullyEncoded));
     QStringList argv;
     bool sawFileCode = false;
     for (const QString& token : tokeniseExec(app.exec)) {
