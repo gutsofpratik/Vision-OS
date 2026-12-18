@@ -450,3 +450,108 @@ GlassWindow {
                         Text { visible: Weather.places.length === 0
                                width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize; lineHeight: 1.35
+                               leftPadding: 4
+                               text: qsTr("No places yet. Search to add one.") }
+                        Repeater { model: Weather.places
+                            Rectangle { id: placeCard
+                                required property var modelData
+                                required property int index
+                                readonly property bool sel:
+                                    Weather.selectedIndex === placeCard.index
+                                width: sideCol.width; height: 84; radius: 14; clip: true
+                                scale: cardArea.containsMouse ? 1.02 : 1
+                                Behavior on scale { NumberAnimation {
+                                    duration: Theme.springMs
+                                    easing.type: Easing.OutCubic } }
+                                border.width: placeCard.sel ? 2 : 1
+                                border.color: placeCard.sel ? "white"
+                                              : Qt.rgba(1,1,1,0.25)
+                                Behavior on border.color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
+                                Accessible.role: Accessible.ListItem
+                                Accessible.name: placeCard.modelData.name
+                                    + ", " + placeCard.modelData.region
+                                gradient: Gradient {
+                                    GradientStop { position: 0
+                                        color: placeCard.modelData.hasData
+                                            && placeCard.modelData.kind === "cloud"
+                                            ? "#7d8a96" : "#2b7fb8" }
+                                    GradientStop { position: 1
+                                        color: placeCard.modelData.hasData
+                                            && placeCard.modelData.kind === "cloud"
+                                            ? "#a7b2ba" : "#5aa7d4" } }
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
+                                Column { anchors.left: parent.left
+                                         anchors.leftMargin: 12
+                                         anchors.verticalCenter: parent.verticalCenter
+                                         width: 118; spacing: 2
+                                    Text { text: placeCard.modelData.name
+                                           width: parent.width
+                                           elide: Text.ElideRight
+                                           color: "white"
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.title3
+                                           font.weight: Font.DemiBold }
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           color: Qt.rgba(1,1,1,0.8)
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.subhead
+                                           // Reference: place-local time
+                                           // (region when no forecast yet).
+                                           text: placeCard.modelData.hasData
+                                               ? win.placeTime(placeCard.modelData)
+                                                 + (win.clockTick, "")
+                                               : placeCard.modelData.region }
+                                    Item { width: 1; height: 8 }
+                                    Text { color: Qt.rgba(1,1,1,0.9)
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.subhead
+                                           width: parent.width
+                                           elide: Text.ElideRight
+                                           text: placeCard.modelData.hasData
+                                               ? placeCard.modelData.condition
+                                                 + (placeCard.modelData.stale
+                                                        ? qsTr(" · stale") : "")
+                                               : qsTr("No forecast yet") } }
+                                Column { anchors.right: parent.right
+                                         anchors.rightMargin: 12
+                                         anchors.verticalCenter: parent.verticalCenter
+                                         spacing: 0
+                                    Text { anchors.right: parent.right
+                                           text: placeCard.modelData.hasData
+                                               ? win.temp(placeCard.modelData.temp)
+                                               : "—"
+                                           color: "white"
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.title1
+                                           font.weight: Font.Light }
+                                    Text { anchors.right: parent.right
+                                           visible: placeCard.modelData.hasData === true
+                                           color: Qt.rgba(1,1,1,0.8)
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.subhead
+                                           text: qsTr("H:") + win.temp(placeCard.modelData.hi)
+                                               + qsTr("  L:") + win.temp(placeCard.modelData.lo) } }
+                                MouseArea { id: cardArea; anchors.fill: parent
+                                            hoverEnabled: true
+                                            onClicked: Weather.selectedIndex
+                                                           = placeCard.index }
+                                // Remove on hover (footer trash also works).
+                                Rectangle { anchors.top: parent.top
+                                            anchors.topMargin: 6
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 6
+                                            width: 20; height: 20; radius: 10
+                                            visible: opacity > 0.01
+                                            opacity: cardArea.containsMouse ? 1 : 0
+                                            Behavior on opacity {
+                                                NumberAnimation {
+                                                    duration: Theme.fadeMs } }
+                                            color: Qt.rgba(0,0,0,0.35)
+                                    GlassIcon { anchors.centerIn: parent
+                                                name: "x"; width: 11; height: 11
+                                                color: "white" }
+                                    MouseArea { anchors.fill: parent
