@@ -1306,3 +1306,151 @@ GlassWindow {
                       btnEnabled: win.currentTracks.length > 0 || win.queue.length > 0
                       onClicked: win.step(1) }
             IconBtn { kind: "repeat"; label: qsTr("Repeat"); tipBelow: false
+                      active: win.repeat
+                      onClicked: win.repeat = !win.repeat } }
+        Row { anchors.centerIn: parent; spacing: 12
+            Artwork { width: 44; height: 44; corner: 8
+                anchors.verticalCenter: parent.verticalCenter
+                seed: win.trackByPath(win.nowPath)
+                      ? win.trackByPath(win.nowPath).album : "Music"
+                opacity: win.nowPath ? 1 : 0.45 }
+            Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                     width: Math.max(130, Math.min(240, nowBar.width
+                         - transportRow.width - nowActions.width - 110))
+                Text { width: parent.width; elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
+                    text: win.trackByPath(win.nowPath)
+                          ? win.trackByPath(win.nowPath).title
+                          : qsTr("Glass Music")
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: 14; font.weight: Font.DemiBold }
+                Text { width: parent.width; elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignHCenter
+                    text: win.trackByPath(win.nowPath)
+                          ? qsTr("%1 — %2 · opens in default player")
+                                .arg(win.trackByPath(win.nowPath).artist)
+                                .arg(win.trackByPath(win.nowPath).album)
+                          : qsTr("Double-click a track to play it")
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: 11 } } }
+        Row { id: nowActions
+              anchors.right: parent.right; anchors.rightMargin: 16
+              anchors.verticalCenter: parent.verticalCenter; spacing: 4
+            IconBtn { kind: "lyrics"; label: qsTr("Lyrics aren't available")
+                      tipBelow: false; btnEnabled: false
+                      visible: nowBar.width >= 760 }
+            IconBtn { kind: "heart"; label: qsTr("Favourite current track")
+                      tipBelow: false; btnEnabled: !!win.nowPath
+                      active: win.trackByPath(win.nowPath)
+                              ? win.trackByPath(win.nowPath).favourite : false
+                      onClicked: Music.toggleFavourite(win.nowPath) }
+            IconBtn { kind: "queue"; label: qsTr("Up Next"); tipBelow: false
+                      active: win.showQueue
+                      onClicked: win.showQueue = !win.showQueue }
+            IconBtn { kind: "volume"
+                      label: qsTr("Volume is in your default player")
+                      tipBelow: false; btnEnabled: false
+                      visible: nowBar.width >= 760 } }
+    }
+
+    // ---- menus + sheet ----------------------------------------------
+    GlassContextMenu {
+        id: trackMenu
+        property string path: ""
+        function rebuild() {
+            var items = [
+                { label: qsTr("Play in Default Player"), id: "play" },
+                { label: qsTr("Add to Up Next"), id: "queue" },
+                { label: qsTr("Favourite"), id: "fav" },
+                { separator: true }
+            ]
+            var pls = Music.playlists
+            for (var i = 0; i < pls.length; i++)
+                items.push({ label: qsTr("Add to “%1”").arg(pls[i].name),
+                             id: "pl:" + pls[i].name })
+            if (win.view === "playlist")
+                items.push({ label: qsTr("Remove from This Playlist"),
+                             id: "unpl" })
+            items.push({ separator: true })
+            items.push({ label: qsTr("Show in Folder"), id: "reveal" })
+            trackMenu.model = items
+        }
+        onTriggered: (index, id) => {
+            if (id === "play") win.play(trackMenu.path)
+            else if (id === "queue") {
+                var q = win.queue.slice(); q.push(trackMenu.path)
+                win.queue = q; win.showQueue = true
+            }
+            else if (id === "fav") Music.toggleFavourite(trackMenu.path)
+            else if (id === "unpl")
+                Music.removeFromPlaylist(win.playlistName, trackMenu.path)
+            else if (id === "reveal") Music.revealInFolder(trackMenu.path)
+            else if (id.indexOf("pl:") === 0)
+                Music.addToPlaylist(id.substring(3), trackMenu.path)
+        }
+    }
+    GlassContextMenu {
+        id: playlistMenu
+        property string name: ""
+        model: [
+            { label: qsTr("Open Playlist"), id: "open" },
+            { label: qsTr("Rename Playlist\u2026"), id: "rename" },
+            { separator: true },
+            { label: qsTr("Delete Playlist"), id: "delete", danger: true }
+        ]
+        onTriggered: (index, id) => {
+            if (id === "open") {
+                win.setView("playlist")
+                win.playlistName = playlistMenu.name
+            } else if (id === "rename") {
+                renameSheet.oldName = playlistMenu.name
+                renameField.text = playlistMenu.name
+                renameSheet.open()
+                renameFieldFocus.restart()
+            } else if (id === "delete") {
+                deletePlaylistDialog.name = playlistMenu.name
+                deletePlaylistDialog.open()
+            }
+        }
+    }
+    GlassDialog {
+        id: deletePlaylistDialog
+        property string name: ""
+        destructive: true
+        title: qsTr("Delete Playlist?")
+        message: qsTr("\u201c%1\u201d will be deleted. The songs stay in your library.")
+                     .arg(deletePlaylistDialog.name)
+        confirmLabel: qsTr("Delete")
+        onConfirmed: {
+            if (win.playlistName === deletePlaylistDialog.name)
+                win.setView("songs")
+            Music.deletePlaylist(deletePlaylistDialog.name)
+        }
+    }
+    Timer { id: playlistFieldFocus; interval: 60
+            onTriggered: if (playlistNameField.children.length > 0)
+                             playlistNameField.children[0].forceActiveFocus() }
+    Timer { id: renameFieldFocus; interval: 60
+            onTriggered: if (renameField.children.length > 0)
+                             renameField.children[0].forceActiveFocus() }
+    GlassSheet {
+        id: newPlaylistSheet
+        title: qsTr("New Playlist")
+        sheetHeight: 232
+        Column { width: parent.width; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: qsTr("Right-click a track to add it to a playlist.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.fontSize; lineHeight: 1.3 }
+            GlassTextField { id: playlistNameField; width: parent.width
+                             placeholder: qsTr("Playlist name")
+                             onAccepted: if (createPlaylistBtn.enabled)
+                                             createPlaylistBtn.clicked() }
+            Text { height: 16; width: parent.width; elide: Text.ElideRight
+                   text: Music.error; color: Theme.danger
+                   font.family: Theme.font; font.pixelSize: 12 }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: newPlaylistSheet.close() }
+                GlassButton { id: createPlaylistBtn; label: qsTr("Create")
+                              primary: true
