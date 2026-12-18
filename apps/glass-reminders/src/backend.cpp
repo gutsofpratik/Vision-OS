@@ -111,6 +111,17 @@ RemindersBackend::RemindersBackend(QObject* parent) : QObject(parent) {
                     s[QStringLiteral("created")] = QString();
                 if (!s.contains(QStringLiteral("completedAt")))
                     s[QStringLiteral("completedAt")] = QString();
+                // Per-subtask due/flag (pre-existing files lack both;
+                // a hand-edited invalid due is cleared, never trusted).
+                const QString sdue =
+                    s.value(QStringLiteral("due")).toString().trimmed();
+                s[QStringLiteral("due")] =
+                    (QDateTime::fromString(
+                         sdue, QStringLiteral("yyyy-MM-dd HH:mm")).isValid()
+                     || QDate::fromString(sdue, Qt::ISODate).isValid())
+                        ? sdue : QString();
+                s[QStringLiteral("flagged")] =
+                    s.value(QStringLiteral("flagged")).toBool();
                 subs << s;
             }
             if (subs != m.value(QStringLiteral("subtasks")).toList())
@@ -192,13 +203,30 @@ QVariantMap RemindersBackend::counts() const {
         }
         ++cAll;
         const QString due = m.value(QStringLiteral("due")).toString();
-        const bool overdue = !due.isEmpty() && dueMoment(due) < now;
-        if (overdue) ++cOverdue;
-        if (!due.isEmpty()) {
-            ++cScheduled;
-            if (due.left(10) == today || overdue) ++cToday;
+        bool overdue = !due.isEmpty() && dueMoment(due) < now;
+        bool scheduled = !due.isEmpty();
+        bool todayHit = scheduled && (due.left(10) == today || overdue);
+        bool flagged = m.value(QStringLiteral("flagged")).toBool();
+        // Open subtasks carry their own due/flag: they surface the
+        // parent in Today/Scheduled/Flagged/overdue like its own.
+        for (const QVariant& sv :
+             m.value(QStringLiteral("subtasks")).toList()) {
+            const QVariantMap sub = sv.toMap();
+            if (sub.value(QStringLiteral("done")).toBool()) continue;
+            if (sub.value(QStringLiteral("flagged")).toBool())
+                flagged = true;
+            const QString sdue = sub.value(QStringLiteral("due")).toString();
+            if (!sdue.isEmpty()) {
+                scheduled = true;
+                const bool sOverdue = dueMoment(sdue) < now;
+                if (sOverdue) overdue = true;
+                if (sdue.left(10) == today || sOverdue) todayHit = true;
+            }
         }
-        if (m.value(QStringLiteral("flagged")).toBool()) ++cFlagged;
+        if (overdue) ++cOverdue;
+        if (scheduled) ++cScheduled;
+        if (todayHit) ++cToday;
+        if (flagged) ++cFlagged;
     }
     return {{QStringLiteral("today"), cToday},
             {QStringLiteral("scheduled"), cScheduled},
@@ -337,12 +365,14 @@ void RemindersBackend::toggleDone(const QString& id) {
                 QDateTime next = dueMoment(due);
                 if (dateOnly) next.setTime(QTime(9, 0));
                 const QDateTime now = QDateTime::currentDateTime();
+                int cycles = 0;
                 for (int guard = 0; next.isValid() && next <= now && guard < 10000; ++guard) {
                     if (repeat == QStringLiteral("Daily")) next = next.addDays(1);
                     else if (repeat == QStringLiteral("Weekly")) next = next.addDays(7);
                     else if (repeat == QStringLiteral("Monthly")) next = next.addMonths(1);
                     else if (repeat == QStringLiteral("Yearly")) next = next.addYears(1);
                     else break;
+                    ++cycles;
                 }
                 if (next.isValid() && next > now) {
                     spawn = m;
@@ -355,7 +385,9 @@ void RemindersBackend::toggleDone(const QString& id) {
                     spawn[QStringLiteral("created")] =
                         QDateTime::currentDateTime().toString(Qt::ISODate);
                     // The next occurrence gets the checklist fresh:
-                    // same subtasks, all open, new ids.
+                    // same subtasks, all open, new ids, flags kept,
+                    // due dates shifted by the same repeat cycles
+                    // (date-only stays date-only).
                     QVariantList subs =
                         spawn.value(QStringLiteral("subtasks")).toList();
                     for (QVariant& sv : subs) {
@@ -363,6 +395,27 @@ void RemindersBackend::toggleDone(const QString& id) {
                         s[QStringLiteral("id")] = newId();
                         s[QStringLiteral("done")] = false;
                         s[QStringLiteral("completedAt")] = QString();
+                        const QString sdue =
+                            s.value(QStringLiteral("due")).toString();
+                        if (!sdue.isEmpty() && cycles > 0) {
+                            QDateTime shifted = dueMoment(sdue);
+                            if (sdue.size() == 10)
+                                shifted.setTime(QTime(9, 0));
+                            for (int c = 0; c < cycles; ++c) {
+                                if (repeat == QStringLiteral("Daily"))
+                                    shifted = shifted.addDays(1);
+                                else if (repeat == QStringLiteral("Weekly"))
+                                    shifted = shifted.addDays(7);
+                                else if (repeat == QStringLiteral("Monthly"))
+                                    shifted = shifted.addMonths(1);
+                                else if (repeat == QStringLiteral("Yearly"))
+                                    shifted = shifted.addYears(1);
+                            }
+                            s[QStringLiteral("due")] = sdue.size() == 10
+                                ? shifted.date().toString(Qt::ISODate)
+                                : shifted.toString(
+                                      QStringLiteral("yyyy-MM-dd HH:mm"));
+                        }
                         sv = s;
                     }
                     spawn[QStringLiteral("subtasks")] = subs;
@@ -430,10 +483,26 @@ int subtaskIndex(const QVariantList& subs, const QString& subtaskId) {
 } // namespace
 
 QVariantList RemindersBackend::subtasks(const QString& parentId) const {
+    const QDateTime now = QDateTime::currentDateTime();
+    const QString today = QDate::currentDate().toString(Qt::ISODate);
     for (const QVariant& v : m_items) {
         const QVariantMap m = v.toMap();
-        if (m.value(QStringLiteral("id")).toString() == parentId)
-            return m.value(QStringLiteral("subtasks")).toList();
+        if (m.value(QStringLiteral("id")).toString() != parentId)
+            continue;
+        QVariantList out;
+        for (const QVariant& sv :
+             m.value(QStringLiteral("subtasks")).toList()) {
+            QVariantMap s = sv.toMap();
+            const QString due = s.value(QStringLiteral("due")).toString();
+            const bool overdue = !s.value(QStringLiteral("done")).toBool()
+                && !due.isEmpty() && dueMoment(due) < now;
+            s[QStringLiteral("overdue")] = overdue;
+            s[QStringLiteral("dueToday")] =
+                !due.isEmpty() && due.left(10) == today;
+            s[QStringLiteral("dueLabel")] = dueLabel(due, overdue);
+            out << s;
+        }
+        return out;
     }
     return {};
 }
@@ -453,7 +522,9 @@ QString RemindersBackend::addSubtask(const QString& parentId,
                 {QStringLiteral("done"), false},
                 {QStringLiteral("created"),
                  QDateTime::currentDateTime().toString(Qt::ISODate)},
-                {QStringLiteral("completedAt"), QString()}};
+                {QStringLiteral("completedAt"), QString()},
+                {QStringLiteral("due"), QString()},
+                {QStringLiteral("flagged"), false}};
         });
     if (!found) {
         m_error = QStringLiteral("That reminder no longer exists.");
@@ -509,6 +580,31 @@ void RemindersBackend::moveSubtask(const QString& parentId,
         const int i = subtaskIndex(subs, subtaskId);
         const int j = qBound(0, i + delta, int(subs.size()) - 1);
         if (i >= 0 && i != j) subs.move(i, j);
+    });
+    persist();
+}
+void RemindersBackend::setSubtaskDue(const QString& parentId,
+                                     const QString& subtaskId,
+                                     const QString& due) {
+    if (!validDue(due)) return;
+    editSubtasks(m_items, parentId, [&](QVariantList& subs) {
+        const int i = subtaskIndex(subs, subtaskId);
+        if (i < 0) return;
+        QVariantMap s = subs[i].toMap();
+        s[QStringLiteral("due")] = due.trimmed();
+        subs[i] = s;
+    });
+    persist();
+}
+void RemindersBackend::toggleSubtaskFlag(const QString& parentId,
+                                         const QString& subtaskId) {
+    editSubtasks(m_items, parentId, [&](QVariantList& subs) {
+        const int i = subtaskIndex(subs, subtaskId);
+        if (i < 0) return;
+        QVariantMap s = subs[i].toMap();
+        s[QStringLiteral("flagged")] =
+            !s.value(QStringLiteral("flagged")).toBool();
+        subs[i] = s;
     });
     persist();
 }
@@ -603,15 +699,31 @@ QVariantList RemindersBackend::filtered(const QString& mode,
             }
         }
         bool subtaskMatch = false;
-        int subtaskDone = 0;
+        int subtaskDone = 0, subtaskFlagged = 0, subtaskOverdue = 0;
+        bool subtaskToday = false, subtaskScheduled = false;
+        QString subtaskNextDue;
         const QVariantList subs = m.value(QStringLiteral("subtasks")).toList();
         for (const QVariant& sv : subs) {
             const QVariantMap s = sv.toMap();
-            if (s.value(QStringLiteral("done")).toBool()) ++subtaskDone;
+            const bool sDone = s.value(QStringLiteral("done")).toBool();
+            if (sDone) ++subtaskDone;
             if (!q.isEmpty()
                 && s.value(QStringLiteral("title")).toString()
                        .toLower().contains(q))
                 subtaskMatch = true;
+            if (sDone) continue;
+            if (s.value(QStringLiteral("flagged")).toBool())
+                ++subtaskFlagged;
+            const QString sdue = s.value(QStringLiteral("due")).toString();
+            if (!sdue.isEmpty()) {
+                subtaskScheduled = true;
+                const bool sOverdue = dueMoment(sdue) < now;
+                if (sOverdue) ++subtaskOverdue;
+                if (sdue.left(10) == today || sOverdue)
+                    subtaskToday = true;
+                if (subtaskNextDue.isEmpty() || sdue < subtaskNextDue)
+                    subtaskNextDue = sdue;
+            }
         }
         if (!q.isEmpty() && !subtaskMatch
             && !m.value(QStringLiteral("title")).toString().toLower().contains(q)
@@ -622,16 +734,18 @@ QVariantList RemindersBackend::filtered(const QString& mode,
             continue;
         bool keep = false;
         if (mode == QStringLiteral("today"))
-            keep = !done && !due.isEmpty()
-                && (due.left(10) == today || overdue);
+            keep = !done && ((!due.isEmpty()
+                              && (due.left(10) == today || overdue))
+                             || subtaskToday);
         else if (mode == QStringLiteral("scheduled"))
-            keep = !done && !due.isEmpty();
+            keep = !done && (!due.isEmpty() || subtaskScheduled);
         else if (mode == QStringLiteral("flagged"))
-            keep = !done && m.value(QStringLiteral("flagged")).toBool();
+            keep = !done && (m.value(QStringLiteral("flagged")).toBool()
+                             || subtaskFlagged > 0);
         else if (mode == QStringLiteral("completed"))
             keep = done;
         else if (mode == QStringLiteral("overdue"))
-            keep = overdue;
+            keep = overdue || (!done && subtaskOverdue > 0);
         else if (mode == QStringLiteral("list"))
             keep = m.value(QStringLiteral("listId")).toString() == wantList;
         else // all
@@ -646,6 +760,13 @@ QVariantList RemindersBackend::filtered(const QString& mode,
         row[QStringLiteral("subtaskTotal")] = int(subs.size());
         row[QStringLiteral("subtaskDone")] = subtaskDone;
         row[QStringLiteral("subtaskOpen")] = int(subs.size()) - subtaskDone;
+        row[QStringLiteral("subtaskFlagged")] = subtaskFlagged;
+        row[QStringLiteral("subtaskOverdue")] = subtaskOverdue;
+        row[QStringLiteral("subtaskNextDueLabel")] =
+            subtaskNextDue.isEmpty()
+                ? QString()
+                : dueLabel(subtaskNextDue,
+                           dueMoment(subtaskNextDue) < now);
         out << row;
     }
     return out;
