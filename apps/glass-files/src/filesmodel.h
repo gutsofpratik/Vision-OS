@@ -127,3 +127,23 @@ private:
     void reload();
     void rebuildTagIndex(); // verify index vs xattrs, prune, recompute allTags
     static QStringList readTags(const QString& path);
+    QDir m_dir;
+    QFileInfoList m_entries;
+    QString m_filter;
+    QString m_viewMode = QStringLiteral("list");
+    QString m_tagFilter;
+    QStringList m_allTags;
+    QStringList m_back, m_forward;
+    QString m_sortKey = QStringLiteral("name");
+    bool m_sortAscending = true;
+    bool m_showHidden = false;
+    bool m_searchRecursive = false;
+    QString m_special;
+    bool m_clipboardCut = false;
+    struct UndoEntry { QString label; QStringList from; QStringList to; };
+    QList<UndoEntry> m_undo; // from[i] currently at to[i]; undo renames back
+    void pushUndo(const QString& label, const QStringList& from, const QStringList& to);
+    void sortEntries();
+    QString uniquePathIn(const QString& dirPath, const QString& name) const;
+    bool copyRecursively(const QString& src, const QString& dst) const;
+};
