@@ -8,7 +8,9 @@
 #include <QJsonObject>
 #include <QLocale>
 #include <QSettings>
+#include <algorithm>
 #include <cmath>
+#include <limits>
 namespace {
 struct Parser {
     QString s; int i = 0; bool ok = true; bool degrees = false;
@@ -145,6 +147,64 @@ struct Parser {
         if (name == QStringLiteral("round")) return std::round(a);
         fail(QStringLiteral("unknown function: %1").arg(name)); return 0; }
 };
+// Math Notes graph lines: "y = <expr in x>" or "f(x) = <expr>".
+// Not a graph when x was assigned a value above (then it is plain
+// arithmetic), when the left side is a reserved function/constant
+// name, or when the expression never mentions x.
+bool graphExprOf(const QString& line, const QHash<QString, double>& vars,
+                 QString& label, QString& expr) {
+    if (vars.contains(QStringLiteral("x"))) return false;
+    static const QRegularExpression re(
+        QStringLiteral("^\\s*([A-Za-z][A-Za-z0-9]*)(\\s*\\(\\s*x\\s*\\))?"
+                       "\\s*=\\s*(.+)$"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto m = re.match(line);
+    if (!m.hasMatch()) return false;
+    const QString name = m.captured(1).toLower();
+    const bool fnForm = !m.captured(2).isEmpty();
+    if (!fnForm && name != QStringLiteral("y")) return false;
+    static const QHash<QString, bool> reserved{
+        {"pi", true}, {"tau", true}, {"phi", true}, {"e", true},
+        {"ans", true}, {"sin", true}, {"cos", true}, {"tan", true},
+        {"asin", true}, {"acos", true}, {"atan", true},
+        {"sinh", true}, {"cosh", true}, {"tanh", true},
+        {"asinh", true}, {"acosh", true}, {"atanh", true},
+        {"sqrt", true}, {"cbrt", true}, {"log", true},
+        {"log10", true}, {"log2", true}, {"ln", true},
+        {"exp", true}, {"abs", true}, {"floor", true},
+        {"ceil", true}, {"round", true}, {"x", true}};
+    if (reserved.contains(name)) return false;
+    expr = m.captured(3).trimmed();
+    static const QRegularExpression xRe(QStringLiteral("\\bx\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    if (!xRe.match(expr).hasMatch()) return false;
+    label = fnForm ? name + QStringLiteral("(x)") : QStringLiteral("y");
+    return true;
+}
+bool evalAtX(const QString& expr, bool degrees,
+             const QHash<QString, double>& vars, double ans, bool hasAns,
+             double x, double& out) {
+    Parser p;
+    p.s = expr; p.degrees = degrees; p.ans = ans; p.hasAns = hasAns;
+    p.vars = vars;
+    p.vars.insert(QStringLiteral("x"), x);
+    const double v = p.expr(); p.ws();
+    if (!p.ok || p.i != expr.size() || !std::isfinite(v)) return false;
+    out = v;
+    return true;
+}
+// A graph line must actually evaluate somewhere near the origin:
+// "y = x + nosuchname" stays a note instead of promising a graph.
+// Domain-limited curves (ln x, sqrt(x-5), 1/x) pass via the spread.
+bool graphValid(const QString& expr, bool degrees,
+                const QHash<QString, double>& vars, double ans,
+                bool hasAns) {
+    for (double x : {-5.0, -2.0, -1.0, -0.5, 0.0, 0.5, 1.0, 2.0, 5.0}) {
+        double v = 0;
+        if (evalAtX(expr, degrees, vars, ans, hasAns, x, v)) return true;
+    }
+    return false;
+}
 struct Unit { QString symbol; QString name; double factor; };
 const QHash<QString, QVector<Unit>>& table() {
     static const QHash<QString, QVector<Unit>> t{
@@ -326,7 +386,15 @@ QVariant CalcBackend::evaluateEx(const QString& e, bool degrees, bool record) {
     return QVariant(QVariantMap{{QStringLiteral("ok"), true},
         {QStringLiteral("value"), v}, {QStringLiteral("text"), format(v)}});
 }
-QStringList CalcBackend::evaluateNotes(const QString& text, bool degrees) {
+QVariantMap CalcBackend::processNotes(const QString& text, bool degrees,
+                                      double xmin, double xmax,
+                                      bool wantGraph) {
+    if (!std::isfinite(xmin) || !std::isfinite(xmax) || xmax <= xmin) {
+        xmin = -10; xmax = 10;
+    }
+    struct RawSeries { QString label, expr; QVector<QPair<double, double>> pts; };
+    QVector<RawSeries> rawSeries;
+    int graphTotal = 0;
     static const QHash<QString, bool> reserved{
         {"pi", true}, {"tau", true}, {"phi", true}, {"e", true},
         {"ans", true}, {"sin", true}, {"cos", true}, {"tan", true},
@@ -343,6 +411,28 @@ QStringList CalcBackend::evaluateNotes(const QString& text, bool degrees) {
         const QString t = line.trimmed();
         QString answer;
         if (!t.isEmpty() && t.size() <= 4096) {
+            QString gLabel, gExpr;
+            if (graphExprOf(t, vars, gLabel, gExpr)
+                    && graphValid(gExpr, degrees, vars, m_ans, m_hasAns)) {
+                answer = QStringLiteral("Graph");
+                ++graphTotal;
+                if (wantGraph && rawSeries.size() < 6) {
+                    RawSeries rs{gLabel, gExpr, {}};
+                    const int samples = 241;
+                    for (int k = 0; k < samples; ++k) {
+                        const double x = xmin + (xmax - xmin) * k
+                            / (samples - 1);
+                        double y = 0;
+                        const bool ok = evalAtX(gExpr, degrees, vars,
+                                                m_ans, m_hasAns, x, y);
+                        rs.pts.append({x, ok ? y
+                            : std::numeric_limits<double>::quiet_NaN()});
+                    }
+                    rawSeries.append(rs);
+                }
+                out << answer;
+                continue;
+            }
             QString expr = t, assign;
             const int eq = t.indexOf('=');
             if (eq > 0) {
@@ -455,7 +545,75 @@ QStringList CalcBackend::evaluateNotes(const QString& text, bool degrees) {
         }
         out << answer;
     }
-    return out;
+    QVariantMap result{{QStringLiteral("answers"), out},
+                       {QStringLiteral("total"), graphTotal},
+                       {QStringLiteral("truncated"),
+                        graphTotal > rawSeries.size()},
+                       {QStringLiteral("xmin"), xmin},
+                       {QStringLiteral("xmax"), xmax}};
+    if (!wantGraph) return result;
+    // Shared y-range across series, Tukey-fence clipped so an
+    // asymptote (tan, 1/x) does not flatten every other curve;
+    // ordinary curves (x^2 on [-10,10]) keep their full range.
+    QVector<double> ys;
+    for (const RawSeries& rs : rawSeries)
+        for (const auto& pt : rs.pts)
+            if (std::isfinite(pt.second)) ys.append(pt.second);
+    double ymin = -10, ymax = 10;
+    if (!ys.isEmpty()) {
+        std::sort(ys.begin(), ys.end());
+        auto quantile = [&ys](double q) {
+            const double pos = q * (ys.size() - 1);
+            const int lo = int(std::floor(pos));
+            const int hi = qMin(lo + 1, int(ys.size()) - 1);
+            return ys[lo] + (ys[hi] - ys[lo]) * (pos - lo);
+        };
+        const double q1 = quantile(0.25), q3 = quantile(0.75);
+        const double iqr = q3 - q1;
+        ymin = qMax(ys.first(), q1 - 1.5 * iqr);
+        ymax = qMin(ys.last(), q3 + 1.5 * iqr);
+        if (ymax - ymin < 1e-9) { ymin -= 1; ymax += 1; }
+        const double pad = (ymax - ymin) * 0.05;
+        ymin -= pad; ymax += pad;
+    }
+    const double yRange = ymax - ymin;
+    QVariantList series;
+    for (const RawSeries& rs : rawSeries) {
+        QVariantList points;
+        bool segmentStart = true;
+        double prevY = 0;
+        for (const auto& pt : rs.pts) {
+            if (!std::isfinite(pt.second)) { segmentStart = true; continue; }
+            // Break at asymptotes: a huge jump, or a sign flip where
+            // both sides are already off the top/bottom of the plot.
+            if (!segmentStart
+                    && (std::fabs(pt.second - prevY) > 20 * yRange
+                        || (prevY * pt.second < 0
+                            && std::fabs(prevY) > yRange
+                            && std::fabs(pt.second) > yRange)))
+                segmentStart = true;
+            points << QVariantMap{{QStringLiteral("x"), pt.first},
+                                  {QStringLiteral("y"), pt.second},
+                                  {QStringLiteral("brk"), segmentStart}};
+            prevY = pt.second;
+            segmentStart = false;
+        }
+        series << QVariantMap{{QStringLiteral("label"), rs.label},
+                              {QStringLiteral("expr"), rs.expr},
+                              {QStringLiteral("points"), points}};
+    }
+    result[QStringLiteral("series")] = series;
+    result[QStringLiteral("ymin")] = ymin;
+    result[QStringLiteral("ymax")] = ymax;
+    return result;
+}
+QStringList CalcBackend::evaluateNotes(const QString& text, bool degrees) {
+    return processNotes(text, degrees, -10, 10, false)
+        .value(QStringLiteral("answers")).toStringList();
+}
+QVariant CalcBackend::graphNotes(const QString& text, bool degrees,
+                                 double xmin, double xmax) {
+    return processNotes(text, degrees, xmin, xmax, true);
 }
 double CalcBackend::evaluate(const QString& e) {
     QVariantMap r = evaluateEx(e, false, true).toMap();
