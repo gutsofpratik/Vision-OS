@@ -1,0 +1,78 @@
+# glass-files — Files
+
+Finder-like, macOS-first: unified toolbar (traffic lights +
+fullscreen, back/forward history, title + item count, view switcher,
+new folder, sort menu, inspector toggle, search), translucent
+sidebar (Favourites incl. Recents / Locations / Tags), breadcrumb
+path bar + selection status at the bottom, inspector with preview.
+No ribbon, no checkboxes, no Windows naming. Original drawn
+file/folder artwork (`qml/FileIcon.qml`), no copied assets.
+
+Real now (Dec 18, 2026 Files-team pass):
+
+- **Four views**, persisted, Ctrl+1/2/3/4: **Icons** (large drawn
+  icons / image thumbnails), **List** (sortable Name / Date Modified /
+  Size / Kind headers, tag dots), **Columns** (Miller columns, preview
+  column with tag editing), **Gallery** (async capped thumbnails).
+- **Navigation**: back/forward history, breadcrumb path bar (click any
+  ancestor), sidebar Recents (real opened-files list, QSettings),
+  Home/Desktop/Documents/Downloads/Pictures/Music/Movies, Computer,
+  Trash. Missing locations error exactly.
+- **Selection**: multi-select (Ctrl/Cmd-click, Shift-range in list),
+  Ctrl+A, arrow keys, status bar shows "n of m selected, size".
+- **Operations**: context menus (file + background), Open, Quick Look
+  (Space; image + text preview, Esc closes), Duplicate (recursive,
+  " copy" unique naming), Copy/Cut/Paste via system clipboard
+  (x-special/gnome-copied-files cut convention), Rename sheet,
+  New Folder sheet (unique name), Move to Trash (never hard-delete),
+  Get Info inspector toggle (Ctrl+I).
+- **Sort/hidden/search**: sort key + direction persisted; hidden-files
+  toggle (Ctrl+H, persisted); in-folder search with optional
+  subfolder recursion (capped 2,000 results), also applies in columns.
+- **Tags** travel with the file: `user.glass.tags` xattr (comma-joined)
+  + verified QSettings index for sidebar/filter; preset colours +
+  custom tags in inspector/column preview; dots in every view.
+  Filesystems without user xattrs surface the exact OS error.
+  Limits: tags don't survive xattr-dropping copies; sidebar knows only
+  files tagged through Glass Files (no disk-wide scan).
+- **Inspector**: preview (image or drawn icon), name/kind/size,
+  Modified/Created/Where/Items/Access metadata rows, tag editing,
+  Open / Quick Look / Move to Trash.
+- Backend errors show in a banner; nothing is seeded or faked.
+
+Still unwired (labelled, no fake buttons): sharing, batch rename,
+archives/compress, dual pane, operation journal, drag-and-drop
+between folders, spring-loaded folders — B1 depth lands incrementally
+in menus/inspector, not as Explorer chrome.
+
+Team-2 pass (Dec 18, 2026): Applications + mounted volumes with eject
+(udisksctl, exact errors) in the sidebar; Compress (real store-only
+.zip writer) / Extract Here (bsdtar/unzip/tar, traversal-refusing);
+batch rename with undo; Make Alias; Copy Path; SHA-256 checksum sheet;
+Put Back + Empty Trash (confirm) in Trash; Go to Folder (Ctrl+Shift+G);
+Open Terminal Here (GLASS_TERMINAL_CWD handoff); undo journal
+(Ctrl+Z: rename/new folder/trash/batch/compress/extract/alias) with
+notice banner; view/inspector/Quick Look fade+slide animations
+(reduce-motion aware via Theme durations). Still missing: sharing,
+dual pane, drag-and-drop between folders, spring-loaded folders,
+Open With chooser, group-by, saved searches.
+
+Debugging team 2 (Dec 18, 2026): fixed empty-selection copy crash
+(`urls.first()`), GNOME clipboard payload listing only the first URL,
+paste-folder-into-itself infinite recursion, cut-paste same-folder
+rename + cross-device cut fallback, rename/batch-rename names with
+`/` escaping the folder, tag edit in Recents duplicating every row,
+"1 bytes". Still missing (backend-pending, labelled): sharing,
+dual pane, drag-and-drop between folders, spring-loaded folders,
+Open With chooser, group-by, saved searches, disk-wide tag scan.
+
+Polish8 team3 (Dec 18, 2026): sheets only where mac grammar has them
+(rename/batch/compress/new-folder/go-to/checksum — trash/open stay
+immediate). Rename sheet shows icon+kind/size, selects the base name
+(extension unselected), primary disabled when unchanged/empty/`/`;
+batch rename gains start-number stepper + live old→new preview;
+Compress is now a sheet with editable archive name (backend
+`compressPathsAs`, store-only .zip stated honestly, undo intact);
+all sheet fields take real focus on open, content width follows the
+sheet (no fixed-pixel overflow in narrow windows), one shared
+Cancel/primary footer alignment.
