@@ -445,3 +445,125 @@ GlassWindow {
     }
 
     // Search results popover
+    GlassPanel {
+        id: searchPop
+        visible: win.query.trim().length > 0
+        anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 8
+        anchors.right: parent.right; anchors.rightMargin: 14
+        width: 380; radius: 16; z: 70
+        height: Math.min(searchCol.implicitHeight + 20, 420)
+        color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        opacity: visible ? 1 : 0
+        scale: visible || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
+        transformOrigin: Item.TopRight
+        Behavior on opacity { NumberAnimation { duration: Theme.popoverInMs
+                                                easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0
+                                              : Theme.popoverInMs
+                                              easing.type: Easing.OutCubic } }
+        Flickable { anchors.fill: parent; anchors.margins: 10; clip: true
+                    contentHeight: searchCol.implicitHeight
+            Column { id: searchCol; width: parent.width; spacing: 2
+                SectionLabel { text: qsTr("Search results") }
+                Text { visible: Calendar.search(win.query).length === 0
+                       text: qsTr("No events match “%1”.").arg(win.query)
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize; wrapMode: Text.Wrap
+                       width: parent.width }
+                Repeater { model: Calendar.search(win.query)
+                    Rectangle { id: hit; required property var modelData
+                        width: searchCol.width; height: 44; radius: 9
+                        color: hitArea.containsMouse ? Theme.hover : "transparent"
+                        Rectangle { width: 4; height: 28; radius: 2
+                                    anchors.left: parent.left; anchors.leftMargin: 8
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    color: win.colorFor(hit.modelData.color) }
+                        Column { anchors.left: parent.left; anchors.leftMargin: 22
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 width: parent.width - 32; spacing: 1
+                            Text { text: hit.modelData.title; color: Theme.text
+                                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                   font.weight: Font.DemiBold; elide: Text.ElideRight
+                                   width: parent.width }
+                            Text { text: Calendar.dateLabel(hit.modelData.date, "ddd d MMM yyyy")
+                                       + "  ·  " + win.timeRange(hit.modelData)
+                                       + (hit.modelData.location
+                                          ? "  ·  " + hit.modelData.location : "")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: 11; elide: Text.ElideRight
+                                   width: parent.width } }
+                        MouseArea { id: hitArea; anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: {
+                                        win.selectDate(hit.modelData.date)
+                                        win.query = ""; searchField.text = ""
+                                        win.openEdit(hit.modelData) } } } }
+            } }
+    }
+
+    // ---- body ---------------------------------------------------------
+    // Sidebar content (inside the floating GlassSidebar): exact switch
+    // states from Pratik's refs -- Calendars: On My Mac > Calendar,
+    // Other > Scheduled Reminders / Birthdays / Siri Suggestions, with
+    // the mini-month pinned at the bottom; Invitations: New/Replied
+    // segmented over an empty list, same mini-month at the bottom.
+    component CheckRow: Rectangle {
+        id: crow
+        property string label: ""
+        property color checkColor: "#0a84ff"
+        property color labelColor: Theme.text
+        property bool checked: true
+        property bool selected: false
+        signal toggled()
+        width: parent ? parent.width : 192; height: 28; radius: 8
+        color: crow.selected ? Theme.sidebarSelection
+             : (crowArea.containsMouse ? Theme.hover : "transparent")
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Rectangle { width: 15; height: 15; radius: 4
+            anchors.left: parent.left; anchors.leftMargin: 8
+            anchors.verticalCenter: parent.verticalCenter
+            color: crow.checked ? crow.checkColor : "transparent"
+            border.color: crow.checkColor; border.width: 1
+            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+            GlassIcon { anchors.centerIn: parent; name: "check"
+                visible: crow.checked; width: 10; height: 10; color: "white" } }
+        Text { anchors.left: parent.left; anchors.leftMargin: 30
+               anchors.verticalCenter: parent.verticalCenter
+               text: crow.label; color: crow.labelColor
+               font.family: Theme.font; font.pixelSize: Theme.fontSize
+               elide: Text.ElideRight; width: parent.width - 38 }
+        MouseArea { id: crowArea; anchors.fill: parent; hoverEnabled: true
+                    onClicked: crow.toggled() }
+        Accessible.role: Accessible.CheckBox; Accessible.name: crow.label
+        Accessible.checked: crow.checked
+    }
+    component MiniMonth: Column {
+        id: mini
+        width: 196; spacing: 6
+        Row { width: parent.width
+            GlassIconButton { icon: "chevron-left"; label: qsTr("Previous month")
+                implicitWidth: 24; implicitHeight: 22
+                anchors.verticalCenter: parent.verticalCenter
+                onClicked: win.shiftMonth(-1) }
+            Text { width: parent.width - 48; height: 22
+                   horizontalAlignment: Text.AlignHCenter
+                   verticalAlignment: Text.AlignVCenter
+                   text: Calendar.monthLabel(win.year, win.month)
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout; font.weight: Font.DemiBold }
+            GlassIconButton { icon: "chevron-right"; label: qsTr("Next month")
+                implicitWidth: 24; implicitHeight: 22
+                anchors.verticalCenter: parent.verticalCenter
+                onClicked: win.shiftMonth(1) } }
+        Grid { columns: 7; spacing: 0; width: parent.width
+            Repeater { model: ["M","T","W","T","F","S","S"]
+                Text { required property string modelData
+                       text: modelData; width: mini.width / 7; height: 16
+                       horizontalAlignment: Text.AlignHCenter
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.caption } }
+            Repeater { model: Calendar.monthGrid(win.year, win.month)
+                Item { id: md; required property var modelData
+                    width: mini.width / 7; height: 22
+                    Rectangle { anchors.centerIn: parent
+                        width: 20; height: 20; radius: 10
