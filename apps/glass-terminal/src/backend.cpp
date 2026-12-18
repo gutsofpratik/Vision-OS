@@ -166,3 +166,58 @@ void TerminalBackend::drain(int id) {
             char kind = in[i + 1];
             if (kind == '[') { // CSI ... final byte 0x40-0x7e
                 int j = i + 2; while (j < in.size() && !(uchar(in[j]) >= 0x40 && uchar(in[j]) <= 0x7e)) j++;
+                if (j >= in.size()) { it->pending = in.mid(i); break; }
+                i = j + 1; continue;
+            }
+            if (kind == ']') { // OSC ... BEL or ST; harvest title (0/2) + cwd (7)
+                int j = i + 2; bool done = false;
+                while (j < in.size()) { if (in[j] == '\a') { done = true; break; }
+                    if (in[j] == 0x1b && j + 1 < in.size() && in[j + 1] == '\\') { j++; done = true; break; } j++; }
+                if (!done) { it->pending = in.mid(i); break; }
+                int end = (in[j] == '\a') ? j : j - 1;
+                QString osc = QString::fromUtf8(in.mid(i + 2, end - (i + 2)));
+                int semi = osc.indexOf(QLatin1Char(';'));
+                if (semi > 0) {
+                    QString code = osc.left(semi), payload = osc.mid(semi + 1);
+                    if ((code == QStringLiteral("0") || code == QStringLiteral("2"))
+                        && !payload.trimmed().isEmpty())
+                        emit titleChanged(id, payload.trimmed());
+                    else if (code == QStringLiteral("7"))
+                        emit cwdChanged(id, QUrl(payload).toLocalFile());
+                }
+                i = j + 1; continue;
+            }
+            i += 2; continue; // two-byte escape
+        }
+        if (c == '\r') { if (i + 1 < in.size() && in[i + 1] == '\n') i++; out += QLatin1Char('\n'); i++; continue; }
+        if (c == '\b') { if (!out.isEmpty() && !out.endsWith(QLatin1Char('\n'))) out.chop(1); i++; continue; }
+        if (c == '\a') { emit bell(id); i++; continue; }
+        // Copy one UTF-8 sequence (or single byte) verbatim.
+        int len = (c >= 0xf0) ? 4 : (c >= 0xe0) ? 3 : (c >= 0xc0) ? 2 : 1;
+        if (i + len > in.size()) { it->pending = in.mid(i); break; }
+        out += QString::fromUtf8(in.mid(i, len)); i += len;
+    }
+    if (!out.isEmpty()) emit output(id, out);
+}
+void TerminalBackend::reap() {
+    int status = 0; pid_t pid;
+    while ((pid = ::waitpid(-1, &status, WNOHANG)) > 0) {
+        for (auto it = m_sessions.begin(); it != m_sessions.end(); ++it) {
+            if (it->pid == pid) {
+                int id = it.key();
+                drain(id);
+                if (it->master >= 0) ::close(it->master);
+                delete it->notifier;
+                m_sessions.erase(it);
+                emit finished(id, WIFEXITED(status) ? WEXITSTATUS(status) : -1);
+                break;
+            }
+        }
+    }
+}
+QString TerminalBackend::setting(const QString& key, const QString& fallback) const {
+    return QSettings().value(key, fallback).toString();
+}
+void TerminalBackend::setSetting(const QString& key, const QString& value) {
+    QSettings s; s.setValue(key, value); s.sync();
+}
