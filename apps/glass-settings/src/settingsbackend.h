@@ -342,6 +342,16 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool updateDownload READ updateDownload NOTIFY wiredChanged)
     Q_PROPERTY(bool updateInstallSystem READ updateInstallSystem NOTIFY wiredChanged)
     Q_PROPERTY(bool updateInstallApps READ updateInstallApps NOTIFY wiredChanged)
+    // Security responses = daily system timer installing
+    // firmware security updates (fwupdmgr); Arch packages have
+    // no security-only channel and stay with install system.
+    // Beta updates = Arch testing repositories in pacman.conf
+    // (core-testing/extra-testing), read back from the file;
+    // a hand-edited partial state reads verbatim.
+    Q_PROPERTY(bool updateSecurityResponses
+               READ updateSecurityResponses NOTIFY wiredChanged)
+    Q_PROPERTY(QString betaUpdates READ betaUpdates
+               NOTIFY wiredChanged)
     Q_PROPERTY(QString updateHistory READ updateHistory NOTIFY wiredChanged)
     Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY wiredChanged)
     // Settings history (Advanced): every prefSet/sharedSet change
@@ -1005,6 +1015,10 @@ public:
     bool updateDownload() const { return m_updateDownload; }
     bool updateInstallSystem() const { return m_updateInstallSystem; }
     bool updateInstallApps() const { return m_updateInstallApps; }
+    bool updateSecurityResponses() const {
+        return m_updateSecurityResponses;
+    }
+    QString betaUpdates() const { return m_betaUpdates; }
     QString updateHistory() const { return m_updateHistory; }
     QString exportStatus() const { return m_exportStatus; }
     QString settingsHistorySummary() const;
@@ -1036,11 +1050,14 @@ public:
     Q_INVOKABLE void setPreventSleep(bool on);
     Q_INVOKABLE void setAutoEmptyTrash(bool on);
     Q_INVOKABLE void setAutoUpdateCheck(bool on);
-    // kind: download|installSystem|installApps (timers above);
-    // one pkexec for the system timers, is-enabled re-read
-    // confirms every one.
+    // kind: download|installSystem|installApps|
+    // securityResponses (timers above); one pkexec for the
+    // system timers, is-enabled re-read confirms every one.
     Q_INVOKABLE void setUpdateAutomation(const QString& kind,
                                          bool on);
+    // label: Off | Arch testing repositories (pacman.conf
+    // core-testing/extra-testing, one pkexec, re-read confirms).
+    Q_INVOKABLE void setBetaUpdates(const QString& label);
     Q_INVOKABLE void emptyTrash();
     Q_INVOKABLE void exportSettings();
     Q_INVOKABLE void undoLastSettingChange();
@@ -1697,6 +1714,8 @@ private:
     bool m_preventSleep = false, m_autoTrash = false, m_autoUpdate = false;
     bool m_updateDownload = false, m_updateInstallSystem = false;
     bool m_updateInstallApps = false;
+    bool m_updateSecurityResponses = false;
+    QString m_betaUpdates = QStringLiteral("Off");
     QString m_updateHistory = QStringLiteral("Not read yet");
     double m_keyRate = 0.48, m_keyDelay = 0.5;
     bool m_tpTap = false, m_tpNatural = false, m_mouseNatural = false;
