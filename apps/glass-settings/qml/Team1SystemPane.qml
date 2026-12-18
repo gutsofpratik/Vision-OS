@@ -21,7 +21,7 @@ Flickable {
     contentHeight: col.implicitHeight + 48; clip: true
     boundsBehavior: Flickable.DragAndOvershootBounds
     flickDeceleration: 2200; maximumFlickVelocity: 4200
-    readonly property var pages: {"Sound": [["Sound Effects", [["Alert sound", "Saved preference · backend pending", "picker", "sound-alert-sound", ["Glass", "Chime", "None"], ""], ["Alert volume", "Saved preference · backend pending", "slider", "sound-alert-volume", 0.7, ""], ["Play sound effects through", "Saved preference · backend pending", "picker", "sound-play-sound-effects-through", ["Selected sound output device", "Internal speakers"], ""], ["Play user interface sound effects", "Saved preference · backend pending", "toggle", "sound-play-user-interface-sound-effects", true, ""], ["Play feedback when volume is changed", "Saved preference · backend pending", "toggle", "sound-play-feedback-when-volume-is-changed", true, ""], ["Play sound on startup", "Saved preference · backend pending", "toggle", "sound-play-sound-on-startup", false, ""]]], ["Output", [["Output volume", "Live output level", "realSlider", "soundOut", "", ""], ["Mute output", "", "realToggle", "soundOutMute", "", ""]]], ["Input", [["Input volume", "Live microphone level", "realSlider", "soundIn", "", ""], ["Mute input", "", "realToggle", "soundInMute", "", ""], ["Input level meter", "Watch the level while you speak", "info", "", "Backend pending", ""]]], ["More", [["Balance", "Left–right output balance, confirmed by the audio server", "realSlider", "soundBalance", "", ""], ["Spatial audio", "Head-tracked spatial audio for supported headphones · Saved preference · backend pending", "toggle", "sound-spatial-audio", false, ""]]]], "Focus": [["Focus Modes", [["Do Not Disturb", "Silence notifications and calls", "nav", "", "", "focus-mode"], ["Work", "", "nav", "", "", "focus-mode"], ["Personal", "", "nav", "", "", "focus-mode"], ["Sleep", "", "nav", "", "", "focus-mode"], ["Add Focus…", "Create a custom Focus mode", "info", "", "Backend pending", ""]]], ["Across Devices", [["Share across devices", "Turn Focus on everywhere at once · Saved preference · backend pending", "toggle", "focus-share-across-devices", false, ""], ["Focus status", "Let apps know you have notifications silenced · Saved preference · backend pending", "toggle", "focus-focus-status", true, ""]]]], "Screen Time": [["Usage", [["Usage graphs", "Time per app and category, pickups and notifications", "info", "", "Backend pending", ""], ["Share across devices", "Saved preference · backend pending", "toggle", "screen-time-share-across-devices", false, ""]]], ["Limits", [["Downtime…", "Time away from the screen", "nav", "", "", "st-downtime"], ["App Limits…", "Daily limits per app or category", "nav", "", "", "st-limits"], ["Communication Limits…", "Who can be contacted, and when", "nav", "", "", "st-comms"], ["Always Allowed…", "Apps available even during Downtime", "nav", "", "", "st-always"], ["Content & Privacy Restrictions…", "Store, web and feature restrictions", "nav", "", "", "st-restrictions"]]], ["Lock", [["Screen Time passcode", "Protect these settings with a passcode", "info", "", "Backend pending", ""], ["Lock Screen Time settings", "Saved preference · backend pending", "toggle", "screen-time-lock-screen-time-settings", false, ""]]]], "Lock Screen": [["Display", [["Screen Saver…", "Saver style and clock", "nav", "", "", "screensaver2"], ["Start screen saver when inactive", "Saved preference · backend pending", "picker", "lock-screen-start-screen-saver-when-inactive", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""], ["Turn display off on battery when inactive", "Saved preference · backend pending", "picker", "lock-screen-turn-display-off-on-battery-when-inactive", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""], ["Turn display off on power adapter when inactive", "Saved preference · backend pending", "picker", "lock-screen-turn-display-off-on-power-adapter-when-inactive", ["Never", "10 minutes", "20 minutes", "1 hour"], ""]]], ["Password", [["Require password after screen saver begins or display is turned off", "Saved preference · backend pending", "picker", "lock-screen-require-password-after-screen-saver-begins-or-display-is-turned-off", ["Immediately", "5 seconds", "1 minute", "5 minutes", "Never"], ""], ["Show password hints", "Saved preference · backend pending", "toggle", "lock-screen-show-password-hints", false, ""], ["Show a message when locked", "Saved preference · backend pending", "toggle", "lock-screen-show-a-message-when-locked", false, ""], ["Lock message", "Text shown on the Lock Screen", "info", "", "Backend pending", ""]]], ["Login Window", [["Show user name and photo", "Saved preference · backend pending", "picker", "lock-screen-show-user-name-and-photo", ["Name and photo", "Name only", "Hidden"], ""], ["Show the Sleep, Restart and Shut Down buttons", "Saved preference · backend pending", "toggle", "lock-screen-show-the-sleep-restart-and-shut-down-buttons", true, ""], ["Show password hints at login", "Saved preference · backend pending", "toggle", "lock-screen-show-password-hints-at-login", false, ""], ["Fast user switching menu", "Saved preference · backend pending", "picker", "lock-screen-fast-user-switching-menu", ["Full name", "Account name", "Icon", "Off"], ""], ["Show fast user switching menu", "Saved preference · backend pending", "toggle", "lock-screen-show-fast-user-switching-menu", true, ""], ["Accessibility Options…", "Accessibility at the login window", "info", "", "Backend pending", ""], ["Clock appearance", "Saved preference · backend pending", "picker", "lock-screen-clock-appearance", ["Glass", "Bold", "Thin"], ""]]]], "Family": [["Family", [["No family members yet", "Invite people to share purchases, location and Screen Time", "info", "", "", ""], ["Add Member…", "Account backend pending", "info", "", "Backend pending", ""], ["Purchase sharing", "Saved preference · backend pending", "toggle", "family-purchase-sharing", false, ""], ["Location sharing", "Per-member, off by default · Saved preference · backend pending", "toggle", "family-location-sharing", false, ""], ["Subscription sharing", "Saved preference · backend pending", "toggle", "family-subscription-sharing", false, ""]]], ["Children", [["Child Account Controls…", "Screen Time, communication limits and ask-to-buy", "nav", "", "", "family-child"], ["Ask to buy", "Saved preference · backend pending", "toggle", "family-ask-to-buy", true, ""]]]], "Users": [["Current User", [["Signed in as", "", "realInfo", "user", "", ""], ["Home folder", "", "realInfo", "home", "", ""], ["Change Password…", "Password change needs an accounts backend", "action", "", "", "sheet:change-password"], ["Administrator", "wheel/sudo group membership · changing it needs an administrator", "realInfo", "adminStatus", "", ""]]], ["Other Users", [["Accounts on this computer", "Human accounts reported by the system", "realInfo", "userCount", "", ""], ["Add User…", "Name, account name, password and hint", "action", "", "", "sheet:add-user"], ["Guest user", "Allow guests to log in to this computer · Saved preference · backend pending", "toggle", "users-guest-user", false, ""], ["Allow guests to connect to shared folders", "Saved preference · backend pending", "toggle", "users-allow-guests-to-connect-to-shared-folders", false, ""]]], ["Login Options", [["Automatic login", "Saved preference · backend pending", "picker", "users-automatic-login", ["Off", "Current user"], ""], ["Display login window as", "Saved preference · backend pending", "picker", "users-display-login-window-as", ["List of users", "Name and password"], ""], ["Show password hints", "Saved preference · backend pending", "toggle", "users-show-password-hints", false, ""], ["Show fast user switching menu as", "Saved preference · backend pending", "picker", "users-show-fast-user-switching-menu-as", ["Full name", "Account name", "Icon", "Off"], ""], ["Show the Sleep, Restart and Shut Down buttons", "Saved preference · backend pending", "toggle", "users-show-the-sleep-restart-and-shut-down-buttons", true, ""]]]], "Privacy": [["Privacy", [["App permissions", "Choose a capability — every capability gets the identical page", "info", "", "", ""], ["Location Services", "Which apps may use your location", "nav", "", "", "privacy-cap"], ["Contacts", "", "nav", "", "", "privacy-cap"], ["Calendars", "", "nav", "", "", "privacy-cap"], ["Reminders", "", "nav", "", "", "privacy-cap"], ["Photos", "", "nav", "", "", "privacy-cap"], ["Bluetooth", "", "nav", "", "", "privacy-cap"], ["Microphone", "", "nav", "", "", "privacy-cap"], ["Camera", "", "nav", "", "", "privacy-cap"], ["Home", "", "nav", "", "", "privacy-cap"], ["Media & Music", "", "nav", "", "", "privacy-cap"], ["Files and Folders", "", "nav", "", "", "privacy-cap"], ["Full Disk Access", "", "nav", "", "", "privacy-cap"], ["Screen & System Audio Recording", "", "nav", "", "", "privacy-cap"], ["Accessibility (control)", "", "nav", "", "", "privacy-cap"], ["Input Monitoring", "", "nav", "", "", "privacy-cap"], ["Automation", "", "nav", "", "", "privacy-cap"], ["App Management", "", "nav", "", "", "privacy-cap"], ["Developer Tools", "", "nav", "", "", "privacy-cap"], ["Focus", "", "nav", "", "", "privacy-cap"], ["Passkeys", "", "nav", "", "", "privacy-cap"], ["Local Network", "", "nav", "", "", "privacy-cap"], ["Clipboard", "", "nav", "", "", "privacy-cap"]]], ["Analytics & Advertising", [["Share analytics", "Help improve Vision · Saved preference · backend pending", "toggle", "privacy-share-analytics", false, ""], ["Share crash reports", "Saved preference · backend pending", "toggle", "privacy-share-crash-reports", false, ""], ["Personalised advertising", "Saved preference · backend pending", "toggle", "privacy-personalised-advertising", false, ""], ["Sensitive content warning", "Warn before viewing sensitive images · Saved preference · backend pending", "toggle", "privacy-sensitive-content-warning", true, ""]]]], "Security": [["Firewall", [["Firewall", "Current firewall state", "realInfo", "firewall", "", ""], ["Firewall Options…", "Block all, stealth mode and per-app rules", "nav", "", "", "firewall"], ["Automatically allow signed software", "Saved preference · backend pending", "toggle", "security-automatically-allow-signed-software", true, ""]]], ["Disk Encryption", [["Encryption (LUKS)", "Root volume encryption, read from the mount table", "realInfo", "diskEncryption", "", ""], ["Secure Boot", "Firmware Secure Boot state, read from EFI variables", "realInfo", "secureBoot", "", ""], ["Recovery key", "Rotate after authentication", "info", "", "Backend pending", ""], ["Require password to unlock the disk", "Saved preference · backend pending", "toggle", "security-require-password-to-unlock-the-disk", true, ""]]], ["Protection", [["Allow applications from", "Saved preference · backend pending", "picker", "security-allow-applications-from", ["Store & known developers", "Store only", "Anywhere"], ""], ["Allow accessories to connect", "Saved preference · backend pending", "picker", "security-allow-accessories-to-connect", ["Ask", "Allow", "Deny"], ""], ["Lockdown mode", "Extreme protection for targeted attacks · Saved preference · backend pending", "toggle", "security-lockdown-mode", false, ""], ["Background security updates", "Saved preference · backend pending", "toggle", "security-background-security-updates", true, ""], ["Find this device", "Off — no account, nothing leaves this computer", "info", "", "", ""], ["Require administrator password for system-wide preferences", "Saved preference · backend pending", "toggle", "security-require-administrator-password-for-system-wide-preferences", true, ""], ["Log out automatically after inactivity", "Saved preference · backend pending", "picker", "security-log-out-automatically-after-inactivity", ["Never", "30 minutes", "1 hour"], ""], ["Require password for software updates", "Saved preference · backend pending", "toggle", "security-require-password-for-software-updates", true, ""], ["Device Management…", "Profiles installed by an organisation", "nav", "", "", "profiles2"]]]]}
+    readonly property var pages: {"Sound": [["Sound Effects", [["Alert sound", "Saved preference · backend pending", "picker", "sound-alert-sound", ["Glass", "Chime", "None"], ""], ["Alert volume", "Saved preference · backend pending", "slider", "sound-alert-volume", 0.7, ""], ["Play sound effects through", "Saved preference · backend pending", "picker", "sound-play-sound-effects-through", ["Selected sound output device", "Internal speakers"], ""], ["Play user interface sound effects", "Saved preference · backend pending", "toggle", "sound-play-user-interface-sound-effects", true, ""], ["Play feedback when volume is changed", "Saved preference · backend pending", "toggle", "sound-play-feedback-when-volume-is-changed", true, ""], ["Play sound on startup", "Saved preference · backend pending", "toggle", "sound-play-sound-on-startup", false, ""]]], ["Output", [["Output volume", "Live output level", "realSlider", "soundOut", "", ""], ["Mute output", "", "realToggle", "soundOutMute", "", ""]]], ["Input", [["Input volume", "Live microphone level", "realSlider", "soundIn", "", ""], ["Mute input", "", "realToggle", "soundInMute", "", ""], ["Input level meter", "Watch the level while you speak", "info", "", "Backend pending", ""]]], ["More", [["Balance", "Left–right output balance, confirmed by the audio server", "realSlider", "soundBalance", "", ""], ["Spatial audio", "Head-tracked spatial audio for supported headphones · Saved preference · backend pending", "toggle", "sound-spatial-audio", false, ""]]]], "Focus": [["Across Devices", [["Share across devices", "No paired devices — Focus applies to this computer only", "info", "", "", ""], ["Focus status", "Apps can read the shared Focus status while a mode is on", "realInfo", "focusStatus", "", ""]]]], "Screen Time": [["Usage", [["Usage graphs", "Time per app and category, pickups and notifications", "info", "", "Backend pending", ""], ["Share across devices", "Saved preference · backend pending", "toggle", "screen-time-share-across-devices", false, ""]]], ["Limits", [["Downtime…", "Time away from the screen", "nav", "", "", "st-downtime"], ["App Limits…", "Daily limits per app or category", "nav", "", "", "st-limits"], ["Communication Limits…", "Who can be contacted, and when", "nav", "", "", "st-comms"], ["Always Allowed…", "Apps available even during Downtime", "nav", "", "", "st-always"], ["Content & Privacy Restrictions…", "Store, web and feature restrictions", "nav", "", "", "st-restrictions"]]], ["Lock", [["Screen Time passcode", "Protect these settings with a passcode", "info", "", "Backend pending", ""], ["Lock Screen Time settings", "Saved preference · backend pending", "toggle", "screen-time-lock-screen-time-settings", false, ""]]]], "Lock Screen": [["Display", [["Screen Saver…", "Saver style and clock", "nav", "", "", "screensaver2"], ["Start screen saver when inactive", "Saved preference · backend pending", "picker", "lock-screen-start-screen-saver-when-inactive", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""], ["Turn display off on battery when inactive", "Saved preference · backend pending", "picker", "lock-screen-turn-display-off-on-battery-when-inactive", ["Never", "5 minutes", "10 minutes", "20 minutes"], ""], ["Turn display off on power adapter when inactive", "Saved preference · backend pending", "picker", "lock-screen-turn-display-off-on-power-adapter-when-inactive", ["Never", "10 minutes", "20 minutes", "1 hour"], ""]]], ["Password", [["Require password after screen saver begins or display is turned off", "Saved preference · backend pending", "picker", "lock-screen-require-password-after-screen-saver-begins-or-display-is-turned-off", ["Immediately", "5 seconds", "1 minute", "5 minutes", "Never"], ""], ["Show password hints", "Saved preference · backend pending", "toggle", "lock-screen-show-password-hints", false, ""], ["Show a message when locked", "Saved preference · backend pending", "toggle", "lock-screen-show-a-message-when-locked", false, ""], ["Lock message", "Text shown on the Lock Screen", "info", "", "Backend pending", ""]]], ["Login Window", [["Show user name and photo", "Saved preference · backend pending", "picker", "lock-screen-show-user-name-and-photo", ["Name and photo", "Name only", "Hidden"], ""], ["Show the Sleep, Restart and Shut Down buttons", "Saved preference · backend pending", "toggle", "lock-screen-show-the-sleep-restart-and-shut-down-buttons", true, ""], ["Show password hints at login", "Saved preference · backend pending", "toggle", "lock-screen-show-password-hints-at-login", false, ""], ["Fast user switching menu", "Saved preference · backend pending", "picker", "lock-screen-fast-user-switching-menu", ["Full name", "Account name", "Icon", "Off"], ""], ["Show fast user switching menu", "Saved preference · backend pending", "toggle", "lock-screen-show-fast-user-switching-menu", true, ""], ["Accessibility Options…", "Accessibility at the login window", "info", "", "Backend pending", ""], ["Clock appearance", "Saved preference · backend pending", "picker", "lock-screen-clock-appearance", ["Glass", "Bold", "Thin"], ""]]]], "Family": [["Family", [["No family members yet", "Invite people to share purchases, location and Screen Time", "info", "", "", ""], ["Add Member…", "Account backend pending", "info", "", "Backend pending", ""], ["Purchase sharing", "Saved preference · backend pending", "toggle", "family-purchase-sharing", false, ""], ["Location sharing", "Per-member, off by default · Saved preference · backend pending", "toggle", "family-location-sharing", false, ""], ["Subscription sharing", "Saved preference · backend pending", "toggle", "family-subscription-sharing", false, ""]]], ["Children", [["Child Account Controls…", "Screen Time, communication limits and ask-to-buy", "nav", "", "", "family-child"], ["Ask to buy", "Saved preference · backend pending", "toggle", "family-ask-to-buy", true, ""]]]], "Users": [["Current User", [["Signed in as", "", "realInfo", "user", "", ""], ["Home folder", "", "realInfo", "home", "", ""], ["Change Password…", "Password change needs an accounts backend", "action", "", "", "sheet:change-password"], ["Administrator", "wheel/sudo group membership · changing it needs an administrator", "realInfo", "adminStatus", "", ""]]], ["Other Users", [["Accounts on this computer", "Human accounts reported by the system", "realInfo", "userCount", "", ""], ["Add User…", "Name, account name, password and hint", "action", "", "", "sheet:add-user"], ["Guest user", "Allow guests to log in to this computer · Saved preference · backend pending", "toggle", "users-guest-user", false, ""], ["Allow guests to connect to shared folders", "Saved preference · backend pending", "toggle", "users-allow-guests-to-connect-to-shared-folders", false, ""]]], ["Login Options", [["Automatic login", "Saved preference · backend pending", "picker", "users-automatic-login", ["Off", "Current user"], ""], ["Display login window as", "Saved preference · backend pending", "picker", "users-display-login-window-as", ["List of users", "Name and password"], ""], ["Show password hints", "Saved preference · backend pending", "toggle", "users-show-password-hints", false, ""], ["Show fast user switching menu as", "Saved preference · backend pending", "picker", "users-show-fast-user-switching-menu-as", ["Full name", "Account name", "Icon", "Off"], ""], ["Show the Sleep, Restart and Shut Down buttons", "Saved preference · backend pending", "toggle", "users-show-the-sleep-restart-and-shut-down-buttons", true, ""]]]], "Privacy": [["Privacy", [["App permissions", "Choose a capability — every capability gets the identical page", "info", "", "", ""], ["Location Services", "Which apps may use your location", "nav", "", "", "privacy-cap"], ["Contacts", "", "nav", "", "", "privacy-cap"], ["Calendars", "", "nav", "", "", "privacy-cap"], ["Reminders", "", "nav", "", "", "privacy-cap"], ["Photos", "", "nav", "", "", "privacy-cap"], ["Bluetooth", "", "nav", "", "", "privacy-cap"], ["Microphone", "", "nav", "", "", "privacy-cap"], ["Camera", "", "nav", "", "", "privacy-cap"], ["Home", "", "nav", "", "", "privacy-cap"], ["Media & Music", "", "nav", "", "", "privacy-cap"], ["Files and Folders", "", "nav", "", "", "privacy-cap"], ["Full Disk Access", "", "nav", "", "", "privacy-cap"], ["Screen & System Audio Recording", "", "nav", "", "", "privacy-cap"], ["Accessibility (control)", "", "nav", "", "", "privacy-cap"], ["Input Monitoring", "", "nav", "", "", "privacy-cap"], ["Automation", "", "nav", "", "", "privacy-cap"], ["App Management", "", "nav", "", "", "privacy-cap"], ["Developer Tools", "", "nav", "", "", "privacy-cap"], ["Focus", "", "nav", "", "", "privacy-cap"], ["Passkeys", "", "nav", "", "", "privacy-cap"], ["Local Network", "", "nav", "", "", "privacy-cap"], ["Clipboard", "", "nav", "", "", "privacy-cap"]]], ["Analytics & Advertising", [["Share analytics", "Opt-in recorded in the shared privacy store · no telemetry sender ships yet", "sharedToggle", "privacy-share-analytics", false, ""], ["Share crash reports", "Opt-in recorded · no crash sender ships yet", "sharedToggle", "privacy-share-crash-reports", false, ""], ["Personalised advertising", "Off means no ad personalisation anywhere in Vision", "sharedToggle", "privacy-personalised-advertising", false, ""], ["Sensitive content warning", "Shared privacy preference for Vision apps", "sharedToggle", "privacy-sensitive-content-warning", true, ""]]]], "Security": [["Firewall", [["Firewall", "Current firewall state", "realInfo", "firewall", "", ""], ["Firewall Options…", "Block all, stealth mode and per-app rules", "nav", "", "", "firewall"], ["Automatically allow signed software", "Saved preference · backend pending", "toggle", "security-automatically-allow-signed-software", true, ""]]], ["Disk Encryption", [["Encryption (LUKS)", "Root volume encryption, read from the mount table", "realInfo", "diskEncryption", "", ""], ["Secure Boot", "Firmware Secure Boot state, read from EFI variables", "realInfo", "secureBoot", "", ""], ["Recovery key", "Rotate after authentication", "info", "", "Backend pending", ""], ["Require password to unlock the disk", "Saved preference · backend pending", "toggle", "security-require-password-to-unlock-the-disk", true, ""]]], ["Protection", [["Allow applications from", "Saved preference · backend pending", "picker", "security-allow-applications-from", ["Store & known developers", "Store only", "Anywhere"], ""], ["Allow accessories to connect", "Saved preference · backend pending", "picker", "security-allow-accessories-to-connect", ["Ask", "Allow", "Deny"], ""], ["Lockdown mode", "Extreme protection for targeted attacks · Saved preference · backend pending", "toggle", "security-lockdown-mode", false, ""], ["Background security updates", "Saved preference · backend pending", "toggle", "security-background-security-updates", true, ""], ["Find this device", "Off — no account, nothing leaves this computer", "info", "", "", ""], ["Require administrator password for system-wide preferences", "Saved preference · backend pending", "toggle", "security-require-administrator-password-for-system-wide-preferences", true, ""], ["Log out automatically after inactivity", "Saved preference · backend pending", "picker", "security-log-out-automatically-after-inactivity", ["Never", "30 minutes", "1 hour"], ""], ["Require password for software updates", "Saved preference · backend pending", "toggle", "security-require-password-for-software-updates", true, ""], ["Device Management…", "Profiles installed by an organisation", "nav", "", "", "profiles2"]]]]}
     readonly property var subpages: {"focus-mode": [["{app}", [["Turn on automatically", "Schedule or smart activation · Saved preference · backend pending", "toggle", "focus-mode-turn-on-automatically", false, ""], ["Allowed people", "People whose notifications break through", "info", "", "Backend pending", ""], ["Allowed apps", "Apps whose notifications break through", "info", "", "Backend pending", ""], ["Time sensitive notifications", "Allow urgent notifications · Saved preference · backend pending", "toggle", "focus-mode-time-sensitive-notifications", true, ""], ["Share Focus status", "Saved preference · backend pending", "toggle", "focus-mode-share-focus-status", true, ""], ["Dim Lock Screen", "Saved preference · backend pending", "toggle", "focus-mode-dim-lock-screen", false, ""], ["Hide notification badges", "Saved preference · backend pending", "toggle", "focus-mode-hide-notification-badges", false, ""], ["Focus filters", "Per-app filters while this Focus is on", "info", "", "Backend pending", ""]]]], "st-downtime": [["Downtime", [["Downtime", "Saved preference · backend pending", "toggle", "st-downtime-downtime", false, ""], ["Days", "Saved preference · backend pending", "picker", "st-downtime-days", ["Every day", "Weekdays", "Custom"], ""], ["From / To", "Start and end times", "info", "", "Backend pending", ""], ["Block at Downtime", "Saved preference · backend pending", "toggle", "st-downtime-block-at-downtime", true, ""]]]], "st-limits": [["App Limits", [["No limits yet", "Add a limit per app or category", "info", "", "Backend pending", ""], ["Block at end of limit", "Saved preference · backend pending", "toggle", "st-limits-block-at-end-of-limit", true, ""]]]], "st-comms": [["Communication Limits", [["During Screen Time", "Saved preference · backend pending", "picker", "st-comms-during-screen-time", ["Everyone", "Contacts Only", "Specific Contacts"], ""], ["During Downtime", "Saved preference · backend pending", "picker", "st-comms-during-downtime", ["Specific Contacts", "Contacts Only", "No One"], ""]]]], "st-always": [["Always Allowed", [["Apps", "Apps allowed during Downtime and limits", "info", "", "Backend pending", ""]]]], "st-restrictions": [["Content & Privacy Restrictions", [["Restrictions", "Saved preference · backend pending", "toggle", "st-restrictions-restrictions", false, ""], ["Allowed store content", "Saved preference · backend pending", "picker", "st-restrictions-allowed-store-content", ["All", "Age-appropriate", "None"], ""], ["Web content", "Saved preference · backend pending", "picker", "st-restrictions-web-content", ["Unrestricted", "Limit adult websites", "Allowed websites only"], ""], ["Allow account changes", "Saved preference · backend pending", "toggle", "st-restrictions-allow-account-changes", true, ""], ["Allow passcode changes", "Saved preference · backend pending", "toggle", "st-restrictions-allow-passcode-changes", true, ""]]]], "screensaver2": [["Screen Saver", [["Style", "Saved preference · backend pending", "picker", "screensaver2-style", ["Glass Drift", "Aerials", "Photos", "Clock"], ""], ["Show clock on screen saver", "Saved preference · backend pending", "toggle", "screensaver2-show-clock-on-screen-saver", true, ""]]]], "family-child": [["Child Controls", [["Screen Time", "Limits for this child", "info", "", "Backend pending", ""], ["Communication limits", "", "info", "", "Backend pending", ""], ["Ask to buy", "Approve purchases before they complete · Saved preference · backend pending", "toggle", "family-child-ask-to-buy", true, ""], ["Location sharing", "Saved preference · backend pending", "toggle", "family-child-location-sharing", false, ""]]]], "privacy-cap": [["{app}", [["Allow apps to request {app}", "Master switch for this capability · Saved preference · backend pending", "toggle", "privacy-cap-allow-apps-to-request-app-{app}", true, ""], ["No apps have requested access", "Apps appear here with Allow / Ask / Deny, last used and usage history — portal backend pending", "info", "", "Backend pending", ""], ["System services", "System services using this capability", "info", "", "Backend pending", ""]]]], "profiles2": [["Device Management", [["Profiles", "None installed", "info", "", "", ""], ["Enrolment status", "Not managed", "info", "", "", ""]]]], "firewall": [["Firewall", [["Status", "Current firewall state", "realInfo", "firewall", "", ""], ["Block all incoming connections", "Except basic internet services · Saved preference · backend pending", "toggle", "firewall-block-all-incoming-connections", false, ""], ["Stealth mode", "Do not respond to probing requests · Saved preference · backend pending", "toggle", "firewall-stealth-mode", false, ""], ["Automatically allow signed software", "Saved preference · backend pending", "toggle", "firewall-automatically-allow-signed-software", true, ""], ["Per-app Rules…", "Allow or block incoming connections per app", "nav", "", "", "fw-apps"]]]], "fw-apps": [["Per-app Rules", [["No rules yet", "Rules appear here when an app first asks to accept connections — enforcement backend pending", "info", "", "Backend pending", ""]]]]}
     readonly property var sections: root.sub.length > 0
         ? (root.subpages[root.sub] || []) : (root.pages[root.pane] || [])
@@ -66,12 +66,27 @@ Flickable {
         else if (id === "change-password") changePwSheet.open() }
     Timer { interval: 400; running: Backend.initialSheet.length > 0
         onTriggered: root.sheetRequested(Backend.initialSheet, "") }
+    function focusId(name) {
+        var modes = Backend.focusModes
+        for (var i = 0; i < modes.length; i++)
+            if (modes[i].name === name) return modes[i].id
+        return "dnd" }
+    function privacyTable(ctx) {
+        var map = { "Location Services": ["location", "location"],
+            "Camera": ["devices", "camera"],
+            "Microphone": ["devices", "microphone"],
+            "Bluetooth": ["devices", "bluetooth"],
+            "Screen & System Audio Recording": ["screencast", "screencast"],
+            "Files and Folders": ["documents", "documents"] }
+        return map[ctx] || null }
     function refreshReal() {
         if (!root.visible) return
         if (root.pane === "Wi-Fi") Backend.refreshWifi(false)
         else if (root.pane === "Bluetooth") Backend.refreshBluetooth()
         else if (root.pane === "Sound") Backend.refreshSound()
         else if (root.pane === "Users") Backend.refreshUsers()
+        else if (root.pane === "Focus") Backend.refreshFocus()
+        else if (root.pane === "Privacy") Backend.refreshPrivacy()
         else if (root.pane === "Displays") Backend.refreshDisplay()
     }
 
@@ -180,6 +195,19 @@ Flickable {
                     ? qsTr("Administrator") : qsTr("Standard")
             if (k === "diskEncryption") return Backend.diskEncryption
             if (k === "secureBoot") return Backend.secureBoot
+            if (k === "focusStatus")
+                return Backend.focusActiveMode.length > 0
+                    ? qsTr("On — %1").arg(Backend.focusActiveMode)
+                    : qsTr("Off")
+            if (k === "privacyCount") {
+                var tbl = root.privacyTable(rw.ctx)
+                if (!tbl) return qsTr("Not portal-mediated")
+                var n = 0
+                for (var i = 0; i < Backend.privacyPermissions.length; i++) {
+                    var e = Backend.privacyPermissions[i]
+                    if (e.table === tbl[0] && e.object === tbl[1]) n++ }
+                return Backend.privacyBusy ? qsTr("Reading…")
+                    : qsTr("%1 app(s) recorded").arg(n) }
             if (k === "btController")
                 return Backend.bluetoothController.length > 0
                     ? Backend.bluetoothController : qsTr("No controller found")
@@ -240,6 +268,26 @@ Flickable {
                         Prefs.reduceTransparency = v
                         Theme.reduceTransparency = v }
                     else Backend.setInputMuted(v) } }
+            GlassToggle { visible: rw.kind === "focusToggle"
+                on: rw.kind === "focusToggle"
+                    ? Backend.focusOption(root.focusId(rw.ctx), rw.key,
+                                          rw.def) : false
+                onToggled: v => Backend.setFocusOption(
+                    root.focusId(rw.ctx), rw.key, v) }
+            GlassToggle { visible: rw.kind === "sharedToggle"
+                on: rw.kind === "sharedToggle"
+                    ? Backend.sharedGet("privacy/" + rw.key, rw.def) : false
+                onToggled: v => { Backend.sharedSet("privacy/" + rw.key, v)
+                                  root.prefRev++ } }
+            Picker { visible: rw.kind === "focusPicker"
+                options: rw.kind === "focusPicker" ? rw.def : []
+                value: rw.kind === "focusPicker"
+                    ? Backend.focusOption(root.focusId(rw.ctx), rw.key,
+                        rw.key === "scheduleDays" ? "everyday"
+                        : rw.key === "scheduleStart" ? "22:00" : "07:00")
+                    : ""
+                onPicked: v => Backend.setFocusOption(
+                    root.focusId(rw.ctx), rw.key, v) }
             Picker { visible: rw.kind === "picker"
                 options: rw.kind === "picker" ? rw.def : []
                 property string val: { var rev = root.prefRev
@@ -537,6 +585,192 @@ Flickable {
                                                    : qsTr("Refresh")
                           enabled: !Backend.usersBusy
                           onClicked: Backend.refreshUsers() } }
+
+        // Focus: live modes from the shared store the shell enforces.
+        Column { visible: root.pane === "Focus" && root.sub.length === 0
+                 width: parent.width; spacing: 6
+            Text { text: qsTr("Focus Modes"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold; leftPadding: 14 }
+            Rectangle { width: parent.width; radius: 14
+                color: Theme.grouped; border.color: Theme.separator
+                border.width: 1; implicitHeight: focusCol.implicitHeight
+                Column { id: focusCol; width: parent.width
+                    Repeater { model: Backend.focusModes
+                        delegate: Item { id: fm
+                            required property var modelData
+                            required property int index
+                            width: parent ? parent.width : 520
+                            implicitHeight: 52
+                            Column { anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.right: fmToggle.left
+                                anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                Text { text: fm.modelData.name
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.weight: fm.modelData.active
+                                           ? Font.DemiBold : Font.Normal }
+                                Text { text: fm.modelData.active
+                                           ? qsTr("On — banners held")
+                                           : qsTr("Tap for schedule & allowed apps")
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.subhead } }
+                            GlassToggle { id: fmToggle
+                                anchors.right: parent.right
+                                anchors.rightMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                on: fm.modelData.active
+                                onToggled: v => Backend.setFocusActive(
+                                    fm.modelData.id, v) }
+                            MouseArea { anchors.fill: parent
+                                anchors.rightMargin: 64
+                                onClicked: root.goSub(fm.modelData.name,
+                                                      "focus-mode") }
+                            Rectangle { anchors.bottom: parent.bottom
+                                anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.right: parent.right; height: 1
+                                color: Theme.separator
+                                visible: fm.index
+                                    < Backend.focusModes.length - 1 } } } } }
+            Row { spacing: 10
+                Rectangle { width: 240; height: 34; radius: 9
+                    color: Theme.capsule; border.color: Theme.hairline
+                    border.width: 1
+                    TextInput { id: newFocusName; anchors.fill: parent
+                        anchors.leftMargin: 12; anchors.rightMargin: 12
+                        verticalAlignment: TextInput.AlignVCenter
+                        clip: true; color: Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        Text { visible: newFocusName.text.length === 0
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("New Focus name…")
+                            color: Theme.muted; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize } } }
+                GlassButton { label: qsTr("Add Focus")
+                    onClicked: if (Backend.addFocusMode(newFocusName.text))
+                                   newFocusName.text = "" } }
+            BackendError { message: Backend.focusError } }
+
+        // Focus mode detail: allowed apps editor (comma-separated
+        // app names / desktop-entry fragments the shell matches).
+        Column { visible: root.sub === "focus-mode"
+                 width: parent.width; spacing: 6
+            Text { text: qsTr("Allowed Apps"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold; leftPadding: 14 }
+            Rectangle { width: parent.width; radius: 14
+                color: Theme.grouped; border.color: Theme.separator
+                border.width: 1; implicitHeight: allowedCol.implicitHeight
+                Column { id: allowedCol; width: parent.width
+                         spacing: 10
+                    Text { width: parent.width; leftPadding: 14
+                        rightPadding: 14; topPadding: 12
+                        wrapMode: Text.WordWrap
+                        text: qsTr("Notifications from these apps break through this Focus. Separate names with commas.")
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.subhead }
+                    Rectangle { anchors.left: parent.left
+                        anchors.leftMargin: 14; anchors.right: parent.right
+                        anchors.rightMargin: 14; height: 34; radius: 9
+                        color: Theme.capsule
+                        border.color: Theme.hairline; border.width: 1
+                        TextInput { id: allowedInput
+                            anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true; color: Theme.text
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize
+                            text: Backend.focusAllowedApps(
+                                root.focusId(root.subTitle)).join(", ") } }
+                    GlassButton { anchors.left: parent.left
+                        anchors.leftMargin: 14
+                        label: qsTr("Save Allowed Apps")
+                        onClicked: Backend.setFocusAllowedApps(
+                            root.focusId(root.subTitle),
+                            allowedInput.text.split(",")) }
+                    Item { width: 1; height: 2 } } }
+            BackendError { message: Backend.focusError } }
+
+        // Privacy capability: portal ledger entries for this table.
+        Column { visible: root.sub === "privacy-cap"
+                 width: parent.width; spacing: 6
+            Text { text: qsTr("Apps"); color: Theme.muted
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold; leftPadding: 14 }
+            Rectangle { width: parent.width; radius: 14
+                color: Theme.grouped; border.color: Theme.separator
+                border.width: 1; implicitHeight: privCol.implicitHeight
+                Column { id: privCol; width: parent.width
+                    Text { width: parent.width; leftPadding: 14
+                        rightPadding: 14; topPadding: 14
+                        bottomPadding: 14; wrapMode: Text.WordWrap
+                        visible: {
+                            var tbl = root.privacyTable(root.subTitle)
+                            if (!tbl) return true
+                            for (var i = 0;
+                                 i < Backend.privacyPermissions.length; i++) {
+                                var e = Backend.privacyPermissions[i]
+                                if (e.table === tbl[0]
+                                    && e.object === tbl[1]) return false }
+                            return true }
+                        text: root.privacyTable(root.subTitle)
+                            ? qsTr("No apps have requested this yet. When an app asks, its Allow / Ask / Deny choice is recorded here.")
+                            : qsTr("This capability is not mediated by the portal permission store on Vision, so there is no per-app ledger to show — nothing is faked.")
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    Repeater { model: Backend.privacyPermissions
+                        delegate: Item { id: pe
+                            required property var modelData
+                            required property int index
+                            readonly property var tbl:
+                                root.privacyTable(root.subTitle)
+                            visible: tbl !== null
+                                && pe.modelData.table === tbl[0]
+                                && pe.modelData.object === tbl[1]
+                            width: parent ? parent.width : 520
+                            implicitHeight: visible ? 52 : 0
+                            Column { anchors.left: parent.left
+                                anchors.leftMargin: 14
+                                anchors.right: pePicker.left
+                                anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                spacing: 1
+                                Text { text: pe.modelData.app
+                                       color: Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       elide: Text.ElideRight }
+                                Text { text: pe.modelData.table + " · "
+                                           + pe.modelData.object
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.subhead } }
+                            Picker { id: pePicker
+                                anchors.right: parent.right
+                                anchors.rightMargin: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                options: ["Allow", "Ask", "Deny"]
+                                value: pe.modelData.permissions
+                                           .indexOf("yes") >= 0
+                                       ? "Allow" : "Deny"
+                                onPicked: v => Backend.setPrivacyPermission(
+                                    pe.modelData.table, pe.modelData.object,
+                                    pe.modelData.app, v) } } } } }
+            BackendError { message: Backend.privacyError }
+            GlassButton { label: Backend.privacyBusy
+                              ? qsTr("Working…") : qsTr("Refresh")
+                          enabled: !Backend.privacyBusy
+                          onClicked: Backend.refreshPrivacy() } }
+
         Repeater { model: root.sections
             delegate: T1Section { id: s
                 required property var modelData
