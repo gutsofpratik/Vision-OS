@@ -16,8 +16,21 @@ actually repeat — completing one spawns the next occurrence
 the completed instance, like macOS. Corrupt JSON is moved aside
 (`.corrupt-<ts>`) instead of being overwritten; saves are atomic.
 Still missing (backend-pending, labelled): notification daemon
-(early/location alerts), sync, subtasks, smart-list rules,
+(early/location alerts), sync, smart-list rules,
 natural-language dates.
+
+Subtasks (Dec 18, 2026): nested checklist per reminder
+(`subtasks: [{id, title, done, created, completedAt}]` in the same
+JSON). Inspector section adds/toggles/renames (double-click)/
+reorders (hover chevrons)/deletes/clears-completed; rows show
+`done/total subtasks` plus a progress bar; search matches subtask
+titles; completing a parent completes its subtasks (reopening does
+not un-finish them), and a repeating parent's next occurrence
+starts with the checklist open again. Subtasks do not count toward
+smart lists. QA state: `GLASS_REM_STATE=subtasks` opens the
+inspector on the first reminder that has subtasks. Not yet:
+subtasks on a not-yet-saved reminder (save first — labelled in the
+inspector), per-subtask due dates/flags, drag reorder.
 
 Polish8 team4 (Dec 18, 2026): inspector polish — Time toggle really
 adds/removes the time part (was a label-only lie), Repeat/Early
