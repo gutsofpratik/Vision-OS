@@ -89,6 +89,15 @@
 //     KDE/system config and files are untouched, row says so.
 //   Network reset                -> nmcli connection delete for
 //     every saved profile, confirmed by re-listing.
+//   Cast / mirror targets        -> avahi-browse discovery of
+//     _googlecast._tcp / _airplay._tcp services, read-only;
+//     missing avahi-browse says so instead of "none found".
+//   Automation                   -> read-only counts of systemd
+//     user units, Files service menus and login items -- the
+//     things that run or act without being opened by hand.
+//   Import / Export passwords    -> opens the installed vault
+//     manager (kwalletmanager / seahorse / gnome-secrets), where
+//     encrypted export lives; none installed fails honestly.
 //   Import settings              -> applies the file Export settings
 //     writes (~/Documents/vision-settings-export.txt) back into
 //     the two QSettings stores it was dumped from.
@@ -195,6 +204,9 @@ class PersonalInputBackend : public QObject {
     Q_PROPERTY(QString wifiProfiles READ wifiProfiles NOTIFY changed)
     Q_PROPERTY(QString dragStyle READ dragStyle NOTIFY changed)
     Q_PROPERTY(QString mouseDevices READ mouseDevices NOTIFY changed)
+    Q_PROPERTY(QString castTargets READ castTargets NOTIFY changed)
+    Q_PROPERTY(QString automationSummary READ automationSummary
+               NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -257,6 +269,8 @@ public:
     QString secretService() const { return m_secretService; }
     QString wifiProfiles() const { return m_wifiProfiles; }
     QString dragStyle() const { return m_dragStyle; }
+    QString castTargets() const { return m_castTargets; }
+    QString automationSummary() const { return m_automationSummary; }
     QString mouseDevices() const { return m_mouseDevices; }
 
     // Re-read every store above. Cheap file reads; called when a
@@ -321,6 +335,8 @@ public:
     Q_INVOKABLE void resetNetwork();
     // Apply ~/Documents/vision-settings-export.txt (see header).
     Q_INVOKABLE void importSettings();
+    // Open the installed password vault manager for import/export.
+    Q_INVOKABLE void openPasswordManager();
 signals:
     void changed();
 private:
@@ -343,6 +359,7 @@ private:
     bool m_announceTime = false;
     QString m_textHighlight, m_preferredLanguages, m_sharedFolders;
     QString m_backgroundServices, m_dragStyle, m_mouseDevices;
+    QString m_castTargets, m_automationSummary;
     bool m_firewallBlockAll = false;
     QString m_secretService, m_wifiProfiles;
     QString m_calendarSystem, m_searchShortcut, m_addedExtensions;

@@ -913,6 +913,64 @@ void PersonalInputBackend::readAll() {
                 : err.left(120);
         }
     }
+
+    // Cast / mirror targets: mDNS discovery (avahi-browse
+    // parseable output, resolved lines start with "=;"). Names
+    // only; nothing is connected to or streamed.
+    if (QStandardPaths::findExecutable(
+            QStringLiteral("avahi-browse")).isEmpty()) {
+        m_castTargets = tr("Discovery unavailable "
+                           "(avahi-browse not installed)");
+    } else {
+        QStringList names;
+        for (const QString& svc : {QStringLiteral("_googlecast._tcp"),
+                                   QStringLiteral("_airplay._tcp")}) {
+            QString out, err;
+            if (!runCapture(QStringLiteral("avahi-browse"),
+                            {QStringLiteral("-r"), QStringLiteral("-t"),
+                             QStringLiteral("-p"), svc},
+                            out, err, 5000))
+                continue;
+            for (const QString& line : out.split(
+                     QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+                const QStringList f = line.split(QLatin1Char(';'));
+                // =;iface;proto;name;type;domain;host;addr;port;txt
+                if (f.size() >= 5 && f.at(0) == QLatin1String("=")
+                    && !names.contains(f.at(3)))
+                    names << f.at(3);
+            }
+        }
+        m_castTargets = names.isEmpty()
+            ? tr("None found on this network")
+            : names.join(QStringLiteral(" · "));
+    }
+
+    // Automation: what runs or acts without being opened by
+    // hand -- systemd user units, Files service menus, login
+    // items. Read-only counts from the real stores.
+    {
+        QString dataHome = qEnvironmentVariable("XDG_DATA_HOME");
+        if (dataHome.isEmpty())
+            dataHome = QDir::homePath()
+                + QStringLiteral("/.local/share");
+        const int units = QDir(configDir()
+                               + QStringLiteral("/systemd/user"))
+            .entryList({QStringLiteral("*.service"),
+                        QStringLiteral("*.timer")},
+                       QDir::Files).size();
+        const int menus = QDir(dataHome
+                               + QStringLiteral("/kio/servicemenus"))
+            .entryList({QStringLiteral("*.desktop")},
+                       QDir::Files).size();
+        const int login = QDir(configDir()
+                               + QStringLiteral("/autostart"))
+            .entryList({QStringLiteral("*.desktop")},
+                       QDir::Files).size();
+        m_automationSummary =
+            tr("%1 user unit(s) · %2 service menu(s) · "
+               "%3 login item(s)")
+                .arg(units).arg(menus).arg(login);
+    }
 }
 
 // One verified config write: set, re-read through readAll(), and
@@ -1656,6 +1714,30 @@ void PersonalInputBackend::openPrinterAdmin() {
     m_status = tr("CUPS admin opened in your browser — adding a "
                   "printer there asks for administrator sign-in.");
     emit changed();
+}
+
+void PersonalInputBackend::openPasswordManager() {
+    m_error.clear(); m_status.clear();
+    // Encrypted import/export lives in the vault manager itself;
+    // Settings never reads or writes secret material.
+    for (const QString& exe : {QStringLiteral("kwalletmanager6"),
+                               QStringLiteral("kwalletmanager5"),
+                               QStringLiteral("seahorse"),
+                               QStringLiteral("gnome-secrets")}) {
+        const QString path = QStandardPaths::findExecutable(exe);
+        if (path.isEmpty()) continue;
+        if (!QProcess::startDetached(path, {})) {
+            fail(tr("Could not start %1.").arg(exe));
+            return;
+        }
+        m_status = tr("Opened %1 — import and encrypted export "
+                      "are in its menus.").arg(exe);
+        emit changed();
+        return;
+    }
+    fail(tr("No password vault manager is installed "
+            "(kwalletmanager, seahorse or gnome-secrets), so "
+            "there is nothing to import or export with."));
 }
 
 // Shortcut categories -> kglobalshortcutsrc sections. A single-key
