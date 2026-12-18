@@ -332,6 +332,7 @@ Window {
             { action: "lock", label: "Lock", keys: "lock band karo screen" },
             { action: "launcher", label: "Open Launcher", keys: "launcher apps grid" },
             { action: "controls", label: "Open Control Centre", keys: "controls control centre panel" },
+            { action: "accessibility", label: "Open Accessibility Shortcuts", keys: "accessibility shortcuts type to speak screen reader zoom dwell" },
             { action: "wifi", label: (System.wifiOn ? "Turn Wi-Fi Off" : "Turn Wi-Fi On"),
               keys: "wifi wi-fi internet net" },
             { action: "bluetooth", label: (System.bluetoothOn ? "Turn Bluetooth Off" : "Turn Bluetooth On"),
@@ -574,6 +575,8 @@ Window {
         else if (id === "launcher") { ShellState.closeOverlays(); ShellState.launcherOpen = true }
         else if (id === "controls") {
             ShellState.closeOverlays(); ShellState.controlCentreOpen = true; System.refresh()
+        } else if (id === "accessibility") {
+            ShellState.closeOverlays(); ShellState.accessibilityOpen = true
         } else if (id === "settings") win.launchSettings()
         else if (id === "files" || id === "terminal") {
             var entry = win.hasApp(id === "files" ? "glass-files" : "glass-terminal")
