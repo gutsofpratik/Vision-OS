@@ -102,7 +102,7 @@ NotificationServer::Item* NotificationServer::find(uint id) {
     return nullptr;
 }
 
-QVariantMap NotificationServer::toMap(const Item& it) const {
+QVariantMap NotificationServer::toMap(const Item& it, bool forLock) const {
     const QDateTime when = QDateTime::fromMSecsSinceEpoch(it.createdMs);
     const QString time = when.date() == QDate::currentDate()
         ? when.toString(QStringLiteral("h:mm AP"))
@@ -111,7 +111,11 @@ QVariantMap NotificationServer::toMap(const Item& it) const {
             {QStringLiteral("app"), it.app},
             {QStringLiteral("icon"), it.icon},
             {QStringLiteral("summary"), it.summary},
-            {QStringLiteral("body"), it.body},
+            {QStringLiteral("body"),
+             (m_showPreviews == QLatin1String("Never")
+              || (forLock
+                  && m_showPreviews != QLatin1String("Always")))
+                 ? QString() : it.body},
             {QStringLiteral("actions"), it.actions},
             {QStringLiteral("time"), time},
             {QStringLiteral("urgency"), it.urgency}};
@@ -121,6 +125,13 @@ QVariantList NotificationServer::items() const {
     QVariantList out;
     for (const Item& it : m_items)
         if (it.snoozedUntilMs == 0) out.append(toMap(it));
+    return out;
+}
+QVariantList NotificationServer::lockItems() const {
+    QVariantList out;
+    if (!m_showOnLock) return out;
+    for (const Item& it : m_items)
+        if (it.snoozedUntilMs == 0) out.append(toMap(it, true));
     return out;
 }
 QVariantList NotificationServer::banners() const {
@@ -336,6 +347,16 @@ void NotificationServer::reloadFocus() {
         base + QStringLiteral("hideBadges"), false).toBool();
     const bool dim = !mode.isEmpty() && shared.value(
         base + QStringLiteral("dimLockScreen"), false).toBool();
+    const QString previews = shared.value(
+        QStringLiteral("notifications/notifications-show-previews"),
+        QStringLiteral("When unlocked")).toString();
+    const bool onLock = shared.value(
+        QStringLiteral("notifications/notifications-when-the-screen-is-locked"),
+        true).toBool();
+    const bool policyChanged = previews != m_showPreviews
+        || onLock != m_showOnLock;
+    m_showPreviews = previews; m_showOnLock = onLock;
+    if (policyChanged) emit itemsChanged();
     const bool changed = mode != m_effectiveMode || name != m_effectiveName
         || allowed != m_allowedApps || ts != m_timeSensitive
         || badges != m_hideBadges || dim != m_dimLock;
