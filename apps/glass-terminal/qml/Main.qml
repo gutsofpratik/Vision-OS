@@ -778,3 +778,127 @@ GlassWindow {
                             border.width: 1
                             border.color: win.panelHairline
                             anchors.verticalCenter: parent.verticalCenter
+                    Text { id: fontLabel; anchors.centerIn: parent
+                           text: win.effectiveFont; color: win.panelText
+                           font.family: win.effectiveFont; font.pixelSize: 12 }
+                    MouseArea { anchors.fill: parent; onClicked: {
+                        var fams = win.monoFamilies
+                        var at = fams.indexOf(win.effectiveFont)
+                        win.fontFamily = fams[(at + 1) % fams.length]
+                        Term.setSetting("fontFamily", win.fontFamily) } }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: qsTr("Cycle monospace font") } }
+            Row { spacing: 8
+                Text { text: qsTr("Cursor"); width: 76
+                       color: win.panelMuted
+                       font.family: Theme.font; font.pixelSize: 12
+                       anchors.verticalCenter: parent.verticalCenter }
+                Repeater { model: ["block", "bar", "underline"]
+                    delegate: Rectangle { id: curChip
+                        required property string modelData
+                        readonly property bool chosen:
+                            win.cursorStyle === curChip.modelData
+                        width: curLabel.implicitWidth + 22; height: 26
+                        radius: 13
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: curChip.chosen
+                               ? Qt.rgba(0.48, 0.63, 0.97, 0.32)
+                               : win.panelChip
+                        border.width: 1
+                        border.color: curChip.chosen
+                               ? "#7aa2f7" : win.panelHairline
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
+                        Text { id: curLabel; anchors.centerIn: parent
+                               text: curChip.modelData
+                               color: win.panelText
+                               font.family: Theme.font; font.pixelSize: 12 }
+                        MouseArea { anchors.fill: parent; onClicked: {
+                            win.cursorStyle = curChip.modelData
+                            Term.setSetting("cursorStyle",
+                                            win.cursorStyle) } } } } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: win.panelMuted; font.family: Theme.font
+                   font.pixelSize: 11; lineHeight: 1.35
+                   text: qsTr("Real PTY per pane. No VT screen grid yet — full-screen apps render as a scrolling transcript.") } }
+    }
+
+    // ---- Find: floating glass capsule under the hover capsule ----
+    Rectangle { id: findBar; z: 32
+                visible: opacity > 0.01
+                opacity: win.findOpen ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                transform: Translate {
+                    y: win.findOpen ? 0 : -8
+                    Behavior on y { NumberAnimation {
+                        duration: Theme.springMs
+                        easing.type: Easing.OutCubic } } }
+                anchors.top: parent.top
+                anchors.topMargin: win.titlebarH + 50
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: findRow.implicitWidth + 16; height: 44; radius: 22
+                color: win.panelBg
+                border.color: win.panelHairline; border.width: 1
+        Row { id: findRow; anchors.centerIn: parent; spacing: 6
+            GlassTextField { id: findField; width: 240
+                             placeholder: qsTr("Find in transcript")
+                             anchors.verticalCenter: parent.verticalCenter
+                             onTextChanged: { win.findIndex = -1
+                                              win.findStatus = "" }
+                             onAccepted: win.findStep(1) }
+            Text { visible: win.findStatus.length > 0
+                   text: win.findStatus; color: win.panelMuted
+                   font.family: Theme.font; font.pixelSize: 12
+                   anchors.verticalCenter: parent.verticalCenter }
+            ToolBtn { icon: "chevron-left"; label: qsTr("Previous match")
+                      onClicked: win.findStep(-1) }
+            ToolBtn { icon: "chevron-right"; label: qsTr("Next match")
+                      onClicked: win.findStep(1) }
+            ToolBtn { icon: "x"; label: qsTr("Close find")
+                      onClicked: { win.findOpen = false
+                                   win.focusActive() } } } }
+
+    Rectangle { id: bellFlash; anchors.fill: parent; z: 40
+                color: "white"; opacity: 0; visible: opacity > 0.01
+        SequentialAnimation { id: bellAnim
+            NumberAnimation { target: bellFlash; property: "opacity"
+                              to: 0.16; duration: 70 }
+            NumberAnimation { target: bellFlash; property: "opacity"
+                              to: 0; duration: 220; easing.type: Easing.OutCubic } } }
+    Connections { target: Term
+        function onBell(id) { if (!Theme.reduceMotion) bellAnim.restart() }
+        function onOutput(id, t) { win.patchPane(id, function(p) {
+            p.log += t
+            if (p.log.length > 240000) p.log = p.log.slice(p.log.length - 200000) }) }
+        function onTitleChanged(id, title) {
+            win.patchTabOf(id, function(t) { t.title = title }) }
+        function onCwdChanged(id, cwd) {
+            if (cwd) win.patchTabOf(id, function(t) { t.cwd = cwd }) }
+        function onFinished(id, code) {
+            win.patchPane(id, function(p) { p.alive = false
+                p.log += code >= 0 ? qsTr("\n[process exited %1]\n").arg(code)
+                                   : qsTr("\n[process ended by signal]\n") }) }
+        function onError(id, message) {
+            if (id > 0) win.patchPane(id, function(p) {
+                p.log += qsTr("[error: %1]\n").arg(message) })
+            else if (win.pane) win.patchPane(win.pane.sid, function(p) {
+                p.log += qsTr("[error: %1]\n").arg(message) }) } }
+    Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab() }
+    Shortcut { sequence: "Ctrl+Tab"; onActivated: win.cycleTab(1) }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.cycleTab(-1) }
+    Shortcut { sequence: "Ctrl+PageDown"; onActivated: win.cycleTab(1) }
+    Shortcut { sequence: "Ctrl+PageUp"; onActivated: win.cycleTab(-1) }
+    Shortcut { sequence: "Ctrl+W"
+               onActivated: if (win.tab) win.closePaneAt(win.current, win.tab.active) }
+    Shortcut { sequence: "Ctrl+Shift+D"; onActivated: win.splitPane("right") }
+    Shortcut { sequence: "Ctrl+Shift+E"; onActivated: win.splitPane("below") }
+    Shortcut { sequence: "Ctrl+F"; onActivated: { win.findOpen = true
+                                                  findField.forceActiveFocus() } }
+    Shortcut { sequence: "Ctrl+Shift+P"
+               onActivated: win.profileOpen = !win.profileOpen }
+    Shortcut { sequence: "Ctrl+K"
+               onActivated: if (win.pane) win.clearPane(win.pane.sid) }
+    Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: win.setFontSize(13) }
