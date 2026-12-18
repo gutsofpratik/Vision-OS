@@ -176,3 +176,120 @@ GlassWindow {
     Timer { interval: 5000; repeat: true; running: true
             onTriggered: Clock.refreshDaemonStatus() }
     Shortcut { sequence: "Ctrl+1"; onActivated: win.mode = "world" }
+    Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = "alarms" }
+    Shortcut { sequence: "Ctrl+3"; onActivated: win.mode = "stopwatch" }
+    Shortcut { sequence: "Ctrl+4"; onActivated: win.mode = "timer" }
+
+    // Pure content ground (white light / near-black dark); glass is
+    // chrome only — floating sidebar + toolbar capsules float over it.
+    Rectangle { anchors.fill: parent; radius: Theme.windowRadius
+                color: Theme.content; z: -2 }
+
+    // ---- Unified toolbar (ref): traffic lights, centred segmented,
+    // + at the right (World/Alarms/Timers; none on Stopwatch).
+    GlassToolbar {
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 16
+                        anchors.verticalCenter: parent.verticalCenter
+                        onCloseClicked: win.close()
+                        onMinimiseClicked: win.showMinimized()
+                        onZoomClicked: win.toggleMaximised() }
+        GlassSegmented { id: modeSeg
+            anchors.centerIn: parent
+            options: [
+                { label: qsTr("World Clock"), value: "world" },
+                { label: qsTr("Alarms"), value: "alarms" },
+                { label: qsTr("Stopwatch"), value: "stopwatch" },
+                { label: qsTr("Timers"), value: "timer" } ]
+            value: win.mode
+            onChanged: function(v) { win.mode = v; win.addCityOpen = false } }
+        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 16
+                     anchors.verticalCenter: parent.verticalCenter
+                     visible: win.mode !== "stopwatch"
+                     opacity: visible ? 1 : 0
+            GlassIconButton {
+                icon: "plus"
+                label: win.mode === "world" ? qsTr("Add city")
+                     : win.mode === "alarms" ? qsTr("Add alarm")
+                     : qsTr("New timer")
+                onClicked: {
+                    if (win.mode === "alarms") win.openEditor(null)
+                    else if (win.mode === "world") {
+                        win.addCityOpen = !win.addCityOpen
+                        if (win.addCityOpen) zoneSearch.forceActiveFocus() }
+                    else { win.timerRunning = false
+                           win.timerTotal = 900
+                           win.timerRemainingMs = 900000
+                           win.timerLabel = "" } } } }
+    }
+
+    // ---- Fired alarm / timer banner --------------------------------------
+    GlassPanel {
+        z: 5
+        anchors.top: parent.top; anchors.topMargin: Theme.toolbarHeight + 12
+        anchors.horizontalCenter: parent.horizontalCenter
+        visible: win.banner.length > 0
+        width: bannerRow.implicitWidth + 28; height: 44; radius: 22
+        color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        opacity: visible ? 1 : 0
+        scale: visible || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
+        transformOrigin: Item.Top
+        Behavior on opacity { NumberAnimation { duration: Theme.popoverInMs
+                                                easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0
+                                              : Theme.popoverInMs
+                                              easing.type: Easing.OutCubic } }
+        Row { id: bannerRow; anchors.centerIn: parent; spacing: 12
+            GlassIcon { name: "bell"; width: 18; height: 18
+                        color: Theme.accent
+                        anchors.verticalCenter: parent.verticalCenter }
+            Text { anchors.verticalCenter: parent.verticalCenter
+                   text: win.banner; color: Theme.text
+                   font.family: Theme.font; font.pixelSize: 14; font.weight: Font.DemiBold }
+            GlassButton { visible: win.bannerIsAlarm; label: qsTr("Snooze 9 min")
+                          anchors.verticalCenter: parent.verticalCenter
+                          onClicked: { Clock.snoozeLastAlarm(); win.banner = "" } }
+            GlassButton { label: qsTr("Dismiss"); primary: true
+                          anchors.verticalCenter: parent.verticalCenter
+                          onClicked: win.banner = "" } }
+    }
+
+    Item {
+        anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
+        anchors.bottomMargin: 8
+
+        // ================= World Clock =================
+        // Ref: full-width world map with day/night terminator on top,
+        // city list below, + (toolbar) opens Add City search.
+        Column {
+            anchors.fill: parent; spacing: 0
+            visible: win.mode === "world"
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+            Canvas { id: worldMap; width: parent.width
+                     height: Math.round(parent.height * 0.54)
+                property int t: win.minTick
+                onTChanged: requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onPaint: {
+                    var ctx = getContext("2d")
+                    ctx.reset()
+                    ctx.fillStyle = Theme.dark ? "#0a0a0c" : "#eef3f8"
+                    ctx.fillRect(0, 0, width, height)
+                    function X(lon) { return (lon + 180) / 360 * width }
+                    function Y(lat) { return (78 - lat) / 140 * height }
+                    // longitude graticule
+                    ctx.strokeStyle = Theme.dark ? "rgba(255,255,255,0.07)"
+                                                 : "rgba(0,0,0,0.07)"
+                    ctx.lineWidth = 1
+                    for (var lon = -150; lon <= 180; lon += 30) {
+                        ctx.beginPath(); ctx.moveTo(X(lon), 0)
+                        ctx.lineTo(X(lon), height); ctx.stroke() }
+                    // Original coarse continent outlines (simplified
+                    // polygons, drawn -- no map asset copied).
+                    var land = [
+                      [[-168,66],[-140,70],[-125,71],[-110,68],[-95,69],[-85,66],[-80,62],[-78,58],[-65,50],[-60,46],[-70,42],[-74,39],[-76,35],[-80,32],[-81,26],[-84,30],[-89,30],[-94,29],[-97,26],[-97,22],[-94,18],[-87,15],[-83,9],[-79,9],[-83,15],[-90,14],[-97,16],[-105,20],[-110,24],[-114,30],[-117,33],[-122,37],[-124,46],[-130,54],[-145,60],[-158,58],[-165,60]],
+                      [[-79,9],[-72,12],[-64,10],[-52,5],[-44,-3],[-35,-8],[-39,-15],[-40,-22],[-48,-26],[-52,-33],[-58,-39],[-65,-41],[-65,-47],[-69,-52],[-71,-54],[-74,-50],[-73,-44],[-73,-37],[-71,-30],[-70,-20],[-75,-15],[-79,-8],[-80,-4],[-77,4]],
+                      [[-6,35],[10,37],[20,32],[30,31],[34,28],[38,22],[43,12],[48,11],[51,12],[48,5],[42,-2],[40,-10],[38,-20],[35,-26],[31,-29],[26,-34],[19,-35],[16,-29],[14,-22],[12,-15],[13,-5],[9,0],[9,4],[-8,5],[-13,8],[-17,15],[-16,21],[-13,28],[-9,32]],
