@@ -268,3 +268,132 @@ GlassWindow {
                         win.currentStroke = { tool: win.tool, color: win.ink,
                                               width: win.strokeWidth,
                                               points: [{ x: mouse.x,
+                                                         y: mouse.y }] }
+                        win.redraw()
+                    }
+                    onPositionChanged: function(mouse) {
+                        if (!win.currentStroke) return
+                        var s = win.currentStroke
+                        s.points = s.points.concat([{ x: mouse.x, y: mouse.y }])
+                        win.currentStroke = s; win.redraw()
+                    }
+                    onReleased: {
+                        if (!win.currentStroke) return
+                        win.strokes = win.strokes.concat([win.currentStroke])
+                        win.redoStack = []
+                        win.currentStroke = null; win.redraw()
+                    } } }
+            GlassTextField {
+                id: textField
+                visible: win.textDraft !== null
+                x: win.textDraft ? Math.min(win.textDraft.x,
+                                            stage.width - width - 8) : 0
+                y: win.textDraft ? Math.max(8, win.textDraft.y - 40) : 0
+                width: 220; height: 36; z: 20
+                placeholder: qsTr("Label, then Return")
+                onAccepted: {
+                    if (textField.text.trim().length > 0 && win.textDraft) {
+                        win.strokes = win.strokes.concat([{
+                            tool: "text", color: win.ink,
+                            width: win.strokeWidth,
+                            text: textField.text.trim(),
+                            points: [{ x: win.textDraft.x,
+                                       y: win.textDraft.y }] }])
+                        win.redoStack = []
+                        win.redraw()
+                    }
+                    win.textDraft = null
+                }
+                Keys.onEscapePressed: win.textDraft = null
+            }
+            DropArea {
+                anchors.fill: parent; z: 15
+                onDropped: drop => {
+                    if (drop.urls.length > 0)
+                        Shot.openExisting(String(drop.urls[0]))
+                    drop.accept()
+                }
+                Rectangle {
+                    anchors.fill: parent; radius: 14
+                    visible: parent.containsDrag
+                    color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                                   Theme.accent.b, 0.14)
+                    border.color: Theme.accent; border.width: 2
+                    Text { anchors.centerIn: parent
+                           text: qsTr("Drop to annotate this image")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.title3
+                           font.weight: Font.DemiBold }
+                }
+            }
+            // Floating markup capsule
+            GlassGroup { id: markupCapsule
+                         visible: opacity > 0.01
+                         opacity: Shot.lastFile.length > 0 ? 1 : 0
+                         Behavior on opacity { NumberAnimation {
+                             duration: Theme.fadeMs
+                             easing.type: Easing.OutCubic } }
+                         anchors.horizontalCenter: parent.horizontalCenter
+                         anchors.bottom: parent.bottom
+                         anchors.bottomMargin: Shot.lastFile.length > 0 ? 14 : 4
+                         Behavior on anchors.bottomMargin { NumberAnimation {
+                             duration: Theme.fadeMs
+                             easing.type: Easing.OutCubic } }
+                         pad: 6; implicitHeight: 44
+                GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                    value: win.tool
+                    options: [ { label: qsTr("Pen"), value: "pen" },
+                               { label: qsTr("Mark"), value: "highlight" },
+                               { label: qsTr("Box"), value: "rect" },
+                               { label: qsTr("Oval"), value: "ellipse" },
+                               { label: qsTr("Arrow"), value: "arrow" },
+                               { label: qsTr("Text"), value: "text" } ]
+                    onChanged: function(v) { win.tool = v } }
+                Rectangle { width: 1; height: 22; color: Theme.separator
+                            anchors.verticalCenter: parent.verticalCenter }
+                Row { anchors.verticalCenter: parent.verticalCenter; spacing: 5
+                    leftPadding: 6; rightPadding: 6
+                    Repeater { model: ["#e5484d", "#e8b93e", "#46b96a",
+                                       "#0a84ff", "#ffffff", "#1c1c20"]
+                        delegate: Rectangle { id: swatch
+                            required property string modelData
+                            width: 20; height: 20; radius: 10
+                            color: swatch.modelData
+                            border.width: 1
+                            border.color: Theme.hairline
+                            scale: swatchArea.containsMouse
+                                   && !Theme.reduceMotion ? 1.18
+                                   : (win.ink === swatch.modelData ? 1.1 : 1)
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.fadeMs
+                                easing.type: Easing.OutCubic } }
+                            Rectangle { anchors.centerIn: parent
+                                width: 26; height: 26; radius: 13
+                                color: "transparent"; border.width: 2
+                                border.color: Theme.accent
+                                opacity: win.ink === swatch.modelData ? 1 : 0
+                                Behavior on opacity { NumberAnimation {
+                                    duration: Theme.fadeMs } } }
+                            anchors.verticalCenter: parent.verticalCenter
+                            MouseArea { id: swatchArea; anchors.fill: parent
+                                        anchors.margins: -3; hoverEnabled: true
+                                        onClicked: win.ink = swatch.modelData }
+                            Accessible.role: Accessible.RadioButton
+                            Accessible.name: swatch.modelData
+                            Accessible.checked: win.ink === swatch.modelData } } }
+                Rectangle { width: 1; height: 22; color: Theme.separator
+                            anchors.verticalCenter: parent.verticalCenter }
+                GlassSegmented { anchors.verticalCenter: parent.verticalCenter
+                    value: String(win.strokeWidth)
+                    options: [ { label: "2", value: "2" },
+                               { label: "4", value: "4" },
+                               { label: "8", value: "8" } ]
+                    onChanged: function(v) { win.strokeWidth = parseInt(v) } }
+                Rectangle { width: 1; height: 22; color: Theme.separator
+                            anchors.verticalCenter: parent.verticalCenter }
+                GlassIconButton { icon: "chevron-left"; label: qsTr("Undo")
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  enabled: win.strokes.length > 0
+                                  onClicked: win.undoMark() }
+                GlassIconButton { icon: "chevron-right"; label: qsTr("Redo")
+                                  anchors.verticalCenter: parent.verticalCenter
