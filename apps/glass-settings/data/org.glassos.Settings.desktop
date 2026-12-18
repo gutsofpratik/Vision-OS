@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Settings
+Comment=System settings
+Exec=glass-settings
+Icon=org.glassos.Settings
+Terminal=false
+Categories=Settings;
