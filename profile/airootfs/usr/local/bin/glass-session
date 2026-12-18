@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Vision OS session launcher: KWin (Wayland compositor) + Glass shell.
+# See docs/SESSION_PLAN.md for the full architecture and fallback rules.
+set -u
+
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Glass
+export QT_QPA_PLATFORM=wayland
+# NVIDIA GBM backend ONLY when an NVIDIA device exists; forcing it on
+# Intel/AMD/VM (bochs/virtio) kills KWin's GBM init -> black session.
+if [[ -e /dev/nvidiactl ]]; then
+  export GBM_BACKEND=nvidia-drm
+  export __GLX_VENDOR_LIBRARY_NAME=nvidia
+fi
+# Session log: SDDM wayland-session.log is hard to reach; keep our own.
+mkdir -p "$HOME/.local/state" 2>/dev/null || true
+exec >>"$HOME/.local/state/glass-session.log" 2>&1
+echo "glass-session $(date -Is) uid=$(id -u) dri=$(ls /dev/dri 2>/dev/null | tr '\n' ' ')"
+
+# Session services that must exist before the shell paints.
+systemctl --user import-environment XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM 2>/dev/null || true
+dbus-update-activation-environment --systemd XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM 2>/dev/null || true
+
+# The shell binary is built from ../../shell and packaged as glass-shell.
+# Until that package exists, fall back to a plain KWin desktop so the live
+# session is still testable — and say so on stderr instead of faking a shell.
+SHELL_BIN="$(command -v glass-shell || true)"
+if [[ -z "$SHELL_BIN" ]]; then
+  echo "glass-session: glass-shell not installed yet; starting bare KWin (skeleton state)" >&2
+  exec kwin_wayland --xwayland --exit-with-session=/bin/true
+fi
+
+# KWin owns compositing; the shell is a layer-shell client (menu bar, Dock,
+# launcher, search, control centre, notifications, lock screen).
+exec kwin_wayland --xwayland --exit-with-session="$SHELL_BIN"
