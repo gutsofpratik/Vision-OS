@@ -24,7 +24,11 @@ Window {
         var byApp = {}, order = []
         var list = Notifications.items
         for (var i = 0; i < list.length; ++i) {
-            var app = list[i].app
+            // Per-app grouping (Settings > Notifications > app):
+            // "Off" lists each notification under its own header;
+            // Automatic / By app group by app as before.
+            var app = list[i].grouping === "Off"
+                ? list[i].app + "\u0001" + list[i].id : list[i].app
             if (!byApp[app]) { byApp[app] = []; order.push(app) }
             byApp[app].push(list[i])
         }
@@ -81,14 +85,18 @@ Window {
                             Column { id: group; required property var modelData
                                 width: groupCol.width; spacing: 6
                                 Row { width: parent.width
-                                    Text { text: group.modelData.app
+                                    Text { text: group.modelData.items[0].app
                                                  + "  ·  " + group.modelData.items.length
                                            color: Theme.muted; elide: Text.ElideRight
                                            width: parent.width - clearPill.width
                                            font.family: Theme.font; font.pixelSize: Theme.callout
                                            font.bold: true }
                                     PillButton { id: clearPill; label: "Clear"
-                                        onClicked: Notifications.dismissGroup(group.modelData.app) } }
+                                        onClicked: group.modelData.items[0].grouping === "Off"
+                                            ? Notifications.dismiss(
+                                                  group.modelData.items[0].id)
+                                            : Notifications.dismissGroup(
+                                                  group.modelData.items[0].app) } }
                                 Repeater { model: group.modelData.items
                                     NotificationCard { required property var modelData
                                         required property int index
