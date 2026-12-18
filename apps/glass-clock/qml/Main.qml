@@ -504,3 +504,121 @@ GlassWindow {
                                                         easing.type: Easing.OutCubic } }
                 Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0
                                                       : Theme.popoverInMs
+                                                      easing.type: Easing.OutCubic } }
+                height: editorCol.implicitHeight + 28
+                Column { id: editorCol
+                         anchors.left: parent.left; anchors.right: parent.right
+                         anchors.top: parent.top; anchors.margins: 14; spacing: 12
+                    Text { text: win.editingId.length > 0
+                               ? qsTr("Edit Alarm") : qsTr("New Alarm")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.title3; font.weight: Font.DemiBold }
+                    Row { spacing: 10
+                        GlassTextField { id: alarmTimeField; width: 110
+                                         placeholder: qsTr("07:30")
+                                         onAccepted: win.saveEditor() }
+                        GlassTextField { id: alarmLabelField; width: 300
+                                         placeholder: qsTr("Label (optional)")
+                                         onAccepted: win.saveEditor() } }
+                    Row { spacing: 6
+                        Text { text: qsTr("Repeat"); color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               anchors.verticalCenter: parent.verticalCenter }
+                        Repeater { model: 7
+                            Rectangle {
+                                required property int index
+                                width: 34; height: 28; radius: 14
+                                color: win.editDays[index] ? Theme.accent : Theme.off
+                                border.color: Theme.hairline; border.width: 1
+                                Text { anchors.centerIn: parent
+                                       text: win.dayNames[parent.index].charAt(0)
+                                       color: win.editDays[parent.index]
+                                           ? "white" : Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.bold: win.editDays[parent.index] }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: {
+                                        var d = win.editDays.slice()
+                                        d[parent.index] = !d[parent.index]
+                                        win.editDays = d
+                                    } }
+                                Accessible.role: Accessible.CheckBox
+                                Accessible.name: win.dayNames[index]
+                                Accessible.checked: win.editDays[index]
+                            } }
+                        GlassSegmented { id: repeatSeg
+                            options: [
+                                { label: qsTr("Never"), value: "never" },
+                                { label: qsTr("Every day"), value: "all" },
+                                { label: qsTr("Weekdays"), value: "weekdays" },
+                                { label: qsTr("Weekends"), value: "weekends" } ]
+                            value: win.daysCsv() === "never" ? "never"
+                                 : win.daysCsv() === "" ? "all"
+                                 : win.daysCsv() === "1,2,3,4,5" ? "weekdays"
+                                 : win.daysCsv() === "6,7" ? "weekends" : ""
+                            onChanged: function(v) {
+                                win.editDays = v === "never"
+                                    ? [false,false,false,false,false,false,false]
+                                    : v === "all"
+                                      ? [true,true,true,true,true,true,true]
+                                      : v === "weekdays"
+                                        ? [true,true,true,true,true,false,false]
+                                        : [false,false,false,false,false,true,true]
+                            } } }
+                    Row { spacing: 8
+                        GlassButton { label: win.editingId.length > 0
+                                          ? qsTr("Save") : qsTr("Add Alarm")
+                                      primary: true
+                                      onClicked: win.saveEditor() }
+                        GlassButton { label: qsTr("Cancel")
+                                      onClicked: win.editorOpen = false }
+                        GlassButton { visible: win.editingId.length > 0
+                                      label: qsTr("Delete Alarm"); danger: true
+                                      onClicked: {
+                                          Clock.removeAlarm(win.editingId)
+                                          win.editorOpen = false
+                                      } }
+                        Text { anchors.verticalCenter: parent.verticalCenter
+                               text: qsTr("Repeat: Never rings once, then turns off.")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: 11 } } }
+            }
+
+            Item { visible: Clock.alarms.length === 0
+                   width: parent.width
+                   height: parent.height - 80
+                Column { anchors.centerIn: parent; spacing: 10
+                    Canvas { anchors.horizontalCenter: parent.horizontalCenter
+                             width: 54; height: 54
+                        onPaint: { var c = getContext("2d"); c.reset()
+                            c.strokeStyle = Theme.muted; c.lineWidth = 3
+                            c.lineCap = "round"
+                            c.beginPath(); c.arc(27, 30, 17, 0, Math.PI * 2); c.stroke()
+                            c.beginPath(); c.moveTo(27, 30); c.lineTo(27, 20)
+                            c.moveTo(27, 30); c.lineTo(34, 34); c.stroke()
+                            c.beginPath(); c.moveTo(12, 12); c.lineTo(17, 17)
+                            c.moveTo(42, 12); c.lineTo(37, 17); c.stroke() } }
+                    Text { anchors.horizontalCenter: parent.horizontalCenter
+                           text: qsTr("No Alarms")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           font.weight: Font.DemiBold } } }
+            GlassPanel {
+                visible: Clock.alarms.length > 0
+                width: parent.width; radius: 16
+                color: Theme.grouped; border.width: 0
+                height: parent.height - 80
+                Flickable { anchors.fill: parent; clip: true
+                            visible: Clock.alarms.length > 0
+                            contentHeight: alarmCol.implicitHeight
+                    Column { id: alarmCol; width: parent.width
+                        Repeater { model: Clock.alarms
+                            Item {
+                                id: alarmRow
+                                required property var modelData
+                                required property int index
+                                width: alarmCol.width; height: 68
+                                opacity: modelData.enabled ? 1 : 0.45
+                                Rectangle { anchors.fill: parent; radius: 12
