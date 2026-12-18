@@ -40,6 +40,78 @@
 // Defined with the network section below; declared here so the
 // Bluetooth wake sysfs read (earlier in the file) can use it.
 static QString sysRootDir();
+// Defined with the Connect/System extras below; declared here
+// so the Beta-updates pacman.conf read can use it.
+static QString etcRootDir();
+
+// Beta updates: Arch testing repositories in pacman.conf.
+// Enabled = an uncommented [core-testing] / [extra-testing]
+// section header. Both on reads as the picker label, neither
+// as Off, exactly one verbatim (hand-edited partial state).
+static QString pacmanConfPath() {
+    return etcRootDir() + QStringLiteral("/pacman.conf");
+}
+static QString betaUpdatesFromText(const QString& text) {
+    bool core = false, extra = false;
+    for (const QString& raw : text.split(QLatin1Char('\n'))) {
+        const QString line = raw.trimmed();
+        if (line == QStringLiteral("[core-testing]")) core = true;
+        else if (line == QStringLiteral("[extra-testing]"))
+            extra = true;
+    }
+    if (core && extra)
+        return QStringLiteral("Arch testing repositories");
+    if (core) return QStringLiteral("core-testing only");
+    if (extra) return QStringLiteral("extra-testing only");
+    return QStringLiteral("Off");
+}
+// Uncomment (on) or comment (off) the two testing sections and
+// their Include lines. Sections pacman.conf does not carry are
+// appended in the standard form when turning on; turning off
+// never invents sections. Everything else is byte-preserved.
+static QString betaUpdatesEdited(const QString& text, bool on) {
+    QStringList lines = text.split(QLatin1Char('\n'));
+    const QStringList repos = {QStringLiteral("core-testing"),
+                               QStringLiteral("extra-testing")};
+    for (const QString& repo : repos) {
+        const QString header = QLatin1Char('[') + repo
+            + QLatin1Char(']');
+        bool found = false;
+        for (int i = 0; i < lines.size(); ++i) {
+            QString t = lines.at(i).trimmed();
+            const bool commented = t.startsWith(QLatin1Char('#'));
+            if (commented) t = t.mid(1).trimmed();
+            if (t != header) continue;
+            found = true;
+            lines[i] = on ? header
+                          : QStringLiteral("#") + header;
+            // The Include line directly under the header (the
+            // standard pacman.conf layout) follows the header.
+            if (i + 1 < lines.size()) {
+                QString next = lines.at(i + 1).trimmed();
+                const bool nextCommented =
+                    next.startsWith(QLatin1Char('#'));
+                if (nextCommented) next = next.mid(1).trimmed();
+                if (next.startsWith(QStringLiteral("Include"))) {
+                    lines[i + 1] = on
+                        ? next
+                        : QStringLiteral("#") + next;
+                }
+            }
+            break;
+        }
+        if (!found && on) {
+            if (!lines.isEmpty() && !lines.last().isEmpty())
+                lines << QString();
+            lines << header
+                  << QStringLiteral(
+                         "Include = /etc/pacman.d/mirrorlist");
+        }
+    }
+    QString out = lines.join(QLatin1Char('\n'));
+    if (!out.endsWith(QLatin1Char('\n'))) out += QLatin1Char('\n');
+    return out;
+}
 
 SettingsBackend::SettingsBackend(QObject* parent) : QObject(parent) {
     // Defaults + login items are cheap and shown on several panes;
@@ -6326,6 +6398,14 @@ void SettingsBackend::readWired(std::function<void()> done) {
             break;
         }
     }
+    // Beta updates from pacman.conf testing sections (above).
+    {
+        QFile conf(pacmanConfPath());
+        m_betaUpdates = conf.open(QIODevice::ReadOnly)
+            ? betaUpdatesFromText(
+                  QString::fromUtf8(conf.readAll()))
+            : tr("pacman.conf not readable");
+    }
     // Update history from the pacman log (test hook inert when
     // unset): last date with [ALPM] upgraded lines + how many
     // packages that date upgraded. No log / no upgrades is
@@ -6383,7 +6463,8 @@ void SettingsBackend::readWired(std::function<void()> done) {
         std::make_shared<std::function<void(int)>>();
     const QStringList sysUnits = {
         QStringLiteral("glass-update-download.timer"),
-        QStringLiteral("glass-update-install.timer")};
+        QStringLiteral("glass-update-install.timer"),
+        QStringLiteral("glass-security-responses.timer")};
     *readSysUnits = [this, sysUnits, readSysUnits, finish](int i) {
         if (i >= sysUnits.size()) { finish(); return; }
         run(QStringLiteral("systemctl"),
@@ -6393,7 +6474,8 @@ void SettingsBackend::readWired(std::function<void()> done) {
             const bool on =
                 r.out.trimmed() == QStringLiteral("enabled");
             if (i == 0) m_updateDownload = on;
-            else m_updateInstallSystem = on;
+            else if (i == 1) m_updateInstallSystem = on;
+            else m_updateSecurityResponses = on;
             (*readSysUnits)(i + 1);
         });
     };
@@ -11561,7 +11643,8 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
                                           bool on) {
     if (kind != QStringLiteral("download")
         && kind != QStringLiteral("installSystem")
-        && kind != QStringLiteral("installApps")) {
+        && kind != QStringLiteral("installApps")
+        && kind != QStringLiteral("securityResponses")) {
         wiredFail(tr("Not an automatic-update kind: %1")
                       .arg(kind));
         return;
@@ -11578,6 +11661,8 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
                     ? m_updateDownload
                 : kind == QStringLiteral("installSystem")
                     ? m_updateInstallSystem
+                : kind == QStringLiteral("securityResponses")
+                    ? m_updateSecurityResponses
                     : m_updateInstallApps;
             if (!setError.isEmpty())
                 m_wiredError = setError;
@@ -11611,6 +11696,37 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
         emit wiredChanged();
         setUserUnitTimer(
             QStringLiteral("glass-update-apps.timer"),
+            service, timer, on, settle);
+        return;
+    }
+    if (kind == QStringLiteral("securityResponses")) {
+        // Firmware security updates via fwupd. Arch packages
+        // have no security-only channel (install system covers
+        // them); this timer only refreshes LVFS metadata and
+        // installs firmware updates fwupd offers.
+        if (on && QStandardPaths::findExecutable(
+                      QStringLiteral("fwupdmgr")).isEmpty()) {
+            wiredFail(tr("fwupd is not installed, so firmware "
+                         "security updates cannot run "
+                         "automatically."));
+            return;
+        }
+        const QString service = QStringLiteral(
+            "[Unit]\nDescription=Vision: firmware security "
+            "updates\nAfter=network-online.target\n"
+            "Wants=network-online.target\n\n"
+            "[Service]\nType=oneshot\n"
+            "ExecStart=/bin/sh -c \"%1 refresh --force; "
+            "%1 update -y\"\n")
+            .arg(exeOr(QStringLiteral("fwupdmgr")));
+        const QString timer = QStringLiteral(
+            "[Unit]\nDescription=Vision: daily firmware "
+            "security updates\n\n") + dailyTimer;
+        m_wiredBusy = true;
+        m_wiredError.clear();
+        emit wiredChanged();
+        setSystemTimer(
+            QStringLiteral("glass-security-responses"),
             service, timer, on, settle);
         return;
     }
@@ -11665,6 +11781,65 @@ void SettingsBackend::setUpdateAutomation(const QString& kind,
                        ? QStringLiteral("glass-update-download")
                        : QStringLiteral("glass-update-install"),
                    service, timer, on, settle);
+}
+
+void SettingsBackend::setBetaUpdates(const QString& label) {
+    const bool on =
+        label == QStringLiteral("Arch testing repositories");
+    if (!on && label != QStringLiteral("Off")) {
+        wiredFail(tr("Not a beta-updates choice this pane "
+                     "offers: %1").arg(label));
+        return;
+    }
+    if (m_wiredBusy) return;
+    const QString path = pacmanConfPath();
+    QFile conf(path);
+    if (!conf.open(QIODevice::ReadOnly)) {
+        wiredFail(tr("pacman.conf is not readable at %1, so "
+                     "testing repositories cannot be changed "
+                     "from here.").arg(path));
+        return;
+    }
+    const QString edited = betaUpdatesEdited(
+        QString::fromUtf8(conf.readAll()), on);
+    const QString want = on
+        ? QStringLiteral("Arch testing repositories")
+        : QStringLiteral("Off");
+    if (betaUpdatesFromText(edited) != want) {
+        wiredFail(tr("pacman.conf could not be edited into the "
+                     "%1 state.").arg(label));
+        return;
+    }
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmp = dir + QStringLiteral("/vision-pacman.conf");
+    QString error;
+    if (!writeTextFile(tmp, edited, error)) {
+        wiredFail(error);
+        return;
+    }
+    m_wiredBusy = true;
+    m_wiredError.clear();
+    emit wiredChanged();
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("install"), QStringLiteral("-D"),
+         QStringLiteral("-m"), QStringLiteral("0644"), tmp, path},
+        120000, kPkexecHint,
+        [this, label, want](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readWired([this, label, want, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (m_betaUpdates != want)
+                m_wiredError = tr(
+                    "Beta updates were set to %1, but "
+                    "pacman.conf still reports %2.")
+                    .arg(label, m_betaUpdates);
+            emit wiredChanged();
+        });
+    });
 }
 
 void SettingsBackend::setAdminCheck(const QString& key, bool on) {
