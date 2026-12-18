@@ -36,9 +36,9 @@ Window {
     property string status: ""
     // Settings > Search > Results From (shared customize/*, live
     // via watcher): a category switched off contributes no rows,
-    // in mixed results and in its prefix mode alike. Categories
-    // with no Search source yet (contacts, calendar, clipboard...)
-    // stay backend-pending in Settings and are not read here.
+    // in mixed results and in its prefix mode alike. Sources:
+    // apps, files, settings, calculator, calendar, contacts,
+    // dictionary, mail/messages, clipboard, history.
     property bool showApps: true
     property bool showFiles: true
     property bool showSettings: true
@@ -49,6 +49,9 @@ Window {
     property bool showHistory: true
     property bool showClipboard: true
     property bool showCalendar: true
+    property bool showContacts: true
+    property bool showDictionary: true
+    property bool showMailMessages: false
     function asBool(v, fallback) {
         if (v === undefined || v === null || v === "") return fallback
         return v === true || v === "true" || v === 1 || v === "1"
@@ -60,7 +63,9 @@ Window {
     function refreshPrefs() {
         var before = [win.showApps, win.showFiles, win.showSettings,
                       win.showCalc, win.showHistory,
-                      win.showClipboard, win.showCalendar].join(",")
+                      win.showClipboard, win.showCalendar,
+                      win.showContacts, win.showDictionary,
+                      win.showMailMessages].join(",")
         win.showApps = win.pref("search-applications", true)
         win.showFiles = win.pref("search-files-and-folders", true)
         win.showSettings = win.pref("search-system-settings", true)
@@ -71,6 +76,11 @@ Window {
                                      true)
             && win.pref("search-clipboard-history", true)
         win.showCalendar = win.pref("search-calendar-events", true)
+        win.showContacts = win.pref("search-contacts", true)
+        win.showDictionary = win.pref(
+            "search-dictionary-definitions", true)
+        win.showMailMessages = win.pref(
+            "search-mail-and-messages", false)
         if (!win.showHistory)
             ShellPrefs.setString("search/history", "[]")
         if (!win.showClipboard) System.clearClipboardHistory()
@@ -79,7 +89,8 @@ Window {
         // so an unrelated write never resets the selection.
         if (win.open && before !== [win.showApps, win.showFiles,
                 win.showSettings, win.showCalc, win.showHistory,
-                win.showClipboard, win.showCalendar].join(","))
+                win.showClipboard, win.showCalendar, win.showContacts,
+                win.showDictionary, win.showMailMessages].join(","))
             win.rebuild()
     }
     Connections { target: ShellPrefs
@@ -220,6 +231,36 @@ Window {
                            + (e.location ? " \u00b7 " + e.location : ""),
                        icon: "" })
         }
+        return out
+    }
+    function contactResults(t, limit) {
+        if (!win.showContacts || t.length < 2) return []
+        var cs = System.contactResults(t, limit), out = []
+        for (var i = 0; i < cs.length; ++i)
+            out.push({ kind: "contact", label: cs[i].name,
+                       detail: "Contact"
+                           + (cs[i].detail ? " \u00b7 " + cs[i].detail
+                                           : ""),
+                       icon: "" })
+        return out
+    }
+    function dictionaryResults(t, limit) {
+        if (!win.showDictionary || t.length < 2) return []
+        var ds = System.dictionaryResults(t, limit), out = []
+        for (var i = 0; i < ds.length; ++i)
+            out.push({ kind: "dictionary", label: ds[i].word,
+                       detail: ds[i].definition
+                           ? ds[i].definition : "Dictionary",
+                       icon: "" })
+        return out
+    }
+    function mailMessageResults(t, limit) {
+        if (!win.showMailMessages || t.length < 2) return []
+        var ms = System.mailMessageResults(t, limit), out = []
+        for (var i = 0; i < ms.length; ++i)
+            out.push({ kind: "mailmessage", label: ms[i].label,
+                       detail: ms[i].detail, icon: "",
+                       app: ms[i].app })
         return out
     }
     function settingsResults(t, limit) {
@@ -431,6 +472,9 @@ Window {
                      .concat(win.actionResults(t, 3, false))
             if (t.length >= 2) out = out.concat(win.fileResults(t, 4))
                 .concat(win.calendarResults(t, 3))
+                .concat(win.contactResults(t, 3))
+                .concat(win.dictionaryResults(t, 2))
+                .concat(win.mailMessageResults(t, 3))
                 .concat(win.clipboardResults(t, 3))
                 .concat(win.historyResults(t, 2))
         }
@@ -445,7 +489,10 @@ Window {
              : kind === "calc" ? "Calculator"
              : kind === "history" ? "Recent"
              : kind === "clipboard" ? "Clipboard"
-             : kind === "calendar" ? "Calendar" : ""
+             : kind === "calendar" ? "Calendar"
+             : kind === "contact" ? "Contact"
+             : kind === "dictionary" ? "Dictionary"
+             : kind === "mailmessage" ? "Mail/Messages" : ""
     }
     function emptyText() {
         if (win.mode === "apps" && !win.showApps)
@@ -515,12 +562,19 @@ Window {
         } else if (r.kind === "file") {
             if (Apps.openPath(r.path)) ShellState.closeOverlays()
             else win.status = "Could not open " + r.label
-        } else if (r.kind === "calendar") {
-            var entry = win.hasApp("glass-calendar")
+        } else if (r.kind === "calendar"
+                   || r.kind === "contact"
+                   || r.kind === "dictionary"
+                   || r.kind === "mailmessage") {
+            var bin = r.kind === "calendar" ? "glass-calendar"
+                    : r.kind === "contact" ? "glass-contacts"
+                    : r.kind === "dictionary" ? "glass-dictionary"
+                    : (r.app || "glass-mail")
+            var entry = win.hasApp(bin)
             if ((entry && Apps.launch(entry.index))
-                    || Apps.launchExec("glass-calendar"))
+                    || Apps.launchExec(bin))
                 ShellState.closeOverlays()
-            else win.status = "Calendar isn't available"
+            else win.status = "That app isn't available"
         } else if (r.kind === "settings") win.launchSettings()
         else if (r.kind === "action") win.doAction(r.action)
         else if (r.kind === "calc")
