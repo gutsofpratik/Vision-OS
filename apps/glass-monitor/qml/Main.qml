@@ -718,3 +718,26 @@ GlassWindow {
                        font.pixelSize: Theme.callout } }
         }
     }
+    Item { id: statusBar; anchors.left: parent.left; anchors.right: parent.right
+           anchors.bottom: parent.bottom; height: 36
+        Text { anchors.left: parent.left; anchors.leftMargin: 20
+               anchors.right: parent.right; anchors.rightMargin: 170
+               anchors.verticalCenter: parent.verticalCenter
+               elide: Text.ElideRight
+               text: Mon.status ? Mon.status
+                   : win.selectedPid > 0
+                     ? qsTr("Selected: %1 (pid %2)").arg(win.selectedName).arg(win.selectedPid)
+                     : qsTr("%1 processes · %2 threads · %3")
+                           .arg(Mon.processCount).arg(Mon.threadCount)
+                           .arg(refreshTimer.running
+                                ? qsTr("updated every %1s").arg(refreshTimer.interval / 1000)
+                                : qsTr("updates paused"))
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.callout }
+        GlassButton { anchors.right: parent.right; anchors.rightMargin: 20
+                      anchors.verticalCenter: parent.verticalCenter
+                      visible: win.selectedPid > 0 && win.tab !== "network"
+                      label: qsTr("Force Quit"); danger: true
+                      onClicked: { Mon.quitProcess(win.selectedPid, true)
+                                   win.selectedPid = -1 } } }
+}
