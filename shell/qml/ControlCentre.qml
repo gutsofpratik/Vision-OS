@@ -559,6 +559,8 @@ Window {
                             anchors.right: parent.right; anchors.rightMargin: 10
                             anchors.top: parent.top; anchors.topMargin: 8
                             color: dispExpandHover.hovered ? Theme.cardHover : Theme.off
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } }
                             border.color: Theme.hairline; border.width: 1
                             scale: dispExpandArea.pressed ? 0.9 : 1
                             Behavior on scale { SpringAnimation {
@@ -610,6 +612,8 @@ Window {
                             anchors.right: parent.right; anchors.rightMargin: 10
                             anchors.top: parent.top; anchors.topMargin: 8
                             color: sndExpandHover.hovered ? Theme.cardHover : Theme.off
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } }
                             border.color: Theme.hairline; border.width: 1
                             scale: sndExpandArea.pressed ? 0.9 : 1
                             Behavior on scale { SpringAnimation {
@@ -742,6 +746,8 @@ Window {
                         transform: Translate { x: (1 - win.detailStage(0)) * 10 }
                         Rectangle { width: 30; height: 30; radius: 15
                             color: backHover.hovered ? Theme.cardHover : Theme.card
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } }
                             scale: backArea.pressed ? 0.9 : 1
                             Behavior on scale { SpringAnimation {
                                 spring: Theme.springSnap

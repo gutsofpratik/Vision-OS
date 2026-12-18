@@ -496,7 +496,9 @@ Window {
                  anchors.right: parent.right; anchors.top: parent.top
                  anchors.margins: 6; spacing: 0
             Text { text: win.contextName; color: Theme.muted
-                   leftPadding: 10; topPadding: 4; bottomPadding: 4
+                   width: contextCol.width; elide: Text.ElideRight
+                   leftPadding: 10; rightPadding: 10
+                   topPadding: 4; bottomPadding: 4
                    font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.bold: true }
             Repeater { model: win.contextItems
@@ -508,7 +510,8 @@ Window {
                                 || win.contextHighlight === ctxItem.index)
                                && ctxItem.modelData.enabled !== false
                                ? Theme.accent : "transparent"
-                        Behavior on color { ColorAnimation { duration: 90 } } }
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.hoverMs } } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 10
                            anchors.right: parent.right; anchors.rightMargin: 10
                            elide: Text.ElideRight
@@ -519,6 +522,8 @@ Window {
                                   : (ctxHover.hovered
                                      || win.contextHighlight === ctxItem.index)
                                     ? "white" : Theme.text
+                           Behavior on color { ColorAnimation {
+                               duration: Theme.hoverMs } }
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     HoverHandler { id: ctxHover
                         onHoveredChanged: if (hovered

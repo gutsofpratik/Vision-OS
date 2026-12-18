@@ -21,7 +21,8 @@ Rectangle {
     opacity: root.enabled ? 1.0 : 0.5
     scale: area.pressed && root.enabled ? 0.98 : 1.0
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-    Behavior on scale { NumberAnimation { duration: 110; easing.type: Easing.OutCubic } }
+    Behavior on scale { SpringAnimation { spring: Theme.springSnap
+        damping: Theme.springDamping; epsilon: 0.002 } }
     Accessible.role: root.actionMode ? Accessible.Button : Accessible.CheckBox
     Accessible.name: root.label
     Accessible.description: root.subtitle
@@ -38,10 +39,12 @@ Rectangle {
         anchors.left: parent.left; anchors.leftMargin: 12
         anchors.verticalCenter: parent.verticalCenter
         color: root.on && root.enabled && !root.actionMode ? Theme.accent : Theme.off
-        Behavior on color { ColorAnimation { duration: 180 } }
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         SystemIcon { anchors.centerIn: parent; name: root.icon
                width: 19; height: 19
-               color: root.on && root.enabled && !root.actionMode ? "white" : Theme.muted } }
+               color: root.on && root.enabled && !root.actionMode ? "white" : Theme.muted
+               Behavior on color { ColorAnimation {
+                   duration: Theme.fadeMs } } } }
     Column { anchors.left: circle.right; anchors.leftMargin: 10
              anchors.right: chevron.visible ? chevron.left : parent.right
              anchors.rightMargin: 10
