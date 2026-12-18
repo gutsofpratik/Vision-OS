@@ -275,3 +275,121 @@ GlassWindow {
                     } } }
             Item { width: 1; height: 10 }
             Rectangle { width: parent.width - 16; x: 8; height: 1
+                        color: Theme.separator }
+            Item { width: 1; height: 10 }
+            // Quiet group
+            Repeater { model: [
+                    { id: "installed", label: qsTr("Installed"), icon: "check" },
+                    { id: "system", label: qsTr("System Update"), icon: "refresh" },
+                    { id: "sources", label: qsTr("Sources"), icon: "globe" },
+                    { id: "compat", label: qsTr("Compatibility"), icon: "info" } ]
+                delegate: SidebarItem { id: quietItem; required property var modelData
+                    label: quietItem.modelData.label
+                    icon: quietItem.modelData.icon
+                    selected: win.page === quietItem.modelData.id
+                    badge: quietItem.modelData.id === "system"
+                           && Store.systemUpdates.length > 0
+                           ? String(Store.systemUpdates.length) : ""
+                    opacity: win.page === quietItem.modelData.id ? 1 : 0.78
+                    onClicked: {
+                        win.page = quietItem.modelData.id
+                        if (quietItem.modelData.id === "installed") Store.refresh()
+                        if (quietItem.modelData.id === "sources") Store.refreshRemotes()
+                        if (quietItem.modelData.id === "system") Store.checkSystemUpdates()
+                    } } }
+            Item { width: parent.width
+                   height: Math.max(8, parent.height - 524) }
+            Rectangle { width: parent.width - 16; x: 8; height: 1
+                        color: Theme.separator }
+            Item { width: 1; height: 6 }
+            // Account row — honest local user, no store account exists.
+            Row { width: parent.width; spacing: 10; leftPadding: 8
+                Rectangle { width: 34; height: 34; radius: 17; clip: true
+                            anchors.verticalCenter: parent.verticalCenter
+                    gradient: Gradient { orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: "#5e5ce6" }
+                        GradientStop { position: 1; color: "#64d2ff" } }
+                    Rectangle { width: 12; height: 12; radius: 6; color: "white"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 7 }
+                    Rectangle { width: 22; height: 14; radius: 7; color: "white"
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                y: 22 } }
+                Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                    Text { text: qsTr("Local user"); color: Theme.text
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           font.weight: Font.DemiBold }
+                    Text { text: qsTr("No account — installs stay on this device")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead; width: 158
+                           wrapMode: Text.Wrap } } }
+        }
+    }
+
+    // ---- Content ----
+    Item { anchors.left: sidebar.right; anchors.right: parent.right
+           anchors.top: parent.top; anchors.bottom: parent.bottom
+        // Fixed header: large title · status · busy / cancel
+        Column { id: header; x: 28; y: 24; width: parent.width - 56; spacing: 4
+            Row { width: parent.width; spacing: 12
+                GlassTitle { title: win.pageTitle; size: Theme.largeTitle
+                             subtitle: win.pageSubtitle
+                             width: parent.width - (Store.busy ? 210 : 0) }
+                Rectangle { visible: Store.busy; width: 120; height: 6; radius: 3
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: Theme.off; clip: true
+                    Rectangle { height: parent.height; radius: 3; color: Theme.accent
+                                width: Store.progress >= 0
+                                       ? parent.width * Store.progress / 100
+                                       : parent.width * 0.35 } }
+                GlassGroup { visible: Store.busy
+                             anchors.verticalCenter: parent.verticalCenter
+                    GlassIconButton { icon: "x"; label: qsTr("Cancel")
+                                      onClicked: Store.cancel() } } }
+            Text { width: parent.width; elide: Text.ElideRight
+                   text: Store.status
+                   color: (Store.flatpakAvailable || Store.pacmanAvailable) ? Theme.muted : Theme.danger
+                   font.family: Theme.font; font.pixelSize: Theme.callout } }
+
+        Flickable { id: scroller; clip: true
+            anchors.left: parent.left; anchors.right: parent.right
+            anchors.top: header.bottom; anchors.topMargin: 14
+            anchors.bottom: parent.bottom
+            contentWidth: width; contentHeight: pageCol.implicitHeight + 40
+            Column { id: pageCol; x: 28; width: scroller.width - 56; spacing: 20
+                opacity: 1
+                transform: Translate { id: pageShift; x: 0 }
+                Connections { target: win; function onPageChanged() {
+                    pageFade.restart()
+                    if (win.page === "system") Store.checkSystemUpdates()
+                    if (win.page === "updates") Store.checkUpdates()
+                } }
+                SequentialAnimation { id: pageFade
+                    ParallelAnimation {
+                        NumberAnimation { target: pageCol; property: "opacity"
+                            from: 0; to: 1; duration: Theme.springMs
+                            easing.type: Easing.OutCubic }
+                        NumberAnimation { target: pageShift; property: "x"
+                            from: 14; to: 0; duration: Theme.springMs
+                            easing.type: Easing.OutCubic } } }
+
+                // ---------- Discover hero ----------
+                Rectangle { id: hero; visible: win.page === "discover"
+                    width: parent.width; height: 300; radius: 18; clip: true
+                    gradient: Gradient { orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: "#1b1b4d" }
+                        GradientStop { position: 0.55; color: "#4a2a8f" }
+                        GradientStop { position: 1; color: "#0a5c6e" } }
+                    Rectangle { width: 340; height: 340; radius: 170
+                                x: parent.width - 210; y: -150
+                                color: Qt.rgba(1, 1, 1, 0.07) }
+                    Rectangle { width: 220; height: 220; radius: 110
+                                x: parent.width - 330; y: 150
+                                color: Qt.rgba(1, 1, 1, 0.05) }
+                    HeroTile { icon: "edit"; from: "#ff6482"; to: "#ff9f0a"
+                               x: parent.width - 300; y: 44; rotation: -8
+                        transform: Translate { id: heroFloat
+                            SequentialAnimation on y {
+                                running: !Theme.reduceMotion && win.page === "discover"
+                                loops: Animation.Infinite
+                                NumberAnimation { to: -6; duration: 2600; easing.type: Easing.InOutSine }
