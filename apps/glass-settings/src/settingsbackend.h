@@ -298,6 +298,9 @@ class SettingsBackend : public QObject {
     // tool/service cannot be read — never shown as a bare off.
     Q_PROPERTY(bool printerSharing READ printerSharing NOTIFY networkChanged)
     Q_PROPERTY(bool printerSharingKnown READ printerSharingKnown NOTIFY networkChanged)
+    // CUPS _remote_admin via cupsctl, same known rules as above.
+    Q_PROPERTY(bool cupsRemoteAdmin READ cupsRemoteAdmin NOTIFY networkChanged)
+    Q_PROPERTY(bool cupsRemoteAdminKnown READ cupsRemoteAdminKnown NOTIFY networkChanged)
     Q_PROPERTY(bool bluetoothSharing READ bluetoothSharing NOTIFY networkChanged)
     Q_PROPERTY(bool bluetoothSharingKnown READ bluetoothSharingKnown NOTIFY networkChanged)
     // File sharing = Samba smb.service active; media sharing =
@@ -881,6 +884,8 @@ public:
     int vpnAllTrafficCount() const { return m_vpnAllTrafficCount; }
     bool printerSharing() const { return m_printerSharing; }
     bool printerSharingKnown() const { return m_printerSharingKnown; }
+    bool cupsRemoteAdmin() const { return m_cupsRemoteAdmin; }
+    bool cupsRemoteAdminKnown() const { return m_cupsRemoteAdminKnown; }
     bool bluetoothSharing() const { return m_bluetoothSharing; }
     bool bluetoothSharingKnown() const { return m_bluetoothSharingKnown; }
     // Addressing on the active connection profile (networkInfo keys
@@ -893,6 +898,24 @@ public:
     Q_INVOKABLE void setMtu(const QString& label);
     Q_INVOKABLE void setDnsOverTls(const QString& label);
     Q_INVOKABLE void setDnssec(bool on);
+    // Connect pending pass: more active-profile fields, all
+    // nmcli modify + readNetwork re-read (networkInfo labels).
+    // ignoreAutoDns is ipv4.ignore-auto-dns (manual DNS sets it
+    // too); ipv6Privacy is ipv6.ip6-privacy; autoPriority is
+    // connection.autoconnect-priority; reconnectRetries is
+    // connection.autoconnect-retries. Wi-Fi band/power saving
+    // act on the joined Wi-Fi profile (802-11-wireless.band /
+    // .powersave), not the primary when that is Ethernet.
+    Q_INVOKABLE void setIgnoreAutoDns(bool on);
+    Q_INVOKABLE void setIpv6Privacy(const QString& label);
+    Q_INVOKABLE void setAutoConnectPriority(const QString& label);
+    Q_INVOKABLE void setReconnectRetries(const QString& label);
+    Q_INVOKABLE void setWifiBand(const QString& label);
+    Q_INVOKABLE void setWifiPowersave(const QString& label);
+    // resolvectl mdns/llmnr on the primary device, like DNSSEC;
+    // networkInfo mdns/llmnr (+Known) settle on the re-read.
+    Q_INVOKABLE void setMdns(bool on);
+    Q_INVOKABLE void setLlmnr(bool on);
     // Aggregates over every saved VPN/WireGuard profile; no saved
     // profile is an honest error, never a silent no-op.
     Q_INVOKABLE void setVpnAutoJoin(bool on);
@@ -900,6 +923,10 @@ public:
     // cupsctl --share-printers / --no-share-printers (CUPS admin
     // approval may be asked); _share_printers re-read confirms.
     Q_INVOKABLE void setPrinterSharing(bool on);
+    // cupsctl --remote-admin / --no-remote-admin; _remote_admin
+    // re-read confirms. Remote admin lets other machines open
+    // the CUPS web interface as administrator.
+    Q_INVOKABLE void setCupsRemoteAdmin(bool on);
     // systemctl --user start/stop obex; is-active confirms.
     Q_INVOKABLE void setBluetoothSharing(bool on);
     bool fileSharing() const { return m_fileSharing; }
@@ -1545,11 +1572,25 @@ private:
             makeJobs,
         const std::function<bool()>& settled,
         const std::function<QString()>& report);
+    // uuidKey names the networkInfo uuid to modify ("primaryUuid"
+    // default, "wifiUuid" for joined-Wi-Fi-only fields).
     void setPrimaryProfileField(const QString& field,
                                 const QString& value,
                                 const QString& infoKey,
                                 const QString& label,
-                                const QString& what);
+                                const QString& what,
+                                const QString& uuidKey = QString());
+    // resolvectl <setting> <device> yes|no + re-read settle;
+    // setting: dnssec|mdns|llmnr, infoKey likewise in networkInfo.
+    void setResolvedToggle(const QString& setting, bool on,
+                           const QString& what);
+    // cupsctl <onFlag|offFlag> + readNetwork settle against the
+    // given known/value members (printer sharing, remote admin).
+    void setCupsToggle(const QString& onFlag,
+                       const QString& offFlag, bool on,
+                       const QString& what,
+                       bool SettingsBackend::*known,
+                       bool SettingsBackend::*value);
     void applyVolume(bool output, double v);
 
     bool m_wifiBusy = false, m_wifiStateKnown = false, m_wifiEnabled = false;
@@ -1631,6 +1672,7 @@ private:
     bool m_vpnAllTraffic = false, m_vpnAllTrafficKnown = false;
     int m_vpnAllTrafficCount = 0;
     bool m_printerSharing = false, m_printerSharingKnown = false;
+    bool m_cupsRemoteAdmin = false, m_cupsRemoteAdminKnown = false;
     bool m_bluetoothSharing = false, m_bluetoothSharingKnown = false;
     bool m_fileSharing = false, m_fileSharingKnown = false;
     bool m_mediaSharing = false, m_mediaSharingKnown = false;
