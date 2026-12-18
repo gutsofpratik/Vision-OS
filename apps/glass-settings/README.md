@@ -540,3 +540,84 @@ correction logic exercised in node against the shipped map
 missing QtQuick.Dialogs (pre-existing, before any pane
 loads); screenshot QA and the SDDM guest sign-in on
 hardware remain the coordinator's step.
+
+Personal/Input pending pass (Dec 19, 2026): 14 rows wired,
+pending rows Personal 74→63, Input 44→41. KWin kwinrc
+consumers (reconfigure requested, applies next sign-in if
+KWin is absent): Colour filters (Plugins
+colorblindnesscorrectionEnabled; filter type/intensity stay
+pending — mode enum unverified), Follow keyboard focus
+(Effect-zoom EnableFocusTracking), scroll-gesture zoom
+(Effect-zoom ScrollGestureModKeys Meta+Ctrl/empty), Zoom
+style Full screen/Magnify region/Off (zoom+magnifier
+effects, exclusive; split/picture-in-picture dropped, KWin
+has neither), Maximum zoom renamed Zoom step (Effect-zoom
+ZoomFactor 1.05–2.0x; KWin has no maximum), Group windows
+by application (Windows AutogroupSimilarWindows — tabbed
+grouping, labelled as such), Displays have separate Spaces
+(per-output virtual desktops, both key spellings; KWin
+6.7+, older KWin ignores), Overview four-finger swipe/Off
+(Plugins overviewEnabled; Off disables Overview), pinch
+zoom (the zoom effect itself; off also ends keyboard zoom,
+labelled). Per-app settings now reads the real kwinrulesrc
+rule count. Ignore built-in trackpad installs a real
+consumer: glass-trackpad-guard systemd user timer (20s)
+running a script under ~/.local/share/vision-os/ that sets
+the trackpad's kcminputrc Enabled=false while a mouse is
+present and restores true otherwise/on switch-off; refused
+honestly with no trackpad or no python3. Transfer/erase
+rows (Personal ×2, Input Advanced ×1) open glass-installer
+and say so — nothing is transferred or erased from
+Settings. Stage rows stay pending: the shell only gates
+wallpaper-click reveal on that key, no window strip exists.
+Verification: pending-row counter over pages/subpages JSON
+(74→63, 44→41); qmllint both panes 21 warnings, all the
+pre-existing QtQuick.Dialogs sandbox set, none on new
+rows/keys; C++ harness (fake systemctl/busctl/glass-
+installer, fixture /proc input + temp config) 28/28,
+including guard script flipping kcminputrc Enabled
+false with a mouse and true without. Full glass-settings
+rebuild in build/tmp-personal (ninja absent in sandbox,
+Unix Makefiles).
+
+## Dec 19, 2026 — Connect/System pending pass (chunk C)
+Newly wired, all re-read confirmed: hotspot Share-from (saved
+Ethernet/Wi-Fi profiles' ipv4/ipv6.route-metric 50 vs 600,
+mixed order reads Unknown, no saved profile of the chosen type
+errors), Bluetooth Discoverable-as (computer name), Energy
+usage by app (top CPU time from /proc, labelled CPU time not
+watts), guest access to shared folders (Samba vision-guest.conf
+include + map to guest = Bad User, testparm re-read, absent
+Samba errors before any prompt), Screen Time Downtime/Days/
+From/To/Block (glass-downtime user timers: notify at start/end,
+loginctl lock-session at start when Block is on; password still
+unlocks, no passcode backend), Content Restrictions + Allow
+account/passcode changes (48-vision-restrictions.rules polkit
+deny for accounts.user-administration / change-own-password,
+markers re-read; terminal passwd bypasses polkit, row says so),
+and Require password to unlock the disk (LUKS read, not a fake
+toggle). Rapid downtime/restrictions edits queue instead of
+dropping while a write is in flight. Still labelled pending:
+Bluetooth ear/noise/mic (device firmware, no BlueZ/PipeWire
+switch), Limit IP tracking (no tracker relay), signed-software
+auto-allow, pairing confirmation, per-app VPN, Family/Screen
+Time account rows, login-window style (stock SDDM greeter has
+no toggle), app-source gatekeeping, lockdown mode, web/store/
+communication limits.
+Verification: glass-settings full build clean in
+build/tmp-connect (Unix Makefiles, ninja absent; one
+pre-existing capture warning in settingsbackend.cpp:848);
+qmllint Connect+System 5 warnings, identical count to HEAD
+baseline (filter/trusted/callLater/join, none new); pages/
+subpages JSON parse and every Backend.* reference resolves;
+C++ harness against fake nmcli/systemctl/pkexec/testparm +
+fixture /proc/mounts/etc: 31/31 checks pass (share-from
+default/set both ways, energy ranking, guest include on/off,
+downtime on/days/from/block/off with unit-file contents,
+restrictions deny/allow with rules-file contents, LUKS read).
+Offscreen smoke (QtQuick.Dialogs stubbed in build/tmp-connect,
+module missing in sandbox): Wi-Fi/Network/Energy/Users/Security
++ st-downtime/st-restrictions stay running, only missing-
+wallpaper-asset lines. Test hooks (inert when unset):
+GLASS_SETTINGS_ETC_ROOT, GLASS_SETTINGS_PROC_ROOT,
+GLASS_SETTINGS_PROC_MOUNTS.
