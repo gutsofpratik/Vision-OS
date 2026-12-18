@@ -572,3 +572,155 @@ void SettingsBackend::bluetoothDeviceAction(const QString& verb,
     // There is no pairing agent UI yet, so a confirmation-code pairing
     // will time out here and say so exactly (see README gap).
     run(QStringLiteral("bluetoothctl"), {verb, address},
+        verb == QStringLiteral("pair") ? 30000 : 20000, kBtHint,
+        [this](const CmdResult& r) {
+        m_btBusy = false;
+        const QString fail = btFailure(r.ok, r.out, r.err, r.error);
+        if (!fail.isEmpty()) m_btError = fail;
+        emit bluetoothChanged();
+        refreshBluetooth();
+    });
+}
+
+// --- Sound (wpctl) ----------------------------------------------------------
+static bool parseVolume(const QString& out, double& volume, bool& muted) {
+    static const QRegularExpression re(QStringLiteral("Volume:\\s*([0-9]*\\.?[0-9]+)"));
+    const auto m = re.match(out);
+    if (!m.hasMatch()) return false;
+    volume = m.captured(1).toDouble();
+    muted = out.contains(QStringLiteral("MUTED"));
+    return true;
+}
+void SettingsBackend::refreshSound() { refreshVolumes(true); }
+void SettingsBackend::refreshVolumes(bool fullStatus) {
+    if (m_soundBusy) return;
+    m_soundBusy = true; m_soundError.clear(); emit soundChanged();
+    run(QStringLiteral("wpctl"), {QStringLiteral("get-volume"),
+        QStringLiteral("@DEFAULT_AUDIO_SINK@")}, 8000, kWpHint,
+        [this, fullStatus](const CmdResult& r) {
+        if (!r.ok || !parseVolume(r.out, m_outputVolume, m_outputMuted)) {
+            m_soundBusy = false;
+            m_soundError = r.ok ? tr("wpctl gave no output volume: %1")
+                                      .arg(r.out.trimmed())
+                                : r.error;
+            emit soundChanged(); return;
+        }
+        run(QStringLiteral("wpctl"), {QStringLiteral("get-volume"),
+            QStringLiteral("@DEFAULT_AUDIO_SOURCE@")}, 8000, kWpHint,
+            [this, fullStatus](const CmdResult& r2) {
+            // A machine with no microphone is not an error worth a
+            // banner: input stays unknown (-1) and the pane says so.
+            if (!r2.ok || !parseVolume(r2.out, m_inputVolume, m_inputMuted)) {
+                m_inputVolume = -1; m_inputMuted = false;
+            }
+            if (!fullStatus) {
+                m_soundBusy = false; emit soundChanged();
+                if (m_pendingOutputVolume >= 0) {
+                    const double v = m_pendingOutputVolume;
+                    m_pendingOutputVolume = -1; applyVolume(true, v);
+                } else if (m_pendingInputVolume >= 0) {
+                    const double v = m_pendingInputVolume;
+                    m_pendingInputVolume = -1; applyVolume(false, v);
+                }
+                return;
+            }
+            run(QStringLiteral("wpctl"), {QStringLiteral("status")}, 8000, kWpHint,
+                [this](const CmdResult& r3) {
+                m_soundBusy = false;
+                if (!r3.ok) { m_soundError = r3.error; emit soundChanged(); return; }
+                QVariantList sinks, sources;
+                int section = 0; // 1 sinks, 2 sources
+                static const QRegularExpression entry(
+                    QStringLiteral("^(\\*)?\\s*(\\d+)\\.\\s+(.*?)(?:\\s*\\[vol:.*)?$"));
+                for (const QString& raw : r3.out.split(QLatin1Char('\n'))) {
+                    const QString line = raw.trimmed()
+                        .remove(QRegularExpression(QStringLiteral("^[│├└─\\s]+")));
+                    if (line.startsWith(QStringLiteral("Sinks:"))) { section = 1; continue; }
+                    if (line.startsWith(QStringLiteral("Sources:"))) { section = 2; continue; }
+                    if (line.startsWith(QStringLiteral("Filters:")) ||
+                        line.startsWith(QStringLiteral("Streams:")) ||
+                        line.startsWith(QStringLiteral("Devices:")) ||
+                        line == QStringLiteral("Video") ||
+                        line == QStringLiteral("Settings")) { section = 0; continue; }
+                    if (section == 0) continue;
+                    const auto m = entry.match(line);
+                    if (!m.hasMatch()) continue;
+                    QVariantMap dev;
+                    dev[QStringLiteral("id")] = m.captured(2).toInt();
+                    dev[QStringLiteral("name")] = m.captured(3).trimmed();
+                    dev[QStringLiteral("isDefault")] = !m.captured(1).isEmpty();
+                    (section == 1 ? sinks : sources).append(dev);
+                }
+                m_sinks = sinks; m_sources = sources;
+                emit soundChanged();
+                // Drain a slider drag that landed during the refresh.
+                if (m_pendingOutputVolume >= 0) {
+                    const double v = m_pendingOutputVolume;
+                    m_pendingOutputVolume = -1; applyVolume(true, v);
+                } else if (m_pendingInputVolume >= 0) {
+                    const double v = m_pendingInputVolume;
+                    m_pendingInputVolume = -1; applyVolume(false, v);
+                }
+            });
+        });
+    });
+}
+void SettingsBackend::applyVolume(bool output, double v) {
+    v = qBound(0.0, v, 1.0);
+    if (m_soundBusy) { // coalesce slider drags: only the last value lands
+        (output ? m_pendingOutputVolume : m_pendingInputVolume) = v;
+        return;
+    }
+    m_soundBusy = true; m_soundError.clear(); emit soundChanged();
+    run(QStringLiteral("wpctl"), {QStringLiteral("set-volume"),
+        output ? QStringLiteral("@DEFAULT_AUDIO_SINK@")
+               : QStringLiteral("@DEFAULT_AUDIO_SOURCE@"),
+        QString::number(v, 'f', 2)}, 8000, kWpHint,
+        [this](const CmdResult& r) {
+        m_soundBusy = false;
+        if (!r.ok) { m_soundError = r.error; emit soundChanged(); return; }
+        refreshVolumes(false); // slider settles on the confirmed value
+    });
+}
+void SettingsBackend::setOutputVolume(double v) { applyVolume(true, v); }
+void SettingsBackend::setInputVolume(double v) { applyVolume(false, v); }
+void SettingsBackend::setOutputMuted(bool muted) {
+    if (m_soundBusy) return;
+    m_soundBusy = true; m_soundError.clear(); emit soundChanged();
+    run(QStringLiteral("wpctl"), {QStringLiteral("set-mute"),
+        QStringLiteral("@DEFAULT_AUDIO_SINK@"),
+        muted ? QStringLiteral("1") : QStringLiteral("0")}, 8000, kWpHint,
+        [this](const CmdResult& r) {
+        m_soundBusy = false;
+        if (!r.ok) { m_soundError = r.error; emit soundChanged(); return; }
+        refreshVolumes(false);
+    });
+}
+void SettingsBackend::setInputMuted(bool muted) {
+    if (m_soundBusy) return;
+    m_soundBusy = true; m_soundError.clear(); emit soundChanged();
+    run(QStringLiteral("wpctl"), {QStringLiteral("set-mute"),
+        QStringLiteral("@DEFAULT_AUDIO_SOURCE@"),
+        muted ? QStringLiteral("1") : QStringLiteral("0")}, 8000, kWpHint,
+        [this](const CmdResult& r) {
+        m_soundBusy = false;
+        if (!r.ok) { m_soundError = r.error; emit soundChanged(); return; }
+        refreshVolumes(false);
+    });
+}
+void SettingsBackend::setDefaultSoundDevice(int id) {
+    if (m_soundBusy || id <= 0) return;
+    m_soundBusy = true; m_soundError.clear(); emit soundChanged();
+    run(QStringLiteral("wpctl"), {QStringLiteral("set-default"),
+        QString::number(id)}, 8000, kWpHint,
+        [this](const CmdResult& r) {
+        m_soundBusy = false;
+        if (!r.ok) { m_soundError = r.error; emit soundChanged(); return; }
+        refreshVolumes(true);
+    });
+}
+
+// --- Display (backlight sysfs + QScreen) ------------------------------------
+static int readIntFile(const QString& path, bool& ok) {
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) { ok = false; return 0; }
