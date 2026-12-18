@@ -569,3 +569,120 @@ Flickable {
                    text: qsTr("Original Glass wallpapers, dark and light pairs. Selection is saved; shell wallpaper integration is pending.") } } 
         // --- Notifications -------------------------------------------
         Column { visible: root.pane === "Notifications"
+                 width: parent.width; spacing: 22
+            property string appPage: ""
+            id: notifCol
+            Column { visible: notifCol.appPage.length === 0
+                     width: parent.width; spacing: 22
+                Row { spacing: 16
+                    Rectangle { width: 56; height: 56; radius: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: "#ff6b6b" }
+                            GradientStop { position: 1; color: "#d92d20" } }
+                        border.color: Qt.rgba(1,1,1,0.28); border.width: 1
+                        GlassIcon { anchors.centerIn: parent; name: "bell"
+                                    width: 28; height: 28; color: "white" } }
+                    Column { anchors.verticalCenter: parent.verticalCenter
+                             spacing: 2
+                        Text { text: qsTr("Notifications"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.title2
+                               font.weight: Font.DemiBold }
+                        Text { text: qsTr("Alerts, banners and app notifications")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize } } }
+                GroupedSection { title: qsTr("Show previews")
+                    SettingsRow { label: qsTr("Show previews")
+                        last: true
+                        Picker { options: ["When unlocked", "Always", "Never"]
+                                 value: prefs.notifPreviews
+                                 onPicked: v => prefs.notifPreviews = v } } }
+                GroupedSection { title: qsTr("Allow notifications")
+                    SettingsRow { label: qsTr("When the display is sleeping")
+                        GlassToggle { on: prefs.notifSleeping
+                            onToggled: v => prefs.notifSleeping = v } }
+                    SettingsRow { label: qsTr("When the screen is locked")
+                        GlassToggle { on: prefs.notifLocked
+                            onToggled: v => prefs.notifLocked = v } }
+                    SettingsRow { label: qsTr("When mirroring or sharing the display")
+                        detail: qsTr("Saved preferences; notification daemon integration pending")
+                        last: true
+                        GlassToggle { on: prefs.notifMirroring
+                            onToggled: v => prefs.notifMirroring = v } } }
+                GroupedSection { title: qsTr("Application Notifications")
+                    Repeater { model: ["Files", "Calendar", "Reminders",
+                                       "Music", "Photos", "Store"]
+                        SettingsRow { id: notifRow
+                            required property string modelData
+                            required property int index
+                            label: modelData
+                            detail: qsTr("Banners, Sounds")
+                            last: index === 5
+                            GlassIcon { name: "chevron-right"; width: 13
+                                        height: 13; color: Theme.muted }
+                            MouseArea { anchors.fill: parent
+                                onClicked: notifCol.appPage = notifRow.modelData } } } } }
+            // Per-app page — same layout for every app.
+            Column { visible: notifCol.appPage.length > 0
+                     width: parent.width; spacing: 22
+                Row { spacing: 10
+                    GlassButton { label: qsTr("‹ Notifications")
+                        onClicked: notifCol.appPage = "" }
+                    Text { text: notifCol.appPage; color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.title2
+                           font.weight: Font.DemiBold
+                           anchors.verticalCenter: parent.verticalCenter } }
+                GroupedSection {
+                    SettingsRow { label: qsTr("Allow notifications")
+                        last: true
+                        GlassToggle { on: prefs.notifAppAllow
+                            onToggled: v => prefs.notifAppAllow = v } } }
+                GroupedSection { title: qsTr("Show on")
+                    SettingsRow { label: qsTr("Desktop")
+                        GlassToggle { on: true; onToggled: v => {} } }
+                    SettingsRow { label: qsTr("Notification Centre")
+                        GlassToggle { on: true; onToggled: v => {} } }
+                    SettingsRow { label: qsTr("Lock Screen"); last: true
+                        GlassToggle { on: prefs.notifLocked
+                            onToggled: v => prefs.notifLocked = v } } }
+                GroupedSection { title: qsTr("Alert style")
+                    SettingsRow { label: qsTr("Temporary")
+                        detail: qsTr("Banners disappear automatically")
+                        Text { text: prefs.notifAlertStyle === "Temporary" ? "✓" : ""
+                               color: Theme.accent; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        MouseArea { anchors.fill: parent
+                            onClicked: prefs.notifAlertStyle = "Temporary" } }
+                    SettingsRow { label: qsTr("Persistent"); last: true
+                        detail: qsTr("Banners stay until dismissed")
+                        Text { text: prefs.notifAlertStyle === "Persistent" ? "✓" : ""
+                               color: Theme.accent; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        MouseArea { anchors.fill: parent
+                            onClicked: prefs.notifAlertStyle = "Persistent" } } }
+                GroupedSection {
+                    SettingsRow { label: qsTr("Time sensitive notifications")
+                        GlassToggle { on: prefs.notifTimeSensitive
+                            onToggled: v => prefs.notifTimeSensitive = v } }
+                    SettingsRow { label: qsTr("Badge app icon")
+                        GlassToggle { on: prefs.notifBadge
+                            onToggled: v => prefs.notifBadge = v } }
+                    SettingsRow { label: qsTr("Play sound for notifications")
+                        last: true
+                        GlassToggle { on: prefs.notifSound
+                            onToggled: v => prefs.notifSound = v } } }
+                GroupedSection {
+                    SettingsRow { label: qsTr("Show previews")
+                        Picker { options: ["When unlocked", "Always", "Never"]
+                                 value: prefs.notifPreviews
+                                 onPicked: v => prefs.notifPreviews = v } }
+                    SettingsRow { label: qsTr("Notification grouping")
+                        detail: qsTr("Saved preferences; daemon integration pending")
+                        last: true
+                        Picker { options: ["Automatic", "By app", "Off"]
+                                 value: prefs.notifGrouping
+                                 onPicked: v => prefs.notifGrouping = v } } } } }
+
+        // --- Focus ----------------------------------------------------
