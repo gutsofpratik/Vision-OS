@@ -471,3 +471,72 @@ selection follows, persisted). Still honestly pending: Limit IP
 tracking (no relay), ear detection/mic side/noise control (no
 device API), Stage/Spaces, AutoFill, Handoff/AirPlay servers,
 dictation/gestures. VM/Arch session proof still owed.
+
+## Dec 19, 2026 — backup / update-automation / guest / spelling pass
+Pending rows 137 → 128 (row counter: detail/value mentions
+"pending"; the rest stay labelled). Newly wired, all re-read
+confirmed with verbatim tool errors:
+- **Backup on battery**: an `ExecCondition` in
+  `glass-backup.service` (power_supply Mains/Battery check;
+  desktops/VMs with no battery pass, battery-only skips the
+  run). The marker comment is the read-back; a pre-existing
+  service without it honestly reads as on. Manually now
+  removes only the timer, so the policy survives in the
+  service; Back up now is unaffected.
+- **Notify after old backups are deleted**: hourly user
+  timer (`glass-backup-watch`) whose script diffs the
+  snapper snapshot list against its state file and
+  notify-sends when numbers disappear. Seeded at enable, so
+  only later deletions report; a snapper failure touches no
+  state and never reads as a mass deletion.
+- **Encrypt backups** is now a status row, not a toggle:
+  snapshots inherit the root volume's encryption (read from
+  /proc/mounts + crypttab); there is no per-backup password
+  to toggle, and the row says encrypting is an installer
+  choice.
+- **Automatic updates**: Download = daily system timer
+  `pacman -Syuw` (download only, installs nothing); Install
+  system = daily system timer, snapper snapshot then full
+  `pacman -Syu`; Install apps = daily user timer
+  `flatpak update --user`. One pkexec for the system timers,
+  is-enabled re-read confirms. Update history is parsed
+  from the pacman log (last upgrade date + package count).
+  Install security responses and Beta updates stay pending:
+  Arch has no security-only channel and no distinct
+  developer/public beta channel to map honestly.
+- **Guest user**: a real passwordless `guest` account
+  (GECOS "Vision Guest", `passwd -d`; Arch PAM nullok lets
+  it sign in at SDDM). Off deletes the account and its
+  home — files persist until then, the row says so. A
+  pre-existing `guest` account without our GECOS is refused
+  in both directions, never adopted or deleted.
+- **Correct spelling automatically** (Input): the shell
+  text fields (Search, Launcher) now correct a 41-entry
+  common-typo list as you type, gated on the shared key,
+  first-letter case preserved. Shell fields only, not a
+  system-wide spellchecker — the row says so.
+Still honestly pending: security-responses/beta updates
+(above), login-window display style (SDDM theme behaviour
+unverified; hiding the user list risks a sign-in screen
+with no name field), guests-to-shared-folders (Samba guest
+mapping), dictation/gestures/AutoFill/Handoff (no consumer).
+Test hooks (inert when unset): `GLASS_SETTINGS_PACMAN_LOG`,
+plus the existing ETC/SYS/PROC_MOUNTS hooks (disk-encryption
+read now honours the last two).
+Verification: glass-settings compiles clean (one
+pre-existing capture warning); qmllint 24 warnings, none on
+the new rows/keys (FileDialog-unresolved/callLater/join,
+pre-existing in this sandbox); C++ harness against fake
+pkexec/systemctl/snapper/notify-send/getent/useradd/
+userdel/passwd/pacman/flatpak + temp etc/sys/config/state
+fixtures: 31/31 checks pass (on-battery on/off + the exact
+ExecCondition run against fake power_supply on battery and
+mains, policy preserved across Daily/Manually, watch
+seed/notify/quiet/off, update history + LUKS status, three
+update timers on/off + bogus kind refused, guest
+create/delete + foreign guest refused both ways). Typo
+correction logic exercised in node against the shipped map
+(41 entries). Offscreen smoke blocked by the sandbox Qt
+missing QtQuick.Dialogs (pre-existing, before any pane
+loads); screenshot QA and the SDDM guest sign-in on
+hardware remain the coordinator's step.
