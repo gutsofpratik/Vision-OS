@@ -137,7 +137,21 @@ automatically when connectivity returns (max 3 attempts, then they
 wait for a manual retry), Arch/system items only on a manual tap
 (admin authorisation/snapshot confirm must never pop up unprompted).
 Queued is never reported as installed; cancelling never queues or
-drops a queued item. Builder note: Qt Network joins the link line
+drops a queued item.
+Settings download policy (shared `customize/*` prefs, enforced
+here, live via a config-file watcher): with "Download apps over
+metered connections" off, a positively metered connection
+(NetworkManager `GENERAL.METERED` via nmcli; `GLASS_STORE_METERED=1/0`
+QA override) queues Flatpak/Arch/system installs and updates
+instead of downloading, and the queue drains when unmetered —
+unknown metered state proceeds and is labelled unknown in
+Sources. "Offload unused apps automatically" reconciles a weekly
+systemd user timer (`glass-offload-unused.timer`, on Store start
+and on pref change) running `flatpak uninstall --unused --user
+-y` — unused runtimes only, never apps; off removes the units,
+and a missing flatpak/systemctl is reported, not faked. Pure
+decision logic in `src/downloadpolicy.h`, harness in
+`tests/downloadpolicy_test.cpp` (`-DGLASS_STORE_TESTS=ON`). Builder note: Qt Network joins the link line
 (QNetworkInformation; the NetworkManager backend ships with Qt) —
 verify qt6-base Network in PKGBUILD depends. Still missing:
 ratings/reviews, permissions editor, AUR review.
