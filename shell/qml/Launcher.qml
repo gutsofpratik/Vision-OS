@@ -54,9 +54,42 @@ Window {
     }
     function launchEntry(a) {
         if (!a) return
+        // QA entries carry no exec and a synthetic index: launching by
+        // index would open an unrelated real app. Refuse plainly.
+        if (!a.exec) { win.status = "Couldn't open " + a.name; return }
         if (Apps.launch(a.index)) ShellState.closeOverlays()
         else win.status = "Couldn't open " + a.name
     }
+    function launchSelected() {
+        if (grid.currentIndex >= 0 && grid.currentIndex < grid.count)
+            win.launchEntry(grid.model[grid.currentIndex])
+    }
+    // Arrow navigation: GridView's own moveCurrentIndex* knows the
+    // real column count for the current width (a hardcoded step of 7
+    // was wrong at this panel width) and stops at edges instead of
+    // wrapping or clamping into another column.
+    function moveSelection(dx, dy) {
+        if (grid.count === 0) return
+        if (grid.currentIndex < 0 || grid.currentIndex >= grid.count)
+            grid.currentIndex = 0
+        if (dx < 0) grid.moveCurrentIndexLeft()
+        else if (dx > 0) grid.moveCurrentIndexRight()
+        else if (dy < 0) grid.moveCurrentIndexUp()
+        else if (dy > 0) grid.moveCurrentIndexDown()
+        grid.positionViewAtIndex(grid.currentIndex, GridView.Contain)
+    }
+    function prepare() {
+        Apps.reload()
+        win.appEntries = win.qaEntries() || Apps.entries()
+        win.status = ""
+        field.clear()
+        grid.currentIndex = grid.count > 0 ? 0 : -1
+        field.forceActiveFocus()
+    }
+    onOpenChanged: if (win.open) win.prepare()
+    // prepare() can run before the surface is mapped; re-assert focus
+    // once visible so the first arrow/Enter is never lost.
+    onVisibleChanged: if (visible && win.open) field.forceActiveFocus()
     GlassPanel { id: panel
         opacity: win.open ? 1 : 0
         scale: win.open ? 1 : 0.96
@@ -70,23 +103,37 @@ Window {
         Behavior on scale { SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8
+        // Clicking panel chrome must not strand keyboard focus:
+        // arrows/Enter/Escape live in the search field.
+        MouseArea { anchors.fill: parent; z: -1
+                    onClicked: field.forceActiveFocus() }
         Column { anchors.fill: parent; anchors.margins: 28; spacing: 22
             TextFieldLike { id: field; width: 360; height: 44
                 anchors.horizontalCenter: parent.horizontalCenter
                 placeholder: "Search"
+                gridArrows: true
                 onTextChanged: grid.currentIndex = grid.count > 0 ? 0 : -1
-                onAccepted: win.launchEntry(grid.model[grid.currentIndex])
-                onNavigate: dir => {
-                    if (grid.count === 0) return
-                    var step = dir * 7
-                    grid.currentIndex = Math.max(0, Math.min(
-                        grid.count - 1, grid.currentIndex + step))
-                }
+                onAccepted: win.launchSelected()
+                onArrowPressed: (dx, dy) => win.moveSelection(dx, dy)
                 onEscapePressed: ShellState.closeOverlays() }
             Item { width: parent.width; height: parent.height - 110
                 GridView { id: grid; anchors.fill: parent
                     cellWidth: 120; cellHeight: 122; clip: true
+                    // Focus stays in the search field; the grid only
+                    // tracks currentIndex (see moveSelection).
+                    keyNavigationEnabled: false
+                    highlightFollowsCurrentItem: false
+                    boundsBehavior: Flickable.StopAtBounds
                     model: win.filtered(field.text)
+                    // Filtering can invalidate the selection after the
+                    // field's onTextChanged already ran (model binding
+                    // order): never leave Enter/arrows with no target
+                    // while matches exist.
+                    onCountChanged: {
+                        if (count === 0) currentIndex = -1
+                        else if (currentIndex < 0 || currentIndex >= count)
+                            currentIndex = 0
+                    }
                     delegate: Item { id: cell; required property var modelData
                         required property int index
                         width: 120; height: 122
@@ -158,13 +205,22 @@ Window {
                    font.family: Theme.font; font.pixelSize: 12 }
         }
     }
-    Shortcut { sequence: "Escape"; onActivated: ShellState.closeOverlays() }
-    onVisibleChanged: if (visible) {
-        Apps.reload()
-        win.appEntries = win.qaEntries() || Apps.entries()
-        win.status = ""
-        field.clear()
-        grid.currentIndex = grid.count > 0 ? 0 : -1
-        field.forceActiveFocus()
-    }
+    // Escape/Enter/arrows also work if focus ever leaves the field
+    // (click on chrome, compositor focus race on open). Enter/arrows
+    // are gated on the field NOT being focused so they cannot double
+    // with the field's own accepted/arrow handling.
+    Shortcut { sequence: "Escape"; enabled: win.open
+               onActivated: ShellState.closeOverlays() }
+    Shortcut { sequence: "Return"; enabled: win.open && !field.fieldFocused
+               onActivated: win.launchSelected() }
+    Shortcut { sequence: "Enter"; enabled: win.open && !field.fieldFocused
+               onActivated: win.launchSelected() }
+    Shortcut { sequence: "Left"; enabled: win.open && !field.fieldFocused
+               onActivated: win.moveSelection(-1, 0) }
+    Shortcut { sequence: "Right"; enabled: win.open && !field.fieldFocused
+               onActivated: win.moveSelection(1, 0) }
+    Shortcut { sequence: "Up"; enabled: win.open && !field.fieldFocused
+               onActivated: win.moveSelection(0, -1) }
+    Shortcut { sequence: "Down"; enabled: win.open && !field.fieldFocused
+               onActivated: win.moveSelection(0, 1) }
 }
