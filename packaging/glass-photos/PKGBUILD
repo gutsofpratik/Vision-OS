@@ -3,12 +3,13 @@
 # Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-photos
 pkgver=0.1.0
-pkgrel=7
+pkgrel=8
 pkgdesc="Vision OS Photos: Your pictures, in one quiet library"
 arch=('x86_64')
 url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
-depends=('glass-ui' 'qt6-base' 'qt6-declarative')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'tesseract' 'tesseract-data-eng')
+optdepends=('tesseract-data-hin: Hindi Live Text OCR' 'tesseract-data-mar: Marathi Live Text OCR')
 makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
