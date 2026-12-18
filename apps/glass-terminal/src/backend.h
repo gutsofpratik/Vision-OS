@@ -4,10 +4,11 @@
 #include <QHash>
 #include <QSocketNotifier>
 #include <QTimer>
+#include "vtgrid.h"
 // Real PTY sessions (posix_openpt + setsid + TIOCSCTTY), one interactive
-// shell per tab. Output is ANSI-stripped plain text appended to a log:
-// there is NO VT screen grid, so full-screen/curses apps run but render
-// as a scrolling transcript, not a redrawn screen. The UI says so.
+// shell per tab. Output feeds a basic VT grid (vtgrid.h: SGR, cursor,
+// erase/insert/delete, scroll region, alternate screen), so curses
+// apps redraw in place instead of scrolling as a transcript.
 class TerminalBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Term)
@@ -31,21 +32,31 @@ public:
     Q_INVOKABLE bool write(int id, const QString& text);
     Q_INVOKABLE void resize(int id, int cols, int rows);
     Q_INVOKABLE void closeSession(int id);
+    Q_INVOKABLE void clearSession(int id); // grid + scrollback
+    // Profile colours resolve default/reverse cells in rich text.
+    Q_INVOKABLE void setProfileColors(const QString& fg, const QString& bg);
     // Profile/theme persistence (QSettings; profile definitions live in QML).
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals:
     void output(int id, const QString& text);
+    // Full grid render after each drain: rich (SGR spans), plain
+    // (find/export), and the cursor cell for the inline input.
+    void screenChanged(int id, const QString& rich, const QString& plain,
+                       int cursorLine, int cursorCol, bool alternate);
     void titleChanged(int id, const QString& title); // OSC 0/2 from the shell
     void cwdChanged(int id, const QString& cwd);     // OSC 7 file:// report
     void finished(int id, int code); // code -1 when killed by a signal/unknown
     void error(int id, const QString& message);
     void bell(int id); // BEL from the shell (visual bell in QML)
 private:
-    struct Session { int master = -1; qint64 pid = -1; QSocketNotifier* notifier = nullptr; QByteArray pending; };
+    struct Session { int master = -1; qint64 pid = -1; QSocketNotifier* notifier = nullptr; VtGrid grid; };
     void drain(int id);
+    void emitScreen(int id);
     void reap();
     QString m_shell;
+    QString m_fg = QStringLiteral("#e8edff");
+    QString m_bg = QStringLiteral("#0a1128");
     QHash<int, Session> m_sessions;
     int m_nextId = 1;
     QTimer m_reapTimer;
