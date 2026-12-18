@@ -37,8 +37,15 @@ static void configure(QQuickWindow* w) {
         ls->setAnchors({LS::AnchorBottom});
         ls->setExclusiveZone(76);
         ls->setKeyboardInteractivity(LS::KeyboardInteractivityNone);
+    } else if (name == QLatin1String("search")) {
+        // Spotlight grammar: top-centred; QML pads below the menu bar.
+        ls->setLayer(LS::LayerOverlay);
+        ls->setAnchors({LS::AnchorTop});
+        ls->setExclusiveZone(-1);
+        ls->setKeyboardInteractivity(LS::KeyboardInteractivityOnDemand);
     } else if (name == QLatin1String("notifications")
                || name == QLatin1String("widgets")
+               || name == QLatin1String("controlcentre")
                || name == QLatin1String("banners")) {
         // Top-right panels/toasts. Visual offset from the screen edge and
         // menu bar is QML padding inside the surface, so no layer-shell
