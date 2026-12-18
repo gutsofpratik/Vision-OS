@@ -172,6 +172,10 @@ GlassWindow {
         signal clicked()
         width: Math.max(64, pillText.implicitWidth + 28); height: 28; radius: 14
         opacity: enabled ? 1 : 0.4
+        border.width: activeFocus ? 2 : 0; border.color: Theme.accent
+        activeFocusOnTab: enabled
+        Keys.onSpacePressed: if (enabled) clicked()
+        Keys.onReturnPressed: if (enabled) clicked()
         color: pillArea.containsMouse && enabled
                ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10))
                : (Theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.06))
@@ -343,11 +347,12 @@ GlassWindow {
                                 y: 22 } }
                 Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
                     Text { text: qsTr("Local user"); color: Theme.text
+                           width: 150; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
                     Text { text: qsTr("No account — installs stay on this device")
                            color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.subhead; width: 158
+                           font.pixelSize: Theme.subhead; width: 150
                            wrapMode: Text.Wrap } } }
         }
     }
@@ -391,7 +396,11 @@ GlassWindow {
                     GlassIcon { name: "globe"; width: 16; height: 16
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: Theme.muted }
-                    Text { width: parent.width - 230; wrapMode: Text.Wrap
+                    Text { width: parent.width - 40
+                                  - (Store.queuedActions.length > 0 ? 124 : 0)
+                                  - ((Store.resultsFromCache
+                                      || Store.updatesFromCache) ? 124 : 0)
+                           wrapMode: Text.Wrap
                            anchors.verticalCenter: parent.verticalCenter
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.callout; lineHeight: 1.35
@@ -469,7 +478,7 @@ GlassWindow {
                                x: parent.width - 92; y: 206; rotation: 8 }
                     Column { x: 32; anchors.verticalCenter: parent.verticalCenter
                              width: Math.min(460, parent.width - 400); spacing: 8
-                        Text { text: qsTr("GLASS STORE")
+                        Text { text: qsTr("STORE")
                                color: Qt.rgba(1, 1, 1, 0.65); font.family: Theme.font
                                font.pixelSize: Theme.subhead; font.weight: Font.Bold
                                font.letterSpacing: 1.6 }
@@ -591,7 +600,8 @@ GlassWindow {
                 Column { visible: win.browsePage; width: parent.width; spacing: 6
                     Row { width: parent.width; spacing: 12
                         Column { width: parent.width - 190; spacing: 2
-                            Text { text: win.page === "discover"
+                            Text { width: parent.width; elide: Text.ElideRight
+                                   text: win.page === "discover"
                                          ? qsTr("From Arch + your remotes")
                                          : (win.currentCategory
                                             ? win.currentCategory + qsTr(" apps")
@@ -599,7 +609,8 @@ GlassWindow {
                                    color: Theme.text; font.family: Theme.font
                                    font.pixelSize: Theme.title2
                                    font.weight: Font.Bold }
-                            Text { text: Store.results.length > 0
+                            Text { width: parent.width; elide: Text.ElideRight
+                                   text: Store.results.length > 0
                                          ? qsTr("%1 real results — review size, runtime and permissions before installing.").arg(Store.results.length)
                                          : qsTr("Nothing to show yet — search or pick a category.")
                                    color: Theme.muted; font.family: Theme.font
@@ -627,9 +638,12 @@ GlassWindow {
                                       iconSource: row.modelData.iconSource || "" }
                             Column { anchors.left: parent.left; anchors.leftMargin: 62
                                      anchors.right: parent.right
-                                     anchors.rightMargin: 150; y: 14; spacing: 2
+                                     anchors.rightMargin: 96; y: 14; spacing: 2
                                 Row { spacing: 8
-                                    Text { text: row.modelData.name
+                                    Text { width: Math.min(implicitWidth,
+                                               parent.parent.width - 110)
+                                           elide: Text.ElideRight
+                                           text: row.modelData.name
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
@@ -814,7 +828,8 @@ GlassWindow {
                                      anchors.rightMargin: 380
                                      anchors.verticalCenter: parent.verticalCenter
                                      spacing: 2
-                                Text { text: instRow.modelData.name + "  "
+                                Text { width: parent.width; elide: Text.ElideRight
+                                       text: instRow.modelData.name + "  "
                                              + instRow.modelData.version
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.title3
@@ -974,17 +989,21 @@ GlassWindow {
                                           name: updRow.modelData.name
                                           iconSource: updRow.modelData.iconSource || "" }
                                 Column { anchors.left: parent.left; anchors.leftMargin: 62
+                                         anchors.right: updBtns.left
+                                         anchors.rightMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter
                                          spacing: 2
-                                    Text { text: updRow.modelData.name
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: updRow.modelData.name
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
-                                    Text { text: (updRow.modelData.source || "Flatpak")
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: (updRow.modelData.source || "Flatpak")
                                                  + " · " + updRow.modelData.version
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.callout } }
-                                Row { anchors.right: parent.right; spacing: 8
+                                Row { id: updBtns; anchors.right: parent.right; spacing: 8
                                       anchors.verticalCenter: parent.verticalCenter
                                     LaneBadge { lane: "Linux"
                                                 anchors.verticalCenter: parent.verticalCenter }
@@ -1073,7 +1092,8 @@ GlassWindow {
                                 Column { anchors.left: parent.left; anchors.leftMargin: 6
                                          anchors.right: parent.right; anchors.rightMargin: 110
                                          anchors.verticalCenter: parent.verticalCenter; spacing: 2
-                                    Text { text: sysRow.modelData.name
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: sysRow.modelData.name
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
@@ -1126,7 +1146,8 @@ GlassWindow {
                                 Column { anchors.left: parent.left; anchors.leftMargin: 14
                                          anchors.right: removeBtn.left; anchors.rightMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter; spacing: 1
-                                    Text { text: srcRow.modelData.name; color: Theme.text
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: srcRow.modelData.name; color: Theme.text
                                            font.family: Theme.font
                                            font.pixelSize: Theme.fontSize
                                            font.weight: Font.DemiBold }
@@ -1291,7 +1312,8 @@ GlassWindow {
                                          anchors.rightMargin: 14
                                          anchors.verticalCenter: parent.verticalCenter
                                          spacing: 1
-                                    Text { text: laneRow.modelData.name + " · "
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: laneRow.modelData.name + " · "
                                                  + laneRow.modelData.tool
                                            color: Theme.text; font.family: Theme.font
                                            font.pixelSize: Theme.fontSize
@@ -1317,9 +1339,8 @@ GlassWindow {
     // ---- Install confirm sheet ----
     GlassSheet { id: installSheet; title: qsTr("Install")
         sheetWidth: 480
-        sheetHeight: win.pendingInstall && win.pendingInstall.screenshot
-                     ? 480 : 360
-        Column { spacing: 14; width: parent.width
+        sheetHeight: installCol.implicitHeight + 92
+        Column { id: installCol; spacing: 14; width: parent.width
             Row { width: parent.width; spacing: 14
                 AppTile { width: 56; height: 56; radius: 14
                     anchors.verticalCenter: parent.verticalCenter
@@ -1416,23 +1437,27 @@ GlassWindow {
     GlassSheet { id: permissionsSheet; title: qsTr("Permissions")
         sheetWidth: 560; sheetHeight: 580
         Column { spacing: 12; width: parent.width; height: parent.height
-            Text { width: parent.width; elide: Text.ElideRight
+            Text { id: permTitle; width: parent.width; elide: Text.ElideRight
                    text: Store.permissions.title || ""
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.title2; font.weight: Font.Bold }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { id: permSummary; width: parent.width; wrapMode: Text.Wrap
                    text: Store.permissionsBusy
                          ? qsTr("Reading permissions…")
                          : (Store.permissions.summary || "")
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.fontSize; lineHeight: 1.35 }
-            Text { width: parent.width; wrapMode: Text.Wrap
+            Text { id: permNote; width: parent.width; wrapMode: Text.Wrap
                    visible: !!(Store.permissions.note)
                    text: Store.permissions.note || ""
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.35 }
             Flickable { width: parent.width; clip: true
-                        height: parent.height - 210
+                        height: Math.max(110, parent.height
+                            - permTitle.implicitHeight
+                            - permSummary.implicitHeight
+                            - (permNote.visible
+                               ? permNote.implicitHeight + 12 : 0) - 78)
                         contentWidth: width
                         contentHeight: permCol.implicitHeight
                 Column { id: permCol; width: parent.width; spacing: 0
