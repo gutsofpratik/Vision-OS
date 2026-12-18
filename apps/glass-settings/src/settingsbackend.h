@@ -77,6 +77,10 @@ class SettingsBackend : public QObject {
     // label ("High quality (A2DP)" / "Calls (HFP)"), "" = no audio
     // card for that device (not connected, or not an audio device).
     Q_PROPERTY(QString bluetoothAudioProfile READ bluetoothAudioProfile NOTIFY bluetoothChanged)
+    // Adapter wake-from-suspend (sysfs power/wakeup on hci* devices).
+    // Known=false when no adapter exposes the file — never a fake off.
+    Q_PROPERTY(bool bluetoothWakeKnown READ bluetoothWakeKnown NOTIFY bluetoothChanged)
+    Q_PROPERTY(bool bluetoothWakeEnabled READ bluetoothWakeEnabled NOTIFY bluetoothChanged)
     // Volumes are 0..1, -1 = unknown / not read yet.
     Q_PROPERTY(bool soundBusy READ soundBusy NOTIFY soundChanged)
     Q_PROPERTY(QString soundError READ soundError NOTIFY soundChanged)
@@ -90,6 +94,13 @@ class SettingsBackend : public QObject {
     // separate so a missing pactl never masks working wpctl volume.
     Q_PROPERTY(double outputBalance READ outputBalance NOTIFY soundChanged)
     Q_PROPERTY(QString soundBalanceError READ soundBalanceError NOTIFY soundChanged)
+    // Spatial audio = PipeWire/Pulse module-virtual-surround-sink
+    // loaded as the glass-spatial sink; known=false until pactl reads.
+    Q_PROPERTY(bool spatialAudioKnown READ spatialAudioKnown NOTIFY soundChanged)
+    Q_PROPERTY(bool spatialAudio READ spatialAudio NOTIFY soundChanged)
+    // Last sampled microphone peak ("-23 dB peak" / "Silent" / why
+    // not); sampled only while the Sound pane asks (sampleInputLevel).
+    Q_PROPERTY(QString inputLevel READ inputLevel NOTIFY soundChanged)
     Q_PROPERTY(bool displayBusy READ displayBusy NOTIFY displayChanged)
     Q_PROPERTY(QString displayError READ displayError NOTIFY displayChanged)
     Q_PROPERTY(QVariantList backlights READ backlights NOTIFY displayChanged)
@@ -128,6 +139,9 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool firewallBusy READ firewallBusy NOTIFY connectChanged)
     Q_PROPERTY(QString firewallTool READ firewallTool NOTIFY connectChanged)
     Q_PROPERTY(QString firewallError READ firewallError NOTIFY connectChanged)
+    // Stealth = net.ipv4.icmp_echo_ignore_all, read from /proc.
+    Q_PROPERTY(bool stealthKnown READ stealthKnown NOTIFY connectChanged)
+    Q_PROPERTY(bool stealthEnabled READ stealthEnabled NOTIFY connectChanged)
     // {mode, http, https, socks, pacUrl, noProxy} read live from
     // kioslaverc; servers display as host:port ("" = unset).
     Q_PROPERTY(QVariantMap proxySettings READ proxySettings NOTIFY connectChanged)
@@ -292,6 +306,13 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QString displayOffBattery READ displayOffBattery NOTIFY wiredChanged)
     Q_PROPERTY(QString displayOffAc READ displayOffAc NOTIFY wiredChanged)
     Q_PROPERTY(QString requirePasswordAfter READ requirePasswordAfter NOTIFY wiredChanged)
+    // Dim on battery: powerdevilrc [Battery][Display]
+    // DimDisplayIdleTimeoutSec > 0. Auto-login: SDDM [Autologin] User
+    // label (Off | Current user | other name verbatim). Idle logout:
+    // logind IdleAction=logout label (Never | 30 minutes | 1 hour).
+    Q_PROPERTY(bool dimOnBattery READ dimOnBattery NOTIFY wiredChanged)
+    Q_PROPERTY(QString autoLogin READ autoLogin NOTIFY wiredChanged)
+    Q_PROPERTY(QString idleLogout READ idleLogout NOTIFY wiredChanged)
     // Focus: modes + active mode from the shared focus/* store the
     // shell enforces. focusModes: [{id,name,active,custom}]
     Q_PROPERTY(QString focusActiveMode READ focusActiveMode NOTIFY focusChanged)
@@ -347,6 +368,14 @@ public:
     // visible in the process list. Documented in README; the real fix
     // is a NetworkManager D-Bus secret agent, not a shell trick.
     Q_INVOKABLE void connectWifi(const QString& ssid, const QString& password);
+    // Join Other Network: security label (WPA2/WPA3 Personal | WEP |
+    // None; Enterprise is an honest error — it needs an identity and
+    // certificate from the 802.1X page), remember -> profile
+    // autoconnect, hidden -> profile 802-11-wireless.hidden, both
+    // written to the joined profile and re-read via refreshWifi.
+    Q_INVOKABLE void connectWifiOptions(const QString& ssid,
+        const QString& password, const QString& security,
+        bool remember, bool hidden);
     Q_INVOKABLE void disconnectWifi();
     // Saved profiles, re-read from nmcli after every change; a change
     // that does not re-read as requested surfaces the exact error.
@@ -420,6 +449,11 @@ public:
     // a2dp-sink | headset-head-unit; confirmed by pactl re-read.
     Q_INVOKABLE void setBluetoothAudioProfile(const QString& address,
                                               const QString& label);
+    bool bluetoothWakeKnown() const { return m_btWakeKnown; }
+    bool bluetoothWakeEnabled() const { return m_btWake; }
+    // pkexec writes enabled/disabled to every hci* power/wakeup
+    // file; sysfs re-read confirms.
+    Q_INVOKABLE void setBluetoothWake(bool on);
 
     bool soundBusy() const { return m_soundBusy; }
     QString soundError() const { return m_soundError; }
@@ -439,6 +473,16 @@ public:
     QString soundBalanceError() const { return m_balanceError; }
     // Preserves total channel volume; confirmed by pactl re-read.
     Q_INVOKABLE void setOutputBalance(double v);
+    bool spatialAudioKnown() const { return m_spatialKnown; }
+    bool spatialAudio() const { return m_spatial; }
+    QString inputLevel() const { return m_inputLevel; }
+    // Load/unload module-virtual-surround-sink via pactl and make
+    // glass-spatial the default sink (previous default restored on
+    // off); pactl module list re-read confirms.
+    Q_INVOKABLE void setSpatialAudio(bool on);
+    // Sample the default source for ~0.7s (parecord raw s16le) and
+    // publish the peak. No-op while a sample is already running.
+    Q_INVOKABLE void sampleInputLevel();
 
     bool displayBusy() const { return m_displayBusy; }
     QString displayError() const { return m_displayError; }
@@ -480,6 +524,11 @@ public:
     // be asked and a dismissed prompt surfaces verbatim. Settles on
     // the re-read state, never on the command's word alone.
     Q_INVOKABLE void setFirewallEnabled(bool on);
+    bool stealthKnown() const { return m_stealthKnown; }
+    bool stealthEnabled() const { return m_stealth; }
+    // pkexec sets icmp_echo_ignore_all now and persists it in
+    // /etc/sysctl.d/99-vision-stealth.conf; /proc re-read confirms.
+    Q_INVOKABLE void setStealthMode(bool on);
     QVariantMap proxySettings() const;
     QString proxyError() const { return m_proxyError; }
     Q_INVOKABLE void refreshProxy();
@@ -602,6 +651,25 @@ public:
     Q_INVOKABLE void setPrinterSharing(bool on);
     // systemctl --user start/stop obex; is-active confirms.
     Q_INVOKABLE void setBluetoothSharing(bool on);
+    // Active-service actions (nmcli connection up/down/delete on the
+    // primary profile). Renew = re-activate, which renegotiates
+    // DHCP; the pane says the connection drops briefly. Each settles
+    // on the readNetwork re-read, never the command's word alone.
+    Q_INVOKABLE void renewDhcpLease();
+    Q_INVOKABLE void deactivatePrimaryService();
+    Q_INVOKABLE void deletePrimaryService();
+    // Manual DNS on the active profile: comma-separated servers
+    // (validated IP addresses, "" clears back to automatic). Writes
+    // ipv4.dns + ipv4.ignore-auto-dns, reapplies the device, and
+    // settles on networkInfo[manualDns] from the re-read.
+    Q_INVOKABLE void setDnsServers(const QString& csv);
+    // label: Private|Public -> connection.zone home|public on the
+    // active profile (firewalld enforces the zone when it runs).
+    Q_INVOKABLE void setNetworkProfile(const QString& label);
+    // label: Wi-Fi|Ethernet|Bridge|Bond|VLAN -> nmcli connection
+    // add; VPN is an honest error pointing at the VPN page (a tunnel
+    // needs server/keys this form does not collect).
+    Q_INVOKABLE void addNetworkService(const QString& label);
 
     bool wiredBusy() const { return m_wiredBusy; }
     QString wiredError() const { return m_wiredError; }
@@ -674,6 +742,21 @@ public:
     Q_INVOKABLE void setDisplayOffBattery(const QString& label);
     Q_INVOKABLE void setDisplayOffAc(const QString& label);
     Q_INVOKABLE void setRequirePasswordAfter(const QString& label);
+    bool dimOnBattery() const { return m_dimOnBattery; }
+    QString autoLogin() const { return m_autoLogin; }
+    QString idleLogout() const { return m_idleLogout; }
+    // powerdevilrc DimDisplayIdleTimeoutSec 120 (on) / -1 (off) on
+    // the Battery profile; file re-read confirms.
+    Q_INVOKABLE void setDimOnBattery(bool on);
+    // label: Off|Current user. pkexec writes/removes the SDDM
+    // drop-in /etc/sddm.conf.d/99-vision-autologin.conf (session =
+    // first glass/vision/plasma wayland session installed); the
+    // drop-in re-read confirms. Applies at next sign-in screen.
+    Q_INVOKABLE void setAutoLogin(const QString& label);
+    // label: Never|30 minutes|1 hour. pkexec writes/removes the
+    // logind drop-in and SIGHUPs systemd-logind to reload it; the
+    // drop-in re-read confirms.
+    Q_INVOKABLE void setIdleLogout(const QString& label);
     QString focusActiveMode() const;
     QVariantList focusModes() const;
     QString focusError() const { return m_focusError; }
@@ -741,6 +824,8 @@ private:
     void readDefaultApps(std::function<void()> done);
     void refreshVolumes(bool fullStatus);
     void readBalance(std::function<void()> done);
+    void readSpatial(std::function<void()> done);
+    void readBluetoothWake(); // sync sysfs read into m_btWake*
     void readPowerProfile(std::function<void()> done);
     void readBattery(std::function<void()> done);
     void listPrinters(std::function<void()> done);
@@ -801,6 +886,7 @@ private:
     int m_btDiscTimeout = -1;
     QVariantMap m_btDetails;
     QString m_btAudioProfile;
+    bool m_btWakeKnown = false, m_btWake = false;
 
     bool m_soundBusy = false;
     QString m_soundError;
@@ -810,6 +896,10 @@ private:
     double m_pendingOutputVolume = -1, m_pendingInputVolume = -1;
     double m_outputBalance = -1;
     QString m_balanceError;
+    bool m_spatialKnown = false, m_spatial = false;
+    QString m_spatialModule, m_prevSink;
+    QString m_inputLevel = QStringLiteral("Not sampled yet");
+    bool m_inputSampling = false;
 
     bool m_displayBusy = false;
     QString m_displayError;
@@ -867,6 +957,9 @@ private:
     QString m_displayOffBattery = QStringLiteral("Never");
     QString m_displayOffAc = QStringLiteral("Never");
     QString m_requirePassword = QStringLiteral("Immediately");
+    bool m_dimOnBattery = false;
+    QString m_autoLogin = QStringLiteral("Off");
+    QString m_idleLogout = QStringLiteral("Never");
     QString m_focusError;
     bool m_privacyBusy = false;
     QString m_privacyError;
@@ -876,4 +969,5 @@ private:
     bool m_firewallBusy = false;
     QString m_firewallTool, m_firewallStatus, m_firewallError;
     QString m_proxyError, m_helpError;
+    bool m_stealthKnown = false, m_stealth = false;
 };
