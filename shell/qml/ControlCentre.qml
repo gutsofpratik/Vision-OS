@@ -146,3 +146,144 @@ Window {
         property bool available: true
         property bool whiteOn: false
         property bool holdable: false
+        property bool checkable: true
+        property string name: ""
+        property string description: ""
+        signal clicked()
+        signal held()
+        width: 66; height: 66; radius: width / 2
+        color: circ.on && circ.available
+               ? (circ.whiteOn ? "white" : Theme.accent)
+               : (circHover.hovered ? Theme.cardHover : Theme.card)
+        border.color: circ.activeFocus ? Theme.accent : Theme.hairline
+        border.width: circ.activeFocus ? 2 : 1
+        opacity: circ.available ? 1.0 : 0.55
+        scale: circArea.pressed ? 0.94 : 1.0
+        Behavior on scale { SpringAnimation { spring: Theme.springSnap
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        property real holdP: 0
+        NumberAnimation { id: holdAnim; target: circ; property: "holdP"
+            from: 0; to: 1; duration: 550; easing.type: Easing.Linear }
+        NumberAnimation { id: holdReset; target: circ; property: "holdP"
+            to: 0; duration: 160; easing.type: Easing.OutCubic }
+        Behavior on color { ColorAnimation { duration: 180 } }
+        Accessible.role: circ.checkable ? Accessible.CheckBox
+                                        : Accessible.Button
+        Accessible.name: circ.name
+        Accessible.description: circ.description
+        Accessible.checked: circ.on
+        activeFocusOnTab: true
+        Keys.onSpacePressed: circ.clicked()
+        Keys.onReturnPressed: circ.clicked()
+        property color glyphColor: circ.on && circ.available
+            ? (circ.whiteOn ? Theme.accent : "white")
+            : (circ.available ? Theme.text : Theme.muted)
+        Item { anchors.fill: parent
+            scale: circ.on && circ.available ? 1.0 : 0.9
+            Behavior on scale { SpringAnimation { spring: Theme.springSnap
+                damping: Theme.springDamping; epsilon: 0.002 } }
+            SystemIcon { visible: circ.icon !== ""; name: circ.icon
+                anchors.centerIn: parent
+                width: circ.width * 0.42; height: circ.height * 0.42
+                color: circ.glyphColor }
+            Glyph { visible: circ.glyph !== ""; kind: circ.glyph
+                anchors.centerIn: parent
+                width: circ.width * 0.46; height: circ.height * 0.46
+                tint: circ.glyphColor } }
+        // Hold-progress ring: fills over the 550ms hold so the
+        // hold-for-details grammar is discoverable, never a surprise.
+        Canvas { id: holdRing; anchors.fill: parent; antialiasing: true
+            visible: circ.holdP > 0.01
+            property real p: circ.holdP
+            onPChanged: requestPaint()
+            onPaint: { var ctx = getContext("2d"); ctx.reset()
+                ctx.strokeStyle = Theme.accent; ctx.lineWidth = 3
+                ctx.lineCap = "round"; ctx.beginPath()
+                ctx.arc(width / 2, height / 2, width / 2 - 2,
+                        -Math.PI / 2, -Math.PI / 2 + circ.holdP * Math.PI * 2)
+                ctx.stroke() } }
+        HoverHandler { id: circHover }
+        MouseArea { id: circArea; anchors.fill: parent
+            pressAndHoldInterval: 550
+            property bool didHold: false
+            onPressed: { didHold = false
+                         if (circ.holdable) holdAnim.restart() }
+            onReleased: { holdAnim.stop(); holdReset.restart() }
+            onCanceled: { holdAnim.stop(); holdReset.restart() }
+            onPressAndHold: if (circ.holdable) { didHold = true
+                holdAnim.stop(); circ.holdP = 0; circ.held() }
+            onClicked: if (!didHold) circ.clicked() }
+    }
+
+    // Labelled capsule (Wi-Fi / Focus / detail + edit rows): glass pill,
+    // filled circle left, bold name + muted status. Hold-aware.
+    component Capsule: Rectangle {
+        id: tile
+        property string label: ""
+        property string subtitle: ""
+        property string icon: "check"
+        property bool on: false
+        property bool available: true
+        property bool whiteOn: false
+        property bool holdable: false
+        signal clicked()
+        signal held()
+        height: 62; radius: height / 2
+        color: tileHover.hovered ? Theme.cardHover : Theme.card
+        border.color: tile.activeFocus ? Theme.accent : Theme.hairline
+        border.width: tile.activeFocus ? 2 : 1
+        opacity: tile.available ? 1.0 : 0.62
+        scale: tileArea.pressed ? 0.97 : 1.0
+        Behavior on scale { SpringAnimation { spring: Theme.springSnap
+            damping: Theme.springDamping; epsilon: 0.002 } }
+        property real holdP: 0
+        NumberAnimation { id: tileHoldAnim; target: tile; property: "holdP"
+            from: 0; to: 1; duration: 550; easing.type: Easing.Linear }
+        NumberAnimation { id: tileHoldReset; target: tile; property: "holdP"
+            to: 0; duration: 160; easing.type: Easing.OutCubic }
+        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+        Accessible.role: Accessible.CheckBox
+        Accessible.name: tile.label
+        Accessible.description: tile.subtitle
+        Accessible.checked: tile.on
+        activeFocusOnTab: true
+        Keys.onSpacePressed: tile.clicked()
+        Keys.onReturnPressed: tile.clicked()
+        Rectangle { id: circle; width: 42; height: 42; radius: 21
+            anchors.left: parent.left; anchors.leftMargin: 10
+            anchors.verticalCenter: parent.verticalCenter
+            color: tile.on && tile.available
+                   ? (tile.whiteOn ? "white" : Theme.accent) : Theme.off
+            border.color: Theme.hairline; border.width: 1
+            scale: tile.on && tile.available ? 1.0 : 0.92
+            Behavior on scale { SpringAnimation { spring: Theme.springSnap
+                damping: Theme.springDamping; epsilon: 0.002 } }
+            Behavior on color { ColorAnimation { duration: 180 } }
+            SystemIcon { anchors.centerIn: parent; name: tile.icon
+                   width: 21; height: 21
+                   color: tile.on && tile.available
+                          ? (tile.whiteOn ? Theme.accent : "white")
+                          : (tile.available ? Theme.text : Theme.muted) } }
+        Column { anchors.left: circle.right; anchors.leftMargin: 10
+                 anchors.right: parent.right; anchors.rightMargin: 8
+                 anchors.verticalCenter: parent.verticalCenter; spacing: 1
+            Text { text: tile.label; color: Theme.text; elide: Text.ElideRight
+                   width: parent.width
+                   font.family: Theme.font; font.pixelSize: 14; font.bold: true }
+            Text { text: tile.subtitle; visible: tile.subtitle !== ""
+                   color: Theme.muted; elide: Text.ElideRight; width: parent.width
+                   font.family: Theme.font; font.pixelSize: 12 } }
+        Canvas { id: tileHoldRing; width: 50; height: 50
+            x: 6; anchors.verticalCenter: parent.verticalCenter
+            antialiasing: true; visible: tile.holdP > 0.01
+            property real p: tile.holdP
+            onPChanged: requestPaint()
+            onPaint: { var ctx = getContext("2d"); ctx.reset()
+                ctx.strokeStyle = Theme.accent; ctx.lineWidth = 3
+                ctx.lineCap = "round"; ctx.beginPath()
+                ctx.arc(25, 25, 23, -Math.PI / 2,
+                        -Math.PI / 2 + tile.holdP * Math.PI * 2)
+                ctx.stroke() } }
+        HoverHandler { id: tileHover }
+        MouseArea { id: tileArea; anchors.fill: parent
+            pressAndHoldInterval: 550
