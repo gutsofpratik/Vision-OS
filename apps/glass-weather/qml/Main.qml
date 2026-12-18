@@ -386,6 +386,10 @@ GlassWindow {
                     onClicked: Weather.refreshAll() } } }
     }
 
+    Shortcut { sequence: "Escape"
+               enabled: win.searchOpen && !removeAlert.shown
+               onActivated: { sideSearchField.text = ""
+                              win.searchOpen = false } }
     // Click-away layer for the search dropdown.
     MouseArea { anchors.fill: parent; z: 15; visible: win.searchOpen
                 onClicked: win.searchOpen = false }
@@ -469,7 +473,8 @@ GlassWindow {
                                             onCloseClicked: win.close()
                                             onMinimiseClicked: win.showMinimized()
                                             onZoomClicked: win.toggleMaximised() } }
-                        GlassTextField { width: parent.width; height: 34
+                        GlassTextField { id: sideSearchField
+                            width: parent.width; height: 34
                             placeholder: qsTr("Search")
                             onTextChanged: { searchField.text = text }
                             onAccepted: searchField.accepted() }
