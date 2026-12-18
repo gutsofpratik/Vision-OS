@@ -41,6 +41,17 @@ Window {
     property string lockMessage: ""
     property bool showHints: false
     property bool showPowerButtons: true
+    // Settings > Users > Display login window as (shared
+    // customize/*, live): "List of users" shows the signed-in
+    // account's avatar/name above the password field (the
+    // pre-existing behaviour); "Name and password" hides both
+    // and requires typing the account name as well -- the
+    // lock can only unlock the signed-in session, so a name
+    // that is not that account (or its full name) is refused
+    // with the same generic error as a wrong password.
+    property string loginWindowStyle: "List of users"
+    readonly property bool nameAndPassword:
+        win.loginWindowStyle === "Name and password"
     // Settings > Screen Saver (shared customize/*): style + clock.
     // Photos = chosen picture (the pre-existing behaviour, and the
     // unset default); Glass Drift = procedural ribbons only;
@@ -72,6 +83,8 @@ Window {
             true)
         win.showPowerButtons = pw === true || pw === "true"
         if (!win.showPowerButtons) win.confirmAction = ""
+        win.loginWindowStyle = String(win.lockPref(
+            "users-display-login-window-as", "List of users"))
         win.saverStyle = String(win.lockPref(
             "screensaver-style", "Photos"))
         var sc = win.lockPref(
@@ -110,8 +123,33 @@ Window {
     }
     Connections { target: Notifications
                   function onItemsChanged() { win.refreshNotifs() } }
+    function focusAuth() {
+        if (win.nameAndPassword && System.authAvailable)
+            userNameInput.forceActiveFocus()
+        else password.forceActiveFocus()
+    }
     function submit() {
         if (System.authenticating || password.text === "") return
+        if (win.nameAndPassword && System.authAvailable) {
+            var entered = userNameInput.text.trim().toLowerCase()
+            var full = ShellPrefs.userFullName().toLowerCase()
+            if (entered === ""
+                    || (entered !== System.userName.toLowerCase()
+                        && entered !== win.displayName.toLowerCase()
+                        && (full === "" || entered !== full))) {
+                // Generic error: do not reveal whether the name
+                // or the password was wrong, and do not spend a
+                // PAM attempt on an account this lock cannot
+                // unlock.
+                win.attempts += 1
+                win.error = "Incorrect name or password"
+                password.text = ""
+                if (!win.reduceMotion) shake.restart()
+                userNameInput.selectAll()
+                userNameInput.forceActiveFocus()
+                return
+            }
+        }
         win.error = ""
         System.authenticate(password.text)
         password.text = ""
@@ -315,7 +353,7 @@ Window {
                    font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
     }
     MouseArea { anchors.fill: parent
-        onClicked: { win.revealed = true; password.forceActiveFocus() } }
+        onClicked: { win.revealed = true; win.focusAuth() } }
     // ---- Clock: date over huge glyph-glass time, top-centre.
     Column { id: clockCol; anchors.top: parent.top
         anchors.topMargin: Math.max(28, win.height * 0.055)
@@ -419,8 +457,11 @@ Window {
             NumberAnimation { target: shakeOffset; property: "x"; to: -7; duration: 70 }
             NumberAnimation { target: shakeOffset; property: "x"; to: 0; duration: 60 }
         }
-        Item { width: 92; height: win.showNamePhoto === "Name and photo" ? 92 : 0
+        Item { width: 92
+               height: win.showNamePhoto === "Name and photo"
+                       && !win.nameAndPassword ? 92 : 0
                visible: win.showNamePhoto === "Name and photo"
+                        && !win.nameAndPassword
                anchors.horizontalCenter: parent.horizontalCenter
             scale: win.revealed ? 1.0 : 0.97
             Behavior on scale { SpringAnimation { spring: Theme.springGentle
@@ -439,13 +480,45 @@ Window {
                        text: win.displayName !== "" ? win.displayName.charAt(0).toUpperCase() : "?"
                        font.family: Theme.font; font.pixelSize: 34; font.weight: Font.DemiBold } }
             MouseArea { anchors.fill: parent
-                onClicked: { win.revealed = true; password.forceActiveFocus() } } }
+                onClicked: { win.revealed = true; win.focusAuth() } } }
         Text { visible: win.showNamePhoto !== "Hidden"
+                        && !win.nameAndPassword
                text: win.displayName; color: win.ink
                style: Text.Outline
                styleColor: win.light ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.30)
                font.family: Theme.font; font.pixelSize: Theme.title2; font.weight: Font.DemiBold
                anchors.horizontalCenter: parent.horizontalCenter }
+        // Name field, only in "Name and password" login-window
+        // style (see loginWindowStyle above); Enter moves to
+        // the password field, submit() checks the name.
+        Rectangle { visible: System.authAvailable
+                             && win.nameAndPassword
+            opacity: win.revealed ? 1 : 0
+            height: win.revealed ? 46 : 0
+            Behavior on height { SpringAnimation { spring: Theme.springPanel
+                damping: Theme.springDamping; epsilon: 0.1 } }
+            Behavior on opacity { NumberAnimation {
+                duration: win.reduceMotion ? 0 : 280; easing.type: Easing.OutQuint } }
+            width: 292; radius: 23; color: win.panelGlass
+            border.color: userNameInput.activeFocus ? Theme.focusRing : win.glassEdge
+            border.width: userNameInput.activeFocus ? 1.5 : 1
+            anchors.horizontalCenter: parent.horizontalCenter
+            SystemIcon { anchors.left: parent.left; anchors.leftMargin: 15
+                anchors.verticalCenter: parent.verticalCenter
+                name: "user"; width: 15; height: 15; color: win.inkSoft }
+            TextInput { id: userNameInput; anchors.fill: parent
+                anchors.leftMargin: 42; anchors.rightMargin: 42
+                horizontalAlignment: TextInput.AlignHCenter
+                onTextChanged: if (text !== "") win.revealed = true
+                verticalAlignment: TextInput.AlignVCenter
+                color: win.ink; clip: true
+                font.family: Theme.font; font.pixelSize: Theme.title3
+                enabled: !System.authenticating
+                onAccepted: password.forceActiveFocus() }
+            Text { anchors.centerIn: parent
+                   visible: userNameInput.text === ""
+                   text: "Name"
+                   color: win.inkSoft; font.family: Theme.font; font.pixelSize: 14 } }
         Rectangle { visible: System.authAvailable
             opacity: win.revealed ? 1 : 0
             height: win.revealed ? 46 : 0
@@ -605,6 +678,7 @@ Window {
                    if (win.moreOpen) { win.moreOpen = false; win.a11yOpen = false
                                        win.confirmAction = "" }
                    else { win.revealed = false; password.text = ""
+                          userNameInput.text = ""
                           password.echoMode = TextInput.Password } } }
     // Notifications bottom-left, bodies hidden while locked.
     Column { anchors.left: parent.left; anchors.leftMargin: 20
@@ -771,6 +845,7 @@ Window {
         if (ShellPrefs.getString("qa/lock-more", "") === "1") {
             win.moreOpen = true; win.a11yOpen = true }
         password.text = ""; password.echoMode = TextInput.Password
-        password.forceActiveFocus()
+        userNameInput.text = ""
+        win.focusAuth()
     }
 }
