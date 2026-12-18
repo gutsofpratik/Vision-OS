@@ -94,15 +94,17 @@ GlassWindow {
             return x.word.toLowerCase() !== last.toLowerCase() })
         if (input.text.trim().length > 0 && win.known > 0) historyTimer.restart()
     }
+    function fadeResult() {
+        if (Theme.reduceMotion) return
+        resultPane.opacity = 0.3; resultFade.restart()
+    }
     function setFrom(code) {
         if (code === win.toLang) win.toLang = win.fromLang
-        win.fromLang = code; win.run()
-        if (!Theme.reduceMotion) resultFade.restart()
+        win.fromLang = code; win.run(); win.fadeResult()
     }
     function setTo(code) {
         if (code === win.fromLang) win.fromLang = win.toLang
-        win.toLang = code; win.run()
-        if (!Theme.reduceMotion) resultFade.restart()
+        win.toLang = code; win.run(); win.fadeResult()
     }
     function swap() {
         win.swapRot += 180
@@ -131,13 +133,17 @@ GlassWindow {
         id: chip
         property string label: ""; property string sub: ""
         signal tapped()
-        width: chipText.implicitWidth + 22; height: 30; radius: 15
+        width: Math.min(chipText.implicitWidth + 22, 280)
+        height: 30; radius: 15
         color: chipArea.containsMouse ? Theme.selection : Theme.grouped
+        border.width: 1; border.color: Theme.separator
         scale: chipArea.pressed ? 0.95 : 1
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on scale { NumberAnimation { duration: Theme.fadeMs
                                               easing.type: Easing.OutCubic } }
         Text { id: chipText; anchors.centerIn: parent
+               width: parent.width - 22; elide: Text.ElideRight
+               horizontalAlignment: Text.AlignHCenter
                text: chip.sub.length ? chip.label + "  ·  " + chip.sub : chip.label
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.callout }
@@ -186,8 +192,13 @@ GlassWindow {
         // ================= main =================
         Item {
             width: parent.width - 296; height: parent.height
-                Column { anchors.fill: parent; anchors.margins: Theme.margin
-                         anchors.topMargin: 14; spacing: 14
+            Flickable { anchors.fill: parent; clip: true
+                        boundsBehavior: Flickable.StopAtBounds
+                        contentHeight: mainCol.implicitHeight + 34
+                Column { id: mainCol
+                         x: Theme.margin; y: 14
+                         width: parent.width - Theme.margin * 2
+                         spacing: 14
                     // language bar: segmented pickers + swap disc
                     Item { width: parent.width; height: 40
                         GlassSegmented { anchors.left: parent.left
@@ -244,13 +255,29 @@ GlassWindow {
                                             enabled: input.text.length > 0
                                             onClicked: { input.text = ""; win.run(); input.forceActiveFocus() } } } }
                                 Item { width: parent.width; height: 164
-                                    TextEdit { id: input; anchors.fill: parent; clip: true
+                                    Flickable { id: inputFlick
+                                        anchors.fill: parent; clip: true
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        contentHeight: Math.max(height,
+                                            input.implicitHeight)
+                                    TextEdit { id: input; width: inputFlick.width
+                                               height: Math.max(inputFlick.height,
+                                                   implicitHeight)
                                                color: Theme.text; font.family: Theme.font
                                                font.pixelSize: 20; wrapMode: TextEdit.Wrap
                                                selectByMouse: true
                                                onTextChanged: win.run()
-                                               Keys.onEscapePressed: { input.text = ""; win.run() } }
+                                               onCursorPositionChanged: {
+                                                   var r = positionToRectangle(cursorPosition)
+                                                   if (r.y < inputFlick.contentY)
+                                                       inputFlick.contentY = Math.max(0, r.y - 8)
+                                                   else if (r.y + r.height > inputFlick.contentY + inputFlick.height)
+                                                       inputFlick.contentY = r.y + r.height - inputFlick.height + 8
+                                               }
+                                               Keys.onEscapePressed: { input.text = ""; win.run() } } }
                                     Text { visible: input.text.length === 0
+                                           width: parent.width
+                                           wrapMode: Text.Wrap
                                            text: win.fromLang === "en" ? qsTr("Type English words or a phrase…")
                                                : win.fromLang === "hi" ? "हिंदी शब्द लिखें… (romanised works too)"
                                                : "मराठी शब्द लिहा… (romanised works too)"
@@ -289,19 +316,27 @@ GlassWindow {
                                                          win.copied = true; copiedTimer.restart() } } } }
                                 Item { id: resultPane
                                        width: parent.width; height: 124
-                                    SequentialAnimation { id: resultFade
-                                        NumberAnimation { target: resultPane
-                                            property: "opacity"; to: 0.3
-                                            duration: Theme.fadeMs / 2 }
-                                        NumberAnimation { target: resultPane
-                                            property: "opacity"; to: 1
-                                            duration: Theme.fadeMs } }
-                                    TextEdit { anchors.fill: parent; clip: true; readOnly: true
+                                    NumberAnimation { id: resultFade
+                                        target: resultPane
+                                        property: "opacity"; to: 1
+                                        duration: Theme.fadeMs
+                                        easing.type: Easing.OutCubic }
+                                    Flickable { anchors.fill: parent; clip: true
+                                        boundsBehavior: Flickable.StopAtBounds
+                                        contentHeight: Math.max(height,
+                                            resultEdit.implicitHeight)
+                                    TextEdit { id: resultEdit
+                                               width: parent.width
+                                               height: Math.max(parent.height,
+                                                   implicitHeight)
+                                               readOnly: true
                                                selectByMouse: true; textFormat: TextEdit.RichText
                                                text: win.resultRich
                                                color: Theme.text; font.family: Theme.font
-                                               font.pixelSize: 20; wrapMode: TextEdit.Wrap }
+                                               font.pixelSize: 20; wrapMode: TextEdit.Wrap } }
                                     Text { visible: win.result.length === 0
+                                           width: parent.width
+                                           wrapMode: Text.Wrap
                                            text: qsTr("Translation appears here")
                                            color: Theme.muted; font.family: Theme.font; font.pixelSize: 20 } }
                                 Text { width: parent.width; elide: Text.ElideRight
@@ -332,9 +367,10 @@ GlassWindow {
                                         visible: win.roman.length > 0 && win.toLang !== "en"
                                         onClicked: Translator.copyText(win.roman) } } } } }
                     // suggestions
-                    Row { width: parent.width; spacing: 8
+                    Flow { width: parent.width; spacing: 8
                           visible: height > 1; clip: true
-                          height: win.suggestions.length > 0 ? 30 : 0
+                          height: win.suggestions.length > 0
+                                  ? implicitHeight : 0
                           opacity: win.suggestions.length > 0 ? 1 : 0
                           Behavior on height { NumberAnimation {
                               duration: Theme.springMs
@@ -343,7 +379,8 @@ GlassWindow {
                               duration: Theme.fadeMs } }
                         Text { text: qsTr("Did you mean"); color: Theme.muted
                                font.family: Theme.font; font.pixelSize: Theme.callout
-                               anchors.verticalCenter: parent.verticalCenter }
+                               height: 30
+                               verticalAlignment: Text.AlignVCenter }
                         Repeater { model: win.suggestions
                             Chip { required property var modelData
                                    label: modelData.word; sub: modelData.gloss
@@ -365,6 +402,7 @@ GlassWindow {
                            font.pixelSize: Theme.subhead
                            text: qsTr("Phrases match whole and single words match one by one; unknown words are marked, never guessed. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).") }
                 }
+            }
         }
         // ================= floating sidebar =================
         Item { width: 296; height: parent.height
@@ -379,7 +417,10 @@ GlassWindow {
                             onChanged: function(v) {
                                 if (v === win.sideTab) return
                                 win.sideTab = v
-                                if (!Theme.reduceMotion) sideFade.restart() } }
+                                if (!Theme.reduceMotion) {
+                                    sideList.opacity = 0.25
+                                    sideFade.restart()
+                                } } }
                         Item { height: 1
                                width: Math.max(0, sideHead.width - sideSeg.width
                                                - clearGroup.width - 16) }
@@ -407,13 +448,10 @@ GlassWindow {
                             detail: win.sideTab === "history"
                                 ? qsTr("Translations you pause on are kept here.")
                                 : qsTr("Tap the star on a translation to keep it here.") }
-                        SequentialAnimation { id: sideFade
-                            NumberAnimation { target: sideList
-                                property: "opacity"; to: 0.25
-                                duration: Theme.fadeMs / 2 }
-                            NumberAnimation { target: sideList
-                                property: "opacity"; to: 1
-                                duration: Theme.fadeMs } }
+                        NumberAnimation { id: sideFade; target: sideList
+                            property: "opacity"; to: 1
+                            duration: Theme.fadeMs
+                            easing.type: Easing.OutCubic }
                         ListView { id: sideList; anchors.fill: parent; clip: true
                                    spacing: 2
                                    boundsBehavior: Flickable.StopAtBounds
