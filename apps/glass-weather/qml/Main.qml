@@ -7,13 +7,17 @@ import GlassWeather
 // Weather — macOS-first, premium glass. Real Open-Meteo data only:
 // search-as-you-type place picker, current conditions hero, 24-hour
 // strip, 7-day range bars, details grid. Offline keeps the last real
-// snapshot, clearly marked stale; nothing is ever invented.
+// snapshot, clearly marked stale; nothing is ever invented. Current
+// location is GeoClue2-only (never IP-guessed); severe-weather alerts
+// are Open-Meteo-derived (labelled) plus official NWS alerts for US
+// places, with one-shot desktop notifications for severe alerts.
 GlassWindow {
     id: win
     width: 1080; height: 720; minimumWidth: 860; minimumHeight: 560; visible: true; title: qsTr("Weather")
     appId: "org.glassos.Weather"; appName: qsTr("Weather")
     appMenus: [
         { title: qsTr("File"), items: [
+            { label: qsTr("Use Current Location"), action: "app:locate" },
             { label: qsTr("Refresh All"), action: "app:refresh" },
             { label: qsTr("Remove Place…"), action: "app:remove-place" },
             { sep: true },
@@ -28,7 +32,8 @@ GlassWindow {
         { title: qsTr("Help"), items: [
             { label: qsTr("About Weather"), action: "app:about" } ] } ]
     onMenuAction: actionId => {
-        if (actionId === "refresh") Weather.refreshAll()
+        if (actionId === "locate") Weather.useCurrentLocation()
+        else if (actionId === "refresh") Weather.refreshAll()
         else if (actionId === "remove-place" && win.place)
             win.requestRemovePlace(Weather.selectedIndex)
         else if (actionId === "celsius") Weather.fahrenheit = false
@@ -87,6 +92,20 @@ GlassWindow {
         return h + ":" + (m < 10 ? "0" : "") + m + " " + ap
     }
 
+    property var expandedAlerts: ({})
+    function severityColor(sev) {
+        return sev === "extreme" || sev === "severe" ? Theme.danger
+             : sev === "warning" ? "#f28c3d"
+             : sev === "watch" ? "#f2d13d" : Theme.accent
+    }
+    function severityLabel(sev) {
+        return sev === "extreme" ? qsTr("Extreme")
+             : sev === "severe" ? qsTr("Severe")
+             : sev === "warning" ? qsTr("Warning")
+             : sev === "watch" ? qsTr("Watch") : qsTr("Advisory")
+    }
+    readonly property var placeAlerts: win.place && win.place.alerts
+                                       ? win.place.alerts : []
     function temp(c) {
         if (c === undefined || c === null) return "—"
         return Math.round(Weather.fahrenheit ? c * 9 / 5 + 32 : c) + "°"
@@ -350,6 +369,14 @@ GlassWindow {
                 value: Weather.fahrenheit ? "f" : "c"
                 onChanged: function(v) { Weather.fahrenheit = v === "f" } }
             GlassGroup {
+                GlassIconButton { icon: "globe"
+                    label: Weather.locating ? qsTr("Locating…")
+                                            : qsTr("Use Current Location")
+                    selected: win.place !== null
+                              && win.place.isCurrentLocation === true
+                    enabled: !Weather.locating
+                    onClicked: Weather.useCurrentLocation() } }
+            GlassGroup {
                 GlassIconButton { icon: "refresh"
                     label: Weather.busy ? qsTr("Updating") : qsTr("Refresh")
                     enabled: !Weather.busy
@@ -439,6 +466,38 @@ GlassWindow {
                             placeholder: qsTr("Search")
                             onTextChanged: { searchField.text = text }
                             onAccepted: searchField.accepted() }
+                        Rectangle { width: parent.width; height: 36
+                                    radius: 10
+                                    color: locArea.containsMouse
+                                           ? Theme.selection : "transparent"
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.fadeMs } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Use Current Location")
+                            Row { anchors.left: parent.left
+                                  anchors.leftMargin: 8
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  spacing: 8
+                                GlassIcon { name: "globe"; width: 16
+                                            height: 16; color: Theme.accent
+                                            anchors.verticalCenter: parent.verticalCenter }
+                                Text { anchors.verticalCenter: parent.verticalCenter
+                                       color: "white"; font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       font.weight: Font.DemiBold
+                                       text: Weather.locating
+                                           ? qsTr("Locating…")
+                                           : qsTr("Current Location") } }
+                            MouseArea { id: locArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        enabled: !Weather.locating
+                                        onClicked: Weather.useCurrentLocation() } }
+                        Text { visible: Weather.locationNote.length > 0
+                               width: parent.width; wrapMode: Text.Wrap
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: 11; lineHeight: 1.3
+                               leftPadding: 4; rightPadding: 4
+                               text: Weather.locationNote }
                         Row { width: parent.width
                             Text { text: qsTr("Places"); color: Qt.rgba(1,1,1,0.55)
                                    font.family: Theme.font
@@ -514,11 +573,13 @@ GlassWindow {
                                            font.pixelSize: Theme.subhead
                                            width: parent.width
                                            elide: Text.ElideRight
-                                           text: placeCard.modelData.hasData
+                                           text: (placeCard.modelData.isCurrentLocation
+                                                      ? qsTr("Current Location · ") : "")
+                                               + (placeCard.modelData.hasData
                                                ? placeCard.modelData.condition
                                                  + (placeCard.modelData.stale
                                                         ? qsTr(" · stale") : "")
-                                               : qsTr("No forecast yet") } }
+                                               : qsTr("No forecast yet")) } }
                                 Column { anchors.right: parent.right
                                          anchors.rightMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter
@@ -538,6 +599,28 @@ GlassWindow {
                                            font.pixelSize: Theme.subhead
                                            text: qsTr("H:") + win.temp(placeCard.modelData.hi)
                                                + qsTr("  L:") + win.temp(placeCard.modelData.lo) } }
+                                // Severe-alert badge (count of alerts).
+                                Rectangle { anchors.top: parent.top
+                                            anchors.topMargin: 6
+                                            anchors.right: parent.right
+                                            anchors.rightMargin: 32
+                                            height: 18; radius: 9
+                                            width: badgeRow.implicitWidth + 12
+                                            color: Theme.danger
+                                            visible: placeCard.modelData.alerts
+                                                && placeCard.modelData.alerts.length > 0
+                                    Row { id: badgeRow; anchors.centerIn: parent
+                                          spacing: 3
+                                        GlassIcon { name: "warning"; width: 11
+                                                    height: 11; color: "white"
+                                                    anchors.verticalCenter: parent.verticalCenter }
+                                        Text { anchors.verticalCenter: parent.verticalCenter
+                                               color: "white"
+                                               font.family: Theme.font
+                                               font.pixelSize: 10
+                                               font.weight: Font.DemiBold
+                                               text: placeCard.modelData.alerts
+                                                   ? placeCard.modelData.alerts.length : "" } } }
                                 MouseArea { id: cardArea; anchors.fill: parent
                                             hoverEnabled: true
                                             onClicked: Weather.selectedIndex
@@ -594,16 +677,140 @@ GlassWindow {
                            font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
 
+                // Severe-weather alerts (official NWS first, then
+                // derived Open-Meteo thresholds — each labelled).
+                GlassPanel { width: parent.width; radius: 14
+                             color: Qt.rgba(0.90, 0.28, 0.30, 0.20)
+                             border.color: Theme.danger; border.width: 1
+                             visible: win.place !== null
+                                      && win.placeAlerts.length > 0
+                             implicitHeight: alertsCol.implicitHeight + 24
+                    Column { id: alertsCol; x: 16; y: 12
+                             width: parent.width - 32; spacing: 8
+                        Row { spacing: 8
+                            GlassIcon { name: "warning"; width: 18; height: 18
+                                        color: Theme.danger
+                                        anchors.verticalCenter: parent.verticalCenter }
+                            Text { anchors.verticalCenter: parent.verticalCenter
+                                   color: "white"; font.family: Theme.font
+                                   font.pixelSize: Theme.title3
+                                   font.weight: Font.DemiBold
+                                   text: win.placeAlerts.length === 1
+                                       ? qsTr("Severe Weather Alert")
+                                       : qsTr("%1 Weather Alerts")
+                                             .arg(win.placeAlerts.length) }
+                            Text { anchors.verticalCenter: parent.verticalCenter
+                                   visible: win.place !== null
+                                            && win.place.stale === true
+                                   color: Qt.rgba(1,1,1,0.75)
+                                   font.family: Theme.font; font.pixelSize: 11
+                                   text: qsTr("· from last fetched forecast") } }
+                        Repeater { model: win.placeAlerts
+                            Column { id: alertRow
+                                     required property var modelData
+                                     required property int index
+                                     width: alertsCol.width; spacing: 2
+                                     readonly property bool expanded:
+                                         win.expandedAlerts[alertRow.modelData.id] === true
+                                Row { spacing: 8; width: parent.width
+                                    Rectangle { height: 18; radius: 9
+                                                width: sevText.implicitWidth + 14
+                                                color: win.severityColor(
+                                                    alertRow.modelData.severity)
+                                                anchors.verticalCenter: parent.verticalCenter
+                                        Text { id: sevText; anchors.centerIn: parent
+                                               color: "white"
+                                               font.family: Theme.font
+                                               font.pixelSize: 10
+                                               font.weight: Font.DemiBold
+                                               text: win.severityLabel(
+                                                   alertRow.modelData.severity) } }
+                                    Text { anchors.verticalCenter: parent.verticalCenter
+                                           color: "white"; font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.weight: Font.DemiBold
+                                           text: alertRow.modelData.title }
+                                    Text { anchors.verticalCenter: parent.verticalCenter
+                                           color: Qt.rgba(1,1,1,0.75)
+                                           font.family: Theme.font
+                                           font.pixelSize: 11
+                                           text: alertRow.modelData.when } }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       color: Qt.rgba(1,1,1,0.92)
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize
+                                       lineHeight: 1.3
+                                       maximumLineCount: alertRow.expanded ? 40 : 3
+                                       elide: Text.ElideRight
+                                       text: alertRow.modelData.detail }
+                                Row { spacing: 10
+                                    Text { color: Qt.rgba(1,1,1,0.65)
+                                           font.family: Theme.font
+                                           font.pixelSize: 11
+                                           text: (alertRow.modelData.official
+                                                      ? qsTr("Official · ") : "")
+                                               + alertRow.modelData.source }
+                                    Text { color: Theme.accent
+                                           font.family: Theme.font
+                                           font.pixelSize: 11
+                                           font.weight: Font.DemiBold
+                                           text: alertRow.expanded
+                                               ? qsTr("Show less")
+                                               : qsTr("Show more")
+                                        MouseArea { anchors.fill: parent
+                                            onClicked: {
+                                                var next = {}
+                                                for (var k in win.expandedAlerts)
+                                                    next[k] = win.expandedAlerts[k]
+                                                next[alertRow.modelData.id] =
+                                                    !alertRow.expanded
+                                                win.expandedAlerts = next
+                                            } } } }
+                                Rectangle { visible: alertRow.index
+                                                     < win.placeAlerts.length - 1
+                                            width: parent.width; height: 1
+                                            color: Qt.rgba(1,1,1,0.25) } } }
+                        Text { visible: win.place !== null
+                                        && win.place.alertsNote !== undefined
+                               width: parent.width; wrapMode: Text.Wrap
+                               color: Qt.rgba(1,1,1,0.65)
+                               font.family: Theme.font; font.pixelSize: 11
+                               text: win.place && win.place.alertsNote
+                                     ? win.place.alertsNote : "" } } }
+                // Quiet status when checked and clear (never claimed
+                // before a fetch has actually run).
+                Row { spacing: 6; visible: win.hasData
+                                            && win.placeAlerts.length === 0
+                                            && win.place.alertsNote !== undefined
+                    GlassIcon { name: "bell"; width: 13; height: 13
+                                color: Qt.rgba(1,1,1,0.65)
+                                anchors.verticalCenter: parent.verticalCenter }
+                    Text { anchors.verticalCenter: parent.verticalCenter
+                           color: Qt.rgba(1,1,1,0.75)
+                           font.family: Theme.font; font.pixelSize: 11
+                           text: qsTr("No severe weather alerts for %1")
+                                     .arg(win.place ? win.place.name : "")
+                                 + (win.place && win.place.alertsChecked
+                                        ? qsTr(" · checked ")
+                                          + win.place.alertsChecked : "") } }
+
                 // Empty state
                 Rectangle { width: parent.width; height: 420; radius: 20
                        visible: win.place === null; clip: true
                        gradient: Gradient {
                            GradientStop { position: 0; color: win.heroTop() }
                            GradientStop { position: 1; color: win.heroBottom() } }
-                    EmptyState { anchors.centerIn: parent; width: 360
-                                 icon: "weather"
-                                 title: qsTr("No places yet")
-                                 detail: qsTr("Search for a city and add it to see its forecast.") } }
+                    Column { anchors.centerIn: parent; spacing: 14
+                        EmptyState { width: 360
+                                     icon: "weather"
+                                     title: qsTr("No places yet")
+                                     detail: qsTr("Search for a city and add it to see its forecast.") }
+                        GlassButton { anchors.horizontalCenter: parent.horizontalCenter
+                                      label: Weather.locating
+                                          ? qsTr("Locating…")
+                                          : qsTr("Use Current Location")
+                                      enabled: !Weather.locating
+                                      onClicked: Weather.useCurrentLocation() } } }
 
                 // Place saved but no successful fetch yet
                 GlassPanel { width: parent.width; radius: 14
@@ -629,7 +836,9 @@ GlassWindow {
                                                      Weather.selectedIndex) } } }
 
                 // Hero — centred over the sky ground (reference)
-                Item { width: parent.width; height: 216; visible: win.hasData
+                Item { width: parent.width; visible: win.hasData
+                       height: win.place && win.place.isCurrentLocation
+                               ? 236 : 216
                     Column { anchors.centerIn: parent; spacing: 0
                         Text { anchors.horizontalCenter: parent.horizontalCenter
                                text: win.place ? win.place.name : ""
@@ -666,7 +875,15 @@ GlassWindow {
                                text: win.hasData
                                    ? (win.place.stale ? qsTr("Stale — last fetched ")
                                                       : qsTr("Updated "))
-                                     + win.place.updated : "" } } }
+                                     + win.place.updated : "" }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                               visible: win.place !== null
+                                        && win.place.isCurrentLocation === true
+                               color: Qt.rgba(1,1,1,0.7); font.family: Theme.font
+                               font.pixelSize: 11
+                               text: win.place && win.place.locationStale
+                                   ? qsTr("Last known location — tap the location button to update")
+                                   : qsTr("Current location via GeoClue2") } } }
 
                 // Air quality + map (honest: AQI real when fetched,
                 // no tile source bundled so no fake map is drawn)
@@ -1006,6 +1223,10 @@ GlassWindow {
                                  + qsTr(" · elevation ")
                                  + Math.round(win.place.elevation) + " m"
                                : qsTr("Open-Meteo") }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: 11; lineHeight: 1.35
+                           text: qsTr("Alerts: derived from Open-Meteo forecast thresholds (labelled, not official); US places also get official National Weather Service alerts (api.weather.gov). Severe alerts notify once via desktop notifications. Current location uses GeoClue2 only — never your IP address.") }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: 11; lineHeight: 1.35
