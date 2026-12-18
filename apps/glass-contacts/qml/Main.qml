@@ -133,3 +133,5 @@ GlassWindow {
                      width: 500; wrapMode: Text.Wrap }
               Text { x: 20; width: 540; wrapMode: Text.Wrap; color: Theme.muted
                      font.family: Theme.font; font.pixelSize: 11
+                     text: qsTr("Stored on this device only. Import (vCard), groups and sync are not built yet.") } } }
+}
