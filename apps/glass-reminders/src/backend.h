@@ -11,7 +11,12 @@
 //
 // Item: {id, title, notes, due "yyyy-MM-dd[ HH:mm]"|"", priority 0..3
 //        (0 none, 1 low, 2 medium, 3 high), flagged, done, listId,
-//        created, completedAt, repeat, early, location, tags, url}
+//        created, completedAt, repeat, early, location, tags, url,
+//        subtasks: [{id, title, done, created, completedAt}]}
+//        Subtasks are a nested checklist (macOS grammar): they do not
+//        count toward smart lists; completing the parent completes
+//        them, and a repeating parent's next occurrence starts with
+//        them all open again.
 //        (repeat/early/location are saved preferences; no notification
 //        daemon consumes them yet -- labelled as such in the UI)
 // List: {id, name, color} -- one default "Reminders" list is created on
@@ -66,6 +71,23 @@ public:
     Q_INVOKABLE void removeItem(const QString& id);
     Q_INVOKABLE void clearDone(); // every completed reminder, all lists
 
+    // Subtasks (nested checklist on one reminder). addSubtask returns
+    // the new subtask id, or "" with `error` set. moveSubtask takes a
+    // delta (-1 up, +1 down) and clamps at the ends.
+    Q_INVOKABLE QVariantList subtasks(const QString& parentId) const;
+    Q_INVOKABLE QString addSubtask(const QString& parentId,
+                                   const QString& title);
+    Q_INVOKABLE void toggleSubtask(const QString& parentId,
+                                   const QString& subtaskId);
+    Q_INVOKABLE void renameSubtask(const QString& parentId,
+                                   const QString& subtaskId,
+                                   const QString& title);
+    Q_INVOKABLE void removeSubtask(const QString& parentId,
+                                   const QString& subtaskId);
+    Q_INVOKABLE void moveSubtask(const QString& parentId,
+                                 const QString& subtaskId, int delta);
+    Q_INVOKABLE void clearCompletedSubtasks(const QString& parentId);
+
     Q_INVOKABLE void addList(const QString& name, const QString& color);
     Q_INVOKABLE void editList(const QString& id, const QString& name,
                               const QString& color);
@@ -75,8 +97,9 @@ public:
 
     // mode: today|scheduled|flagged|all|completed|overdue|list
     // listId applies to mode "list" ("" = first list). query matches
-    // title, notes and list name, case-insensitive. Rows are decorated:
-    // overdue, dueToday, dueLabel, listName, listColor.
+    // title, notes, subtask titles and list name, case-insensitive.
+    // Rows are decorated: overdue, dueToday, dueLabel, listName,
+    // listColor, subtaskTotal, subtaskDone, subtaskOpen.
     Q_INVOKABLE QVariantList filtered(const QString& mode,
                                       const QString& listId,
                                       const QString& query) const;
