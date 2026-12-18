@@ -1,0 +1,122 @@
+#pragma once
+#include <QObject>
+#include <QtQml/qqmlregistration.h>
+#include <QStringList>
+#include <QVariantList>
+#include <functional>
+// Pane registry + search index + real system backends, one per pane:
+//   Wi-Fi     -> nmcli        (NetworkManager, in the ISO package list)
+//   Bluetooth -> bluetoothctl (bluez-utils, in the ISO package list)
+//   Sound     -> wpctl        (WirePlumber, in the ISO package list)
+//   Display   -> /sys/class/backlight (+ brightnessctl if installed;
+//                it is NOT in the ISO package list yet) and QScreen
+//   General   -> QSysInfo / environment, read-only facts
+// No fake state: every toggle/slider shows only what the backend
+// confirmed by re-reading after a change, and every failure surfaces
+// the tool's exact stderr (or "tool not installed") in the pane.
+// Users (accountsservice) and Privacy (portal Permission Ledger) are
+// still honest placeholders — no backend exists for them yet.
+class SettingsBackend : public QObject {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Backend)
+    QML_SINGLETON
+    Q_PROPERTY(bool wifiBusy READ wifiBusy NOTIFY wifiChanged)
+    Q_PROPERTY(bool wifiStateKnown READ wifiStateKnown NOTIFY wifiChanged)
+    Q_PROPERTY(bool wifiEnabled READ wifiEnabled NOTIFY wifiChanged)
+    Q_PROPERTY(QString wifiError READ wifiError NOTIFY wifiChanged)
+    Q_PROPERTY(QVariantList wifiNetworks READ wifiNetworks NOTIFY wifiChanged)
+    Q_PROPERTY(bool bluetoothBusy READ bluetoothBusy NOTIFY bluetoothChanged)
+    Q_PROPERTY(bool bluetoothPowerKnown READ bluetoothPowerKnown NOTIFY bluetoothChanged)
+    Q_PROPERTY(bool bluetoothPowered READ bluetoothPowered NOTIFY bluetoothChanged)
+    Q_PROPERTY(bool bluetoothDiscoverable READ bluetoothDiscoverable NOTIFY bluetoothChanged)
+    Q_PROPERTY(QString bluetoothController READ bluetoothController NOTIFY bluetoothChanged)
+    Q_PROPERTY(QString bluetoothError READ bluetoothError NOTIFY bluetoothChanged)
+    Q_PROPERTY(QVariantList bluetoothDevices READ bluetoothDevices NOTIFY bluetoothChanged)
+    // Volumes are 0..1, -1 = unknown / not read yet.
+    Q_PROPERTY(bool soundBusy READ soundBusy NOTIFY soundChanged)
+    Q_PROPERTY(QString soundError READ soundError NOTIFY soundChanged)
+    Q_PROPERTY(double outputVolume READ outputVolume NOTIFY soundChanged)
+    Q_PROPERTY(bool outputMuted READ outputMuted NOTIFY soundChanged)
+    Q_PROPERTY(double inputVolume READ inputVolume NOTIFY soundChanged)
+    Q_PROPERTY(bool inputMuted READ inputMuted NOTIFY soundChanged)
+    Q_PROPERTY(QVariantList soundSinks READ soundSinks NOTIFY soundChanged)
+    Q_PROPERTY(QVariantList soundSources READ soundSources NOTIFY soundChanged)
+    Q_PROPERTY(bool displayBusy READ displayBusy NOTIFY displayChanged)
+    Q_PROPERTY(QString displayError READ displayError NOTIFY displayChanged)
+    Q_PROPERTY(QVariantList backlights READ backlights NOTIFY displayChanged)
+    Q_PROPERTY(QVariantList screens READ screens NOTIFY displayChanged)
+    Q_PROPERTY(QString hostName READ hostName CONSTANT)
+    Q_PROPERTY(QString osName READ osName CONSTANT)
+    Q_PROPERTY(QString kernel READ kernel CONSTANT)
+    Q_PROPERTY(QString cpuArch READ cpuArch CONSTANT)
+    Q_PROPERTY(QString qtVersion READ qtVersion CONSTANT)
+    Q_PROPERTY(QString userName READ userName CONSTANT)
+    Q_PROPERTY(QString homePath READ homePath CONSTANT)
+    Q_PROPERTY(QString initialPane READ initialPane CONSTANT)
+    // QA deep links (screenshot proof of subpages/sheets):
+    // GLASS_SETTINGS_SUB=<subpage-id> GLASS_SETTINGS_SHEET=<id>,
+    // or --sub=<id> / --sheet=<id>. Inert when unset.
+    Q_PROPERTY(QString initialSub READ initialSub CONSTANT)
+    Q_PROPERTY(QString initialSheet READ initialSheet CONSTANT)
+    Q_PROPERTY(QString initialSubTitle READ initialSubTitle CONSTANT)
+    Q_PROPERTY(QString uptime READ uptime CONSTANT)
+    Q_PROPERTY(QString memory READ memory CONSTANT)
+    // General / About / Network / Energy real facts (read live).
+    Q_PROPERTY(QString processor READ processor CONSTANT)
+    Q_PROPERTY(QString graphics READ graphics CONSTANT)
+    Q_PROPERTY(QString displaySummary READ displaySummary CONSTANT)
+    Q_PROPERTY(QString storageSummary READ storageSummary CONSTANT)
+    Q_PROPERTY(QString dateTime READ dateTime CONSTANT)
+    Q_PROPERTY(QString timeZone READ timeZone CONSTANT)
+    Q_PROPERTY(QString language READ language CONSTANT)
+    Q_PROPERTY(QVariantList networkInterfaces READ networkInterfaces CONSTANT)
+    Q_PROPERTY(QString firewallStatus READ firewallStatus CONSTANT)
+    Q_PROPERTY(QString energyStatus READ energyStatus CONSTANT)
+    Q_PROPERTY(QString cpuGovernor READ cpuGovernor CONSTANT)
+    Q_PROPERTY(double storageUsedFraction READ storageUsedFraction CONSTANT)
+    Q_PROPERTY(QVariantList storageCategories READ storageCategories CONSTANT)
+    Q_PROPERTY(QString trashSize READ trashSize CONSTANT)
+    Q_PROPERTY(QString defaultBrowser READ defaultBrowser CONSTANT)
+    // System Update: real Arch updates (checkupdates / pacman -Qu,
+    // read-only), snapshot-first apply. Never a fake count.
+    Q_PROPERTY(bool systemUpdateBusy READ systemUpdateBusy NOTIFY systemUpdateChanged)
+    Q_PROPERTY(bool systemUpdateChecked READ systemUpdateChecked NOTIFY systemUpdateChanged)
+    Q_PROPERTY(QString systemUpdateStatus READ systemUpdateStatus NOTIFY systemUpdateChanged)
+    Q_PROPERTY(QVariantList systemUpdates READ systemUpdates NOTIFY systemUpdateChanged)
+    Q_PROPERTY(QString snapshotStatus READ snapshotStatus NOTIFY systemUpdateChanged)
+public:
+    explicit SettingsBackend(QObject* parent = nullptr);
+    Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
+                                 const QVariant& fallback) const;
+    Q_INVOKABLE void prefSet(const QString& category, const QString& key,
+                             const QVariant& value);
+    Q_INVOKABLE QStringList panes() const;
+    // Sidebar groups: [{title, panes:[...]}] in display order.
+    Q_INVOKABLE QVariantList paneGroups() const;
+    Q_INVOKABLE QString paneSubtitle(const QString& pane) const;
+    // Search-to-row: "Pane › Row" hits (synonyms incl. Hinglish basics,
+    // e.g. "awaz" -> Sound, as in the B2 prototype).
+    Q_INVOKABLE QStringList search(const QString& query) const;
+
+    bool wifiBusy() const { return m_wifiBusy; }
+    bool wifiStateKnown() const { return m_wifiStateKnown; }
+    bool wifiEnabled() const { return m_wifiEnabled; }
+    QString wifiError() const { return m_wifiError; }
+    QVariantList wifiNetworks() const { return m_wifiNetworks; }
+    Q_INVOKABLE void refreshWifi(bool rescan = false);
+    Q_INVOKABLE void setWifiEnabled(bool on);
+    // NOTE: nmcli takes the password as an argument, so it is briefly
+    // visible in the process list. Documented in README; the real fix
+    // is a NetworkManager D-Bus secret agent, not a shell trick.
+    Q_INVOKABLE void connectWifi(const QString& ssid, const QString& password);
+    Q_INVOKABLE void disconnectWifi();
+
+    bool bluetoothBusy() const { return m_btBusy; }
+    bool bluetoothPowerKnown() const { return m_btPowerKnown; }
+    bool bluetoothPowered() const { return m_btPowered; }
+    bool bluetoothDiscoverable() const { return m_btDiscoverable; }
+    QString bluetoothController() const { return m_btController; }
+    QString bluetoothError() const { return m_btError; }
+    QVariantList bluetoothDevices() const { return m_btDevices; }
+    Q_INVOKABLE void refreshBluetooth();
+    Q_INVOKABLE void setBluetoothPowered(bool on);
