@@ -99,3 +99,82 @@ Flickable {
                 ["Recovery key", "Rotate after authentication — backend pending", "info", "", ""]]],
             ["Protection", [
                 ["Allow apps from", "Saved preference", "picker", "secAppSource", ["Store & known developers", "Store only", "Anywhere"]],
+                ["USB accessories", "Saved preference", "picker", "secUsb", ["Ask", "Allow", "Deny"]],
+                ["Lockdown mode", "Saved preference; enforcement backend pending", "toggle", "secLockdown", false],
+                ["Background security updates", "Saved preference", "toggle", "secBgUpdates", true],
+                ["Find this device", "Off — no account, nothing leaves this computer", "info", "", ""]]]],
+        "Advanced": [
+            ["Developer", [
+                ["Developer mode", "Saved preference; sideload/inspect backend pending", "toggle", "advDeveloper", false],
+                ["Diagnostics & usage data", "Off by default; payload is viewable before any send", "toggle", "advDiagnostics", false],
+                ["View diagnostics payload", "Nothing collected while diagnostics are off", "info", "", ""]]],
+            ["Settings data", [
+                ["Export settings", "Human-readable file, secrets excluded — backend pending", "info", "", ""],
+                ["Import settings", "Diff preview before applying — backend pending", "info", "", ""],
+                ["Settings history", "Who changed what, with undo — backend pending", "info", "", ""],
+                ["Device management profiles", "None installed", "info", "", ""]]],
+            ["Reset", [
+                ["Reset all settings", "Keeps your files — backend pending, nothing resets yet", "info", "", ""],
+                ["Transfer or reset this computer", "Migration and erase live in the installer — not available here", "info", "", ""]]]]
+    })
+
+    component Picker: Rectangle {
+        id: pk
+        property var options: []
+        property string value: ""
+        signal picked(string v)
+        implicitWidth: pkText.implicitWidth + 34; implicitHeight: 28
+        radius: 14; color: Theme.capsule
+        border.color: Theme.hairline; border.width: 1
+        Text { id: pkText; anchors.centerIn: parent
+               anchors.horizontalCenterOffset: -6
+               text: pk.value; color: Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize }
+        GlassIcon { anchors.right: parent.right; anchors.rightMargin: 8
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: "chevron-down"; width: 11; height: 11
+                    color: Theme.muted }
+        MouseArea { anchors.fill: parent
+            onClicked: {
+                var i = pk.options.indexOf(pk.value)
+                pk.picked(pk.options[(i + 1) % pk.options.length])
+            } }
+    }
+
+    Column { id: col; anchors.left: parent.left; anchors.right: parent.right
+             anchors.leftMargin: 28; anchors.rightMargin: 28
+             y: 6; spacing: 22
+        Repeater { model: root.data[root.pane] || []
+            delegate: GroupedSection { id: sec
+                required property var modelData
+                required property int index
+                title: sec.modelData[0]
+                Repeater { model: sec.modelData[1]
+                    delegate: SettingsRow { id: row
+                        required property var modelData
+                        required property int index
+                        label: row.modelData[0]
+                        detail: row.modelData[1]
+                        last: row.index === sec.modelData[1].length - 1
+                        GlassToggle {
+                            visible: row.modelData[2] === "toggle"
+                            on: visible && Backend.prefGet("glass-settings-missing",
+                                    row.modelData[3], row.modelData[4])
+                            onToggled: v => {
+                                Backend.prefSet("glass-settings-missing",
+                                                row.modelData[3], v)
+                                on = v } }
+                        Picker {
+                            visible: row.modelData[2] === "picker"
+                            options: visible ? row.modelData[4] : []
+                            value: visible ? Backend.prefGet("glass-settings-missing",
+                                    row.modelData[3], row.modelData[4][0]) : ""
+                            onPicked: v => {
+                                Backend.prefSet("glass-settings-missing",
+                                                row.modelData[3], v)
+                                value = v } }
+                        GlassIcon {
+                            visible: row.modelData[2] === "info"
+                            name: "chevron-right"; width: 13; height: 13
+                            color: Theme.muted } } } } } }
+}
