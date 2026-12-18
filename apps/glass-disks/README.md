@@ -40,3 +40,17 @@ dedupe key); disk tools get stdin from /dev/null. Still missing:
 lsblk refresh blocks the UI thread (5 s timeout), no cancel/timeout
 on mount/unmount/SMART jobs, Partition/Erase/Restore/Add/Delete
 Volume remain refused by design.
+
+Async refresh + job control (2026-12-18, app-depth chunk): lsblk no
+longer blocks the UI thread — refresh rebuilds instantly from
+/proc/mounts with cached lsblk data, fresh lsblk merges in when it
+lands (5 s kill timeout, last-good data kept on failure, quiet
+"Refreshing…" in the status bar). Mount/unmount/eject jobs time out
+at 120 s (SMART 30 s) and can be cancelled from the status bar; a
+timed-out/cancelled job reports that the tool may already have
+acted and refreshes state instead of claiming an outcome. Tool
+start failure no longer leaves SMART stuck on "Reading…"; quitting
+mid-job stops child processes. Verified:
+tests/run-backend-test.sh 11/11 PASS (real /proc/mounts + lsblk,
+fake sleeping smartctl for cancel). Still missing by design:
+Partition/Erase/Restore/Add/Delete Volume remain refused.
