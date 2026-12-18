@@ -162,3 +162,139 @@ void DisksBackend::refresh() {
         bool temporary = fsType == QStringLiteral("tmpfs")
             || fsType == QStringLiteral("overlay");
         QString group = temporary ? QStringLiteral("System & temporary")
+                        : removable ? QStringLiteral("External")
+                                    : QStringLiteral("Internal");
+        QString name = block.label;
+        if (name.isEmpty())
+            name = mountPoint == QStringLiteral("/") ? QStringLiteral("System")
+                   : mountPoint.section(QLatin1Char('/'), -1);
+        if (name.isEmpty()) name = device;
+        bool system = isSystemMount(mountPoint);
+        bool canUnmount = !system && (removable
+            || mountPoint.startsWith(QStringLiteral("/mnt/"))
+            || mountPoint == QStringLiteral("/mnt"));
+        QString reason;
+        if (system)
+            reason = QStringLiteral("System volume — unmount and eject are refused.");
+        else if (!canUnmount)
+            reason = QStringLiteral("Not a removable or media mount — unmount is refused here; use the system tools if you really mean it.");
+        m_mounts << QVariantMap{
+            {QStringLiteral("name"), name},
+            {QStringLiteral("group"), group},
+            {QStringLiteral("device"), device},
+            {QStringLiteral("mountPoint"), mountPoint},
+            {QStringLiteral("fsType"), fsType},
+            {QStringLiteral("subvol"), [&] {
+                 for (const QString& o : options.split(QLatin1Char(',')))
+                     if (o.startsWith(QStringLiteral("subvol=")))
+                         return o.mid(7);
+                 return QString(); }()},
+            {QStringLiteral("mounted"), true},
+            {QStringLiteral("readOnly"),
+             options.split(QLatin1Char(',')).contains(QStringLiteral("ro"))},
+            {QStringLiteral("removable"), removable},
+            {QStringLiteral("canUnmount"), canUnmount},
+            {QStringLiteral("unmountReason"), reason},
+            {QStringLiteral("model"), block.model},
+            {QStringLiteral("transport"), block.transport},
+            {QStringLiteral("uuid"), block.uuid},
+            {QStringLiteral("parentDevice"), block.parentPath},
+            {QStringLiteral("parentName"), block.parentName},
+            {QStringLiteral("kind"), block.type.isEmpty()
+                 ? QStringLiteral("volume") : block.type},
+            {QStringLiteral("role"), name.contains(QStringLiteral("snapshot"), Qt::CaseInsensitive)
+                 ? QStringLiteral("snapshot")
+                 : name.contains(QStringLiteral("recovery"), Qt::CaseInsensitive)
+                 ? QStringLiteral("recovery")
+                 : name.contains(QStringLiteral("installer"), Qt::CaseInsensitive)
+                 ? QStringLiteral("installer")
+                 : mountPoint == QStringLiteral("/home")
+                 ? QStringLiteral("data") : QString()},
+            {QStringLiteral("totalBytes"), total},
+            {QStringLiteral("usedBytes"), used},
+            {QStringLiteral("availBytes"), avail},
+            {QStringLiteral("otherBytes"), qMax<qint64>(0, total - used - avail)},
+            {QStringLiteral("otherText"), formatBytes(qMax<qint64>(0, total - used - avail))},
+            {QStringLiteral("otherFraction"), total > 0 ? double(qMax<qint64>(0, total - used - avail)) / double(total) : 0.0},
+            {QStringLiteral("freeFraction"), total > 0 ? double(avail) / double(total) : 0.0},
+            {QStringLiteral("totalText"), formatBytes(total)},
+            {QStringLiteral("usedText"), formatBytes(used)},
+            {QStringLiteral("availText"), formatBytes(avail)},
+            {QStringLiteral("usedPercent"),
+             total > 0 ? int(qRound(100.0 * double(used) / double(total))) : 0},
+            {QStringLiteral("usedFraction"),
+             total > 0 ? double(used) / double(total) : 0.0}};
+    }
+    // The same device bind-mounted in several places is one volume:
+    // keep its shortest mount point ("/" wins) and drop the aliases.
+    {
+        QMap<QString, int> bestByDevice;
+        QVariantList deduped;
+        for (const QVariant& v : m_mounts) {
+            QVariantMap m = v.toMap();
+            QString device = m.value(QStringLiteral("device")).toString();
+            if (!device.startsWith(QStringLiteral("/dev/"))) {
+                deduped << v; continue;
+            }
+            // Btrfs subvolumes share a device but are distinct volumes
+            // (/ and /home); only true bind aliases dedupe.
+            device += QLatin1Char('|')
+                + m.value(QStringLiteral("subvol")).toString();
+            if (!bestByDevice.contains(device)) {
+                bestByDevice.insert(device, deduped.size());
+                deduped << v; continue;
+            }
+            int idx = bestByDevice.value(device);
+            QString kept = deduped.at(idx).toMap()
+                               .value(QStringLiteral("mountPoint")).toString();
+            QString cand = m.value(QStringLiteral("mountPoint")).toString();
+            if (cand.size() < kept.size()) deduped[idx] = v;
+        }
+        m_mounts = deduped;
+    }
+    // Unmounted filesystems lsblk can see (real partitions only).
+    for (auto it = blocks.constBegin(); it != blocks.constEnd(); ++it) {
+        const BlockInfo& b = it.value();
+        if (mountedDevices.contains(it.key()) || !b.mountPoint.isEmpty()
+            || b.fstype.isEmpty() || b.fstype == QStringLiteral("swap")
+            || b.size <= 0
+            || (b.type != QStringLiteral("part")
+                && b.type != QStringLiteral("disk")))
+            continue;
+        QString name = b.label.isEmpty()
+            ? it.key().section(QLatin1Char('/'), -1) : b.label;
+        m_mounts << QVariantMap{
+            {QStringLiteral("name"), name},
+            {QStringLiteral("group"), b.removable
+                 ? QStringLiteral("External") : QStringLiteral("Internal")},
+            {QStringLiteral("device"), it.key()},
+            {QStringLiteral("mountPoint"), QString()},
+            {QStringLiteral("fsType"), b.fstype},
+            {QStringLiteral("mounted"), false},
+            {QStringLiteral("readOnly"), b.readOnly},
+            {QStringLiteral("removable"), b.removable},
+            {QStringLiteral("canUnmount"), false},
+            {QStringLiteral("unmountReason"),
+             QStringLiteral("Not mounted.")},
+            {QStringLiteral("model"), b.model},
+            {QStringLiteral("transport"), b.transport},
+            {QStringLiteral("uuid"), b.uuid},
+            {QStringLiteral("parentDevice"), b.parentPath},
+            {QStringLiteral("parentName"), b.parentName},
+            {QStringLiteral("kind"), b.type},
+            {QStringLiteral("role"), name.contains(QStringLiteral("snapshot"), Qt::CaseInsensitive)
+                 ? QStringLiteral("snapshot")
+                 : name.contains(QStringLiteral("recovery"), Qt::CaseInsensitive)
+                 ? QStringLiteral("recovery")
+                 : name.contains(QStringLiteral("installer"), Qt::CaseInsensitive)
+                 ? QStringLiteral("installer") : QString()},
+            {QStringLiteral("totalBytes"), b.size},
+            {QStringLiteral("usedBytes"), qint64(0)},
+            {QStringLiteral("availBytes"), qint64(0)},
+            {QStringLiteral("otherBytes"), qint64(0)},
+            {QStringLiteral("otherText"), QStringLiteral("—")},
+            {QStringLiteral("otherFraction"), 0.0},
+            {QStringLiteral("freeFraction"), 0.0},
+            {QStringLiteral("totalText"), formatBytes(b.size)},
+            {QStringLiteral("usedText"), QStringLiteral("—")},
+            {QStringLiteral("availText"), QStringLiteral("—")},
