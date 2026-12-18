@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QProcess>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QVariantList>
@@ -31,6 +32,17 @@ class ClockBackend : public QObject {
     // True when org.glassos.AlarmDaemon is present on the session bus
     // (checked via ListNames, which does not D-Bus-activate it).
     Q_PROPERTY(bool daemonRunning READ daemonRunning NOTIFY changed)
+    // Alarm sound: bundled tone name ("glass-dawn"/"glass-chime"/
+    // "glass-pulse"/"none"), volume 0..100, wake-from-suspend toggle.
+    // Persisted in settings.json; the daemon reads the same fields.
+    Q_PROPERTY(QString alarmSound READ alarmSound NOTIFY changed)
+    Q_PROPERTY(int alarmVolume READ alarmVolume NOTIFY changed)
+    Q_PROPERTY(bool wakeFromSuspend READ wakeFromSuspend NOTIFY changed)
+    // Human-readable RTC wake state from the daemon's state file
+    // (programmed / not permitted / off); "" when nothing to report.
+    Q_PROPERTY(QString wakeStatus READ wakeStatus NOTIFY changed)
+    // [{label, at}] alarms the daemon recorded missed, until cleared.
+    Q_PROPERTY(QVariantList missedAlarms READ missedAlarms NOTIFY changed)
 public:
     explicit ClockBackend(QObject* parent = nullptr);
     QVariantList alarms() const { return m_alarms; }
@@ -39,7 +51,18 @@ public:
     int lastTimerSeconds() const { return m_lastTimerSeconds; }
     QString timerSound() const { return m_timerSound; }
     bool daemonRunning() const { return m_daemonRunning; }
+    QString alarmSound() const { return m_alarmSound; }
+    int alarmVolume() const { return m_alarmVolume; }
+    bool wakeFromSuspend() const { return m_wakeFromSuspend; }
+    QString wakeStatus() const { return m_wakeStatus; }
+    QVariantList missedAlarms() const { return m_missedAlarms; }
+    // Also refreshes missedAlarms/wakeStatus from the daemon state file.
     Q_INVOKABLE void refreshDaemonStatus();
+    Q_INVOKABLE void saveAlarmSound(const QString& name);
+    Q_INVOKABLE void saveAlarmVolume(int volume);
+    Q_INVOKABLE void saveWakeFromSuspend(bool on);
+    Q_INVOKABLE void previewAlarmSound();
+    Q_INVOKABLE void clearMissedAlarms();
 
     Q_INVOKABLE QString localTime() const;        // HH:mm:ss
     Q_INVOKABLE QString localDate() const;        // Wednesday, 18 December 2026
@@ -75,6 +98,7 @@ signals:
     void changed();
 private:
     void persist();
+    void refreshDaemonState();
     bool validAlarmTime(const QString& time);
     QVariantList m_alarms;
     QStringList m_zones;
@@ -86,4 +110,14 @@ private:
     QString m_snoozeLabel;
     int m_lastTimerSeconds = 0;
     QString m_timerSound = QStringLiteral("Radial (Default)");
+    QString m_alarmSound = QStringLiteral("glass-dawn");
+    int m_alarmVolume = 80;
+    bool m_wakeFromSuspend = true;
+    QString m_wakeStatus;
+    QVariantList m_missedAlarms;
+    // settings.json fields this backend does not own (e.g.
+    // alarmSoundFile) -- preserved verbatim on every persist instead
+    // of being silently dropped, as before.
+    QVariantMap m_settingsExtra;
+    QProcess* m_previewProc = nullptr;
 };
