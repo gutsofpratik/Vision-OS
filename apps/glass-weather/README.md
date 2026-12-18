@@ -45,3 +45,23 @@ Team 3 audit (2026-12-18): places.json save is atomic; removing a
 place before the selected one keeps the same place selected;
 minimum window 860x560. Still missing: no location auto-detect,
 no notifications/severe-weather alerts, Open-Meteo only.
+
+Update 2026-12-18 (location + alerts): Current Location via GeoClue2
+(system D-Bus `org.freedesktop.GeoClue2`, DesktopId
+`org.glassos.Weather`, neighbourhood accuracy; toolbar globe button,
+sidebar row, File menu, empty-state button). No IP-based fallback —
+failure (no service / not authorised / timeout) says so and points at
+manual search. The fix becomes a persistent "current location" place
+(name via BigDataCloud reverse geocode, labelled; restored fixes are
+marked last-known until re-located). Severe-weather alerts per place:
+Open-Meteo forecast thresholds (thunder/hail, gusts, rain, snow,
+heat/cold, fog, UV — labelled derived, not official) plus official
+National Weather Service alerts (`api.weather.gov`) for US
+coordinates, shown in a banner/list with severity chips, source and
+expandable detail, a quiet "no alerts · checked" line, and a sidebar
+badge. New severe/extreme (and official Warning) alerts notify once
+via `org.freedesktop.Notifications`; notified ids persist in
+places.json. Qt6::DBus added to CMake. NOT compile-verified in this
+batch (no-build instruction): qmllint parses clean apart from
+missing-import warnings; needs a build + a GeoClue2-agent session and
+a US place to verify live.
