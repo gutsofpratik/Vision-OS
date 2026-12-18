@@ -1,0 +1,17 @@
+pkgbase = kwin-effect-glass
+	pkgdesc = Vision OS KWin effect: SDF bezel refraction over dual-Kawase backdrop blur
+	pkgver = 0.1.0
+	pkgrel = 1
+	url = https://trykrafto.xyz
+	arch = x86_64
+	license = GPL-3.0-or-later
+	makedepends = cmake
+	makedepends = ninja
+	makedepends = extra-cmake-modules
+	depends = kwin
+	depends = qt6-base
+	depends = kcoreaddons
+	depends = kconfig
+	optdepends = glass-shell: shell surfaces that request glass roles
+
+pkgname = kwin-effect-glass
