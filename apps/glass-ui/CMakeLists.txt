@@ -1,0 +1,64 @@
+cmake_minimum_required(VERSION 3.21)
+project(glass-ui VERSION 0.1.0 LANGUAGES CXX)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_AUTOMOC ON)
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick DBus)
+# Shared design-system library: one QML module (URI GlassUI) + a small
+# C++ preferences object. Apps `import GlassUI` and link GlassUI::glass-ui.
+# Compiled 2026-12-17 on Ubuntu Qt 6.4.2 (see iso/build-logs/); Arch Qt is
+# newer. QML module installs to ${libdir}/qt6/qml/GlassUI, which is on the
+# default import path on both Arch (/usr/lib/qt6/qml) and Ubuntu multiarch.
+qt_add_library(glass-ui SHARED src/glasspreferences.cpp src/glassappmenu.cpp)
+target_include_directories(glass-ui PUBLIC
+    $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>
+    $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/glass-ui>)
+# Singleton marking must precede qt_add_qml_module, else the generated
+# qmldir omits `singleton` and Theme is not a singleton at runtime.
+set_source_files_properties(qml/Theme.qml
+    PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
+qt_add_qml_module(glass-ui
+    URI GlassUI VERSION 1.0
+    # GlassWindow's root is QtQuick.Window's Window; without this the
+    # generated qmldir lacks the dependency and qmllint in consumer apps
+    # reports "GlassWindow was not found" (runtime loads fine).
+    DEPENDENCIES QtQuick.Window
+    OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassUI
+    SOURCES src/glasspreferences.h src/glassappmenu.h
+    QML_FILES
+        qml/Theme.qml qml/GlassWindow.qml qml/GlassPanel.qml qml/GlassButton.qml
+        qml/GlassToggle.qml qml/GlassSlider.qml qml/GlassTextField.qml
+        qml/TrafficLights.qml qml/GroupedSection.qml qml/SettingsRow.qml
+        qml/SidebarItem.qml qml/EmptyState.qml qml/GlassDialog.qml
+        qml/GlassAlert.qml qml/GlassSheet.qml qml/GlassPopover.qml
+        qml/GlassContextMenu.qml
+        qml/GlassToolbar.qml qml/GlassSidebar.qml qml/GlassCapsule.qml
+        qml/GlassIcon.qml qml/GlassGroup.qml qml/GlassIconButton.qml
+        qml/GlassSegmented.qml qml/GlassTitle.qml
+        qml/Team8Motion.qml qml/GlassSpring.qml qml/GlassChevron.qml)
+target_link_libraries(glass-ui PUBLIC Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
+install(TARGETS glass-ui EXPORT GlassUITargets
+    LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR}
+    RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
+install(FILES src/glasspreferences.h
+    DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/glass-ui)
+# QML module payload: without plugin + qmldir installed, `import GlassUI`
+# fails at runtime even though linking succeeds (found on first compile).
+set(GLASSUI_QML_INSTALL_DIR ${CMAKE_INSTALL_LIBDIR}/qt6/qml/GlassUI)
+install(TARGETS glass-uiplugin
+    LIBRARY DESTINATION ${GLASSUI_QML_INSTALL_DIR}
+    RUNTIME DESTINATION ${GLASSUI_QML_INSTALL_DIR})
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/GlassUI/qmldir
+              ${CMAKE_CURRENT_BINARY_DIR}/GlassUI/glass-ui.qmltypes
+    DESTINATION ${GLASSUI_QML_INSTALL_DIR})
+install(DIRECTORY qml/ DESTINATION ${GLASSUI_QML_INSTALL_DIR}/qml
+    FILES_MATCHING PATTERN "*.qml")
+install(EXPORT GlassUITargets NAMESPACE GlassUI::
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GlassUI)
+configure_package_config_file(cmake/GlassUIConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/GlassUIConfig.cmake
+    INSTALL_DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GlassUI)
+install(FILES ${CMAKE_CURRENT_BINARY_DIR}/GlassUIConfig.cmake
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/GlassUI)
