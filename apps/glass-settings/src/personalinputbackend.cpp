@@ -1137,6 +1137,30 @@ void PersonalInputBackend::readAll() {
                QStringLiteral("ApplicationsMode"),
                QStringLiteral("0")) == QStringLiteral("1")
             ? tr("One at a Time") : tr("All at Once");
+    // Prefer tabs: Dolphin opens folders requested by other apps
+    // in a tab of the existing window (dolphinrc; absent = off,
+    // Dolphin's own default).
+    m_preferTabs = asBool(
+        iniGet(configDir() + QStringLiteral("/dolphinrc"),
+               QStringLiteral("General"),
+               QStringLiteral("OpenExternallyCalledFolderInNewTab"),
+               QString()),
+        false);
+    // Close windows on quit: session restore at next sign-in
+    // (ksmserverrc loginMode; absent = restorePreviousLogout,
+    // the session manager's own default).
+    m_closeWindowsOnQuit =
+        iniGet(configDir() + QStringLiteral("/ksmserverrc"),
+               QStringLiteral("General"),
+               QStringLiteral("loginMode"), QString())
+        == QStringLiteral("emptySession");
+    // Switch to a Space: window switcher scope (kwinrc [TabBox]
+    // DesktopMode; absent/0 = windows from every Space, KWin's
+    // default, 1 = current Space only).
+    m_switchToSpace =
+        iniGet(kwin, QStringLiteral("TabBox"),
+               QStringLiteral("DesktopMode"),
+               QStringLiteral("0")) != QStringLiteral("1");
     // Developer mode: yama ptrace_scope 0 = any same-user
     // process may be inspected by a debugger. Test hook like
     // the others points /proc at a fixture tree.
@@ -3508,4 +3532,56 @@ void PersonalInputBackend::openDisks() {
     fail(tr("No Disks app is installed (glass-disks, "
             "gnome-disks, partitionmanager or gparted), so "
             "another volume cannot be prepared from here."));
+}
+
+void PersonalInputBackend::setPreferTabs(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    if (!iniSet(configDir() + QStringLiteral("/dolphinrc"),
+                QStringLiteral("General"),
+                QStringLiteral("OpenExternallyCalledFolderInNewTab"),
+                on ? QStringLiteral("true")
+                   : QStringLiteral("false"), error)) {
+        fail(error); return;
+    }
+    readAll();
+    if (m_preferTabs != on)
+        fail(tr("Prefer tabs did not re-read as written in "
+                "dolphinrc."));
+    else emit changed();
+}
+
+void PersonalInputBackend::setCloseWindowsOnQuit(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    if (!iniSet(configDir() + QStringLiteral("/ksmserverrc"),
+                QStringLiteral("General"),
+                QStringLiteral("loginMode"),
+                on ? QStringLiteral("emptySession")
+                   : QStringLiteral("restorePreviousLogout"),
+                error)) {
+        fail(error); return;
+    }
+    readAll();
+    if (m_closeWindowsOnQuit != on)
+        fail(tr("Session restore did not re-read as written in "
+                "ksmserverrc."));
+    else emit changed();
+}
+
+void PersonalInputBackend::setSwitchToSpace(bool on) {
+    m_error.clear(); m_status.clear();
+    QString error;
+    if (!iniSet(kwinPath(), QStringLiteral("TabBox"),
+                QStringLiteral("DesktopMode"),
+                on ? QStringLiteral("0") : QStringLiteral("1"),
+                error)) {
+        fail(error); return;
+    }
+    readAll();
+    kwinReconfigure();
+    if (m_switchToSpace != on)
+        fail(tr("Window switcher Space scope did not re-read as "
+                "written in kwinrc."));
+    else emit changed();
 }
