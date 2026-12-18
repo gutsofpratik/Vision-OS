@@ -178,3 +178,76 @@ void ShotBackend::capture(const QString& mode, int delaySeconds, bool copyAfter)
         args << QStringLiteral("-a"); label = QStringLiteral("window");
     } else if (mode == QStringLiteral("region")) {
         args << QStringLiteral("-r"); label = QStringLiteral("region");
+    } else if (mode == QStringLiteral("full")) {
+        args << QStringLiteral("-f"); label = QStringLiteral("full screen");
+    } else {
+        setStatus(QStringLiteral("Unknown capture mode: ") + mode, true);
+        emit changed(); return;
+    }
+    int delay = qBound(0, delaySeconds, 60);
+    // spectacle's -d delay is in milliseconds, not seconds.
+    if (delay > 0) args << QStringLiteral("-d") << QString::number(delay * 1000);
+    args << QStringLiteral("-b") << QStringLiteral("-o") << file;
+    m_pendingFile = file;
+    m_busy = true; m_cancelled = false;
+    setStatus(delay > 0
+        ? QStringLiteral("Capturing %1 in %2 s — arrange your windows now, or cancel.")
+              .arg(label).arg(delay)
+        : QStringLiteral("Capturing %1…").arg(label), false);
+    emit changed();
+    m_proc.setStandardInputFile(QProcess::nullDevice());
+    m_proc.start(exe, args);
+}
+void ShotBackend::cancelCapture() {
+    if (!m_busy) return;
+    m_cancelled = true;
+    m_proc.kill();
+}
+bool ShotBackend::openExisting(const QString& path) {
+    QString full = expand(path);
+    QFileInfo info(full);
+    if (!info.isFile()) {
+        setStatus(QStringLiteral("No such file: ") + full, true);
+        emit changed(); return false;
+    }
+    QImageReader reader(full);
+    if (!reader.canRead()) {
+        setStatus(QStringLiteral("That file is not a readable image: ") + full, true);
+        emit changed(); return false;
+    }
+    m_lastFile = full;
+    describeLast();
+    setStatus(QStringLiteral("Annotating %1 — the original will not be modified.")
+                  .arg(info.fileName()), false);
+    emit changed(); return true;
+}
+QString ShotBackend::annotatedPath() const {
+    if (m_lastFile.isEmpty()) return QString();
+    QFileInfo info(m_lastFile);
+    QString dest = info.absolutePath() + QLatin1Char('/')
+                 + info.completeBaseName() + QStringLiteral("-annotated.png");
+    for (int n = 2; QFileInfo::exists(dest); n++)
+        dest = info.absolutePath() + QLatin1Char('/') + info.completeBaseName()
+             + QStringLiteral("-annotated-") + QString::number(n)
+             + QStringLiteral(".png");
+    return dest;
+}
+void ShotBackend::noteSaved(const QString& path, bool ok) {
+    if (ok) {
+        m_lastFile = path;
+        describeLast();
+        refreshRecents();
+        setStatus(QStringLiteral("Annotated copy saved to %1").arg(path), false);
+    } else {
+        setStatus(QStringLiteral("Could not save annotated copy to %1").arg(path), true);
+    }
+    emit changed();
+}
+void ShotBackend::openPictures() {
+    QString dir = QDir::homePath() + QStringLiteral("/Pictures");
+    QDir().mkpath(dir);
+    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(dir))) {
+        setStatus(QStringLiteral("Could not open %1 — no file manager answered.").arg(dir), true);
+        emit changed();
+    }
+}
