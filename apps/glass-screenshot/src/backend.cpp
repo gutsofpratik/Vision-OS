@@ -100,7 +100,8 @@ void ShotBackend::refreshRecents() {
     QDir dir(QDir::homePath() + QStringLiteral("/Pictures"));
     const QFileInfoList files = dir.entryInfoList(
         {QStringLiteral("Glass Screenshot*.png"),
-         QStringLiteral("*-annotated*.png")},
+         QStringLiteral("*-annotated*.png"),
+         QStringLiteral("*-cropped*.png")},
         QDir::Files, QDir::Time);
     for (const QFileInfo& info : files) {
         if (m_recents.size() >= 18) break;
@@ -240,6 +241,47 @@ void ShotBackend::noteSaved(const QString& path, bool ok) {
         setStatus(QStringLiteral("Annotated copy saved to %1").arg(path), false);
     } else {
         setStatus(QStringLiteral("Could not save annotated copy to %1").arg(path), true);
+    }
+    emit changed();
+}
+QString ShotBackend::croppedPath() const {
+    if (m_lastFile.isEmpty()) return QString();
+    QFileInfo info(m_lastFile);
+    QString dest = info.absolutePath() + QLatin1Char('/')
+                 + info.completeBaseName() + QStringLiteral("-cropped.png");
+    for (int n = 2; QFileInfo::exists(dest); n++)
+        dest = info.absolutePath() + QLatin1Char('/') + info.completeBaseName()
+             + QStringLiteral("-cropped-") + QString::number(n)
+             + QStringLiteral(".png");
+    return dest;
+}
+bool ShotBackend::cropToFile(const QString& srcPath, const QString& destPath,
+                             double nx, double ny, double nw, double nh,
+                             bool deleteSource) {
+    QImage src(srcPath);
+    if (src.isNull() || destPath.isEmpty()) return false;
+    // Clamp the normalised rect into the image; a degenerate rect
+    // (under one source pixel) is a failure, never a 0-size file.
+    const double x0 = qBound(0.0, nx, 1.0), y0 = qBound(0.0, ny, 1.0);
+    const double x1 = qBound(x0, nx + nw, 1.0), y1 = qBound(y0, ny + nh, 1.0);
+    const QRect rect(qRound(x0 * src.width()), qRound(y0 * src.height()),
+                     qRound((x1 - x0) * src.width()),
+                     qRound((y1 - y0) * src.height()));
+    if (rect.width() < 1 || rect.height() < 1) return false;
+    if (!src.copy(rect).save(destPath, "PNG")) return false;
+    if (deleteSource && srcPath != destPath) QFile::remove(srcPath);
+    return true;
+}
+void ShotBackend::noteCropped(const QString& path, bool ok) {
+    if (ok) {
+        m_lastFile = path;
+        describeLast();
+        refreshRecents();
+        setStatus(QStringLiteral("Cropped copy saved to %1 — the original is untouched.")
+                      .arg(path), false);
+    } else {
+        setStatus(QStringLiteral("Could not save cropped copy to %1 — nothing was changed.")
+                      .arg(path), true);
     }
     emit changed();
 }
