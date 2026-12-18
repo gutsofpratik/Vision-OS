@@ -348,3 +348,180 @@ Item {
     }
 
     // =====================================================================
+    // PanelTransition — popover / panel / sheet / dialog content.
+    // Enter: window spring R=0.32, scale 0.96->1, rise 8 px, fade.
+    // Exit: 0.65x response, input off immediately, visible until settled.
+    // RM1: fade only, final geometry from frame 1.
+    // =====================================================================
+    component PanelTransition: Item {
+        id: panel
+        property bool open: false
+        property real scaleFrom: 0.96
+        property real riseFrom: 8       // px below final position
+        property real response: 0.32
+        property bool reduceMotion: Theme.reduceMotion
+        property bool animationsPaused: false
+        default property alias content: panelContent.children
+        readonly property bool transitioning: panel._s.running
+            || panel._o.running || panel._y.running
+        signal settled(bool open)
+
+        implicitWidth: panelContent.childrenRect.width
+        implicitHeight: panelContent.childrenRect.height
+        visible: panel.open || panel.opacity > 0.01
+        enabled: panel.open             // frame-1 input when opening
+        // Caller owns x/y/width/height (anchors welcome); scale + rise
+        // are applied to the inner content so they never fight layout.
+        readonly property real contentScale: panel._s.value
+        readonly property real contentRise: panel._y.value
+
+        Item {
+            id: panelContent
+            anchors.fill: parent
+            transformOrigin: Item.Center
+        }
+
+        property SpringValue _s: SpringValue {
+            epsilon: 0.0005
+            reduceMotion: panel.reduceMotion
+            paused: panel.animationsPaused
+            onValueChanged: panelContent.scale = panel.reduceMotion ? 1 : value
+        }
+        property SpringValue _y: SpringValue {
+            epsilon: 0.05
+            reduceMotion: panel.reduceMotion
+            paused: panel.animationsPaused
+            onValueChanged: panelContent.y = panel.reduceMotion ? 0 : value
+        }
+        property SpringValue _o: SpringValue {
+            epsilon: 0.002
+            response: 0.18
+            reduceMotion: false   // opacity fade is the RM1 path itself
+            onValueChanged: panel.opacity = value
+            onSettled: panel.settled(panel.open)
+        }
+
+        function _apply(animate) {
+            var r = panel.open ? panel.response
+                               : panel.response * 0.65
+            panel._s.response = r
+            panel._y.response = r
+            panel._o.response = panel.reduceMotion ? 0.10
+                : (panel.open ? 0.16 : 0.12)
+            if (!animate) {
+                panel._s.jumpTo(panel.open ? 1 : panel.scaleFrom)
+                panel._y.jumpTo(panel.open ? 0 : panel.riseFrom)
+                panel._o.jumpTo(panel.open ? 1 : 0)
+                panelContent.scale = panel.reduceMotion ? 1 : panel._s.value
+                panelContent.y = panel.reduceMotion ? 0 : panel._y.value
+                panel.opacity = panel._o.value
+                return
+            }
+            if (panel.reduceMotion) {
+                panel._s.jumpTo(1)
+                panel._y.jumpTo(0)
+                panelContent.scale = 1
+                panelContent.y = 0
+            } else {
+                panel._s.setTarget(panel.open ? 1 : panel.scaleFrom)
+                panel._y.setTarget(panel.open ? 0 : panel.riseFrom)
+            }
+            panel._o.setTarget(panel.open ? 1 : 0)
+        }
+        onOpenChanged: panel._apply(true)
+        Component.onCompleted: panel._apply(false)
+
+        function stepForTest(dtMs) {
+            panel._s.stepForTest(dtMs)
+            panel._y.stepForTest(dtMs)
+            panel._o.stepForTest(dtMs)
+        }
+    }
+
+    // Window content enter/exit (27-S01/S03): gentler than a panel —
+    // scale 0.98->1, rise 8 px, fade 120 ms; close is the exact reverse
+    // and reopening mid-close retargets with no jump. Wrap the window's
+    // content item; the Window itself is the compositor's business.
+    component WindowTransition: PanelTransition {
+        scaleFrom: 0.98
+        riseFrom: 8
+        response: 0.32
+    }
+
+    // =====================================================================
+    // SelectionPill — sidebar/tab highlight that slides (27-C20, 160 ms
+    // snap). Caller sets targetY/targetHeight (or targetX/targetWidth
+    // for horizontal tab bars); the pill springs there, retargeting
+    // continuously under arrow-key repeat without lagging selection.
+    // Place it behind the rows; rows keep their own text/icon colours.
+    // =====================================================================
+    component SelectionPill: Rectangle {
+        id: pill
+        property real targetX: 0
+        property real targetY: 0
+        property real targetWidth: 0
+        property real targetHeight: 30
+        property bool reduceMotion: Theme.reduceMotion
+        property bool animationsPaused: false
+        property bool _placed: false
+        radius: 9
+        color: Theme.accent
+
+        property SpringValue _x: SpringValue {
+            response: 0.18; epsilon: 0.05
+            reduceMotion: pill.reduceMotion
+            paused: pill.animationsPaused
+            onValueChanged: pill.x = value
+        }
+        property SpringValue _y: SpringValue {
+            response: 0.18; epsilon: 0.05
+            reduceMotion: pill.reduceMotion
+            paused: pill.animationsPaused
+            onValueChanged: pill.y = value
+        }
+        property SpringValue _w: SpringValue {
+            response: 0.18; epsilon: 0.05
+            reduceMotion: pill.reduceMotion
+            paused: pill.animationsPaused
+            onValueChanged: pill.width = value
+        }
+        property SpringValue _h: SpringValue {
+            response: 0.18; epsilon: 0.05
+            reduceMotion: pill.reduceMotion
+            paused: pill.animationsPaused
+            onValueChanged: pill.height = value
+        }
+
+        function _retarget() {
+            if (!pill._placed) {
+                // First placement is exact, never a slide from (0,0).
+                pill._x.jumpTo(pill.targetX)
+                pill._y.jumpTo(pill.targetY)
+                pill._w.jumpTo(pill.targetWidth)
+                pill._h.jumpTo(pill.targetHeight)
+                pill.x = pill.targetX; pill.y = pill.targetY
+                pill.width = pill.targetWidth; pill.height = pill.targetHeight
+                pill._placed = true
+                return
+            }
+            pill._x.setTarget(pill.targetX)
+            pill._y.setTarget(pill.targetY)
+            pill._w.setTarget(pill.targetWidth)
+            pill._h.setTarget(pill.targetHeight)
+        }
+        onTargetXChanged: pill._retarget()
+        onTargetYChanged: pill._retarget()
+        onTargetWidthChanged: pill._retarget()
+        onTargetHeightChanged: pill._retarget()
+        Component.onCompleted: pill._retarget()
+        function stepForTest(dtMs) {
+            pill._x.stepForTest(dtMs); pill._y.stepForTest(dtMs)
+            pill._w.stepForTest(dtMs); pill._h.stepForTest(dtMs)
+        }
+    }
+
+    // =====================================================================
+    // Disclosure — accordion section (27-C21): height springs with the
+    // control response (220 ms perceptual), content fades + rises 8 px,
+    // chevron rotation is the caller's binding: rotation: progress * 90.
+    // State commits instantly (expanded), height is the cosmetic tail;
