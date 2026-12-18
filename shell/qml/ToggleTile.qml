@@ -27,13 +27,36 @@ Rectangle {
     Accessible.name: root.label
     Accessible.description: root.subtitle
     Accessible.checked: root.on
-    activeFocusOnTab: root.enabled
+    // Full Keyboard Access / Keyboard navigation (Theme, live):
+    // Tab stops in shell panels exist only while either row is on.
+    activeFocusOnTab: root.enabled && Theme.keyboardNavigation
     Keys.onSpacePressed: root.press()
     Keys.onReturnPressed: root.press()
     function press() {
         if (!root.enabled) return
         if (root.actionMode) root.activated()
         else root.toggled(!root.on)
+    }
+    // Dwell control (Accessibility > Pointer Control, Theme live):
+    // resting the pointer here clicks after a pause; moving more
+    // than a few px restarts the pause, leaving cancels it, and it
+    // fires once per entry. The bar shows the pause filling.
+    property real dwellProgress: 0
+    property bool dwellDone: false
+    property real dwellX: 0
+    property real dwellY: 0
+    NumberAnimation { id: dwellAnim; target: root
+        property: "dwellProgress"; from: 0; to: 1; duration: 1200
+        onFinished: { root.dwellDone = true
+            if (Theme.dwellControl) root.press() } }
+    function dwellStart(x, y) {
+        root.dwellX = x; root.dwellY = y
+        if (Theme.dwellControl && root.enabled && !root.dwellDone)
+            dwellAnim.restart()
+    }
+    function dwellCancel() {
+        dwellAnim.stop(); root.dwellProgress = 0
+        root.dwellDone = false
     }
     Rectangle { id: circle; width: 38; height: 38; radius: 19
         anchors.left: parent.left; anchors.leftMargin: 12
@@ -59,7 +82,19 @@ Rectangle {
         width: 16; height: 16; color: Theme.muted
         anchors.right: parent.right; anchors.rightMargin: 14
         anchors.verticalCenter: parent.verticalCenter }
+    Rectangle { height: 3; radius: 1.5; color: Theme.accent
+        anchors.left: parent.left; anchors.leftMargin: 24
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 5
+        width: (parent.width - 48) * root.dwellProgress
+        visible: root.dwellProgress > 0 && !root.dwellDone }
     HoverHandler { id: hover }
     MouseArea { id: area; anchors.fill: parent; enabled: root.enabled
+                hoverEnabled: true
+                onEntered: root.dwellStart(mouseX, mouseY)
+                onExited: root.dwellCancel()
+                onPositionChanged: mouse => {
+                    if (Math.abs(mouse.x - root.dwellX) > 8
+                            || Math.abs(mouse.y - root.dwellY) > 8)
+                        root.dwellStart(mouse.x, mouse.y) }
                 onClicked: root.press() }
 }
