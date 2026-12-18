@@ -48,7 +48,7 @@ GlassWindow {
     property real adjSaturation: 0
     property string trashPath: ""
     property string section: "library" // library|collections|favourites|recent|map|videos|screenshots|people|deleted|album
-    property string browseMode: "all"  // years|months|all
+    property string browseMode: "all"  // years|months|days|all
     property bool sidebarOpen: true
     property bool slideshow: false
     readonly property var visibleCache: win.visibleItems()
@@ -104,7 +104,7 @@ GlassWindow {
             out.push(items[i])
         }
         if (win.browseMode !== "all" || win.sortMode === "date")
-            out.sort(function(a, b) { return b.modifiedEpoch - a.modifiedEpoch })
+            out.sort(function(a, b) { return (b.capturedEpoch || b.modifiedEpoch) - (a.capturedEpoch || a.modifiedEpoch) })
         else if (win.sortMode === "size")
             out.sort(function(a, b) { return b.sizeKb - a.sizeKb })
         else
@@ -119,6 +119,22 @@ GlassWindow {
     function groupLabel(epoch) {
         var d = new Date(epoch * 1000)
         if (win.browseMode === "years") return String(d.getFullYear())
+        if (win.browseMode === "days") {
+            var today = new Date(); today.setHours(0, 0, 0, 0)
+            var day = new Date(d); day.setHours(0, 0, 0, 0)
+            var diff = Math.round((today - day) / 86400000)
+            if (diff === 0) return qsTr("Today")
+            if (diff === 1) return qsTr("Yesterday")
+            var days = [qsTr("Sunday"), qsTr("Monday"), qsTr("Tuesday"),
+                        qsTr("Wednesday"), qsTr("Thursday"), qsTr("Friday"),
+                        qsTr("Saturday")]
+            var mons = [qsTr("January"), qsTr("February"), qsTr("March"),
+                        qsTr("April"), qsTr("May"), qsTr("June"), qsTr("July"),
+                        qsTr("August"), qsTr("September"), qsTr("October"),
+                        qsTr("November"), qsTr("December")]
+            return days[d.getDay()] + ", " + mons[d.getMonth()] + " "
+                   + d.getDate() + ", " + d.getFullYear()
+        }
         var months = [qsTr("January"), qsTr("February"), qsTr("March"),
                       qsTr("April"), qsTr("May"), qsTr("June"), qsTr("July"),
                       qsTr("August"), qsTr("September"), qsTr("October"),
@@ -134,7 +150,7 @@ GlassWindow {
         var counts = {}
         if (win.browseMode !== "all")
             for (var c = 0; c < items.length; c++) {
-                var gl = win.groupLabel(items[c].modifiedEpoch)
+                var gl = win.groupLabel(items[c].capturedEpoch || items[c].modifiedEpoch)
                 counts[gl] = (counts[gl] || 0) + 1
             }
         var result = [], row = [], aspectSum = 0, y = 0, curGroup = null
@@ -152,7 +168,7 @@ GlassWindow {
         }
         for (var i = 0; i < items.length; i++) {
             if (win.browseMode !== "all") {
-                var g = win.groupLabel(items[i].modifiedEpoch)
+                var g = win.groupLabel(items[i].capturedEpoch || items[i].modifiedEpoch)
                 if (g !== curGroup) {
                     flushRow()
                     if (result.length > 0) y += 14
@@ -579,6 +595,7 @@ GlassWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ label: qsTr("Years"), value: "years" },
                           { label: qsTr("Months"), value: "months" },
+                          { label: qsTr("Days"), value: "days" },
                           { label: qsTr("All Photos"), value: "all" }]
                 value: win.browseMode
                 onChanged: v => win.browseMode = v }
