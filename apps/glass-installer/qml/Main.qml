@@ -497,6 +497,7 @@ GlassWindow {
                                             color: Theme.selection
                                     Text { anchors.centerIn: parent
                                            text: modelData[0]
+                                           color: Theme.text
                                            font.pixelSize: 17 } }
                                 Column { width: 684; spacing: 2
                                          anchors.verticalCenter: parent.verticalCenter
