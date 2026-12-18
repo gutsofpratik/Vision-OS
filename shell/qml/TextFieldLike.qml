@@ -8,7 +8,14 @@ Rectangle {
     property bool showIcon: true
     signal accepted()
     signal navigate(int dir)
+    // Grid surfaces (Launcher): all four arrows move the selection.
+    // Left/Right then no longer move the text cursor (Home/End still
+    // do) -- Launchpad grammar, and only when gridArrows is set, so
+    // list surfaces (Search) keep cursor editing.
+    signal arrowPressed(int dx, int dy)
     signal escapePressed()
+    property bool gridArrows: false
+    readonly property bool fieldFocused: input.activeFocus
     height: 44; radius: 22; color: Theme.card
     border.color: input.activeFocus ? Theme.accent : Theme.hairline
     border.width: input.activeFocus ? 2 : 1
@@ -29,9 +36,21 @@ Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         font.family: Theme.font; font.pixelSize: 16
         onAccepted: root.accepted()
-        Keys.onUpPressed: root.navigate(-1)
-        Keys.onDownPressed: root.navigate(1)
-        Keys.onEscapePressed: root.escapePressed() }
+        Keys.onUpPressed: event => {
+            root.navigate(-1); root.arrowPressed(0, -1)
+            event.accepted = true }
+        Keys.onDownPressed: event => {
+            root.navigate(1); root.arrowPressed(0, 1)
+            event.accepted = true }
+        Keys.onLeftPressed: event => {
+            if (root.gridArrows) {
+                root.arrowPressed(-1, 0); event.accepted = true } }
+        Keys.onRightPressed: event => {
+            if (root.gridArrows) {
+                root.arrowPressed(1, 0); event.accepted = true } }
+        // Return/Enter: TextInput.accepted above covers both keys.
+        Keys.onEscapePressed: event => {
+            root.escapePressed(); event.accepted = true } }
     Text { anchors.left: input.left; anchors.verticalCenter: parent.verticalCenter
         text: root.placeholder; color: Theme.muted
         font.family: Theme.font; font.pixelSize: 16
