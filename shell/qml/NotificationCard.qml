@@ -15,16 +15,20 @@ Rectangle {
     property int staggerIndex: -1
     property real entered: staggerIndex >= 0 ? 0 : 1
     opacity: entered
-    transform: Translate { y: (1 - root.entered) * 10
-                           + (cardHover.hovered && !root.bannerMode ? -1 : 0)
-        Behavior on y { SpringAnimation { spring: Theme.springSnap
-            damping: Theme.springDamping; epsilon: 0.05 } } }
+    transform: [ Translate { y: (1 - root.entered) * 10 },
+                 Translate { y: cardHover.hovered && !root.bannerMode
+                                ? -1 : 0
+                     Behavior on y { enabled: !Theme.reduceMotion
+                         SpringAnimation { spring: Theme.springSnap
+                         damping: Theme.springDamping; epsilon: 0.05 } } } ]
     SequentialAnimation {
         PauseAnimation { duration: root.staggerIndex >= 0
+                                   && !Theme.reduceMotion
                                    ? Math.min(root.staggerIndex, 8) * 40 : 0 }
         NumberAnimation { target: root; property: "entered"
             from: root.staggerIndex >= 0 ? 0 : 1; to: 1
-            duration: 360; easing.type: Easing.OutQuint }
+            duration: Theme.reduceMotion ? 0 : 360
+            easing.type: Easing.OutQuint }
         running: root.staggerIndex >= 0 }
     HoverHandler { id: cardHover }
     radius: 16
@@ -48,7 +52,7 @@ Rectangle {
         Column { width: content.width - 46; spacing: 2
             Row { width: parent.width; spacing: 6
                 Text { text: root.item.app || ""; color: Theme.muted; elide: Text.ElideRight
-                       width: parent.width - timeText.implicitWidth - 16
+                       width: parent.width - timeText.implicitWidth - 19
                        font.family: Theme.font; font.pixelSize: 11; font.bold: true }
                 Rectangle { width: 7; height: 7; radius: 3.5
                             anchors.verticalCenter: parent.verticalCenter
@@ -57,10 +61,14 @@ Rectangle {
                 Text { id: timeText; text: root.item.time || ""; color: Theme.muted
                        font.family: Theme.font; font.pixelSize: 11 } }
             Text { text: root.item.summary || ""; color: Theme.text; width: parent.width
-                   wrapMode: Text.Wrap; font.family: Theme.font
+                   wrapMode: Text.Wrap; maximumLineCount: 2
+                   elide: Text.ElideRight
+                   font.family: Theme.font
                    font.pixelSize: 13; font.bold: true }
             Text { text: root.item.body || ""; color: Theme.muted; width: parent.width
                    wrapMode: Text.Wrap; visible: text !== ""
+                   maximumLineCount: root.bannerMode ? 3 : 6
+                   elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: 12 }
             Flow { width: parent.width; spacing: 6; topPadding: 4
                 Repeater { model: root.item.actions || []
