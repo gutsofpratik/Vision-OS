@@ -875,3 +875,65 @@ Tone 10 lux → 4737K written, hysteresis, off restores prior
 NightColor, no-sensor inert). Gesture/look-up paths are QML
 consumers over the same shared keys (build + qmllint verified;
 trackpad hardware proof on a real KWin session still owed).
+
+## Dec 19, 2026 — Accounts / updates / warranty pending pass
+10 pending rows wired (row counter: detail/value mentions
+"pending"; Personal 35 → 30, Input 23 → 18, total 64 → 54).
+All re-read confirmed, limits stated in the rows:
+- **Internet Accounts › Add Account**: Provider/Email/Server
+  form fields (new formText row kind) + Mail/Calendars checks
+  now write the account files the apps read — Glass Mail
+  `account.json` (identity + IMAP host; Mail has no IMAP
+  transport yet, row says so) and Glass Calendar
+  `caldav.json` (https-validated like Calendar's own sheet,
+  sync state preserved, password entered in Calendar Accounts,
+  then calendars sync). Changing an existing Calendar identity
+  is refused here because Calendar detaches synced events
+  safely itself. Google/Microsoft/Other open the system
+  account manager. Accounts summary row reads both files live.
+  Contacts/Reminders/Notes checks stay labelled pending (no
+  sync backend in those apps; Notes syncs by folder).
+- **Software Update**: Install security responses is a daily
+  system timer (`glass-security-responses`) running fwupd
+  firmware security updates — Arch packages have no
+  security-only channel and stay with Install system updates.
+  Beta updates is a real picker over the Arch testing
+  repositories: core-testing/extra-testing sections in
+  pacman.conf uncommented/commented via one pkexec, re-read
+  from the file (a hand-edited single-repo state reads
+  verbatim). Developer/Public beta labels are gone; Arch has
+  the one testing channel.
+- **Vision Care & Warranty**: Add a proof of purchase copies
+  the chosen file into ~/Documents/Vision Care/ and Coverage
+  status reads it back (no cover record exists, nothing
+  claims cover). Remind me is a monthly user timer
+  (glass-warranty-remind) notifying 30 days before the proof
+  date's yearly anniversary, once per year; cover length is
+  not recorded and the row/notice say so. Enabling without a
+  proof on file fails honestly. Check coverage / Repair
+  options stay pending (no Vision Care backend).
+Still honestly pending: AutoFill/Handoff/AirPlay (no
+consumer/server), dictation/voice/switch/head-pointer/live
+captions (no STT or input consumer), trackpad click
+pressure/force click/smart zoom/rotate (no libinput/Qt
+channel), Desktop & Dock minimise-into-icon/hold-Option
+tiling/Spaces MRU, Family/Screen Time sharing, login-window
+style (stock SDDM greeter), snapper exclude folders, target
+disk mode.
+Verification: glass-settings builds clean in
+build/tmp-a/task-a/build (one pre-existing capture warning);
+qmllint Input+Personal 2 warnings, identical to HEAD
+baseline (callLater, importWallpaper toString), none new;
+C++ harness against fake systemctl/pkexec/fwupdmgr/
+notify-send + temp XDG/etc fixtures: 26/26 checks pass
+(mail write/summary/mismatch/bad-email, caldav write with
+sync-state preservation, identity-change/http/embedded-creds
+refusals, proof copy/coverage, remind on/off + no-proof
+refusal, beta off/on/off pacman.conf edits, security timer
+on/off + fwupdmgr service). Warranty script itself run near
+an anniversary: notifies once, second run silent. Existing
+tests/connect-rows-test.py still passes. Offscreen smoke of
+Internet Accounts + General stays running, only known
+missing-wallpaper-asset lines. Screenshot QA and hardware
+checks (real CalDAV server, fwupd firmware offer, testing
+repos on a real pacman.conf) remain the coordinator's step.
