@@ -6,7 +6,15 @@ set(CMAKE_AUTOMOC ON)
 include(GNUInstallDirs)
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick)
 find_package(GlassUI REQUIRED) # from glass-ui package; build that first
-qt_add_executable(glass-store src/main.cpp src/backend.cpp)
+qt_add_executable(glass-store src/main.cpp src/backend.cpp src/appstream.cpp)
+# AppStream catalogs are usually gzip-compressed; zlib is optional so
+# the Store still builds without it (gzip catalogs are then reported
+# as skipped in the Sources page, never silently ignored).
+find_package(ZLIB)
+if(ZLIB_FOUND)
+    target_compile_definitions(glass-store PRIVATE GLASS_HAVE_ZLIB)
+    target_link_libraries(glass-store PRIVATE ZLIB::ZLIB)
+endif()
 qt_add_qml_module(glass-store
     URI GlassStore VERSION 1.0
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassStore
