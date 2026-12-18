@@ -1084,3 +1084,108 @@ GlassWindow {
                                  ? qsTr("Today")
                                  : Calendar.dateLabel(win.selected, "dddd")
                            color: Theme.accent; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold }
+                    Text { text: Calendar.dateLabel(win.selected, "d MMMM yyyy")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.title2
+                           font.weight: Font.DemiBold }
+                    Text { text: win.dayEvents(win.selected, win.rev).length === 0
+                                 ? qsTr("No events")
+                                 : win.dayEvents(win.selected, win.rev).length === 1
+                                 ? qsTr("1 event")
+                                 : qsTr("%1 events").arg(
+                                       win.dayEvents(win.selected, win.rev).length)
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } }
+                GlassButton { label: qsTr("Add Event"); primary: true
+                              width: parent.width
+                              onClicked: win.openNew(win.selected, "") }
+                Flickable { width: parent.width
+                            height: parent.height - 380; clip: true
+                            contentHeight: agendaCol.implicitHeight
+                    Column { id: agendaCol; width: parent.width; spacing: 8
+                        EmptyState { width: parent.width
+                            visible: win.dayEvents(win.selected, win.rev).length === 0
+                            icon: "calendar"
+                            title: qsTr("Nothing scheduled")
+                            detail: qsTr("Double-click a day to add an event.") }
+                        Repeater { model: win.dayEvents(win.selected, win.rev)
+                            GlassPanel { id: card; required property var modelData
+                                width: agendaCol.width; radius: 14
+                                color: Theme.capsule; border.width: 0
+                                height: cardCol.implicitHeight + 22
+                                Rectangle { width: 4; radius: 2
+                                    anchors.left: parent.left; anchors.leftMargin: 10
+                                    anchors.top: parent.top; anchors.topMargin: 11
+                                    anchors.bottom: parent.bottom; anchors.bottomMargin: 11
+                                    color: win.colorFor(card.modelData.color) }
+                                Column { id: cardCol
+                                    anchors.left: parent.left; anchors.leftMargin: 24
+                                    anchors.right: parent.right; anchors.rightMargin: 12
+                                    anchors.verticalCenter: parent.verticalCenter
+                                    spacing: 2
+                                    Text { text: card.modelData.title; color: Theme.text
+                                           font.family: Theme.font; font.pixelSize: 14
+                                           font.weight: Font.DemiBold; wrapMode: Text.Wrap
+                                           width: parent.width }
+                                    Text { text: win.timeRange(card.modelData)
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: 12 }
+                                    Text { visible: card.modelData.location.length > 0
+                                           text: card.modelData.location
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: 12; wrapMode: Text.Wrap
+                                           width: parent.width }
+                                    Text { visible: card.modelData.notes.length > 0
+                                           text: card.modelData.notes
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: 12; wrapMode: Text.Wrap
+                                           width: parent.width } }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: win.openEdit(card.modelData) } } }
+                    } }
+            }
+        }
+
+
+        // ---- Day inspector: Event/Reminder grouped cards (refs) ----
+        Flickable { parent: agenda; anchors.fill: parent; anchors.margins: 14
+            visible: win.inspectorOpen; clip: true
+            contentHeight: insCol.implicitHeight + 8
+            Column { id: insCol; width: parent.width; spacing: 12
+                // mini-month + Today pills
+                Row { width: parent.width; spacing: 8
+                    Grid { columns: 7; spacing: 0; width: 154
+                        Repeater { model: ["M","T","W","T","F","S","S"]
+                            Text { required property string modelData; text: modelData
+                                width: 22; height: 16; horizontalAlignment: Text.AlignHCenter
+                                color: Theme.muted; font.family: Theme.font; font.pixelSize: 10 } }
+                        Repeater { model: Calendar.monthGrid(win.year, win.month)
+                            Item { id: im; required property var modelData; width: 22; height: 20
+                                Rectangle { anchors.centerIn: parent; width: 19; height: 19; radius: 9.5
+                                    visible: im.modelData.isToday; color: win.calRed }
+                                Text { anchors.centerIn: parent; text: im.modelData.day
+                                    color: im.modelData.isToday ? "white"
+                                         : im.modelData.inMonth ? Theme.text : Theme.muted
+                                    font.family: Theme.font; font.pixelSize: 11
+                                    font.weight: win.selected === im.modelData.date ? Font.Bold : Font.Normal }
+                                MouseArea { anchors.fill: parent
+                                    onClicked: win.selectDate(im.modelData.date) } } } }
+                    Column { spacing: 6
+                        Row { spacing: 5
+                            GlassGroup { pad: 2
+                                GlassIconButton { icon: "chevron-left"; label: qsTr("Previous")
+                                    implicitWidth: 26; implicitHeight: 24
+                                    onClicked: win.shiftPeriod(-1) } }
+                            GlassGroup { pad: 2
+                                Rectangle { width: 52; height: 24; radius: 12
+                                    color: insTodayArea.containsMouse ? Theme.hover : "transparent"
+                                    Text { anchors.centerIn: parent; text: qsTr("Today")
+                                        color: Theme.text; font.family: Theme.font
+                                        font.pixelSize: Theme.callout; font.weight: Font.DemiBold }
+                                    MouseArea { id: insTodayArea; anchors.fill: parent
+                                        hoverEnabled: true; onClicked: win.goToday() } } }
+                            GlassGroup { pad: 2
+                                GlassIconButton { icon: "chevron-right"; label: qsTr("Next")
+                                    implicitWidth: 26; implicitHeight: 24
