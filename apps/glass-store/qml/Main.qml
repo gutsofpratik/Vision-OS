@@ -113,11 +113,14 @@ GlassWindow {
                color: Theme.muted; font.family: Theme.font
                font.pixelSize: Theme.caption; font.weight: Font.DemiBold }
     }
-    // Original gradient app tile: palette picked from the app name, so
-    // every real result gets a stable tile without borrowed artwork.
+    // App tile: the real AppStream icon when metadata resolved one
+    // (local cached/stock file or the catalog's remote icon); otherwise
+    // an original gradient tile from the app name — never borrowed
+    // artwork and never a broken-image placeholder.
     component AppTile: Rectangle {
         id: appTile
         property string name: ""
+        property string iconSource: ""
         readonly property var palette: [["#5e5ce6", "#64d2ff"],
             ["#ff6482", "#ff9f0a"], ["#30d158", "#64d2ff"],
             ["#bf5af2", "#ff6482"], ["#0a84ff", "#5e5ce6"],
@@ -130,15 +133,26 @@ GlassWindow {
         }
         width: 44; height: 44; radius: 11; clip: true
         gradient: Gradient { orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: appTile.pair[0] }
-            GradientStop { position: 1; color: appTile.pair[1] } }
+            GradientStop { position: 0
+                color: iconImg.status === Image.Ready
+                       ? Theme.grouped : appTile.pair[0] }
+            GradientStop { position: 1
+                color: iconImg.status === Image.Ready
+                       ? Theme.grouped : appTile.pair[1] } }
         Rectangle { anchors.top: parent.top; anchors.left: parent.left
                     anchors.right: parent.right; height: parent.height / 2
+                    visible: iconImg.status !== Image.Ready
                     color: Qt.rgba(1, 1, 1, 0.14) }
         Text { anchors.centerIn: parent
+               visible: iconImg.status !== Image.Ready
                text: parent.name.length > 0 ? parent.name.charAt(0).toUpperCase() : ""
                color: "white"; font.family: Theme.font
                font.pixelSize: Theme.title2; font.weight: Font.Bold }
+        Image { id: iconImg; anchors.fill: parent; anchors.margins: 3
+                source: appTile.iconSource
+                fillMode: Image.PreserveAspectFit
+                asynchronous: true; cache: true
+                visible: status === Image.Ready }
     }
     component GetPill: Rectangle {
         property string label: qsTr("Get")
@@ -562,7 +576,8 @@ GlassWindow {
                                 color: row.expanded ? Theme.hover
                                        : (rowArea.containsMouse ? Theme.hover
                                                                 : "transparent") }
-                            AppTile { x: 6; y: 12; name: row.modelData.name }
+                            AppTile { x: 6; y: 12; name: row.modelData.name
+                                      iconSource: row.modelData.iconSource || "" }
                             Column { anchors.left: parent.left; anchors.leftMargin: 62
                                      anchors.right: parent.right
                                      anchors.rightMargin: 150; y: 14; spacing: 2
@@ -581,6 +596,9 @@ GlassWindow {
                                              + (row.modelData.source || "Flatpak")
                                              + (row.modelData.remotes
                                                 ? " · " + row.modelData.remotes : "")
+                                             + (row.modelData.categories
+                                                && row.modelData.categories.length > 0
+                                                ? " · " + row.modelData.categories[0] : "")
                                              + (row.modelData.installed
                                                 ? qsTr(" · installed") : "")
                                        color: Theme.muted; font.family: Theme.font
@@ -602,8 +620,76 @@ GlassWindow {
                                 Text { width: parent.width; wrapMode: Text.Wrap
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.fontSize; lineHeight: 1.35
-                                       text: row.modelData.description
+                                       text: row.modelData.longDescription
+                                             || row.modelData.description
                                              || row.modelData.appId }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       visible: !!(row.modelData.developer
+                                                   || row.modelData.license
+                                                   || row.modelData.homepage)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.callout
+                                       text: [row.modelData.developer,
+                                              row.modelData.license,
+                                              row.modelData.homepage]
+                                             .filter(function(x) { return !!x })
+                                             .join(" · ") }
+                                Flow { width: parent.width; spacing: 6
+                                       visible: !!(row.modelData.categories
+                                                   && row.modelData.categories.length > 0)
+                                    Repeater { model: row.modelData.categories || []
+                                        Rectangle { id: catChip
+                                            required property string modelData
+                                            width: catChipText.implicitWidth + 18
+                                            height: 22; radius: 11
+                                            color: Theme.dark
+                                                   ? Qt.rgba(1, 1, 1, 0.10)
+                                                   : Qt.rgba(0, 0, 0, 0.06)
+                                            Text { id: catChipText
+                                                   anchors.centerIn: parent
+                                                   text: catChip.modelData
+                                                   color: Theme.muted
+                                                   font.family: Theme.font
+                                                   font.pixelSize: Theme.subhead
+                                                   font.weight: Font.DemiBold } } } }
+                                Flickable { width: parent.width; height: 124
+                                            visible: !!(row.modelData.screenshots
+                                                        && row.modelData.screenshots.length > 0)
+                                            clip: true
+                                            contentWidth: shotRow.implicitWidth
+                                            contentHeight: height
+                                            flickableDirection: Flickable.HorizontalFlick
+                                    Row { id: shotRow; spacing: 10; height: 124
+                                        Repeater { model: row.modelData.screenshots || []
+                                            Column { id: shotCol
+                                                required property var modelData
+                                                spacing: 4; width: 200
+                                                Rectangle { width: 200; height: 104
+                                                            radius: 10; clip: true
+                                                            color: Theme.grouped
+                                                    Image { id: shotImg
+                                                            anchors.fill: parent
+                                                            source: shotCol.modelData.thumbnail
+                                                                    || shotCol.modelData.url
+                                                            fillMode: Image.PreserveAspectCrop
+                                                            asynchronous: true; cache: true }
+                                                    Text { anchors.centerIn: parent
+                                                           visible: shotImg.status !== Image.Ready
+                                                           text: qsTr("Screenshot unavailable")
+                                                           color: Theme.muted
+                                                           font.family: Theme.font
+                                                           font.pixelSize: Theme.subhead } }
+                                                Text { width: parent.width
+                                                       elide: Text.ElideRight
+                                                       text: shotCol.modelData.caption || ""
+                                                       color: Theme.muted
+                                                       font.family: Theme.font
+                                                       font.pixelSize: Theme.caption } } } } }
+                                Text { width: parent.width; wrapMode: Text.Wrap
+                                       visible: !!(row.modelData.metadataNote)
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.caption
+                                       text: row.modelData.metadataNote || "" }
                                 Text { text: row.modelData.version + " · "
                                              + row.modelData.remotes
                                        color: Theme.muted; font.family: Theme.font
@@ -665,7 +751,8 @@ GlassWindow {
                         delegate: Item { id: instRow; required property var modelData
                             width: pageCol.width; height: 68
                             AppTile { x: 6; anchors.verticalCenter: parent.verticalCenter
-                                      name: instRow.modelData.name }
+                                      name: instRow.modelData.name
+                                      iconSource: instRow.modelData.iconSource || "" }
                             Column { anchors.left: parent.left; anchors.leftMargin: 62
                                      anchors.right: parent.right
                                      anchors.rightMargin: 260
@@ -760,7 +847,8 @@ GlassWindow {
                             delegate: Item { id: updRow; required property var modelData
                                 width: pageCol.width; height: 68
                                 AppTile { x: 6; anchors.verticalCenter: parent.verticalCenter
-                                          name: updRow.modelData.name }
+                                          name: updRow.modelData.name
+                                          iconSource: updRow.modelData.iconSource || "" }
                                 Column { anchors.left: parent.left; anchors.leftMargin: 62
                                          anchors.verticalCenter: parent.verticalCenter
                                          spacing: 2
@@ -951,6 +1039,21 @@ GlassWindow {
                                    text: Store.aurHelper
                                        ? qsTr("Search with the aur: prefix (via %1). AUR packages build from source — always review the PKGBUILD; they are not supported by Arch or Vision.").arg(Store.aurHelper)
                                        : qsTr("No AUR helper (yay/paru) installed — AUR search is unavailable, nothing is faked.") } } }
+                    GroupedSection { width: parent.width; title: qsTr("AppStream metadata")
+                        Column { width: parent.width; spacing: 8
+                                 topPadding: 12; bottomPadding: 12
+                                 leftPadding: 14; rightPadding: 14
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: Store.appStreamStatus }
+                            Text { width: parent.width - 28; wrapMode: Text.Wrap
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout; lineHeight: 1.35
+                                   text: qsTr("Names, icons, screenshots and categories are merged from local metainfo files, Flatpak appstream catalogs and app-info caches. Apps without metadata show package data only — nothing is invented.") }
+                            GlassButton { label: qsTr("Rescan Metadata")
+                                          enabled: !Store.busy
+                                          onClicked: Store.refreshAppStream() } } }
                     GroupedSection { width: parent.width; title: qsTr("Add a Flatpak source")
                         Column { width: parent.width; spacing: 10
                                  topPadding: 12; bottomPadding: 12
@@ -1054,12 +1157,16 @@ GlassWindow {
 
     // ---- Install confirm sheet ----
     GlassSheet { id: installSheet; title: qsTr("Install")
-        sheetWidth: 480; sheetHeight: 300
+        sheetWidth: 480
+        sheetHeight: win.pendingInstall && win.pendingInstall.screenshot
+                     ? 440 : 320
         Column { spacing: 14; width: parent.width
             Row { width: parent.width; spacing: 14
                 AppTile { width: 56; height: 56; radius: 14
                     anchors.verticalCenter: parent.verticalCenter
-                    name: win.pendingInstall ? win.pendingInstall.name : "" }
+                    name: win.pendingInstall ? win.pendingInstall.name : ""
+                    iconSource: win.pendingInstall
+                                ? (win.pendingInstall.iconSource || "") : "" }
                 Column { width: parent.width - 70; spacing: 3
                     anchors.verticalCenter: parent.verticalCenter
                     Text { width: parent.width; elide: Text.ElideRight
@@ -1085,6 +1192,27 @@ GlassWindow {
                 color: Theme.muted; font.family: Theme.font
                 font.pixelSize: Theme.fontSize; lineHeight: 1.35
                 maximumLineCount: 3; elide: Text.ElideRight }
+            Rectangle { width: parent.width; height: 150; radius: 12
+                        clip: true; color: Theme.grouped
+                        visible: !!(win.pendingInstall
+                                    && win.pendingInstall.screenshot)
+                Image { anchors.fill: parent
+                        source: win.pendingInstall
+                                ? (win.pendingInstall.screenshot || "") : ""
+                        fillMode: Image.PreserveAspectCrop
+                        asynchronous: true; cache: true } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   visible: !!(win.pendingInstall
+                               && ((win.pendingInstall.categories
+                                    && win.pendingInstall.categories.length > 0)
+                                   || win.pendingInstall.developer))
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: win.pendingInstall
+                         ? [(win.pendingInstall.categories || []).join(" · "),
+                            win.pendingInstall.developer || ""]
+                           .filter(function(x) { return !!x }).join(" — ")
+                         : "" }
             Rectangle { width: parent.width; radius: 12
                 color: Theme.grouped
                 height: installNoteText.implicitHeight + 24
