@@ -363,6 +363,77 @@ int main(int argc, char** argv) {
     expect(!sys.setDisplayMode("eDP-1", "1"),
            "row switched off refuses apply again");
 
+    // Focus Allowed people + Focus filters: a listed sender
+    // breaks through, a filtered app is held even when
+    // time-sensitive and naming an allowed person, critical
+    // from a filtered app still banners.
+    sharedSet("focus/activeMode", "dnd");
+    sharedSet("focus/dnd/allowedPeople",
+              QStringList{QStringLiteral("Mum")});
+    sharedSet("focus/dnd/filteredApps",
+              QStringList{QStringLiteral("Chatty")});
+    sharedSet("focus/dnd/timeSensitive", true);
+    spin(800); // watcher/tick reloads Focus
+    const int bannersBeforeFocus = server.banners().size();
+    server.notify("Messages", 0, "", "Mum", "dinner?",
+                  {}, {{"urgency", 1}}, -1);
+    expect(server.banners().size() == bannersBeforeFocus + 1,
+           "allowed person breaks through Focus");
+    server.notify("Chatty", 0, "", "Mum", "ping", {},
+                  {{"urgency", 1},
+                   {"category", "im.received"}}, -1);
+    expect(server.banners().size() == bannersBeforeFocus + 1,
+           "filtered app held despite person + time-sensitive");
+    server.notify("Chatty", 0, "", "Alarm", "wake", {},
+                  {{"urgency", 2}}, -1);
+    expect(server.banners().size() == bannersBeforeFocus + 2,
+           "critical from filtered app still banners");
+    server.notify("Messages", 0, "", "Stranger", "hi", {},
+                  {{"urgency", 1}}, -1);
+    expect(server.banners().size() == bannersBeforeFocus + 2,
+           "unlisted sender held by Focus");
+    sharedSet("focus/activeMode", "");
+    spin(800);
+
+    // True Tone: lux -> NightColor temperature, off restores
+    // the prior NightColor state, no sensor = no change.
+    const QString ttRoot = conf + "/tt-fixture";
+    writeFile(ttRoot + "/iio/iio:device0/in_illuminance_input",
+              "10\n");
+    writeFile(ttRoot + "/config/kwinrc",
+              "[NightColor]\nActive=false\nMode=Automatic\n"
+              "NightTemperature=4500\n");
+    qputenv("GLASS_SHELL_IIO_ROOT", (ttRoot + "/iio").toUtf8());
+    qputenv("GLASS_SHELL_CONFIG_ROOT",
+            (ttRoot + "/config").toUtf8());
+    sharedSet("customize/displays-true-tone", true);
+    expect(sys.applyTrueTone(), "true tone applies from lux");
+    QFile ttKwinrc(ttRoot + "/config/kwinrc");
+    QString kwinText;
+    if (ttKwinrc.open(QIODevice::ReadOnly))
+        kwinText = QString::fromUtf8(ttKwinrc.readAll());
+    expect(kwinText.contains("Active=true")
+               && kwinText.contains("Mode=Constant")
+               && kwinText.contains("NightTemperature=4737"),
+           "true tone wrote 4737K for 10 lux");
+    expect(!sys.applyTrueTone(),
+           "true tone hysteresis: same lux does not re-apply");
+    sharedSet("customize/displays-true-tone", false);
+    expect(sys.applyTrueTone(), "true tone off restores");
+    ttKwinrc.close();
+    kwinText.clear();
+    if (ttKwinrc.open(QIODevice::ReadOnly))
+        kwinText = QString::fromUtf8(ttKwinrc.readAll());
+    expect(kwinText.contains("Active=false")
+               && kwinText.contains("Mode=Automatic")
+               && kwinText.contains("NightTemperature=4500"),
+           "prior NightColor state restored");
+    qputenv("GLASS_SHELL_IIO_ROOT",
+            (ttRoot + "/no-sensor").toUtf8());
+    sharedSet("customize/displays-true-tone", true);
+    expect(!sys.applyTrueTone(), "no sensor: true tone inert");
+    sharedSet("customize/displays-true-tone", false);
+
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }
