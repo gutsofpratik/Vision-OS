@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Code
+Comment=Code editor with line numbers and local run
+Exec=glass-code
+Icon=org.glassos.Code
+Terminal=false
+Categories=Development;IDE;TextEditor;
