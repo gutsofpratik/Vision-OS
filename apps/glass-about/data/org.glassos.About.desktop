@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=About
+Comment=Real system information about this Vision OS device
+Exec=glass-about
+Icon=org.glassos.About
+Terminal=false
+Categories=System;Utility;
