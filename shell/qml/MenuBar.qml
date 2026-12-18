@@ -86,6 +86,9 @@ Window {
                                       true)
         win.showSearch = win.pref("menu-bar-search", true)
         clock.tick()
+        clockTimer.interval = win.clockSeconds ? 1000
+                              : 60050 - (Date.now() % 60000)
+        clockTimer.restart()
     }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
@@ -288,14 +291,34 @@ Window {
                onActivated: win.moveHighlight(1) }
     Shortcut { sequence: "Up"; enabled: win.openMenu !== ""
                onActivated: win.moveHighlight(-1) }
+    // Left/Right with no submenu to open/close track across the
+    // titles (mac menu keyboard grammar); previously they were dead
+    // keys unless the highlighted row happened to have a submenu.
+    function trackTitle(dir) {
+        var i = win.titles.indexOf(win.openMenu)
+        if (i < 0) return
+        i = (i + dir + win.titles.length) % win.titles.length
+        win.openMenu = win.titles[i]
+        var title = titleRow.children[i]
+        if (title) { win.menuX = 12 + title.x
+                     win.titlePillX = 12 + title.x
+                     win.titlePillW = title.width
+                     win.titlePillShown = true }
+        if (win.highlight >= win.itemsFor(win.openMenu).length)
+            win.highlight = -1
+    }
     Shortcut { sequence: "Right"; enabled: win.openMenu !== ""
                onActivated: {
                    var it = win.itemsFor(win.openMenu)[win.highlight]
-                   if (it && it.submenu) win.openSubmenu(it, win.highlight)
+                   if (win.submenu.length === 0 && it && it.submenu)
+                       win.openSubmenu(it, win.highlight)
+                   else if (win.submenu.length === 0) win.trackTitle(1)
                } }
-    Shortcut { sequence: "Left"; enabled: win.submenu.length > 0
-               onActivated: { win.submenu = []; win.submenuFor = ""
-                              win.subHighlight = -1 } }
+    Shortcut { sequence: "Left"; enabled: win.openMenu !== ""
+               onActivated: if (win.submenu.length > 0) {
+                                win.submenu = []; win.submenuFor = ""
+                                win.subHighlight = -1
+                            } else win.trackTitle(-1) }
     Shortcut { sequence: "Return"; enabled: win.openMenu !== ""
                onActivated: {
                    if (win.submenu.length > 0 && win.subHighlight >= 0) {
@@ -483,9 +506,18 @@ Window {
                                + " AP"
                            text = Qt.formatDateTime(new Date(), fmt) }
                        Component.onCompleted: tick()
-                       Timer { interval: win.clockSeconds ? 1000 : 10000
-                               running: true; repeat: true
-                               onTriggered: clock.tick() }
+                       // Wake on the minute boundary (+50ms slack):
+                       // a flat 10s poll showed the old minute for
+                       // up to 10s after it rolled over.
+                       Timer { id: clockTimer; running: true; repeat: true
+                               interval: win.clockSeconds ? 1000
+                                   : 60050 - (Date.now() % 60000)
+                               onTriggered: { clock.tick()
+                                   // Re-phase every fire: a fixed
+                                   // interval drifts off the boundary.
+                                   if (!win.clockSeconds)
+                                       clockTimer.interval =
+                                           60050 - (Date.now() % 60000) } }
                        } } }
         }
     GlassPanel { id: menuPanel
