@@ -647,7 +647,7 @@ GlassWindow {
                                                 readonly property var palette:
                                                     ["#0a84ff", "#30d5c8", "#bf5af2",
                                                      "#ff9f0a", "#64d2ff", "#30d158"]
-                                                width: Math.max(64, Math.min(340,
+                                                width: Math.max(112, Math.min(340,
                                                     44 + Math.log2(Math.max(1,
                                                         modelData.sizeBytes
                                                         / 1073741824)) * 28))
