@@ -103,3 +103,50 @@ General/Missing/Sound/Wi-Fi — verified per file). Exact misalignments:
    coordinator): header left-padding 14. Affects every app using it
    (Settings ×70, Reminders ×5, Store ×2).
 8. **SettingsRow detail rows are still 44** — 13 + 1 + 11 fits, but with
+   Devanagari line height it will clip (27-R18 wants 26–28 px label rows;
+   detail rows should grow to 48). Row label has no right constraint —
+   long labels run under the control.
+9. **Literal font sizes:** pane title 15 (`Main.qml:181`, = title3 token),
+   BackendError 12 (= callout). Tokenise.
+10. **Card radius spread inside Settings:** grouped 14, preview cards 12
+    (Appearance 168×108, Displays 196×118, Wallpaper 172×104, General
+    210×76), BackendError 12, password card 18, sidebar rows 9, search
+    results 10, popup buttons 14 (28 high — button token is 30). Preview
+    cards at 12 vs grouped 14 reads as two systems; unify previews to 14
+    or document 12 as the media-card radius everywhere (Files/Photos use
+    12 too — that is actually a consistent media radius; write it down).
+11. **Swatch rows:** accent/folder swatches 24×24 spacing 9 (off-scale;
+    8 or 10), accent radius 12 (circle) vs folder radius 7 — same row
+    height, different corner language; appearance card label dot 15 r7.5.
+12. **Wi-Fi header card:** icon 34 @ left 14/top 14, text left 60/top 12 —
+    text top 2 px above icon top; right margin 76 reserved for toggle
+    (toggle is 44 + 14 = 58; 18 px dead space). Height 74 vs General hero
+    rows (56 icon, no card) — two hero patterns.
+13. **ExtraPanes hero rows** (Users/Privacy/etc.): 56×56 r14 icon, gap 16,
+    title2 + 13 — consistent ×5 ✓, but General hero icon glyph 30 vs Extra
+    glyph 28 inside the same 56 box.
+14. **Storage bar** height 14 r7, legend dots 9 r4.5, spacing 16/6 — fine
+    alone, but bar left/right 14 inside a card whose rows also inset 14 ✓.
+15. **Password card** radius 18 pad 20, label column width 170, field
+    260×28 r8 — field height 28 vs button 30 vs popup button 28: three
+    control heights in one pane.
+16. **Motion:** only 1 `Behavior` in all of Settings (sidebar colour);
+    68 toggles / 11 sliders / 6 segmented are the glass-ui versions
+    (toggle thumb 180 OutCubic ✓-ish, slider thumb overflows, segmented
+    pill teleports + reflows). Swap to Team8 controls (§9) — same API.
+17. `PlaceholderPane` is dead code (`visible: false` permanently) and
+    `PaneIcon` glyph canvas is fixed 16 px at chip sizes 22/26/34 —
+    glyph-to-chip ratio changes per context.
+
+
+## Wiring (Settings)
+
+1. Register Team8Motion/Team8Controls in glass-ui (DESIGN_ALIGNMENT_ALL §8.1).
+2. `Main.qml`: pane stack → `Team8Motion` host (`currentIndex` from
+   `win.pane`, `goBack` = pop −1, forward = push +1); remove per-pane
+   `visible`/`anchors.fill`; search results stay instant swap (27-A01).
+3. Sidebar: width 242 → 232; `Team8Motion.SelectionPill` behind rows;
+   drop per-row accent fill, keep white selected text.
+4. Swap 68 toggles / 11 sliders / 6 segmented to Team8 controls (same API).
+5. Fix list §3 items 3–15 in panes/glass-ui; QA: interrupt reverse at
+   25/50/75 %, RM mid-flight, dark+light screenshots.
