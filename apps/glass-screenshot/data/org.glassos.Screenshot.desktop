@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Screenshot
+Comment=Capture full screen, window or region
+Exec=glass-screenshot %f
+Icon=org.glassos.Screenshot
+Terminal=false
+Categories=Utility;
+MimeType=image/png;image/jpeg;
