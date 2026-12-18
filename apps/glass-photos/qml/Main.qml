@@ -11,6 +11,17 @@ import GlassPhotos
 // no fake EXIF: every number shown comes from the file/header.
 GlassWindow {
     id: win
+    // True when no control holds keyboard focus (root item / no
+    // Accessible role), so bare-key shortcuts may fire; a focused
+    // button/field/segmented owns Space/Return/arrows instead
+    // (Shortcut otherwise wins over the focused item's Keys).
+    function focusIsBare() { return win.roleOf(win.activeFocusItem)
+                                    === Accessible.NoRole }
+    function roleOf(item: Item): int {
+        // qmllint disable plugin
+        return item ? item.Accessible.role : Accessible.NoRole
+        // qmllint enable plugin
+    }
     width: 1180; height: 760; minimumWidth: 900; minimumHeight: 600; visible: true; title: qsTr("Photos")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -1478,27 +1489,33 @@ GlassWindow {
         }
     }
 
-    Shortcut { sequence: "Left"; enabled: !!win.current
+    Shortcut { sequence: "Left"; enabled: !!win.current && win.focusIsBare()
                onActivated: win.step(-1) }
-    Shortcut { sequence: "Right"; enabled: !!win.current
+    Shortcut { sequence: "Right"; enabled: !!win.current && win.focusIsBare()
                onActivated: win.step(1) }
     Shortcut { sequence: "Escape"; enabled: !!win.current
                onActivated: win.current = "" }
+    Shortcut { sequence: "Escape"
+               enabled: !win.current && win.query.length > 0
+                        && !newAlbumSheet.visible && !trashDialog.shown
+               onActivated: searchPill.text = "" }
     Shortcut { sequence: "Return"
                enabled: !win.current && win.gridSection && win.selected.length > 0
-                        && (win.activeFocusItem === null
-                            || win.activeFocusItem.objectName !== "localFocus")
+                        && win.focusIsBare()
                onActivated: win.openPhoto(win.selected) }
     Shortcut { sequence: "Ctrl+R"; onActivated: Photos.refresh() }
-    Shortcut { sequence: "Left"; enabled: !win.current && win.gridSection
+    Shortcut { sequence: "Left"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare()
                onActivated: win.moveSelection(-1) }
-    Shortcut { sequence: "Right"; enabled: !win.current && win.gridSection
+    Shortcut { sequence: "Right"
+               enabled: !win.current && win.gridSection
+                        && !searchPill.focused && win.focusIsBare()
                onActivated: win.moveSelection(1) }
     Shortcut { sequence: "Space"
                enabled: !win.current && win.gridSection && win.selected.length > 0
                         && !searchPill.focused && !newAlbumSheet.visible
-                        && (win.activeFocusItem === null
-                            || win.activeFocusItem.objectName !== "localFocus")
+                        && win.focusIsBare()
                onActivated: win.openPhoto(win.selected) }
     Shortcut { sequence: "Ctrl+I"
                onActivated: win.panel = win.panel === "info" ? "" : "info" }
