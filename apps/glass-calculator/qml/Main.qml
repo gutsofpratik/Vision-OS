@@ -1147,7 +1147,7 @@ GlassWindow {
                 Column { anchors.fill: parent; spacing: 10
                     Text { id: notesIntro; width: parent.width
                            wrapMode: Text.Wrap
-                           text: qsTr("Type one calculation per line — answers appear on the right. “rent = 12400” names a variable for the lines below. Other lines stay as notes.")
+                           text: qsTr("Type one calculation per line — answers appear on the right. “rent = 12400” names a variable for the lines below, and “5 km in mi” converts units. Other lines stay as notes.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     Rectangle { width: parent.width
