@@ -82,7 +82,7 @@ Item {
             scale: area.pressed ? 1.14 : 1.0
             Behavior on scale { SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
-            border.color: root.activeFocus ? Theme.accent : Theme.hairline
+            border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
             border.width: root.activeFocus ? 2 : 1
             Behavior on x { enabled: !area.pressed
                 SpringAnimation { spring: Theme.springSnap
