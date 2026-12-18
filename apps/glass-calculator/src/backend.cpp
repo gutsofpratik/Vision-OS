@@ -267,3 +267,137 @@ QString CalcBackend::format(double v) const {
     double a = std::fabs(v);
     if (a >= 1e15 || a < 1e-9) {
         QString s = QString::number(v, 'e', 9);
+        int epos = s.indexOf('e');
+        QString mant = s.left(epos), expo = s.mid(epos);
+        while (mant.contains('.') && mant.endsWith('0')) mant.chop(1);
+        if (mant.endsWith('.')) mant.chop(1);
+        return mant + expo;
+    }
+    // 12 significant digits, grouped, no trailing-zero noise.
+    QString s = QString::number(v, 'g', 12);
+    if (s.contains('e') || s.contains('E')) {
+        // 'g' switches to exponent form at 12 digits (999999999999999
+        // -> "1e+15"); in the plain range, expand and group instead.
+        const int decimals = qBound(0, 11 - int(std::floor(std::log10(a))), 12);
+        QString grouped = QLocale(QLocale::English).toString(v, 'f', decimals);
+        if (grouped.contains('.')) {
+            while (grouped.endsWith('0')) grouped.chop(1);
+            if (grouped.endsWith('.')) grouped.chop(1);
+        }
+        return grouped;
+    }
+    bool ok = false; double back = s.toDouble(&ok);
+    if (!ok) return s;
+    int decimals = 0;
+    if (s.contains('.')) decimals = int(s.size() - s.indexOf('.') - 1);
+    QLocale loc(QLocale::English);
+    QString grouped = loc.toString(back, 'f', decimals);
+    if (grouped.contains('.')) {
+        while (grouped.endsWith('0')) grouped.chop(1);
+        if (grouped.endsWith('.')) grouped.chop(1);
+    }
+    return grouped;
+}
+QVariant CalcBackend::evaluateEx(const QString& e, bool degrees, bool record) {
+    QString trimmed = e.trimmed();
+    if (trimmed.size() > 4096)
+        return QVariant(QVariantMap{{QStringLiteral("ok"), false},
+            {QStringLiteral("error"), QStringLiteral("expression is too long")}});
+    if (trimmed.isEmpty())
+        return QVariant(QVariantMap{{QStringLiteral("ok"), false},
+            {QStringLiteral("error"), QStringLiteral("type an expression first")}});
+    Parser p; p.s = e; p.degrees = degrees; p.ans = m_ans; p.hasAns = m_hasAns;
+    double v = p.expr(); p.ws();
+    if (p.ok && p.i != e.size()) p.fail(QStringLiteral("unexpected trailing characters"));
+    if (p.ok && !std::isfinite(v)) p.fail(QStringLiteral("result is out of range"));
+    if (!p.ok) {
+        if (record) { m_error = p.why; emit changed(); }
+        return QVariant(QVariantMap{{QStringLiteral("ok"), false},
+            {QStringLiteral("error"), p.why}});
+    }
+    if (record) {
+        m_error.clear(); m_ans = v; m_hasAns = true;
+        pushTape(trimmed, format(v), QStringLiteral("calc"));
+        save(); emit changed();
+    }
+    return QVariant(QVariantMap{{QStringLiteral("ok"), true},
+        {QStringLiteral("value"), v}, {QStringLiteral("text"), format(v)}});
+}
+double CalcBackend::evaluate(const QString& e) {
+    QVariantMap r = evaluateEx(e, false, true).toMap();
+    return r.value("ok").toBool() ? r.value("value").toDouble() : 0.0;
+}
+void CalcBackend::memoryClear() { m_memory = 0; save(); emit changed(); }
+void CalcBackend::memoryStore(double v) { m_memory = v; save(); emit changed(); }
+void CalcBackend::memoryAdd(double v) { m_memory += v; save(); emit changed(); }
+void CalcBackend::memorySubtract(double v) { m_memory -= v; save(); emit changed(); }
+void CalcBackend::clearTape() { m_entries.clear(); save(); emit changed(); }
+void CalcBackend::removeTape(int index) {
+    if (index >= 0 && index < m_entries.size()) {
+        m_entries.removeAt(index); save(); emit changed(); } }
+QStringList CalcBackend::categories() const {
+    return {QStringLiteral("Length"), QStringLiteral("Mass"),
+            QStringLiteral("Temperature"), QStringLiteral("Volume"),
+            QStringLiteral("Area"), QStringLiteral("Speed"), QStringLiteral("Time"),
+            QStringLiteral("Data"), QStringLiteral("Pressure"),
+            QStringLiteral("Energy"), QStringLiteral("Power"), QStringLiteral("Angle")};
+}
+QStringList CalcBackend::units(const QString& category) const {
+    QStringList out;
+    for (const Unit& u : table().value(category)) out << u.symbol;
+    return out;
+}
+QString CalcBackend::unitName(const QString& category, const QString& unit) const {
+    for (const Unit& u : table().value(category))
+        if (u.symbol == unit) return u.name;
+    return unit;
+}
+QVariant CalcBackend::convertEx(double value, const QString& category,
+                                const QString& from, const QString& to, bool record) {
+    auto bad = [&](const QString& w) {
+        if (record) { m_error = w; emit changed(); }
+        return QVariant(QVariantMap{{QStringLiteral("ok"), false},
+            {QStringLiteral("error"), w}}); };
+    QVector<Unit> us = table().value(category);
+    const Unit *fu = nullptr, *tu = nullptr;
+    for (const Unit& u : us) {
+        if (u.symbol == from) fu = &u;
+        if (u.symbol == to) tu = &u;
+    }
+    if (!fu || !tu) return bad(QStringLiteral("unknown category or unit"));
+    double result = category == QStringLiteral("Temperature")
+        ? fromCelsius(toCelsius(value, from), to)
+        : value * fu->factor / tu->factor;
+    if (!std::isfinite(result)) return bad(QStringLiteral("result is not finite"));
+    QString text = QStringLiteral("%1 %2 = %3 %4").arg(format(value), from,
+                                                       format(result), to);
+    double one = category == QStringLiteral("Temperature")
+        ? fromCelsius(toCelsius(1, from), to) : fu->factor / tu->factor;
+    QString formula = category == QStringLiteral("Temperature")
+        ? QStringLiteral("affine scale — offset and ratio both apply")
+        : QStringLiteral("1 %1 = %2 %3").arg(from, format(one), to);
+    if (record) {
+        m_error.clear();
+        pushTape(QStringLiteral("%1 %2 → %3").arg(format(value), from, to),
+                 QStringLiteral("%1 %2").arg(format(result), to),
+                 QStringLiteral("convert"));
+        save(); emit changed();
+    }
+    return QVariant(QVariantMap{{QStringLiteral("ok"), true},
+        {QStringLiteral("value"), result}, {QStringLiteral("text"), text},
+        {QStringLiteral("formula"), formula}});
+}
+QVariant CalcBackend::convert(double value, const QString& category,
+                              const QString& from, const QString& to) {
+    return convertEx(value, category, from, to, true);
+}
+bool CalcBackend::copyText(const QString& text) {
+    QClipboard* clip = QGuiApplication::clipboard();
+    if (!clip) return false;
+    clip->setText(text);
+    return true;
+}
+QString CalcBackend::clipboardText() const {
+    QClipboard* clip = QGuiApplication::clipboard();
+    return clip ? clip->text() : QString();
+}
