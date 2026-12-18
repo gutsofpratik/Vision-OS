@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Voice Memos
+Comment=Record voice memos with PipeWire or ALSA
+Exec=glass-recorder
+Icon=org.glassos.VoiceMemos
+Terminal=false
+Categories=AudioVideo;Audio;Recorder;
