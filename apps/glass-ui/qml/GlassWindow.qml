@@ -128,3 +128,177 @@ Window {
             else if (actionId === "zoom") win.toggleMaximised()
             else if (actionId === "fullscreen") win.toggleFullScreen()
             else if (actionId === "back") win.backRequested()
+            else if (actionId === "about") aboutDialog.open()
+            else if ((actionId === "undo" || actionId === "redo")
+                     && (win.canUndo || win.canRedo)) {
+                // App declared undo: it owns it via the signals.
+                if (actionId === "undo") win.undoRequested()
+                else win.redoRequested()
+            }
+            else if (win._editFallback(actionId)) { /* handled */ }
+            else if (actionId === "undo") win.undoRequested()
+            else if (actionId === "redo") win.redoRequested()
+            else win.menuAction(actionId)
+        }
+    }
+    // Built-in About (Help > About <app> + app-name menu): one dialog
+    // for every app, no per-app code. Honest text, no fake version.
+    GlassDialog {
+        id: aboutDialog
+        title: win.appName !== "" ? win.appName : win.title
+        glyph: "◉"
+        message: qsTr("A Vision app. Part of the macOS-first, "
+                      + "original-design Glass desktop.")
+        confirmLabel: qsTr("OK")
+        showCancel: false
+    }
+    signal edgeRevealRequested(string edge)
+    signal edgeRevealEnded(string edge)
+
+    // Exact-rect restore bookkeeping.
+    property var _normalRect: null     // {x,y,width,height} before maximise
+    property var _preFullRect: null
+    property bool _preFullWasMaximised: false
+    function _rect() { return { x: win.x, y: win.y,
+                                width: win.width, height: win.height } }
+    function _restore(r) {
+        win.showNormal()
+        if (r) { // size always applies; x/y apply where the compositor
+                 // allows client placement (KWin also remembers it)
+            win.width = r.width; win.height = r.height
+            win.x = r.x; win.y = r.y
+        }
+    }
+
+    function toggleMaximised() {
+        if (win.isFullScreen) { win.exitFullScreen(); return }
+        if (!win.resizable) return
+        if (win.isMaximised) win._restore(win._normalRect)
+        else { win._normalRect = win._rect(); win.showMaximized() }
+    }
+    function fillWorkArea() {
+        if (!win.resizable) return
+        if (win.isFullScreen) { // land maximised, keep exact-restore state
+            win._preFullWasMaximised = true
+            win.showMaximized(); return
+        }
+        if (!win.isMaximised) win._normalRect = win._rect()
+        win.showMaximized()
+    }
+    function zoomWindow() { win.fillWorkArea() }
+    function fullScreen() {
+        if (win.isFullScreen || !win.resizable) return
+        win._preFullWasMaximised = win.isMaximised
+        win._preFullRect = win.isMaximised ? win._normalRect : win._rect()
+        win.showFullScreen()
+    }
+    function exitFullScreen() {
+        if (!win.isFullScreen) return
+        if (win._preFullWasMaximised) win.showMaximized()
+        else win._restore(win._preFullRect)
+    }
+    function toggleFullScreen() {
+        if (win.isFullScreen) win.exitFullScreen()
+        else win.fullScreen()
+    }
+    Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
+    Shortcut { sequence: "Escape"; enabled: win.isFullScreen
+               onActivated: win.exitFullScreen() }
+
+    // --- Entrance / minimise / close motion (see header spec) ----------
+    ParallelAnimation {
+        id: entranceAnim
+        NumberAnimation { target: win.contentItem; property: "opacity"
+                          from: 0; to: 1; duration: Theme.springMs
+                          easing.type: Easing.OutCubic }
+        NumberAnimation { target: win.contentItem; property: "scale"
+                          from: 0.985; to: 1; duration: Theme.springMs
+                          easing.type: Easing.OutCubic }
+    }
+    ParallelAnimation {
+        id: exitAnim
+        property string action: "" // "minimise" | "close"
+        NumberAnimation { target: win.contentItem; property: "opacity"
+                          to: 0; easing.type: Easing.OutCubic
+                          duration: exitAnim.action === "close" ? 140 : 160 }
+        NumberAnimation { target: win.contentItem; property: "scale"
+                          easing.type: Easing.OutCubic
+                          to: exitAnim.action === "close" ? 0.98 : 0.96
+                          duration: exitAnim.action === "close" ? 140 : 160 }
+        NumberAnimation { target: win.contentItem; property: "y"
+                          easing.type: Easing.OutCubic
+                          to: exitAnim.action === "close" ? 0 : 28
+                          duration: exitAnim.action === "close" ? 140 : 160 }
+        onFinished: {
+            if (exitAnim.action === "minimise") {
+                win.showMinimized()
+                win._resetContentTransform()
+            } else if (exitAnim.action === "close") {
+                win._closeApproved = true
+                win.close()
+            }
+            exitAnim.action = ""
+        }
+    }
+    function _resetContentTransform() {
+        win.contentItem.opacity = 1; win.contentItem.scale = 1
+        win.contentItem.y = 0
+    }
+    function _exitWith(action) {
+        if (!win.animateTransitions || Theme.reduceMotion) {
+            if (action === "minimise") win.showMinimized()
+            else { win._closeApproved = true; win.close() }
+            return
+        }
+        entranceAnim.stop()
+        exitAnim.stop() // interruptible: retarget from current values
+        exitAnim.action = action
+        exitAnim.start()
+    }
+    function minimiseWindow() { win._exitWith("minimise") }
+    function closeWindow() { win._exitWith("close") }
+    // Optional app guard: return false to veto a close (unsaved work).
+    // Preferred over overriding onClosing, which would replace the
+    // motion interception below.
+    property var closeGuard: null
+    property bool _closeApproved: false
+    onClosing: function(close) {
+        // Guard first: an approved (post-animation) close must still
+        // be vetoable, and a veto restores the faded-out content.
+        if (win.closeGuard && !win.closeGuard()) {
+            close.accepted = false
+            win._closeApproved = false
+            win._resetContentTransform()
+            return
+        }
+        if (win._closeApproved) { win._closeApproved = false; return }
+        if (!win.animateTransitions || Theme.reduceMotion
+                || !win.visible
+                || win.visibility === Window.Minimized) return
+        // Animate first, then really close (exitAnim sets approved).
+        // A second close() during the exit just retargets it.
+        close.accepted = false
+        win._exitWith("close")
+    }
+    Component.onCompleted: {
+        win.contentItem.transformOrigin = Item.Center
+        if (win.animateTransitions && !Theme.reduceMotion && win.visible)
+            entranceAnim.start()
+    }
+    property int _prevVisibility: Window.Hidden
+    onVisibilityChanged: {
+        // Restore from Dock/minimise gets the entrance motion too
+        // (visible never toggles for minimise, so onVisibleChanged
+        // alone missed it in every app).
+        const was = win._prevVisibility
+        win._prevVisibility = win.visibility
+        if (was === Window.Minimized
+                && win.visibility !== Window.Minimized
+                && win.animateTransitions && !Theme.reduceMotion
+                && !exitAnim.running) {
+            win._resetContentTransform()
+            entranceAnim.start()
+        }
+    }
+    onVisibleChanged: {
+        // Re-showing a window closed via closeWindow() must not come
