@@ -317,3 +317,176 @@ hungry|भूखा|bhookha|भुकेलेला|bhukelelaa
 thirsty|प्यासा|pyaasa|तहानलेला|tahaanlelaa
 weather|मौसम|mausam|हवामान|havaamaan
 winter|सर्दी|sardi|हिवाळा|hivaalaa
+summer|गर्मी|garmi|उन्हाळा|unhaalaa
+spring|बसंत|basant||
+autumn|पतझड़|patjhad|शरद|sharad
+airport|हवाई अड्डा|havaai adda|विमानतळ|vimaantal
+station|स्टेशन|station|स्थानक|sthaanak
+hotel|होटल|hotel||
+ticket|टिकट|tikat|तिकीट|tikeet
+map|नक्शा|naksha||
+key|चाबी|chaabi|किल्ली|killi
+bag|बैग|bag|पिशवी|pishvi
+clothes|कपड़े|kapde||
+shoes|जूते|joote|बूट|boot
+eye|आँख|aankh|डोळा|dolaa
+hand|हाथ|haath||
+head|सिर|sir|डोकं|doka
+heart|दिल|dil|हृदय|hriday
+body|शरीर|shareer||
+life|ज़िंदगी|zindagi|आयुष्य|aayushya
+world|दुनिया|duniya|जग|jag
+country|देश|desh||
+india|भारत|bhaarat||
+hindi|हिंदी|hindi||
+marathi|मराठी|maraathi||
+english|अंग्रेज़ी|angrezi|इंग्रजी|ingraji
+friendship|दोस्ती|dosti|मैत्री|maitri
+peace|शांति|shaanti||
+truth|सत्य|satya||
+dream|सपना|sapna|स्वप्न|svapna
+hope|उम्मीद|ummeed|आशा|aashaa
+fear|डर|dar|भीती|bheeti
+anger|गुस्सा|gussa|राग|raag
+joy|खुशी|khushi|आनंद|aanand
+)DICT");
+        for (const QString& line : raw.split(QLatin1Char('\n'), Qt::SkipEmptyParts)) {
+            QStringList p = line.split(QLatin1Char('|'));
+            while (p.size() < 5) p << QString();
+            Entry e{p[0].trimmed(), p[1].trimmed(), p[2].trimmed(),
+                    p[3].trimmed(), p[4].trimmed()};
+            if (e.mr.isEmpty()) e.mr = e.hi;
+            if (e.mrRoman.isEmpty()) e.mrRoman = e.roman;
+            v << e;
+        }
+        return v;
+    }();
+    return list;
+}
+QString field(const Entry& e, const QString& lang) {
+    if (lang == QStringLiteral("hi")) return e.hi;
+    if (lang == QStringLiteral("mr")) return e.mr;
+    return e.en;
+}
+QString romanOf(const Entry& e, const QString& lang) {
+    if (lang == QStringLiteral("mr")) return e.mrRoman;
+    if (lang == QStringLiteral("hi")) return e.roman;
+    return QString();
+}
+// Lookup maps per source language. English keys are lower-case phrases;
+// hi/mr keys are Devanagari, and romanised spellings are accepted too
+// (first entry wins so "kal" -> tomorrow/yesterday stays deterministic:
+// the earlier dictionary entry is the answer, ambiguity is real).
+const QHash<QString, int>& indexFor(const QString& lang) {
+    static QHash<QString, QHash<QString, int>> cache;
+    auto it = cache.find(lang);
+    if (it != cache.end()) return it.value();
+    QHash<QString, int> m;
+    const auto& list = entries();
+    for (int i = 0; i < list.size(); ++i) {
+        QString key = field(list[i], lang).toLower();
+        if (!m.contains(key)) m.insert(key, i);
+        if (lang != QStringLiteral("en")) {
+            QString r = romanOf(list[i], lang).toLower();
+            if (!r.isEmpty() && !m.contains(r)) m.insert(r, i);
+        }
+    }
+    return cache.insert(lang, m).value();
+}
+bool isPunctOnly(const QString& w) {
+    for (QChar c : w) if (c.isLetterOrNumber()) return false;
+    return !w.isEmpty();
+}
+} // namespace
+
+TranslateBackend::TranslateBackend(QObject* parent) : QObject(parent) {
+    QSettings st;
+    auto load = [&](const QString& key) {
+        QVariantList out;
+        QJsonDocument doc = QJsonDocument::fromJson(st.value(key).toString().toUtf8());
+        for (const QJsonValue& v : doc.array()) {
+            QJsonObject o = v.toObject();
+            out << QVariantMap{{QStringLiteral("source"), o.value("source").toString()},
+                {QStringLiteral("target"), o.value("target").toString()},
+                {QStringLiteral("from"), o.value("from").toString()},
+                {QStringLiteral("to"), o.value("to").toString()}};
+        }
+        return out;
+    };
+    m_history = load(QStringLiteral("history"));
+    m_favourites = load(QStringLiteral("favourites"));
+}
+void TranslateBackend::save() const {
+    QSettings st;
+    auto dump = [&](const QString& key, const QVariantList& list) {
+        QJsonArray arr;
+        for (const QVariant& v : list) {
+            QVariantMap m = v.toMap(); QJsonObject o;
+            o["source"] = m.value("source").toString();
+            o["target"] = m.value("target").toString();
+            o["from"] = m.value("from").toString();
+            o["to"] = m.value("to").toString();
+            arr << o;
+        }
+        st.setValue(key, QString::fromUtf8(
+            QJsonDocument(arr).toJson(QJsonDocument::Compact)));
+    };
+    dump(QStringLiteral("history"), m_history);
+    dump(QStringLiteral("favourites"), m_favourites);
+}
+int TranslateBackend::entryCount() const { return int(entries().size()); }
+int TranslateBackend::phraseCount() const {
+    int n = 0;
+    for (const Entry& e : entries()) if (e.en.contains(QLatin1Char(' '))) ++n;
+    return n;
+}
+QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
+                                       const QString& to) const {
+    QStringList tokens = text.trimmed().split(
+        QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    const QHash<QString, int>& idx = indexFor(from);
+    QStringList out, romanOut, unknown;
+    QVariantList words;
+    int known = 0, total = 0;
+    static const QRegularExpression trail(QStringLiteral("[.,!?;:\"']+$"));
+    static const QRegularExpression lead(QStringLiteral("^[\"'(]+"));
+    for (int i = 0; i < tokens.size();) {
+        // Greedy longest phrase (up to 4 words), punctuation stripped
+        // from the edges of the span and re-attached afterwards.
+        bool matched = false;
+        for (int len = qMin(4, int(tokens.size()) - i); len >= 1; --len) {
+            QString span = tokens.mid(i, len).join(QLatin1Char(' '));
+            QString core = span;
+            core.remove(lead); core.remove(trail);
+            auto it = idx.constFind(core.toLower());
+            if (it == idx.constEnd()) continue;
+            const Entry& e = entries()[it.value()];
+            QString target = field(e, to);
+            // Capitalise sentence-initial English output.
+            if (to == QStringLiteral("en") && i == 0 && !target.isEmpty())
+                target[0] = target[0].toUpper();
+            QString suffix = span.mid(span.indexOf(core) + core.size());
+            out << target + suffix;
+            QString r = romanOf(e, to);
+            if (!r.isEmpty()) romanOut << r;
+            words << QVariantMap{{QStringLiteral("source"), span},
+                {QStringLiteral("target"), target + suffix},
+                {QStringLiteral("roman"), r}, {QStringLiteral("known"), true}};
+            ++known; ++total; i += len; matched = true; break;
+        }
+        if (matched) continue;
+        QString raw = tokens[i++];
+        if (isPunctOnly(raw)) {
+            if (!out.isEmpty()) out.last() += raw;
+            else out << raw;
+            continue;
+        }
+        // Numbers pass through untouched and count as known.
+        bool isNum = false; raw.toDouble(&isNum);
+        if (isNum) {
+            out << raw; romanOut << raw;
+            words << QVariantMap{{QStringLiteral("source"), raw},
+                {QStringLiteral("target"), raw}, {QStringLiteral("roman"), raw},
+                {QStringLiteral("known"), true}};
+            ++known; ++total; continue;
+        }
