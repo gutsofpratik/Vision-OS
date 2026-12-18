@@ -533,3 +533,124 @@ GlassWindow {
                                              && Reminders.lists.length > 1
                                     label: qsTr("Delete List"); danger: true
                                     onClicked: {
+                                        var wasSelected = win.mode === "list"
+                                            && win.selectedListId === win.editingListId
+                                        Reminders.removeList(win.editingListId)
+                                        win.listEditorOpen = false
+                                        if (wasSelected) win.mode = "all"
+                                    } }
+                                Text { visible: win.editingListId.length > 0
+                                       width: parent.width; wrapMode: Text.Wrap
+                                       text: qsTr("Deleting a list moves its reminders to your first list.")
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.subhead }
+                            }
+                        }
+                    } } }
+        }
+
+        // ================= Main list =================
+        Column {
+            width: parent.width - Theme.sidebarWidth - 16
+                   - (win.inspectorOpen ? 302 : 0)
+            height: parent.height; spacing: 0; topPadding: Theme.toolbarHeight
+            Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                  easing.type: Easing.OutCubic } }
+            Item { width: parent.width; height: 72
+                Column { anchors.left: parent.left
+                         anchors.leftMargin: Theme.margin
+                         anchors.verticalCenter: parent.verticalCenter
+                         spacing: 2
+                    Text { text: win.currentTitle(); color: win.currentColor()
+                           font.family: Theme.font
+                           font.pixelSize: Theme.title1
+                           font.weight: Font.DemiBold }
+                    Text { text: {
+                               var n = rowsRepeater.count
+                               var base = n === 1 ? qsTr("1 reminder")
+                                                  : qsTr("%1 reminders").arg(n)
+                               if (win.searchQuery.length > 0)
+                                   base += qsTr(" matching “%1”")
+                                               .arg(win.searchQuery)
+                               if (win.mode !== "completed"
+                                   && Reminders.overdueCount > 0)
+                                   base += qsTr(" · %1 overdue")
+                                               .arg(Reminders.overdueCount)
+                               return base
+                           }
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout } }
+                GlassGroup { anchors.right: parent.right
+                             anchors.rightMargin: Theme.margin
+                             anchors.verticalCenter: parent.verticalCenter
+                             visible: win.mode === "completed"
+                                      && Reminders.completedCount > 0
+                    GlassIconButton { icon: "trash"
+                                      label: qsTr("Clear completed")
+                                      onClicked: win.clearConfirmOpen = true } } }
+
+            Row { visible: win.mode !== "completed"
+                  x: Theme.margin; width: parent.width - Theme.margin * 2
+                  height: 44; spacing: 10
+                Rectangle { width: 22; height: 22; radius: 11
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "transparent"
+                            border.color: win.currentColor(); border.width: 2 }
+                GlassTextField { id: quickField
+                                 width: parent.width - 84
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 placeholder: win.mode === "today"
+                                     ? qsTr("New reminder due today")
+                                     : win.mode === "flagged"
+                                       ? qsTr("New flagged reminder")
+                                       : qsTr("New reminder")
+                                 onAccepted: win.quickAdd() }
+                GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                    GlassIconButton { icon: "plus"; label: qsTr("Add")
+                                      onClicked: win.quickAdd() } } }
+            Rectangle { anchors.left: parent.left
+                        anchors.leftMargin: Theme.margin + 32
+                        anchors.right: parent.right
+                        anchors.rightMargin: Theme.margin
+                        height: 1; color: Theme.separator }
+
+            Item { width: parent.width
+                   height: parent.height - 72 - 45
+                   EmptyState { visible: rowsRepeater.count === 0
+                                anchors.centerIn: parent
+                                icon: win.searchQuery.length > 0 ? "search"
+                                    : win.mode === "flagged" ? "star"
+                                    : win.mode === "completed" ? "check"
+                                    : win.mode === "scheduled" ? "clock"
+                                    : "calendar"
+                                title: win.emptyTitle()
+                                detail: win.emptyDetail() }
+                   Flickable { anchors.fill: parent; clip: true
+                               contentHeight: rowsCol.implicitHeight + 16
+                       Column { id: rowsCol
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: 12; anchors.rightMargin: 12
+                                Repeater {
+                                    id: rowsRepeater
+                                    model: { Reminders.items
+                                             return win.sortedRows(Reminders.filtered(
+                                                 win.mode, win.selectedListId,
+                                                 win.searchQuery)) }
+                                    Rectangle {
+                                        id: remRow
+                                        required property var modelData
+                                        required property int index
+                                        width: rowsCol.width
+                                        height: rowCol.implicitHeight + 20
+                                        radius: 10
+                                        color: win.selectedId === modelData.id
+                                            ? Theme.selection
+                                            : rowArea.containsMouse ? Theme.hover
+                                                                    : "transparent"
+                                        MouseArea { id: rowArea
+                                                    anchors.fill: parent
+                                                    hoverEnabled: true; z: -1
+                                                    acceptedButtons: Qt.LeftButton | Qt.RightButton
+                                                    onClicked: function(mouse) {
+                                                        win.selectedId = remRow.modelData.id
