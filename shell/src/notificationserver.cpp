@@ -1,5 +1,6 @@
 #include "notificationserver.h"
 #include <QDateTime>
+#include <QFileInfo>
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
 #include <QRegularExpression>
@@ -102,36 +103,114 @@ NotificationServer::Item* NotificationServer::find(uint id) {
     return nullptr;
 }
 
+static QString slugify(const QString& s) {
+    QString out;
+    for (const QChar c : s.toLower())
+        out += c.isLetterOrNumber() ? c : QLatin1Char('-');
+    while (out.contains(QStringLiteral("--")))
+        out.replace(QStringLiteral("--"), QStringLiteral("-"));
+    while (out.startsWith(QLatin1Char('-'))) out.remove(0, 1);
+    while (out.endsWith(QLatin1Char('-'))) out.chop(1);
+    return out;
+}
+// Settings lists first-party apps by short name ("Mail"); senders
+// report "Glass Mail" and/or a desktop entry ("glass-mail",
+// "org.glass.Mail"). Candidate slugs cover those spellings so the
+// per-app rows match the real sender; first explicit key wins.
+static QStringList policySlugs(const QString& appName,
+                               const QString& desktopEntry) {
+    QStringList raw{appName};
+    QString entry = desktopEntry;
+    if (entry.endsWith(QStringLiteral(".desktop"))) entry.chop(8);
+    raw << entry.section(QLatin1Char('/'), -1)
+        << entry.section(QLatin1Char('.'), -1);
+    QStringList out;
+    for (const QString& r : raw) {
+        const QString s = slugify(r);
+        if (s.isEmpty()) continue;
+        QStringList variants{s};
+        if (s.startsWith(QStringLiteral("glass-")))
+            variants << s.mid(6);
+        if (s.endsWith(QStringLiteral("-demo")))
+            variants << s.chopped(5);
+        for (const QString& v : variants) {
+            QString w = v;
+            if (w.startsWith(QStringLiteral("glass-"))) w = w.mid(6);
+            if (!w.isEmpty() && !out.contains(w)) out << w;
+        }
+    }
+    return out;
+}
+NotificationServer::AppPolicy NotificationServer::appPolicy(
+        const QString& appName, const QString& desktopEntry) const {
+    QSettings shared(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
+    const QStringList slugs = policySlugs(appName, desktopEntry);
+    auto get = [&shared, &slugs](const QString& field,
+                                 const QVariant& fallback) {
+        for (const QString& slug : slugs) {
+            const QString key = QStringLiteral("notifications/notif-app-")
+                + slug + QLatin1Char('-') + field;
+            if (shared.contains(key)) return shared.value(key);
+        }
+        return fallback;
+    };
+    AppPolicy pol;
+    // Allow keeps its pre-shared-store key name (notif-app-allow-...).
+    for (const QString& slug : slugs) {
+        const QString key =
+            QStringLiteral("notifications/notif-app-allow-notifications-")
+            + slug;
+        if (shared.contains(key)) {
+            pol.allow = shared.value(key).toBool();
+            break;
+        }
+    }
+    pol.desktop = get(QStringLiteral("desktop"), true).toBool();
+    pol.centre = get(QStringLiteral("notification-centre"), true).toBool();
+    pol.lock = get(QStringLiteral("lock-screen"), true).toBool();
+    pol.timeSensitive = get(QStringLiteral("time-sensitive"), true).toBool();
+    pol.style = get(QStringLiteral("style"),
+                    QStringLiteral("Temporary")).toString();
+    pol.previews = get(QStringLiteral("show-previews"), QString()).toString();
+    pol.grouping = get(QStringLiteral("notification-grouping"),
+                       QStringLiteral("Automatic")).toString();
+    return pol;
+}
+
 QVariantMap NotificationServer::toMap(const Item& it, bool forLock) const {
     const QDateTime when = QDateTime::fromMSecsSinceEpoch(it.createdMs);
     const QString time = when.date() == QDate::currentDate()
         ? when.toString(QStringLiteral("h:mm AP"))
         : when.toString(QStringLiteral("d MMM, h:mm AP"));
+    const QString previews = it.previews.isEmpty() ? m_showPreviews
+                                                   : it.previews;
     return {{QStringLiteral("id"), it.id},
             {QStringLiteral("app"), it.app},
             {QStringLiteral("icon"), it.icon},
             {QStringLiteral("summary"), it.summary},
             {QStringLiteral("body"),
-             (m_showPreviews == QLatin1String("Never")
-              || (forLock
-                  && m_showPreviews != QLatin1String("Always")))
+             (previews == QLatin1String("Never")
+              || (forLock && previews != QLatin1String("Always")))
                  ? QString() : it.body},
             {QStringLiteral("actions"), it.actions},
             {QStringLiteral("time"), time},
-            {QStringLiteral("urgency"), it.urgency}};
+            {QStringLiteral("urgency"), it.urgency},
+            {QStringLiteral("grouping"), it.grouping}};
 }
 
 QVariantList NotificationServer::items() const {
     QVariantList out;
     for (const Item& it : m_items)
-        if (it.snoozedUntilMs == 0) out.append(toMap(it));
+        if (it.snoozedUntilMs == 0 && it.showCentre)
+            out.append(toMap(it));
     return out;
 }
 QVariantList NotificationServer::lockItems() const {
     QVariantList out;
     if (!m_showOnLock) return out;
     for (const Item& it : m_items)
-        if (it.snoozedUntilMs == 0) out.append(toMap(it, true));
+        if (it.snoozedUntilMs == 0 && it.showLock)
+            out.append(toMap(it, true));
     return out;
 }
 QVariantList NotificationServer::banners() const {
@@ -143,7 +222,8 @@ QVariantList NotificationServer::banners() const {
 }
 int NotificationServer::count() const {
     int n = 0;
-    for (const Item& it : m_items) if (it.snoozedUntilMs == 0) ++n;
+    for (const Item& it : m_items)
+        if (it.snoozedUntilMs == 0 && it.showCentre) ++n;
     return n;
 }
 int NotificationServer::snoozedCount() const {
@@ -182,8 +262,24 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
     item.timeSensitive =
         hints.value(QStringLiteral("x-vision-time-sensitive"), false).toBool();
     item.createdMs = QDateTime::currentMSecsSinceEpoch();
+    const AppPolicy pol = appPolicy(item.app, item.desktopEntry);
+    if (!pol.allow) {
+        // Turned off for this app in Settings: store nothing, banner
+        // nothing. An id is still returned (freedesktop spec) and a
+        // replaced item is withdrawn.
+        if (replacesId != 0) removeItem(replacesId, 3);
+        return replacesId != 0 ? replacesId : m_nextId++;
+    }
+    item.showDesktop = pol.desktop && pol.style != QLatin1String("None");
+    item.showCentre = pol.centre;
+    item.showLock = pol.lock;
+    item.appTimeSensitive = pol.timeSensitive;
+    item.previews = pol.previews;
+    item.grouping = pol.grouping;
     const int timeout = expireTimeoutMs < 0 ? 6000 : expireTimeoutMs;
-    item.bannerDeadlineMs = timeout == 0 ? 0 : item.createdMs + timeout;
+    item.bannerDeadlineMs = pol.style == QLatin1String("Persistent")
+        ? 0
+        : item.createdMs + (timeout == 0 ? 6000 : timeout);
 
     Item* existing = replacesId != 0 ? find(replacesId) : nullptr;
     if (existing) {
@@ -198,7 +294,7 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
         }
     }
     emit itemsChanged();
-    if (breakthrough(item)) addBanner(item.id);
+    if (item.showDesktop && breakthrough(item)) addBanner(item.id);
     return item.id;
 }
 
@@ -277,13 +373,61 @@ bool NotificationServer::breakthrough(const Item& it) const {
             || it.desktopEntry.contains(allowed, Qt::CaseInsensitive))
             return true;
     }
-    if (m_timeSensitive && (it.timeSensitive
+    if (m_timeSensitive && it.appTimeSensitive && (it.timeSensitive
         || it.category == QLatin1String("call")
         || it.category == QLatin1String("im.received")))
         return true;
     return false;
 }
 void NotificationServer::reloadFocus() {
+    {
+        static QString policyStamp;
+        const QString conf = QStandardPaths::writableLocation(
+                                 QStandardPaths::ConfigLocation)
+                             + QStringLiteral("/GlassOS/glass-ui.conf");
+        const QFileInfo fi(conf);
+        const QString stamp = fi.lastModified().toString(Qt::ISODateWithMs)
+            + QLatin1Char('/') + QString::number(fi.size());
+        if (stamp != policyStamp) {
+            const bool first = policyStamp.isEmpty();
+            policyStamp = stamp;
+            if (!first && !m_items.isEmpty()) {
+                bool itemsDirty = false, bannersDirty = false;
+                for (int i = m_items.size() - 1; i >= 0; --i) {
+                    Item& it = m_items[i];
+                    const AppPolicy pol = appPolicy(it.app, it.desktopEntry);
+                    if (!pol.allow) {
+                        bannersDirty = m_bannerIds.removeAll(it.id) > 0
+                            || bannersDirty;
+                        m_items.removeAt(i);
+                        itemsDirty = true;
+                        continue;
+                    }
+                    const bool desktop = pol.desktop
+                        && pol.style != QLatin1String("None");
+                    if (desktop != it.showDesktop
+                        || pol.centre != it.showCentre
+                        || pol.lock != it.showLock
+                        || pol.timeSensitive != it.appTimeSensitive
+                        || pol.previews != it.previews
+                        || pol.grouping != it.grouping) {
+                        it.showDesktop = desktop;
+                        it.showCentre = pol.centre;
+                        it.showLock = pol.lock;
+                        it.appTimeSensitive = pol.timeSensitive;
+                        it.previews = pol.previews;
+                        it.grouping = pol.grouping;
+                        itemsDirty = true;
+                    }
+                    if (!it.showDesktop
+                        && m_bannerIds.removeAll(it.id) > 0)
+                        bannersDirty = true;
+                }
+                if (itemsDirty) emit itemsChanged();
+                if (bannersDirty) emit bannersChanged();
+            }
+        }
+    }
     QSettings shared(QStringLiteral("GlassOS"), QStringLiteral("glass-ui"));
     QString mode = shared.value(QStringLiteral("focus/activeMode")).toString();
     const QDateTime now = QDateTime::currentDateTime();
@@ -404,9 +548,10 @@ void NotificationServer::tick() {
         if (it.snoozedUntilMs != 0 && it.snoozedUntilMs <= now) {
             it.snoozedUntilMs = 0;
             it.createdMs = now;
-            it.bannerDeadlineMs = now + 6000;
+            if (it.bannerDeadlineMs != 0)
+                it.bannerDeadlineMs = now + 6000;
             itemsDirty = true;
-            if (breakthrough(it)) {
+            if (it.showDesktop && breakthrough(it)) {
                 m_bannerIds.prepend(it.id);
                 bannersDirty = true;
             }
