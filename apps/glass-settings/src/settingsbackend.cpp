@@ -1,4 +1,5 @@
 #include "settingsbackend.h"
+#include "glasswallpaper.h"
 #include <QCoreApplication>
 #include <QDir>
 #include <QDirIterator>
@@ -8,7 +9,10 @@
 #include <QTimeZone>
 #include <QFile>
 #include <QFileInfo>
+#include <QCryptographicHash>
 #include <QGuiApplication>
+#include <QImageReader>
+#include <QUrl>
 #include <QMap>
 #include <QProcess>
 #include <QRegularExpression>
@@ -35,6 +39,81 @@ void SettingsBackend::prefSet(const QString& category, const QString& key,
                               const QVariant& value) {
     QSettings s(QStringLiteral("GlassOS"), QStringLiteral("glass-settings"));
     s.setValue(category + QLatin1Char('/') + key, value);
+    s.sync();
+}
+QVariant SettingsBackend::sharedGet(const QString& key,
+                                    const QVariant& fallback) const {
+    const QVariant v = GlassWallpaper::sharedGet(key, QVariant());
+    if (v.isValid()) return v;
+    // Migration: customize/* choices saved in the Settings-local store
+    // before the shared store existed still count until re-saved.
+    if (key.startsWith(QStringLiteral("customize/")))
+        return prefGet(QStringLiteral("glass-settings-team1"),
+                       key.mid(10), fallback);
+    return fallback;
+}
+void SettingsBackend::sharedSet(const QString& key, const QVariant& value) {
+    GlassWallpaper::sharedSet(key, value);
+}
+QVariantList SettingsBackend::wallpaperBuiltins() const {
+    QVariantList out;
+    int n = 0;
+    const GlassWallpaper::Builtin* list = GlassWallpaper::builtins(&n);
+    for (int i = 0; i < n; ++i) {
+        const QString id = QLatin1String(list[i].id);
+        const QString dark = GlassWallpaper::builtinPath(id, true, QString());
+        const QString light = GlassWallpaper::builtinPath(id, false, QString());
+        out.push_back(QVariantMap{
+            {QStringLiteral("id"), id},
+            {QStringLiteral("name"), QLatin1String(list[i].name)},
+            {QStringLiteral("darkUrl"), QUrl::fromLocalFile(dark).toString()},
+            {QStringLiteral("lightUrl"),
+             QUrl::fromLocalFile(light).toString()},
+            {QStringLiteral("exists"),
+             QFile::exists(dark) || QFile::exists(light)}});
+    }
+    return out;
+}
+QVariantMap SettingsBackend::importWallpaper(const QString& url) {
+    auto fail = [](const QString& error) {
+        return QVariantMap{{QStringLiteral("ok"), false},
+                           {QStringLiteral("path"), QString()},
+                           {QStringLiteral("error"), error}};
+    };
+    const QString src = QUrl(url).toLocalFile();
+    if (src.isEmpty() || !QFile::exists(src))
+        return fail(tr("That picture could not be found."));
+    QImageReader reader(src);
+    if (!reader.canRead())
+        return fail(tr("That file is not a picture Vision can use (%1).")
+                        .arg(reader.errorString()));
+    const QString dir = QStandardPaths::writableLocation(
+                            QStandardPaths::GenericDataLocation)
+                        + QStringLiteral("/GlassOS/wallpapers");
+    if (!QDir().mkpath(dir))
+        return fail(tr("Could not create %1.").arg(dir));
+    const QFileInfo info(src);
+    QString base = info.completeBaseName();
+    base.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]+")),
+                 QStringLiteral("-"));
+    if (base.isEmpty()) base = QStringLiteral("wallpaper");
+    const QString suffix = info.suffix().toLower();
+    // Content-hash name: re-picking the same picture reuses the copy,
+    // a different picture with the same file name never overwrites it.
+    QFile in(src);
+    if (!in.open(QIODevice::ReadOnly))
+        return fail(tr("That picture could not be read."));
+    const QByteArray hash = QCryptographicHash::hash(
+        in.readAll(), QCryptographicHash::Sha256).toHex().left(12);
+    in.close();
+    const QString dest = dir + QLatin1Char('/') + base + QLatin1Char('-')
+                         + QString::fromLatin1(hash) + QLatin1Char('.')
+                         + suffix;
+    if (!QFile::exists(dest) && !QFile::copy(src, dest))
+        return fail(tr("Could not copy the picture into %1.").arg(dir));
+    return QVariantMap{{QStringLiteral("ok"), true},
+                       {QStringLiteral("path"), dest},
+                       {QStringLiteral("error"), QString()}};
 }
 QStringList SettingsBackend::panes() const {
     return {tr("Wi-Fi"), tr("Bluetooth"), tr("Network"), tr("Energy"),
