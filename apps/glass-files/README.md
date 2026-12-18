@@ -40,9 +40,8 @@ Real now (Dec 18, 2026 Files-team pass):
   Open / Quick Look / Move to Trash.
 - Backend errors show in a banner; nothing is seeded or faked.
 
-Still unwired (labelled, no fake buttons): sharing, batch rename,
-archives/compress, dual pane, operation journal, drag-and-drop
-between folders, spring-loaded folders — B1 depth lands incrementally
+Still unwired (labelled, no fake buttons): sharing, operation
+journal, spring-loaded folders — B1 depth lands incrementally
 in menus/inspector, not as Explorer chrome.
 
 Team-2 pass (Dec 18, 2026): Applications + mounted volumes with eject
@@ -54,8 +53,7 @@ Open Terminal Here (GLASS_TERMINAL_CWD handoff); undo journal
 (Ctrl+Z: rename/new folder/trash/batch/compress/extract/alias) with
 notice banner; view/inspector/Quick Look fade+slide animations
 (reduce-motion aware via Theme durations). Still missing: sharing,
-dual pane, drag-and-drop between folders, spring-loaded folders,
-Open With chooser, group-by, saved searches.
+spring-loaded folders, Open With chooser, group-by, saved searches.
 
 Debugging team 2 (Dec 18, 2026): fixed empty-selection copy crash
 (`urls.first()`), GNOME clipboard payload listing only the first URL,
@@ -63,8 +61,8 @@ paste-folder-into-itself infinite recursion, cut-paste same-folder
 rename + cross-device cut fallback, rename/batch-rename names with
 `/` escaping the folder, tag edit in Recents duplicating every row,
 "1 bytes". Still missing (backend-pending, labelled): sharing,
-dual pane, drag-and-drop between folders, spring-loaded folders,
-Open With chooser, group-by, saved searches, disk-wide tag scan.
+spring-loaded folders, Open With chooser, group-by, saved searches,
+disk-wide tag scan.
 
 Polish8 team3 (Dec 18, 2026): sheets only where mac grammar has them
 (rename/batch/compress/new-folder/go-to/checksum — trash/open stay
@@ -76,3 +74,30 @@ Compress is now a sheet with editable archive name (backend
 all sheet fields take real focus on open, content width follows the
 sheet (no fixed-pixel overflow in narrow windows), one shared
 Cancel/primary footer alignment.
+
+Drag-and-drop + dual pane pass (Dec 18, 2026): **Dual pane** —
+toolbar toggle / Ctrl+backslash / background menu, persisted; the
+second pane is a real second model (`FilesPane`, same backend class)
+with its own path, history, filter, view and selection, a draggable
+divider, per-pane header, dimmed inactive selection and accent ring
+on the keyboard pane. Tab (outside text fields/sheets) or F6, or a
+click, switches panes; toolbar, sidebar, path bar, inspector,
+menus, sheets and shortcuts act on the active pane. **Drag-and-drop**
+— DragHandler sources in list/icons/gallery/columns (multi-selection
+drags as one, selection settles on press), `text/uri-list` +
+`text/plain` + an internal `application/x-vision-files` marker
+(source pane + Option-copy flag), so internal and external drops
+both work and other apps can receive the files. DropAreas on pane
+backgrounds (labelled Move/Copy/Move-or-Copy overlay), folder rows
+and cells, column backgrounds, sidebar favourites/volumes/Trash,
+breadcrumb ancestors, and tags (drop tags the files). Semantics:
+same-volume move, other-volume copy, Option/Alt-drag copies,
+external proposed action honoured; refused into itself/its own
+descendant or as a same-folder move; Trash drops are real trashes
+(Put Back works). One backend transfer engine behind paste and
+drops: unique naming, cross-device move fallback, tag-index
+retargeting, undo journal (Ctrl+Z in the destination pane), exact
+errors, other pane refreshed after a drop. Not yet: spring-loaded
+folders, drag image badge for multi-selection, modifier change
+mid-drag (Option is read at press, as DropEvent carries no
+modifiers).
