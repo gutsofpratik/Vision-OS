@@ -925,3 +925,105 @@ Flickable {
                                    font.pixelSize: Theme.subhead } }
                         GlassButton { id: recBtn2
                             property bool val: { var rev = root.prefRev
+                                return Backend.prefGet("glass-settings-team1",
+                                    "storage-optimise-storage", false) }
+                            label: val ? qsTr("Turn Off…") : qsTr("Optimise…")
+                            anchors.right: parent.right; anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: { Backend.prefSet("glass-settings-team1",
+                                             "storage-optimise-storage", !val)
+                                         root.prefRev++ } } }
+                    Rectangle { anchors.left: parent.left; anchors.leftMargin: 58
+                                anchors.right: parent.right; height: 1
+                                color: Theme.separator }
+                    Item { width: parent.width
+                           implicitHeight: Math.max(76, rec3.implicitHeight + 24)
+                        Rectangle { width: 32; height: 32; radius: 8
+                            anchors.left: parent.left; anchors.leftMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            color: "#8e8e93"
+                            GlassIcon { anchors.centerIn: parent; name: "trash"
+                                        width: 18; height: 18; color: "white" } }
+                        Column { id: rec3
+                            anchors.left: parent.left; anchors.leftMargin: 58
+                            anchors.right: recBtn3.left; anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                            Text { text: qsTr("Empty Trash automatically")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { width: parent.width; wrapMode: Text.WordWrap
+                                   text: qsTr("Save space by automatically erasing items that have been in the Trash for more than 30 days. Trash now: ")
+                                         + Backend.trashSize
+                                         + qsTr(" · saved preference · backend pending.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        GlassButton { id: recBtn3
+                            property bool val: { var rev = root.prefRev
+                                return Backend.prefGet("glass-settings-team1",
+                                    "storage-empty-trash-automatically", false) }
+                            label: val ? qsTr("Turn Off…") : qsTr("Turn On…")
+                            anchors.right: parent.right; anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: { Backend.prefSet("glass-settings-team1",
+                                             "storage-empty-trash-automatically",
+                                             !val)
+                                         root.prefRev++ } } } } }
+            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: catCol.implicitHeight
+                Column { id: catCol; width: parent.width
+                    Repeater { model: Backend.storageCategories
+                        delegate: Item { id: cat
+                            required property var modelData
+                            required property int index
+                            width: parent.width; implicitHeight: 48
+                            Rectangle { width: 28; height: 28; radius: 8
+                                anchors.left: parent.left; anchors.leftMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: cat.modelData.name === "Applications" ? "#5e5ce6"
+                                     : cat.modelData.name === "Documents" ? "#0a84ff"
+                                     : cat.modelData.name === "Pictures" ? "#ff9f0a"
+                                     : cat.modelData.name === "Music" ? "#ff375f"
+                                     : cat.modelData.name === "Downloads" ? "#30b0c7"
+                                     : "#8e8e93"
+                                GlassIcon { anchors.centerIn: parent
+                                    name: cat.modelData.name === "Applications" ? "grid"
+                                        : cat.modelData.name === "Documents" ? "file"
+                                        : cat.modelData.name === "Pictures" ? "image"
+                                        : cat.modelData.name === "Music" ? "music"
+                                        : cat.modelData.name === "Downloads" ? "download"
+                                        : "trash"
+                                    width: 16; height: 16; color: "white" } }
+                            Text { anchors.left: parent.left; anchors.leftMargin: 52
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: cat.modelData.name
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Row { anchors.right: parent.right
+                                  anchors.rightMargin: 14
+                                  anchors.verticalCenter: parent.verticalCenter
+                                  spacing: 8
+                                Text { anchors.verticalCenter: parent.verticalCenter
+                                       text: cat.modelData.size
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                GlassIcon { name: "info"; width: 15; height: 15
+                                            color: Theme.muted
+                                            anchors.verticalCenter: parent.verticalCenter } }
+                            Rectangle { visible: cat.index
+                                                 < Backend.storageCategories.length - 1
+                                anchors.bottom: parent.bottom
+                                anchors.left: parent.left; anchors.leftMargin: 52
+                                anchors.right: parent.right; height: 1
+                                color: Theme.separator } } } } }
+            Text { width: parent.width; wrapMode: Text.WordWrap; leftPadding: 4
+                   text: qsTr("Review large files and downloads before deleting — review tool backend pending. Nothing is deleted from here.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead } }
+        // Wallpaper preview (saved choice; shell apply pending)
+        Column { visible: root.pane === "Wallpaper" && root.sub.length === 0
+                 width: parent.width; spacing: 10
+            Rectangle { width: parent.width; height: 180; radius: 14
+                clip: true; border.color: Theme.hairline; border.width: 1
+                gradient: Gradient {
+                    GradientStop { position: 0; color: "#2b3a67" }
