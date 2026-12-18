@@ -60,3 +60,44 @@ ICONS = {
  "sort": (None, '<path d="M7 4.5v13M4 14.5 7 17.8l3-3.3M17 19.5v-13M14 9.5l3-3.3 3 3.3"/>'),
  "info": ("dialog-information-symbolic", '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.2M12 7.6h.01"/>'),
  "warning": ("dialog-warning-symbolic", '<path d="M12 4 21 19.5H3z"/><path d="M12 10v4.2M12 17h.01"/>'),
+ "eye": ("view-reveal-symbolic", '<path d="M3 12s3.4-6 9-6 9 6 9 6-3.4 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.8"/>'),
+ "eye-off": ("view-conceal-symbolic", '<path d="M5 5.5C3.6 7.3 3 9 3 9s3.4 6 9 6c1.9 0 3.6-.7 5-1.7M9.9 6.3A9.6 9.6 0 0 1 12 6c5.6 0 9 6 9 6s-1 1.8-2.8 3.4"/><path d="M9.8 9.9a2.8 2.8 0 0 0 4 4"/><path d="M4 4l16 16"/>'),
+ "expand": ("view-fullscreen-symbolic", '<path d="M4 9V4.5A.5.5 0 0 1 4.5 4H9M15 4h4.5a.5.5 0 0 1 .5.5V9M20 15v4.5a.5.5 0 0 1-.5.5H15M9 20H4.5a.5.5 0 0 1-.5-.5V15"/>'),
+ # dialogs / generic
+ "check": ("object-select-symbolic", '<path d="M4.5 12.8 9.5 17.8 19.5 6.8"/>'),
+ "x": ("window-close-symbolic", '<path d="M6 6l12 12M18 6 6 18"/>'),
+ "plus": ("list-add-symbolic", '<path d="M12 5v14M5 12h14"/>'),
+ "minus": ("list-remove-symbolic", '<path d="M5 12h14"/>'),
+ "chevron-right": ("go-next-symbolic", '<path d="M9 5l7 7-7 7"/>'),
+ "chevron-down": ("pan-down-symbolic", '<path d="M5 9l7 7 7-7"/>'),
+ "chevron-left": ("go-previous-symbolic", '<path d="M15 5l-7 7 7 7"/>'),
+ "more": (None, '<circle cx="5" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.25" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.25" fill="currentColor" stroke="none"/>'),
+ "camera": ("camera-photo-symbolic", '<path d="M4 8h3l1.8-2.5h6.4L17 8h3a1 1 0 0 1 1 1v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V9a1 1 0 0 1 1-1z"/><circle cx="12" cy="13.5" r="3.4"/>'),
+ "music": ("audio-x-generic-symbolic", '<path d="M9.5 18.2V6l10-2v11.7"/><circle cx="6.8" cy="18.2" r="2.7"/><circle cx="16.8" cy="15.7" r="2.7"/>'),
+ "image": ("image-x-generic-symbolic", '<rect x="3.5" y="5" width="17" height="14" rx="2.2"/><circle cx="9" cy="10" r="1.7"/><path d="m4.5 17.5 4.8-4.3 3.4 3 3-2.6 4.3 3.9"/>'),
+ "play": ("media-playback-start-symbolic", '<path d="M8 5.2v13.6L18.5 12z"/>'),
+ "pause": ("media-playback-pause-symbolic", '<path d="M8.5 5.5v13M15.5 5.5v13"/>'),
+}
+
+SVG = ('<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" '
+       'viewBox="0 0 24 24" fill="none" stroke="currentColor" '
+       'stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{}</svg>\n')
+
+def main():
+    out = os.path.join(HERE, "svg")
+    os.makedirs(out, exist_ok=True)
+    manifest = {}
+    for name, (mt, inner) in sorted(ICONS.items()):
+        with open(os.path.join(out, name + ".svg"), "w") as f:
+            f.write(SVG.format(inner))
+        manifest[name] = {"mactahoe": mt, "svg": "svg/%s.svg" % name,
+                          "grid": 24, "stroke": 2.0, "optical_px": [15, 16, 18]}
+    with open(os.path.join(HERE, "manifest.json"), "w") as f:
+        json.dump({"source": "original Glass glyphs; mactahoe = locked "
+                             "MacTahoe theme (GPL-3.0) symbolic equivalent",
+                   "icons": manifest}, f, indent=1)
+    print(len(ICONS), "icons,", sum(1 for v in ICONS.values() if v[0]),
+          "with MacTahoe symbolic equivalent")
+
+if __name__ == "__main__":
+    main()
