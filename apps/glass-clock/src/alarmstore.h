@@ -17,10 +17,18 @@
 // Unknown extra fields are preserved verbatim on every rewrite.
 //
 // Sibling files in the same directory:
-//   settings.json  [{lastTimerSeconds, timerSound, alarmSoundFile?}]
+//   settings.json  [{lastTimerSeconds, timerSound, alarmSound?,
+//                    alarmSoundFile?, alarmVolume?, wakeFromSuspend?}]
+//                    alarmSound: bundled tone name (see bundledAlarmSounds)
+//                    or "none"; alarmSoundFile: custom file, wins over the
+//                    bundled name; alarmVolume: 0..100 (default 80);
+//                    wakeFromSuspend: bool (default true) -- daemon tries
+//                    to program an RTC wake for the next alarm.
 //   snooze.json    {alarmId, label, fireAt ISO} -- written by the app's
 //                  Snooze button and by the daemon's notification action.
-//   alarmd-state.json  daemon bookkeeping {lastRun, fired[], missed[]}.
+//   alarmd-state.json  daemon bookkeeping {lastRun, fired[], missed[],
+//                    missedDismissed[]?, rtc{...}?}.
+#include <QCoreApplication>
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
@@ -51,6 +59,114 @@ inline QString alarmsPath() {
 inline QString settingsPath() { return dataDir() + QStringLiteral("/settings.json"); }
 inline QString snoozePath()   { return dataDir() + QStringLiteral("/snooze.json"); }
 inline QString statePath()    { return dataDir() + QStringLiteral("/alarmd-state.json"); }
+
+// --- Alarm sound (shared by daemon playback and Clock preview) --------
+// Bundled tones are original synthesised WAVs (sounds/ in the source
+// tree, installed to share/glass-clock/sounds). Names are a whitelist:
+// a settings value is never used as a path, so no traversal is possible.
+inline QStringList bundledAlarmSounds() {
+    return {QStringLiteral("glass-dawn"), QStringLiteral("glass-chime"),
+            QStringLiteral("glass-pulse")};
+}
+inline QString defaultAlarmSound() { return QStringLiteral("glass-dawn"); }
+
+struct AlarmSettings {
+    QString soundName = defaultAlarmSound(); // bundled name or "none"
+    QString soundFile;                       // custom file; wins if set
+    int volume = 80;                         // 0..100
+    bool wakeFromSuspend = true;
+};
+
+inline AlarmSettings loadAlarmSettings() {
+    AlarmSettings s;
+    QFile f(settingsPath());
+    if (!f.open(QIODevice::ReadOnly)) return s;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isArray() || doc.array().isEmpty()) return s;
+    const QJsonObject o = doc.array().first().toObject();
+    const QString name = o.value(QStringLiteral("alarmSound")).toString();
+    if (name == QStringLiteral("none") || bundledAlarmSounds().contains(name))
+        s.soundName = name;
+    s.soundFile = o.value(QStringLiteral("alarmSoundFile")).toString();
+    if (o.contains(QStringLiteral("alarmVolume")))
+        s.volume = qBound(0, o.value(QStringLiteral("alarmVolume")).toInt(80), 100);
+    if (o.contains(QStringLiteral("wakeFromSuspend")))
+        s.wakeFromSuspend = o.value(QStringLiteral("wakeFromSuspend")).toBool(true);
+    return s;
+}
+
+inline QStringList alarmSoundDirs() {
+    QStringList dirs;
+    const QString env = QString::fromLocal8Bit(qgetenv("GLASS_ALARM_SOUND_DIR"));
+    if (!env.isEmpty()) dirs << env;
+    const QString exeDir = QCoreApplication::applicationDirPath();
+    if (!exeDir.isEmpty()) {
+        dirs << exeDir + QStringLiteral("/../share/glass-clock/sounds")
+             << exeDir + QStringLiteral("/sounds");
+    }
+    dirs << QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation)
+                + QStringLiteral("/glass-clock/sounds")
+         << QStringLiteral("/usr/share/glass-clock/sounds")
+         << QStringLiteral("/usr/local/share/glass-clock/sounds");
+    return dirs;
+}
+
+// Resolve the file to play, or "" for intentionally silent / not found.
+// Precedence: $GLASS_ALARM_SOUND (test/debug override) > custom
+// alarmSoundFile > bundled tone by name > freedesktop fallback sound.
+inline QString resolveAlarmSoundFile(const AlarmSettings& s, bool* silent = nullptr) {
+    if (silent) *silent = false;
+    const QString env = QString::fromLocal8Bit(qgetenv("GLASS_ALARM_SOUND"));
+    if (!env.isEmpty() && QFileInfo::exists(env)) return env;
+    if (!s.soundFile.isEmpty() && QFileInfo::exists(s.soundFile))
+        return s.soundFile;
+    if (s.soundName == QStringLiteral("none")) {
+        if (silent) *silent = true;
+        return {};
+    }
+    const QString name = bundledAlarmSounds().contains(s.soundName)
+        ? s.soundName : defaultAlarmSound();
+    for (const QString& dir : alarmSoundDirs()) {
+        const QString candidate = dir + QLatin1Char('/') + name
+                                + QStringLiteral(".wav");
+        if (QFileInfo::exists(candidate)) return QFileInfo(candidate).absoluteFilePath();
+    }
+    for (const QString& candidate : {
+             QStringLiteral("/usr/share/sounds/freedesktop/stereo/alarm-clock-elapsed.oga"),
+             QStringLiteral("/usr/share/sounds/freedesktop/stereo/bell.oga")})
+        if (QFileInfo::exists(candidate)) return candidate;
+    return {};
+}
+
+struct SoundPlayerCommand {
+    QString program;      // absolute path, "" = no player found
+    QStringList args;
+    QString name;         // paplay / pw-play / ffplay / aplay
+    bool volumeApplied = false; // aplay has no volume flag
+};
+
+// First available player with the alarm volume applied where the player
+// supports it (paplay 0..65536, pw-play 0..1, ffplay 0..100).
+inline SoundPlayerCommand soundPlayerCommand(const QString& file, int volume) {
+    const int vol = qBound(0, volume, 100);
+    struct Candidate { QString name; QStringList args; bool volumeApplied; };
+    const QList<Candidate> candidates{
+        {QStringLiteral("paplay"),
+         {QStringLiteral("--volume=%1").arg(vol * 65536 / 100), file}, true},
+        {QStringLiteral("pw-play"),
+         {QStringLiteral("--volume=%1").arg(vol / 100.0, 0, 'f', 2), file}, true},
+        {QStringLiteral("ffplay"),
+         {QStringLiteral("-nodisp"), QStringLiteral("-autoexit"),
+          QStringLiteral("-loglevel"), QStringLiteral("quiet"),
+          QStringLiteral("-volume"), QString::number(vol), file}, true},
+        {QStringLiteral("aplay"), {QStringLiteral("-q"), file}, false}};
+    for (const Candidate& c : candidates) {
+        const QString exe = QStandardPaths::findExecutable(c.name);
+        if (!exe.isEmpty())
+            return {exe, c.args, c.name, c.volumeApplied};
+    }
+    return {};
+}
 
 struct Alarm {
     QString id;
