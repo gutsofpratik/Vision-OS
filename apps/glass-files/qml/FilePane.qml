@@ -1,0 +1,201 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import GlassUI
+import GlassFiles
+// One Files pane: its own model (path/history/filter), its own
+// selection, the four views, and a background DropArea for internal
+// + external file urls. Main owns two of these in dual-pane mode and
+// one otherwise; the inactive pane keeps its selection, dimmed.
+// Drop semantics (move/copy/mixed, guards, undo) live in the
+// backend via Main.performDrop, shared with folder/sidebar drops.
+Item {
+    id: root
+    property var model: Files
+    property string paneId: ""
+    property bool active: true
+    property bool dual: false
+    property var dropHandler: null
+    property var selectedRows: []
+    readonly property int selected: selectedRows.length > 0
+                                    ? selectedRows[0] : -1
+    signal activated()
+    signal contextRequested(int row, real x, real y)
+    signal backgroundContext(real x, real y)
+    signal newFolderRequested()
+    focus: active
+    function setSelection(rows) {
+        selectedRows = rows
+        fileList.selectedRows = rows
+        iconView.selectedRows = rows
+        gallery.selectedRows = rows
+    }
+    function selectedPaths() {
+        let out = []
+        for (let i = 0; i < selectedRows.length; ++i) {
+            const m = model.infoMap(selectedRows[i])
+            if (m.path) out.push(m.path)
+        }
+        return out
+    }
+    function selectAll() {
+        let rows = []
+        for (let i = 0; i < model.count; ++i) rows.push(i)
+        setSelection(rows)
+    }
+    function title() {
+        if (model.specialMode === "recents") return qsTr("Recents")
+        if (model.tagFilter.length > 0)
+            return qsTr("Tag: %1").arg(model.tagFilter)
+        const parts = model.path.split("/").filter(
+                          function(p) { return p.length > 0 })
+        return parts.length > 0 ? parts[parts.length - 1]
+                                : qsTr("Computer")
+    }
+    // Navigation in this pane clears only this pane's selection;
+    // columns/tag/recents cannot combine (Miller needs a real folder).
+    Connections { target: root.model as QtObject
+        function onPathChanged() {
+            root.setSelection([])
+            if ((root.model.tagFilter.length > 0
+                    || root.model.specialMode.length > 0)
+                    && root.model.viewMode === "columns")
+                root.model.viewMode = "list"
+        }
+        function onViewModeChanged() {
+            if (root.model.viewMode === "columns") root.setSelection([])
+        } }
+    // Any press inside the pane makes it the keyboard pane; child
+    // handlers still receive the press (TapHandler only observes).
+    TapHandler { acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onTapped: { root.activated(); root.forceActiveFocus() } }
+    // Pane header (dual mode only): which folder, how much, and the
+    // accent dot on the keyboard pane. Single mode keeps the
+    // toolbar title + bottom path bar, mac grammar.
+    Item { id: header; visible: root.dual
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right; height: visible ? 36 : 0
+        Rectangle { anchors.left: parent.left; anchors.leftMargin: 14
+            anchors.verticalCenter: parent.verticalCenter
+            width: 7; height: 7; radius: 3.5
+            color: root.active ? Theme.accent : Theme.muted
+            opacity: root.active ? 1 : 0.45 }
+        Text { anchors.left: parent.left; anchors.leftMargin: 28
+            anchors.verticalCenter: parent.verticalCenter
+            text: root.title()
+            color: root.active ? Theme.text : Theme.muted
+            font.family: Theme.font; font.pixelSize: Theme.fontSize
+            font.weight: root.active ? Font.DemiBold : Font.Normal
+            elide: Text.ElideRight; width: parent.width * 0.45 }
+        Text { anchors.right: parent.right; anchors.rightMargin: 14
+            anchors.left: parent.left; anchors.leftMargin: parent.width * 0.5
+            anchors.verticalCenter: parent.verticalCenter
+            horizontalAlignment: Text.AlignRight; elide: Text.ElideMiddle
+            text: root.model.specialMode === "recents"
+                  ? qsTr("%1 items").arg(root.model.count)
+                  : root.model.path + "  ·  "
+                    + qsTr("%1 items").arg(root.model.count)
+            color: Theme.muted; font.family: Theme.font
+            font.pixelSize: Theme.subhead }
+        Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
+            anchors.leftMargin: 14; anchors.right: parent.right
+            anchors.rightMargin: 14; height: 1; color: Theme.separator } }
+    Item { id: body
+        anchors.top: header.bottom; anchors.bottom: parent.bottom
+        anchors.left: parent.left; anchors.right: parent.right
+        FileList { id: fileList; anchors.fill: parent
+            visible: root.model.viewMode === "list"
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+            model: root.model; paneId: root.paneId
+            paneActive: root.active; dropHandler: root.dropHandler
+            onPaneActivated: root.activated()
+            onSelectionChanged: rows => root.setSelection(rows)
+            onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
+            onBackgroundContext: (x, y) => root.backgroundContext(x, y)
+            onNewFolderRequested: root.newFolderRequested() }
+        IconView { id: iconView; anchors.fill: parent
+            visible: root.model.viewMode === "icons"
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+            model: root.model; paneId: root.paneId
+            paneActive: root.active; dropHandler: root.dropHandler
+            onPaneActivated: root.activated()
+            onSelectionChanged: rows => root.setSelection(rows)
+            onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
+            onBackgroundContext: (x, y) => root.backgroundContext(x, y)
+            onNewFolderRequested: root.newFolderRequested() }
+        ColumnView { anchors.fill: parent
+            visible: root.model.viewMode === "columns"
+            model: root.model; paneId: root.paneId
+            paneActive: root.active; dropHandler: root.dropHandler
+            onPaneActivated: root.activated() }
+        GalleryView { id: gallery; anchors.fill: parent
+            visible: root.model.viewMode === "gallery"
+            opacity: visible ? 1 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+            model: root.model; paneId: root.paneId
+            paneActive: root.active; dropHandler: root.dropHandler
+            onPaneActivated: root.activated()
+            onSelectionChanged: rows => root.setSelection(rows)
+            onContextRequested: (row, x, y) => root.contextRequested(row, x, y)
+            onBackgroundContext: (x, y) => root.backgroundContext(x, y)
+            onNewFolderRequested: root.newFolderRequested() }
+        // Background drop: the pane's current folder. Folder rows
+        // inside the views are deeper DropAreas and win over this.
+        // Recents/tag views have no folder to drop into: refuse.
+        DropArea { id: paneDrop; anchors.fill: parent
+            keys: ["text/uri-list"]
+            property string dropAction: ""
+            enabled: root.model.specialMode.length === 0
+                     && root.model.tagFilter.length === 0
+            onEntered: drag => {
+                dropAction = root.dropHandler
+                    ? root.dropHandler("probe", drag, root.model.path,
+                                       root.model) : ""
+                if (dropAction.length > 0)
+                    drag.accept(dropAction === "copy" ? Qt.CopyAction
+                                                       : Qt.MoveAction)
+                else drag.accepted = false }
+            onExited: dropAction = ""
+            onDropped: drop => {
+                const a = root.dropHandler
+                    ? root.dropHandler("drop", drop, root.model.path,
+                                       root.model) : ""
+                dropAction = ""
+                if (a.length > 0)
+                    drop.accept(a === "copy" ? Qt.CopyAction : Qt.MoveAction)
+                else drop.accepted = false }
+            Rectangle { anchors.fill: parent; anchors.margins: 6
+                radius: 14; visible: opacity > 0.01
+                opacity: paneDrop.containsDrag
+                         && paneDrop.dropAction.length > 0 ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs } }
+                color: Qt.rgba(Theme.accent.r, Theme.accent.g,
+                               Theme.accent.b, 0.10)
+                border.width: 2; border.color: Theme.accent
+                Rectangle { anchors.top: parent.top; anchors.topMargin: 12
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: dropLabel.implicitWidth + 28; height: 30
+                    radius: 15; color: Theme.capsule
+                    border.width: 1; border.color: Theme.hairline
+                    Text { id: dropLabel; anchors.centerIn: parent
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        font.weight: Font.DemiBold
+                        text: paneDrop.dropAction === "copy"
+                              ? qsTr("Copy to %1").arg(root.title())
+                              : paneDrop.dropAction === "mixed"
+                              ? qsTr("Move / Copy to %1").arg(root.title())
+                              : qsTr("Move to %1").arg(root.title()) } } } }
+    }
+    // Keyboard-pane ring in dual mode (hairline, accent when active).
+    Rectangle { anchors.fill: parent; radius: 12; color: "transparent"
+        visible: root.dual; z: 20
+        border.width: root.active ? 2 : 1
+        border.color: root.active ? Theme.accent : Theme.hairline
+        opacity: root.active ? 0.85 : 0.6 }
+}
