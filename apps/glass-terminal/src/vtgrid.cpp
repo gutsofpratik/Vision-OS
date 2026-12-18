@@ -14,6 +14,63 @@ static int color256(int n) {
     return (c(n / 36) << 16) | (c((n / 6) % 6) << 8) | c(n % 6);
 }
 
+// Cell width of one code point: 0 = joins the previous cell
+// (combining/spacing marks, variation selectors, ZWJ/ZWNJ, emoji
+// skin tones, Hangul medial vowels/final jamo), 2 = East Asian
+// Wide/Fullwidth and default-emoji-presentation symbols, else 1.
+// Ambiguous-width ranges stay 1 (non-CJK locale). This is a
+// wcwidth-style table, not full grapheme clustering: Indic
+// conjuncts and similar still advance per base character.
+static int charWidth(uint cp) {
+    if (cp == 0x200c || cp == 0x200d) return 0; // ZWNJ / ZWJ
+    if (cp >= 0xfe00 && cp <= 0xfe0f) return 0; // variation selectors
+    if (cp >= 0xe0100 && cp <= 0xe01ef) return 0;
+    if (cp >= 0x1f3fb && cp <= 0x1f3ff) return 0; // skin tones
+    if (cp >= 0x1160 && cp <= 0x11ff) return 0; // Hangul jamo vowels/finals
+    const QChar::Category cat = QChar::category(cp);
+    if (cat == QChar::Mark_NonSpacing || cat == QChar::Mark_Enclosing
+        || cat == QChar::Mark_SpacingCombining)
+        return 0;
+    static const struct { uint lo, hi; } kWide[] = {
+        {0x1100, 0x115f}, {0x231a, 0x231b}, {0x2329, 0x232a},
+        {0x23e9, 0x23ec}, {0x23f0, 0x23f0}, {0x23f3, 0x23f3},
+        {0x25fd, 0x25fe}, {0x2614, 0x2615}, {0x2648, 0x2653},
+        {0x267f, 0x267f}, {0x2693, 0x2693}, {0x26a1, 0x26a1},
+        {0x26aa, 0x26ab}, {0x26bd, 0x26be}, {0x26c4, 0x26c5},
+        {0x26ce, 0x26ce}, {0x26d4, 0x26d4}, {0x26ea, 0x26ea},
+        {0x26f2, 0x26f3}, {0x26f5, 0x26f5}, {0x26fa, 0x26fa},
+        {0x26fd, 0x26fd}, {0x2705, 0x2705}, {0x270a, 0x270b},
+        {0x2728, 0x2728}, {0x274c, 0x274c}, {0x274e, 0x274e},
+        {0x2753, 0x2755}, {0x2757, 0x2757}, {0x2795, 0x2797},
+        {0x27b0, 0x27b0}, {0x27bf, 0x27bf}, {0x2b1b, 0x2b1c},
+        {0x2b50, 0x2b50}, {0x2b55, 0x2b55}, {0x2e80, 0x303e},
+        {0x3041, 0x33ff}, {0x3400, 0x4dbf}, {0x4e00, 0x9fff},
+        {0xa000, 0xa4cf}, {0xac00, 0xd7a3}, {0xf900, 0xfaff},
+        {0xfe10, 0xfe19}, {0xfe30, 0xfe6b}, {0xff00, 0xff60},
+        {0xffe0, 0xffe6}, {0x16fe0, 0x16fe4}, {0x17000, 0x187f7},
+        {0x18800, 0x18cd5}, {0x1b000, 0x1b152}, {0x1b164, 0x1b167},
+        {0x1b170, 0x1b2fb}, {0x1f004, 0x1f004}, {0x1f0cf, 0x1f0cf},
+        {0x1f18e, 0x1f18e}, {0x1f191, 0x1f19a},
+        {0x1f1e6, 0x1f1ff}, {0x1f200, 0x1f320},
+        {0x1f32d, 0x1f335}, {0x1f337, 0x1f37c}, {0x1f37e, 0x1f393},
+        {0x1f3a0, 0x1f3fa}, {0x1f400, 0x1f64f}, {0x1f680, 0x1f6ff},
+        {0x1f900, 0x1f9ff}, {0x1fa70, 0x1faff},
+        {0x20000, 0x2fffd}, {0x30000, 0x3fffd},
+    };
+    for (const auto& r : kWide)
+        if (cp >= r.lo && cp <= r.hi) return 2;
+    return 1;
+}
+static uint codePointOf(const QString& ch) {
+    if (ch.size() >= 2 && ch[0].isHighSurrogate()
+        && ch[1].isLowSurrogate())
+        return QChar::surrogateToUcs4(ch[0], ch[1]);
+    return ch.isEmpty() ? 0 : ch[0].unicode();
+}
+static bool isRegionalIndicator(uint cp) {
+    return cp >= 0x1f1e6 && cp <= 0x1f1ff;
+}
+
 VtGrid::VtGrid(int cols, int rows)
     : m_cols(qBound(20, cols, 500)), m_rows(qBound(5, rows, 200)) {
     m_screen.fill(blankLine(), m_rows);
@@ -33,6 +90,8 @@ VtGrid& VtGrid::operator=(const VtGrid& o) {
     m_pen = o.m_pen; m_savedPen = o.m_savedPen;
     m_state = o.m_state; m_csi = o.m_csi; m_osc = o.m_osc;
     m_events = o.m_events; m_marks = o.m_marks;
+    m_lastX = o.m_lastX; m_lastY = o.m_lastY;
+    m_lastValid = o.m_lastValid; m_joinNext = o.m_joinNext;
     m_scrolledTotal = o.m_scrolledTotal;
     m_trimmedTotal = o.m_trimmedTotal;
     m_decoder = QStringDecoder(QStringDecoder::Utf8);
@@ -47,6 +106,7 @@ void VtGrid::clear() {
     m_scrollback.clear();
     m_screen.fill(blankLine(), m_rows);
     m_cx = m_cy = 0; m_wrapPending = false;
+    invalidateLast();
     // plainText() restarts at the screen: every scrolled line is
     // now "trimmed" and no mark survives.
     m_trimmedTotal = m_scrolledTotal;
@@ -75,8 +135,9 @@ void VtGrid::resize(int cols, int rows) {
     if (cols == m_cols && rows == m_rows) return;
     auto fit = [&](QVector<Line>& g) {
         g.resize(rows);
-        for (Line& line : g) line.resize(cols);
+        for (Line& line : g) { line.resize(cols); repairLine(line); }
     };
+    invalidateLast();
     fit(m_screen);
     if (!m_savedScreen.isEmpty()) fit(m_savedScreen);
     m_cols = cols; m_rows = rows;
@@ -89,6 +150,10 @@ VtGrid::Events VtGrid::takeEvents() {
 }
 void VtGrid::scrollUp(int n, int top, int bottom) {
     n = qMin(n, bottom - top + 1);
+    if (m_lastValid && m_lastY >= top && m_lastY <= bottom) {
+        m_lastY -= n;
+        if (m_lastY < top) invalidateLast();
+    }
     if (!m_alt && top == 0) { // main screen: lines enter scrollback
         for (int i = 0; i < n; ++i) m_scrollback.append(m_screen[top + i]);
         m_scrolledTotal += n;
@@ -107,6 +172,10 @@ void VtGrid::scrollUp(int n, int top, int bottom) {
 }
 void VtGrid::scrollDown(int n, int top, int bottom) {
     n = qMin(n, bottom - top + 1);
+    if (m_lastValid && m_lastY >= top && m_lastY <= bottom) {
+        m_lastY += n;
+        if (m_lastY > bottom) invalidateLast();
+    }
     for (int y = bottom; y >= top + n; --y) m_screen[y] = m_screen[y - n];
     for (int y = top; y < top + n; ++y) m_screen[y] = blankLine();
 }
@@ -115,23 +184,129 @@ void VtGrid::lineFeed() {
     if (m_cy == m_scrollBottom) scrollUp(1, m_scrollTop, m_scrollBottom);
     else if (m_cy < m_rows - 1) m_cy++;
 }
-void VtGrid::putChar(const QString& ch) {
+void VtGrid::blankPartner(int x, int y) {
+    Line& line = m_screen[y];
+    auto blank = [](Cell& c) {
+        const int bg = c.bg; c = Cell(); c.bg = bg;
+    };
+    if (line[x].width == 2 && x + 1 < m_cols
+        && line[x + 1].width == 0)
+        blank(line[x + 1]);
+    else if (line[x].width == 0 && x > 0 && line[x - 1].width == 2)
+        blank(line[x - 1]);
+}
+void VtGrid::repairLine(Line& line) {
+    for (int x = 0; x < line.size(); ++x) {
+        const bool orphanLead = line[x].width == 2
+            && (x + 1 >= line.size() || line[x + 1].width != 0);
+        const bool orphanSpacer = line[x].width == 0
+            && (x == 0 || line[x - 1].width != 2);
+        if (orphanLead || orphanSpacer) {
+            const int bg = line[x].bg;
+            line[x] = Cell(); line[x].bg = bg;
+        }
+    }
+}
+void VtGrid::eraseRange(int y, int from, int to) {
+    Line& line = m_screen[y];
+    for (int x = from; x <= to; ++x) {
+        Cell c; c.bg = m_pen.bg; line[x] = c;
+    }
+    // Erasing one half of a wide pair blanks the other half too.
+    if (from > 0 && line[from - 1].width == 2) {
+        Cell c; c.bg = m_pen.bg; line[from - 1] = c;
+    }
+    if (to + 1 < m_cols && line[to + 1].width == 0) {
+        Cell c; c.bg = m_pen.bg; line[to + 1] = c;
+    }
+}
+void VtGrid::putChar(const QString& chIn) {
+    QString ch = chIn;
+    const uint cp = codePointOf(ch);
+    int w = charWidth(cp);
+    // ZWJ sequence: the character after a ZWJ joins the same cell
+    // (family/profession emoji render as one glyph, two cells).
+    if (m_joinNext && m_lastValid) {
+        m_screen[m_lastY][m_lastX].ch += ch;
+        m_joinNext = false;
+        return;
+    }
+    if (w == 0) {
+        if (m_lastValid) {
+            Cell& last = m_screen[m_lastY][m_lastX];
+            last.ch += ch;
+            if (cp == 0x200d) m_joinNext = true;
+            // VS16 asks for emoji presentation: a one-cell symbol
+            // (❤ ⚠ ☀ …) widens to two when the next cell is free.
+            // Keycap bases (digit/#/*) stay one cell until U+20E3.
+            if (cp == 0xfe0f && last.width == 1
+                && (codePointOf(last.ch) >= 0x2000
+                    || codePointOf(last.ch) == 0x00a9
+                    || codePointOf(last.ch) == 0x00ae)
+                && m_lastX + 1 < m_cols && !m_wrapPending
+                && m_screen[m_lastY][m_lastX + 1].ch
+                       == QStringLiteral(" ")
+                && m_screen[m_lastY][m_lastX + 1].width == 1) {
+                Cell spacer = last; spacer.ch.clear(); spacer.width = 0;
+                m_screen[m_lastY][m_lastX + 1] = spacer;
+                last.width = 2;
+                m_cx = m_lastX + 2;
+                if (m_cx >= m_cols) {
+                    m_cx = m_cols - 1;
+                    if (m_wrapMode) m_wrapPending = true;
+                }
+            }
+            return;
+        }
+        if (cp >= 0x1f3fb && cp <= 0x1f3ff) w = 2; // lone skin tone
+        else if (QChar::category(cp) == QChar::Mark_NonSpacing
+                 || QChar::category(cp) == QChar::Mark_Enclosing
+                 || QChar::category(cp)
+                        == QChar::Mark_SpacingCombining)
+            ch = QStringLiteral(" ") + ch, w = 1; // mark on a space
+        else return; // lone ZWJ/VS: nothing to attach to, dropped
+    }
+    // Flag pair: the second regional indicator joins the first.
+    if (isRegionalIndicator(cp) && m_lastValid) {
+        Cell& last = m_screen[m_lastY][m_lastX];
+        if (isRegionalIndicator(codePointOf(last.ch))
+            && last.ch.size() == 2) { // exactly one RI so far
+            last.ch += ch;
+            return;
+        }
+    }
     if (m_wrapPending) {
         m_cx = 0;
         lineFeed();
     }
-    Cell cell = m_pen; cell.ch = ch;
+    if (w == 2 && m_cx == m_cols - 1) {
+        // No room for both halves: blank the last cell and wrap,
+        // as xterm does, instead of splitting the glyph.
+        blankPartner(m_cx, m_cy);
+        Cell c; c.bg = m_pen.bg; m_screen[m_cy][m_cx] = c;
+        m_cx = 0;
+        lineFeed();
+    }
+    blankPartner(m_cx, m_cy);
+    if (w == 2) blankPartner(m_cx + 1, m_cy);
+    Cell cell = m_pen; cell.ch = ch; cell.width = w;
     m_screen[m_cy][m_cx] = cell;
-    if (m_cx == m_cols - 1) {
+    if (w == 2) {
+        Cell spacer = cell; spacer.ch.clear(); spacer.width = 0;
+        m_screen[m_cy][m_cx + 1] = spacer;
+    }
+    m_lastX = m_cx; m_lastY = m_cy; m_lastValid = true;
+    m_joinNext = false;
+    m_cx += w;
+    if (m_cx >= m_cols) {
+        m_cx = m_cols - 1;
         if (m_wrapMode) m_wrapPending = true;
-    } else m_cx++;
+    }
 }
 void VtGrid::eraseInLine(int mode) {
     const int from = mode == 0 ? m_cx : 0;
     const int to = mode == 1 ? m_cx : m_cols - 1;
-    for (int x = from; x <= to; ++x) {
-        Cell c; c.bg = m_pen.bg; m_screen[m_cy][x] = c;
-    }
+    eraseRange(m_cy, from, to);
 }
 void VtGrid::eraseInDisplay(int mode) {
     if (mode == 3) { // clear scrollback; screen (and its marks) stay
@@ -206,6 +381,7 @@ void VtGrid::setAlternate(bool on) {
     }
     m_scrollTop = 0; m_scrollBottom = m_rows - 1;
     m_wrapPending = false;
+    invalidateLast();
 }
 void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
     const bool priv = raw.startsWith('?');
@@ -217,6 +393,7 @@ void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
         return i < p.size() && p[i] > 0 ? p[i] : dflt;
     };
     m_wrapPending = false;
+    if (finalByte != 'm') invalidateLast(); // SGR keeps attachment
     switch (finalByte) {
     case 'A': m_cy = qMax(0, m_cy - arg(0, 1)); break;
     case 'B': case 'e': m_cy = qMin(m_rows - 1, m_cy + arg(0, 1)); break;
@@ -232,27 +409,31 @@ void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
     case 'J': eraseInDisplay(p.isEmpty() ? 0 : p[0]); break;
     case 'K': eraseInLine(p.isEmpty() ? 0 : p[0]); break;
     case 'X':
-        for (int x = m_cx; x < qMin(m_cols, m_cx + arg(0, 1)); ++x) {
-            Cell c; c.bg = m_pen.bg; m_screen[m_cy][x] = c;
-        } break;
+        eraseRange(m_cy, m_cx,
+                   qMin(m_cols, m_cx + arg(0, 1)) - 1);
+        break;
     case 'P': { // delete chars, shift left
         Line& line = m_screen[m_cy];
         const int n = qMin(arg(0, 1), m_cols - m_cx);
         for (int x = m_cx; x < m_cols - n; ++x) line[x] = line[x + n];
         for (int x = m_cols - n; x < m_cols; ++x) {
             Cell c; c.bg = m_pen.bg; line[x] = c;
-        } } break;
+        }
+        repairLine(line); } break; // a split wide pair blanks
     case '@': { // insert blank chars, shift right
         Line& line = m_screen[m_cy];
         const int n = qMin(arg(0, 1), m_cols - m_cx);
         for (int x = m_cols - 1; x >= m_cx + n; --x) line[x] = line[x - n];
         for (int x = m_cx; x < m_cx + n; ++x) {
             Cell c; c.bg = m_pen.bg; line[x] = c;
-        } } break;
-    case 'L': if (m_cy >= m_scrollTop && m_cy <= m_scrollBottom)
-                  scrollDown(arg(0, 1), m_cy, m_scrollBottom); break;
-    case 'M': if (m_cy >= m_scrollTop && m_cy <= m_scrollBottom)
-                  scrollUp(arg(0, 1), m_cy, m_scrollBottom); break;
+        }
+        repairLine(line); } break;
+    case 'L': if (m_cy >= m_scrollTop && m_cy <= m_scrollBottom) {
+                  scrollDown(arg(0, 1), m_cy, m_scrollBottom);
+              } break;
+    case 'M': if (m_cy >= m_scrollTop && m_cy <= m_scrollBottom) {
+                  scrollUp(arg(0, 1), m_cy, m_scrollBottom);
+              } break;
     case 'S': scrollUp(arg(0, 1), m_scrollTop, m_scrollBottom); break;
     case 'T': scrollDown(arg(0, 1), m_scrollTop, m_scrollBottom); break;
     case 'm': applySgr(p); break;
@@ -332,13 +513,16 @@ void VtGrid::feed(const QByteArray& bytes) {
         case State::Ground:
             if (c == QLatin1Char('\x1b')) m_state = State::Esc;
             else if (c == QLatin1Char('\n') || c == QLatin1Char('\v')
-                     || c == QLatin1Char('\f')) lineFeed();
-            else if (c == QLatin1Char('\r')) { m_cx = 0; m_wrapPending = false; }
+                     || c == QLatin1Char('\f')) {
+                lineFeed(); invalidateLast(); }
+            else if (c == QLatin1Char('\r')) {
+                m_cx = 0; m_wrapPending = false; invalidateLast(); }
             else if (c == QLatin1Char('\b')) {
-                m_cx = qMax(0, m_cx - 1); m_wrapPending = false; }
+                m_cx = qMax(0, m_cx - 1); m_wrapPending = false;
+                invalidateLast(); }
             else if (c == QLatin1Char('\t')) {
                 m_cx = qMin(m_cols - 1, (m_cx / 8 + 1) * 8);
-                m_wrapPending = false; }
+                m_wrapPending = false; invalidateLast(); }
             else if (c == QLatin1Char('\a')) m_events.bells++;
             else if (c.unicode() >= 0x20 && c.unicode() != 0x7f) {
                 // Keep surrogate pairs in one cell.
@@ -355,14 +539,18 @@ void VtGrid::feed(const QByteArray& bytes) {
             else if (c == QLatin1Char('7')) {
                 m_savedCx = m_cx; m_savedCy = m_cy; m_savedPen = m_pen; }
             else if (c == QLatin1Char('8')) {
-                m_cx = m_savedCx; m_cy = m_savedCy; m_pen = m_savedPen; }
+                m_cx = m_savedCx; m_cy = m_savedCy; m_pen = m_savedPen;
+                invalidateLast(); }
             else if (c == QLatin1Char('c')) { clear(); m_pen = Cell(); }
-            else if (c == QLatin1Char('D')) lineFeed();
-            else if (c == QLatin1Char('E')) { m_cx = 0; lineFeed(); }
+            else if (c == QLatin1Char('D')) {
+                lineFeed(); invalidateLast(); }
+            else if (c == QLatin1Char('E')) {
+                m_cx = 0; lineFeed(); invalidateLast(); }
             else if (c == QLatin1Char('M')) { // reverse index
                 if (m_cy == m_scrollTop)
                     scrollDown(1, m_scrollTop, m_scrollBottom);
-                else m_cy = qMax(0, m_cy - 1); }
+                else m_cy = qMax(0, m_cy - 1);
+                invalidateLast(); }
             else if (c == QLatin1Char('(') || c == QLatin1Char(')')
                      || c == QLatin1Char('*') || c == QLatin1Char('+')
                      || c == QLatin1Char('#'))
