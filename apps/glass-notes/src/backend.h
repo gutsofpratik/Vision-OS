@@ -7,10 +7,26 @@
 #include <QVariantMap>
 
 // Notes persisted as JSON in AppDataLocation (notes.json + folders.json).
-// No sync yet (honest gap); nothing is seeded -- an empty library is
-// shown as empty. Body is rich text (HTML from the editor; plain text
-// from older builds still loads). Deleted notes go to Recently Deleted
-// until restored or purged.
+// Nothing is seeded -- an empty library is shown as empty. Body is
+// rich text (HTML from the editor; plain text from older builds still
+// loads). Deleted notes go to Recently Deleted until restored or
+// purged.
+//
+// Folder sync (user-chosen folder, e.g. one an external service such
+// as Syncthing/Nextcloud/a cloud drive mirrors): one JSON file per
+// note under <folder>/notes/<id>.json, attachments under
+// <folder>/attachments/<id>/, folders.json, and purge tombstones
+// under <folder>/tombstones/<id>.json. A three-way merge against the
+// last-synced hash per note (sync-state.json in AppDataLocation)
+// decides push/pull; a note changed on both sides is NEVER silently
+// overwritten -- the incoming version is preserved as a visible
+// "conflict copy" note and only then does the local version win the
+// canonical file. All sync writes are atomic (QSaveFile). Locked
+// notes sync as ciphertext only (the stored lock map + .enc
+// attachment files); session plaintext never enters the sync folder,
+// even while the note is unlocked here. Unlocked notes are readable
+// files in the folder -- the UI says so. Sync is manual plus once at
+// launch when a folder is configured; there is no account/server.
 //
 // Note map fields: id, title, body, preview (plain, computed), folder,
 // pinned, deleted, created, updated, attachments[{id,name,mime,size,path}],
@@ -33,11 +49,24 @@ class NotesBackend : public QObject {
     Q_PROPERTY(QVariantList notes READ notes NOTIFY changed)
     Q_PROPERTY(QStringList folders READ folders NOTIFY changed)
     Q_PROPERTY(QString error READ error NOTIFY changed)
+    // Folder-sync state (all NOTIFY changed). syncStatus is the honest
+    // one-liner for the sidebar; syncError lists problems from the
+    // last run (empty when clean); lastSync is ISO or empty.
+    Q_PROPERTY(QString syncFolder READ syncFolder NOTIFY changed)
+    Q_PROPERTY(bool syncConfigured READ syncConfigured NOTIFY changed)
+    Q_PROPERTY(QString syncStatus READ syncStatus NOTIFY changed)
+    Q_PROPERTY(QString syncError READ syncError NOTIFY changed)
+    Q_PROPERTY(QString lastSync READ lastSync NOTIFY changed)
 public:
     explicit NotesBackend(QObject* parent = nullptr);
     QVariantList notes() const;
     QStringList folders() const { return m_folders; }
     QString error() const { return m_error; }
+    QString syncFolder() const { return m_syncFolder; }
+    bool syncConfigured() const { return !m_syncFolder.isEmpty(); }
+    QString syncStatus() const;
+    QString syncError() const { return m_syncError; }
+    QString lastSync() const { return m_lastSync; }
 
     // folder: a real folder name; pseudo-folders ("All Notes", "Pinned",
     // "Recently Deleted") or unknown names fall back to "Notes".
@@ -98,6 +127,18 @@ public:
                                                const QString& newPassword);
     Q_INVOKABLE bool anySessionUnlocked() const { return !m_session.isEmpty(); }
 
+    // ---- folder sync ------------------------------------------------------
+    // set/clear return success, with the reason in syncError on
+    // failure. syncNow returns {ok, error, pushed, pulled,
+    // conflicts, deleted, unchanged, foldersAdded, problems:[...]}.
+    // Setting a different folder resets the merge base, so the first
+    // sync merges (conflict copies on divergence) instead of
+    // overwriting. Turning sync off deletes nothing, here or in
+    // the folder.
+    Q_INVOKABLE bool setSyncFolder(const QString& url);
+    Q_INVOKABLE bool clearSyncFolder();
+    Q_INVOKABLE QVariantMap syncNow();
+
     // Rich-text formatting on the editor's QQuickTextDocument.
     // kind: bold|italic|underline|strike|code|heading|subheading|body|
     //       monospaced|bullet|numbered|checklist|checkdone|quote|table
@@ -125,6 +166,16 @@ private:
     bool sealSession(const QString& id);
     void dropSession(const QString& id); // cleanse key, delete temp files
     QString sessionTempDir(const QString& id) const;
+    // Folder-sync internals (see the header comment). m_syncBase is
+    // the last-synced content hash per note id; m_tombstones records
+    // permanent deletions so a purge propagates instead of the note
+    // resurrecting from the folder.
+    void loadSyncState();
+    bool saveSyncState();
+    void recordTombstone(const QString& id);
     QVariantList m_notes; QStringList m_folders; QString m_error;
     QHash<QString, SessionUnlock> m_session;
+    QString m_syncFolder, m_syncError, m_lastSync, m_lastSummary;
+    QHash<QString, QString> m_syncBase, m_tombstones;
+    bool m_syncing = false;
 };
