@@ -172,7 +172,8 @@ bool graphExprOf(const QString& line, const QHash<QString, double>& vars,
         {"sqrt", true}, {"cbrt", true}, {"log", true},
         {"log10", true}, {"log2", true}, {"ln", true},
         {"exp", true}, {"abs", true}, {"floor", true},
-        {"ceil", true}, {"round", true}, {"x", true}};
+        {"ceil", true}, {"round", true}, {"x", true},
+        {"in", true}, {"to", true}, {"into", true}, {"convert", true}};
     if (reserved.contains(name)) return false;
     expr = m.captured(3).trimmed();
     static const QRegularExpression xRe(QStringLiteral("\\bx\\b"),
@@ -223,15 +224,19 @@ const QHash<QString, QVector<Unit>>& table() {
             {"acre","acres",4046.8564224},{"ft2","square feet",0.09290304},
             {"mi2","square miles",2589988.110336}}},
         {QStringLiteral("Speed"), {{"m/s","metres per second",1},{"km/h","kilometres per hour",1.0/3.6},
-            {"mph","miles per hour",0.44704},{"kn","knots",1852.0/3600.0}}},
+            {"mph","miles per hour",0.44704},{"ft/s","feet per second",0.3048},
+            {"kn","knots",1852.0/3600.0}}},
         {QStringLiteral("Time"), {{"ms","milliseconds",0.001},{"s","seconds",1},
             {"min","minutes",60},{"h","hours",3600},{"day","days",86400},
             {"week","weeks",604800},{"year","years (365 days)",31536000}}},
-        {QStringLiteral("Data"), {{"B","bytes",1},{"KB","kilobytes (×1000)",1000},
+        {QStringLiteral("Data"), {{"bit","bits",0.125},{"B","bytes",1},
+            {"KB","kilobytes (×1000)",1000},
             {"MB","megabytes (×1000²)",1e6},{"GB","gigabytes (×1000³)",1e9},
-            {"TB","terabytes (×1000⁴)",1e12},{"KiB","kibibytes (×1024)",1024},
+            {"TB","terabytes (×1000⁴)",1e12},{"PB","petabytes (×1000⁵)",1e15},
+            {"KiB","kibibytes (×1024)",1024},
             {"MiB","mebibytes (×1024²)",1048576},{"GiB","gibibytes (×1024³)",1073741824},
-            {"TiB","tebibytes (×1024⁴)",1099511627776.0}}},
+            {"TiB","tebibytes (×1024⁴)",1099511627776.0},
+            {"PiB","pebibytes (×1024⁵)",1125899906842624.0}}},
         {QStringLiteral("Pressure"), {{"Pa","pascals",1},{"kPa","kilopascals",1000},
             {"bar","bar",100000},{"atm","atmospheres",101325},
             {"psi","pounds per square inch",6894.757293168}}},
@@ -256,6 +261,804 @@ double fromCelsius(double c, const QString& to) {
     if (to == QStringLiteral("°F")) return c * 9.0 / 5.0 + 32;
     if (to == QStringLiteral("K")) return c + 273.15;
     return c;
+}
+
+// ---- unit conversion inside expressions (Math Notes + evaluator) ----
+// Grammar: "<quantity> in|to|into|-> <unit>", where a quantity is an
+// arithmetic expression with a unit ("5 km", "72F", "(2+3) km",
+// "sqrt(16) km"), a variable that was assigned a quantity
+// ("trip = 5 km" then "trip in mi"), a sum of same-category
+// quantities ("5 km + 500 m in m"), or a chained conversion
+// ("5 km in mi in ft"). Bare quantities ("trip = 5 km") assign the
+// value with its unit. Unknown or cross-category units are honest
+// errors, never guessed; currency is refused outright (no rates
+// source, never faked). Answers always carry the canonical symbol,
+// so an alias interpretation ("gal" -> US gal, "mb" -> MB) is
+// visible, and SI data (GB = 1000 MB) stays distinct from binary
+// (GiB = 1024 MiB). Case matters where it changes meaning: "Mb"
+// and "mW" are unknown units here, not silently MB / MW.
+struct UnitRef {
+    QString category;
+    const Unit* unit = nullptr;
+    bool valid() const { return unit != nullptr; }
+    QString symbol() const { return unit ? unit->symbol : QString(); }
+};
+const QHash<QString, QString>& unitAliases() {
+    static const QHash<QString, QString> a{
+        // length
+        {"mm", "mm"}, {"millimeter", "mm"}, {"millimeters", "mm"},
+        {"millimetre", "mm"}, {"millimetres", "mm"},
+        {"cm", "cm"}, {"centimeter", "cm"}, {"centimeters", "cm"},
+        {"centimetre", "cm"}, {"centimetres", "cm"},
+        {"m", "m"}, {"meter", "m"}, {"meters", "m"},
+        {"metre", "m"}, {"metres", "m"},
+        {"km", "km"}, {"kilometer", "km"}, {"kilometers", "km"},
+        {"kilometre", "km"}, {"kilometres", "km"},
+        {"in", "in"}, {"inch", "in"}, {"inches", "in"},
+        {"ft", "ft"}, {"foot", "ft"}, {"feet", "ft"},
+        {"yd", "yd"}, {"yard", "yd"}, {"yards", "yd"},
+        {"mi", "mi"}, {"mile", "mi"}, {"miles", "mi"},
+        {"nmi", "nmi"}, {"nautical mile", "nmi"}, {"nautical miles", "nmi"},
+        // mass
+        {"mg", "mg"}, {"milligram", "mg"}, {"milligrams", "mg"},
+        {"g", "g"}, {"gram", "g"}, {"grams", "g"},
+        {"kg", "kg"}, {"kilogram", "kg"}, {"kilograms", "kg"},
+        {"t", "t"}, {"tonne", "t"}, {"tonnes", "t"},
+        {"metric ton", "t"}, {"metric tons", "t"},
+        {"oz", "oz"}, {"ounce", "oz"}, {"ounces", "oz"},
+        {"lb", "lb"}, {"lbs", "lb"}, {"pound", "lb"}, {"pounds", "lb"},
+        {"st", "st"}, {"stone", "st"}, {"stones", "st"},
+        // volume (bare gal / fl oz / cup read as the US units and the
+        // answer label says so: "US gal", "US fl oz", "cup")
+        {"ml", "mL"}, {"milliliter", "mL"}, {"milliliters", "mL"},
+        {"millilitre", "mL"}, {"millilitres", "mL"},
+        {"l", "L"}, {"liter", "L"}, {"liters", "L"},
+        {"litre", "L"}, {"litres", "L"},
+        {"m3", "m3"}, {"cubic meter", "m3"}, {"cubic meters", "m3"},
+        {"cubic metre", "m3"}, {"cubic metres", "m3"},
+        {"gal", "US gal"}, {"gallon", "US gal"}, {"gallons", "US gal"},
+        {"us gal", "US gal"}, {"us gallon", "US gal"},
+        {"us gallons", "US gal"},
+        {"fl oz", "US fl oz"}, {"floz", "US fl oz"},
+        {"fluid ounce", "US fl oz"}, {"fluid ounces", "US fl oz"},
+        {"us fl oz", "US fl oz"}, {"us fluid ounce", "US fl oz"},
+        {"us fluid ounces", "US fl oz"},
+        {"cup", "cup"}, {"cups", "cup"},
+        {"us cup", "cup"}, {"us cups", "cup"},
+        // area
+        {"cm2", "cm2"}, {"square centimeter", "cm2"},
+        {"square centimeters", "cm2"}, {"square centimetre", "cm2"},
+        {"square centimetres", "cm2"},
+        {"m2", "m2"}, {"sq m", "m2"}, {"square meter", "m2"},
+        {"square meters", "m2"}, {"square metre", "m2"},
+        {"square metres", "m2"},
+        {"ha", "ha"}, {"hectare", "ha"}, {"hectares", "ha"},
+        {"km2", "km2"}, {"sq km", "km2"}, {"square kilometer", "km2"},
+        {"square kilometers", "km2"}, {"square kilometre", "km2"},
+        {"square kilometres", "km2"},
+        {"acre", "acre"}, {"acres", "acre"},
+        {"ft2", "ft2"}, {"sq ft", "ft2"}, {"square foot", "ft2"},
+        {"square feet", "ft2"},
+        {"mi2", "mi2"}, {"sq mi", "mi2"}, {"square mile", "mi2"},
+        {"square miles", "mi2"},
+        // speed
+        {"m/s", "m/s"}, {"meter per second", "m/s"},
+        {"meters per second", "m/s"}, {"metre per second", "m/s"},
+        {"metres per second", "m/s"},
+        {"km/h", "km/h"}, {"kmh", "km/h"}, {"kph", "km/h"},
+        {"km/hr", "km/h"}, {"kilometer per hour", "km/h"},
+        {"kilometers per hour", "km/h"}, {"kilometre per hour", "km/h"},
+        {"kilometres per hour", "km/h"},
+        {"mph", "mph"}, {"mile per hour", "mph"},
+        {"miles per hour", "mph"},
+        {"ft/s", "ft/s"}, {"foot per second", "ft/s"},
+        {"feet per second", "ft/s"},
+        {"kn", "kn"}, {"knot", "kn"}, {"knots", "kn"},
+        // time ("m" stays metres; minutes are min)
+        {"ms", "ms"}, {"millisecond", "ms"}, {"milliseconds", "ms"},
+        {"s", "s"}, {"sec", "s"}, {"secs", "s"},
+        {"second", "s"}, {"seconds", "s"},
+        {"min", "min"}, {"mins", "min"},
+        {"minute", "min"}, {"minutes", "min"},
+        {"h", "h"}, {"hr", "h"}, {"hrs", "h"},
+        {"hour", "h"}, {"hours", "h"},
+        {"day", "day"}, {"days", "day"},
+        {"week", "week"}, {"weeks", "week"},
+        {"year", "year"}, {"years", "year"}, {"yr", "year"}, {"yrs", "year"},
+        // data: SI (KB = 1000 B) and binary (KiB = 1024 B) distinct
+        {"bit", "bit"}, {"bits", "bit"},
+        {"byte", "B"}, {"bytes", "B"},
+        {"kb", "KB"}, {"kilobyte", "KB"}, {"kilobytes", "KB"},
+        {"mb", "MB"}, {"megabyte", "MB"}, {"megabytes", "MB"},
+        {"gb", "GB"}, {"gigabyte", "GB"}, {"gigabytes", "GB"},
+        {"tb", "TB"}, {"terabyte", "TB"}, {"terabytes", "TB"},
+        {"pb", "PB"}, {"petabyte", "PB"}, {"petabytes", "PB"},
+        {"kib", "KiB"}, {"kibibyte", "KiB"}, {"kibibytes", "KiB"},
+        {"mib", "MiB"}, {"mebibyte", "MiB"}, {"mebibytes", "MiB"},
+        {"gib", "GiB"}, {"gibibyte", "GiB"}, {"gibibytes", "GiB"},
+        {"tib", "TiB"}, {"tebibyte", "TiB"}, {"tebibytes", "TiB"},
+        {"pib", "PiB"}, {"pebibyte", "PiB"}, {"pebibytes", "PiB"},
+        // pressure / energy / power
+        {"pa", "Pa"}, {"pascal", "Pa"}, {"pascals", "Pa"},
+        {"kpa", "kPa"}, {"kilopascal", "kPa"}, {"kilopascals", "kPa"},
+        {"bar", "bar"}, {"bars", "bar"},
+        {"atm", "atm"}, {"atmosphere", "atm"}, {"atmospheres", "atm"},
+        {"psi", "psi"},
+        {"j", "J"}, {"joule", "J"}, {"joules", "J"},
+        {"kj", "kJ"}, {"kilojoule", "kJ"}, {"kilojoules", "kJ"},
+        {"cal", "cal"}, {"calorie", "cal"}, {"calories", "cal"},
+        {"kcal", "kcal"}, {"kilocalorie", "kcal"},
+        {"kilocalories", "kcal"},
+        {"wh", "Wh"}, {"watt-hour", "Wh"}, {"watt-hours", "Wh"},
+        {"watt hour", "Wh"}, {"watt hours", "Wh"},
+        {"kwh", "kWh"}, {"kilowatt-hour", "kWh"},
+        {"kilowatt-hours", "kWh"}, {"kilowatt hour", "kWh"},
+        {"kilowatt hours", "kWh"},
+        {"w", "W"}, {"watt", "W"}, {"watts", "W"},
+        {"kw", "kW"}, {"kilowatt", "kW"}, {"kilowatts", "kW"},
+        {"mw", "MW"}, {"megawatt", "MW"}, {"megawatts", "MW"},
+        {"hp", "hp"}, {"horsepower", "hp"},
+        // angle
+        {"deg", "deg"}, {"degree", "deg"}, {"degrees", "deg"},
+        {"°", "deg"},
+        {"rad", "rad"}, {"radian", "rad"}, {"radians", "rad"},
+        {"grad", "grad"}, {"gradian", "grad"}, {"gradians", "grad"},
+        {"turn", "turn"}, {"turns", "turn"},
+        {"rev", "turn"}, {"revolution", "turn"}, {"revolutions", "turn"},
+        // temperature (affine; plain C/F/K accepted, label shows °C/°F/K)
+        {"c", "°C"}, {"°c", "°C"}, {"celsius", "°C"}, {"degc", "°C"},
+        {"degree celsius", "°C"}, {"degrees celsius", "°C"},
+        {"f", "°F"}, {"°f", "°F"}, {"fahrenheit", "°F"}, {"degf", "°F"},
+        {"degree fahrenheit", "°F"}, {"degrees fahrenheit", "°F"},
+        {"k", "K"}, {"kelvin", "K"}, {"kelvins", "K"},
+    };
+    return a;
+}
+// Aliases whose mixed-case form would mean something else (Mb =
+// megabit, mW = milliwatt, pA, Ml): only the all-lower or all-upper
+// spelling is accepted, the mixed form stays an unknown unit.
+const QHash<QString, bool>& strictAliases() {
+    static const QHash<QString, bool> s{
+        {"kb", true}, {"mb", true}, {"gb", true}, {"tb", true},
+        {"pb", true}, {"kib", true}, {"mib", true}, {"gib", true},
+        {"tib", true}, {"pib", true}, {"ml", true}, {"l", true},
+        {"pa", true}, {"kpa", true}, {"j", true}, {"kj", true},
+        {"wh", true}, {"kwh", true}, {"w", true}, {"kw", true},
+        {"mw", true}, {"c", true}, {"f", true}, {"k", true},
+        {"cal", true}, {"kcal", true}, {"bar", true}, {"atm", true},
+        {"psi", true}, {"hp", true}};
+    return s;
+}
+bool lookupUnit(const QString& rawIn, UnitRef& out) {
+    const QString raw = rawIn.simplified();
+    if (raw.isEmpty()) return false;
+    for (auto it = table().cbegin(); it != table().cend(); ++it)
+        for (const Unit& u : it.value())
+            if (u.symbol == raw) { out = {it.key(), &u}; return true; }
+    const QString key = raw.toLower();
+    if (unitAliases().contains(key)) {
+        if (strictAliases().contains(key) && raw != key
+                && raw != key.toUpper())
+            return false; // Mb / mW / pA: not the unit it resembles
+        const QString canon = unitAliases().value(key);
+        for (auto it = table().cbegin(); it != table().cend(); ++it)
+            for (const Unit& u : it.value())
+                if (u.symbol == canon) { out = {it.key(), &u}; return true; }
+        return false;
+    }
+    // Case-insensitive symbol fallback only for uniform case, so a
+    // mixed-case lookalike never silently becomes another unit.
+    if (raw != raw.toLower() && raw != raw.toUpper()) return false;
+    const Unit* ci = nullptr;
+    QString ciCat;
+    int hits = 0;
+    for (auto it = table().cbegin(); it != table().cend(); ++it)
+        for (const Unit& u : it.value())
+            if (u.symbol.compare(raw, Qt::CaseInsensitive) == 0) {
+                ci = &u; ciCat = it.key(); ++hits;
+            }
+    if (hits == 1) { out = {ciCat, ci}; return true; }
+    return false;
+}
+bool isCurrencyWord(const QString& rawIn) {
+    static const QHash<QString, bool> cur{
+        {"usd", true}, {"eur", true}, {"gbp", true}, {"inr", true},
+        {"jpy", true}, {"aud", true}, {"cad", true}, {"chf", true},
+        {"cny", true}, {"krw", true}, {"aed", true}, {"sar", true},
+        {"mxn", true}, {"brl", true}, {"zar", true},
+        {"dollar", true}, {"dollars", true}, {"euro", true},
+        {"euros", true}, {"rupee", true}, {"rupees", true},
+        {"yen", true}, {"yuan", true}, {"won", true},
+        {"franc", true}, {"francs", true}, {"dirham", true},
+        {"dirhams", true}, {"riyal", true}, {"riyals", true},
+        {"peso", true}, {"pesos", true}, {"rand", true},
+        {"lira", true}, {"pound sterling", true},
+        {"$", true}, {"€", true}, {"£", true}, {"₹", true},
+        {"¥", true}};
+    return cur.contains(rawIn.simplified().toLower());
+}
+bool belowAbsoluteZero(double v, const UnitRef& ref) {
+    return ref.category == QStringLiteral("Temperature")
+        && toCelsius(v, ref.symbol()) + 273.15 < -1e-9;
+}
+bool convertValue(double v, const UnitRef& from, const UnitRef& to,
+                  double& result, QString& error) {
+    if (from.category != to.category) {
+        error = QStringLiteral("incompatible: %1/%2")
+                    .arg(from.symbol(), to.symbol());
+        return false;
+    }
+    if (belowAbsoluteZero(v, from)) {
+        error = QStringLiteral("below absolute zero");
+        return false;
+    }
+    result = from.category == QStringLiteral("Temperature")
+        ? fromCelsius(toCelsius(v, from.symbol()), to.symbol())
+        : v * from.unit->factor / to.unit->factor;
+    if (!std::isfinite(result)) {
+        error = QStringLiteral("result is out of range");
+        return false;
+    }
+    return true;
+}
+struct EvalCtx {
+    bool degrees = false;
+    double ans = 0;
+    bool hasAns = false;
+    QHash<QString, double> vars;
+    QHash<QString, UnitRef> varUnits; // quantity variables only
+};
+bool evalArith(const QString& expr, const EvalCtx& ctx, double& value,
+               QString& error) {
+    Parser p;
+    p.s = expr; p.degrees = ctx.degrees;
+    p.ans = ctx.ans; p.hasAns = ctx.hasAns; p.vars = ctx.vars;
+    const double v = p.expr(); p.ws();
+    if (p.ok && p.i != expr.size())
+        p.fail(QStringLiteral("unexpected trailing characters"));
+    if (p.ok && !std::isfinite(v))
+        p.fail(QStringLiteral("result is out of range"));
+    if (!p.ok) { error = p.why; return false; }
+    value = v;
+    return true;
+}
+QString errorKindOf(const QString& why) {
+    static const QStringList domain{
+        QStringLiteral("division by zero"),
+        QStringLiteral("modulo by zero"),
+        QStringLiteral("factorial"), QStringLiteral("square root"),
+        QStringLiteral("log of"), QStringLiteral("ln of"),
+        QStringLiteral("asin"), QStringLiteral("acos"),
+        QStringLiteral("acosh"), QStringLiteral("atanh"),
+        QStringLiteral("tan is undefined"),
+        QStringLiteral("that power"), QStringLiteral("result is out")};
+    for (const QString& d : domain)
+        if (why.startsWith(d)) return QStringLiteral("domain");
+    return QStringLiteral("unknown");
+}
+QString stripOuterParens(QString s) {
+    s = s.trimmed();
+    while (s.size() > 1 && s.startsWith('(') && s.endsWith(')')) {
+        int depth = 0;
+        bool wraps = true;
+        for (int i = 0; i < s.size(); ++i) {
+            if (s[i] == '(') ++depth;
+            else if (s[i] == ')') --depth;
+            if (depth == 0 && i < s.size() - 1) { wraps = false; break; }
+        }
+        if (!wraps || depth != 0) break;
+        s = s.mid(1, s.size() - 2).trimmed();
+    }
+    return s;
+}
+// Longest unit phrase at the end of a term: "5 km", "72F", "100 °C",
+// "10 meters per second". The character before the phrase must not
+// be a letter, so a variable like "alarm" never sheds its "m".
+bool suffixUnitSplit(const QString& termIn, QString& prefix, UnitRef& ref) {
+    struct Phrase { QString text, canon; bool symbol, loose; };
+    static const QVector<Phrase> phrases = [] {
+        QVector<Phrase> ps;
+        for (auto it = table().cbegin(); it != table().cend(); ++it)
+            for (const Unit& u : it.value())
+                ps.append({u.symbol, u.symbol, true, false});
+        for (auto it = unitAliases().cbegin();
+             it != unitAliases().cend(); ++it)
+            ps.append({it.key(), it.value(), false,
+                       !strictAliases().contains(it.key())});
+        std::sort(ps.begin(), ps.end(), [](const Phrase& a, const Phrase& b) {
+            if (a.text.size() != b.text.size())
+                return a.text.size() > b.text.size();
+            return a.symbol && !b.symbol;
+        });
+        return ps;
+    }();
+    const QString term = termIn.trimmed();
+    for (const Phrase& ph : phrases) {
+        if (term.size() <= ph.text.size()) continue;
+        const QString tail = term.right(ph.text.size());
+        const bool match = ph.symbol ? tail == ph.text
+            : ph.loose ? tail.compare(ph.text, Qt::CaseInsensitive) == 0
+                       : tail == ph.text || tail == ph.text.toUpper();
+        if (!match) continue;
+        const QString head = term.left(term.size() - ph.text.size());
+        const QChar before = head.back();
+        if (!before.isSpace() && ph.text.front().isLetter()
+                && before.isLetter())
+            continue; // attached to a word, not a quantity
+        if (!before.isSpace() && !before.isDigit() && before != '.'
+                && before != ')' && before != '%' && before != '!'
+                && before != QChar(0x00b0))
+            continue;
+        prefix = head.trimmed();
+        if (prefix.isEmpty()) continue;
+        if (lookupUnit(ph.canon, ref)) return true;
+    }
+    return false;
+}
+struct Quantity {
+    bool matched = false; // shaped like a quantity (ok or honest error)
+    bool ok = false;
+    double value = 0;
+    UnitRef ref;
+    QString error;
+    QString kind; // domain|unknown|incompatible|nounit|tempadd|belowzero
+};
+struct Conversion {
+    bool matched = false;
+    bool ok = false;
+    bool hasConnector = false;
+    double value = 0;
+    UnitRef ref;
+    QString error;
+    QString kind;
+};
+Conversion parseConversion(const QString& raw, const EvalCtx& ctx,
+                           bool explicitContext, int depth);
+Quantity quantityFrom(const Conversion& c) {
+    Quantity q;
+    q.matched = c.matched; q.ok = c.ok; q.value = c.value;
+    q.ref = c.ref; q.error = c.error; q.kind = c.kind;
+    return q;
+}
+Quantity parseQuantityExpr(const QString& raw, const EvalCtx& ctx, int depth);
+Quantity parseQuantityTerm(const QString& raw, const EvalCtx& ctx, int depth) {
+    Quantity out;
+    if (depth > 6) return out;
+    const QString term = stripOuterParens(raw);
+    if (term.isEmpty()) return out;
+    static const QRegularExpression nameRe(
+        QStringLiteral("^[A-Za-z][A-Za-z0-9]*$"));
+    const QString lower = term.toLower();
+    if (nameRe.match(term).hasMatch() && ctx.varUnits.contains(lower)
+            && ctx.vars.contains(lower)) {
+        out.matched = out.ok = true;
+        out.value = ctx.vars.value(lower);
+        out.ref = ctx.varUnits.value(lower);
+        return out;
+    }
+    QString prefix;
+    UnitRef ref;
+    Quantity candidate;
+    if (suffixUnitSplit(term, prefix, ref)) {
+        double v = 0;
+        QString err;
+        if (evalArith(prefix, ctx, v, err)) {
+            out.matched = true;
+            out.ref = ref;
+            out.value = v;
+            if (belowAbsoluteZero(v, ref)) {
+                out.error = QStringLiteral("below absolute zero");
+                out.kind = QStringLiteral("belowzero");
+            } else out.ok = true;
+            return out;
+        }
+        candidate.matched = true;
+        candidate.ref = ref;
+        candidate.error = err;
+        candidate.kind = errorKindOf(err);
+    }
+    // Scalar scaling: "5 km * 3", "10 km / 2", "3 * (5 km)".
+    // Rightmost top-level operator first, so the "/" inside "km/h"
+    // is only tried after the real scaling operator.
+    QVector<int> ops;
+    int parens = 0;
+    for (int i = 0; i < term.size(); ++i) {
+        if (term[i] == '(') ++parens;
+        else if (term[i] == ')') --parens;
+        else if (parens == 0 && i > 0
+                 && (term[i] == '*' || term[i] == '/'
+                     || term[i] == QChar(0x00d7)
+                     || term[i] == QChar(0x00f7)))
+            ops.append(i);
+    }
+    for (int oi = ops.size() - 1; oi >= 0; --oi) {
+        const int i = ops.at(oi);
+        const bool divide = term[i] == '/' || term[i] == QChar(0x00f7);
+        const QString left = term.left(i).trimmed();
+        const QString right = term.mid(i + 1).trimmed();
+        if (left.isEmpty() || right.isEmpty()) continue;
+        const Quantity lq = parseQuantityExpr(left, ctx, depth + 1);
+        double scalar = 0;
+        QString err;
+        if (lq.ok && evalArith(right, ctx, scalar, err)) {
+            out.matched = true;
+            out.ref = lq.ref;
+            if (divide && scalar == 0) {
+                out.error = QStringLiteral("division by zero");
+                out.kind = QStringLiteral("domain");
+                return out;
+            }
+            out.value = divide ? lq.value / scalar : lq.value * scalar;
+            if (belowAbsoluteZero(out.value, out.ref)) {
+                out.error = QStringLiteral("below absolute zero");
+                out.kind = QStringLiteral("belowzero");
+            } else out.ok = true;
+            return out;
+        }
+        if (lq.matched && lq.kind != QStringLiteral("unknown")
+                && evalArith(right, ctx, scalar, err))
+            return lq;
+        if (!divide) {
+            const Quantity rq = parseQuantityExpr(right, ctx, depth + 1);
+            if (rq.ok && evalArith(left, ctx, scalar, err)) {
+                out.matched = out.ok = true;
+                out.ref = rq.ref;
+                out.value = scalar * rq.value;
+                if (belowAbsoluteZero(out.value, out.ref)) {
+                    out.ok = false;
+                    out.error = QStringLiteral("below absolute zero");
+                    out.kind = QStringLiteral("belowzero");
+                }
+                return out;
+            }
+        }
+    }
+    // A parenthesised conversion used as a term: "(5 km in mi) + 1 mi".
+    if (term.contains(QRegularExpression(
+            QStringLiteral("\\s+(?:in|to|into)\\s+|->|\\x{2192}"),
+            QRegularExpression::CaseInsensitiveOption))) {
+        const Conversion nested = parseConversion(term, ctx, false, depth + 1);
+        if (nested.matched) return quantityFrom(nested);
+    }
+    return candidate;
+}
+Quantity parseQuantityExpr(const QString& raw, const EvalCtx& ctx, int depth) {
+    const QString expr = stripOuterParens(raw);
+    // Split into +/- segments first: when an early segment is
+    // already a quantity ("5 km + 500 m", "trip + 500 m" with trip
+    // in km) the sum reading wins; when only the last segment
+    // carries the unit ("2 + 3 km") the arithmetic reading
+    // (2+3) km wins, as it did before quantity sums existed.
+    QVector<QPair<double, QString>> segments;
+    int parens = 0, segStart = 0;
+    double sign = 1;
+    for (int i = 0; i < expr.size(); ++i) {
+        const QChar c = expr[i];
+        if (c == '(') { ++parens; continue; }
+        if (c == ')') { --parens; continue; }
+        if (parens != 0 || i == 0) continue;
+        if (c != '+' && c != '-' && c != QChar(0x2212)) continue;
+        int j = i - 1;
+        while (j >= 0 && expr[j].isSpace()) --j;
+        if (j < 0) continue;
+        const QChar prev = expr[j];
+        if (!prev.isDigit() && !prev.isLetter() && prev != ')'
+                && prev != '%' && prev != '!'
+                && prev != QChar(0x00b0))
+            continue;
+        // Scientific notation sign ("1e-3 km") is not a binary minus.
+        if ((prev == 'e' || prev == 'E') && j > 0
+                && (expr[j - 1].isDigit() || expr[j - 1] == '.'))
+            continue;
+        segments.append({sign, expr.mid(segStart, i - segStart).trimmed()});
+        sign = (c == '+') ? 1 : -1;
+        segStart = i + 1;
+    }
+    segments.append({sign, expr.mid(segStart).trimmed()});
+    QVector<QPair<double, Quantity>> parts;
+    bool anyQuantity = false, earlyQuantity = false;
+    if (segments.size() >= 2) {
+        for (int i = 0; i < segments.size(); ++i) {
+            const Quantity q =
+                parseQuantityTerm(segments.at(i).second, ctx, depth + 1);
+            if (q.matched) anyQuantity = true;
+            if (q.ok && i < segments.size() - 1) earlyQuantity = true;
+            parts.append({segments.at(i).first, q});
+        }
+    }
+    auto sumParts = [&]() {
+        Quantity out;
+        out.matched = true;
+        for (int i = 0; i < parts.size(); ++i) {
+            const Quantity& q = parts.at(i).second;
+            if (q.matched && !q.ok
+                    && q.kind != QStringLiteral("unknown"))
+                return q;
+            if (!q.ok) {
+                QString label = segments.at(i).second;
+                if (label.size() > 14)
+                    label = label.left(14) + QStringLiteral("…");
+                out.error = QStringLiteral("%1 has no unit").arg(label);
+                out.kind = QStringLiteral("nounit");
+                return out;
+            }
+        }
+        const UnitRef first = parts.first().second.ref;
+        if (first.category == QStringLiteral("Temperature")) {
+            out.error = QStringLiteral("temperatures don't add");
+            out.kind = QStringLiteral("tempadd");
+            return out;
+        }
+        double sum = 0;
+        for (const auto& part : parts) {
+            double converted = 0;
+            QString err;
+            if (!convertValue(part.second.value, part.second.ref, first,
+                              converted, err)) {
+                out.error = err;
+                out.kind = QStringLiteral("incompatible");
+                return out;
+            }
+            sum += part.first * converted;
+        }
+        out.ok = true;
+        out.value = sum;
+        out.ref = first;
+        return out;
+    };
+    if (earlyQuantity) return sumParts();
+    const Quantity term = parseQuantityTerm(expr, ctx, depth);
+    if (term.ok || (term.matched
+            && term.kind != QStringLiteral("unknown")))
+        return term;
+    if (segments.size() >= 2 && anyQuantity) return sumParts();
+    return term;
+}
+
+Conversion parseConversion(const QString& rawIn, const EvalCtx& ctx,
+                           bool explicitContext, int depth) {
+    Conversion best;
+    if (depth > 4) return best;
+    QString expr = rawIn.trimmed();
+    static const QRegularExpression convertRe(
+        QStringLiteral("^convert\\s+"),
+        QRegularExpression::CaseInsensitiveOption);
+    const auto convMatch = convertRe.match(expr);
+    if (convMatch.hasMatch()) {
+        expr = expr.mid(convMatch.capturedLength()).trimmed();
+        explicitContext = true;
+    }
+    static const QRegularExpression connectorRe(
+        QStringLiteral("\\s+(?:in|to|into)(?=\\s)|\\s*(?:->|\\x{2192})\\s*"),
+        QRegularExpression::CaseInsensitiveOption);
+    QVector<QPair<int, int>> splits; // start, length of connector
+    auto it = connectorRe.globalMatch(expr);
+    while (it.hasNext()) {
+        const auto m = it.next();
+        splits.append({int(m.capturedStart()), int(m.capturedLength())});
+    }
+    if (splits.isEmpty()) {
+        const Quantity q = parseQuantityExpr(expr, ctx, depth);
+        best.matched = q.matched;
+        best.ok = q.ok;
+        best.value = q.value;
+        best.ref = q.ref;
+        best.error = q.error;
+        best.kind = q.kind;
+        return best;
+    }
+    best.hasConnector = true;
+    int bestScore = -1;
+    static const QRegularExpression nameRe(
+        QStringLiteral("^[A-Za-z][A-Za-z0-9]*$"));
+    static const QRegularExpression wordPhraseRe(
+        QStringLiteral("^[A-Za-z\\x{00b0}][A-Za-z0-9\\x{00b0}/ ]*$"));
+    for (const auto& split : splits) {
+        const QString lhs = expr.left(split.first).trimmed();
+        QString rhs = expr.mid(split.first + split.second).trimmed();
+        if (rhs.endsWith('.')) rhs.chop(1);
+        rhs = rhs.trimmed();
+        if (lhs.isEmpty() || rhs.isEmpty()) continue;
+        UnitRef rhsRef;
+        const bool rhsKnown = lookupUnit(rhs, rhsRef);
+        const bool rhsCurrency = !rhsKnown && isCurrencyWord(rhs);
+        bool rhsWord = !rhsKnown && !rhsCurrency
+            && (wordPhraseRe.match(rhs).hasMatch()
+                || isCurrencyWord(rhs));
+        if (rhsWord) {
+            const QStringList words = rhs.toLower().split(' ',
+                Qt::SkipEmptyParts);
+            if (words.size() > 4 || words.contains(QStringLiteral("in"))
+                    || words.contains(QStringLiteral("to"))
+                    || words.contains(QStringLiteral("into")))
+                rhsWord = false; // chained conversion: later split wins
+        }
+        Quantity lhsQ = parseQuantityExpr(lhs, ctx, depth);
+        if (!lhsQ.ok && depth < 4) {
+            const Conversion nested =
+                parseConversion(lhs, ctx, explicitContext, depth + 1);
+            if (nested.ok) lhsQ = quantityFrom(nested);
+            else if (nested.matched && nested.hasConnector
+                     && nested.kind != QStringLiteral("unknown"))
+                lhsQ = quantityFrom(nested);
+        }
+        double plainValue = 0;
+        QString plainErr;
+        const bool plainOk = evalArith(lhs, ctx, plainValue, plainErr);
+        const bool plainVar = nameRe.match(lhs).hasMatch()
+            && ctx.vars.contains(lhs.toLower()) && !lhsQ.ok;
+        // "<arith> <unknown word>": "5 furlong in m", "5 people in room"
+        QString unknownWord;
+        if (!lhsQ.ok && !plainOk) {
+            static const QRegularExpression tailWordRe(
+                QStringLiteral("^(.+?)\\s*([A-Za-z\\x{00b0}]"
+                               "[A-Za-z\\x{00b0}/]*)$"));
+            const auto wm = tailWordRe.match(lhs);
+            if (wm.hasMatch()) {
+                UnitRef probe;
+                const QString word = wm.captured(2);
+                double pv = 0;
+                QString pe;
+                bool prefixHasValue = false;
+                for (const QChar c : wm.captured(1))
+                    if (c.isDigit()) prefixHasValue = true;
+                if (!prefixHasValue)
+                    for (auto vit = ctx.vars.cbegin();
+                         vit != ctx.vars.cend(); ++vit)
+                        if (wm.captured(1).toLower().contains(vit.key()))
+                            prefixHasValue = true;
+                if (prefixHasValue && !lookupUnit(word, probe)
+                        && !ctx.vars.contains(word.toLower())
+                        && evalArith(wm.captured(1).trimmed(), ctx, pv, pe))
+                    unknownWord = word;
+            }
+        }
+        Conversion cand;
+        cand.matched = true;
+        cand.hasConnector = true;
+        int score = -1;
+        if (lhsQ.ok && rhsKnown) {
+            QString err;
+            double result = 0;
+            if (convertValue(lhsQ.value, lhsQ.ref, rhsRef, result, err)) {
+                cand.ok = true;
+                cand.value = result;
+                cand.ref = rhsRef;
+                score = 100;
+            } else {
+                cand.error = err;
+                cand.kind = err.startsWith(QStringLiteral("incompatible"))
+                    ? QStringLiteral("incompatible")
+                    : QStringLiteral("belowzero");
+                score = 95;
+            }
+        } else if (lhsQ.ok && rhsCurrency) {
+            cand.error = QStringLiteral("no currency rates");
+            cand.kind = QStringLiteral("currency");
+            score = 90;
+        } else if (lhsQ.ok && rhsWord) {
+            cand.error = QStringLiteral("unknown unit: %1").arg(rhs);
+            cand.kind = QStringLiteral("unknownunit");
+            score = 90;
+        } else if (lhsQ.matched && rhsKnown) {
+            cand.error = lhsQ.error;
+            cand.kind = lhsQ.kind;
+            score = 85;
+        } else if (lhsQ.matched
+                   && lhsQ.kind != QStringLiteral("unknown")) {
+            cand.error = lhsQ.error;
+            cand.kind = lhsQ.kind;
+            score = 84;
+        } else if (plainVar && rhsKnown) {
+            cand.error = QStringLiteral("%1 has no unit").arg(lhs);
+            cand.kind = QStringLiteral("nounit");
+            score = 80;
+        } else if (plainVar && rhsCurrency) {
+            cand.error = QStringLiteral("no currency rates");
+            cand.kind = QStringLiteral("currency");
+            score = 80;
+        } else if (plainVar && rhsWord) {
+            cand.error = QStringLiteral("unknown unit: %1").arg(rhs);
+            cand.kind = QStringLiteral("unknownunit");
+            score = 78;
+        } else if (!unknownWord.isEmpty()
+                   && (rhsKnown || rhsCurrency || rhsWord)) {
+            if (isCurrencyWord(unknownWord) || rhsCurrency) {
+                cand.error = QStringLiteral("no currency rates");
+                cand.kind = QStringLiteral("currency");
+            } else {
+                cand.error =
+                    QStringLiteral("unknown unit: %1").arg(unknownWord);
+                cand.kind = QStringLiteral("unknownunit");
+            }
+            score = 76;
+        } else if (plainOk && rhsKnown) {
+            cand.error = QStringLiteral("missing source unit");
+            cand.kind = QStringLiteral("nounit");
+            score = 70;
+        } else if (plainOk && rhsCurrency) {
+            cand.error = QStringLiteral("no currency rates");
+            cand.kind = QStringLiteral("currency");
+            score = 70;
+        } else if (explicitContext && rhsKnown
+                   && nameRe.match(lhs).hasMatch()) {
+            cand.error = QStringLiteral("unknown name: %1")
+                             .arg(lhs.toLower());
+            cand.kind = QStringLiteral("unknown");
+            score = 60;
+        }
+        if (score > bestScore) {
+            bestScore = score;
+            best = cand;
+        }
+    }
+    if (bestScore < 0) {
+        Conversion none;
+        none.hasConnector = true;
+        return none;
+    }
+    return best;
+}
+// Graph lines with a conversion: "y = x km in mi", "y = x °C in °F".
+// Conversion is affine in the value, so sampling rewrites to
+// "(prefix) * scale + offset"; the legend keeps the original text.
+// Returns 1 = rewritten, -1 = honest error, 0 = not this shape.
+int graphQuantityRewrite(const QString& exprIn, QString& rewritten,
+                         QString& error) {
+    const QString expr = exprIn.trimmed();
+    static const QRegularExpression connectorRe(
+        QStringLiteral("\\s+(?:in|to|into)(?=\\s)|\\s*(?:->|\\x{2192})\\s*"),
+        QRegularExpression::CaseInsensitiveOption);
+    static const QRegularExpression xRe(QStringLiteral("\\bx\\b"),
+        QRegularExpression::CaseInsensitiveOption);
+    auto it = connectorRe.globalMatch(expr);
+    bool sawConnector = false;
+    while (it.hasNext()) {
+        sawConnector = true;
+        const auto m = it.next();
+        const QString lhs = stripOuterParens(expr.left(m.capturedStart()));
+        QString rhs = expr.mid(m.capturedStart() + m.capturedLength())
+                          .trimmed();
+        if (rhs.endsWith('.')) rhs.chop(1);
+        UnitRef rhsRef;
+        const bool rhsKnown = lookupUnit(rhs, rhsRef);
+        QString prefix;
+        UnitRef lhsRef;
+        const bool hasUnit = suffixUnitSplit(lhs, prefix, lhsRef);
+        if (hasUnit && xRe.match(prefix).hasMatch()) {
+            if (!rhsKnown) {
+                error = isCurrencyWord(rhs)
+                    ? QStringLiteral("no currency rates")
+                    : QStringLiteral("unknown unit: %1").arg(rhs);
+                return -1;
+            }
+            double offset = 0, one = 0;
+            QString err;
+            if (!convertValue(0, lhsRef, rhsRef, offset, err)
+                    || !convertValue(1, lhsRef, rhsRef, one, err)) {
+                error = err;
+                return -1;
+            }
+            rewritten = QStringLiteral("(%1)*%2+%3")
+                .arg(prefix, QString::number(one - offset, 'g', 17),
+                     QString::number(offset, 'g', 17));
+            return 1;
+        }
+        if (rhsKnown && xRe.match(lhs).hasMatch()) {
+            error = QStringLiteral("missing source unit");
+            return -1;
+        }
+    }
+    if (!sawConnector) {
+        QString prefix;
+        UnitRef ref;
+        if (suffixUnitSplit(stripOuterParens(expr), prefix, ref)
+                && xRe.match(prefix).hasMatch()) {
+            rewritten = QStringLiteral("(%1)").arg(prefix);
+            return 1;
+        }
+    }
+    return 0;
 }
 } // namespace
 
@@ -369,22 +1172,62 @@ QVariant CalcBackend::evaluateEx(const QString& e, bool degrees, bool record) {
     if (trimmed.isEmpty())
         return QVariant(QVariantMap{{QStringLiteral("ok"), false},
             {QStringLiteral("error"), QStringLiteral("type an expression first")}});
+    // Unit conversion in the expression evaluator too: "5 km in mi",
+    // "72 F in C", "ans km in m". A connector form is claimed by the
+    // conversion parser (honest error for unknown/mixed units); a
+    // bare quantity ("5 km") is only tried after plain arithmetic,
+    // so ordinary expressions keep their exact old meaning. The
+    // result text carries the canonical unit; value/ans stay numeric.
+    EvalCtx ctx;
+    ctx.degrees = degrees; ctx.ans = m_ans; ctx.hasAns = m_hasAns;
+    bool hasLetter = false;
+    for (const QChar c : trimmed)
+        if (c.isLetter() || c == QChar(0x00b0)) hasLetter = true;
+    const Conversion conv = hasLetter
+        ? parseConversion(trimmed, ctx, true, 0) : Conversion{};
+    auto failWith = [&](const QString& why) {
+        if (record) { m_error = why; emit changed(); }
+        return QVariant(QVariantMap{{QStringLiteral("ok"), false},
+            {QStringLiteral("error"), why}});
+    };
+    auto succeed = [&](double v, const QString& text,
+                       const UnitRef& ref) {
+        if (record) {
+            m_error.clear(); m_ans = v; m_hasAns = true;
+            pushTape(trimmed, text, QStringLiteral("calc"));
+            save(); emit changed();
+        }
+        QVariantMap r{{QStringLiteral("ok"), true},
+            {QStringLiteral("value"), v}, {QStringLiteral("text"), text}};
+        if (ref.valid()) {
+            r[QStringLiteral("unit")] = ref.symbol();
+            r[QStringLiteral("category")] = ref.category;
+        }
+        return QVariant(r);
+    };
+    if (conv.hasConnector && conv.matched) {
+        if (!conv.ok) return failWith(conv.error);
+        return succeed(conv.value,
+                       format(conv.value) + QLatin1Char(' ')
+                           + conv.ref.symbol(),
+                       conv.ref);
+    }
     Parser p; p.s = e; p.degrees = degrees; p.ans = m_ans; p.hasAns = m_hasAns;
     double v = p.expr(); p.ws();
     if (p.ok && p.i != e.size()) p.fail(QStringLiteral("unexpected trailing characters"));
     if (p.ok && !std::isfinite(v)) p.fail(QStringLiteral("result is out of range"));
     if (!p.ok) {
-        if (record) { m_error = p.why; emit changed(); }
-        return QVariant(QVariantMap{{QStringLiteral("ok"), false},
-            {QStringLiteral("error"), p.why}});
+        if (!conv.hasConnector && conv.matched && conv.ok)
+            return succeed(conv.value,
+                           format(conv.value) + QLatin1Char(' ')
+                               + conv.ref.symbol(),
+                           conv.ref);
+        if (!conv.hasConnector && conv.matched
+                && conv.kind != QStringLiteral("unknown"))
+            return failWith(conv.error);
+        return failWith(p.why);
     }
-    if (record) {
-        m_error.clear(); m_ans = v; m_hasAns = true;
-        pushTape(trimmed, format(v), QStringLiteral("calc"));
-        save(); emit changed();
-    }
-    return QVariant(QVariantMap{{QStringLiteral("ok"), true},
-        {QStringLiteral("value"), v}, {QStringLiteral("text"), format(v)}});
+    return succeed(v, format(v), UnitRef{});
 }
 QVariantMap CalcBackend::processNotes(const QString& text, bool degrees,
                                       double xmin, double xmax,
@@ -392,7 +1235,8 @@ QVariantMap CalcBackend::processNotes(const QString& text, bool degrees,
     if (!std::isfinite(xmin) || !std::isfinite(xmax) || xmax <= xmin) {
         xmin = -10; xmax = 10;
     }
-    struct RawSeries { QString label, expr; QVector<QPair<double, double>> pts; };
+    struct RawSeries { QString label, expr, sampleExpr;
+                       QVector<QPair<double, double>> pts; };
     QVector<RawSeries> rawSeries;
     int graphTotal = 0;
     static const QHash<QString, bool> reserved{
@@ -404,26 +1248,42 @@ QVariantMap CalcBackend::processNotes(const QString& text, bool degrees,
         {"sqrt", true}, {"cbrt", true}, {"log", true},
         {"log10", true}, {"log2", true}, {"ln", true},
         {"exp", true}, {"abs", true}, {"floor", true},
-        {"ceil", true}, {"round", true}};
+        {"ceil", true}, {"round", true},
+        // conversion syntax keywords, not variable names
+        {"in", true}, {"to", true}, {"into", true}, {"convert", true}};
     QHash<QString, double> vars;
+    QHash<QString, UnitRef> varUnits; // quantity variables ("trip = 5 km")
     QStringList out;
     for (const QString& line : text.split('\n')) {
         const QString t = line.trimmed();
         QString answer;
         if (!t.isEmpty() && t.size() <= 4096) {
             QString gLabel, gExpr;
-            if (graphExprOf(t, vars, gLabel, gExpr)
-                    && graphValid(gExpr, degrees, vars, m_ans, m_hasAns)) {
+            if (graphExprOf(t, vars, gLabel, gExpr)) {
+                // "y = x km in mi" / "y = x °C in °F": conversion is
+                // affine, so sampling uses the rewritten arithmetic
+                // while the legend keeps the line as written. Mixed
+                // or unknown units on a graph line error honestly.
+                QString rewritten, graphErr;
+                const int gr = graphQuantityRewrite(gExpr, rewritten,
+                                                    graphErr);
+                if (gr < 0) {
+                    out << QStringLiteral("⚠ ") + graphErr;
+                    continue;
+                }
+                const QString sampleExpr = gr > 0 ? rewritten : gExpr;
+                if (graphValid(sampleExpr, degrees, vars, m_ans,
+                               m_hasAns)) {
                 answer = QStringLiteral("Graph");
                 ++graphTotal;
                 if (wantGraph && rawSeries.size() < 6) {
-                    RawSeries rs{gLabel, gExpr, {}};
+                    RawSeries rs{gLabel, gExpr, sampleExpr, {}};
                     const int samples = 241;
                     for (int k = 0; k < samples; ++k) {
                         const double x = xmin + (xmax - xmin) * k
                             / (samples - 1);
                         double y = 0;
-                        const bool ok = evalAtX(gExpr, degrees, vars,
+                        const bool ok = evalAtX(sampleExpr, degrees, vars,
                                                 m_ans, m_hasAns, x, y);
                         rs.pts.append({x, ok ? y
                             : std::numeric_limits<double>::quiet_NaN()});
@@ -432,6 +1292,7 @@ QVariantMap CalcBackend::processNotes(const QString& text, bool degrees,
                 }
                 out << answer;
                 continue;
+                }
             }
             QString expr = t, assign;
             const int eq = t.indexOf('=');
@@ -454,92 +1315,88 @@ QVariantMap CalcBackend::processNotes(const QString& text, bool degrees,
             bool hasDigitOrVar = false;
             for (const QChar c : expr)
                 if (c.isDigit()) hasDigitOrVar = true;
-            if (!hasDigitOrVar)
-                for (auto it = vars.cbegin(); it != vars.cend(); ++it)
-                    if (expr.toLower().contains(it.key()))
+            if (!hasDigitOrVar) {
+                // Word-boundary variable / constant mention, so a
+                // prose line containing "rent" inside another word
+                // does not become a calculation.
+                const QString lower = expr.toLower();
+                static const QStringList constants{
+                    QStringLiteral("ans"), QStringLiteral("pi"),
+                    QStringLiteral("tau"), QStringLiteral("phi")};
+                for (const QString& name : constants)
+                    if (QRegularExpression(QStringLiteral("\\b") + name
+                            + QStringLiteral("\\b")).match(lower).hasMatch())
                         hasDigitOrVar = true;
+                for (auto it = vars.cbegin(); it != vars.cend(); ++it)
+                    if (QRegularExpression(QStringLiteral("\\b") + it.key()
+                            + QStringLiteral("\\b")).match(lower).hasMatch())
+                        hasDigitOrVar = true;
+            }
             if (!expr.isEmpty() && hasDigitOrVar) {
-                // Unit conversion inside Math Notes:
-                // "5 km in mi", "trip = 120 km/h to mph",
-                // "100 \u00b0C in \u00b0F". Same exact factor table as
-                // Convert mode; both units must share a category,
-                // otherwise the line stays a note (never guessed).
-                static const QRegularExpression convRe(
-                    QStringLiteral("^(.+?)\\s+([A-Za-z\\x{00b0}][A-Za-z0-9\\x{00b0}/]*)"
-                                   "\\s+(?:in|to)\\s+"
-                                   "([A-Za-z\\x{00b0}][A-Za-z0-9\\x{00b0}/]*)$"),
-                    QRegularExpression::CaseInsensitiveOption);
-                const auto cm = convRe.match(expr);
-                bool converted = false;
-                if (cm.hasMatch()) {
-                    auto lookup = [](const QString& raw, QString& cat,
-                                     const Unit*& unit) {
-                        static const QHash<QString, QString> alias{
-                            {"celsius", "\u00b0C"}, {"fahrenheit", "\u00b0F"},
-                            {"kelvin", "K"}, {"kilometres", "km"},
-                            {"kilometers", "km"}, {"metres", "m"},
-                            {"meters", "m"}, {"miles", "mi"},
-                            {"inches", "in"}, {"feet", "ft"},
-                            {"grams", "g"}, {"kilograms", "kg"},
-                            {"litres", "L"}, {"liters", "L"},
-                            {"hours", "h"}, {"minutes", "min"},
-                            {"seconds", "s"}, {"days", "day"},
-                            {"weeks", "week"}, {"years", "year"}};
-                        const QString want = alias.value(raw.toLower(), raw);
-                        const Unit* ci = nullptr;
-                        QString ciCat;
-                        int ciHits = 0;
-                        for (auto it = table().cbegin();
-                             it != table().cend(); ++it)
-                            for (const Unit& u : it.value()) {
-                                if (u.symbol == want) {
-                                    cat = it.key(); unit = &u; return true;
-                                }
-                                if (u.symbol.compare(want,
-                                        Qt::CaseInsensitive) == 0) {
-                                    ci = &u; ciCat = it.key(); ++ciHits;
-                                }
-                            }
-                        if (ciHits == 1) {
-                            cat = ciCat; unit = ci; return true;
+                EvalCtx ctx;
+                ctx.degrees = degrees; ctx.ans = m_ans;
+                ctx.hasAns = m_hasAns; ctx.vars = vars;
+                ctx.varUnits = varUnits;
+                auto assignValue = [&](double v, const UnitRef& ref) {
+                    if (assign.isEmpty()) return;
+                    vars.insert(assign, v);
+                    if (ref.valid()) varUnits.insert(assign, ref);
+                    else varUnits.remove(assign);
+                };
+                const QString exprLower = expr.toLower();
+                if (varUnits.contains(exprLower)
+                        && vars.contains(exprLower)) {
+                    // A quantity variable on its own line (or copied
+                    // to another name) keeps its unit visible.
+                    const double v = vars.value(exprLower);
+                    const UnitRef ref = varUnits.value(exprLower);
+                    assignValue(v, ref);
+                    answer = QStringLiteral("= ") + format(v)
+                        + QLatin1Char(' ') + ref.symbol();
+                } else {
+                    // Unit conversion inside Math Notes: "5 km in mi",
+                    // "72 F in C", "trip = 5 km" then "trip in mi",
+                    // "5 km + 500 m in m". Same exact factor table as
+                    // Convert mode. Unknown / cross-category units
+                    // and currency (no rates source) answer with an
+                    // honest error and assign nothing; a line that is
+                    // not shaped like a conversion stays a note.
+                    const Conversion conv = parseConversion(
+                        expr, ctx, !assign.isEmpty(), 0);
+                    if (conv.hasConnector) {
+                        if (conv.matched && conv.ok) {
+                            assignValue(conv.value, conv.ref);
+                            answer = QStringLiteral("= ")
+                                + format(conv.value) + QLatin1Char(' ')
+                                + conv.ref.symbol();
+                        } else if (conv.matched) {
+                            answer = QStringLiteral("⚠ ") + conv.error;
                         }
-                        return false;
-                    };
-                    QString fromCat, toCat;
-                    const Unit *fromU = nullptr, *toU = nullptr;
-                    if (lookup(cm.captured(2), fromCat, fromU)
-                            && lookup(cm.captured(3), toCat, toU)
-                            && fromCat == toCat) {
+                    } else {
+                        // Plain arithmetic first, so a variable named
+                        // like a unit ("h = 2" then "3h" = 6) keeps
+                        // its meaning; bare quantities ("5 km",
+                        // "5 km + 500 m") are claimed only when the
+                        // plain parse fails.
                         Parser p;
-                        p.s = cm.captured(1); p.degrees = degrees;
+                        p.s = expr; p.degrees = degrees;
                         p.ans = m_ans; p.hasAns = m_hasAns; p.vars = vars;
                         const double v = p.expr(); p.ws();
-                        if (p.ok && p.i == p.s.size()
+                        if (p.ok && p.i == expr.size()
                                 && std::isfinite(v)) {
-                            const double result =
-                                fromCat == QStringLiteral("Temperature")
-                                ? fromCelsius(toCelsius(v, fromU->symbol),
-                                              toU->symbol)
-                                : v * fromU->factor / toU->factor;
-                            if (std::isfinite(result)) {
-                                if (!assign.isEmpty())
-                                    vars.insert(assign, result);
-                                answer = QStringLiteral("= ")
-                                    + format(result) + QLatin1Char(' ')
-                                    + toU->symbol;
-                                converted = true;
-                            }
+                            assignValue(v, UnitRef{});
+                            answer = QStringLiteral("= ") + format(v);
+                        } else if (conv.matched && conv.ok) {
+                            assignValue(conv.value, conv.ref);
+                            answer = QStringLiteral("= ")
+                                + format(conv.value) + QLatin1Char(' ')
+                                + conv.ref.symbol();
+                        } else if (conv.matched
+                                   && conv.kind
+                                       != QStringLiteral("unknown")) {
+                            answer = QStringLiteral("⚠ ") + conv.error;
                         }
                     }
-                }
-                if (converted) { out << answer; continue; }
-                Parser p;
-                p.s = expr; p.degrees = degrees;
-                p.ans = m_ans; p.hasAns = m_hasAns; p.vars = vars;
-                const double v = p.expr(); p.ws();
-                if (p.ok && p.i == expr.size() && std::isfinite(v)) {
-                    if (!assign.isEmpty()) vars.insert(assign, v);
-                    answer = QStringLiteral("= ") + format(v);
                 }
             }
         }
@@ -657,10 +1514,11 @@ QVariant CalcBackend::convertEx(double value, const QString& category,
         if (u.symbol == to) tu = &u;
     }
     if (!fu || !tu) return bad(QStringLiteral("unknown category or unit"));
-    double result = category == QStringLiteral("Temperature")
-        ? fromCelsius(toCelsius(value, from), to)
-        : value * fu->factor / tu->factor;
-    if (!std::isfinite(result)) return bad(QStringLiteral("result is not finite"));
+    double result = 0;
+    QString convErr;
+    if (!convertValue(value, UnitRef{category, fu}, UnitRef{category, tu},
+                      result, convErr))
+        return bad(convErr); // e.g. below absolute zero, never faked
     QString text = QStringLiteral("%1 %2 = %3 %4").arg(format(value), from,
                                                        format(result), to);
     double one = category == QStringLiteral("Temperature")
