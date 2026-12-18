@@ -11,6 +11,60 @@ Item {
     signal contextRequested(int row, real x, real y)
     signal backgroundContext(real x, real y)
     signal newFolderRequested()
+
+    // Dual pane: this view renders whichever pane model it is given
+    // (the Files singleton for pane one, a FilesPane for pane two).
+    property var model: Files
+    property string paneId: ""
+    property bool paneActive: true
+    // Main.performDrop(mode, event, destDir, destModel) -> action
+    property var dropHandler: null
+    signal paneActivated()
+    property bool dragging: false
+    property bool dragForceCopy: false // Option/Alt held at press
+    property int pendingToggle: -1
+    property bool suppressClick: false
+    function dragPaths(row) {
+        const rows = selectedRows.indexOf(row) >= 0 ? selectedRows : [row]
+        let out = []
+        for (let i = 0; i < rows.length; ++i) {
+            const m = model.infoMap(rows[i])
+            if (m.path) out.push(m.path)
+        }
+        return out
+    }
+    function dragMime(row) {
+        const paths = dragPaths(row)
+        let urls = []
+        for (let i = 0; i < paths.length; ++i) urls.push(model.fileUrl(paths[i]))
+        return { "text/uri-list": urls.join("\r\n"),
+                 "text/plain": paths.join("\n"),
+                 "application/x-vision-files": paneId + "\n"
+                     + (dragForceCopy ? "copy" : "auto") + "\n"
+                     + paths.join("\n") }
+    }
+    // Selection settles on press (Finder grammar) so the drag mime
+    // data is final before the drag threshold; pressing a selected
+    // item keeps a multi-selection for dragging, Ctrl/Cmd-toggle of
+    // a selected item defers to release so it can still be dragged.
+    function pressRow(row, modifiers) {
+        paneActivated()
+        dragForceCopy = (modifiers & Qt.AltModifier) !== 0
+        suppressClick = false
+        if ((modifiers & (Qt.ControlModifier | Qt.MetaModifier))
+                && selectedRows.indexOf(row) >= 0) {
+            pendingToggle = row; return
+        }
+        pendingToggle = -1
+        if (modifiers & Qt.ShiftModifier) clickRow(row, modifiers)
+        else if (selectedRows.indexOf(row) < 0) clickRow(row, modifiers)
+    }
+    function releaseRow(row) {
+        if (suppressClick) { suppressClick = false; pendingToggle = -1; return }
+        if (pendingToggle === row) {
+            pendingToggle = -1; clickRow(row, Qt.ControlModifier)
+        }
+    }
     function clickRow(row, modifiers) {
         let rows = selectedRows.slice()
         if ((modifiers & Qt.ShiftModifier) && rows.length > 0) {
@@ -38,20 +92,20 @@ Item {
                 height: header.height
                 Text { id: headText; anchors.verticalCenter: parent.verticalCenter
                     text: colHead.modelData.label
-                    color: Files.sortKey === colHead.modelData.key ? Theme.text : Theme.muted
+                    color: root.model.sortKey === colHead.modelData.key ? Theme.text : Theme.muted
                     font.family: Theme.font; font.pixelSize: Theme.subhead
-                    font.weight: Files.sortKey === colHead.modelData.key
+                    font.weight: root.model.sortKey === colHead.modelData.key
                                  ? Font.DemiBold : Font.Normal }
                 GlassIcon { anchors.left: headText.right; anchors.leftMargin: 3
                     anchors.verticalCenter: parent.verticalCenter
-                    visible: Files.sortKey === colHead.modelData.key
+                    visible: root.model.sortKey === colHead.modelData.key
                     name: "chevron-down"; width: 10; height: 10
                     color: Theme.muted
-                    rotation: Files.sortAscending ? 180 : 0 }
+                    rotation: root.model.sortAscending ? 180 : 0 }
                 MouseArea { anchors.fill: parent; onClicked: {
-                    if (Files.sortKey === colHead.modelData.key)
-                        Files.sortAscending = !Files.sortAscending
-                    else { Files.sortKey = colHead.modelData.key; Files.sortAscending = true } } }
+                    if (root.model.sortKey === colHead.modelData.key)
+                        root.model.sortAscending = !root.model.sortAscending
+                    else { root.model.sortKey = colHead.modelData.key; root.model.sortAscending = true } } }
             }
         }
         Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
@@ -62,16 +116,23 @@ Item {
         id: list; anchors.top: header.bottom; anchors.bottom: parent.bottom
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: 12; anchors.rightMargin: 12
-        anchors.topMargin: 4; clip: true; model: Files
+        anchors.topMargin: 4; clip: true; model: root.model
+        interactive: !root.dragging
         delegate: Rectangle {
             id: row
             required property int index; required property string name
+            required property string path
             required property bool isDir; required property string size
             required property string modified; required property string suffix
             required property string kind; required property var tags
             width: list.width; height: 34; radius: 8
-            color: root.selectedRows.indexOf(row.index) >= 0 ? Theme.selection
+            color: root.selectedRows.indexOf(row.index) >= 0
+                   ? (root.paneActive ? Theme.selection
+                                      : Theme.sidebarSelection)
                    : (area.containsMouse ? Theme.hover : "transparent")
+            border.width: folderDrop.containsDrag ? 2 : 0
+            border.color: Theme.accent
+            opacity: dragHandler.active ? 0.55 : 1
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             FileIcon { anchors.left: parent.left; anchors.leftMargin: 8
                 anchors.verticalCenter: parent.verticalCenter; width: 24; height: 24
@@ -97,32 +158,70 @@ Item {
                 font.family: Theme.font; font.pixelSize: 11 }
             MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 acceptedButtons: Qt.LeftButton | Qt.RightButton
+                onPressed: mouse => {
+                    if (mouse.button === Qt.LeftButton)
+                        root.pressRow(row.index, mouse.modifiers)
+                    else root.paneActivated() }
                 onClicked: mouse => {
                     if (mouse.button === Qt.RightButton) {
                         if (root.selectedRows.indexOf(row.index) < 0) root.clickRow(row.index, 0)
                         const p = row.mapToItem(null, mouse.x, mouse.y)
                         root.contextRequested(row.index, p.x, p.y)
-                    } else root.clickRow(row.index, mouse.modifiers) }
-                onDoubleClicked: Files.openIndex(row.index) }
+                    } else root.releaseRow(row.index) }
+                onDoubleClicked: root.model.openIndex(row.index) }
+            DragHandler { id: dragHandler; target: null
+                acceptedButtons: Qt.LeftButton; dragThreshold: 10
+                grabPermissions: PointerHandler.CanTakeOverFromItems
+                    | PointerHandler.CanTakeOverFromHandlersOfDifferentType
+                onActiveChanged: {
+                    root.dragging = active
+                    if (active) { root.paneActivated()
+                                   root.suppressClick = true } } }
+            Drag.active: dragHandler.active
+            Drag.dragType: Drag.Automatic
+            Drag.supportedActions: Qt.CopyAction | Qt.MoveAction
+            Drag.proposedAction: root.dragForceCopy ? Qt.CopyAction
+                                                     : Qt.MoveAction
+            Drag.keys: ["text/uri-list", "application/x-vision-files"]
+            Drag.mimeData: root.dragMime(row.index)
+            Drag.hotSpot.x: width / 2; Drag.hotSpot.y: height / 2
+            DropArea { id: folderDrop; anchors.fill: parent
+                enabled: row.isDir; keys: ["text/uri-list"]
+                onEntered: drag => {
+                    const a = root.dropHandler
+                        ? root.dropHandler("probe", drag, row.path, root.model)
+                        : ""
+                    if (a.length > 0)
+                        drag.accept(a === "copy" ? Qt.CopyAction
+                                                  : Qt.MoveAction)
+                    else drag.accepted = false }
+                onDropped: drop => {
+                    const a = root.dropHandler
+                        ? root.dropHandler("drop", drop, row.path, root.model)
+                        : ""
+                    if (a.length > 0)
+                        drop.accept(a === "copy" ? Qt.CopyAction
+                                                  : Qt.MoveAction)
+                    else drop.accepted = false } }
         }
     }
     MouseArea { anchors.fill: list; z: -1; acceptedButtons: Qt.RightButton
         onClicked: mouse => { const p = list.mapToItem(null, mouse.x, mouse.y)
                               root.backgroundContext(p.x, p.y) } }
     Column { anchors.centerIn: parent; spacing: 14
-        visible: Files.count === 0
-        EmptyState { icon: Files.filter.length > 0 ? "search" : "folder"
-            title: Files.filter.length > 0 ? qsTr("No matches")
-                   : Files.specialMode === "recents" ? qsTr("No recent files")
-                   : Files.tagFilter.length > 0 ? qsTr("Nothing with this tag")
+        visible: root.model.count === 0
+        EmptyState { icon: root.model.filter.length > 0 ? "search" : "folder"
+            title: root.model.filter.length > 0 ? qsTr("No matches")
+                   : root.model.specialMode === "recents" ? qsTr("No recent files")
+                   : root.model.tagFilter.length > 0 ? qsTr("Nothing with this tag")
                    : qsTr("Nothing here")
-            detail: Files.filter.length > 0
-                    ? qsTr("Nothing matches “%1” here.").arg(Files.filter)
+            detail: root.model.filter.length > 0
+                    ? qsTr("Nothing matches “%1” here.").arg(root.model.filter)
                     : qsTr("This folder is empty.") }
         GlassButton { anchors.horizontalCenter: parent.horizontalCenter
-            visible: Files.filter.length === 0
-                     && Files.specialMode.length === 0
-                     && Files.tagFilter.length === 0
+            visible: root.model.filter.length === 0
+                     && root.model.specialMode.length === 0
+                     && root.model.tagFilter.length === 0
             label: qsTr("New Folder"); primary: true
             onClicked: root.newFolderRequested() } }
 }
