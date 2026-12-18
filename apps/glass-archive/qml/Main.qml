@@ -8,7 +8,9 @@ import GlassArchive
 // overwrites; extraction refuses unsafe entry paths before writing and
 // never overwrites silently — existing destination items pause the
 // extract with their real names listed (Replace / Skip Existing /
-// Cancel). Jobs show progress and can be cancelled; failures show the
+// Cancel). Password-protected zip/7z archives pause for their
+// password (fed to 7z on stdin by the backend, never argv/logged).
+// Jobs show progress and can be cancelled; failures show the
 // real error.
 GlassWindow {
     id: win
@@ -65,6 +67,11 @@ GlassWindow {
             // really has same-named files next to it (else it extracts).
             path.text = args[2]
             Arc.extract(args[2], false)
+        } else if (args.length > 2 && args[1] === "--qa-password") {
+            // Screenshot QA of the password dialog: listing a
+            // header-encrypted archive pauses for its password.
+            path.text = args[2]
+            Arc.list(args[2])
         } else if (args.length > 1 && Arc.isArchivePath(args[1])) {
             path.text = args[1]
             Arc.list(args[1])
@@ -639,6 +646,119 @@ GlassWindow {
                        : replaceBtn.activeFocus
                          ? Arc.resolveExtractConflict(true)
                          : Arc.resolveExtractConflict(false) } }
+
+    // ---- Password dialog ----
+    // Same GlassDialog grammar as the conflict dialog. The field is
+    // cleared on show and on submit; the password itself only ever
+    // goes to Arc.submitPassword (backend feeds 7z via stdin).
+    Item { id: pwDlg; anchors.fill: parent; z: 21000
+        readonly property bool shown: Arc.passwordPending
+        visible: shown || pwPanel.opacity > 0.01
+        onShownChanged: if (shown) { pwField.text = ""
+                                     pwField.forceActiveFocus() }
+        Accessible.role: Accessible.Dialog
+        Accessible.name: pwTitle.text
+        Rectangle { anchors.fill: parent; color: Qt.rgba(0, 0, 0, 0.35)
+                    opacity: pwDlg.shown ? 1 : 0
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion
+                            ? Theme.reduceMotionFadeMs : Theme.backdropMs } }
+                    MouseArea { anchors.fill: parent
+                                enabled: pwDlg.shown
+                                onClicked: pwField.forceActiveFocus() } }
+        Rectangle { x: pwPanel.x; y: pwPanel.y + 6; width: pwPanel.width
+                    height: pwPanel.height; radius: Theme.radiusDialog
+                    color: Theme.shadowSoft; opacity: pwPanel.opacity }
+        Rectangle { id: pwPanel; anchors.centerIn: parent
+                    width: Math.max(320, Math.min(420, win.width - 40))
+                    height: Math.min(pwCol.implicitHeight + 44,
+                                     Math.max(200, win.height - 40))
+                    radius: Theme.radiusDialog
+                    color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g,
+                                   Theme.glassStrong.b,
+                                   Math.max(0.96, Theme.glassStrong.a))
+                    border.color: Theme.hairline; border.width: 1
+                    opacity: pwDlg.shown ? 1 : 0
+                    scale: pwDlg.shown || Theme.reduceMotion
+                           ? 1 : Theme.dialogScaleFrom
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion
+                            ? Theme.reduceMotionFadeMs
+                            : pwDlg.shown ? Theme.dialogInMs
+                                          : Theme.dialogOutMs
+                        easing.type: Easing.OutCubic } }
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0
+                            : pwDlg.shown ? Theme.dialogInMs
+                                          : Theme.dialogOutMs
+                        easing.type: Easing.OutCubic } }
+            Column { id: pwCol; anchors.fill: parent; anchors.margins: 22
+                     spacing: 10
+                Rectangle { anchors.horizontalCenter: parent.horizontalCenter
+                            width: 52; height: 52; radius: Theme.radiusCard
+                            color: Theme.accent
+                            border.color: Theme.hairline; border.width: 1
+                    GlassIcon { anchors.centerIn: parent; name: "lock"
+                                width: 26; height: 26; color: "white" } }
+                Text { id: pwTitle; width: parent.width
+                       wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: Theme.title3; font.bold: true
+                       text: qsTr("Password required") }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize; lineHeight: 1.25
+                       text: qsTr("%1 is password-protected. Enter its password to continue — it is kept in memory for this session only.")
+                                 .arg(Arc.passwordArchiveName) }
+                Rectangle { width: parent.width; height: Theme.fieldH
+                            radius: Theme.radiusCapsule
+                            color: Theme.capsule
+                            border.width: 1
+                            border.color: pwField.activeFocus
+                                ? Theme.accent : Theme.hairline
+                    TextInput { id: pwField; anchors.fill: parent
+                                anchors.leftMargin: Theme.space10
+                                anchors.rightMargin: Theme.space10
+                                verticalAlignment: TextInput.AlignVCenter
+                                clip: true; echoMode: TextInput.Password
+                                color: Theme.text; font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                Accessible.role: Accessible.EditableText
+                                Accessible.name: qsTr("Archive password")
+                                onAccepted: pwDlg.submit() }
+                    Text { visible: pwField.text.length === 0
+                           anchors.left: parent.left
+                           anchors.leftMargin: Theme.space10
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: qsTr("Password"); color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } }
+                Text { visible: Arc.passwordError.length > 0
+                       width: parent.width; wrapMode: Text.Wrap
+                       horizontalAlignment: Text.AlignHCenter
+                       color: Theme.danger; font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       text: Arc.passwordError }
+                Item { width: 1; height: 4 }
+                Row { anchors.horizontalCenter: parent.horizontalCenter
+                      spacing: 10
+                    GlassButton { label: qsTr("Cancel")
+                                  width: Math.max(96, implicitWidth)
+                                  onClicked: { pwField.text = ""
+                                               Arc.cancelPassword() } }
+                    GlassButton { label: qsTr("Unlock"); primary: true
+                                  width: Math.max(96, implicitWidth)
+                                  onClicked: pwDlg.submit() } } } }
+        function submit() {
+            var pw = pwField.text
+            pwField.text = ""
+            Arc.submitPassword(pw)
+        }
+        Shortcut { sequence: "Escape"; enabled: pwDlg.shown
+                   onActivated: { pwField.text = ""
+                                  Arc.cancelPassword() } } }
 
     DropArea { anchors.fill: parent; z: 50
         onDropped: function(drop) {
