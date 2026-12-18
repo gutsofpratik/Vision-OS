@@ -339,3 +339,100 @@ Behaviors/animations in the app — every state change teleports.
 | glass-clock | margins 12–20, cards 248/292 | radius 8/12/14/16/22; literal 11×6/12/14/15 + display numerals; spacing 56; motion: none (tab switch teleports, 27-C15/C16) |
 | glass-code | 220 sidebar, margins 14/84 | literal 12/13/15; radius 0; motion: none |
 | glass-contacts | 200/280 cols, margins 14/84 | literal 11/12/15/22/24, no font tokens; avatar r32; motion: none |
+| glass-dictionary | 220 sidebar | literal 12/14/15/22; motion: none |
+| glass-disks | sidebar 248, margins 20 | spacing 7×3/24×5; radius 1.5/4/5/8/9/12/17; literal 9/24; springMs OutCubic ×1 |
+| glass-files | sidebar 240 (token 232), margins 3–31 | literal 11×10/12; row height 26 (sidebar token 30 — Files rows denser, document or align); radius 5/8/9/12/14/16/18; **motion: none** (view switch, selection, sidebar all teleport; 27-F02/F10) |
+| glass-fonts | 220 sidebar | literal 12/15; motion: none |
+| glass-help | 220 sidebar | literal 14/15/18; motion: none |
+| glass-mail | margins 14/20/84 | literal 11/12/14/15, no font tokens; rows 54/56; motion: none |
+| glass-maps | 240/280 cols | literal 15×2; motion: none |
+| glass-messages | 220/280 cols | literal 11/15; bubble radius 14 ✓; motion: none |
+| glass-monitor | margins 18/20/24/37/102 | radius 2/3/4/5/18 (chart bars content, cards must be 14); spacing 3/5/14/18; springMs ×3 OutCubic |
+| glass-music | sidebar 216, margins 8–58, top 78×5 | literal 11×10/12×8/14×3; radius 6/8/10/12/14/15/16/32; heights 14/18/22/28/30/34; top-margin 78 hero offset unexplained |
+| glass-notes | margins 2–52 | literal 14×3; radius 8/10/12/14/16; spacing 2/3/6/10/14; sidebar selection teleports |
+| glass-passwords | 280 cols, margins 10/14/20 | literal 12/15; rows 30; motion: none |
+| glass-photos | sidebar 260, margins 4–104 | literal 11/12/30; radius 6/8/12/14/16; spacing 1/6/10/14/20/34; sliders ×2 + segmented ×4 glass versions |
+| glass-podcasts | 260/280 cols | literal 11/15; motion: none |
+| glass-presentation | 240 cols | literal 15/16/24/44; spacing 24; motion: none |
+| glass-recorder | margins 14/20/84 | literal 12/15; radius 32 record button (content ✓); motion: none |
+| glass-reminders | margins 2–86, grouped ×5 | literal 14×3; radius 4/4.5/6/8/10/11/12/13/14 (9 radii — worst in suite); rows 26/28/44/48; hardcoded accent/orange/red/grey |
+| glass-screenshot | margins 20 ✓ | radius 10/14/46; segmented ×4 teleports; motion: none |
+| glass-settings | §3 | best in suite; sidebar 242, no transitions, chevron 12 vs 14 |
+| glass-spreadsheet | 260 col, margins 6/14/84 | literal 12/15; rows 24/26; motion: none |
+| glass-stickies | 200 col, margins 14/20 | literal 12/14/15, no font tokens; radius 6/12; motion: none |
+| glass-store | sidebar 220, margins 4–260, label col 62 | radius 3/9/10/11/12/14/17/18/95; literal 30; hardcoded artwork colours ×10 (content, keep); card expand teleports (27-A04 page spring) |
+| glass-terminal | margins 3–28 | literal 7/11/12/13, no font tokens (mono content exempt, chrome not); radius 3/7.5/9/13/14/16/17/22 |
+| glass-text | sidebar 240, margins 2–34 | radius 3.5/4/10/15/16/21/23; heights 20/28/30/32; motion: none |
+| glass-translate | 296 col, margins 0/11/16/92 | literal 14/20×4; radius 10/12/15/16/20; heights 19/30/40; segmented ×3 teleports |
+| glass-weather | margins 2–20 | literal 10/11×11/13/14/15 + display 24/28/30/84; radius 2.5/4.5/10/12/14/16/20; spacing 1/2/3 |
+| glass-writer | 220/240 cols | literal 14/15; motion: none |
+
+Cross-cutting patterns (fix once in glass-ui, inherit everywhere):
+
+1. **The 84 px left margin** in 14 stub apps (books/browser/code/contacts/
+   dictionary/fonts/help/mail/maps/messages/passwords/podcasts/recorder/
+   spreadsheet/stickies/writer) is a hand-rolled sidebar offset — replace
+   with real `GlassSidebar` 232 + 8 inset.
+2. **Literal font sizes** in 30/38 apps; shell 100 %. Tokenise to §2 ramp.
+3. **Radius drift:** every app invents radii; canonical set is
+   6 chip · 9 row · 12 media · 14 card/sidebar · 15 button · 16 capsule ·
+   18 panel · 20 window. Anything else needs a comment.
+4. **Motion absence:** 18 apps have zero animation; the rest mostly fade
+   colour at 180 ms. Pane/tab/selection changes must use Team8Motion
+   (pane host or SelectionPill), controls Team8Controls.
+5. **Hardcoded colours** outside artwork: reminders, terminal text
+   `#eef1f8`×6, music `#17171d`, camera `#0b0b0f`, stickies — breaks
+   light mode; use Theme tokens.
+6. Sidebar widths in the wild: 200/210/216/220/232(token, unused)/240/242/
+   248/260/262/280/288/296/300. Canonical 232; content columns (mail list,
+   contacts detail) may differ but must be named tokens, not literals.
+
+## 7. What "smooth" means here (acceptance, deep-27 §11)
+
+For every transition/control: interrupt/reverse at 25/50/75 % with
+position jump ≤ 0.5 px (ours: 0 by construction), opacity jump ≤ 0.01,
+no frame > 2× interval, end state pixel-exact vs uninterrupted, focus/
+selection/data correct at every interrupt point, 10× spam lands exact,
+input live frame 1, RM path = fade only, light + dark. Demo harness
+(`screenshots/apps8/team8/work/demo/`, scratch) runs the pane-host subset
+deterministically via `stepForTest()` and prints jump measurements;
+frame screenshots capture 25/50/75 % mid-transition in dark + light.
+Frame-pacing on real hardware (60/120 Hz, Pratik's 185 Hz panel) is **not**
+measured here — offscreen Qt only; that remains a hardware QA gate.
+
+## 8. Coordinator wiring (exact)
+
+1. **Register components:** move `docs/team8/Team8Motion.qml` +
+   `Team8Controls.qml` → `apps/glass-ui/qml/`; add both to glass-ui
+   `CMakeLists.txt` `QML_FILES`. Delete the `import GlassUI` line in both
+   (same-module then; Theme resolves internally — verify with the module
+   qmllint, self-import may also just work). Dedupe the duplicated
+   `SpringValue` inside Team8Controls → rename its 8 sites to
+   `Team8Motion.SpringValue` and delete the copy. Delete `docs/team8/`.
+   ⚠ Do **not** add `pragma ComponentBehavior: Bound` to either file —
+   bound inline components cannot be instantiated from other files
+   (verified Qt 6.4: "Cannot instantiate bound inline component in
+   different file"), which would break every consumer.
+2. **Settings panes:** in `Main.qml`, replace the pane `Item` stack with
+   `Team8Motion { id: paneHost; anchors.topMargin: 64; … currentIndex:
+   indexOf(win.pane) }`, remove `visible:`/`anchors.fill` from each pane,
+   route `goPane/goBack/goForward` through `paneHost.show/push/pop`
+   (back = pop direction −1). Sidebar: add `Team8Motion.SelectionPill`
+   behind the rows (targetY from selected row), drop per-row accent fill
+   (keep white text when selected), sidebar width 242 → 232.
+3. **Controls swap (all apps):** `GlassToggle→Team8Controls.Team8Toggle`,
+   `GlassSlider→Team8Controls.Team8Slider`,
+   `GlassSegmented→Team8Controls.Team8Segmented` — same properties/signals.
+   Settings alone: 68 toggles, 11 sliders, 6 segmented. Then deprecate the
+   glass-ui originals (or re-implement them as aliases) so there is one
+   control set. Shell `ToggleTile/SliderLike` adopt Team8 geometry/physics.
+4. **glass-ui fixes (§4):** GroupedSection header left-padding 14;
+   SettingsRow divider → `Theme.separator`, label right constraint,
+   detail height 48; SidebarItem radius 9 + accent-fill selection;
+   button hover 80 ms + press scale .98; literal font sizes → tokens.
+5. **Shell:** import GlassUI Theme (delete shell Theme duplicate), add
+   `reduceMotion` wiring from Prefs, PanelTransition for the five panels,
+   durations → §1 tokens.
+6. **Apps:** sidebar 232 + 8 inset everywhere (kill the 84 px stub margin),
+   page margin 20 (28 settings-form), radius set §6.3, font literals →
+   tokens, pane/tab switches → Team8Motion host/SelectionPill.
