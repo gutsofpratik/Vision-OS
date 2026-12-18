@@ -15,8 +15,7 @@
 // error instead of pretending the tag saved.
 class FilesModel : public QAbstractListModel {
     Q_OBJECT
-    QML_NAMED_ELEMENT(Files)
-    QML_SINGLETON
+    QML_ANONYMOUS
     Q_PROPERTY(QString path READ path NOTIFY pathChanged)
     Q_PROPERTY(QString filter READ filter WRITE setFilter NOTIFY filterChanged)
     Q_PROPERTY(int count READ rowCount NOTIFY pathChanged)
@@ -177,6 +176,13 @@ private:
     bool m_dualPane = false;
 };
 
+class FilesSingletonModel : public FilesModel {
+    Q_OBJECT
+    QML_NAMED_ELEMENT(Files)
+    QML_SINGLETON
+public:
+    explicit FilesSingletonModel(QObject* parent = nullptr) : FilesModel(parent) {}
+};
 // Instantiable twin of the Files singleton for the second pane.
 // Inherits every property/verb; each instance owns its directory,
 // history, filter, sort and undo journal. View/sort/hidden/dual
