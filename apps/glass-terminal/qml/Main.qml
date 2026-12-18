@@ -911,6 +911,10 @@ GlassWindow {
                 p.log += qsTr("[error: %1]\n").arg(message) })
             else if (win.pane) win.patchPane(win.pane.sid, function(p) {
                 p.log += qsTr("[error: %1]\n").arg(message) }) } }
+    Shortcut { sequence: "Escape"
+               enabled: win.profileOpen || win.findOpen
+               onActivated: { win.profileOpen = false; win.findOpen = false
+                              win.focusActive() } }
     Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab() }
     Shortcut { sequence: "Ctrl+Tab"; onActivated: win.cycleTab(1) }
     Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.cycleTab(-1) }
