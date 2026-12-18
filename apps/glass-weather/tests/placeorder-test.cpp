@@ -1,0 +1,153 @@
+// Harness for src/placeorder.* — reorder semantics and, critically,
+// that the selection keeps pointing at the same place after a move
+// (the sidebar highlight must not jump to a different city), plus
+// no-op/out-of-range moves leaving everything untouched.
+#include "placeorder.h"
+#include <QCoreApplication>
+#include <QVariantMap>
+#include <cstdio>
+
+static int failures = 0, checks = 0;
+static void check(bool ok, const char* what) {
+    checks++;
+    if (!ok) { failures++; std::printf("FAIL: %s\n", what); }
+}
+
+// Places as the backend stores them: maps with at least a name.
+static QVariantList places(std::initializer_list<const char*> names) {
+    QVariantList out;
+    for (const char* n : names)
+        out << QVariantMap{{QStringLiteral("name"),
+                            QString::fromLatin1(n)}};
+    return out;
+}
+static QStringList names(const QVariantList& list) {
+    QStringList out;
+    for (const QVariant& v : list)
+        out << v.toMap().value(QStringLiteral("name")).toString();
+    return out;
+}
+static void checkOrder(const QVariantList& got,
+                       std::initializer_list<const char*> want,
+                       const char* what) {
+    checks++;
+    QStringList w;
+    for (const char* n : want) w << QString::fromLatin1(n);
+    if (names(got) != w) {
+        failures++;
+        std::printf("FAIL: %s\n  got:  %s\n  want: %s\n", what,
+                    qPrintable(names(got).join(QLatin1Char(','))),
+                    qPrintable(w.join(QLatin1Char(','))));
+    }
+}
+using namespace weatherplaces;
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+
+    // canMove bounds (drives the dimmed end buttons / shortcuts).
+    check(!canMove(0, 0, 1), "empty list cannot move");
+    check(!canMove(1, 0, 1) && !canMove(1, 0, -1),
+          "single place cannot move either way");
+    check(!canMove(3, 0, -1), "first place cannot move up");
+    check(canMove(3, 0, 1), "first place can move down");
+    check(canMove(3, 2, -1), "last place can move up");
+    check(!canMove(3, 2, 1), "last place cannot move down");
+    check(!canMove(3, 1, 0), "zero delta is not a move");
+    check(!canMove(3, -1, 1) && !canMove(3, 3, -1),
+          "out-of-range index cannot move");
+
+    // Adjacent moves (the UI's up/down buttons).
+    {
+        QVariantList p = places({"Pune", "Mumbai", "Bengaluru"});
+        int sel = 1; // Mumbai selected, move it up
+        check(movePlace(p, sel, 1, 0), "move up succeeds");
+        checkOrder(p, {"Mumbai", "Pune", "Bengaluru"}, "order after up");
+        check(sel == 0, "selection follows the moved place up");
+    }
+    {
+        QVariantList p = places({"Pune", "Mumbai", "Bengaluru"});
+        int sel = 1;
+        check(movePlace(p, sel, 1, 2), "move down succeeds");
+        checkOrder(p, {"Pune", "Bengaluru", "Mumbai"}, "order after down");
+        check(sel == 2, "selection follows the moved place down");
+    }
+
+    // Moving a place that is NOT selected must not change which
+    // place is selected, only its index.
+    {
+        QVariantList p = places({"A", "B", "C", "D"});
+        int sel = 2; // C; move A past it
+        check(movePlace(p, sel, 0, 3), "long move down succeeds");
+        checkOrder(p, {"B", "C", "D", "A"}, "order after long down");
+        check(sel == 1 && names(p).at(sel) == QStringLiteral("C"),
+              "selection still on C after A moved past it");
+    }
+    {
+        QVariantList p = places({"A", "B", "C", "D"});
+        int sel = 1; // B; move D before it
+        check(movePlace(p, sel, 3, 0), "long move up succeeds");
+        checkOrder(p, {"D", "A", "B", "C"}, "order after long up");
+        check(sel == 2 && names(p).at(sel) == QStringLiteral("B"),
+              "selection still on B after D moved before it");
+    }
+    {
+        QVariantList p = places({"A", "B", "C", "D"});
+        int sel = 3; // D; move within the range before it
+        check(movePlace(p, sel, 0, 1), "move before selection succeeds");
+        checkOrder(p, {"B", "A", "C", "D"}, "order, selection untouched");
+        check(sel == 3, "selection index unchanged when move is before it");
+    }
+    {
+        QVariantList p = places({"A", "B", "C", "D"});
+        int sel = 0; // A; move within the range after it
+        check(movePlace(p, sel, 3, 1), "move after selection succeeds");
+        checkOrder(p, {"A", "D", "B", "C"}, "order, head selection kept");
+        check(sel == 0, "selection index unchanged when move is after it");
+    }
+
+    // Round trip: up then down restores order and selection.
+    {
+        QVariantList p = places({"A", "B", "C"});
+        int sel = 2;
+        movePlace(p, sel, 2, 1);
+        movePlace(p, sel, 1, 2);
+        checkOrder(p, {"A", "B", "C"}, "up-then-down restores order");
+        check(sel == 2, "up-then-down restores selection");
+    }
+
+    // No-op and invalid moves change nothing (backend relies on the
+    // false return to skip save/changed).
+    {
+        QVariantList p = places({"A", "B"});
+        int sel = 1;
+        check(!movePlace(p, sel, 1, 1), "same-index move is a no-op");
+        check(!movePlace(p, sel, -1, 0), "negative from rejected");
+        check(!movePlace(p, sel, 0, 2), "to past end rejected");
+        check(!movePlace(p, sel, 5, 0), "from past end rejected");
+        checkOrder(p, {"A", "B"}, "invalid moves leave order untouched");
+        check(sel == 1, "invalid moves leave selection untouched");
+    }
+    {
+        QVariantList p;
+        int sel = 0;
+        check(!movePlace(p, sel, 0, 0), "empty list move rejected");
+    }
+
+    // Place payloads move whole (forecast snapshot rides along).
+    {
+        QVariantList p = places({"A", "B"});
+        QVariantMap b = p.at(1).toMap();
+        b[QStringLiteral("temp")] = 31.5;
+        p[1] = b;
+        int sel = 0;
+        movePlace(p, sel, 1, 0);
+        check(p.at(0).toMap().value(QStringLiteral("temp")).toDouble()
+                  == 31.5,
+              "moved place keeps its forecast data");
+    }
+
+    std::printf("%s: %d checks, %d failures\n",
+                failures ? "FAILED" : "OK", checks, failures);
+    return failures ? 1 : 0;
+}
