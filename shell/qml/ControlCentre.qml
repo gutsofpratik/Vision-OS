@@ -854,3 +854,103 @@ Window {
                                     win.status = System.setBrightness(v)
                                         ? "" : "Brightness couldn't change"
                                 } else { volTimer.stop()
+                                    win.status = System.setVolume(v)
+                                        ? "" : "Volume couldn't change" } }
+                            onLeadingClicked: if (win.view === "sound")
+                                win.status = System.setMuted(!System.volumeMuted)
+                                    ? "" : "Sound couldn't change" } }
+                    Repeater {
+                        model: win.view === "wifi" ? [
+                            { k: "Current network", v: System.wifiOn ? "Connected" : "—" },
+                            { k: "Known networks", v: "In Settings" } ]
+                            : win.view === "bluetooth" ? [
+                            { k: "This device", v: System.bluetoothOn ? "Discoverable in Settings" : "Off" },
+                            { k: "Paired devices", v: "In Settings" } ]
+                            : win.view === "hotspot" ? [
+                            { k: "Sharing", v: "Off" },
+                            { k: "Connected devices", v: "None" } ]
+                            : win.view === "cast" ? [
+                            { k: "Displays", v: "None found" },
+                            { k: "Mirroring", v: "Off" } ]
+                            : win.view === "focus" ? [
+                            { k: "Banners", v: Notifications.focusMode
+                                               ? "Held" : "Shown" },
+                            { k: "Waiting", v: Notifications.count + "" } ]
+                            : win.view === "display" ? [
+                            { k: "Appearance", v: Theme.light ? "Light" : "Dark" },
+                            { k: "Night Shift", v: "In Settings" } ]
+                            : win.view === "sound" ? [
+                            { k: "Output", v: "In Settings" },
+                            { k: "AirPlay", v: "Not available yet" } ] : []
+                        Rectangle { id: infoRow; required property var modelData
+                            required property int index
+                            opacity: win.detailStage(3 + infoRow.index)
+                            transform: Translate {
+                                y: (1 - win.detailStage(3 + infoRow.index)) * 10 }
+                            width: parent.width; height: 44
+                            radius: Theme.cardRadius; color: Theme.card
+                            border.color: Theme.hairline; border.width: 1
+                            Text { anchors.left: parent.left; anchors.leftMargin: 14
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: infoRow.modelData.k; color: Theme.text
+                                   font.family: Theme.font; font.pixelSize: 13 }
+                            Text { anchors.right: parent.right; anchors.rightMargin: 14
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: infoRow.modelData.v; color: Theme.muted
+                                   font.family: Theme.font; font.pixelSize: 12 } } }
+                    PillButton { visible: win.view !== "edit"
+                        opacity: win.detailStage(5)
+                        label: "Open Settings"
+                        onClicked: win.openSettings(
+                            win.view === "wifi" ? "Wi-Fi"
+                            : win.view === "bluetooth" ? "Bluetooth"
+                            : win.view === "hotspot" ? "Network"
+                            : win.view === "focus" ? "Notifications"
+                            : win.view === "sound" ? "Sound" : "Displays") }
+                    PillButton { visible: win.view === "edit"
+                        opacity: win.detailStage(5)
+                        label: "Done"; primary: true
+                        onClicked: win.view = "main" }
+                    // Edit Controls: show/hide persisted tiles.
+                    Repeater {
+                        model: win.view === "edit" ? [
+                            { key: "show-nearby", label: "Nearby" },
+                            { key: "show-stage", label: "Stage" },
+                            { key: "show-mirror", label: "Mirroring" } ] : []
+                        Capsule { id: editTile; required property var modelData
+                            required property int index
+                            opacity: win.detailStage(2 + editTile.index)
+                            transform: Translate {
+                                y: (1 - win.detailStage(2 + editTile.index)) * 10 }
+                            width: parent.width
+                            label: editTile.modelData.label
+                            icon: editTile.on ? "check" : "x"
+                            on: editTile.modelData.key === "show-nearby"
+                                ? win.showNearby
+                                : editTile.modelData.key === "show-stage"
+                                ? win.showStage : win.showMirror
+                            subtitle: on ? "Shown" : "Hidden"
+                            onClicked: {
+                                var v = !editTile.on
+                                win.setPref(editTile.modelData.key, v)
+                                win.loadPrefs() } }
+                    }
+                }
+            }
+        }
+    }
+    Shortcut { sequence: "Escape"; enabled: win.open
+               onActivated: if (win.view !== "main") win.view = "main"
+                            else ShellState.controlCentreOpen = false }
+    Component.onCompleted: {
+        Theme.light = ShellPrefs.getString("appearance/light", "0") === "1"
+        win.loadPrefs()
+        var qa = ShellPrefs.getString("qa/cc-view", "")
+        if (qa !== "") win.view = qa
+    }
+    onVisibleChanged: if (visible) {
+        win.status = ""; win.loadPrefs(); System.refresh()
+        cascadeAnim.restart()
+        if (ShellPrefs.getString("qa/cc-view", "") === "") win.view = "main"
+    }
+}
