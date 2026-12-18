@@ -38,6 +38,7 @@ GlassWindow {
         && !newFolderSheet.visible && !renameSheet.visible
         && !goToSheet.visible && !batchSheet.visible
         && !compressSheet.visible && !checksumSheet.visible
+        && !openWithSheet.visible
         && !emptyTrashAlert.shown
         && win.focusIsBare()
     property int activePane: 0
@@ -334,6 +335,7 @@ GlassWindow {
             Behavior on x { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } } }
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
         onQuickLookRequested: quickLook.open()
+        onOpenWithRequested: openWithSheet.openForSelection()
         onTrashed: win.refreshOtherPane() }
     // ---- Path bar: breadcrumbs + status ----
     GlassPanel { id: pathBar; anchors.bottom: parent.bottom
@@ -427,6 +429,7 @@ GlassWindow {
     GlassContextMenu { id: fileMenu
         model: [
             { label: qsTr("Open"), id: "open", shortcut: "Return" },
+            { label: qsTr("Open With…"), id: "openwith" },
             { label: qsTr("Quick Look"), id: "quicklook", shortcut: "Space" },
             { separator: true },
             { label: qsTr("Duplicate"), id: "duplicate", shortcut: "Ctrl+D" },
@@ -482,6 +485,7 @@ GlassWindow {
     function fileAction(id) {
         if (selected < 0) return
         if (id === "open") win.activeModel.openIndex(selected)
+        else if (id === "openwith") openWithSheet.openForSelection()
         else if (id === "quicklook") quickLook.open()
         else if (id === "duplicate") win.activeModel.duplicateIndex(selected)
         else if (id === "copy") win.activeModel.copyPaths(selectedPaths(), false)
@@ -737,6 +741,189 @@ GlassWindow {
                                           archiveField.text.trim())
                     win.refreshOtherPane()
                     compressSheet.close() } } } }
+    // Open With chooser (Finder grammar): recommended apps for the
+    // kind first with the current default marked, optional "show
+    // all applications", filter, and "always open with" which
+    // records the real mimeapps.list default. Arrows + Return in
+    // the list, double-click opens, Esc cancels (sheet grammar).
+    GlassSheet { id: openWithSheet; title: qsTr("Open With")
+        sheetWidth: 480; sheetHeight: 520
+        property var paths: []
+        property var recommended: []
+        property var allApps: []
+        property bool showAll: false
+        property bool always: false
+        property bool sameKind: true
+        property string fileName: ""
+        property string kindLine: ""
+        property string filterText: ""
+        readonly property var shownApps: {
+            const src = showAll ? allApps : recommended
+            const q = filterText.trim().toLowerCase()
+            if (q.length === 0) return src
+            return src.filter(a => String(a.name).toLowerCase().includes(q)
+                                   || String(a.comment || "")
+                                          .toLowerCase().includes(q))
+        }
+        function openForSelection() {
+            if (win.selected < 0) return
+            paths = win.selectedPaths()
+            const m = win.activeModel.infoMap(win.selected)
+            fileName = paths.length === 1 ? String(m.name || "")
+                       : qsTr("%1 items").arg(paths.length)
+            kindLine = String(m.kind || "")
+            sameKind = true
+            for (let i = 1; i < win.selectedRows.length; ++i)
+                if (win.activeModel.infoMap(win.selectedRows[i]).mime
+                        !== m.mime)
+                    sameKind = false
+            recommended = win.activeModel.openWithApps(paths[0])
+            allApps = []
+            showAll = false; always = false; filterText = ""
+            openWithFilter.text = ""
+            open()
+            resetChoice()
+        }
+        function resetChoice() {
+            let idx = 0
+            for (let i = 0; i < shownApps.length; ++i)
+                if (shownApps[i].isDefault) { idx = i; break }
+            appList.currentIndex = shownApps.length > 0 ? idx : -1
+            appList.forceActiveFocus()
+        }
+        function confirmChoice() {
+            if (appList.currentIndex < 0
+                    || appList.currentIndex >= shownApps.length) return
+            const app = shownApps[appList.currentIndex]
+            if (win.activeModel.openWithPaths(paths, app.id,
+                                              always && sameKind))
+                close()
+        }
+        onShowAllChanged: {
+            if (showAll && allApps.length === 0 && paths.length > 0)
+                allApps = win.activeModel.allOpenWithApps(paths[0])
+            if (visible) resetChoice()
+        }
+        onFilterTextChanged: if (visible) resetChoice()
+        Column { spacing: 12; width: parent.width
+            Row { width: parent.width; spacing: 12
+                FileIcon { width: 44; height: 44
+                    anchors.verticalCenter: parent.verticalCenter
+                    name: openWithSheet.fileName; suffix: ""
+                    kind: openWithSheet.kindLine; isDir: false }
+                Column { width: parent.width - 56; spacing: 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    Text { width: parent.width; elide: Text.ElideMiddle
+                        text: openWithSheet.fileName; color: Theme.text
+                        font.family: Theme.font; font.pixelSize: Theme.title3
+                        font.weight: Font.DemiBold }
+                    Text { text: openWithSheet.kindLine
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.subhead } } }
+            SheetField { id: openWithFilter; width: parent.width
+                placeholder: qsTr("Filter applications")
+                onTextChanged: openWithSheet.filterText = text
+                onAccepted: openWithSheet.confirmChoice() }
+            Rectangle { width: parent.width; height: 252; radius: 12
+                color: Theme.grouped; clip: true
+                ListView { id: appList; anchors.fill: parent
+                    anchors.margins: 6; clip: true
+                    model: openWithSheet.shownApps
+                    keyNavigationEnabled: true
+                    Keys.onReturnPressed: openWithSheet.confirmChoice()
+                    Keys.onEnterPressed: openWithSheet.confirmChoice()
+                    delegate: Rectangle { id: appRow
+                        required property int index
+                        required property var modelData
+                        width: appList.width; height: 48; radius: 9
+                        color: appList.currentIndex === appRow.index
+                               ? Theme.selection : "transparent"
+                        Row { anchors.fill: parent
+                            anchors.leftMargin: 8; anchors.rightMargin: 10
+                            spacing: 10
+                            Rectangle { width: 34; height: 34; radius: 9
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: Theme.capsule
+                                border.color: Theme.hairline; border.width: 1
+                                Text { anchors.centerIn: parent
+                                    text: String(appRow.modelData.name || "?")
+                                              .charAt(0).toUpperCase()
+                                    color: Theme.accent
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.title3
+                                    font.weight: Font.DemiBold } }
+                            Column { width: parent.width - 96; spacing: 1
+                                anchors.verticalCenter: parent.verticalCenter
+                                Text { width: parent.width
+                                    elide: Text.ElideRight
+                                    text: appRow.modelData.name || ""
+                                    color: Theme.text
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.fontSize }
+                                Text { width: parent.width
+                                    elide: Text.ElideRight
+                                    visible: text.length > 0
+                                    text: appRow.modelData.isDefault
+                                          ? qsTr("Default for this kind")
+                                          : (appRow.modelData.terminal
+                                             ? qsTr("Runs in a terminal")
+                                             : String(appRow.modelData.comment || ""))
+                                    color: appRow.modelData.isDefault
+                                           ? Theme.accent : Theme.muted
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.subhead } }
+                            GlassIcon { name: "check"; width: 14; height: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: appList.currentIndex === appRow.index
+                                color: Theme.accent } }
+                        MouseArea { anchors.fill: parent
+                            onClicked: { appList.currentIndex = appRow.index
+                                         appList.forceActiveFocus() }
+                            onDoubleClicked: {
+                                appList.currentIndex = appRow.index
+                                openWithSheet.confirmChoice() } } } }
+                Text { anchors.centerIn: parent; width: parent.width - 40
+                    visible: openWithSheet.shownApps.length === 0
+                    horizontalAlignment: Text.AlignHCenter
+                    wrapMode: Text.Wrap; color: Theme.muted
+                    font.family: Theme.font; font.pixelSize: Theme.callout
+                    lineHeight: 1.35
+                    text: openWithSheet.filterText.trim().length > 0
+                          ? qsTr("No application matches the filter.")
+                          : qsTr("No installed application declares it "
+                                 + "can open this kind of file. Show "
+                                 + "all applications to choose one "
+                                 + "anyway.") } }
+            Row { width: parent.width; spacing: 8
+                GlassToggle { id: showAllToggle
+                    anchors.verticalCenter: parent.verticalCenter
+                    label: qsTr("Show all applications")
+                    on: openWithSheet.showAll
+                    onToggled: value => openWithSheet.showAll = value }
+                Text { text: qsTr("Show all applications")
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.fontSize } }
+            Row { width: parent.width; spacing: 8
+                visible: openWithSheet.sameKind
+                GlassToggle { id: alwaysToggle
+                    anchors.verticalCenter: parent.verticalCenter
+                    label: qsTr("Always open with")
+                    on: openWithSheet.always
+                    onToggled: value => openWithSheet.always = value }
+                Text { anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width - 60; elide: Text.ElideRight
+                    text: appList.currentIndex >= 0
+                          ? qsTr("Always open this kind with %1")
+                                .arg(openWithSheet.shownApps[appList.currentIndex].name)
+                          : qsTr("Always open this kind with the chosen app")
+                    color: Theme.text; font.family: Theme.font
+                    font.pixelSize: Theme.fontSize } }
+            SheetButtons { anchors.right: parent.right
+                primaryLabel: qsTr("Open")
+                primaryEnabled: appList.currentIndex >= 0
+                onCancelled: openWithSheet.close()
+                onConfirmed: openWithSheet.confirmChoice() } } }
     GlassSheet { id: checksumSheet; title: qsTr("Checksum")
         sheetWidth: 520; sheetHeight: 240
         Column { spacing: 10; width: parent.width
@@ -855,6 +1042,7 @@ GlassWindow {
         && !newFolderSheet.visible && !renameSheet.visible
         && !goToSheet.visible && !batchSheet.visible
         && !compressSheet.visible && !checksumSheet.visible
+        && !openWithSheet.visible
         && !emptyTrashAlert.shown
         onActivated: win.switchPane() }
     Shortcut { sequence: "F6"; enabled: win.dualPane
