@@ -330,6 +330,15 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(bool preventSleep READ preventSleep NOTIFY wiredChanged)
     Q_PROPERTY(bool autoEmptyTrash READ autoEmptyTrash NOTIFY wiredChanged)
     Q_PROPERTY(bool autoUpdateCheck READ autoUpdateCheck NOTIFY wiredChanged)
+    // Automatic-update rows: download = daily system timer
+    // (pacman -Syuw, download only); install system = daily
+    // system timer (snapper snapshot, then pacman -Syu);
+    // install apps = daily user timer (flatpak update --user).
+    // History is parsed from the pacman log, never invented.
+    Q_PROPERTY(bool updateDownload READ updateDownload NOTIFY wiredChanged)
+    Q_PROPERTY(bool updateInstallSystem READ updateInstallSystem NOTIFY wiredChanged)
+    Q_PROPERTY(bool updateInstallApps READ updateInstallApps NOTIFY wiredChanged)
+    Q_PROPERTY(QString updateHistory READ updateHistory NOTIFY wiredChanged)
     Q_PROPERTY(QString exportStatus READ exportStatus NOTIFY wiredChanged)
     // Settings history (Advanced): every prefSet/sharedSet change
     // recorded locally (key, old/new, time; slider drags coalesce;
@@ -460,6 +469,11 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(QVariantMap adminChecks READ adminChecks NOTIFY wiredChanged)
     Q_PROPERTY(QString usbAccessories READ usbAccessories NOTIFY wiredChanged)
     Q_PROPERTY(QString usersStatus READ usersStatus NOTIFY usersChanged)
+    // Guest user: a real passwordless `guest` account (GECOS
+    // "Vision Guest") shown at the SDDM sign-in; known=false
+    // until getent answers. Off deletes account + home.
+    Q_PROPERTY(bool guestUser READ guestUser NOTIFY usersChanged)
+    Q_PROPERTY(bool guestUserKnown READ guestUserKnown NOTIFY usersChanged)
 public:
     explicit SettingsBackend(QObject* parent = nullptr);
     Q_INVOKABLE QVariant prefGet(const QString& category, const QString& key,
@@ -875,6 +889,10 @@ public:
     bool preventSleep() const { return m_preventSleep; }
     bool autoEmptyTrash() const { return m_autoTrash; }
     bool autoUpdateCheck() const { return m_autoUpdate; }
+    bool updateDownload() const { return m_updateDownload; }
+    bool updateInstallSystem() const { return m_updateInstallSystem; }
+    bool updateInstallApps() const { return m_updateInstallApps; }
+    QString updateHistory() const { return m_updateHistory; }
     QString exportStatus() const { return m_exportStatus; }
     QString settingsHistorySummary() const;
     QString diagnosticsSummary() const;
@@ -905,6 +923,11 @@ public:
     Q_INVOKABLE void setPreventSleep(bool on);
     Q_INVOKABLE void setAutoEmptyTrash(bool on);
     Q_INVOKABLE void setAutoUpdateCheck(bool on);
+    // kind: download|installSystem|installApps (timers above);
+    // one pkexec for the system timers, is-enabled re-read
+    // confirms every one.
+    Q_INVOKABLE void setUpdateAutomation(const QString& kind,
+                                         bool on);
     Q_INVOKABLE void emptyTrash();
     Q_INVOKABLE void exportSettings();
     Q_INVOKABLE void undoLastSettingChange();
@@ -1182,6 +1205,14 @@ public:
     // approval replaces the current-password check; the sheet
     // says so). chpasswd exit + getent re-read confirm.
     Q_INVOKABLE void changePassword(const QString& password);
+    bool guestUser() const { return m_guestUser; }
+    bool guestUserKnown() const { return m_guestKnown; }
+    // One pkexec: useradd -m -c 'Vision Guest' guest +
+    // passwd -d guest (empty password; Arch PAM nullok lets
+    // it sign in), or userdel -r guest. A pre-existing guest
+    // account without our GECOS is refused, never adopted or
+    // deleted. getent re-read confirms.
+    Q_INVOKABLE void setGuestUser(bool on);
 signals:
     void connectChanged();
     void focusChanged();
@@ -1357,6 +1388,9 @@ private:
     double m_chargeLimit = 0.8;
     bool m_chargeKnown = false;
     bool m_preventSleep = false, m_autoTrash = false, m_autoUpdate = false;
+    bool m_updateDownload = false, m_updateInstallSystem = false;
+    bool m_updateInstallApps = false;
+    QString m_updateHistory = QStringLiteral("Not read yet");
     double m_keyRate = 0.48, m_keyDelay = 0.5;
     bool m_tpTap = false, m_tpNatural = false, m_mouseNatural = false;
     double m_tpSpeed = 0.5, m_mouseSpeed = 0.5, m_mouseScroll = 0.29;
@@ -1413,6 +1447,7 @@ private:
         {QStringLiteral("updates"), false}};
     QString m_usbAccessories = QStringLiteral("Unknown");
     QString m_usersStatus;
+    bool m_guestUser = false, m_guestKnown = false;
     void readSharingExtras(std::function<void()> done);
     void readFirmwarePower(); // sync firmware-attributes scan
     void setFirmwarePower(bool lid, bool on);
@@ -1434,6 +1469,13 @@ private:
     void armWakeSchedule(); // pkexec rtcwake to next matching slot
     void readDiskSleepState(); // sync sysfs rotational-disk state
     void readSecurityExtras(std::function<void()> done);
+    // Install/remove a system service+timer via one pkexec;
+    // done("") or the exact error. Unit base has no suffix.
+    void setSystemTimer(const QString& base,
+                        const QString& service,
+                        const QString& timer, bool on,
+                        std::function<void(const QString&)> done);
+    void readGuestUser(std::function<void()> done);
     void readEnergySchedule(); // sync sysfs + pref spec
     void applyPowerSchedule(const QString& action,
                             const QString& time);
