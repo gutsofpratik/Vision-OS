@@ -20,7 +20,7 @@ import GlassCalculator
 // Original layout code, no assets.
 GlassWindow {
     id: win
-    width: 268; height: 452; visible: true; title: qsTr("Calculator")
+    width: 268; height: 468; visible: true; title: qsTr("Calculator")
     minimumWidth: 260; minimumHeight: 380
     color: "transparent"
     toolbarHeight: 44
@@ -64,11 +64,11 @@ GlassWindow {
 
     readonly property int tapeW: showTape ? 248 : 0
     function baseSize() {
-        if (mode === "scientific") return { w: 693, h: 408 }
-        if (mode === "programmer") return { w: 534, h: showBinary ? 588 : 506 }
+        if (mode === "scientific") return { w: 693, h: 434 }
+        if (mode === "programmer") return { w: 534, h: showBinary ? 594 : 517 }
         if (mode === "convert") return { w: 680, h: 540 }
         if (mode === "notes") return { w: 540, h: 520 }
-        return { w: 268, h: 452 }
+        return { w: 268, h: 468 }
     }
     function applySize() {
         if (win.isMaximised || win.isFullScreen) return
@@ -604,8 +604,12 @@ GlassWindow {
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : 80 } }
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-        Rectangle { anchors.fill: parent; radius: parent.radius; color: "white"
-                    opacity: keyArea.containsMouse && !keyArea.pressed && key.keyEnabled ? 0.10 : 0 }
+        Rectangle { anchors.fill: parent; radius: parent.radius
+                    color: Theme.dark ? "white" : "black"
+                    opacity: keyArea.containsMouse && !keyArea.pressed && key.keyEnabled
+                             ? (Theme.dark ? 0.10 : 0.06) : 0
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.fadeMs } } }
         Text { anchors.centerIn: parent; text: key.label
                visible: key.act !== "back"
                color: key.active && key.kind === "sci"
@@ -650,6 +654,13 @@ GlassWindow {
         width: parent ? parent.width : 200; height: 28; radius: 8
         color: unitRow.selected ? Theme.sidebarSelection
              : unitArea.containsMouse ? Theme.hover : "transparent"
+        border.color: unitRow.activeFocus ? Theme.accent : "transparent"
+        border.width: unitRow.activeFocus ? 2 : 0
+        activeFocusOnTab: true
+        Keys.onSpacePressed: { unitRow.tapped()
+                               convertInput.forceActiveFocus() }
+        Keys.onReturnPressed: { unitRow.tapped()
+                                convertInput.forceActiveFocus() }
         Text { anchors.left: parent.left; anchors.leftMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                width: 58; elide: Text.ElideRight; text: unitRow.symbol
@@ -680,7 +691,17 @@ GlassWindow {
         width: capText.implicitWidth + 22; height: 26; radius: 13
         color: cap.selected ? Theme.selection
              : capArea.containsMouse ? Theme.capsuleHover : Theme.capsule
-        border.color: Theme.hairline; border.width: 1
+        border.color: cap.activeFocus ? Theme.accent : Theme.hairline
+        border.width: cap.activeFocus ? 2 : 1
+        activeFocusOnTab: true
+        Keys.onSpacePressed: cap.activate()
+        Keys.onReturnPressed: cap.activate()
+        function activate() {
+            cap.tapped()
+            if (win.mode === "convert") convertInput.forceActiveFocus()
+            else if (win.mode === "notes") notesEdit.forceActiveFocus()
+            else keyCatcher.forceActiveFocus()
+        }
         scale: capArea.pressed && !Theme.reduceMotion ? 0.96 : 1
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on scale { NumberAnimation {
@@ -713,7 +734,14 @@ GlassWindow {
             width: 36; height: 26; radius: 13
             color: win.showTape ? Theme.selection
                  : sidebarArea.containsMouse ? Theme.capsuleHover : Theme.capsule
-            border.color: Theme.hairline; border.width: 1
+            border.color: sidebarBtn.activeFocus ? Theme.accent
+                                                 : Theme.hairline
+            border.width: sidebarBtn.activeFocus ? 2 : 1
+            activeFocusOnTab: true
+            Keys.onSpacePressed: { win.showTape = !win.showTape
+                                   win.applySize(); win.savePrefs() }
+            Keys.onReturnPressed: { win.showTape = !win.showTape
+                                    win.applySize(); win.savePrefs() }
             Canvas { id: sidebarGlyph; anchors.centerIn: parent
                      width: 18; height: 14
                 onPaint: {
@@ -749,7 +777,13 @@ GlassWindow {
             width: 30; height: 30; radius: 15
             color: modeMenu.shown ? Theme.selection
                  : modeArea.containsMouse ? Theme.capsuleHover : Theme.capsule
-            border.color: Theme.hairline; border.width: 1
+            border.color: modeBtn.activeFocus ? Theme.accent : Theme.hairline
+            border.width: modeBtn.activeFocus ? 2 : 1
+            activeFocusOnTab: true
+            Keys.onSpacePressed: modeMenu.shown ? modeMenu.close()
+                                                : win.openMenu()
+            Keys.onReturnPressed: modeMenu.shown ? modeMenu.close()
+                                                 : win.openMenu()
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             Canvas { id: modeGlyph; anchors.centerIn: parent
                      width: 15; height: 18
@@ -799,7 +833,7 @@ GlassWindow {
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.pendingClear = "tape"
                                                  clearDialog.open() } } }
-                    Item { width: parent.width; height: parent.height - 52
+                    Item { width: parent.width; height: parent.height - 36
                         Text { anchors.centerIn: parent; width: parent.width - 20
                                visible: Calc.tapeEntries.length === 0
                                horizontalAlignment: Text.AlignHCenter
@@ -944,26 +978,26 @@ GlassWindow {
                                                        text: bitCell.bit < 32
                                                            && ((win.progValue >>> bitCell.bit) & 1) ? "1" : "0"
                                                        color: text === "1" ? Theme.text : Theme.muted
-                                                       opacity: bitCell.bit >= 32 ? 0.32
-                                                              : text === "1" ? 1 : 0.55
+                                                       opacity: bitCell.bit >= 32 ? 0.45
+                                                              : text === "1" ? 1 : 0.75
                                                        font.family: Theme.monoFont; font.pixelSize: 11 }
                                                 MouseArea { anchors.fill: parent
                                                             enabled: bitCell.bit < 32
                                                             onClicked: win.progToggleBit(bitCell.bit) } } } } }
                             }
-                            Item { width: parent.width; height: 11
+                            Item { width: parent.width; height: 13
                                 Text { x: 0; text: String(bitBlock.modelData + 31)
                                        color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: 9 }
+                                       font.pixelSize: Theme.caption }
                                 Text { x: parent.width / 2 - 6
                                        text: String(bitBlock.modelData + 15)
                                        color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: 9 }
+                                       font.pixelSize: Theme.caption }
                                 Text { anchors.right: parent.right
                                        visible: bitBlock.modelData === 0
                                        text: String(bitBlock.modelData)
                                        color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: 9 } } } }
+                                       font.pixelSize: Theme.caption } } } }
                 }
 
                 // Keypad
@@ -1039,7 +1073,15 @@ GlassWindow {
                                             onTapped: { win.fromUnit = modelData
                                                         win.doConvert(false) } } } } } } }
                     Rectangle { anchors.centerIn: parent; width: 44; height: 44
-                                radius: 22; z: 3; color: "#ff9f0a"
+                                radius: 22; z: 3
+                                color: swapArea.containsMouse ? "#f08c00"
+                                                               : "#ff9f0a"
+                                border.color: activeFocus ? Theme.accent
+                                                          : "transparent"
+                                border.width: activeFocus ? 2 : 0
+                                activeFocusOnTab: true
+                                Keys.onSpacePressed: swapArea.doSwap()
+                                Keys.onReturnPressed: swapArea.doSwap()
                                 scale: swapArea.pressed ? 0.94 : 1
                                 Behavior on scale { NumberAnimation {
                                     duration: Theme.reduceMotion ? 0 : 80 } }
@@ -1052,9 +1094,11 @@ GlassWindow {
                                    duration: Theme.springMs
                                    easing.type: Easing.OutCubic } } }
                         MouseArea { id: swapArea; anchors.fill: parent; hoverEnabled: true
-                            onClicked: { swapGlyph.spin += 180
-                                         var t = win.fromUnit; win.fromUnit = win.toUnit
-                                         win.toUnit = t; win.doConvert(false) } }
+                            function doSwap() {
+                                swapGlyph.spin += 180
+                                var t = win.fromUnit; win.fromUnit = win.toUnit
+                                win.toUnit = t; win.doConvert(false) }
+                            onClicked: doSwap() }
                         Accessible.role: Accessible.Button
                         Accessible.name: qsTr("Swap units") }
                     Rectangle { anchors.right: parent.right
@@ -1088,7 +1132,7 @@ GlassWindow {
                                                         win.doConvert(false) } } } } } } } }
                 Row { width: parent.width; spacing: 10
                     Text { anchors.verticalCenter: parent.verticalCenter
-                           width: parent.width - 190; elide: Text.ElideRight
+                           width: parent.width - 222; elide: Text.ElideRight
                            text: win.convertFormula; color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.callout }
                     CapsuleBtn { label: qsTr("Copy result")
@@ -1104,11 +1148,14 @@ GlassWindow {
                 visible: win.mode === "notes"
                 anchors.fill: parent; anchors.margins: 20; anchors.topMargin: 6
                 Column { anchors.fill: parent; spacing: 10
-                    Text { width: parent.width; wrapMode: Text.Wrap
+                    Text { id: notesIntro; width: parent.width
+                           wrapMode: Text.Wrap
                            text: qsTr("Type one calculation per line — answers appear on the right. Lines that are not calculations stay as notes.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout }
-                    Rectangle { width: parent.width; height: parent.height - 64
+                    Rectangle { width: parent.width
+                                height: parent.height - notesIntro.height
+                                        - notesFooter.height - 20
                                 radius: 16; color: Theme.grouped
                         Row { anchors.fill: parent; anchors.margins: 16; spacing: 14
                             Flickable { id: notesFlick
@@ -1140,11 +1187,12 @@ GlassWindow {
                                                elide: Text.ElideLeft
                                                verticalAlignment: Text.AlignVCenter
                                                text: win.notesAnswer(modelData)
-                                               color: "#ff9f0a"
+                                               color: Theme.dark ? "#ff9f0a"
+                                                                 : "#b25e00"
                                                font.family: Theme.font
                                                font.pixelSize: 15
                                                font.weight: Font.Medium } } } } } }
-                    Row { width: parent.width; spacing: 10
+                    Row { id: notesFooter; width: parent.width; spacing: 10
                         Text { anchors.verticalCenter: parent.verticalCenter
                                width: parent.width - 210; elide: Text.ElideRight
                                text: qsTr("Same parser as the keypad: π, sqrt( ), %, DEG/RAD.")
