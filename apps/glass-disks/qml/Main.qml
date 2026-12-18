@@ -156,3 +156,122 @@ GlassWindow {
         Row {
             anchors.right: parent.right; anchors.rightMargin: 14
             anchors.top: parent.top; anchors.topMargin: 6; spacing: 2
+            ToolAction { icon: "plus"; label: qsTr("Volume")
+                enabled: !Disks.busy && win.selected() !== null
+                onClicked: {
+                    if (win.selected() && !win.selected().mounted)
+                        Disks.mountVolume(win.selected().device)
+                    else win.confirmDestructive(qsTr("Add Volume"))
+                } }
+            ToolAction { icon: "minus"; label: qsTr("Volume")
+                enabled: !Disks.busy && win.selected() !== null
+                onClicked: win.confirmDestructive(qsTr("Delete Volume")) }
+            ToolAction { icon: "heart"; label: qsTr("First Aid")
+                enabled: !Disks.busy && win.selected() !== null
+                onClicked: Disks.checkSmart(win.selected().device) }
+            ToolAction { icon: "columns"; label: qsTr("Partition")
+                enabled: !Disks.busy && win.selected() !== null
+                onClicked: win.confirmDestructive(qsTr("Partition")) }
+            ToolAction { icon: "trash"; label: qsTr("Erase"); danger: true
+                enabled: !Disks.busy && win.selected() !== null
+                onClicked: win.confirmDestructive(qsTr("Erase")) }
+            ToolAction { icon: "refresh"; label: qsTr("Restore")
+                enabled: !Disks.busy && win.selected() !== null
+                onClicked: win.confirmDestructive(qsTr("Restore")) }
+            ToolAction { icon: "download"; label: qsTr("Unmount")
+                enabled: !Disks.busy && win.selected() !== null
+                         && win.selected().mounted
+                         && win.selected().canUnmount
+                onClicked: Disks.unmountVolume(win.selected().device) }
+            ToolAction { icon: "info"; label: qsTr("Info")
+                selected: win.infoVisible
+                onClicked: win.infoVisible = !win.infoVisible }
+        }
+        Rectangle { anchors.bottom: parent.bottom; anchors.left: parent.left
+                    anchors.right: parent.right; height: 1
+                    color: Theme.separator }
+    }
+
+    Item { anchors.fill: parent; anchors.topMargin: win.toolbarHeight
+           anchors.bottomMargin: 38
+        // ---- Sidebar tree: Internal → disk → Volumes → volume ----
+        GlassSidebar { id: sidebarPane
+            visible: width > 1; clip: true
+            Behavior on width { NumberAnimation { duration: Theme.springMs
+                                                  easing.type: Easing.OutCubic } }
+            anchors.left: parent.left; anchors.leftMargin: 8
+            anchors.top: parent.top; anchors.topMargin: 8
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 8
+            width: win.sidebarVisible ? 248 : 0
+            ListView { id: sidebar; anchors.fill: parent
+                       anchors.margins: 8; clip: true
+                       model: win.sidebarRows()
+                delegate: Item { id: srow; required property var modelData
+                    width: sidebar.width
+                    height: srow.modelData.kind === "header" ? 30
+                          : srow.modelData.kind === "volume" ? 34 : 28
+                    Text { visible: srow.modelData.kind === "header"
+                           x: 6; anchors.bottom: parent.bottom
+                           anchors.bottomMargin: 5
+                           text: srow.modelData.kind === "header"
+                                 ? srow.modelData.label : ""
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold }
+                    Row { visible: srow.modelData.kind === "disk"
+                          x: 14; anchors.verticalCenter: parent.verticalCenter
+                          spacing: 7; width: parent.width - 20
+                        GlassIcon { name: "disk"; width: 15; height: 15
+                                    color: Theme.muted
+                                    anchors.verticalCenter: parent.verticalCenter }
+                        Text { width: parent.width - 24; elide: Text.ElideRight
+                               text: srow.modelData.kind === "disk"
+                                     ? srow.modelData.label : ""
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               font.weight: Font.DemiBold
+                               anchors.verticalCenter: parent.verticalCenter } }
+                    Row { visible: srow.modelData.kind === "volumes"
+                          x: 28; anchors.verticalCenter: parent.verticalCenter
+                          spacing: 7; width: parent.width - 34
+                        GlassIcon { name: "columns"; width: 14; height: 14
+                                    color: Theme.muted
+                                    anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: srow.modelData.kind === "volumes"
+                                     ? srow.modelData.label : ""
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               anchors.verticalCenter: parent.verticalCenter } }
+                    Rectangle { visible: srow.modelData.kind === "volume"
+                        anchors.fill: parent; anchors.topMargin: 1
+                        anchors.bottomMargin: 1; radius: 8
+                        color: srow.modelData.kind === "volume"
+                               && win.selected() !== null
+                               && win.keyOf(srow.modelData.vol)
+                                  === win.keyOf(win.selected())
+                               ? Theme.accent
+                               : (sideArea.containsMouse ? Theme.hover
+                                                         : "transparent")
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
+                        Row { x: srow.modelData.kind === "volume"
+                                 && srow.modelData.indent ? 42 : 14
+                              anchors.verticalCenter: parent.verticalCenter
+                              spacing: 7; width: parent.width - x - 8
+                            GlassIcon { name: "disk"; width: 15; height: 15
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: srow.modelData.kind === "volume"
+                                       && win.selected() !== null
+                                       && win.keyOf(srow.modelData.vol)
+                                          === win.keyOf(win.selected())
+                                       ? "white" : Theme.muted }
+                            Text { elide: Text.ElideRight
+                                   width: parent.width - 24
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: srow.modelData.kind === "volume"
+                                         ? srow.modelData.vol.name
+                                           + (srow.modelData.vol.role
+                                              ? "  " + srow.modelData.vol.role
+                                              : "")
+                                         : ""
+                                   color: srow.modelData.kind === "volume"
