@@ -38,3 +38,14 @@ whose Save would overwrite the unreadable file; closing the window
 with unsaved changes needs a second close. Still missing: portal
 file dialogs, undo across replace-all, CRLF/encoding preservation,
 symlink-following save (QSaveFile replaces the link).
+
+Format preservation (2026-12-18, app-depth chunk): encoding and line
+endings are detected on load and re-applied on save — UTF-8, UTF-8
+BOM and UTF-16LE/BE (by BOM), dominant LF/CRLF/CR — with the format
+shown per tab in the status bar ("UTF-16LE · CRLF"). Saves follow
+symlinks to their target (broken links recreate the target; the link
+is never replaced, status says "saved through link") and preserve
+the file's permissions across the atomic replace. UTF-32 and
+truncated UTF-16 are refused honestly. Verified:
+tests/run-format-test.sh 17/17 PASS, byte-exact round trips. Still
+missing: portal file dialogs, undo across replace-all.
