@@ -598,3 +598,126 @@ GlassWindow {
                     SideRow { label: qsTr("Favourites"); iconKind: "heart"
                               count: Music.favouriteCount
                               active: win.view === "favourites"
+                              onClicked: win.setView("favourites") }
+                    Item { width: 1; height: 14 }
+                    Text { text: qsTr("Store"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.subhead
+                           font.weight: Font.DemiBold
+                           leftPadding: 10; bottomPadding: 4 }
+                    SideRow { label: qsTr("Glass Store"); iconKind: "store"
+                              active: win.view === "store"
+                              onClicked: win.setView("store") }
+                    Item { width: 1; height: 14 }
+                    Item { width: parent.width; height: 28
+                        Text { text: qsTr("Playlists"); color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: Theme.subhead
+                               font.weight: Font.DemiBold; leftPadding: 10
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassGroup { pad: 2
+                            anchors.right: parent.right; anchors.rightMargin: 4
+                            anchors.verticalCenter: parent.verticalCenter
+                            GlassIconButton { icon: "plus"
+                                label: qsTr("New Playlist")
+                                implicitWidth: 26; implicitHeight: 24
+                                onClicked: { playlistNameField.text = ""
+                                             newPlaylistSheet.open()
+                                             playlistFieldFocus.restart() } } }
+                    }
+                    SideRow { label: qsTr("All Playlists"); iconKind: "grid"
+                              count: Music.playlists.length
+                              active: win.view === "allplaylists"
+                              onClicked: win.setView("allplaylists") }
+                    Repeater {
+                        model: Music.playlists
+                        delegate: SideRow {
+                            id: plRow
+                            required property var modelData
+                            label: plRow.modelData.name
+                            iconKind: "list"
+                            count: plRow.modelData.paths.length
+                            active: win.view === "playlist"
+                                    && win.playlistName === plRow.modelData.name
+                            onClicked: {
+                                win.setView("playlist")
+                                win.playlistName = plRow.modelData.name
+                            }
+                            onRightClicked: (mx, my) => {
+                                var p = plRow.mapToItem(win, mx, my)
+                                playlistMenu.name = plRow.modelData.name
+                                playlistMenu.openAt(p.x, p.y)
+                            }
+                        }
+                    }
+                }
+            }
+            // Account, bottom of sidebar (ref)
+            Row { anchors.left: parent.left; anchors.leftMargin: 16
+                  anchors.bottom: parent.bottom; anchors.bottomMargin: 14
+                  spacing: 10
+                Rectangle { width: 30; height: 30; radius: 15
+                    color: Theme.capsule; border.width: 1; border.color: Theme.hairline
+                    anchors.verticalCenter: parent.verticalCenter
+                    Icon { anchors.centerIn: parent; kind: "person"
+                           stroke: Theme.muted } }
+                Column { anchors.verticalCenter: parent.verticalCenter; spacing: 0
+                    Text { text: qsTr("Glass Account"); color: Theme.text
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                           font.weight: Font.DemiBold }
+                    Text { text: qsTr("Local library"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.subhead } } }
+    }
+
+    // ---- main ------------------------------------------------------------
+            Item {
+                id: mainArea
+                anchors.top: toolbar.bottom; anchors.bottom: nowBar.top
+                anchors.bottomMargin: 8
+                anchors.left: sidebar.right; anchors.leftMargin: 8
+                anchors.right: parent.right
+                anchors.rightMargin: win.showQueue ? 288 : 8
+                Behavior on anchors.rightMargin { NumberAnimation {
+                    duration: Theme.springMs; easing.type: Easing.OutCubic } }
+                transform: Translate { id: mainShift }
+                GlassTitle { id: mainTitle
+                    anchors.top: parent.top; anchors.left: parent.left
+                    anchors.topMargin: 8; anchors.leftMargin: 20
+                    title: win.viewTitle
+                    subtitle: win.view === "home" || win.view === "radio"
+                              || win.view === "store" ? ""
+                        : win.view === "albums"
+                        ? qsTr("%1 albums").arg(win.albumsCache.length)
+                        : win.view === "artists"
+                        ? qsTr("%1 artists").arg(win.artistsCache.length)
+                        : qsTr("%1 songs").arg(win.currentTracks.length)
+                    size: Theme.largeTitle }
+                Rectangle { anchors.top: mainTitle.bottom; anchors.topMargin: 10
+                    anchors.left: parent.left; anchors.leftMargin: 20
+                    anchors.right: parent.right; anchors.rightMargin: 20
+                    height: 1; color: Theme.separator }
+
+                // Home: hero card (original Glass Music art) + recent albums
+                Flickable { visible: win.view === "home"
+                    anchors.fill: parent; anchors.topMargin: 78; clip: true
+                    contentHeight: homeCol.implicitHeight + 36
+                    Column { id: homeCol; x: 20; width: mainArea.width - 40
+                             spacing: 22
+                        Rectangle { width: parent.width; height: 216; radius: 14
+                            clip: true; border.width: 1
+                            border.color: Theme.hairline
+                            gradient: Gradient { orientation: Gradient.Horizontal
+                                GradientStop { position: 0; color: "#17171d" }
+                                GradientStop { position: 0.55; color: "#2b1220" }
+                                GradientStop { position: 1; color: "#17171d" } }
+                            Rectangle { anchors.top: parent.top
+                                        anchors.topMargin: 1
+                                        anchors.left: parent.left
+                                        anchors.right: parent.right
+                                        anchors.leftMargin: 28
+                                        anchors.rightMargin: 28
+                                        height: 1; color: Theme.specular
+                                        opacity: 0.45 }
+                            Column { anchors.centerIn: parent; spacing: 10
+                                Text { anchors.horizontalCenter: parent.horizontalCenter
+                                    text: qsTr("Your library. Beautifully quiet.")
+                                    color: "white"; font.family: Theme.font
