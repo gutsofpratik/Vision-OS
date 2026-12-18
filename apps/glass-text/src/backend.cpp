@@ -3,64 +3,166 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QSaveFile>
+#include <QStringConverter>
 #include <QStringDecoder>
+#include <QStringEncoder>
 TextBackend::TextBackend(QObject* parent) : QObject(parent),
     m_path(QStringLiteral("~/Documents/untitled.txt")), m_status(QStringLiteral("new document")) {}
 QString TextBackend::expand(const QString& p) const {
     return p.startsWith(QStringLiteral("~/")) ? QDir::homePath() + p.mid(1) : p;
 }
 QString TextBackend::defaultPath() const { return QStringLiteral("~/Documents/untitled.txt"); }
+QString TextBackend::formatKey(const QString& full) const {
+    return QDir::cleanPath(QFileInfo(full).absoluteFilePath());
+}
+namespace {
+// The file a save must actually write: a symlink's target (resolved
+// even when the link is broken, so saving recreates the target and
+// leaves the link standing), else the path itself.
+QString saveTarget(const QString& full, bool& throughLink) {
+    QFileInfo fi(full);
+    throughLink = fi.isSymLink();
+    if (!throughLink) return full;
+    QString canonical = fi.canonicalFilePath();
+    if (!canonical.isEmpty()) return canonical;
+    QString target = fi.symLinkTarget();
+    if (QFileInfo(target).isRelative())
+        target = fi.absolutePath() + QLatin1Char('/') + target;
+    return QDir::cleanPath(target);
+}
+} // namespace
 QVariant TextBackend::loadFile(const QString& path) {
     QString full = expand(path.trimmed());
     if (full.isEmpty()) return QVariant(QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("error"), QStringLiteral("no path given")}});
-    QFile f(full);
-    if (!f.open(QIODevice::ReadOnly)) {
-        m_status = QStringLiteral("could not open: ") + f.errorString(); emit changed();
-        return QVariant(QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), path},
-                {QStringLiteral("error"), f.errorString()}});
-    }
-    QByteArray bytes = f.readAll();
-    // Refuse binary / non-UTF-8: decoding with replacement characters
-    // and then saving would silently destroy the original bytes.
-    QStringDecoder decoder(QStringDecoder::Utf8);
-    QString decoded = decoder.decode(bytes);
-    if (bytes.contains('\0') || decoder.hasError()) {
-        QString e = QStringLiteral("not a UTF-8 text file — refusing to open it so it cannot be damaged by saving");
+    auto fail = [this, &path](const QString& e) {
         m_status = e; emit changed();
-        return QVariant(QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), path},
+        return QVariant(QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("path"), path},
                 {QStringLiteral("error"), e}});
+    };
+    QFile f(full);
+    if (!f.open(QIODevice::ReadOnly))
+        return fail(QStringLiteral("could not open: ") + f.errorString());
+    QByteArray bytes = f.readAll();
+    if (f.error() != QFileDevice::NoError)
+        return fail(QStringLiteral("read failed: ") + f.errorString());
+
+    // Sniff the BOM: UTF-16 only with one (without it, NUL bytes are
+    // indistinguishable from binary and stay refused below).
+    FileFormat format;
+    QStringConverter::Encoding encoding = QStringConverter::Utf8;
+    int bomBytes = 0;
+    auto startsWith = [&bytes](std::initializer_list<unsigned char> bom) {
+        if (bytes.size() < int(bom.size())) return false;
+        int i = 0;
+        for (unsigned char b : bom)
+            if (uchar(bytes.at(i++)) != b) return false;
+        return true;
+    };
+    if (startsWith({0xFF, 0xFE, 0x00, 0x00})
+        || startsWith({0x00, 0x00, 0xFE, 0xFF}))
+        return fail(QStringLiteral("UTF-32 text is not supported — refusing to open it so it cannot be damaged by saving"));
+    if (startsWith({0xFF, 0xFE})) {
+        format.encoding = QStringLiteral("UTF-16LE");
+        encoding = QStringConverter::Utf16LE; bomBytes = 2;
+    } else if (startsWith({0xFE, 0xFF})) {
+        format.encoding = QStringLiteral("UTF-16BE");
+        encoding = QStringConverter::Utf16BE; bomBytes = 2;
+    } else if (startsWith({0xEF, 0xBB, 0xBF})) {
+        format.encoding = QStringLiteral("UTF-8 BOM");
+        bomBytes = 3;
     }
-    if (f.error() != QFileDevice::NoError) {
-        m_status = QStringLiteral("read failed: ") + f.errorString(); emit changed();
-        return QVariant(QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), path},
-                {QStringLiteral("error"), f.errorString()}});
+    QByteArray body = bytes.mid(bomBytes);
+    if (encoding != QStringConverter::Utf8 && body.size() % 2 != 0)
+        return fail(QStringLiteral("truncated UTF-16 file (odd byte count) — refusing to open it so it cannot be damaged by saving"));
+    // Refuse binary / undecodable: decoding with replacement
+    // characters and then saving would silently destroy the bytes.
+    QStringDecoder decoder(encoding);
+    QString decoded = decoder.decode(body);
+    if (decoded.contains(QChar('\0')) || decoder.hasError())
+        return fail(QStringLiteral("not a UTF-8 or UTF-16 text file — refusing to open it so it cannot be damaged by saving"));
+
+    // Dominant line ending wins; the editor always sees LF and save
+    // re-applies the file's own ending.
+    int crlf = 0, lf = 0, cr = 0;
+    for (int i = 0; i < decoded.size(); ++i) {
+        if (decoded.at(i) == QLatin1Char('\r')) {
+            if (i + 1 < decoded.size()
+                && decoded.at(i + 1) == QLatin1Char('\n')) { ++crlf; ++i; }
+            else ++cr;
+        } else if (decoded.at(i) == QLatin1Char('\n')) ++lf;
     }
+    format.lineEnding = crlf >= lf && crlf >= cr && crlf > 0
+                            ? QStringLiteral("\r\n")
+                        : cr > lf ? QStringLiteral("\r")
+                                  : QStringLiteral("\n");
+    decoded.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    decoded.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+
+    m_formats.insert(formatKey(full), format);
+    bool throughLink = false;
+    m_formats.insert(formatKey(saveTarget(full, throughLink)), format);
     m_path = path; m_status = QStringLiteral("opened %1").arg(path); emit changed();
     return QVariant(QVariantMap{{QStringLiteral("ok"), true}, {QStringLiteral("path"), path},
-            {QStringLiteral("text"), decoded}});
+            {QStringLiteral("text"), decoded},
+            {QStringLiteral("format"), format.label()}});
 }
 QVariant TextBackend::saveFile(const QString& path, const QString& text) {
     QString full = expand(path.trimmed());
     if (full.isEmpty()) return QVariant(QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("error"), QStringLiteral("no path given")}});
-    if (!QDir().mkpath(QFileInfo(full).absolutePath())) {
-        QString e = QStringLiteral("could not create folder ") + QFileInfo(full).absolutePath();
-        m_status = e; emit changed();
-        return QVariant(QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), path}, {QStringLiteral("error"), e}});
-    }
-    QSaveFile f(full);
-    if (!f.open(QIODevice::WriteOnly)) {
-        m_status = QStringLiteral("could not save: ") + f.errorString(); emit changed();
-        return QVariant(QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), path},
-                {QStringLiteral("error"), f.errorString()}});
-    }
-    QByteArray bytes = text.toUtf8();
+    auto fail = [this, &path](const QString& e) {
+        m_status = QStringLiteral("could not save: ") + e; emit changed();
+        return QVariant(QVariantMap{{QStringLiteral("ok"), false},
+                {QStringLiteral("path"), path},
+                {QStringLiteral("error"), e}});
+    };
+    bool throughLink = false;
+    QString target = saveTarget(full, throughLink);
+    if (!QDir().mkpath(QFileInfo(target).absolutePath()))
+        return fail(QStringLiteral("could not create folder ")
+                    + QFileInfo(target).absolutePath());
+
+    // Re-apply the loaded file's encoding + line ending; a brand-new
+    // path (never loaded) is plain UTF-8/LF.
+    FileFormat format = m_formats.value(formatKey(full),
+                                        m_formats.value(formatKey(target)));
+    QString body = text;
+    body.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    body.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    if (format.lineEnding != QStringLiteral("\n"))
+        body.replace(QLatin1Char('\n'), format.lineEnding);
+    QByteArray bytes;
+    if (format.encoding == QStringLiteral("UTF-8 BOM"))
+        bytes = QByteArray("\xEF\xBB\xBF", 3) + body.toUtf8();
+    else if (format.encoding.startsWith(QStringLiteral("UTF-16"))) {
+        const bool le = format.encoding == QStringLiteral("UTF-16LE");
+        QStringEncoder encoder(le ? QStringConverter::Utf16LE
+                                  : QStringConverter::Utf16BE);
+        bytes = le ? QByteArray("\xFF\xFE", 2) : QByteArray("\xFE\xFF", 2);
+        bytes += encoder.encode(body);
+        if (encoder.hasError())
+            return fail(QStringLiteral("text cannot be encoded as ")
+                        + format.encoding + QStringLiteral(" — nothing written"));
+    } else bytes = body.toUtf8();
+
+    const bool existed = QFileInfo::exists(target);
+    const QFileDevice::Permissions perms = QFile::permissions(target);
+    QSaveFile f(target);
+    if (!f.open(QIODevice::WriteOnly)) return fail(f.errorString());
+    // Atomic replace must not widen or drop the file's permissions
+    // (a 0600 notes file stays 0600 after every save).
+    if (existed) f.setPermissions(perms);
     if (f.write(bytes) != bytes.size() || !f.commit()) {
         QString e = f.errorString();
-        m_status = QStringLiteral("could not save: ") + e; emit changed();
-        return QVariant(QVariantMap{{QStringLiteral("ok"), false}, {QStringLiteral("path"), path}, {QStringLiteral("error"), e}});
+        f.cancelWriting();
+        return fail(e);
     }
+    m_formats.insert(formatKey(full), format);
+    m_formats.insert(formatKey(target), format);
     m_path = path; m_status = QStringLiteral("saved %1").arg(path); emit changed();
-    return QVariant(QVariantMap{{QStringLiteral("ok"), true}, {QStringLiteral("path"), path}});
+    return QVariant(QVariantMap{{QStringLiteral("ok"), true}, {QStringLiteral("path"), path},
+            {QStringLiteral("format"), format.label()},
+            {QStringLiteral("throughLink"), throughLink}});
 }
 QString TextBackend::load(const QString& path) {
     QVariantMap r = loadFile(path).toMap();
