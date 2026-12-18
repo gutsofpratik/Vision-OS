@@ -881,3 +881,163 @@ QString SettingsBackend::processor() const {
 }
 QString SettingsBackend::graphics() const {
     static const QMap<QString, QString> vendors = {
+        {QStringLiteral("0x10de"), QStringLiteral("NVIDIA")},
+        {QStringLiteral("0x8086"), QStringLiteral("Intel")},
+        {QStringLiteral("0x1002"), QStringLiteral("AMD")},
+        {QStringLiteral("0x1af4"), QStringLiteral("Virtio (virtual GPU)")},
+        {QStringLiteral("0x1234"), QStringLiteral("QEMU/Bochs (virtual GPU)")},
+    };
+    QStringList out;
+    QDir drm(QStringLiteral("/sys/class/drm"));
+    for (const QString& card : drm.entryList({QStringLiteral("card[0-9]")},
+                                             QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QString base = drm.filePath(card) + QStringLiteral("/device/");
+        QString vendor = readTextFile(base + QStringLiteral("vendor")).toLower();
+        QString device = readTextFile(base + QStringLiteral("device")).toLower();
+        if (vendor.isEmpty()) continue;
+        QString name = vendors.value(vendor);
+        QString ids = QStringLiteral("PCI ") + vendor + QLatin1Char(':') + device;
+        out << (name.isEmpty() ? ids : name + QStringLiteral(" (") + ids
+                                            + QLatin1Char(')'));
+    }
+    return out.isEmpty() ? tr("No GPU found in /sys/class/drm")
+                         : out.join(QStringLiteral(", "));
+}
+QString SettingsBackend::displaySummary() const {
+    QStringList out;
+    for (QScreen* s : QGuiApplication::screens()) {
+        QSize px = s->size() * s->devicePixelRatio();
+        QString v = QStringLiteral("%1 × %2").arg(px.width()).arg(px.height());
+        if (s->refreshRate() > 0)
+            v += QStringLiteral(" · %1 Hz")
+                     .arg(QString::number(s->refreshRate(), 'f', 0));
+        out << v;
+    }
+    return out.isEmpty() ? tr("No display detected")
+                         : out.join(QStringLiteral(", "));
+}
+QString SettingsBackend::storageSummary() const {
+    QStorageInfo root(QStringLiteral("/"));
+    if (!root.isValid() || root.bytesTotal() <= 0) return tr("Unknown");
+    auto gb = [](qint64 b) { return QString::number(b / 1e9, 'f', 1); };
+    return tr("%1 GB available of %2 GB")
+        .arg(gb(root.bytesAvailable()), gb(root.bytesTotal()));
+}
+QString SettingsBackend::dateTime() const {
+    return QDateTime::currentDateTime().toString(
+        QStringLiteral("ddd d MMM yyyy · hh:mm"));
+}
+QString SettingsBackend::timeZone() const {
+    return QString::fromUtf8(QTimeZone::systemTimeZoneId());
+}
+QString SettingsBackend::language() const {
+    QString lang = qEnvironmentVariable("LANG");
+    return lang.isEmpty() ? QLocale::system().name() : lang;
+}
+QVariantList SettingsBackend::networkInterfaces() const {
+    QVariantList out;
+    QDir net(QStringLiteral("/sys/class/net"));
+    for (const QString& e : net.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QString base = net.filePath(e) + QLatin1Char('/');
+        bool wireless = QDir(base + QStringLiteral("wireless")).exists();
+        QVariantMap m;
+        m[QStringLiteral("name")] = e;
+        m[QStringLiteral("kind")] = e == QStringLiteral("lo")
+            ? tr("Loopback") : wireless ? tr("Wi-Fi") : tr("Ethernet");
+        m[QStringLiteral("state")] =
+            readTextFile(base + QStringLiteral("operstate"));
+        out << m;
+    }
+    return out;
+}
+QString SettingsBackend::firewallStatus() const {
+    if (!QStandardPaths::findExecutable(QStringLiteral("ufw")).isEmpty())
+        return tr("ufw is installed");
+    if (!QStandardPaths::findExecutable(QStringLiteral("firewall-cmd")).isEmpty())
+        return tr("firewalld is installed");
+    if (!QStandardPaths::findExecutable(QStringLiteral("nft")).isEmpty())
+        return tr("nftables is installed");
+    return tr("No firewall tool found (ufw / firewalld / nftables)");
+}
+QString SettingsBackend::energyStatus() const {
+    QDir ps(QStringLiteral("/sys/class/power_supply"));
+    for (const QString& e : ps.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        QString base = ps.filePath(e) + QLatin1Char('/');
+        if (readTextFile(base + QStringLiteral("type"))
+                != QStringLiteral("Battery"))
+            continue;
+        QString cap = readTextFile(base + QStringLiteral("capacity"));
+        QString status = readTextFile(base + QStringLiteral("status"));
+        if (!cap.isEmpty())
+            return cap + QStringLiteral("%")
+                + (status.isEmpty() ? QString()
+                                    : QStringLiteral(" (") + status
+                                          + QLatin1Char(')'));
+    }
+    return tr("No battery detected (desktop or virtual machine)");
+}
+QString SettingsBackend::cpuGovernor() const {
+    QString g = readTextFile(QStringLiteral(
+        "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"));
+    return g.isEmpty() ? tr("Unknown") : g;
+}
+
+static qint64 dirSizeCapped(const QString& path, int cap = 30000) {
+    qint64 total = 0; int seen = 0;
+    QDirIterator it(path, QDir::Files | QDir::NoDotAndDotDot,
+                    QDirIterator::Subdirectories);
+    while (it.hasNext() && seen < cap) {
+        it.next(); total += it.fileInfo().size(); ++seen;
+    }
+    return total;
+}
+static QString fmtGB(qint64 b) {
+    return b >= qint64(1e9) ? QString::number(b / 1e9, 'f', 1) + QStringLiteral(" GB")
+                            : QString::number(b / 1e6, 'f', 0) + QStringLiteral(" MB");
+}
+double SettingsBackend::storageUsedFraction() const {
+    QStorageInfo root(QStringLiteral("/"));
+    if (!root.isValid() || root.bytesTotal() <= 0) return -1;
+    return double(root.bytesTotal() - root.bytesAvailable())
+           / double(root.bytesTotal());
+}
+QVariantList SettingsBackend::storageCategories() const {
+    const QString home = QDir::homePath();
+    const QList<QPair<QString, QString>> cats = {
+        {tr("Applications"), QStringLiteral("/usr/share/applications")},
+        {tr("Documents"), home + QStringLiteral("/Documents")},
+        {tr("Pictures"), home + QStringLiteral("/Pictures")},
+        {tr("Music"), home + QStringLiteral("/Music")},
+        {tr("Downloads"), home + QStringLiteral("/Downloads")},
+        {tr("Trash"), home + QStringLiteral("/.local/share/Trash")},
+    };
+    QVariantList out;
+    for (const auto& c : cats) {
+        QVariantMap m;
+        m[QStringLiteral("name")] = c.first;
+        m[QStringLiteral("size")] = QDir(c.second).exists()
+            ? fmtGB(dirSizeCapped(c.second)) : tr("Not present");
+        out << m;
+    }
+    return out;
+}
+QString SettingsBackend::trashSize() const {
+    QString p = QDir::homePath() + QStringLiteral("/.local/share/Trash");
+    return QDir(p).exists() ? fmtGB(dirSizeCapped(p)) : tr("Empty");
+}
+QString SettingsBackend::defaultBrowser() const {
+    QString cfg = readTextFile(QDir::homePath()
+                               + QStringLiteral("/.config/mimeapps.list"));
+    for (const QString& line : cfg.split(QLatin1Char('\n')))
+        if (line.startsWith(QStringLiteral("x-scheme-handler/http=")))
+            return line.section(QLatin1Char('='), 1).trimmed();
+    return tr("Not set");
+}
+
+// ---- System Update (Arch) ----
+// Check is read-only: checkupdates (pacman-contrib) syncs into a temp
+// DB; fallback pacman -Qu reads the existing sync DB (may be stale —
+// said out loud). Never `pacman -Sy` alone (partial-upgrade risk).
+// Apply is snapshot-first: snapper snapshot, then pkexec pacman -Syu.
+// No snapshot tool = no apply, explained — never fake, never silent.
+QString SettingsBackend::snapshotStatus() const {
