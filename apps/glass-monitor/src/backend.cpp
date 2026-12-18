@@ -270,3 +270,142 @@ void MonitorBackend::refresh() {
                 wr = qMax(0.0, double(cur.write - prev->write) / m_elapsedSec);
                 rSum += rr; wSum += wr; any = true;
             }
+            m_disks.append(QVariantMap{{QStringLiteral("name"), name},
+                {QStringLiteral("readRate"), humanRate(rr)},
+                {QStringLiteral("writeRate"), humanRate(wr)},
+                {QStringLiteral("readTotal"), humanBytes(cur.read)},
+                {QStringLiteral("writeTotal"), humanBytes(cur.write)},
+                {QStringLiteral("rateKb"), rr < 0 ? 0.0 : (rr + wr) / 1024.0}});
+        }
+        if (any) { diskReadRate = rSum; diskWriteRate = wSum;
+                   pushHistory(m_diskHistory, (rSum + wSum) / 1024.0); }
+    }
+    m_diskReadRate = humanRate(diskReadRate);
+    m_diskWriteRate = humanRate(diskWriteRate);
+    m_prevDisk = diskNow;
+    m_volumes.clear();
+    {
+        QSet<QString> seen;
+        QList<QVariantMap> vols;
+        for (const QStorageInfo& v : QStorageInfo::mountedVolumes()) {
+            if (!v.isReady() || v.bytesTotal() <= 0) continue;
+            QString fs = QString::fromLatin1(v.fileSystemType());
+            if (fs == QStringLiteral("tmpfs") || fs == QStringLiteral("devtmpfs")
+                || fs == QStringLiteral("squashfs") || fs == QStringLiteral("proc")
+                || fs == QStringLiteral("sysfs") || fs.isEmpty())
+                continue;
+            if (seen.contains(v.rootPath())) continue;
+            seen.insert(v.rootPath());
+            double pct = 100.0 * double(v.bytesTotal() - v.bytesAvailable()) / double(v.bytesTotal());
+            vols.append(QVariantMap{{QStringLiteral("name"), v.displayName()},
+                {QStringLiteral("mount"), v.rootPath()},
+                {QStringLiteral("used"), humanBytes(v.bytesTotal() - v.bytesAvailable())},
+                {QStringLiteral("total"), humanBytes(v.bytesTotal())},
+                {QStringLiteral("avail"), humanBytes(v.bytesAvailable())},
+                {QStringLiteral("percent"), pct}});
+        }
+        std::sort(vols.begin(), vols.end(), [](const QVariantMap& a, const QVariantMap& b) {
+            return a.value(QStringLiteral("percent")).toDouble()
+                 > b.value(QStringLiteral("percent")).toDouble(); });
+        for (int i = 0; i < qMin(6, vols.size()); i++) m_volumes.append(vols[i]);
+    }
+
+    // --- Network: /proc/net/dev deltas (loopback listed, excluded from totals)
+    QHash<QString, IoPrev> netNow;
+    QHash<QString, QPair<qint64, qint64>> netPackets;
+    QFile nd(QStringLiteral("/proc/net/dev"));
+    if (nd.open(QIODevice::ReadOnly)) {
+        for (const QByteArray& line : nd.readAll().split('\n')) {
+            int colon = line.indexOf(':');
+            if (colon <= 0) continue;
+            QString name = QString::fromLatin1(line.left(colon).trimmed());
+            QList<QByteArray> f = line.mid(colon + 1).simplified().split(' ');
+            if (f.size() < 16) continue;
+            netNow.insert(name, {f[0].toLongLong(), f[8].toLongLong()}); // rx, tx bytes
+            netPackets.insert(name, {f[1].toLongLong(), f[9].toLongLong()});
+        }
+    }
+    m_interfaces.clear();
+    {
+        double rxSum = 0, txSum = 0; bool any = false;
+        QStringList names = netNow.keys(); names.sort();
+        for (const QString& name : names) {
+            const IoPrev& cur = netNow[name];
+            double rr = -1, tr = -1;
+            auto prev = m_prevNet.find(name);
+            if (prev != m_prevNet.end() && m_elapsedSec > 0) {
+                rr = qMax(0.0, double(cur.read - prev->read) / m_elapsedSec);
+                tr = qMax(0.0, double(cur.write - prev->write) / m_elapsedSec);
+                if (name != QStringLiteral("lo")) { rxSum += rr; txSum += tr; any = true; }
+            }
+            m_interfaces.append(QVariantMap{{QStringLiteral("name"), name},
+                {QStringLiteral("rxRate"), humanRate(rr)},
+                {QStringLiteral("txRate"), humanRate(tr)},
+                {QStringLiteral("rxTotal"), humanBytes(cur.read)},
+                {QStringLiteral("txTotal"), humanBytes(cur.write)},
+                {QStringLiteral("packets"), QStringLiteral("%1 in · %2 out")
+                    .arg(netPackets[name].first).arg(netPackets[name].second)},
+                {QStringLiteral("rateKb"), rr < 0 ? 0.0 : (rr + tr) / 1024.0}});
+        }
+        m_netRxRate = humanRate(any ? rxSum : -1);
+        m_netTxRate = humanRate(any ? txSum : -1);
+        if (any) pushHistory(m_netHistory, (rxSum + txSum) / 1024.0);
+    }
+    m_prevNet = netNow;
+
+    // --- Processes
+    struct Row { int pid; QString name, user, state; qint64 rss; double cpu;
+                 qint64 cpuTicks; int threads; qint64 ioRead, ioWrite;
+                 double ioReadRate, ioWriteRate; int uid = -1; int ppid = 0; };
+    QList<Row> rows;
+    QHash<int, qint64> procTicks;
+    QHash<int, IoPrev> procIo;
+    QHash<int, QString> userCache;
+    const long hz = sysconf(_SC_CLK_TCK) > 0 ? sysconf(_SC_CLK_TCK) : 100;
+    m_threadCount = 0;
+    for (const QString& e : QDir(QStringLiteral("/proc")).entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        bool ok = false; int pid = e.toInt(&ok); if (!ok) continue;
+        QFile st(QStringLiteral("/proc/") + e + QStringLiteral("/status"));
+        if (!st.open(QIODevice::ReadOnly)) continue;
+        QString name; qint64 rss = 0; int uid = -1;
+        for (const QByteArray& line : st.readAll().split('\n')) {
+            if (line.startsWith("Name:")) name = QString::fromUtf8(line.mid(5).trimmed());
+            else if (line.startsWith("VmRSS:")) rss = line.split(':').value(1).trimmed().split(' ').value(0).toLongLong();
+            else if (line.startsWith("Uid:")) uid = line.split(':').value(1).trimmed().split(' ').value(0).toInt();
+        }
+        qint64 ticks = 0; int threads = 0; int ppid = 0; QString state;
+        QFile ps(QStringLiteral("/proc/") + e + QStringLiteral("/stat"));
+        if (ps.open(QIODevice::ReadOnly)) {
+            QByteArray raw = ps.readAll();
+            int close = raw.lastIndexOf(')');
+            if (close >= 0) {
+                QList<QByteArray> f = raw.mid(close + 2).simplified().split(' ');
+                if (f.size() > 17) {
+                    state = QString::fromLatin1(f[0]);
+                    ppid = f[1].toInt();
+                    ticks = f[11].toLongLong() + f[12].toLongLong();
+                    threads = f[17].toInt();
+                }
+            }
+        }
+        m_threadCount += threads;
+        procTicks.insert(pid, ticks);
+        double cpu = 0;
+        auto prev = m_prevProcTicks.find(pid);
+        if (prev != m_prevProcTicks.end() && dTotalTicks > 0)
+            cpu = qBound(0.0, 100.0 * double(ticks - *prev) * coreCount / double(dTotalTicks),
+                         100.0 * coreCount);
+        qint64 ioRead = -1, ioWrite = -1;
+        QFile io(QStringLiteral("/proc/") + e + QStringLiteral("/io"));
+        if (io.open(QIODevice::ReadOnly)) {
+            for (const QByteArray& line : io.readAll().split('\n')) {
+                if (line.startsWith("read_bytes:")) ioRead = line.split(':').value(1).trimmed().toLongLong();
+                else if (line.startsWith("write_bytes:")) ioWrite = line.split(':').value(1).trimmed().toLongLong();
+            }
+        }
+        procIo.insert(pid, {ioRead, ioWrite});
+        double ioRR = -1, ioWR = -1;
+        auto prevIo = m_prevProcIo.find(pid);
+        if (prevIo != m_prevProcIo.end() && m_elapsedSec > 0
+            && ioRead >= 0 && prevIo->read >= 0) {
+            ioRR = qMax(0.0, double(ioRead - prevIo->read) / m_elapsedSec);
