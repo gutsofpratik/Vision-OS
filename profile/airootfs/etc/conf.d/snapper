@@ -1,0 +1,5 @@
+# Snapper configurations known to the timeline/cleanup services and to
+# snap-pac (pacman pre/post hooks). Without "root" listed here those
+# consumers silently do nothing even though
+# /etc/snapper/configs/root exists.
+SNAPPER_CONFIGS="root"
