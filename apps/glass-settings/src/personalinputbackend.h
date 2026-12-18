@@ -190,6 +190,22 @@
 //     (0 = window switcher includes windows from every Space and
 //     switching to one switches to its Space; 1 = current Space
 //     only).
+//   Internet Accounts            -> the account files Glass Mail
+//     (account.json) and Glass Calendar (caldav.json) read from
+//     their app-data folders. Settings writes identity + server
+//     only, never a password: Calendar asks for it in its own
+//     Accounts sheet and then syncs; Mail has no IMAP transport
+//     yet and the row says so. Changing an existing Calendar
+//     identity is refused here (Calendar detaches synced events
+//     safely when it does it). Contacts/Reminders/Notes have no
+//     sync backend in their apps and stay labelled pending.
+//   Warranty                     -> proof-of-purchase files the
+//     user adds are copied to ~/Documents/Vision Care/ and read
+//     back for the coverage row (no Vision Care cover record
+//     exists, so nothing claims cover). The reminder is a
+//     monthly user timer (glass-warranty-remind) that notifies
+//     30 days before the proof date's yearly anniversary; cover
+//     length is not recorded and the row says so.
 //
 // No fake state: a write that does not re-read as written, a device
 // that is not present, or a tool that fails sets `error` verbatim
@@ -347,6 +363,13 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(QString snapshotRestore READ snapshotRestore
                NOTIFY changed)
+    // Internet Accounts summary + Warranty (see header).
+    Q_PROPERTY(QString accountSummary READ accountSummary
+               NOTIFY changed)
+    Q_PROPERTY(QString warrantyCoverage READ warrantyCoverage
+               NOTIFY changed)
+    Q_PROPERTY(bool warrantyRemind READ warrantyRemind
+               NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -445,6 +468,9 @@ public:
     QString managedBy() const { return m_managedBy; }
     QStringList snapshotOptions() const { return m_snapshotOptions; }
     QString snapshotRestore() const { return m_snapshotRestore; }
+    QString accountSummary() const { return m_accountSummary; }
+    QString warrantyCoverage() const { return m_warrantyCoverage; }
+    bool warrantyRemind() const { return m_warrantyRemind; }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -565,6 +591,20 @@ public:
     // label from snapshotOptions ("#N · date"); snapper
     // rollback, effective at the next restart.
     Q_INVOKABLE void restoreSnapshot(const QString& label);
+    // Add Account form (see header): provider is the picker
+    // label; mail/calendars are the service checks. Writes the
+    // matching app account file(s), confirmed by re-reading.
+    // Google/Microsoft/Other open the system account manager.
+    Q_INVOKABLE void addInternetAccount(const QString& provider,
+                                        const QString& email,
+                                        const QString& server,
+                                        bool mail, bool calendars);
+    // Copy a proof-of-purchase file into ~/Documents/Vision
+    // Care/, confirmed by re-reading the folder.
+    Q_INVOKABLE void addProofOfPurchase(const QString& path);
+    // Monthly anniversary reminder timer (see header); enabling
+    // without a proof of purchase on file fails honestly.
+    Q_INVOKABLE void setWarrantyRemind(bool on);
 signals:
     void changed();
 private:
@@ -614,4 +654,6 @@ private:
     QString m_deviceProfiles, m_enrolmentStatus, m_managedBy;
     QStringList m_snapshotOptions;
     QString m_snapshotRestore;
+    QString m_accountSummary, m_warrantyCoverage;
+    bool m_warrantyRemind = false;
 };
