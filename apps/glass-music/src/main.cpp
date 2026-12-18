@@ -1,0 +1,21 @@
+// Glass Music: first-party app on glass-ui (macOS-first, original).
+#include <QGuiApplication>
+#include <QQmlApplicationEngine>
+#include <QUrl>
+#include "glassscreenshot.h"
+#include "backend.h"
+#include <glasspreferences.h>
+int main(int argc, char* argv[]) {
+    QGuiApplication app(argc, argv);
+    app.setOrganizationName(QStringLiteral("GlassOS"));
+    app.setApplicationName(QStringLiteral("glass-music"));
+    app.setDesktopFileName(QStringLiteral("org.glassos.Music"));
+    QQmlApplicationEngine engine;
+    engine.addImportPath(QStringLiteral("qrc:/")); // QML singletons (Theme) live in qrc qmldir
+    // Load the qrc-embedded module by URL (see glass-calculator: loadFromModule
+    // cannot see it on Qt 6.12; URL load is proven on Qt 6.4 + 6.12).
+    engine.load(QUrl(QStringLiteral("qrc:/GlassMusic/qml/Main.qml")));
+    if (engine.rootObjects().isEmpty()) return 1;
+    glassInstallScreenshotHook(engine);
+    return app.exec();
+}
