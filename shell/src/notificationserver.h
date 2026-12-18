@@ -55,6 +55,11 @@ public:
     Q_INVOKABLE void snooze(uint id, int minutes);
     Q_INVOKABLE void dismissBanner(uint id);    // toast only; stays in centre
     Q_INVOKABLE void invokeAction(uint id, const QString& key);
+    // Card-body click: invoke the sender's "default" action (opens the
+    // app) when it declared one. Returns false when there is none, so
+    // the caller can fall back (banner -> open centre) instead of
+    // pretending a click did something.
+    Q_INVOKABLE bool invokeDefaultAction(uint id);
     // Explicitly labelled self-test so the banner path can be verified
     // without another app; never seeded silently.
     Q_INVOKABLE void sendTestNotification();
