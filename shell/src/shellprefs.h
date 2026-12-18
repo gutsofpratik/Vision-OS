@@ -8,6 +8,9 @@
 #include <QtQml/qqmlregistration.h>
 #include <QSettings>
 #include <QVariant>
+#include <QColor>
+#include <QImage>
+#include <QUrl>
 #include "glasswallpaper.h"
 // Tiny QSettings bridge for QML (widget layout etc.). Qt.labs.settings is
 // not present in every Qt install we compile against, so persistence goes
@@ -134,6 +137,30 @@ public:
     }
     Q_INVOKABLE QString wallpaperFill(bool lock) const {
         return GlassWallpaper::resolveFill(lock);
+    }
+    // Average colour of the current desktop picture (Settings >
+    // Appearance > Tint windows with wallpaper colour). The image
+    // is decoded scaled to 8x8 and averaged; transparent when no
+    // picture resolves or it cannot be decoded, so QML applies
+    // no tint instead of inventing one.
+    Q_INVOKABLE QColor wallpaperAverageColour(bool light) const {
+        const QString src = GlassWallpaper::resolveSource(
+            false, light, QString());
+        if (src.isEmpty()) return QColor(Qt::transparent);
+        QImage img(QUrl(src).toLocalFile());
+        if (img.isNull()) return QColor(Qt::transparent);
+        img = img.scaled(8, 8, Qt::IgnoreAspectRatio,
+                         Qt::SmoothTransformation)
+                  .convertToFormat(QImage::Format_ARGB32);
+        qint64 r = 0, g = 0, b = 0;
+        const int n = img.width() * img.height();
+        for (int y = 0; y < img.height(); ++y)
+            for (int x = 0; x < img.width(); ++x) {
+                const QColor c = img.pixelColor(x, y);
+                r += c.red(); g += c.green(); b += c.blue();
+            }
+        return n > 0 ? QColor(int(r / n), int(g / n), int(b / n))
+                     : QColor(Qt::transparent);
     }
     // Appearance: shared appearance/dark is canonical (Settings writes
     // it via GlassPreferences). Legacy shell-local appearance/light is
