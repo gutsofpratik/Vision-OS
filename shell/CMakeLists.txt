@@ -31,7 +31,8 @@ qt_add_qml_module(glass-shell
         qml/Launcher.qml qml/ControlCentre.qml qml/ToggleTile.qml
         qml/SliderLike.qml qml/SystemIcon.qml qml/LockScreen.qml qml/PillButton.qml
         qml/NotificationCard.qml qml/NotificationCentre.qml
-        qml/BannerToasts.qml qml/WidgetsPanel.qml qml/GlassScrollBar.qml)
+        qml/BannerToasts.qml qml/WidgetsPanel.qml qml/GlassScrollBar.qml
+        qml/AccessibilityPanel.qml)
 target_include_directories(glass-shell PRIVATE src ${CMAKE_CURRENT_SOURCE_DIR}/../common) # QML singleton registration includes backend header
 target_link_libraries(glass-shell PRIVATE
     Qt6::Core Qt6::Gui Qt6::Qml Qt6::Quick Qt6::DBus)
