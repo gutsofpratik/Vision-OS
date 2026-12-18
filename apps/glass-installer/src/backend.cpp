@@ -249,7 +249,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     s << Step{tr("Installing Vision OS (this takes a while)"), sh(
         "pacstrap -K /mnt base linux linux-firmware systemd-boot "
         "btrfs-progs networkmanager sddm sudo polkit pacman-contrib "
-        "snapper fwupd glass-shell glass-ui glass-apps "
+        "snapper fwupd flatpak glass-shell glass-ui glass-apps "
         "qt6-base qt6-declarative kwin layer-shell-qt mesa"), {}};
     s << Step{tr("Writing fstab"), sh("genfstab -U /mnt >> /mnt/etc/fstab"), {}};
     s << Step{tr("Configuring system"), sh(
@@ -266,6 +266,14 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     s << Step{tr("Creating your account"), sh(
         "arch-chroot /mnt useradd -m -G wheel -c \"" + fullName + "\" " + username),
         {}};
+    // Store works in --user scope: register Flathub for the new
+    // account (a system remote alone is invisible to it). Offline
+    // install must not fail here — remote-add only writes config,
+    // no network needed.
+    s << Step{tr("Setting up app sources"), sh(
+        "arch-chroot /mnt runuser -u " + username + " -- env HOME=/home/"
+        + username + " flatpak remote-add --user --if-not-exists flathub "
+        "https://dl.flathub.org/repo/flathub.flatpakrepo"), {}};
     s << Step{tr("Setting password"),
               {"arch-chroot", "/mnt", "chpasswd"},
               username + ":" + password + "\n"};
