@@ -1144,3 +1144,44 @@ Flickable {
             Text { anchors.horizontalCenter: parent.horizontalCenter
                    text: qsTr("Vision Care & Warranty"); color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title1
+                   font.weight: Font.Bold }
+            Text { width: Math.min(parent.width, 460)
+                   anchors.horizontalCenter: parent.horizontalCenter
+                   horizontalAlignment: Text.AlignHCenter
+                   wrapMode: Text.WordWrap
+                   text: qsTr("Coverage for this device. Vision Care has no backend yet, so no cover is claimed here — status will appear when it lands.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout } }
+        Repeater { model: root.sections
+            delegate: T1Section { id: s
+                required property var modelData
+                title: s.modelData[0]; rows: s.modelData[1]
+                ctx: root.subTitle
+                onNavClicked: (t, tg) => root.goSub(t, tg) } }
+        Text { visible: root.pane === "General" && root.sub.length > 0
+                        && root.helpOpen
+               width: parent.width; wrapMode: Text.WordWrap; leftPadding: 4
+               text: qsTr("Help: rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")
+               color: Theme.muted; font.family: Theme.font
+               font.pixelSize: Theme.subhead }
+        Item { visible: root.pane === "General" && root.sub.length > 0
+               width: parent.width; implicitHeight: 30
+            Rectangle { width: 26; height: 26; radius: 13
+                        anchors.right: parent.right
+                        color: Theme.capsule
+                        border.color: Theme.hairline; border.width: 1
+                Text { anchors.centerIn: parent; text: "?"
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.fontSize
+                       font.weight: Font.DemiBold }
+                MouseArea { anchors.fill: parent
+                            onClicked: root.helpOpen = !root.helpOpen }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Help") } }
+        Text { visible: root.pane !== "General"
+               width: parent.width; wrapMode: Text.WordWrap
+            text: qsTr("Rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")
+            color: Theme.muted; font.family: Theme.font
+            font.pixelSize: Theme.subhead; leftPadding: 14 }
+    }
+}
