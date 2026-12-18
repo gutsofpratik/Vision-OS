@@ -56,7 +56,7 @@ Window {
             Row { width: parent.width
                 Column { width: parent.width - focusPill.width; spacing: 1
                     Text { id: dateLine; color: Theme.text
-                           font.family: Theme.font; font.pixelSize: 17
+                           font.family: Theme.font; font.pixelSize: Theme.title2
                            font.bold: true
                            function tick() { text = Qt.formatDateTime(
                                new Date(), "dddd d MMMM") }
@@ -66,7 +66,7 @@ Window {
                                : Notifications.focusMode
                                ? "Focus is on" : "Notification Centre"
                            color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: 12 } }
+                           font.pixelSize: Theme.callout } }
                 PillButton { id: focusPill
                     label: Notifications.focusMode ? "Focus On" : "Focus"
                     primary: Notifications.focusMode
@@ -85,7 +85,7 @@ Window {
                                                  + "  ·  " + group.modelData.items.length
                                            color: Theme.muted; elide: Text.ElideRight
                                            width: parent.width - clearPill.width
-                                           font.family: Theme.font; font.pixelSize: 12
+                                           font.family: Theme.font; font.pixelSize: Theme.callout
                                            font.bold: true }
                                     PillButton { id: clearPill; label: "Clear"
                                         onClicked: Notifications.dismissGroup(group.modelData.app) } }
@@ -113,7 +113,7 @@ Window {
                         color: Theme.muted
                         anchors.horizontalCenter: parent.horizontalCenter }
                     Text { text: "No notifications"; color: Theme.muted
-                           font.family: Theme.font; font.pixelSize: 13
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize
                            anchors.horizontalCenter: parent.horizontalCenter } }
             }
             Row { width: parent.width; spacing: 8
@@ -121,7 +121,7 @@ Window {
                              onClicked: Notifications.clearAll() }
                 Text { text: Notifications.snoozedCount > 0
                              ? Notifications.snoozedCount + " snoozed" : ""
-                       color: Theme.muted; font.family: Theme.font; font.pixelSize: 11
+                       color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead
                        anchors.verticalCenter: parent.verticalCenter } }
         }
     }

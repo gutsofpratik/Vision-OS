@@ -266,7 +266,7 @@ Window {
                    font.family: Theme.font; font.pixelSize: 14; font.bold: true }
             Text { text: tile.subtitle; visible: tile.subtitle !== ""
                    color: Theme.muted; elide: Text.ElideRight; width: parent.width
-                   font.family: Theme.font; font.pixelSize: 12 } }
+                   font.family: Theme.font; font.pixelSize: Theme.callout } }
         Canvas { id: tileHoldRing; width: 50; height: 50
             x: 6; anchors.verticalCenter: parent.verticalCenter
             antialiasing: true; visible: tile.holdP > 0.01
@@ -434,7 +434,7 @@ Window {
                                                               : Theme.accent
                                        elide: Text.ElideRight
                                        width: parent.width
-                                       font.family: Theme.font; font.pixelSize: 12 }
+                                       font.family: Theme.font; font.pixelSize: Theme.callout }
                                 Row { spacing: 18; topPadding: 2
                                     Repeater {
                                         model: ["prev", "play", "next"]
@@ -547,14 +547,14 @@ Window {
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Display"; color: Theme.text
-                               font.family: Theme.font; font.pixelSize: 13
+                               font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.bold: true }
                         Text { anchors.right: parent.right; anchors.rightMargin: 44
                                anchors.top: parent.top; anchors.topMargin: 12
                                text: System.brightness >= 0
                                      ? System.brightness + "%" : "Not available"
                                color: Theme.muted
-                               font.family: Theme.font; font.pixelSize: 11 }
+                               font.family: Theme.font; font.pixelSize: Theme.subhead }
                         Rectangle { width: 24; height: 24; radius: 12
                             anchors.right: parent.right; anchors.rightMargin: 10
                             anchors.top: parent.top; anchors.topMargin: 8
@@ -597,7 +597,7 @@ Window {
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Sound"; color: Theme.text
-                               font.family: Theme.font; font.pixelSize: 13
+                               font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.bold: true }
                         Text { anchors.right: parent.right; anchors.rightMargin: 44
                                anchors.top: parent.top; anchors.topMargin: 12
@@ -605,7 +605,7 @@ Window {
                                      : System.volumeMuted ? "Muted"
                                      : System.volume + "%"
                                color: Theme.muted
-                               font.family: Theme.font; font.pixelSize: 11 }
+                               font.family: Theme.font; font.pixelSize: Theme.subhead }
                         Rectangle { width: 24; height: 24; radius: 12
                             anchors.right: parent.right; anchors.rightMargin: 10
                             anchors.top: parent.top; anchors.topMargin: 8
@@ -693,7 +693,7 @@ Window {
                            anchors.horizontalCenter: parent.horizontalCenter
                            horizontalAlignment: Text.AlignHCenter
                            width: parent.width; elide: Text.ElideRight
-                           font.family: Theme.font; font.pixelSize: 11 }
+                           font.family: Theme.font; font.pixelSize: Theme.subhead }
                     // Edit Controls: small capsule, centred.
                     Rectangle { id: editBtn
                         opacity: win.stage(5)
@@ -718,7 +718,7 @@ Window {
                         Keys.onReturnPressed: win.view = "edit"
                         Text { id: editText; anchors.centerIn: parent
                                text: "Edit Controls"; color: Theme.text
-                               font.family: Theme.font; font.pixelSize: 12 }
+                               font.family: Theme.font; font.pixelSize: Theme.callout }
                         HoverHandler { id: editHover }
                         MouseArea { id: editArea; anchors.fill: parent
                             onClicked: win.view = "edit" } }
@@ -763,7 +763,7 @@ Window {
                                 onClicked: win.view = "main" } }
                         Text { anchors.verticalCenter: parent.verticalCenter
                                color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 17; font.bold: true
+                               font.pixelSize: Theme.title2; font.bold: true
                                opacity: win.detailStage(2)
                            transform: Translate { y: (1 - win.detailStage(2)) * 10 }
                            text: win.view === "wifi" ? "Wi-Fi"
@@ -806,7 +806,7 @@ Window {
                            transform: Translate {
                                y: (1 - win.detailStage(2)) * 10 }
                            color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: 12; lineHeight: 1.35
+                           font.pixelSize: Theme.callout; lineHeight: 1.35
                            text: win.view === "wifi"
                                ? "Choose a network, see known networks and advanced options in Settings."
                                : win.view === "bluetooth"
@@ -832,11 +832,11 @@ Window {
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: win.view === "display" ? "Brightness" : "Volume"
                                color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 13; font.bold: true }
+                               font.pixelSize: Theme.fontSize; font.bold: true }
                         Text { anchors.right: parent.right; anchors.rightMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 12
                                color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: 11
+                               font.pixelSize: Theme.subhead
                                text: win.view === "display"
                                    ? (System.brightness >= 0
                                       ? System.brightness + "%" : "Not available")
@@ -909,14 +909,14 @@ Window {
                                    width: parent.width * 0.42
                                    elide: Text.ElideRight
                                    text: infoRow.modelData.k; color: Theme.text
-                                   font.family: Theme.font; font.pixelSize: 13 }
+                                   font.family: Theme.font; font.pixelSize: Theme.fontSize }
                             Text { anchors.right: parent.right; anchors.rightMargin: 14
                                    anchors.verticalCenter: parent.verticalCenter
                                    width: parent.width * 0.52
                                    elide: Text.ElideRight
                                    horizontalAlignment: Text.AlignRight
                                    text: infoRow.modelData.v; color: Theme.muted
-                                   font.family: Theme.font; font.pixelSize: 12 } } }
+                                   font.family: Theme.font; font.pixelSize: Theme.callout } } }
                     PillButton { visible: win.view !== "edit"
                         opacity: win.detailStage(5)
                         label: "Open Settings"

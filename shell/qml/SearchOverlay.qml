@@ -465,7 +465,7 @@ Window {
                                text: chip.modelData.label
                                color: win.mode === chip.modelData.mode
                                       ? "white" : Theme.text
-                               font.family: Theme.font; font.pixelSize: 11
+                               font.family: Theme.font; font.pixelSize: Theme.subhead
                                // Always bold: toggling weight resized
                                // the chip and shifted the whole row.
                                font.bold: true }
@@ -553,14 +553,14 @@ Window {
                                 visible: text !== ""
                                 color: row.index === list.currentIndex
                                        ? Qt.rgba(1,1,1,0.78) : Theme.muted
-                                font.family: Theme.font; font.pixelSize: 12 } }
+                                font.family: Theme.font; font.pixelSize: Theme.callout } }
                         Text { id: tag; anchors.right: parent.right
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             text: win.kindLabel(row.modelData.kind)
                             color: row.index === list.currentIndex
                                    ? Qt.rgba(1,1,1,0.78) : Theme.muted
-                            font.family: Theme.font; font.pixelSize: 11 }
+                            font.family: Theme.font; font.pixelSize: Theme.subhead }
                         MouseArea { anchors.fill: parent; hoverEnabled: true
                             // Select on real pointer motion only:
                             // keyboard-scrolling the list under a
@@ -582,14 +582,14 @@ Window {
                        width: parent.width - 48; elide: Text.ElideRight
                        horizontalAlignment: Text.AlignHCenter
                        text: win.emptyText(); color: Theme.muted
-                       font.family: Theme.font; font.pixelSize: 13 }
+                       font.family: Theme.font; font.pixelSize: Theme.fontSize }
             }
             // Status is feedback (Copied / couldn't launch), not
             // decoration: full text colour, not muted.
             Text { text: win.status; height: 14
                    color: Theme.text; elide: Text.ElideRight
                    width: parent.width
-                   font.family: Theme.font; font.pixelSize: 12 }
+                   font.family: Theme.font; font.pixelSize: Theme.callout }
         }
     }
     onVisibleChanged: if (visible) {

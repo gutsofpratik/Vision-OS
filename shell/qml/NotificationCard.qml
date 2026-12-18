@@ -53,23 +53,23 @@ Rectangle {
             Row { width: parent.width; spacing: 6
                 Text { text: root.item.app || ""; color: Theme.muted; elide: Text.ElideRight
                        width: parent.width - timeText.implicitWidth - 19
-                       font.family: Theme.font; font.pixelSize: 11; font.bold: true }
+                       font.family: Theme.font; font.pixelSize: Theme.subhead; font.bold: true }
                 Rectangle { width: 7; height: 7; radius: 3.5
                             anchors.verticalCenter: parent.verticalCenter
                             visible: root.item.urgency !== 1
                             color: root.item.urgency >= 2 ? "#ff453a" : Theme.muted }
                 Text { id: timeText; text: root.item.time || ""; color: Theme.muted
-                       font.family: Theme.font; font.pixelSize: 11 } }
+                       font.family: Theme.font; font.pixelSize: Theme.subhead } }
             Text { text: root.item.summary || ""; color: Theme.text; width: parent.width
                    wrapMode: Text.Wrap; maximumLineCount: 2
                    elide: Text.ElideRight
                    font.family: Theme.font
-                   font.pixelSize: 13; font.bold: true }
+                   font.pixelSize: Theme.fontSize; font.bold: true }
             Text { text: root.item.body || ""; color: Theme.muted; width: parent.width
                    wrapMode: Text.Wrap; visible: text !== ""
                    maximumLineCount: root.bannerMode ? 3 : 6
                    elide: Text.ElideRight
-                   font.family: Theme.font; font.pixelSize: 12 }
+                   font.family: Theme.font; font.pixelSize: Theme.callout }
             Flow { width: parent.width; spacing: 6; topPadding: 4
                 Repeater { model: root.item.actions || []
                     PillButton { required property var modelData

@@ -266,7 +266,7 @@ Window {
         width: tipText.implicitWidth + 20; height: 24; radius: 12
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         Text { id: tipText; anchors.centerIn: parent; text: win.hoverLabel
-               color: Theme.text; font.family: Theme.font; font.pixelSize: 12 } }
+               color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout } }
     GlassPanel { id: plate
         anchors.left: parent.left; anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -413,7 +413,7 @@ Window {
                                    text: Apps.trashCount > 99 ? "99+"
                                                               : Apps.trashCount
                                    color: "white"; font.family: Theme.font
-                                   font.pixelSize: 10; font.bold: true } }
+                                   font.pixelSize: Theme.caption; font.bold: true } }
                         Text { anchors.centerIn: parent
                                text: stackCell.modelData.charAt(0)
                                color: Theme.text
@@ -497,7 +497,7 @@ Window {
                  anchors.margins: 6; spacing: 0
             Text { text: win.contextName; color: Theme.muted
                    leftPadding: 10; topPadding: 4; bottomPadding: 4
-                   font.family: Theme.font; font.pixelSize: 11
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
                    font.bold: true }
             Repeater { model: win.contextItems
                 Item { id: ctxItem; required property var modelData
@@ -519,7 +519,7 @@ Window {
                                   : (ctxHover.hovered
                                      || win.contextHighlight === ctxItem.index)
                                     ? "white" : Theme.text
-                           font.family: Theme.font; font.pixelSize: 13 }
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     HoverHandler { id: ctxHover
                         onHoveredChanged: if (hovered
                                 && ctxItem.modelData.enabled !== false)

@@ -249,7 +249,7 @@ Window {
             Text { text: System.battery >= 0 ? System.battery + "%" : ""
                    visible: System.battery >= 0; color: win.ink
                    anchors.verticalCenter: parent.verticalCenter
-                   font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium } }
+                   font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
     }
     MouseArea { anchors.fill: parent
         onClicked: { win.revealed = true; password.forceActiveFocus() } }
@@ -355,7 +355,7 @@ Window {
         Text { text: win.displayName; color: win.ink
                style: Text.Outline
                styleColor: win.light ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.30)
-               font.family: Theme.font; font.pixelSize: 17; font.weight: Font.DemiBold
+               font.family: Theme.font; font.pixelSize: Theme.title2; font.weight: Font.DemiBold
                anchors.horizontalCenter: parent.horizontalCenter }
         Rectangle { visible: System.authAvailable
             opacity: win.revealed ? 1 : 0
@@ -377,7 +377,7 @@ Window {
                 onTextChanged: if (text !== "") win.revealed = true
                 verticalAlignment: TextInput.AlignVCenter
                 echoMode: TextInput.Password; color: win.ink; clip: true
-                font.family: Theme.font; font.pixelSize: 15
+                font.family: Theme.font; font.pixelSize: Theme.title3
                 enabled: !System.authenticating
                 onAccepted: win.submit()
                 // Caps Lock inference fallback (only used when no
@@ -437,7 +437,7 @@ Window {
                    duration: win.reduceMotion ? 0 : 200
                    easing.type: Easing.OutQuint } }
                text: "Click or press any key to log in"
-               color: win.inkSoft; font.family: Theme.font; font.pixelSize: 13
+               color: win.inkSoft; font.family: Theme.font; font.pixelSize: Theme.fontSize
                anchors.horizontalCenter: parent.horizontalCenter }
         Rectangle { visible: opacity > 0.01
                opacity: System.authAvailable && win.revealed
@@ -455,7 +455,7 @@ Window {
                anchors.horizontalCenter: parent.horizontalCenter
                Text { id: errText; anchors.centerIn: parent; text: win.error
                       color: win.light ? "#9a5a00" : "#ffb340"
-                      font.family: Theme.font; font.pixelSize: 12; font.weight: Font.Medium } }
+                      font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
         // Caps Lock indicator: real LED state when readable, labelled
         // typing inference otherwise, and an honest "couldn't detect"
         // after repeated failures when neither source reports. Fixed
@@ -490,7 +490,7 @@ Window {
                                    ? " (from typing)" : "")
                               : "Caps Lock state couldn't be detected"
                         color: win.light ? "#9a5a00" : "#ffb340"
-                        font.family: Theme.font; font.pixelSize: 12
+                        font.family: Theme.font; font.pixelSize: Theme.callout
                         font.weight: Font.Medium } } } }
         Rectangle { visible: !System.authAvailable && win.revealed
             width: 292; height: 46; radius: 23; color: win.panelGlass
@@ -501,7 +501,7 @@ Window {
             MouseArea { anchors.fill: parent; onClicked: ShellState.locked = false } }
         Text { visible: !System.authAvailable && win.revealed
                text: "Password check isn't available in this build"
-               color: win.inkSoft; font.family: Theme.font; font.pixelSize: 12
+               color: win.inkSoft; font.family: Theme.font; font.pixelSize: Theme.callout
                anchors.horizontalCenter: parent.horizontalCenter }
     }
     Shortcut { sequence: "Escape"
@@ -537,9 +537,9 @@ Window {
                          anchors.verticalCenter: parent.verticalCenter; spacing: 1
                     Text { text: notifItem.modelData.app; color: win.inkSoft
                            width: 256; elide: Text.ElideRight
-                           font.family: Theme.font; font.pixelSize: 11; font.weight: Font.DemiBold }
+                           font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
                     Text { text: notifItem.modelData.summary; color: win.ink; elide: Text.ElideRight
-                           width: 256; font.family: Theme.font; font.pixelSize: 13 } } } } }
+                           width: 256; font.family: Theme.font; font.pixelSize: Theme.fontSize } } } } }
     // Bottom-right: accessibility + power glass circles (mac corners),
     // expanding to Sleep / Restart / Shut Down / Accessibility pills.
     Column { anchors.right: parent.right; anchors.rightMargin: 20
@@ -568,7 +568,7 @@ Window {
                 Text { anchors.centerIn: parent; color: win.ink
                        text: win.confirmAction === moreItem.modelData
                              ? "Confirm " + moreItem.modelData + "?" : moreItem.modelData
-                       font.family: Theme.font; font.pixelSize: 13 }
+                       font.family: Theme.font; font.pixelSize: Theme.fontSize }
                 MouseArea { id: moreArea; anchors.fill: parent
                     onClicked: {
                         if (moreItem.modelData === "Accessibility") {
@@ -603,12 +603,12 @@ Window {
                 Text { anchors.left: parent.left; anchors.leftMargin: 15
                        anchors.verticalCenter: parent.verticalCenter
                        text: a11yItem.modelData; color: win.ink
-                       font.family: Theme.font; font.pixelSize: 12 }
+                       font.family: Theme.font; font.pixelSize: Theme.callout }
                 Text { anchors.right: parent.right; anchors.rightMargin: 15
                        anchors.verticalCenter: parent.verticalCenter
                        text: a11yItem.on ? "On" : "Off"
                        color: a11yItem.on ? Theme.accent : win.inkSoft
-                       font.family: Theme.font; font.pixelSize: 12; font.bold: a11yItem.on }
+                       font.family: Theme.font; font.pixelSize: Theme.callout; font.bold: a11yItem.on }
                 MouseArea { anchors.fill: parent
                     onClicked: {
                         var next = !a11yItem.on

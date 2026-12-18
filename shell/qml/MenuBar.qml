@@ -367,7 +367,7 @@ Window {
                 color: "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Text { id: titleText; anchors.centerIn: parent; text: title.modelData
-                       color: Theme.text; font.family: Theme.font; font.pixelSize: 13
+                       color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
                        font.bold: title.modelData === "Vision" || title.modelData === FocusedApp.appName }
                 HoverHandler { id: titleHover
                     onHoveredChanged: {
@@ -404,12 +404,12 @@ Window {
                    MouseArea { anchors.fill: parent; anchors.margins: -5
                        enabled: FocusedApp.canBack
                        onClicked: FocusedApp.invokeAction("app:back", -1) } }
-            Text { text: "↶"; font.pixelSize: 13
+            Text { text: "↶"; font.pixelSize: Theme.fontSize
                    color: FocusedApp.canUndo ? Theme.text : Theme.muted
                    MouseArea { anchors.fill: parent; anchors.margins: -5
                        enabled: FocusedApp.canUndo
                        onClicked: FocusedApp.invokeAction("app:undo", -1) } }
-            Text { text: "↷"; font.pixelSize: 13
+            Text { text: "↷"; font.pixelSize: Theme.fontSize
                    color: FocusedApp.canUndo ? Theme.text : Theme.muted
                    MouseArea { anchors.fill: parent; anchors.margins: -5
                        enabled: FocusedApp.canUndo
@@ -449,7 +449,7 @@ Window {
                            visible: win.showBatteryPct
                            anchors.verticalCenter: parent.verticalCenter
                            color: Theme.text; font.family: Theme.font
-                           font.pixelSize: 13 } }
+                           font.pixelSize: Theme.fontSize } }
                 HoverHandler { id: hoverBattery }
                 MouseArea { anchors.fill: parent
                             onClicked: ShellState.toggleControlCentre() } }
@@ -477,7 +477,7 @@ Window {
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleWidgets() } }
             Text { text: Notifications.focusModeName; visible: Notifications.focusMode
                    anchors.verticalCenter: parent.verticalCenter
-                   color: Theme.accent; font.family: Theme.font; font.pixelSize: 13; font.bold: true
+                   color: Theme.accent; font.family: Theme.font; font.pixelSize: Theme.fontSize; font.bold: true
                    MouseArea { anchors.fill: parent; onClicked: ShellState.toggleNotifications() } }
             // Clock click opens Notification Centre (macOS-first). The
             // badge counts centre items; referencing Notifications here
@@ -496,8 +496,8 @@ Window {
                             anchors.verticalCenter: parent.verticalCenter
                     Text { anchors.centerIn: parent; color: "white"
                            text: Notifications.count > 9 ? "9+" : Notifications.count
-                           font.family: Theme.font; font.pixelSize: 10; font.bold: true } }
-                Text { id: clock; color: Theme.text; font.family: Theme.font; font.pixelSize: 13
+                           font.family: Theme.font; font.pixelSize: Theme.caption; font.bold: true } }
+                Text { id: clock; color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
                        anchors.verticalCenter: parent.verticalCenter
                        function tick() {
                            var fmt = (win.clockDay ? "ddd " : "")
@@ -576,7 +576,7 @@ Window {
                            color: win.highlight === menuItem.index
                                   && menuItem.modelData.enabled !== false
                                   ? "white" : Theme.text
-                           font.family: Theme.font; font.pixelSize: 12 }
+                           font.family: Theme.font; font.pixelSize: Theme.callout }
                     Text { anchors.left: parent.left; anchors.leftMargin: 26
                            anchors.right: parent.right
                            anchors.rightMargin: menuItem.modelData.submenu
@@ -587,7 +587,7 @@ Window {
                            text: menuItem.modelData.label || ""
                            color: menuItem.modelData.enabled === false ? Theme.muted
                                 : win.highlight === menuItem.index ? "white" : Theme.text
-                           font.family: Theme.font; font.pixelSize: 13 }
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     SystemIcon { anchors.right: parent.right
                            anchors.rightMargin: 10
                            anchors.verticalCenter: parent.verticalCenter
@@ -603,7 +603,7 @@ Window {
                            color: win.highlight === menuItem.index
                                   && menuItem.modelData.enabled !== false
                                   ? Qt.rgba(1,1,1,0.75) : Theme.muted
-                           font.family: Theme.font; font.pixelSize: 11 }
+                           font.family: Theme.font; font.pixelSize: Theme.subhead }
                     MouseArea { anchors.fill: parent; hoverEnabled: true
                         enabled: win.openMenu !== ""
                                  && !menuItem.modelData.sep
@@ -679,7 +679,7 @@ Window {
                            text: subItem.modelData.checked ? "✓" : ""
                            color: win.subHighlight === subItem.index
                                   ? "white" : Theme.text
-                           font.family: Theme.font; font.pixelSize: 12 }
+                           font.family: Theme.font; font.pixelSize: Theme.callout }
                     Text { anchors.left: parent.left; anchors.leftMargin: 26
                            anchors.right: parent.right
                            anchors.rightMargin: 10; elide: Text.ElideRight
@@ -687,7 +687,7 @@ Window {
                            text: subItem.modelData.label || ""
                            color: win.subHighlight === subItem.index
                                   ? "white" : Theme.text
-                           font.family: Theme.font; font.pixelSize: 13 }
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     MouseArea { anchors.fill: parent; hoverEnabled: true
                         enabled: win.submenu.length > 0
                         onEntered: { submenuCloseTimer.stop()

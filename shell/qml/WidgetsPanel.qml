@@ -353,7 +353,7 @@ Window {
                                 Column { anchors.fill: parent; anchors.margins: 14
                                          spacing: 4
                                     Text { text: card.modelData.title; color: Theme.muted
-                                           font.family: Theme.font; font.pixelSize: 11
+                                           font.family: Theme.font; font.pixelSize: Theme.subhead
                                            font.bold: true }
                                     // Clock
                                     Text { visible: card.modelData.id === "clock"
@@ -362,7 +362,7 @@ Window {
                                            font.pixelSize: card.modelData.large ? 52 : 38 }
                                     Text { visible: card.modelData.id === "clock"
                                            text: win.dateText; color: Theme.muted
-                                           font.family: Theme.font; font.pixelSize: 13 }
+                                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                     // Calendar
                                     Text { visible: card.modelData.id === "calendar"
                                            text: win.monthText; color: Theme.text
@@ -374,7 +374,7 @@ Window {
                                                Text { required property string modelData
                                                    width: 38; horizontalAlignment: Text.AlignHCenter
                                                    text: modelData; color: Theme.muted
-                                                   font.family: Theme.font; font.pixelSize: 11 } }
+                                                   font.family: Theme.font; font.pixelSize: Theme.subhead } }
                                            Repeater { model: win.calendarCells
                                                Rectangle { id: cell
                                                    required property var modelData
@@ -387,7 +387,7 @@ Window {
                                                        color: cell.modelData.today ? "white"
                                                             : cell.modelData.weekend ? Theme.muted
                                                             : Theme.text
-                                                       font.family: Theme.font; font.pixelSize: 12
+                                                       font.family: Theme.font; font.pixelSize: Theme.callout
                                                        font.bold: cell.modelData.today } } } }
                                     // Weather: honest placeholder, no fake data.
                                     SystemIcon { visible: card.modelData.id === "weather"
@@ -397,7 +397,7 @@ Window {
                                            width: parent.width; wrapMode: Text.Wrap
                                            text: "Open Weather to add a place."
                                            color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: 12 }
+                                           font.pixelSize: Theme.callout }
                                     // Battery: only real readings.
                                     Text { visible: card.modelData.id === "battery"
                                            text: System.battery >= 0
@@ -426,7 +426,7 @@ Window {
                                            width: parent.width; wrapMode: Text.Wrap
                                            text: "Plugged in."
                                            color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: 12 }
+                                           font.pixelSize: Theme.callout }
                                     // Edit controls
                                     Row { visible: win.editing; spacing: 6; topPadding: 4
                                         PillButton { label: "Remove"
@@ -508,21 +508,21 @@ Window {
                             } } }
                         Text { visible: win.editing && win.hidden().length > 0
                                text: "Removed widgets"; color: Theme.muted
-                               font.family: Theme.font; font.pixelSize: 12
+                               font.family: Theme.font; font.pixelSize: Theme.callout
                                font.bold: true }
                         Repeater { model: win.editing ? win.hidden() : []
                             Row { id: hiddenRow; required property var modelData
                                 width: widgetCol.width - 12; spacing: 8
                                 Text { text: hiddenRow.modelData.title; color: Theme.text
                                        width: parent.width - 70
-                                       font.family: Theme.font; font.pixelSize: 13 }
+                                       font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 PillButton { label: "Add"
                                     onClicked: win.mutate(hiddenRow.modelData.id,
                                         function(w) { w.visible = true }) } } }
                         Text { visible: win.shown().length === 0 && !win.editing
                                text: "All widgets are removed. Tap Edit to add them back."
                                color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: 12; wrapMode: Text.Wrap
+                               font.pixelSize: Theme.callout; wrapMode: Text.Wrap
                                width: widgetCol.width - 12 }
                     }
                 }

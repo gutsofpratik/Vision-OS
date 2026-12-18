@@ -48,10 +48,10 @@ Rectangle {
              anchors.verticalCenter: parent.verticalCenter; spacing: 1
         Text { text: root.label; color: Theme.text; elide: Text.ElideRight
                width: parent.width
-               font.family: Theme.font; font.pixelSize: 13; font.bold: true }
+               font.family: Theme.font; font.pixelSize: Theme.fontSize; font.bold: true }
         Text { text: root.subtitle; visible: root.subtitle !== ""
                color: Theme.muted; elide: Text.ElideRight; width: parent.width
-               font.family: Theme.font; font.pixelSize: 11 } }
+               font.family: Theme.font; font.pixelSize: Theme.subhead } }
     SystemIcon { id: chevron; visible: root.actionMode; name: "chevron-right"
         width: 16; height: 16; color: Theme.muted
         anchors.right: parent.right; anchors.rightMargin: 14

@@ -21,7 +21,7 @@ Rectangle {
     Keys.onSpacePressed: root.clicked()
     Keys.onReturnPressed: root.clicked()
     Text { id: labelText; anchors.centerIn: parent; text: root.label
-           color: root.primary ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: 11
+           color: root.primary ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead
            font.bold: root.primary }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
                 onClicked: root.clicked() }

@@ -212,9 +212,9 @@ Window {
                                     visible: !cell.modelData.icon
                                               || iconImg.status === Image.Error
                                     font.family: Theme.font
-                                    font.pixelSize: 26; font.bold: true } }
+                                    font.pixelSize: Theme.largeTitle; font.bold: true } }
                             Text { text: cell.modelData.name; color: Theme.text
-                                   font.family: Theme.font; font.pixelSize: 12
+                                   font.family: Theme.font; font.pixelSize: Theme.callout
                                    width: 108
                                    horizontalAlignment: Text.AlignHCenter
                                    elide: Text.ElideRight } }
@@ -229,12 +229,12 @@ Window {
                     text: field.text.trim() === "" ? "No applications yet"
                           : "No apps match “" + field.text.trim() + "”"
                     color: Theme.muted; font.family: Theme.font
-                    font.pixelSize: 13 }
+                    font.pixelSize: Theme.fontSize }
             }
             Text { text: win.status; visible: win.status !== ""
                    color: Theme.muted; height: 16
                    anchors.horizontalCenter: parent.horizontalCenter
-                   font.family: Theme.font; font.pixelSize: 12 }
+                   font.family: Theme.font; font.pixelSize: Theme.callout }
         }
     }
     // Escape/Enter/arrows also work if focus ever leaves the field
