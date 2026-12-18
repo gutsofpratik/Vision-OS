@@ -157,3 +157,87 @@ bool MusicBackend::createPlaylist(const QString& name) {
             m_error = QStringLiteral("A playlist named \u201c%1\u201d already exists.").arg(clean);
             emit changed(); return false;
         }
+    m_playlists << QVariantMap{{QStringLiteral("name"), clean},
+                               {QStringLiteral("paths"), QStringList()}};
+    bool ok = savePlaylists();
+    emit changed();
+    return ok;
+}
+bool MusicBackend::deletePlaylist(const QString& name) {
+    for (int i = 0; i < m_playlists.size(); i++)
+        if (m_playlists[i].toMap().value(QStringLiteral("name")).toString() == name) {
+            m_playlists.removeAt(i);
+            bool ok = savePlaylists();
+            emit changed();
+            return ok;
+        }
+    return false;
+}
+bool MusicBackend::renamePlaylist(const QString& oldName, const QString& newName) {
+    QString clean = newName.trimmed();
+    if (clean.isEmpty()) {
+        m_error = QStringLiteral("Playlist name cannot be empty.");
+        emit changed(); return false;
+    }
+    for (const QVariant& v : m_playlists) {
+        QString n = v.toMap().value(QStringLiteral("name")).toString();
+        if (n != oldName && n.compare(clean, Qt::CaseInsensitive) == 0) {
+            m_error = QStringLiteral("A playlist named \u201c%1\u201d already exists.").arg(clean);
+            emit changed(); return false;
+        }
+    }
+    for (int i = 0; i < m_playlists.size(); i++) {
+        QVariantMap pl = m_playlists[i].toMap();
+        if (pl.value(QStringLiteral("name")).toString() != oldName) continue;
+        pl[QStringLiteral("name")] = clean;
+        m_playlists[i] = pl;
+        bool ok = savePlaylists();
+        emit changed();
+        return ok;
+    }
+    return false;
+}
+bool MusicBackend::addToPlaylist(const QString& name, const QString& path) {
+    for (int i = 0; i < m_playlists.size(); i++) {
+        QVariantMap pl = m_playlists[i].toMap();
+        if (pl.value(QStringLiteral("name")).toString() != name) continue;
+        QStringList paths = pl.value(QStringLiteral("paths")).toStringList();
+        if (paths.contains(path)) {
+            m_error = QStringLiteral("That track is already in \u201c%1\u201d.").arg(name);
+            emit changed(); return false;
+        }
+        paths << path;
+        pl[QStringLiteral("paths")] = paths;
+        m_playlists[i] = pl;
+        bool ok = savePlaylists();
+        emit changed();
+        return ok;
+    }
+    return false;
+}
+bool MusicBackend::removeFromPlaylist(const QString& name, const QString& path) {
+    for (int i = 0; i < m_playlists.size(); i++) {
+        QVariantMap pl = m_playlists[i].toMap();
+        if (pl.value(QStringLiteral("name")).toString() != name) continue;
+        QStringList paths = pl.value(QStringLiteral("paths")).toStringList();
+        paths.removeAll(path);
+        pl[QStringLiteral("paths")] = paths;
+        m_playlists[i] = pl;
+        bool ok = savePlaylists();
+        emit changed();
+        return ok;
+    }
+    return false;
+}
+QVariantList MusicBackend::playlistTracks(const QString& name) const {
+    QVariantList out;
+    for (const QVariant& v : m_playlists) {
+        QVariantMap pl = v.toMap();
+        if (pl.value(QStringLiteral("name")).toString() != name) continue;
+        for (const QString& path : pl.value(QStringLiteral("paths")).toStringList())
+            for (const QVariant& t : m_tracks)
+                if (t.toMap().value(QStringLiteral("path")).toString() == path)
+                    out << t;
+    }
+    return out;
+}
