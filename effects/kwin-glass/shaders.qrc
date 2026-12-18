@@ -1,0 +1,8 @@
+<RCC>
+    <qresource prefix="/glass/shaders">
+        <file alias="glass.vert">shaders/glass.vert</file>
+        <file alias="kawase_down.frag">shaders/kawase_down.frag</file>
+        <file alias="kawase_up.frag">shaders/kawase_up.frag</file>
+        <file alias="glass_composite.frag">shaders/glass_composite.frag</file>
+    </qresource>
+</RCC>
