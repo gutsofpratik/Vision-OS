@@ -195,6 +195,11 @@ QString SystemController::userName() const {
 #endif
     return qEnvironmentVariable("USER");
 }
+QString SystemController::passwordHint() const {
+    QFile f(QDir::homePath() + QStringLiteral("/.vision-hint"));
+    if(!f.open(QIODevice::ReadOnly)) return {};
+    return QString::fromUtf8(f.read(512)).trimmed().left(200);
+}
 bool SystemController::authAvailable() const {
 #ifdef GLASS_HAVE_PAM
     // A dedicated service file wins when packaging ships one; until then the
