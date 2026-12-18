@@ -445,3 +445,88 @@ void DisksBackend::unmountVolume(const QString& device) {
 void DisksBackend::ejectVolume(const QString& device) {
     QVariantMap vol = findVolume(device);
     if (vol.isEmpty()) {
+        setStatus(QStringLiteral("That volume is no longer listed — refresh and try again."), true);
+        emit changed(); return;
+    }
+    if (vol.value(QStringLiteral("mounted")).toBool()) {
+        if (!guardRemovable(vol, QStringLiteral("eject"))) return;
+        // Unmount first, then power off / eject (chained in runAction).
+        QString mountPoint = vol.value(QStringLiteral("mountPoint")).toString();
+        QString udisks = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
+        QString gio = QStandardPaths::findExecutable(QStringLiteral("gio"));
+        if (!udisks.isEmpty()) {
+            runAction(udisks, {QStringLiteral("unmount"), QStringLiteral("-b"), device},
+                      QStringLiteral("Unmounting %1 before eject").arg(mountPoint),
+                      QStringLiteral("Unmounted %1.").arg(mountPoint), device);
+            return;
+        }
+        if (!gio.isEmpty()) {
+            runAction(gio, {QStringLiteral("mount"), QStringLiteral("-u"), mountPoint},
+                      QStringLiteral("Unmounting %1 before eject").arg(mountPoint),
+                      QStringLiteral("Unmounted %1.").arg(mountPoint), device);
+            return;
+        }
+        setStatus(QStringLiteral("Cannot eject: the volume is mounted and neither udisksctl nor gio is installed to unmount it. Nothing was changed."), true);
+        emit changed(); return;
+    }
+    if (m_busy) {
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
+    QString udisks = QStandardPaths::findExecutable(QStringLiteral("udisksctl"));
+    QString eject = QStandardPaths::findExecutable(QStringLiteral("eject"));
+    if (!udisks.isEmpty())
+        runAction(udisks, {QStringLiteral("power-off"), QStringLiteral("-b"), device},
+                  QStringLiteral("Ejecting %1").arg(device),
+                  QStringLiteral("Ejected %1. It is safe to remove the device.").arg(device));
+    else if (!eject.isEmpty())
+        runAction(eject, {device},
+                  QStringLiteral("Ejecting %1").arg(device),
+                  QStringLiteral("Ejected %1. It is safe to remove the device.").arg(device));
+    else {
+        setStatus(QStringLiteral("Cannot eject: neither udisksctl nor eject is installed. Nothing was changed."), true);
+        emit changed();
+    }
+}
+void DisksBackend::checkSmart(const QString& device) {
+    m_smartDevice = device;
+    if (!device.startsWith(QStringLiteral("/dev/"))) {
+        m_smartStatus = QStringLiteral("Not applicable — this is not a physical disk device");
+        m_smartDetail = QStringLiteral("%1 has no SMART data to read.").arg(device);
+        emit changed(); return;
+    }
+    QString smartctl = QStandardPaths::findExecutable(QStringLiteral("smartctl"));
+    if (smartctl.isEmpty()) {
+        m_smartStatus = QStringLiteral("Not available — smartctl is not installed");
+        m_smartDetail = QStringLiteral("Install smartmontools to read this disk's SMART health. No health claim is made without it.");
+        emit changed(); return;
+    }
+    if (m_busy) {
+        setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
+        emit changed(); return;
+    }
+    m_smartJob = true;
+    m_smartStatus = QStringLiteral("Reading SMART data…");
+    m_smartDetail.clear();
+    runAction(smartctl,
+              {QStringLiteral("-n"), QStringLiteral("standby"),
+               QStringLiteral("-H"), device},
+              QStringLiteral("Reading SMART data from %1").arg(device),
+              QString());
+}
+
+void DisksBackend::destructiveAction(const QString& action,
+                                     const QString& device) {
+    QVariantMap vol = findVolume(device);
+    if (vol.isEmpty()) {
+        setStatus(QStringLiteral("Refused: that volume is no longer listed."), true);
+    } else if (!vol.value(QStringLiteral("canUnmount")).toBool()
+               && vol.value(QStringLiteral("mounted")).toBool()) {
+        setStatus(QStringLiteral("Refused: %1 on %2 — system volumes are never modified here. Nothing was changed.")
+                      .arg(action, vol.value(QStringLiteral("name")).toString()), true);
+    } else {
+        setStatus(QStringLiteral("Refused: %1 is not available in Glass Disks yet, so %2 was not modified. Nothing was changed.")
+                      .arg(action, vol.value(QStringLiteral("name")).toString()), true);
+    }
+    emit changed();
+}
