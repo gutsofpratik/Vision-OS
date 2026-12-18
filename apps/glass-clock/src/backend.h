@@ -28,6 +28,8 @@ class ClockBackend : public QObject {
     Q_PROPERTY(QString error READ error NOTIFY changed)
     // Last custom timer duration, restored on launch (seconds, 0 = none).
     Q_PROPERTY(int lastTimerSeconds READ lastTimerSeconds NOTIFY changed)
+    // Bundled tone name ("glass-dawn"/"glass-chime"/"glass-pulse") or
+    // "none"; legacy display strings are normalised on load.
     Q_PROPERTY(QString timerSound READ timerSound NOTIFY changed)
     // True when org.glassos.AlarmDaemon is present on the session bus
     // (checked via ListNames, which does not D-Bus-activate it).
@@ -91,6 +93,14 @@ public:
     Q_INVOKABLE void snoozeLastAlarm();   // re-fire the last alarm in 9 min
     Q_INVOKABLE void saveTimerSeconds(int seconds);
     Q_INVOKABLE void saveTimerSound(const QString& sound);
+    // Timer finished: ring the selected tone, repeating until
+    // stopTimerSound() or a 60 s cap (banner stays either way).
+    // Silent by design when the tone is "none" or volume is 0; a
+    // missing tone file/player is reported via error, never faked.
+    Q_INVOKABLE void playTimerSound();
+    // One play of the selected tone (sound-picker preview).
+    Q_INVOKABLE void previewTimerSound();
+    Q_INVOKABLE void stopTimerSound();
     // QA hook: GLASS_CLOCK_STATE env (world|alarms|stopwatch|timer|
     // alarm-new) for screenshot states; empty normally.
     Q_INVOKABLE QString initialState() const;
@@ -99,6 +109,8 @@ signals:
 private:
     void persist();
     void refreshDaemonState();
+    void startTimerTone(bool repeat);
+    void killTimerProc();
     bool validAlarmTime(const QString& time);
     QVariantList m_alarms;
     QStringList m_zones;
@@ -109,7 +121,7 @@ private:
     bool m_daemonRunning = false;
     QString m_snoozeLabel;
     int m_lastTimerSeconds = 0;
-    QString m_timerSound = QStringLiteral("Radial (Default)");
+    QString m_timerSound = QStringLiteral("glass-dawn");
     QString m_alarmSound = QStringLiteral("glass-dawn");
     int m_alarmVolume = 80;
     bool m_wakeFromSuspend = true;
@@ -120,4 +132,6 @@ private:
     // of being silently dropped, as before.
     QVariantMap m_settingsExtra;
     QProcess* m_previewProc = nullptr;
+    QProcess* m_timerProc = nullptr;
+    qint64 m_timerRingUntilMs = 0; // repeat deadline, 0 = not ringing
 };
