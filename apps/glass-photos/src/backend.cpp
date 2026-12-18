@@ -299,3 +299,75 @@ bool PhotosBackend::moveToTrash(const QString& path) {
     refresh();
     m_status = saved
         ? QStringLiteral("moved %1 to the trash.").arg(QFileInfo(path).fileName())
+        : QStringLiteral("moved %1 to the trash, but favourites could not be updated on disk.")
+              .arg(QFileInfo(path).fileName());
+    emit changed();
+    return true;
+}
+static QString uniqueDest(const QString& dir, const QString& fileName) {
+    QFileInfo info(fileName);
+    QString dest = dir + QLatin1Char('/') + info.fileName();
+    for (int n = 2; QFileInfo::exists(dest); n++)
+        dest = dir + QLatin1Char('/') + info.completeBaseName()
+             + QStringLiteral(" ") + QString::number(n)
+             + QLatin1Char('.') + info.suffix();
+    return dest;
+}
+int PhotosBackend::importFiles(const QStringList& urls) {
+    QString root = picturesDir();
+    if (!QDir().mkpath(root)) {
+        m_status = QStringLiteral("could not create %1 — nothing imported.").arg(root);
+        emit changed(); return 0;
+    }
+    static const QStringList exts{QStringLiteral("jpg"), QStringLiteral("jpeg"),
+        QStringLiteral("png"), QStringLiteral("webp"), QStringLiteral("gif"),
+        QStringLiteral("bmp")};
+    int landed = 0, skipped = 0;
+    for (const QString& u : urls) {
+        QString src = u.startsWith(QStringLiteral("file://"))
+            ? QUrl(u).toLocalFile() : u;
+        QFileInfo info(src);
+        if (!info.isFile() || !exts.contains(info.suffix().toLower())
+                || info.absolutePath() == root) { skipped++; continue; }
+        if (QFile::copy(src, uniqueDest(root, info.fileName()))) landed++;
+        else skipped++;
+    }
+    m_status = landed > 0
+        ? QStringLiteral("imported %1 photo(s) into ~/Pictures%2.")
+              .arg(landed)
+              .arg(skipped ? QStringLiteral(" (%1 skipped)").arg(skipped)
+                           : QString())
+        : QStringLiteral("nothing imported — drop image files that are not already in ~/Pictures.");
+    QString message = m_status;
+    refresh();
+    m_status = message;
+    emit changed();
+    return landed;
+}
+QString PhotosBackend::copyToAlbum(const QString& path, const QString& albumPath) {
+    QFileInfo info(path);
+    if (!info.isFile() || !QFileInfo(albumPath).isDir()) {
+        m_status = QStringLiteral("could not add %1 to that album.")
+                       .arg(info.fileName());
+        emit changed(); return QString();
+    }
+    if (info.absolutePath() == albumPath) {
+        m_status = QStringLiteral("%1 is already in that album.").arg(info.fileName());
+        emit changed(); return QString();
+    }
+    QString dest = uniqueDest(albumPath, info.fileName());
+    if (!QFile::copy(path, dest)) {
+        m_status = QStringLiteral("could not copy %1 into %2.")
+                       .arg(info.fileName(), QFileInfo(albumPath).fileName());
+        emit changed(); return QString();
+    }
+    refresh();
+    m_status = QStringLiteral("added %1 to %2 (copy; original kept).")
+                   .arg(info.fileName(), QFileInfo(albumPath).fileName());
+    emit changed();
+    return dest;
+}
+bool PhotosBackend::revealInFolder(const QString& path) {
+    return QDesktopServices::openUrl(
+        QUrl::fromLocalFile(QFileInfo(path).absolutePath()));
+}
