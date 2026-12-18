@@ -1,5 +1,6 @@
 #include "backend.h"
 #include <QClipboard>
+#include <QRegularExpression>
 #include <QGuiApplication>
 #include <QHash>
 #include <QJsonArray>
@@ -368,6 +369,80 @@ QStringList CalcBackend::evaluateNotes(const QString& text, bool degrees) {
                     if (expr.toLower().contains(it.key()))
                         hasDigitOrVar = true;
             if (!expr.isEmpty() && hasDigitOrVar) {
+                // Unit conversion inside Math Notes:
+                // "5 km in mi", "trip = 120 km/h to mph",
+                // "100 \u00b0C in \u00b0F". Same exact factor table as
+                // Convert mode; both units must share a category,
+                // otherwise the line stays a note (never guessed).
+                static const QRegularExpression convRe(
+                    QStringLiteral("^(.+?)\\s+([A-Za-z\\x{00b0}][A-Za-z0-9\\x{00b0}/]*)"
+                                   "\\s+(?:in|to)\\s+"
+                                   "([A-Za-z\\x{00b0}][A-Za-z0-9\\x{00b0}/]*)$"),
+                    QRegularExpression::CaseInsensitiveOption);
+                const auto cm = convRe.match(expr);
+                bool converted = false;
+                if (cm.hasMatch()) {
+                    auto lookup = [](const QString& raw, QString& cat,
+                                     const Unit*& unit) {
+                        static const QHash<QString, QString> alias{
+                            {"celsius", "\u00b0C"}, {"fahrenheit", "\u00b0F"},
+                            {"kelvin", "K"}, {"kilometres", "km"},
+                            {"kilometers", "km"}, {"metres", "m"},
+                            {"meters", "m"}, {"miles", "mi"},
+                            {"inches", "in"}, {"feet", "ft"},
+                            {"grams", "g"}, {"kilograms", "kg"},
+                            {"litres", "L"}, {"liters", "L"},
+                            {"hours", "h"}, {"minutes", "min"},
+                            {"seconds", "s"}, {"days", "day"},
+                            {"weeks", "week"}, {"years", "year"}};
+                        const QString want = alias.value(raw.toLower(), raw);
+                        const Unit* ci = nullptr;
+                        QString ciCat;
+                        int ciHits = 0;
+                        for (auto it = table().cbegin();
+                             it != table().cend(); ++it)
+                            for (const Unit& u : it.value()) {
+                                if (u.symbol == want) {
+                                    cat = it.key(); unit = &u; return true;
+                                }
+                                if (u.symbol.compare(want,
+                                        Qt::CaseInsensitive) == 0) {
+                                    ci = &u; ciCat = it.key(); ++ciHits;
+                                }
+                            }
+                        if (ciHits == 1) {
+                            cat = ciCat; unit = ci; return true;
+                        }
+                        return false;
+                    };
+                    QString fromCat, toCat;
+                    const Unit *fromU = nullptr, *toU = nullptr;
+                    if (lookup(cm.captured(2), fromCat, fromU)
+                            && lookup(cm.captured(3), toCat, toU)
+                            && fromCat == toCat) {
+                        Parser p;
+                        p.s = cm.captured(1); p.degrees = degrees;
+                        p.ans = m_ans; p.hasAns = m_hasAns; p.vars = vars;
+                        const double v = p.expr(); p.ws();
+                        if (p.ok && p.i == p.s.size()
+                                && std::isfinite(v)) {
+                            const double result =
+                                fromCat == QStringLiteral("Temperature")
+                                ? fromCelsius(toCelsius(v, fromU->symbol),
+                                              toU->symbol)
+                                : v * fromU->factor / toU->factor;
+                            if (std::isfinite(result)) {
+                                if (!assign.isEmpty())
+                                    vars.insert(assign, result);
+                                answer = QStringLiteral("= ")
+                                    + format(result) + QLatin1Char(' ')
+                                    + toU->symbol;
+                                converted = true;
+                            }
+                        }
+                    }
+                }
+                if (converted) { out << answer; continue; }
                 Parser p;
                 p.s = expr; p.degrees = degrees;
                 p.ans = m_ans; p.hasAns = m_hasAns; p.vars = vars;
