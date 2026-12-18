@@ -157,3 +157,127 @@ GlassWindow {
             MouseArea { anchors.fill: parent; anchors.margins: -4
                         onClicked: tr.chevronClicked() } }
         Text { anchors.left: parent.left
+               anchors.leftMargin: tr.isCategory ? 21 : 34
+               anchors.verticalCenter: parent.verticalCenter
+               text: tr.label
+               color: tr.selected ? "white" : Theme.text
+               font.family: Theme.font; font.pixelSize: 12
+               font.weight: tr.isCategory ? Font.DemiBold : Font.Normal }
+        MouseArea { id: trArea; anchors.fill: parent; hoverEnabled: true
+                    z: -1; onClicked: tr.clicked() }
+        Accessible.role: Accessible.ListItem; Accessible.name: tr.label
+    }
+
+    // Floating tree sidebar; traffic lights live inside it.
+    GlassSidebar { id: sidebar
+                 anchors.top: parent.top; anchors.bottom: parent.bottom
+                 anchors.left: parent.left; anchors.margins: 8
+                 width: 248
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
+                        anchors.top: parent.top; anchors.topMargin: 14; z: 2
+                        onCloseClicked: win.close()
+                        onMinimiseClicked: win.showMinimized()
+                        onZoomClicked: win.toggleMaximised() }
+        Flickable { anchors.fill: parent; clip: true
+                    contentHeight: treeCol.implicitHeight + 24
+                    boundsBehavior: Flickable.StopAtBounds
+            Column { id: treeCol
+                     anchors.left: parent.left; anchors.right: parent.right
+                     anchors.leftMargin: 8; anchors.rightMargin: 8
+                     y: 44; spacing: 1
+                Repeater { model: About.tree
+                    delegate: Column { id: cat
+                        required property var modelData
+                        required property int index
+                        width: parent ? parent.width : 232; spacing: 1
+                        TreeRow { label: cat.modelData.name; isCategory: true
+                            isExpanded: win.expanded[cat.modelData.name] === true
+                            selected: win.catIndex === cat.index
+                                      && win.childName.length === 0
+                            onClicked: win.select(cat.index, "")
+                            onChevronClicked: win.toggleExpand(cat.modelData.name) }
+                        Column { visible: height > 1; clip: true
+                                 opacity: win.expanded[cat.modelData.name] === true
+                                          ? 1 : 0
+                                 height: win.expanded[cat.modelData.name] === true
+                                         ? implicitHeight : 0
+                                 Behavior on height { NumberAnimation {
+                                     duration: Theme.springMs
+                                     easing.type: Easing.OutCubic } }
+                                 Behavior on opacity { NumberAnimation {
+                                     duration: Theme.fadeMs } }
+                                 width: parent.width; spacing: 1
+                            Repeater { model: cat.modelData.children
+                                delegate: TreeRow { id: childRow
+                                    required property var modelData
+                                    label: childRow.modelData.name
+                                    selected: win.catIndex === cat.index
+                                              && win.childName
+                                                 === childRow.modelData.name
+                                    onClicked: win.select(cat.index,
+                                                          childRow.modelData.name) } } } } } } }
+
+    }
+
+    // Right: device title, overview rows, breadcrumb.
+    Item { id: content
+           x: sidebar.x + sidebar.width + 8; y: 0
+           width: parent.width - x; height: parent.height
+        Text { anchors.top: parent.top; anchors.topMargin: 16
+               anchors.left: parent.left; anchors.leftMargin: 24
+               text: About.deviceName; color: Theme.text
+               font.family: Theme.font; font.pixelSize: Theme.fontSize
+               font.weight: Font.DemiBold }
+        Text { anchors.top: parent.top; anchors.topMargin: 17
+               anchors.left: parent.left
+               anchors.leftMargin: 24 + About.deviceName.length * 8 + 12
+               text: qsTr("Vision OS by Open Horizon Lab")
+               color: Theme.muted
+               font.family: Theme.font; font.pixelSize: Theme.callout }
+        Text { anchors.top: parent.top; anchors.topMargin: 17
+               anchors.right: parent.right; anchors.rightMargin: 104
+               visible: opacity > 0.01; opacity: win.copied ? 1 : 0
+               Behavior on opacity { NumberAnimation {
+                   duration: Theme.fadeMs } }
+               text: qsTr("Report copied"); color: Theme.accent
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               font.weight: Font.DemiBold }
+        GlassGroup { anchors.top: parent.top; anchors.topMargin: 10
+                     anchors.right: parent.right; anchors.rightMargin: 16
+            GlyphButton { id: refreshBtn; glyph: "refresh"
+                          label: qsTr("Refresh")
+                          onClicked: { refreshBtn.spin += 360
+                                       About.refresh(); win.copied = false } }
+            GlyphButton { glyph: win.copied ? "check" : "copy"
+                          label: qsTr("Copy report"); selected: win.copied
+                          onClicked: { win.copied = About.copySummary()
+                                       if (win.copied) copiedTimer.restart() } } }
+        Flickable { anchors.top: parent.top; anchors.topMargin: 52
+                    anchors.bottom: breadcrumb.top
+                    anchors.left: parent.left; anchors.right: parent.right
+                    clip: true; contentHeight: rowsCol.implicitHeight + 32
+                    boundsBehavior: Flickable.StopAtBounds
+            Column { id: rowsCol
+                     SequentialAnimation { id: rowsFade
+                         NumberAnimation { target: rowsCol; property: "opacity"
+                                           to: 0.3; duration: Theme.fadeMs / 2 }
+                         NumberAnimation { target: rowsCol; property: "opacity"
+                                           to: 1; duration: Theme.fadeMs } }
+                     anchors.left: parent.left; anchors.right: parent.right
+                     anchors.leftMargin: 24; anchors.rightMargin: 24
+                     y: 4; spacing: 4
+                Text { text: (win.currentNode ? win.currentNode.name : "")
+                             + (win.childName.length === 0
+                                ? qsTr(" Overview:") : ":")
+                       color: Theme.text; font.family: Theme.font
+                       font.pixelSize: 12; font.weight: Font.DemiBold
+                       bottomPadding: 6 }
+                Repeater { model: win.currentNode ? win.currentNode.rows : []
+                    delegate: Row { id: kv
+                        required property var modelData
+                        width: parent ? parent.width : 560; spacing: 12
+                        Text { width: 168; horizontalAlignment: Text.AlignLeft
+                               text: kv.modelData.label + ":"
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 12 }
+                        Text { width: parent.width - 180
