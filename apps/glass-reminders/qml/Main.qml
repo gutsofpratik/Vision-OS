@@ -33,9 +33,14 @@ GlassWindow {
         Theme.reduceMotion = Prefs.reduceMotion
         var st = Reminders.initialState()
         if (st === "new") win.openInspector(null)
-        else if (st === "inspector") {
+        else if (st === "inspector" || st === "subtasks") {
             var rows = Reminders.filtered("all", "", "")
-            if (rows.length > 0) win.openInspector(rows[0])
+            var pick = null
+            if (st === "subtasks")
+                for (var i = 0; i < rows.length; ++i)
+                    if (rows[i].subtaskTotal > 0) { pick = rows[i]; break }
+            if (!pick && rows.length > 0) pick = rows[0]
+            if (pick) win.openInspector(pick)
             else win.openInspector(null) }
         else if (st === "today" || st === "scheduled" || st === "all"
                  || st === "flagged" || st === "completed")
@@ -61,13 +66,17 @@ GlassWindow {
     property string editRepeat: "Never"
     property string editEarly: "None"
     property string sortMode: "due"   // due | title | priority
+    property string editingSubtaskId: ""  // inline rename in inspector
+    property bool focusSubtaskOnOpen: false
     property string ctxId: ""
     property real ctxX: 0; property real ctxY: 0; property bool ctxOpen: false
     property bool clearConfirmOpen: false
     property string pendingDeleteId: ""
     property string pendingDeleteTitle: ""
+    property int pendingDeleteSubtasks: 0
     function askDelete(id, title) {
         win.pendingDeleteId = id; win.pendingDeleteTitle = title || ""
+        win.pendingDeleteSubtasks = Reminders.subtasks(id).length
         deleteDialog.open()
     }
 
@@ -149,8 +158,30 @@ GlassWindow {
         locationField.text = item ? (item.location || "") : ""
         tagsField.text = item ? (item.tags || "") : ""
         urlField.text = item ? (item.url || "") : ""
+        win.editingSubtaskId = ""
+        subtaskField.text = ""
         win.inspectorOpen = true
-        titleField.forceActiveFocus()
+        if (win.focusSubtaskOnOpen && item) {
+            win.focusSubtaskOnOpen = false
+            subtaskField.forceActiveFocus()
+        } else {
+            win.focusSubtaskOnOpen = false
+            titleField.forceActiveFocus()
+        }
+    }
+    // Live subtasks of the reminder in the inspector; callers bind
+    // through Reminders.items so any backend change re-reads them.
+    function inspectorSubtasks() {
+        return win.editingId.length > 0
+            ? Reminders.subtasks(win.editingId) : []
+    }
+    function addSubtaskFromField() {
+        if (win.editingId.length === 0) return
+        var title = subtaskField.text.trim()
+        if (title.length === 0) return
+        Reminders.addSubtask(win.editingId, title)
+        if (!Reminders.error) subtaskField.text = ""
+        subtaskField.forceActiveFocus()
     }
     function composedDue() {
         if (!win.editDateOn) return ""
@@ -272,6 +303,7 @@ GlassWindow {
     Shortcut { sequence: "Escape"
                enabled: (win.ctxOpen || win.inspectorOpen
                          || win.listEditorOpen)
+                        && win.editingSubtaskId.length === 0
                         && !deleteDialog.shown && !clearDialog.shown
                onActivated: { win.ctxOpen = false; win.inspectorOpen = false
                               win.listEditorOpen = false
@@ -543,9 +575,10 @@ GlassWindow {
                                                             === parent.modelData
                                                    name: "check"
                                                    width: 13; height: 13
-                                                   color: ["#ffd60a", "#64d2ff",
-                                                           "#ff9f0a", "#30d158"]
-                                                       .indexOf(parent.modelData) >= 0
+                                                   color: parent.modelData === "#ffd60a"
+                                                       || parent.modelData === "#64d2ff"
+                                                       || parent.modelData === "#ff9f0a"
+                                                       || parent.modelData === "#30d158"
                                                        ? "#1c1c20" : "white" }
                                             MouseArea { id: swatchArea
                                                 anchors.fill: parent
@@ -792,6 +825,14 @@ GlassWindow {
                                                        color: Theme.muted
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.callout }
+                                                Text { visible: remRow.modelData.subtaskTotal > 0
+                                                       text: qsTr("%1/%2 subtasks")
+                                                           .arg(remRow.modelData.subtaskDone)
+                                                           .arg(remRow.modelData.subtaskTotal)
+                                                       color: remRow.modelData.subtaskOpen === 0
+                                                           ? Theme.accent : Theme.muted
+                                                       font.family: Theme.font
+                                                       font.pixelSize: Theme.callout }
                                                 Row { visible: win.mode !== "list"
                                                       spacing: 4
                                                     Rectangle { width: 8; height: 8
@@ -803,7 +844,26 @@ GlassWindow {
                                                            font.family: Theme.font
                                                            font.pixelSize: Theme.callout
                                                            width: Math.min(implicitWidth, 110)
-                                                           elide: Text.ElideRight } } } }
+                                                           elide: Text.ElideRight } } }
+                                            Item { visible: remRow.modelData.subtaskTotal > 0
+                                                   width: Math.min(parent.width, 180)
+                                                   height: 9
+                                            Rectangle { anchors.bottom: parent.bottom
+                                                        width: parent.width
+                                                        height: 3; radius: 1.5
+                                                        color: Theme.separator
+                                                Rectangle { height: parent.height
+                                                            radius: parent.radius
+                                                            color: remRow.modelData.listColor
+                                                            width: remRow.modelData.subtaskTotal > 0
+                                                                ? parent.width
+                                                                  * remRow.modelData.subtaskDone
+                                                                  / remRow.modelData.subtaskTotal
+                                                                : 0
+                                                            Behavior on width { NumberAnimation {
+                                                                duration: Theme.fadeMs
+                                                                easing.type: Easing.OutCubic } } } } }
+                                        }
                                         Row { anchors.right: parent.right
                                               anchors.rightMargin: 8
                                               anchors.top: parent.top
@@ -902,6 +962,164 @@ GlassWindow {
                                 anchors.rightMargin: 10
                                 anchors.verticalCenter: parent.verticalCenter
                                 placeholder: qsTr("Add a note") } } }
+                    GroupedSection { title: qsTr("Subtasks")
+                        Column { width: parent.width; spacing: 0
+                                 topPadding: 6; bottomPadding: 10
+                            Text { visible: win.creating
+                                   anchors.left: parent.left
+                                   anchors.leftMargin: 10
+                                   width: parent.width - 20; wrapMode: Text.Wrap
+                                   text: qsTr("Save the reminder first, then add subtasks here.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            Text { visible: !win.creating
+                                              && subRepeater.count === 0
+                                   anchors.left: parent.left
+                                   anchors.leftMargin: 10
+                                   width: parent.width - 20
+                                   text: qsTr("No subtasks yet.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            Repeater { id: subRepeater
+                                model: { Reminders.items
+                                         return win.inspectorSubtasks() }
+                                Item { id: subRow
+                                    required property var modelData
+                                    required property int index
+                                    width: parent.width; height: 32
+                                    MouseArea { id: subHover
+                                                anchors.fill: parent
+                                                hoverEnabled: true; z: -1 }
+                                    Rectangle {
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 10
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        width: 18; height: 18; radius: 9
+                                        color: subRow.modelData.done
+                                            ? Theme.accent : "transparent"
+                                        border.color: Theme.accent
+                                        border.width: 1.5
+                                        GlassIcon { anchors.centerIn: parent
+                                               visible: subRow.modelData.done
+                                               name: "check"
+                                               width: 11; height: 11
+                                               color: "white" }
+                                        MouseArea { anchors.fill: parent
+                                            anchors.margins: -5
+                                            onClicked: Reminders.toggleSubtask(
+                                                win.editingId,
+                                                subRow.modelData.id) }
+                                        Accessible.role: Accessible.CheckBox
+                                        Accessible.name: subRow.modelData.title
+                                        Accessible.checked: subRow.modelData.done }
+                                    Text { visible: win.editingSubtaskId
+                                                    !== subRow.modelData.id
+                                           anchors.left: parent.left
+                                           anchors.leftMargin: 36
+                                           anchors.right: parent.right
+                                           anchors.rightMargin: 78
+                                           anchors.verticalCenter: parent.verticalCenter
+                                           text: subRow.modelData.title
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.strikeout: subRow.modelData.done
+                                           opacity: subRow.modelData.done ? 0.55 : 1
+                                           elide: Text.ElideRight
+                                        MouseArea { anchors.fill: parent
+                                            onDoubleClicked:
+                                                win.editingSubtaskId
+                                                    = subRow.modelData.id } }
+                                    GlassTextField {
+                                        visible: win.editingSubtaskId
+                                                 === subRow.modelData.id
+                                        anchors.left: parent.left
+                                        anchors.leftMargin: 36
+                                        anchors.right: parent.right
+                                        anchors.rightMargin: 78
+                                        anchors.verticalCenter: parent.verticalCenter
+                                        text: subRow.modelData.title
+                                        onVisibleChanged: if (visible)
+                                                              forceActiveFocus()
+                                        onAccepted: {
+                                            Reminders.renameSubtask(
+                                                win.editingId,
+                                                subRow.modelData.id, text)
+                                            if (!Reminders.error)
+                                                win.editingSubtaskId = "" }
+                                        Keys.onEscapePressed:
+                                            win.editingSubtaskId = "" }
+                                    Row { anchors.right: parent.right
+                                          anchors.rightMargin: 4
+                                          anchors.verticalCenter: parent.verticalCenter
+                                          spacing: 0
+                                          opacity: subHover.containsMouse ? 1 : 0
+                                          Behavior on opacity { NumberAnimation {
+                                              duration: Theme.fadeMs } }
+                                        GlassIconButton {
+                                            icon: "chevron-down"
+                                            label: qsTr("Move up")
+                                            rotation: 180
+                                            implicitWidth: 24
+                                            implicitHeight: 24
+                                            enabled: subRow.index > 0
+                                            onClicked: Reminders.moveSubtask(
+                                                win.editingId,
+                                                subRow.modelData.id, -1) }
+                                        GlassIconButton {
+                                            icon: "chevron-down"
+                                            label: qsTr("Move down")
+                                            implicitWidth: 24
+                                            implicitHeight: 24
+                                            enabled: subRow.index
+                                                     < subRepeater.count - 1
+                                            onClicked: Reminders.moveSubtask(
+                                                win.editingId,
+                                                subRow.modelData.id, 1) }
+                                        GlassIconButton {
+                                            icon: "x"
+                                            label: qsTr("Delete subtask")
+                                            implicitWidth: 24
+                                            implicitHeight: 24
+                                            onClicked: Reminders.removeSubtask(
+                                                win.editingId,
+                                                subRow.modelData.id) } } } }
+                            Item { visible: !win.creating
+                                              && subRepeater.count > 0
+                                   width: parent.width; height: 30
+                                Text { anchors.left: parent.left
+                                       anchors.leftMargin: 10
+                                       anchors.verticalCenter: parent.verticalCenter
+                                       text: { Reminders.items
+                                               var s = win.inspectorSubtasks()
+                                               var d = 0
+                                               for (var i = 0; i < s.length; ++i)
+                                                   if (s[i].done) ++d
+                                               return qsTr("%1 of %2 completed")
+                                                   .arg(d).arg(s.length) }
+                                       color: Theme.muted
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.callout }
+                                GlassButton { anchors.right: parent.right
+                                              anchors.rightMargin: 10
+                                              anchors.verticalCenter: parent.verticalCenter
+                                              label: qsTr("Clear Completed")
+                                              onClicked:
+                                                  Reminders.clearCompletedSubtasks(
+                                                      win.editingId) } }
+                            Row { visible: !win.creating
+                                  anchors.left: parent.left
+                                  anchors.leftMargin: 10
+                                  width: parent.width - 20; spacing: 8
+                                  topPadding: 4
+                                GlassTextField { id: subtaskField
+                                    width: parent.width - 40
+                                    placeholder: qsTr("Add subtask")
+                                    onAccepted: win.addSubtaskFromField() }
+                                GlassGroup {
+                                    GlassIconButton { icon: "plus"
+                                        label: qsTr("Add subtask")
+                                        onClicked: win.addSubtaskFromField() } } } } }
                     GroupedSection { title: qsTr("Date & Time")
                         Column { width: parent.width; spacing: 8
                                  topPadding: 10; bottomPadding: 10
@@ -1114,8 +1332,8 @@ GlassWindow {
                 onClicked: win.ctxOpen = false }
     GlassPanel { visible: win.ctxOpen; z: 200
         x: Math.min(win.ctxX, win.width - 216)
-        y: Math.min(win.ctxY, win.height - 170)
-        width: 208; height: 150; radius: Theme.radiusMenu; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        y: Math.min(win.ctxY, win.height - 204)
+        width: 208; height: 184; radius: Theme.radiusMenu; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
         border.color: Theme.hairline; border.width: 1
         opacity: win.ctxOpen ? 1 : 0; scale: win.ctxOpen ? 1 : 0.96
         transformOrigin: Item.TopLeft
@@ -1125,6 +1343,7 @@ GlassWindow {
         Column { anchors.fill: parent; anchors.margins: 6; spacing: 2
             Repeater { model: [
                     { label: qsTr("Open Details"), id: "open" },
+                    { label: qsTr("Add Subtask…"), id: "subtask" },
                     { label: qsTr("Flag / Unflag"), id: "flag" },
                     { label: qsTr("Complete / Reopen"), id: "done" },
                     { label: qsTr("Delete Reminder"), id: "delete" } ]
@@ -1151,6 +1370,8 @@ GlassWindow {
                                     if (rows2[q].id === win.ctxId) t = rows2[q].title
                                 win.askDelete(win.ctxId, t) }
                             else {
+                                if (ctxRow.modelData.id === "subtask")
+                                    win.focusSubtaskOnOpen = true
                                 var rows = Reminders.filtered("all", "", "")
                                 for (var i = 0; i < rows.length; ++i)
                                     if (rows[i].id === win.ctxId)
@@ -1163,7 +1384,10 @@ GlassWindow {
         title: win.pendingDeleteTitle.length > 0
                ? qsTr("Delete “%1”?").arg(win.pendingDeleteTitle)
                : qsTr("Delete this reminder?")
-        message: qsTr("This cannot be undone.")
+        message: win.pendingDeleteSubtasks > 0
+            ? qsTr("Its %1 subtask(s) are deleted too. This cannot be undone.")
+                  .arg(win.pendingDeleteSubtasks)
+            : qsTr("This cannot be undone.")
         confirmLabel: qsTr("Delete"); cancelLabel: qsTr("Cancel")
         onConfirmed: {
             Reminders.removeItem(win.pendingDeleteId)
