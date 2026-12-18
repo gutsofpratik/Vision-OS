@@ -4,6 +4,7 @@
 #include <QDBusAbstractAdaptor>
 #include <QDBusConnection>
 #include <QRegularExpression>
+#include <QProcess>
 #include <QSettings>
 #include <QStandardPaths>
 
@@ -174,6 +175,9 @@ NotificationServer::AppPolicy NotificationServer::appPolicy(
     pol.previews = get(QStringLiteral("show-previews"), QString()).toString();
     pol.grouping = get(QStringLiteral("notification-grouping"),
                        QStringLiteral("Automatic")).toString();
+    pol.badge = get(QStringLiteral("badge-app-icon"), true).toBool();
+    pol.sound = get(QStringLiteral("play-sound-for-notifications"),
+                    true).toBool();
     return pol;
 }
 
@@ -195,7 +199,8 @@ QVariantMap NotificationServer::toMap(const Item& it, bool forLock) const {
             {QStringLiteral("actions"), it.actions},
             {QStringLiteral("time"), time},
             {QStringLiteral("urgency"), it.urgency},
-            {QStringLiteral("grouping"), it.grouping}};
+            {QStringLiteral("grouping"), it.grouping},
+            {QStringLiteral("sound"), it.sound}};
 }
 
 QVariantList NotificationServer::items() const {
@@ -224,6 +229,12 @@ int NotificationServer::count() const {
     int n = 0;
     for (const Item& it : m_items)
         if (it.snoozedUntilMs == 0 && it.showCentre) ++n;
+    return n;
+}
+int NotificationServer::badgeCount() const {
+    int n = 0;
+    for (const Item& it : m_items)
+        if (it.snoozedUntilMs == 0 && it.showCentre && it.badge) ++n;
     return n;
 }
 int NotificationServer::snoozedCount() const {
@@ -276,6 +287,8 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
     item.appTimeSensitive = pol.timeSensitive;
     item.previews = pol.previews;
     item.grouping = pol.grouping;
+    item.badge = pol.badge;
+    item.sound = pol.sound;
     const int timeout = expireTimeoutMs < 0 ? 6000 : expireTimeoutMs;
     item.bannerDeadlineMs = pol.style == QLatin1String("Persistent")
         ? 0
@@ -294,7 +307,10 @@ uint NotificationServer::notify(const QString& appName, uint replacesId,
         }
     }
     emit itemsChanged();
-    if (item.showDesktop && breakthrough(item)) addBanner(item.id);
+    if (breakthrough(item)) {
+        if (item.showDesktop) addBanner(item.id);
+        speakAnnouncement(item);
+    }
     return item.id;
 }
 
@@ -379,6 +395,53 @@ bool NotificationServer::breakthrough(const Item& it) const {
         return true;
     return false;
 }
+// Settings > Accessibility > Spoken Content: speak the summary of
+// a notification that breaks through Focus. Voice/rate come from
+// the same shared a11y/* store Settings writes; no speech tool
+// installed = silent (the row detail names the tools).
+void NotificationServer::speakAnnouncement(const Item& it) const {
+    QSettings shared(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-ui"));
+    if (!shared.value(QStringLiteral(
+                          "a11y/a11y-speech-speak-announcements"),
+                      false).toBool())
+        return;
+    QString text = it.summary.trimmed();
+    if (text.isEmpty()) text = it.body.trimmed();
+    if (text.isEmpty()) return;
+    if (text.size() > 200) text = text.left(200);
+    const double rate = qBound(0.0,
+        shared.value(QStringLiteral("a11y/a11y-speech-speaking-rate"),
+                     0.5).toDouble(), 1.0);
+    const QString voice = shared.value(
+        QStringLiteral("a11y/a11y-speech-system-voice"),
+        QStringLiteral("Default")).toString();
+    const QString lang = voice == QStringLiteral("Hindi")
+            ? QStringLiteral("hi")
+        : voice == QStringLiteral("Marathi") ? QStringLiteral("mr")
+                                             : QString();
+    const QString spd = QStandardPaths::findExecutable(
+        QStringLiteral("spd-say"));
+    if (!spd.isEmpty()) {
+        QStringList args{QStringLiteral("-r"),
+                         QString::number(int(rate * 200 - 100))};
+        if (!lang.isEmpty()) args << QStringLiteral("-l") << lang;
+        args << text;
+        QProcess::startDetached(spd, args);
+        return;
+    }
+    for (const QString& tool :
+         {QStringLiteral("espeak-ng"), QStringLiteral("espeak")}) {
+        const QString exe = QStandardPaths::findExecutable(tool);
+        if (exe.isEmpty()) continue;
+        QStringList args{QStringLiteral("-s"),
+                         QString::number(int(80 + rate * 240))};
+        if (!lang.isEmpty()) args << QStringLiteral("-v") << lang;
+        args << text;
+        QProcess::startDetached(exe, args);
+        return;
+    }
+}
 void NotificationServer::reloadFocus() {
     {
         static QString policyStamp;
@@ -410,13 +473,17 @@ void NotificationServer::reloadFocus() {
                         || pol.lock != it.showLock
                         || pol.timeSensitive != it.appTimeSensitive
                         || pol.previews != it.previews
-                        || pol.grouping != it.grouping) {
+                        || pol.grouping != it.grouping
+                        || pol.badge != it.badge
+                        || pol.sound != it.sound) {
                         it.showDesktop = desktop;
                         it.showCentre = pol.centre;
                         it.showLock = pol.lock;
                         it.appTimeSensitive = pol.timeSensitive;
                         it.previews = pol.previews;
                         it.grouping = pol.grouping;
+                        it.badge = pol.badge;
+                        it.sound = pol.sound;
                         itemsDirty = true;
                     }
                     if (!it.showDesktop
