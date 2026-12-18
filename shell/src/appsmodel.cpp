@@ -136,3 +136,60 @@ QVariantList AppsModel::searchFiles(const QString& query,int limit) const {
             if(item.fileName().startsWith(QLatin1Char('.'))) continue;
             if(item.fileName().contains(q,Qt::CaseInsensitive)){
                 out.push_back(QVariantMap{{QStringLiteral("name"),item.fileName()},
+                    {QStringLiteral("path"),item.absoluteFilePath()},
+                    {QStringLiteral("detail"),item.absolutePath()},
+                    {QStringLiteral("isDir"),item.isDir()}});
+                if(out.size()>=limit) return;
+            }
+            if(item.isDir()) walk(item.absoluteFilePath(),depth+1);
+        }
+    };
+    for(const QString& root:roots){
+        walk(root,0);
+        if(out.size()>=limit) break;
+    }
+    return out;
+}
+bool AppsModel::openPath(const QString& path) const {
+    if(path.isEmpty()||!QFileInfo::exists(path)) return false;
+    return QDesktopServices::openUrl(QUrl::fromLocalFile(path));
+}
+bool AppsModel::launchExec(const QString& exec,bool terminal) const {
+    QString cmd=exec;
+    // Strip freedesktop field codes (%f %F %u %U %i %c %k ...).
+    cmd.remove(QRegularExpression(QStringLiteral("%[fFuUdDnNickvm]")));
+    QStringList parts=QProcess::splitCommand(cmd.trimmed());
+    if(parts.isEmpty()) return false;
+    if(terminal){ parts.prepend(QStringLiteral("-e")); parts.prepend(QStringLiteral("konsole")); }
+    return QProcess::startDetached(parts.takeFirst(),parts);
+}
+bool AppsModel::launch(int row) const {
+    if(row<0||row>=m_apps.size()) return false;
+    return launchExec(m_apps[row].exec,m_apps[row].terminal);
+}
+static QSet<QString> runningComms(){
+    QSet<QString> out;
+    for(const QString& d: QDir(QStringLiteral("/proc")).entryList(QDir::Dirs|QDir::NoDotAndDotDot)){
+        bool ok=false; d.toInt(&ok); if(!ok) continue;
+        QFile f(QStringLiteral("/proc/")+d+QStringLiteral("/comm"));
+        if(f.open(QIODevice::ReadOnly)) out.insert(QString::fromUtf8(f.readAll()).trimmed());
+    }
+    return out;
+}
+QVariantList AppsModel::dock() const {
+    const QSet<QString> running = runningComms();
+    // Pinned Dock: first-party Glass apps in macOS-like order, only if installed.
+    static const QStringList pinned = {QStringLiteral("glass-files"),QStringLiteral("glass-settings"),
+        QStringLiteral("glass-terminal"),QStringLiteral("glass-text"),QStringLiteral("glass-calculator"),
+        QStringLiteral("glass-photos"),QStringLiteral("glass-store"),QStringLiteral("glass-monitor")};
+    QVariantList out;
+    for (const QString& bin : pinned)
+        for (const auto& a : m_apps)
+            if (a.exec.split(QLatin1Char(' ')).first().endsWith(bin)) {
+                out.push_back(QVariantMap{{QStringLiteral("name"),a.name},
+                    {QStringLiteral("exec"),a.exec},{QStringLiteral("icon"),a.icon},
+                    {QStringLiteral("running"),running.contains(bin)}});
+                break;
+            }
+    return out;
+}
