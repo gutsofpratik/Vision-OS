@@ -402,8 +402,8 @@ GlassWindow {
             anchors.verticalCenter: parent.verticalCenter
             width: Math.min(implicitWidth, parent.width * 0.42)
             elide: Text.ElideRight; horizontalAlignment: Text.AlignRight
-            text: win.selectedRows.length > 0
-                  ? qsTr("%1 of %2 selected").arg(win.selectedRows.length).arg(win.activeModel.count)
+            text: win.activePaneItem.selectedCount > 0
+                  ? qsTr("%1 of %2 selected").arg(win.activePaneItem.selectedCount).arg(win.activeModel.count)
                     + (win.activeModel.selectionSummary(win.selectedRows).length > 0
                        ? ", " + win.activeModel.selectionSummary(win.selectedRows) : "")
                   : qsTr("%1 items").arg(win.activeModel.count)
@@ -864,8 +864,8 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+3"; onActivated: { win.activeModel.clearTag(); win.activeModel.viewMode = "columns" } }
     Shortcut { sequence: "Ctrl+4"; onActivated: win.activeModel.viewMode = "gallery" }
     Shortcut { sequence: "Ctrl+A"; onActivated: win.selectAll() }
-    Shortcut { sequence: "Ctrl+C"; onActivated: if (win.selected >= 0) win.activeModel.copyPaths(win.selectedPaths(), false) }
-    Shortcut { sequence: "Ctrl+X"; onActivated: if (win.selected >= 0) win.activeModel.copyPaths(win.selectedPaths(), true) }
+    Shortcut { sequence: "Ctrl+C"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), false) }
+    Shortcut { sequence: "Ctrl+X"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPaths(win.selectedPaths(), true) }
     Shortcut { sequence: "Ctrl+V"; onActivated: { win.activeModel.pasteHere(); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+D"; onActivated: if (win.selected >= 0) { win.activeModel.duplicateIndex(win.selected); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+I"; onActivated: win.inspectorOn = true }
@@ -874,7 +874,7 @@ GlassWindow {
     // it, arrows belong to it) and to any open sheet/dialog/Quick
     // Look — Shortcut otherwise wins over the focused item's Keys.
     Shortcut { sequence: "Delete"; enabled: win.bareKeysLive
-               onActivated: if (win.selected >= 0) { win.activeModel.trashPaths(win.selectedPaths()); win.refreshOtherPane() } }
+               onActivated: if (win.selectedPaths().length > 0) { win.activeModel.trashPaths(win.selectedPaths()); win.refreshOtherPane() } }
     Shortcut { sequence: "Space"; enabled: win.bareKeysLive
                onActivated: if (win.selected >= 0 && !quickLook.visible) quickLook.open() }
     Shortcut { sequence: "Return"; enabled: win.bareKeysLive
@@ -884,7 +884,7 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.focusInput() }
     Shortcut { sequence: "Ctrl+Z"; onActivated: { win.activeModel.undoLast(); win.refreshOtherPane() } }
     Shortcut { sequence: "Ctrl+Shift+G"; onActivated: goToSheet.open() }
-    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selected >= 0) win.activeModel.copyPathText(win.selectedPaths()) }
+    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: if (win.selectedPaths().length > 0) win.activeModel.copyPathText(win.selectedPaths()) }
     Shortcut { sequence: "Down"; enabled: win.bareKeysLive
                onActivated: {
         const n = Math.min(win.activeModel.count - 1, win.selected + 1)
