@@ -588,3 +588,118 @@ Flickable {
                             anchors.leftMargin: 12
                             anchors.rightMargin: 12
                             verticalAlignment: TextInput.AlignVCenter
+                            clip: true; enabled: false
+                            echoMode: TextInput.Normal
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        Text { visible: auHint.text.length === 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Backend pending"); color: Theme.muted
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize } } }
+            Text { width: parent.width; wrapMode: Text.WordWrap
+                   text: qsTr("Creating accounts needs the accounts backend, which is not wired yet. Nothing entered here is saved.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout; lineHeight: 1.18 }
+            Row { anchors.right: parent.right; spacing: 10
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: addUserSheet.close() }
+                GlassButton { label: qsTr("Create User"); primary: true
+                              enabled: false; opacity: 0.45 } } } }
+    GlassSheet { id: changePwSheet; title: qsTr("Change Password")
+        sheetWidth: 460; sheetHeight: 316
+        Component.onCompleted: {
+            changePwSheet.parent = root.Window.contentItem
+            changePwSheet.anchors.fill = changePwSheet.parent }
+        Column { anchors.fill: parent; spacing: 12
+                Row { spacing: 12
+                    Text { text: qsTr("Current password"); color: Theme.text; width: 118
+                           horizontalAlignment: Text.AlignRight
+                           anchors.verticalCenter: parent.verticalCenter
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 232; height: 30; radius: 15
+                        color: Theme.capsule; border.width: 1
+                        border.color: cpCur.activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                        opacity: 0.45
+                        TextInput { id: cpCur; anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true; enabled: false
+                            echoMode: TextInput.Password
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        Text { visible: cpCur.text.length === 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Backend pending"); color: Theme.muted
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize } } }
+                Row { spacing: 12
+                    Text { text: qsTr("New password"); color: Theme.text; width: 118
+                           horizontalAlignment: Text.AlignRight
+                           anchors.verticalCenter: parent.verticalCenter
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 232; height: 30; radius: 15
+                        color: Theme.capsule; border.width: 1
+                        border.color: cpNew.activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                        opacity: 0.45
+                        TextInput { id: cpNew; anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true; enabled: false
+                            echoMode: TextInput.Password
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        Text { visible: cpNew.text.length === 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Backend pending"); color: Theme.muted
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize } } }
+                Row { spacing: 12
+                    Text { text: qsTr("Verify"); color: Theme.text; width: 118
+                           horizontalAlignment: Text.AlignRight
+                           anchors.verticalCenter: parent.verticalCenter
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 232; height: 30; radius: 15
+                        color: Theme.capsule; border.width: 1
+                        border.color: cpNew2.activeFocus ? Theme.accent
+                                                      : Theme.hairline
+                        opacity: 0.45
+                        TextInput { id: cpNew2; anchors.fill: parent
+                            anchors.leftMargin: 12
+                            anchors.rightMargin: 12
+                            verticalAlignment: TextInput.AlignVCenter
+                            clip: true; enabled: false
+                            echoMode: TextInput.Password
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        Text { visible: cpNew2.text.length === 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            text: qsTr("Backend pending"); color: Theme.muted
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize } } }
+            Text { width: parent.width; wrapMode: Text.WordWrap
+                   text: qsTr("Changing your password needs the accounts backend, which is not wired yet. No password is collected here.")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout; lineHeight: 1.18 }
+            Row { anchors.right: parent.right; spacing: 10
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: changePwSheet.close() }
+                GlassButton { label: qsTr("Change Password")
+                              primary: true; enabled: false
+                              opacity: 0.45 } } } }
+}
