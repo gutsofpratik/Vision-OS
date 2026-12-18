@@ -59,6 +59,11 @@ Window {
         if (!win.autoHide) win.revealed = false
         win.folderColour = String(ShellPrefs.sharedGet(
             "customize/appearance-folder-colour", "Automatic"))
+        // Accessibility > Hover text (a11y/*): holding Option
+        // while hovering a Dock icon shows its label large.
+        win.hoverTextOn = win.asBool(ShellPrefs.sharedGet(
+            "a11y/accessibility-hover-text", ""), false)
+        if (!win.hoverTextOn) win.hoverLarge = false
         // Recent-apps membership is read in Apps.dock(); re-read it
         // when the shared store changes (toggle flips live).
         Apps.refreshRunning()
@@ -68,6 +73,8 @@ Window {
     property real pointerX: -9999
     property string hoverLabel: ""
     property real hoverCentre: 0
+    property bool hoverTextOn: false
+    property bool hoverLarge: false
     // Right-click context menu (mac Dock grammar): Open + honest
     // running state for apps; Open + item count + Empty Trash (with
     // a confirm step, it is permanent) for Trash. No pin/quit fakes
@@ -247,7 +254,8 @@ Window {
         else if (!win.tipReady) tipTimer.restart()
     }
     Rectangle { id: tooltip; visible: opacity > 0.01
-        opacity: win.hoverLabel !== "" && win.tipReady
+        opacity: win.hoverLabel !== ""
+                 && (win.tipReady || win.hoverLarge)
                  && win.contextName === "" ? 1 : 0
         scale: win.hoverLabel !== "" ? 1 : 0.94
         transformOrigin: Item.Bottom
@@ -270,15 +278,22 @@ Window {
             damping: Theme.springDamping; epsilon: 0.1 } }
         // Above the magnified icon top, whatever the magnification.
         y: plate.y + (plate.height + win.iconSize) / 2
-           - win.iconSize * win.scaleFor(win.hoverCentre - plate.x) - 30
+           - win.iconSize * win.scaleFor(win.hoverCentre - plate.x)
+           - 30 - (win.hoverLarge ? 22 : 0)
         Behavior on y { enabled: tooltip.opacity > 0.5
                         && !Theme.reduceMotion
             SpringAnimation { spring: Theme.springDock
             damping: Theme.springDamping; epsilon: 0.1 } }
-        width: tipText.implicitWidth + 20; height: 24; radius: 12
+        width: tipText.implicitWidth + (win.hoverLarge ? 36 : 20)
+        height: win.hoverLarge ? 46 : 24
+        radius: height / 2
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
+        Behavior on height { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.fadeMs } }
         Text { id: tipText; anchors.centerIn: parent; text: win.hoverLabel
-               color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout } }
+               color: Theme.text; font.family: Theme.font
+               font.pixelSize: win.hoverLarge ? 28 : Theme.callout
+               font.bold: win.hoverLarge } }
     GlassPanel { id: plate
         anchors.left: parent.left; anchors.right: parent.right
         anchors.bottom: parent.bottom
@@ -301,6 +316,7 @@ Window {
             onHoveredChanged: { if (hovered) win.revealed = true
                                 else { win.pointerX = -9999
                                        win.hoverLabel = ""
+                                       win.hoverLarge = false
                                        hideTimer.restart() } } }
         Timer { id: hideTimer; interval: 700
                 onTriggered: if (!plateHover.hovered) win.revealed = false }
@@ -373,6 +389,10 @@ Window {
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onPositionChanged: mouse => {
+                                win.hoverLarge = win.hoverTextOn
+                                    && (mouse.modifiers
+                                        & Qt.AltModifier) !== 0 }
                             onEntered: { win.hoverLabel = cell.modelData.name
                                 + (cell.modelData.recent === true
                                    ? " (Recent)" : "")
@@ -481,6 +501,10 @@ Window {
                         MouseArea { id: stackMouse; anchors.fill: parent
                             hoverEnabled: true
                             acceptedButtons: Qt.LeftButton | Qt.RightButton
+                            onPositionChanged: mouse => {
+                                win.hoverLarge = win.hoverTextOn
+                                    && (mouse.modifiers
+                                        & Qt.AltModifier) !== 0 }
                             onEntered: {
                                 if (stackCell.modelData === "Trash")
                                     Apps.refreshTrash()
