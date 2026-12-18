@@ -293,3 +293,98 @@ GlassWindow {
                       [[-168,66],[-140,70],[-125,71],[-110,68],[-95,69],[-85,66],[-80,62],[-78,58],[-65,50],[-60,46],[-70,42],[-74,39],[-76,35],[-80,32],[-81,26],[-84,30],[-89,30],[-94,29],[-97,26],[-97,22],[-94,18],[-87,15],[-83,9],[-79,9],[-83,15],[-90,14],[-97,16],[-105,20],[-110,24],[-114,30],[-117,33],[-122,37],[-124,46],[-130,54],[-145,60],[-158,58],[-165,60]],
                       [[-79,9],[-72,12],[-64,10],[-52,5],[-44,-3],[-35,-8],[-39,-15],[-40,-22],[-48,-26],[-52,-33],[-58,-39],[-65,-41],[-65,-47],[-69,-52],[-71,-54],[-74,-50],[-73,-44],[-73,-37],[-71,-30],[-70,-20],[-75,-15],[-79,-8],[-80,-4],[-77,4]],
                       [[-6,35],[10,37],[20,32],[30,31],[34,28],[38,22],[43,12],[48,11],[51,12],[48,5],[42,-2],[40,-10],[38,-20],[35,-26],[31,-29],[26,-34],[19,-35],[16,-29],[14,-22],[12,-15],[13,-5],[9,0],[9,4],[-8,5],[-13,8],[-17,15],[-16,21],[-13,28],[-9,32]],
+                      [[-9,37],[-9,43],[-2,44],[0,46],[-2,49],[2,51],[5,53],[8,55],[10,57],[18,56],[21,59],[28,59],[30,60],[28,66],[32,70],[45,68],[60,69],[75,72],[90,75],[105,77],[120,73],[135,72],[150,70],[165,69],[178,66],[162,60],[156,52],[142,50],[141,45],[135,35],[129,33],[122,31],[121,25],[114,22],[108,15],[107,9],[103,6],[100,8],[98,13],[94,17],[91,22],[88,22],[80,13],[77,8],[72,20],[66,25],[61,25],[57,27],[52,29],[48,30],[50,26],[55,24],[59,22],[55,17],[52,15],[45,12],[43,12],[39,20],[35,28],[34,31],[36,36],[30,36],[27,37],[23,36],[19,40],[15,38],[12,44],[8,44],[3,43],[0,39],[-2,37]],
+                      [[113,-22],[114,-28],[115,-34],[118,-35],[124,-33],[130,-32],[136,-35],[140,-38],[145,-38],[150,-37],[153,-30],[153,-25],[151,-20],[146,-19],[142,-11],[142,-15],[140,-18],[136,-15],[136,-12],[132,-11],[126,-14],[122,-17],[118,-20],[113,-22]],
+                      [[-52,60],[-44,60],[-40,63],[-32,68],[-22,70],[-20,76],[-30,82],[-50,80],[-58,76],[-55,70],[-53,64]],
+                      [[130,31],[133,34],[137,35],[140,36],[141,40],[142,44],[140,45],[138,38],[135,34],[131,33]],
+                      [[-5,50],[-3,53],[-5,55],[-3,58],[-1,57],[0,53],[1,51]]]
+                    ctx.fillStyle = Theme.dark ? "rgba(255,255,255,0.28)"
+                                               : "rgba(0,0,0,0.30)"
+                    for (var i = 0; i < land.length; ++i) {
+                        ctx.beginPath()
+                        for (var j = 0; j < land[i].length; ++j) {
+                            var px = X(land[i][j][0]), py = Y(land[i][j][1])
+                            if (j === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py) }
+                        ctx.closePath(); ctx.fill() }
+                    // Day/night terminator from UTC (subsolar longitude
+                    // approximation; curve only, no fake precision).
+                    var now = new Date()
+                    var utcH = now.getUTCHours() + now.getUTCMinutes() / 60
+                    var subLon = 180 - utcH * 15
+                    ctx.strokeStyle = Theme.dark ? "rgba(255,255,255,0.75)"
+                                                 : "rgba(0,0,0,0.55)"
+                    ctx.lineWidth = 1.4
+                    ctx.beginPath()
+                    for (var x = 0; x <= width; x += 6) {
+                        var lon2 = x / width * 360 - 180
+                        var lat2 = 62 * Math.cos((lon2 - subLon) * Math.PI / 180)
+                        var yy = Y(lat2)
+                        if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy) }
+                    ctx.stroke()
+                } }
+            Flickable { width: parent.width
+                        height: parent.height - worldMap.height
+                        clip: true
+                        contentHeight: cityCol.implicitHeight + 16
+                Column { id: cityCol; width: parent.width
+                    // Local city first, like macOS World Clock.
+                    Item { width: parent.width; height: 62
+                        Column { anchors.left: parent.left; anchors.leftMargin: 20
+                                 anchors.verticalCenter: parent.verticalCenter
+                                 spacing: 2; width: parent.width - 220
+                            Text { text: Clock.localZoneName().split("/").pop().replace(/_/g, " ")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: 16; font.weight: Font.DemiBold
+                                   elide: Text.ElideRight; width: parent.width }
+                            Text { text: { win.minTick
+                                           return qsTr("Today · %1").arg(Clock.localDate()) }
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: 11; elide: Text.ElideRight
+                                   width: parent.width } }
+                        Text { anchors.right: parent.right; anchors.rightMargin: 20
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: { win.minTick; return Clock.localTime().substring(0, 5) }
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 30; font.weight: Font.Light }
+                        Rectangle { anchors.bottom: parent.bottom
+                                    anchors.left: parent.left; anchors.leftMargin: 20
+                                    anchors.right: parent.right
+                                    height: 1; color: Theme.separator } }
+                    Repeater {
+                        model: { win.minTick; return Clock.zoneDetails() }
+                        Item { id: cityRow
+                            required property var modelData
+                            required property int index
+                            width: cityCol.width; height: 62
+                            Column { anchors.left: parent.left; anchors.leftMargin: 20
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     spacing: 2; width: parent.width - 240
+                                Text { text: cityRow.modelData.city
+                                       color: Theme.text; font.family: Theme.font
+                                       font.pixelSize: 16; font.weight: Font.DemiBold
+                                       elide: Text.ElideRight; width: parent.width }
+                                Text { text: cityRow.modelData.day + " · "
+                                           + cityRow.modelData.diff + " · GMT "
+                                           + cityRow.modelData.offset
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: 11; elide: Text.ElideRight
+                                       width: parent.width } }
+                            Text { anchors.right: removeBtn.left; anchors.rightMargin: 12
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: cityRow.modelData.time
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: 30; font.weight: Font.Light }
+                            GlassIconButton { id: removeBtn
+                                anchors.right: parent.right; anchors.rightMargin: 12
+                                anchors.verticalCenter: parent.verticalCenter
+                                implicitWidth: 30; implicitHeight: 30
+                                icon: "x"
+                                label: qsTr("Remove %1").arg(cityRow.modelData.city)
+                                opacity: cityArea.containsMouse ? 1 : 0.35
+                                Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+                                onClicked: Clock.removeZone(cityRow.modelData.id) }
+                            MouseArea { id: cityArea; anchors.fill: parent; z: -1
+                                        hoverEnabled: true }
+                            Rectangle { anchors.bottom: parent.bottom
+                                        anchors.left: parent.left; anchors.leftMargin: 20
+                                        anchors.right: parent.right
