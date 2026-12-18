@@ -629,3 +629,5 @@ GlassWindow {
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: prefsSheet.close() } } } }
     Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
+    Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
+}
