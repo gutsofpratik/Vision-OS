@@ -1062,3 +1062,132 @@ GlassWindow {
                                     : stage.height - 48
                             }
                         }
+                        GlassGroup { anchors.left: parent.left
+                            anchors.leftMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            GlassIconButton { icon: "chevron-left"
+                                label: qsTr("Previous")
+                                onClicked: win.step(-1) } }
+                        GlassGroup { anchors.right: parent.right
+                            anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            GlassIconButton { icon: "chevron-right"
+                                label: qsTr("Next")
+                                onClicked: win.step(1) } }
+                        GlassSegmented {
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 12
+                            anchors.horizontalCenter: parent.horizontalCenter
+                            options: [{ label: qsTr("Fit"), value: "0" },
+                                      { label: "50%", value: "0.5" },
+                                      { label: "100%", value: "1" },
+                                      { label: "200%", value: "2" }]
+                            value: String(win.zoomScale)
+                            onChanged: v => win.zoomScale = parseFloat(v) }
+                    }
+                    // Filmstrip
+                    Item {
+                        anchors.bottom: parent.bottom
+                        width: parent.width; height: 92
+                        Flickable {
+                            id: stripFlick
+                            anchors.fill: parent; clip: true
+                            contentWidth: stripRow.implicitWidth + 36
+                            Row {
+                                id: stripRow
+                                x: 20; anchors.verticalCenter: parent.verticalCenter
+                                spacing: 6
+                                Repeater {
+                                    model: win.visibleCache
+                                    delegate: Rectangle {
+                                        id: thumb
+                                        required property var modelData
+                                        width: 72; height: 64; radius: 8
+                                        clip: true; color: Theme.capsule
+                                        border.width: thumb.modelData.path === win.current ? 3 : 1
+                                        border.color: thumb.modelData.path === win.current
+                                                      ? Theme.accent : Theme.hairline
+                                        opacity: thumb.modelData.path === win.current ? 1
+                                                 : (thumbArea.containsMouse ? 0.92 : 0.72)
+                                        Behavior on opacity { NumberAnimation {
+                                            duration: Theme.fadeMs } }
+                                        scale: thumb.modelData.path === win.current
+                                               && !Theme.reduceMotion ? 1.04 : 1
+                                        Behavior on scale { NumberAnimation {
+                                            duration: Theme.fadeMs
+                                            easing.type: Easing.OutCubic } }
+                                        Image {
+                                            anchors.fill: parent
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            sourceSize.width: 192
+                                            source: "file://" + thumb.modelData.path
+                                        }
+                                        MouseArea {
+                                            id: thumbArea
+                                            anchors.fill: parent; hoverEnabled: true
+                                            onClicked: win.openPhoto(thumb.modelData.path)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Inspector / edit panel: floating grouped panel
+            GlassPanel {
+                id: panel
+                visible: opacity > 0.01
+                opacity: win.panel.length > 0 ? 1 : 0
+                Behavior on opacity { NumberAnimation {
+                    duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+                transform: Translate {
+                    x: win.panel.length > 0 ? 0 : 24
+                    Behavior on x { NumberAnimation {
+                        duration: Theme.springMs
+                        easing.type: Easing.OutCubic } } }
+                anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
+                anchors.bottomMargin: 8
+                anchors.right: parent.right; anchors.rightMargin: 8
+                width: 288; radius: 14; color: Theme.grouped; border.width: 0
+                Flickable {
+                    anchors.fill: parent; clip: true
+                    contentHeight: panelCol.implicitHeight + 32
+                    Column {
+                        id: panelCol
+                        width: parent.width - 32; x: 16; y: 16; spacing: 14
+                        Item { width: parent.width; height: 28
+                            Text {
+                                anchors.left: parent.left
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: win.panel === "edit" ? qsTr("Edit")
+                                      : qsTr("Info")
+                                color: Theme.text; font.family: Theme.font
+                                font.pixelSize: Theme.title3
+                                font.weight: Font.DemiBold
+                            }
+                            IconBtn { kind: "x"; label: qsTr("Close panel")
+                                      anchors.right: parent.right
+                                      anchors.verticalCenter: parent.verticalCenter
+                                      onClicked: win.panel = "" }
+                        }
+                        // Info
+                        Column {
+                            visible: win.panel === "info"
+                            width: parent.width; spacing: 12
+                            Rectangle {
+                                width: parent.width; height: 150; radius: 12
+                                clip: true; color: Theme.capsule
+                                Image {
+                                    anchors.fill: parent; anchors.margins: 6
+                                    fillMode: Image.PreserveAspectFit
+                                    asynchronous: true
+                                    source: win.current ? "file://" + win.current
+                                            : (win.selected ? "file://" + win.selected : "")
+                                }
+                                Text {
+                                    anchors.centerIn: parent; width: parent.width - 32
+                                    visible: !win.current && !win.selected
+                                    wrapMode: Text.Wrap
