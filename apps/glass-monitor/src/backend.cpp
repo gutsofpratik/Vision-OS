@@ -409,3 +409,134 @@ void MonitorBackend::refresh() {
         if (prevIo != m_prevProcIo.end() && m_elapsedSec > 0
             && ioRead >= 0 && prevIo->read >= 0) {
             ioRR = qMax(0.0, double(ioRead - prevIo->read) / m_elapsedSec);
+            ioWR = qMax(0.0, double(ioWrite - prevIo->write) / m_elapsedSec);
+        }
+        QString user = userCache.value(uid);
+        if (user.isEmpty() && uid >= 0) {
+            if (passwd* pw = getpwuid(uid_t(uid))) user = QString::fromLocal8Bit(pw->pw_name);
+            else user = QString::number(uid);
+            userCache.insert(uid, user);
+        }
+        if (rss > 0) rows.append({pid, name, user, state, rss, cpu, ticks, threads,
+                                  ioRead, ioWrite, ioRR, ioWR, uid, ppid});
+    }
+    m_processCount = rows.size();
+    std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
+        return a.cpu != b.cpu ? a.cpu > b.cpu : a.rss > b.rss; });
+    m_procs.clear();
+    for (int i = 0; i < qMin(600, rows.size()); i++) {
+        const Row& r = rows[i];
+        double cpuSec = double(r.cpuTicks) / double(hz);
+        QString cpuTime = cpuSec >= 3600
+            ? QStringLiteral("%1:%2:%3").arg(int(cpuSec) / 3600)
+                  .arg((int(cpuSec) % 3600) / 60, 2, 10, QLatin1Char('0'))
+                  .arg(int(cpuSec) % 60, 2, 10, QLatin1Char('0'))
+            : QStringLiteral("%1:%2").arg(int(cpuSec) / 60)
+                  .arg(int(cpuSec) % 60, 2, 10, QLatin1Char('0'));
+        m_procs.append(QVariantMap{{QStringLiteral("pid"), r.pid},
+            {QStringLiteral("name"), r.name}, {QStringLiteral("user"), r.user},
+            {QStringLiteral("state"), r.state}, {QStringLiteral("threads"), r.threads},
+            {QStringLiteral("uid"), r.uid}, {QStringLiteral("ppid"), r.ppid},
+            {QStringLiteral("rss"), human(r.rss)}, {QStringLiteral("rssKb"), r.rss},
+            {QStringLiteral("memPercent"), total > 0 ? 100.0 * double(r.rss) / double(total) : 0.0},
+            {QStringLiteral("cpu"), r.cpu}, {QStringLiteral("cpuTime"), cpuTime},
+            {QStringLiteral("cpuTimeSec"), cpuSec},
+            {QStringLiteral("ioRead"), humanBytes(r.ioRead)},
+            {QStringLiteral("ioWrite"), humanBytes(r.ioWrite)},
+            {QStringLiteral("ioReadKb"), r.ioRead < 0 ? -1.0 : r.ioRead / 1024.0},
+            {QStringLiteral("ioWriteKb"), r.ioWrite < 0 ? -1.0 : r.ioWrite / 1024.0},
+            {QStringLiteral("ioRate"), (r.ioReadRate < 0 && r.ioWriteRate < 0)
+                ? QStringLiteral("—")
+                : humanRate(qMax(0.0, r.ioReadRate) + qMax(0.0, r.ioWriteRate))}});
+    }
+    (void)haveDelta;
+    m_prevCpu = now; m_prevProcTicks = procTicks; m_prevProcIo = procIo;
+    m_prevTotalTicks = totalTicks;
+    emit changed();
+}
+
+void MonitorBackend::quitProcess(int pid, bool force) {
+    if (pid <= 1 || pid == int(::getpid())) { m_status = QStringLiteral("refused: pid %1").arg(pid); emit changed(); return; }
+    if (::kill(pid_t(pid), force ? SIGKILL : SIGTERM) != 0) {
+        m_status = QStringLiteral("could not %1 pid %2: %3")
+            .arg(force ? QStringLiteral("force-quit") : QStringLiteral("quit")).arg(pid)
+            .arg(QString::fromLocal8Bit(std::strerror(errno)));
+    } else {
+        m_status = QStringLiteral("sent %1 to pid %2")
+            .arg(force ? QStringLiteral("SIGKILL") : QStringLiteral("SIGTERM")).arg(pid);
+    }
+    emit changed();
+    refresh();
+}
+
+int MonitorBackend::ownUid() const { return int(::getuid()); }
+QVariantMap MonitorBackend::processInfo(int pid) const {
+    QVariantMap m;
+    const QString base = QStringLiteral("/proc/") + QString::number(pid);
+    if (!QDir(base).exists()) {
+        m[QStringLiteral("error")] = QStringLiteral("pid %1 is no longer running").arg(pid);
+        return m;
+    }
+    m[QStringLiteral("pid")] = pid;
+    const QString status = readTrim(base + QStringLiteral("/status"));
+    for (const QString& line : status.split(QLatin1Char('\n'))) {
+        if (line.startsWith(QStringLiteral("Name:"))) m[QStringLiteral("name")] = line.mid(5).trimmed();
+        else if (line.startsWith(QStringLiteral("PPid:"))) m[QStringLiteral("ppid")] = line.mid(5).trimmed();
+        else if (line.startsWith(QStringLiteral("VmRSS:"))) m[QStringLiteral("memory")] = line.mid(6).trimmed();
+        else if (line.startsWith(QStringLiteral("Threads:"))) m[QStringLiteral("threads")] = line.mid(8).trimmed();
+        else if (line.startsWith(QStringLiteral("State:"))) m[QStringLiteral("state")] = line.mid(6).trimmed();
+    }
+    QFile cmd(base + QStringLiteral("/cmdline"));
+    if (cmd.open(QIODevice::ReadOnly)) {
+        QString c = QString::fromUtf8(cmd.readAll());
+        c.replace(QChar('\0'), QLatin1Char(' '));
+        m[QStringLiteral("command")] = c.trimmed();
+    }
+    m[QStringLiteral("executable")] = QFileInfo(base + QStringLiteral("/exe")).symLinkTarget();
+    m[QStringLiteral("cwd")] = QFileInfo(base + QStringLiteral("/cwd")).symLinkTarget();
+    m[QStringLiteral("openFiles")] = int(QDir(base + QStringLiteral("/fd"))
+        .entryList(QDir::AllEntries | QDir::NoDotAndDotDot).size());
+    return m;
+}
+void MonitorBackend::signalProcess(int pid, const QString& verb) {
+    if (pid <= 1 || pid == int(::getpid())) { m_status = QStringLiteral("refused: pid %1").arg(pid); emit changed(); return; }
+    const int sig = verb == QStringLiteral("stop") ? SIGSTOP
+                  : verb == QStringLiteral("continue") ? SIGCONT : 0;
+    if (!sig) { m_status = QStringLiteral("unknown signal verb: %1").arg(verb); emit changed(); return; }
+    if (::kill(pid_t(pid), sig) != 0)
+        m_status = QStringLiteral("could not %1 pid %2: %3").arg(verb).arg(pid)
+                       .arg(QString::fromLocal8Bit(std::strerror(errno)));
+    else m_status = QStringLiteral("%1 pid %2").arg(verb == QStringLiteral("stop")
+                       ? QStringLiteral("suspended") : QStringLiteral("resumed")).arg(pid);
+    emit changed(); refresh();
+}
+QString MonitorBackend::exportCsv() {
+    QString dir = QStandardPaths::writableLocation(QStandardPaths::DocumentsLocation);
+    if (dir.isEmpty() || !QDir(dir).exists()) dir = QDir::homePath();
+    const QString path = QDir(dir).filePath(QStringLiteral("activity-monitor-")
+        + QDateTime::currentDateTime().toString(QStringLiteral("yyyyMMdd-HHmmss"))
+        + QStringLiteral(".csv"));
+    QFile f(path);
+    if (!f.open(QIODevice::WriteOnly | QIODevice::Text)) {
+        m_status = QStringLiteral("could not write %1").arg(path); emit changed();
+        return QString();
+    }
+    auto esc = [](QString v) { v.replace(QLatin1Char('"'), QStringLiteral("\"\""));
+                               return QLatin1Char('"') + v + QLatin1Char('"'); };
+    f.write("pid,name,user,state,ppid,threads,cpu_percent,cpu_time,memory,bytes_read,bytes_written\n");
+    for (const QVariant& v : m_procs) {
+        const QVariantMap r = v.toMap();
+        const QStringList cells = {
+            r.value(QStringLiteral("pid")).toString(),
+            esc(r.value(QStringLiteral("name")).toString()),
+            esc(r.value(QStringLiteral("user")).toString()),
+            r.value(QStringLiteral("state")).toString(),
+            r.value(QStringLiteral("ppid")).toString(),
+            r.value(QStringLiteral("threads")).toString(),
+            QString::number(r.value(QStringLiteral("cpu")).toDouble(), 'f', 1),
+            r.value(QStringLiteral("cpuTime")).toString(),
+            esc(r.value(QStringLiteral("rss")).toString()),
+            esc(r.value(QStringLiteral("ioRead")).toString()),
+            esc(r.value(QStringLiteral("ioWrite")).toString())};
+        f.write(cells.join(QLatin1Char(',')).toUtf8() + '\n');
+    }
