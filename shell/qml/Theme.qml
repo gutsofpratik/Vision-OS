@@ -105,6 +105,12 @@ QtObject {
     readonly property real springGentle: 3.0
     readonly property real springDamping: 0.55
     readonly property int cascadeMs: reduceMotion ? 0 : 460
+    // Menu tracking: submenu hover-intent (diagonal travel to a
+    // submenu must not close it crossing the row below).
+    readonly property int submenuOpenMs: reduceMotion ? 0 : 140
+    readonly property int submenuCloseMs: reduceMotion ? 0 : 320
+    // Dock magnification follows the pointer tighter than panels.
+    readonly property real springDock: 6.5
     readonly property int gutter: 10
     readonly property int panelMargin: 14
 }
