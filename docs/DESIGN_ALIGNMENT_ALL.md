@@ -436,3 +436,51 @@ measured here — offscreen Qt only; that remains a hardware QA gate.
 6. **Apps:** sidebar 232 + 8 inset everywhere (kill the 84 px stub margin),
    page margin 20 (28 settings-form), radius set §6.3, font literals →
    tokens, pane/tab switches → Team8Motion host/SelectionPill.
+7. **QA gate per app:** I2575 interrupt test + RM toggle mid-flight +
+   dark/light screenshots before calling any app "smooth".
+
+## 9. Qt 6.4 inline-component heap bug (read before editing Team8Controls)
+
+Verified by bisection on this VM (Qt 6.4.2, offscreen; ASAN build masks
+it): inside an **unbound** inline component, certain Repeater-delegate
+bindings corrupt the heap (`free(): invalid next size`). Confirmed
+triggers in the segmented delegate, each isolated: `selected: seg.value
+=== modelData.value` (also parent-chain and context-property variants),
+label `opacity`/`font.weight` bindings to `cell.selected`,
+`Accessible.name: cell.modelData.label`, `Math.max` in delegate width,
+and a readonly `implicitCellWidth: cellText.implicitWidth + 22` binding.
+Team8Controls therefore syncs cells/ticks **imperatively**
+(`_syncCells()`/`_syncDetents()` set plain properties, label
+opacity/weight and `Accessible.name`; the label updates plain
+`implicitCellWidth` via `onImplicitWidthChanged`). Do not "clean this up"
+into bindings without re-running the demo harness on the target Qt. The
+same caution applies to any future delegate inside Team8Motion/
+Team8Controls inline components. Related: `pragma ComponentBehavior:
+Bound` must NOT be added to either file — bound inline components cannot
+be instantiated from other files on Qt 6.4 (verified), which would break
+every consumer; unbound + imperative delegates is the working pattern.
+
+## 10. Verification performed
+
+- `qmllint` clean (rc 0, zero warnings) on both deliverable files:
+  `qmllint -I <imports-with-GlassUI-qmldir+qmltypes> Team8Motion.qml
+  Team8Controls.qml` (Qt 6.4.2). Note: pointing `-I` at the whole
+  `iso/build/glass-ui` tree makes qmllint hang scanning build artifacts —
+  use a minimal imports dir.
+- Offscreen Qt harness (scratch, `screenshots/apps8/team8/work/demo/`)
+  renders the demo scene and runs deterministic interrupt tests
+  (`stepForTest`). Measured 2026-12-18: reverse at 25/50/75 % of a pane
+  transition → **jump 0.000 px** at all three points, incoming pane
+  enabled frame 1, settled exactly (x=0, opacity=1, outgoing hidden);
+  10× rapid pane spam lands exact on pane 2 with others hidden;
+  Reduce-Motion pane switch: x=0 throughout, opacity 0→0.99 in 120 ms.
+  Mid-transition states: 50 ms → outgoing x −6.0/opacity .50, incoming
+  x +6.0/opacity .50; 100 ms → −9.9/.17 vs +2.1/.83; 150 ms → −11.3/.06
+  vs +0.7/.94. Panel mid-enter at 110 ms: scale .986, opacity .925,
+  rise 2.8 px. PNGs in `iso/screenshots/apps8/team8/` (dark + light:
+  main board, transition frames 25/50/75 %, panel mid-enter), visually
+  checked. A VM reboot mid-task wiped apt Qt packages; they were
+  restored by the package replay and all checks re-run after.
+- Not verified: real-hardware frame pacing, 120/185 Hz, trackpad gesture
+  velocity, screen-reader announcements, Devanagari label clipping.
+  Those need Pratik's PC / KVM gate, same as the rest of Vision OS.
