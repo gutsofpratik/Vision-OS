@@ -44,12 +44,19 @@ pipewire-alsa
 pipewire-pulse
 pipewire-jack
 wireplumber
+# pactl: Settings sound balance (lib32-libpulse below is Wine-only).
+libpulse
 brightnessctl
+# Settings power pane: battery health (upower) + power profiles.
+upower
+power-profiles-daemon
 alsa-utils
 sof-firmware
 
 # --- Wayland session: KWin compositor + SDDM greeter -----------------------
 kwin
+# kscreen-doctor: Settings display outputs (resolution/refresh/scale).
+kscreen
 sddm
 xorg-xwayland
 xorg-xrandr
@@ -165,6 +172,9 @@ p7zip
 rsync
 ffmpeg
 imagemagick
+# Settings default-apps (xdg-mime/xdg-settings) + printers (lpstat/lpoptions).
+xdg-utils
+cups
 
 # --- AUR-only: NOT installable by mkarchiso, needs a Vision OS repo ---------
 waydroid
