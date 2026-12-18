@@ -599,3 +599,109 @@ Flickable {
             Rectangle { width: parent.width; radius: 12; color: Theme.grouped
                 border.color: Theme.separator; border.width: 1
                 height: 164
+                Item { id: appCol; width: parent.width; height: 164
+                    Item { width: parent.width; height: 52; y: 0
+                        Text { anchors.left: parent.left; anchors.leftMargin: 14
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: qsTr("Appearance"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        GlassSegmented { anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            options: [{ label: qsTr("Light"), value: "light" },
+                                      { label: qsTr("Dark"), value: "dark" }]
+                            value: Backend.prefGet("glass-settings-team1",
+                                       "appearance-mode",
+                                       Theme.dark ? "dark" : "light")
+                            onChanged: v => {
+                                Backend.prefSet("glass-settings-team1",
+                                                "appearance-mode", v)
+                                Prefs.dark = v === "dark"
+                                Theme.dark = v === "dark" } } } }
+                    Item { width: parent.width; height: 64; y: 52
+                        Column { anchors.left: parent.left; anchors.leftMargin: 14
+                            anchors.right: glassSeg.left; anchors.rightMargin: 12
+                            anchors.verticalCenter: parent.verticalCenter
+                            spacing: 1
+                            Text { text: qsTr("Liquid Glass"); color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize }
+                            Text { width: parent.width; wrapMode: Text.WordWrap
+                                   text: qsTr("Clear or Tinted. The preferred look cannot change while Reduce Transparency is on.")
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        GlassSegmented { id: glassSeg
+                            anchors.right: parent.right; anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            options: [{ label: qsTr("Clear"), value: "clear" },
+                                      { label: qsTr("Tinted"), value: "tinted" }]
+                            value: Prefs.glassAlpha < 0.5 ? "clear" : "tinted"
+                            onChanged: v => { Prefs.glassAlpha =
+                                                  v === "clear" ? 0.2 : 0.78
+                                              Theme.glassAlpha = Prefs.glassAlpha } } }
+                    Item { width: parent.width; height: 48; y: 116
+                        Text { anchors.left: parent.left; anchors.leftMargin: 14
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: qsTr("Glass strength"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        GlassSlider { anchors.right: parent.right
+                            anchors.rightMargin: 14; width: 180
+                            anchors.verticalCenter: parent.verticalCenter
+                            from: 0.1; to: 0.9; value: Prefs.glassAlpha
+                            onMoved: v => { Prefs.glassAlpha = v
+                                            Theme.glassAlpha = v } } } } }
+            // Accent belongs to Appearance only (explicit: this card
+            // sits outside the Appearance column's brace scope).
+            Rectangle { visible: root.pane === "Appearance" && root.sub.length === 0
+                width: parent.width; radius: 12; color: Theme.grouped
+                border.color: Theme.separator; border.width: 1
+                implicitHeight: accentCol.implicitHeight
+                Column { id: accentCol; width: parent.width
+                    Item { width: parent.width; height: 52
+                        Text { anchors.left: parent.left; anchors.leftMargin: 14
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: qsTr("Accent colour"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        Row { anchors.right: parent.right; anchors.rightMargin: 14
+                              anchors.verticalCenter: parent.verticalCenter
+                              spacing: 8
+                            Repeater { model: ["#0a84ff", "#5e5ce6", "#bf5af2",
+                                               "#ff375f", "#ff453a", "#ff9f0a",
+                                               "#ffd60a", "#30d158", "#64d2ff",
+                                               "#8e8e93"]
+                                delegate: Rectangle { id: sw
+                                    required property string modelData
+                                    width: 24; height: 24; radius: 12
+                                    color: sw.modelData
+                                    border.width: Theme.accent === sw.modelData
+                                        ? 2 : 1
+                                    border.color: Theme.accent === sw.modelData
+                                        ? Theme.text : Theme.hairline
+                                    GlassIcon { anchors.centerIn: parent
+                                        name: "check"; width: 12; height: 12
+                                        color: "white"
+                                        visible: Theme.accent === sw.modelData }
+                                    MouseArea { anchors.fill: parent
+                                        onClicked: { Prefs.accent = sw.modelData
+                                                     Theme.accent = sw.modelData } } } } } }
+                    Item { width: parent.width; height: 48
+                        Text { anchors.left: parent.left; anchors.leftMargin: 14
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: qsTr("Reduce transparency"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        GlassToggle { anchors.right: parent.right
+                            anchors.rightMargin: 14
+                            anchors.verticalCenter: parent.verticalCenter
+                            on: Prefs.reduceTransparency
+                            onToggled: v => { Prefs.reduceTransparency = v
+                                              Theme.reduceTransparency = v } } }
+                    Item { width: parent.width; height: 48
+                        Text { anchors.left: parent.left; anchors.leftMargin: 14
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: qsTr("Reduce motion"); color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
