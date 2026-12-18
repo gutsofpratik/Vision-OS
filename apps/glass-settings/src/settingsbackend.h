@@ -12,6 +12,9 @@
 //   Display   -> /sys/class/backlight (+ brightnessctl if installed;
 //                it is NOT in the ISO package list yet) and QScreen
 //   General   -> QSysInfo / environment, read-only facts
+//   Known Wi-Fi -> nmcli connection profiles (forget / auto-join)
+//   Defaults  -> xdg-settings (browser) + xdg-mime (mail, files)
+//   Login     -> ~/.config/autostart (+ /etc/xdg/autostart, read-only)
 // No fake state: every toggle/slider shows only what the backend
 // confirmed by re-reading after a change, and every failure surfaces
 // the tool's exact stderr (or "tool not installed") in the pane.
@@ -77,7 +80,29 @@ class SettingsBackend : public QObject {
     Q_PROPERTY(double storageUsedFraction READ storageUsedFraction CONSTANT)
     Q_PROPERTY(QVariantList storageCategories READ storageCategories CONSTANT)
     Q_PROPERTY(QString trashSize READ trashSize CONSTANT)
-    Q_PROPERTY(QString defaultBrowser READ defaultBrowser CONSTANT)
+    Q_PROPERTY(QString defaultBrowser READ defaultBrowser NOTIFY defaultsChanged)
+    // Known Wi-Fi networks: saved NetworkManager profiles
+    // [{name, uuid, ssid, autoconnect, active, device}].
+    Q_PROPERTY(bool knownWifiBusy READ knownWifiBusy NOTIFY knownWifiChanged)
+    Q_PROPERTY(QString knownWifiError READ knownWifiError NOTIFY knownWifiChanged)
+    Q_PROPERTY(QVariantList knownWifiNetworks READ knownWifiNetworks NOTIFY knownWifiChanged)
+    // Default apps (xdg): current id + display name per role and the
+    // candidate .desktop apps for that role [{id, name}].
+    Q_PROPERTY(bool defaultsBusy READ defaultsBusy NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultsError READ defaultsError NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultBrowserId READ defaultBrowserId NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultMailId READ defaultMailId NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultMail READ defaultMail NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultFileManagerId READ defaultFileManagerId NOTIFY defaultsChanged)
+    Q_PROPERTY(QString defaultFileManager READ defaultFileManager NOTIFY defaultsChanged)
+    Q_PROPERTY(QVariantList browserApps READ browserApps NOTIFY defaultsChanged)
+    Q_PROPERTY(QVariantList mailApps READ mailApps NOTIFY defaultsChanged)
+    Q_PROPERTY(QVariantList fileManagerApps READ fileManagerApps NOTIFY defaultsChanged)
+    // Login items: [{name, exec, fileName, scope ("user"|"system"),
+    // enabled}] plus installed apps that can be added [{id, name}].
+    Q_PROPERTY(QString loginError READ loginError NOTIFY loginChanged)
+    Q_PROPERTY(QVariantList loginItems READ loginItems NOTIFY loginChanged)
+    Q_PROPERTY(QVariantList loginApps READ loginApps NOTIFY loginChanged)
     // System Update: real Arch updates (checkupdates / pacman -Qu,
     // read-only), snapshot-first apply. Never a fake count.
     Q_PROPERTY(bool systemUpdateBusy READ systemUpdateBusy NOTIFY systemUpdateChanged)
@@ -126,6 +151,40 @@ public:
     // is a NetworkManager D-Bus secret agent, not a shell trick.
     Q_INVOKABLE void connectWifi(const QString& ssid, const QString& password);
     Q_INVOKABLE void disconnectWifi();
+    // Saved profiles, re-read from nmcli after every change; a change
+    // that does not re-read as requested surfaces the exact error.
+    bool knownWifiBusy() const { return m_knownWifiBusy; }
+    QString knownWifiError() const { return m_knownWifiError; }
+    QVariantList knownWifiNetworks() const { return m_knownWifi; }
+    Q_INVOKABLE void refreshKnownWifi();
+    Q_INVOKABLE void forgetKnownWifi(const QString& uuid);
+    Q_INVOKABLE void setKnownWifiAutoJoin(const QString& uuid, bool on);
+
+    bool defaultsBusy() const { return m_defaultsBusy; }
+    QString defaultsError() const { return m_defaultsError; }
+    QString defaultBrowserId() const { return m_defaultBrowserId; }
+    QString defaultMailId() const { return m_defaultMailId; }
+    QString defaultMail() const { return m_defaultMailName; }
+    QString defaultFileManagerId() const { return m_defaultFileManagerId; }
+    QString defaultFileManager() const { return m_defaultFileManagerName; }
+    QVariantList browserApps() const { return m_browserApps; }
+    QVariantList mailApps() const { return m_mailApps; }
+    QVariantList fileManagerApps() const { return m_fileManagerApps; }
+    Q_INVOKABLE void refreshDefaultApps();
+    // role: "browser" | "mail" | "fileManager"; desktopId must be one
+    // of that role's candidate .desktop ids. Re-reads to confirm.
+    Q_INVOKABLE void setDefaultApp(const QString& role,
+                                   const QString& desktopId);
+
+    QString loginError() const { return m_loginError; }
+    QVariantList loginItems() const { return m_loginItems; }
+    QVariantList loginApps() const { return m_loginApps; }
+    Q_INVOKABLE void refreshLoginItems();
+    // User items only; system items (/etc/xdg/autostart) are read-only.
+    Q_INVOKABLE void setLoginItemEnabled(const QString& fileName, bool on);
+    Q_INVOKABLE void removeLoginItem(const QString& fileName);
+    // Copy an installed app's .desktop into ~/.config/autostart.
+    Q_INVOKABLE void addLoginItem(const QString& desktopId);
 
     bool bluetoothBusy() const { return m_btBusy; }
     bool bluetoothPowerKnown() const { return m_btPowerKnown; }
@@ -199,6 +258,9 @@ public:
     Q_INVOKABLE void applySystemUpdates(); // snapshot first, then -Syu
 signals:
     void wifiChanged();
+    void knownWifiChanged();
+    void defaultsChanged();
+    void loginChanged();
     void bluetoothChanged();
     void soundChanged();
     void displayChanged();
@@ -216,12 +278,26 @@ private:
     void run(const QString& program, const QStringList& args, int timeoutMs,
              const QString& missingHint, CmdCallback cb);
     void listWifiNetworks();
+    void listKnownWifi(std::function<void()> done = {});
+    void readDefaultApps(std::function<void()> done);
     void refreshVolumes(bool fullStatus);
     void applyVolume(bool output, double v);
 
     bool m_wifiBusy = false, m_wifiStateKnown = false, m_wifiEnabled = false;
     QString m_wifiError;
     QVariantList m_wifiNetworks;
+
+    bool m_knownWifiBusy = false;
+    QString m_knownWifiError;
+    QVariantList m_knownWifi;
+    bool m_defaultsBusy = false;
+    QString m_defaultsError;
+    QString m_defaultBrowserId, m_defaultBrowserName;
+    QString m_defaultMailId, m_defaultMailName;
+    QString m_defaultFileManagerId, m_defaultFileManagerName;
+    QVariantList m_browserApps, m_mailApps, m_fileManagerApps;
+    QString m_loginError;
+    QVariantList m_loginItems, m_loginApps;
 
     bool m_btBusy = false, m_btPowerKnown = false, m_btPowered = false, m_btDiscoverable = false;
     QString m_btController, m_btError;
