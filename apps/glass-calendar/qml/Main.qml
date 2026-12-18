@@ -635,6 +635,8 @@ GlassWindow {
                                               : Theme.popoverInMs
                                               easing.type: Easing.OutCubic } }
         Flickable { anchors.fill: parent; anchors.margins: 10; clip: true
+                    boundsBehavior: Flickable.DragAndOvershootBounds
+                    flickDeceleration: 2200; maximumFlickVelocity: 4200
                     contentHeight: searchCol.implicitHeight
             Column { id: searchCol; width: parent.width; spacing: 2
                 SectionLabel { text: qsTr("Search results") }
@@ -828,13 +830,16 @@ GlassWindow {
             Flickable { width: parent.width
                         height: Math.max(150, Math.min(360, win.height - 560))
                         clip: true; contentHeight: inviteCol.implicitHeight
+                        boundsBehavior: Flickable.DragAndOvershootBounds
+                        flickDeceleration: 2200
+                        maximumFlickVelocity: 4200
                 Column { id: inviteCol; width: parent.width; spacing: 8
                     Repeater { model: Calendar.invitations.filter(function(inv) {
                                    var isNew = !inv.selfPartstat
                                        || inv.selfPartstat === "NEEDS-ACTION"
                                    return win.inviteTab === "new" ? isNew : !isNew })
                         Rectangle { id: invCard; required property var modelData
-                            width: inviteCol.width; radius: 12
+                            width: inviteCol.width; radius: Theme.radiusMedia
                             height: invCardCol.implicitHeight + 16
                             color: Theme.capsule
                             border.color: Theme.hairline; border.width: 1
@@ -842,6 +847,9 @@ GlassWindow {
                                 anchors.left: parent.left; anchors.right: parent.right
                                 anchors.top: parent.top; anchors.margins: 8
                                 Text { width: parent.width; wrapMode: Text.Wrap
+                                       maximumLineCount: 2
+                                       elide: Text.ElideRight
+                                       lineHeight: Theme.lineHeightBody
                                        text: invCard.modelData.title
                                        color: Theme.text; font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
@@ -851,6 +859,8 @@ GlassWindow {
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption }
                                 Text { width: parent.width; wrapMode: Text.Wrap
+                                       maximumLineCount: 2
+                                       elide: Text.ElideRight
                                        visible: text.length > 0
                                        text: (invCard.modelData.organizerName
                                               || invCard.modelData.organizer || "")
@@ -858,7 +868,9 @@ GlassWindow {
                                                 ? " · " + invCard.modelData.location : "")
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.caption }
-                                Text { text: win.partstatLabel(invCard.modelData)
+                                Text { width: parent.width
+                                       elide: Text.ElideRight
+                                       text: win.partstatLabel(invCard.modelData)
                                              + (invCard.modelData.dirty
                                                 ? qsTr(" · reply not sent yet") : "")
                                              + (invCard.modelData.conflict
@@ -889,10 +901,13 @@ GlassWindow {
                                             border.color: Theme.hairline; border.width: 1
                                             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                             Text { anchors.centerIn: parent
+                                                   width: parent.width - 12
+                                                   horizontalAlignment: Text.AlignHCenter
+                                                   elide: Text.ElideRight
                                                    text: rsvpBtn.modelData.label
                                                    color: rsvpBtn.chosen ? "white" : Theme.text
                                                    font.family: Theme.font
-                                                   font.pixelSize: 11
+                                                   font.pixelSize: Theme.subhead
                                                    font.weight: Font.DemiBold }
                                             MouseArea { id: rsvpArea; anchors.fill: parent
                                                 hoverEnabled: true
@@ -1083,12 +1098,21 @@ GlassWindow {
                      anchors.rightMargin: 4; anchors.topMargin: 8; spacing: 12
                 Row { width: parent.width; spacing: 12
                     Row { id: titleRow; spacing: 7
+                        width: Math.max(120, parent.width - navRow.width - 36)
                         Text { text: win.titleBold(); color: Theme.text
-                               font.family: Theme.font; font.pixelSize: 26
+                               width: Math.min(implicitWidth,
+                                               titleRow.width * 0.62)
+                               elide: Text.ElideRight
+                               font.family: Theme.font
+                               font.pixelSize: Theme.largeTitle
                                font.weight: Font.Bold }
                         Text { visible: win.titleLight().length > 0
                                text: win.titleLight(); color: Theme.muted
-                               font.family: Theme.font; font.pixelSize: 26
+                               width: Math.min(implicitWidth,
+                                               titleRow.width * 0.36)
+                               elide: Text.ElideRight
+                               font.family: Theme.font
+                               font.pixelSize: Theme.largeTitle
                                font.weight: Font.Light } }
                     Item { width: Math.max(10, parent.width - titleRow.width
                                            - navRow.width - 24); height: 1 }
@@ -1112,7 +1136,8 @@ GlassWindow {
                             GlassIconButton { icon: "chevron-right"; label: qsTr("Next")
                                 implicitWidth: 28; implicitHeight: 26
                                 onClicked: win.shiftPeriod(1) } } } }
-                Text { visible: win.viewMode === "day"
+                Text { visible: win.viewMode === "day"; width: parent.width
+                       elide: Text.ElideRight
                        text: Calendar.dateLabel(win.selected, "dddd")
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: Theme.title3 }
@@ -1232,7 +1257,7 @@ GlassWindow {
                                                           ? win.compactTime(pill.modelData.time) + " " : "")
                                                          + pill.modelData.title
                                                    color: Theme.text; font.family: Theme.font
-                                                   font.pixelSize: 11
+                                                   font.pixelSize: Theme.subhead
                                                    elide: Text.ElideRight }
                                             MouseArea { id: pillArea; anchors.fill: parent
                                                 hoverEnabled: true
@@ -1245,7 +1270,7 @@ GlassWindow {
                                                win.dayEvents(cell.modelData.date, win.rev).length
                                                - (monthGrid.cellH > 108 ? 3 : 2))
                                            color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: 11 } }
+                                           font.pixelSize: Theme.subhead } }
                                 MouseArea { id: cellArea; anchors.fill: parent; z: -1
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -1311,7 +1336,7 @@ GlassWindow {
                             duration: Theme.springMs; easing.type: Easing.OutCubic } }
                         Text { width: timeline.gutter; height: parent.height
                                text: qsTr("all-day"); color: Theme.muted
-                               font.family: Theme.font; font.pixelSize: 10
+                               font.family: Theme.font; font.pixelSize: Theme.caption
                                horizontalAlignment: Text.AlignRight
                                verticalAlignment: Text.AlignVCenter
                                rightPadding: 8 }
@@ -1347,6 +1372,9 @@ GlassWindow {
                                         - (win.viewMode === "day" ? 0 : 44)
                                         - allDayRow.height - 1; clip: true
                                 contentHeight: 24 * timeline.hourH
+                                boundsBehavior: Flickable.StopAtBounds
+                                flickDeceleration: 2200
+                                maximumFlickVelocity: 4200
                                 Component.onCompleted: contentY = Math.max(0,
                                     (win.minutes(Calendar.nowTime()) - 120)
                                     / 60 * timeline.hourH)
@@ -1360,7 +1388,7 @@ GlassWindow {
                                            horizontalAlignment: Text.AlignRight
                                            text: win.hourLabel(hourRow.index)
                                            color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: 10 }
+                                           font.pixelSize: Theme.caption }
                                     Rectangle { x: timeline.gutter
                                                 width: parent.width - timeline.gutter
                                                 height: 1; color: Theme.hairline
@@ -1449,7 +1477,8 @@ GlassWindow {
                                        Text { anchors.centerIn: parent
                                               text: win.fmt12(Calendar.nowTime())
                                               color: "white"; font.family: Theme.font
-                                              font.pixelSize: 10; font.weight: Font.DemiBold } } }
+                                              font.pixelSize: Theme.caption
+                                              font.weight: Font.DemiBold } } }
                         } }
                 }
             }
@@ -1473,10 +1502,12 @@ GlassWindow {
                     Text { text: win.selected === Calendar.today
                                  ? qsTr("Today")
                                  : Calendar.dateLabel(win.selected, "dddd")
+                           width: parent.width; elide: Text.ElideRight
                            color: Theme.accent; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold }
                     Text { text: Calendar.dateLabel(win.selected, "d MMMM yyyy")
+                           width: parent.width; elide: Text.ElideRight
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.title2
                            font.weight: Font.DemiBold }
@@ -1494,6 +1525,9 @@ GlassWindow {
                 Flickable { width: parent.width
                             height: parent.height - 380; clip: true
                             contentHeight: agendaCol.implicitHeight
+                            boundsBehavior: Flickable.DragAndOvershootBounds
+                            flickDeceleration: 2200
+                            maximumFlickVelocity: 4200
                     Column { id: agendaCol; width: parent.width; spacing: 8
                         EmptyState { width: parent.width
                             visible: win.dayEvents(win.selected, win.rev).length === 0
@@ -1522,10 +1556,15 @@ GlassWindow {
                                     Text { text: card.modelData.title; color: Theme.text
                                            font.family: Theme.font; font.pixelSize: 14
                                            font.weight: Font.DemiBold; wrapMode: Text.Wrap
+                                           maximumLineCount: 2
+                                           elide: Text.ElideRight
+                                           lineHeight: Theme.lineHeightBody
                                            width: parent.width }
                                     Text { text: win.timeRange(card.modelData)
+                                           width: parent.width
+                                           elide: Text.ElideRight
                                            color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: 12 }
+                                           font.pixelSize: Theme.callout }
                                     Row { spacing: 5
                                           visible: !!(card.modelData.rrule)
                                         GlassIcon { name: "repeat"; width: 12; height: 12
@@ -1536,18 +1575,23 @@ GlassWindow {
                                                    card.modelData.seriesDate
                                                    || card.modelData.date)
                                                color: Theme.muted; font.family: Theme.font
-                                               font.pixelSize: 12
+                                               font.pixelSize: Theme.callout
                                                width: cardCol.width - 17
                                                elide: Text.ElideRight } }
                                     Text { visible: card.modelData.location.length > 0
                                            text: card.modelData.location
                                            color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: 12; wrapMode: Text.Wrap
+                                           font.pixelSize: Theme.callout
+                                           elide: Text.ElideRight
                                            width: parent.width }
                                     Text { visible: card.modelData.notes.length > 0
                                            text: card.modelData.notes
                                            color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: 12; wrapMode: Text.Wrap
+                                           font.pixelSize: Theme.callout
+                                           wrapMode: Text.Wrap
+                                           maximumLineCount: 3
+                                           elide: Text.ElideRight
+                                           lineHeight: Theme.lineHeightBody
                                            width: parent.width } }
                                 MouseArea { id: cardArea; anchors.fill: parent
                                     hoverEnabled: true
@@ -1561,6 +1605,8 @@ GlassWindow {
         Flickable { parent: agenda; anchors.fill: parent; anchors.margins: 14
             visible: win.inspectorOpen; clip: true
             contentHeight: insCol.implicitHeight + 8
+            boundsBehavior: Flickable.DragAndOvershootBounds
+            flickDeceleration: 2200; maximumFlickVelocity: 4200
             Column { id: insCol; width: parent.width; spacing: 12
                 // mini-month + Today pills
                 Row { width: parent.width; spacing: 8
@@ -1716,6 +1762,7 @@ GlassWindow {
                         Row { width: parent.width
                             Text { width: parent.width - 54; height: 26
                                 verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
                                 text: qsTr("All day"); color: Theme.text
                                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
                             GlassToggle { on: win.editorAllDay
@@ -1733,6 +1780,7 @@ GlassWindow {
                                 width: evCol.width
                                 Text { width: parent.width - 150; height: 26
                                     verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                     text: pickRow.modelData.label; color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { width: 150; height: 26; radius: 8; color: pickArea.containsMouse ? Theme.selection : Theme.capsule
@@ -1754,6 +1802,7 @@ GlassWindow {
                             Row { width: parent.width
                                 Text { width: parent.width - 150; height: 26
                                     verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                     text: qsTr("Every"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { width: 150; height: 26; radius: 8; color: intervalArea.containsMouse ? Theme.selection : Theme.capsule
@@ -1807,6 +1856,7 @@ GlassWindow {
                                   visible: win.repeatChoice === "Monthly"
                                 Text { width: parent.width - 150; height: 26
                                     verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                     text: qsTr("Monthly on"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { width: 150; height: 26; radius: 8; color: monthlyArea.containsMouse ? Theme.selection : Theme.capsule
@@ -1823,6 +1873,7 @@ GlassWindow {
                             Row { width: parent.width
                                 Text { width: parent.width - 150; height: 26
                                     verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                     text: qsTr("Ends"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { width: 150; height: 26; radius: 8; color: endsArea.containsMouse ? Theme.selection : Theme.capsule
@@ -1961,6 +2012,7 @@ GlassWindow {
                             Row { width: parent.width
                                 Text { width: parent.width - 110; height: 26
                                     verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                     text: qsTr("Repeat"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { width: 110; height: 26; radius: 8; color: remRepeatArea.containsMouse ? Theme.selection : Theme.capsule
@@ -1988,6 +2040,7 @@ GlassWindow {
                             Row { width: parent.width
                                 Text { width: parent.width - 130; height: 26
                                     verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                     text: qsTr("List"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Row { spacing: 5
@@ -2001,6 +2054,7 @@ GlassWindow {
                             Row { width: parent.width
                                 Text { width: parent.width - 110; height: 26
                                     verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                     text: qsTr("Priority"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { width: 110; height: 26; radius: 8; color: remPrioArea.containsMouse ? Theme.selection : Theme.capsule
@@ -2015,6 +2069,7 @@ GlassWindow {
                             Row { width: parent.width
                                 Text { width: parent.width - 54; height: 26
                                     verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
                                     text: qsTr("Location"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 GlassToggle { on: win.remLocationOn
@@ -2077,7 +2132,9 @@ GlassWindow {
                         color: pickOpt.modelData.hex || "transparent" }
                     Text { anchors.left: parent.left
                            anchors.leftMargin: pickOpt.modelData.hex !== undefined ? 28 : 12
+                           anchors.right: parent.right; anchors.rightMargin: 30
                            anchors.verticalCenter: parent.verticalCenter
+                           elide: Text.ElideRight
                            text: pickOpt.modelData.label; color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: pickOpt.current; name: "check"
@@ -2123,7 +2180,9 @@ GlassWindow {
                         color: ctxRow.hot ? "white"
                              : ctxRow.modelData.enabled ? Theme.text : Theme.muted }
                     Text { anchors.left: parent.left; anchors.leftMargin: 32
+                        anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
+                        elide: Text.ElideRight
                         text: ctxRow.modelData.label
                         color: ctxRow.hot ? "white"
                              : ctxRow.modelData.enabled ? Theme.text : Theme.muted
@@ -2161,6 +2220,7 @@ GlassWindow {
             Row { width: parent.width; spacing: 10
                 Text { width: parent.width - 54; height: 26
                        verticalAlignment: Text.AlignVCenter
+                       elide: Text.ElideRight
                        text: qsTr("All day"); color: Theme.text
                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
                 GlassToggle { on: win.editorAllDay
@@ -2310,6 +2370,8 @@ GlassWindow {
         sheetWidth: 500; sheetHeight: 660
         Flickable { width: parent.width; height: parent.height
                     clip: true; contentHeight: acctCol.implicitHeight
+                    boundsBehavior: Flickable.DragAndOvershootBounds
+                    flickDeceleration: 2200; maximumFlickVelocity: 4200
             Column { id: acctCol; width: parent.width; spacing: 12
                 Text { width: parent.width; wrapMode: Text.Wrap
                        text: qsTr("Connect a CalDAV account (Nextcloud, iCloud, Fastmail, Radicale…). Calendars, invitations and replies sync both ways; local calendars stay on this device.")
@@ -2368,7 +2430,10 @@ GlassWindow {
                                        ? acctCal.modelData.color : "#0a84ff"
                                 border.color: Theme.hairline; border.width: 1 }
                             Text { anchors.left: parent.left; anchors.leftMargin: 34
+                                   anchors.right: parent.right
+                                   anchors.rightMargin: 34
                                    anchors.verticalCenter: parent.verticalCenter
+                                   elide: Text.ElideRight
                                    text: acctCal.modelData.name
                                          + (acctCal.modelData.components
                                             && acctCal.modelData.components.length > 0
