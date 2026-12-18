@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Install Vision
+Comment=Install Vision OS on this computer
+Exec=pkexec glass-installer
+Icon=org.glassos.Installer
+Terminal=false
+Categories=System;
