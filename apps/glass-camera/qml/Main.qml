@@ -171,3 +171,136 @@ GlassWindow {
                        : win.device.error ? win.device.error
                        : qsTr("%1 is ready. The shutter saves a photo to Pictures; "
                               + "live preview is not available yet.")
+                             .arg(win.device.name)
+                   color: Qt.rgba(1, 1, 1, 0.68)
+                   font.family: Theme.font; font.pixelSize: Theme.fontSize
+                   lineHeight: 1.4 }
+            Flow { anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
+                  width: Math.min(parent.width, implicitWidth)
+                  visible: !!win.device
+                Repeater { model: win.device ? win.device.formats : []
+                    delegate: FormatChip { required property string modelData
+                        label: modelData
+                        good: modelData === "MJPG" || modelData === "YUYV" } } }
+        }
+        Text { id: countdownText
+               visible: win.countdown > 0; anchors.centerIn: parent
+               text: win.countdown; color: "white"
+               font.family: Theme.font; font.pixelSize: 96
+               font.weight: Font.Light
+               onTextChanged: countdownPulse.restart() }
+        SequentialAnimation {
+            id: countdownPulse
+            NumberAnimation { target: countdownText; property: "scale"
+                              from: 1.25; to: 1
+                              duration: Theme.reduceMotion ? 0 : 320
+                              easing.type: Easing.OutCubic }
+        }
+        Text { visible: win.countdown > 0
+               anchors.horizontalCenter: parent.horizontalCenter
+               anchors.top: countdownText.bottom; anchors.topMargin: 8
+               text: qsTr("Press Esc or the shutter to cancel")
+               color: Qt.rgba(1, 1, 1, 0.65)
+               font.family: Theme.font; font.pixelSize: Theme.callout }
+        Rectangle { id: flash; anchors.fill: parent; color: "white"
+                    opacity: 0; z: 40 }
+        SequentialAnimation {
+            id: flashAnim
+            NumberAnimation { target: flash; property: "opacity"
+                              to: Theme.reduceMotion ? 0 : 0.85; duration: 60 }
+            NumberAnimation { target: flash; property: "opacity"
+                              to: 0; duration: 420; easing.type: Easing.OutCubic }
+        }
+        Rectangle { visible: Camera.capturing
+                    anchors.top: parent.top
+                    anchors.topMargin: Theme.toolbarHeight + 12
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: capText.implicitWidth + 28; height: 30; radius: 15
+                    color: Theme.glassStrong
+                    border.color: Theme.hairline; border.width: 1
+            Text { id: capText; anchors.centerIn: parent
+                   text: qsTr("Capturing…"); color: Theme.text
+                   font.family: Theme.font; font.pixelSize: Theme.callout } }
+        Rectangle { visible: opacity > 0.01
+               opacity: Camera.status.length > 0 && !win.panelOpen
+                        && !Camera.capturing ? 1 : 0
+               Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+               anchors.top: parent.top
+               anchors.topMargin: Theme.toolbarHeight + 12
+               anchors.horizontalCenter: parent.horizontalCenter
+               width: Math.min(560, stage.width - 48)
+               height: statusText.implicitHeight + 18; radius: 14
+               color: Qt.rgba(0, 0, 0, 0.45)
+               border.color: Qt.rgba(1, 1, 1, 0.18); border.width: 1
+            Text { id: statusText
+               anchors.fill: parent; anchors.margins: 9
+               horizontalAlignment: Text.AlignHCenter
+               wrapMode: Text.Wrap
+               text: Camera.status; color: Qt.rgba(1, 1, 1, 0.82)
+               font.family: Theme.font; font.pixelSize: Theme.callout
+               lineHeight: 1.35 } }
+    }
+
+    // ---- toolbar over the stage ---------------------------------------
+    GlassToolbar {
+        anchors.top: parent.top; anchors.left: parent.left
+        anchors.right: parent.right; height: Theme.toolbarHeight; z: 10
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        onCloseClicked: win.close()
+                        onMinimiseClicked: win.showMinimized()
+                        onZoomClicked: win.toggleMaximised() }
+        Column { anchors.left: parent.left; anchors.leftMargin: 106
+                 anchors.verticalCenter: parent.verticalCenter; spacing: 0
+            Text { text: qsTr("Camera"); color: "white"
+                   font.family: Theme.font; font.pixelSize: Theme.title3
+                   font.weight: Font.DemiBold }
+            Text { text: Camera.deviceDetails.length === 0
+                         ? qsTr("No camera detected")
+                         : (win.device ? win.device.name : "")
+                   color: Qt.rgba(1, 1, 1, 0.65)
+                   font.family: Theme.font; font.pixelSize: Theme.subhead
+                   elide: Text.ElideRight; width: 340 } }
+        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
+                     anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 34; height: 28; radius: 14
+                color: refreshArea.containsMouse ? Theme.hover : "transparent"
+                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                scale: refreshArea.pressed && !Theme.reduceMotion ? 0.92 : 1
+                Behavior on scale { NumberAnimation {
+                    duration: Theme.reduceMotion ? 0 : 80
+                    easing.type: Easing.OutCubic } }
+                LocalIcon { id: refreshIcon; anchors.centerIn: parent
+                            kind: "refresh" }
+                NumberAnimation { id: refreshSpin; target: refreshIcon
+                    property: "rotation"; from: 0; to: 360
+                    duration: Theme.reduceMotion ? 0 : 520
+                    easing.type: Easing.OutCubic }
+                MouseArea { id: refreshArea; anchors.fill: parent
+                    hoverEnabled: true
+                    onClicked: { refreshSpin.restart(); Camera.refresh()
+                                 win.pickDefaultDevice() } }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Refresh devices") }
+            GlassIconButton { icon: "folder"; label: qsTr("Open Pictures")
+                onClicked: Camera.openPictures() }
+            GlassIconButton { icon: "gear"; label: qsTr("Camera settings")
+                selected: win.panelOpen
+                onClicked: win.panelOpen = !win.panelOpen } }
+    }
+
+    // ---- recent filmstrip, floating over the stage --------------------
+    Flickable { visible: Camera.recentPhotos.length > 0
+                anchors.left: parent.left; anchors.leftMargin: 20
+                anchors.right: parent.right; anchors.rightMargin: 20
+                anchors.bottom: controlCapsule.top; anchors.bottomMargin: 14
+                height: 58; clip: true; z: 5
+                contentWidth: recentRow.implicitWidth
+                        + Math.max(0, (width - recentRow.implicitWidth) / 2)
+        Row { id: recentRow; spacing: 8
+            x: Math.max(0, (parent.width - implicitWidth) / 2)
+            anchors.verticalCenter: parent.verticalCenter
+            Repeater { model: Camera.recentPhotos
+                delegate: Rectangle { id: recentCard
+                    required property var modelData
+                    width: 78; height: 54; radius: 10; clip: true
