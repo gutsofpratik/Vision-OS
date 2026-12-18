@@ -363,3 +363,106 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
+                           text: qsTr("Phrases match whole and single words match one by one; unknown words are marked, never guessed. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).") }
+                }
+        }
+        // ================= floating sidebar =================
+        Item { width: 296; height: parent.height
+            GlassSidebar { anchors.fill: parent; anchors.margins: 8
+                           anchors.leftMargin: 0
+                Column { anchors.fill: parent; anchors.margins: 12; spacing: 10
+                    Row { id: sideHead; width: parent.width; spacing: 8
+                        GlassSegmented { id: sideSeg
+                            options: [ { label: qsTr("History"), value: "history" },
+                                       { label: qsTr("Favourites"), value: "favourites" } ]
+                            value: win.sideTab
+                            onChanged: function(v) {
+                                if (v === win.sideTab) return
+                                win.sideTab = v
+                                if (!Theme.reduceMotion) sideFade.restart() } }
+                        Item { height: 1
+                               width: Math.max(0, sideHead.width - sideSeg.width
+                                               - clearGroup.width - 16) }
+                        GlassGroup { id: clearGroup
+                            visible: win.sideTab === "history"
+                            GlassIconButton { icon: "trash"
+                                label: qsTr("Clear history")
+                                enabled: Translator.history.length > 0
+                                onClicked: clearDialog.open() } } }
+                    Text { width: parent.width; leftPadding: 4
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead
+                           text: win.sideTab === "history"
+                               ? qsTr("%1 translation(s) kept on this device")
+                                     .arg(Translator.history.length)
+                               : qsTr("%1 favourite(s) kept on this device")
+                                     .arg(Translator.favourites.length) }
+                    Item { width: parent.width; height: parent.height - 78
+                        EmptyState { anchors.centerIn: parent; width: parent.width
+                            visible: (win.sideTab === "history" ? Translator.history.length
+                                                                : Translator.favourites.length) === 0
+                            icon: win.sideTab === "history" ? "clock" : "star"
+                            title: win.sideTab === "history" ? qsTr("No history yet")
+                                                             : qsTr("No favourites yet")
+                            detail: win.sideTab === "history"
+                                ? qsTr("Translations you pause on are kept here.")
+                                : qsTr("Tap the star on a translation to keep it here.") }
+                        SequentialAnimation { id: sideFade
+                            NumberAnimation { target: sideList
+                                property: "opacity"; to: 0.25
+                                duration: Theme.fadeMs / 2 }
+                            NumberAnimation { target: sideList
+                                property: "opacity"; to: 1
+                                duration: Theme.fadeMs } }
+                        ListView { id: sideList; anchors.fill: parent; clip: true
+                                   spacing: 2
+                                   boundsBehavior: Flickable.StopAtBounds
+                                   add: Transition { NumberAnimation {
+                                       property: "opacity"; from: 0; to: 1
+                                       duration: Theme.fadeMs } }
+                                   remove: Transition { NumberAnimation {
+                                       property: "opacity"; to: 0
+                                       duration: Theme.fadeMs } }
+                                   displaced: Transition { NumberAnimation {
+                                       property: "y"; duration: Theme.springMs
+                                       easing.type: Easing.OutCubic } }
+                                   model: win.sideTab === "history" ? Translator.history
+                                                                    : Translator.favourites
+                            delegate: Rectangle {
+                                id: sideRow
+                                required property var modelData
+                                required property int index
+                                width: sideList.width; height: 62; radius: 10
+                                color: sideArea.containsMouse
+                                       ? Theme.selection : "transparent"
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
+                                Column { anchors.left: parent.left; anchors.leftMargin: 11
+                                         anchors.right: parent.right; anchors.rightMargin: 34
+                                         anchors.verticalCenter: parent.verticalCenter; spacing: 2
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: sideRow.modelData.source
+                                           color: sideArea.containsMouse
+                                                  ? Theme.accent : Theme.text
+                                           font.family: Theme.font; font.pixelSize: Theme.fontSize
+                                           font.weight: Font.Medium }
+                                    Text { width: parent.width; elide: Text.ElideRight
+                                           text: sideRow.modelData.target; color: Theme.muted
+                                           font.family: Theme.font; font.pixelSize: Theme.callout }
+                                    Text { text: win.langName(sideRow.modelData.from) + " · "
+                                               + win.langName(sideRow.modelData.to)
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.caption } }
+                                GlassIconButton {
+                                    anchors.right: parent.right; anchors.rightMargin: 2
+                                    anchors.top: parent.top; anchors.topMargin: 4
+                                    implicitWidth: 28; implicitHeight: 24
+                                    icon: "x"; label: qsTr("Remove")
+                                    visible: opacity > 0.01
+                                    opacity: sideArea.containsMouse ? 1 : 0
+                                    Behavior on opacity { NumberAnimation {
+                                        duration: Theme.fadeMs } }
+                                    onClicked: win.sideTab === "history"
+                                        ? Translator.removeHistory(sideRow.index)
+                                        : Translator.removeFavourite(sideRow.index) }
+                                MouseArea { id: sideArea; anchors.fill: parent
