@@ -47,3 +47,27 @@ slide/fade from the capsule (reduce-motion aware), aligned 76px
 label column for Text size/Font/Cursor, chip hover/press feedback,
 and the panel now follows the profile's light/dark (Paper/Glass
 Light no longer get a navy slab). Find capsule animates the same way.
+
+Shell integration / prompt marks (Dec 19, 2026): OSC 133 marks are
+real — the VT grid records each prompt (A), command start (C) and
+finish + exit code (D) in plainText line coordinates that stay
+correct as output scrolls into scrollback and as the 2,000-line
+cap trims (marks trimmed out are dropped; clear/ED3 invalidates;
+alternate-screen marks are ignored; newest 500 kept). UI:
+Ctrl+Shift+Up/Down (and View ▸ Previous/Next Prompt) jumps between
+prompts with a "Prompt n of m · exit k" status, autoscroll pauses
+while jumped back and resumes at the live end / on sending a line,
+and the capsule shows the last command's exit status (green 0 /
+red non-zero). No marks in a pane = that shell has no integration:
+the jump says so instead of doing nothing silently. Snippets ship
+in `shell-integration/` (bash/zsh/fish: OSC 133 A/B/C/D + OSC 7
+cwd, idempotent, guarded on TERM_PROGRAM=GlassTerminal — the
+backend now sets TERM_PROGRAM + GLASS_TERMINAL for shells it
+spawns); fish >= 3.6 emits OSC 133 itself. Also fixed: OSC bodies
+were round-tripped through Latin-1, mangling non-Latin-1 titles/
+cwds — now kept as decoded text. Harness:
+`tests/run-vtgrid-test.sh` (29 checks). Still missing: mouse
+reporting, wide-char (CJK/emoji) cell widths, paste-warning,
+marks inside a shifting scroll region are not adjusted, and the
+profile panel's old "no VT grid" line was stale (grid landed
+earlier) — corrected.
