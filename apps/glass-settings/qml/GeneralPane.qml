@@ -139,3 +139,119 @@ Flickable {
                 ValueRow { label: qsTr("Kernel"); value: Backend.kernel }
                 ValueRow { label: qsTr("Displays")
                            value: Backend.displaySummary; last: true } }
+            NavRow { label: qsTr("Software Update")
+                     detail: Backend.systemUpdateChecked
+                             ? Backend.systemUpdateStatus
+                             : qsTr("Arch system updates — check here") }
+            Column { visible: root.expanded === "Software Update"
+                     width: parent.width; spacing: 0
+                ValueRow { label: qsTr("Installed")
+                           value: Backend.osName + " · " + Backend.kernel }
+                ValueRow { label: qsTr("Snapshot")
+                           value: Backend.snapshotStatus }
+                Item { width: parent.width; implicitHeight: 64
+                    Column { anchors.left: parent.left; anchors.leftMargin: 14
+                             anchors.right: updateBtns.left
+                             anchors.rightMargin: 12
+                             anchors.verticalCenter: parent.verticalCenter
+                             spacing: 1
+                        Text { text: qsTr("Arch system updates")
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               text: Backend.systemUpdateStatus
+                                     || qsTr("Kernel and core packages update here; app updates also appear in the Store. Checking is read-only.")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.subhead } }
+                    Row { id: updateBtns; anchors.right: parent.right
+                          anchors.rightMargin: 14
+                          anchors.verticalCenter: parent.verticalCenter
+                          spacing: 8
+                        GlassButton { label: qsTr("Check")
+                                      enabled: !Backend.systemUpdateBusy
+                                      onClicked: Backend.checkSystemUpdates() }
+                        GlassButton { label: root.updateArmed
+                                                 ? qsTr("Confirm update")
+                                                 : qsTr("Update Now…")
+                                      primary: true
+                                      enabled: !Backend.systemUpdateBusy
+                                               && Backend.systemUpdates.length > 0
+                                      onClicked: {
+                                          if (!root.updateArmed) {
+                                              root.updateArmed = true
+                                              return
+                                          }
+                                          root.updateArmed = false
+                                          Backend.applySystemUpdates()
+                                      } } } }
+                Repeater { model: Backend.systemUpdates
+                    delegate: Item { id: updRow; required property var modelData
+                        width: parent.width; implicitHeight: 36
+                        Text { anchors.left: parent.left; anchors.leftMargin: 14
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: updRow.modelData.name
+                                     + (updRow.modelData.core
+                                        ? qsTr("  · kernel/core") : "")
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               font.weight: updRow.modelData.core
+                                            ? Font.DemiBold : Font.Normal }
+                        Text { anchors.right: parent.right
+                               anchors.rightMargin: 14
+                               anchors.verticalCenter: parent.verticalCenter
+                               text: updRow.modelData.from + " → "
+                                     + updRow.modelData.to
+                               color: Theme.muted; font.family: Theme.monoFont
+                               font.pixelSize: Theme.callout } } }
+                SettingsRow { label: qsTr("Automatic updates")
+                    detail: qsTr("Saved preference")
+                    last: true
+                    GlassToggle { on: gprefs.automaticUpdates
+                        onToggled: v => gprefs.automaticUpdates = v } } }
+            NavRow { label: qsTr("Storage"); detail: Backend.storageSummary }
+            Column { visible: root.expanded === "Storage"
+                     width: parent.width; spacing: 10
+                     topPadding: 12; bottomPadding: 8
+                Rectangle { anchors.left: parent.left; anchors.leftMargin: 14
+                            anchors.right: parent.right; anchors.rightMargin: 14
+                            height: 14; radius: 7; color: Theme.off; clip: true
+                    Rectangle { height: parent.height; radius: 7
+                        color: Theme.accent
+                        width: Backend.storageUsedFraction >= 0
+                            ? parent.width * Backend.storageUsedFraction : 0 } }
+                Row { anchors.left: parent.left; anchors.leftMargin: 14
+                      spacing: 16
+                    Row { spacing: 6
+                        Rectangle { width: 9; height: 9; radius: 4.5
+                                    color: Theme.accent
+                                    anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: qsTr("Used"); color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout } }
+                    Row { spacing: 6
+                        Rectangle { width: 9; height: 9; radius: 4.5
+                                    color: Theme.off
+                                    anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: Backend.storageSummary
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout } } }
+                Text { anchors.left: parent.left; anchors.leftMargin: 14
+                       text: qsTr("Recommendations"); color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.fontSize
+                       font.weight: Font.DemiBold }
+                Row { anchors.left: parent.left; anchors.leftMargin: 14
+                      spacing: 12
+                    Rectangle { width: 210; height: 76; radius: 12
+                        color: Theme.grouped
+                        border.color: Theme.hairline; border.width: 1
+                        Column { anchors.fill: parent; anchors.margins: 12
+                                 spacing: 3
+                            Text { text: qsTr("Empty Trash")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   font.weight: Font.DemiBold }
+                            Text { text: Backend.trashSize
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.callout } } }
+                    Rectangle { width: 210; height: 76; radius: 12
+                        color: Theme.grouped
