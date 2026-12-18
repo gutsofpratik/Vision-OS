@@ -1485,3 +1485,120 @@ GlassWindow {
                         width: 10; height: 10; radius: 5
                         anchors.left: parent.left; anchors.leftMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
+                        color: pickOpt.modelData.hex || "transparent" }
+                    Text { anchors.left: parent.left
+                           anchors.leftMargin: pickOpt.modelData.hex !== undefined ? 28 : 12
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: pickOpt.modelData.label; color: Theme.text
+                           font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    GlassIcon { visible: pickOpt.current; name: "check"
+                        width: 13; height: 13; color: Theme.accent
+                        anchors.right: parent.right; anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter }
+                    MouseArea { id: pickOptArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            win[win.pickerProp] = pickOpt.modelData.value
+                            pickerPop.close() } } } } } }
+
+    // ---- right-click context menu (FIRST; inspector only after click) ----
+    MouseArea { anchors.fill: parent; z: 190; visible: win.ctxOpen
+        acceptedButtons: Qt.LeftButton | Qt.RightButton
+        onClicked: win.ctxOpen = false }
+    GlassPanel { visible: win.ctxOpen; z: 200
+        opacity: win.ctxOpen ? 1 : 0
+        scale: win.ctxOpen ? 1 : 0.96
+        transformOrigin: Item.TopLeft
+        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+        Behavior on scale { NumberAnimation { duration: Theme.fadeMs
+                                              easing.type: Easing.OutCubic } }
+        x: Math.max(6, Math.min(win.ctxX, win.width - 196))
+        y: Math.max(6, Math.min(win.ctxY, win.height - 150))
+        width: 188; height: 118; radius: Theme.radiusMenu; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        border.color: Theme.hairline; border.width: 1
+        Column { anchors.fill: parent; anchors.margins: 6; spacing: 2
+            Repeater { model: [
+                    { label: qsTr("New Event"), id: "event", icon: "calendar", enabled: true },
+                    { label: qsTr("New Reminder"), id: "reminder", icon: "list", enabled: true },
+                    { label: qsTr("Paste Here"), id: "paste", icon: "copy", enabled: false } ]
+                Rectangle { id: ctxRow; required property var modelData
+                    required property int index
+                    width: parent.width; height: 32; radius: 9
+                    readonly property bool hot: ctxRow.modelData.enabled
+                        && win.ctxHighlight === ctxRow.index
+                    color: ctxRow.hot ? win.calRed : "transparent"
+                    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
+                    GlassIcon { name: ctxRow.modelData.icon; width: 15; height: 15
+                        anchors.left: parent.left; anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: ctxRow.hot ? "white"
+                             : ctxRow.modelData.enabled ? Theme.text : Theme.muted }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 32
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: ctxRow.modelData.label
+                        color: ctxRow.hot ? "white"
+                             : ctxRow.modelData.enabled ? Theme.text : Theme.muted
+                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    MouseArea { id: ctxArea; anchors.fill: parent; hoverEnabled: true
+                        enabled: ctxRow.modelData.enabled
+                        onEntered: win.ctxHighlight = ctxRow.index
+                        onClicked: {
+                            win.ctxOpen = false
+                            win.editorType = ctxRow.modelData.id
+                            if (win.viewMode !== "day") win.viewMode = "day"
+                            win.selectDate(win.ctxDate)
+                            win.openNew(win.ctxDate, win.ctxTime) } } } } } }
+
+    // ---- editor sheet -------------------------------------------------
+    GlassSheet {
+        id: editor
+        title: win.editingId.length > 0 ? qsTr("Edit event") : qsTr("New event")
+        sheetWidth: 500; sheetHeight: 560
+        Column { width: parent.width; spacing: 12
+            Field { id: evTitle; width: parent.width
+                    placeholder: qsTr("Event title")
+                    onAccepted: win.saveEvent() }
+            Row { width: parent.width; spacing: 10
+                Column { width: 150; spacing: 4
+                    SectionLabel { text: qsTr("Date") }
+                    Field { id: evDate; width: parent.width
+                            placeholder: "YYYY-MM-DD" } }
+                Column { width: parent.width - 160; spacing: 4
+                    SectionLabel { text: qsTr("Day") }
+                    Text { height: 30; verticalAlignment: Text.AlignVCenter
+                           text: Calendar.dateLabel(evDate.text, "dddd, d MMMM yyyy")
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } } }
+            Row { width: parent.width; spacing: 10
+                Text { width: parent.width - 54; height: 26
+                       verticalAlignment: Text.AlignVCenter
+                       text: qsTr("All day"); color: Theme.text
+                       font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                GlassToggle { on: win.editorAllDay
+                              onToggled: value => win.editorAllDay = value } }
+            Row { width: parent.width; spacing: 10
+                visible: !win.editorAllDay
+                Column { width: (parent.width - 10) / 2; spacing: 4
+                    SectionLabel { text: qsTr("Starts") }
+                    Field { id: evStart; width: parent.width; placeholder: "09:00" } }
+                Column { width: (parent.width - 10) / 2; spacing: 4
+                    SectionLabel { text: qsTr("Ends") }
+                    Field { id: evEnd; width: parent.width; placeholder: "10:00" } } }
+            Column { width: parent.width; spacing: 4
+                SectionLabel { text: qsTr("Location") }
+                Field { id: evLocation; width: parent.width
+                        placeholder: qsTr("Add location (optional)") } }
+            Column { width: parent.width; spacing: 6
+                SectionLabel { text: qsTr("Calendar") }
+                Row { spacing: 8
+                    Repeater { model: win.calendars
+                        Rectangle { id: sw; required property var modelData
+                            width: 30; height: 30; radius: 15
+                            color: sw.modelData.hex
+                            border.color: win.editorColor === sw.modelData.key
+                                          ? Theme.text : Theme.hairline
+                            border.width: win.editorColor === sw.modelData.key ? 2 : 1
+                            GlassIcon { anchors.centerIn: parent; name: "check"
+                                   visible: win.editorColor === sw.modelData.key
+                                   width: 14; height: 14; color: "white" }
+                            MouseArea { anchors.fill: parent
