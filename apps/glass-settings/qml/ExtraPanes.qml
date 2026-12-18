@@ -450,3 +450,122 @@ Flickable {
                     GlassIcon { anchors.centerIn: parent; name: "search"
                                 width: 28; height: 28; color: "white" } }
                 Column { anchors.verticalCenter: parent.verticalCenter
+                         spacing: 2
+                    Text { text: qsTr("Search"); color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.title2
+                           font.weight: Font.DemiBold }
+                    Text { text: qsTr("Apps, files, actions and clipboard")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize } } }
+            GroupedSection { title: qsTr("Suggestions")
+                SettingsRow { label: qsTr("Show related content")
+                    GlassToggle { on: prefs.searchRelated
+                        onToggled: v => prefs.searchRelated = v } }
+                SettingsRow { label: qsTr("Show search history")
+                    GlassToggle { on: prefs.searchHistory
+                        onToggled: v => prefs.searchHistory = v } }
+                SettingsRow { label: qsTr("Help improve Search")
+                    detail: qsTr("Off by default; nothing leaves this computer")
+                    last: true
+                    GlassToggle { on: prefs.searchImprove
+                        onToggled: v => prefs.searchImprove = v } } }
+            GroupedSection { title: qsTr("Results From")
+                SettingsRow { label: qsTr("Applications")
+                    GlassToggle { on: prefs.spotlightApps
+                        onToggled: v => prefs.spotlightApps = v } }
+                SettingsRow { label: qsTr("Files and folders")
+                    GlassToggle { on: prefs.spotlightFiles
+                        onToggled: v => prefs.spotlightFiles = v } }
+                SettingsRow { label: qsTr("System settings")
+                    GlassToggle { on: true; onToggled: v => {} } }
+                SettingsRow { label: qsTr("Clipboard history")
+                    detail: qsTr("Saved preferences; shell search integration pending")
+                    last: true
+                    GlassToggle { on: prefs.searchClipboard
+                        onToggled: v => prefs.searchClipboard = v } } }
+            GroupedSection { title: qsTr("Search Privacy")
+                SettingsRow { label: qsTr("Private folders")
+                    detail: qsTr("Excluded folders are never indexed")
+                    last: true
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } } } }
+
+        // --- Wallpaper -----------------------------------------------
+        Column { visible: root.pane === "Wallpaper"
+                 width: parent.width; spacing: 22
+            Flow { width: parent.width; spacing: 16
+                Repeater { model: [
+                        { name: "First Light", a: "#2b3a67", b: "#c8a2c8" },
+                        { name: "Abyss", a: "#062a33", b: "#1d7a8c" },
+                        { name: "Graphite", a: "#1c1c20", b: "#6e6e73" },
+                        { name: "Aurora Glass", a: "#2a1a5e", b: "#3ddc97" },
+                        { name: "Ember", a: "#3a1408", b: "#e86a4a" },
+                        { name: "Glacier", a: "#a8d8ea", b: "#e8f6fb" } ]
+                    delegate: Column { id: wp
+                        required property var modelData
+                        spacing: 6
+                        Rectangle { width: 172; height: 104; radius: 12
+                            clip: true
+                            gradient: Gradient {
+                                GradientStop { position: 0
+                                               color: wp.modelData.a }
+                                GradientStop { position: 1
+                                               color: wp.modelData.b } }
+                            border.color: prefs.wallpaper === wp.modelData.name
+                                          ? Theme.accent : Theme.hairline
+                            border.width: prefs.wallpaper === wp.modelData.name
+                                          ? 2 : 1
+                            Rectangle { anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 10
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                width: 84; height: 20; radius: 10
+                                color: Qt.rgba(1,1,1,0.28)
+                                border.color: Qt.rgba(1,1,1,0.4)
+                                border.width: 1 }
+                            MouseArea { anchors.fill: parent
+                                onClicked: prefs.wallpaper = wp.modelData.name } }
+                        Text { anchors.horizontalCenter: parent.horizontalCenter
+                            text: wp.modelData.name; color: Theme.text
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize
+                            font.weight: prefs.wallpaper === wp.modelData.name
+                                         ? Font.DemiBold : Font.Normal } } } }
+            GroupedSection {
+                SettingsRow { label: qsTr("Fill")
+                    Picker { options: ["Fill Screen", "Fit to Screen",
+                                       "Stretch", "Centre"]
+                             value: prefs.wallpaperFill
+                             onPicked: v => prefs.wallpaperFill = v } }
+                SettingsRow { label: qsTr("Show on all Spaces")
+                    GlassToggle { on: prefs.wallpaperAllSpaces
+                        onToggled: v => prefs.wallpaperAllSpaces = v } }
+                SettingsRow { label: qsTr("Screen Saver")
+                    detail: qsTr("Not available yet")
+                    GlassIcon { name: "chevron-right"; width: 13; height: 13
+                                color: Theme.muted } }
+                SettingsRow { label: qsTr("Clock Appearance")
+                    detail: qsTr("Lock screen clock style"); last: true
+                    Picker { options: ["Glass", "Solid", "Outline"]
+                             value: prefs.clockAppearance
+                             onPicked: v => prefs.clockAppearance = v } } }
+            GroupedSection { title: qsTr("Collections")
+                Repeater { model: ["Dynamic Wallpapers", "Your Photos",
+                                   "Landscape", "Cityscape", "Underwater",
+                                   "Earth", "Glass", "Shuffle Aerials",
+                                   "Pictures Folder", "Colours"]
+                    SettingsRow { required property string modelData
+                        required property int index
+                        label: modelData
+                        detail: modelData === "Glass"
+                                ? qsTr("6 wallpapers shown above")
+                                : qsTr("Not available yet")
+                        last: index === 9
+                        GlassIcon { name: "chevron-right"; width: 13
+                                    height: 13; color: Theme.muted } } } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   text: qsTr("Original Glass wallpapers, dark and light pairs. Selection is saved; shell wallpaper integration is pending.") } } 
+        // --- Notifications -------------------------------------------
+        Column { visible: root.pane === "Notifications"
