@@ -288,11 +288,6 @@ Flickable {
             "menu-bar-search", "menu-bar-clock-style",
             "menu-bar-flash-the-time-separators",
             "datetime-24-hour-time", "datetime-date-format",
-            "lock-screen-clock-appearance",
-            "lock-screen-show-user-name-and-photo",
-            "lock-screen-show-a-message-when-locked",
-            "lock-screen-show-password-hints",
-            "lock-screen-show-the-sleep-restart-and-shut-down-buttons"
             ].indexOf(rw.key) >= 0
         readonly property bool a11y: rw.key.indexOf("accessibility-") === 0
             || rw.key.indexOf("a11y-") === 0
