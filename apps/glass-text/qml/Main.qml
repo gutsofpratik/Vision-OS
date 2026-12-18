@@ -63,6 +63,9 @@ GlassWindow {
     property string language: qsTr("plain text")
     property bool syncing: false // programmatic editor loads aren't edits
     property var recentsList: []
+    property var outlineList: []
+    Timer { id: outlineTimer; interval: 350
+            onTriggered: win.outlineList = win.outline() }
     property var folderList: []
     readonly property var doc: (current >= 0 && current < docs.length) ? docs[current] : null
     function baseName(p) { var parts = String(p).split("/")
@@ -82,6 +85,7 @@ GlassWindow {
         Qt.callLater(function() {
             if (win.doc) win.language = Doc.attachHighlighter(
                 editor.textDocument, win.doc.path, Theme.dark) })
+        win.outlineList = win.outline()
         win.refreshSidebar() }
     function stash() {
         if (!win.doc) return
@@ -92,7 +96,9 @@ GlassWindow {
     function switchTo(idx) {
         if (idx === win.current || idx < 0 || idx >= win.docs.length) return
         win.stash(); win.current = idx; win.pendingClose = -1; win.syncEditor()
-        if (!Theme.reduceMotion) editorFade.restart() }
+        if (!Theme.reduceMotion) {
+            editor.opacity = 0.3; editorFade.restart()
+        } }
     function openPath(path) { // sidebar/recents: switch if already open
         for (var i = 0; i < win.docs.length; i++)
             if (win.docs[i].path === path) { win.switchTo(i); return }
@@ -245,7 +251,9 @@ GlassWindow {
             Text { text: win.doc ? win.baseName(win.doc.path) : qsTr("Text Editor")
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.title3; font.weight: Font.DemiBold
-                   elide: Text.ElideRight; width: Math.min(implicitWidth, 260)
+                   elide: Text.ElideRight
+                   width: Math.min(implicitWidth, Math.max(70,
+                       win.width - sidebarItem.width - 470))
                    anchors.verticalCenter: parent.verticalCenter }
             Rectangle { visible: scale > 0.01
                         scale: win.doc && win.doc.dirty ? 1 : 0
@@ -298,7 +306,8 @@ GlassWindow {
                Behavior on width { NumberAnimation { duration: Theme.springMs
                                                      easing.type: Easing.OutCubic } }
                height: parent.height
-            GlassSidebar { anchors.fill: parent; anchors.margins: 8
+            GlassSidebar { width: 232; height: parent.height - 16
+                           x: 8; y: 8
                 Flickable { anchors.fill: parent; anchors.margins: 12
                             clip: true; contentWidth: width
                             contentHeight: sideCol.implicitHeight
@@ -318,6 +327,7 @@ GlassWindow {
                                     required property var modelData
                                     required property int index
                                     width: sideCol.width; height: Theme.sidebarRow
+                                    HoverHandler { id: docHover }
                                     SidebarItem {
                                         label: win.baseName(docItem.modelData.path)
                                         icon: "file"
@@ -332,7 +342,7 @@ GlassWindow {
                                                 anchors.verticalCenter: parent.verticalCenter
                                                 width: 20; height: 20; radius: 10
                                                 visible: docItem.index === win.current
-                                                    || docCloseArea.containsMouse
+                                                    || docHover.hovered
                                                 color: docCloseArea.containsMouse
                                                     ? Theme.hover : Theme.capsule
                                         GlassIcon { anchors.centerIn: parent
@@ -346,12 +356,12 @@ GlassWindow {
                                             onClicked: win.closeTab(docItem.index) } } } } }
                         Column { width: parent.width; spacing: 4
                             SectionHeader { text: qsTr("Outline") }
-                            Text { visible: win.outline().length === 0
+                            Text { visible: win.outlineList.length === 0
                                    width: parent.width; wrapMode: Text.Wrap
                                    text: qsTr("Headings will appear here.")
                                    color: Theme.muted; font.family: Theme.font
                                    font.pixelSize: Theme.callout }
-                            Repeater { model: win.outline()
+                            Repeater { model: win.outlineList
                                 delegate: Item { id: outItem
                                     required property var modelData
                                     width: sideCol.width; height: Theme.sidebarRow
@@ -400,7 +410,7 @@ GlassWindow {
                                 delegate: Rectangle {
                                     id: pill; required property var modelData
                                     required property int index
-                                    width: pillLabel.implicitWidth + 56
+                                    width: Math.min(pillLabel.implicitWidth + 56, 220)
                                     height: 30; radius: 15
                                     color: pill.index === win.current
                                         ? Theme.capsuleHover
@@ -422,6 +432,9 @@ GlassWindow {
                                     Text { id: pillLabel
                                            anchors.left: parent.left
                                            anchors.leftMargin: 24
+                                           anchors.right: parent.right
+                                           anchors.rightMargin: 30
+                                           elide: Text.ElideRight
                                            anchors.verticalCenter: parent.verticalCenter
                                            text: win.baseName(pill.modelData.path)
                                            color: pill.index === win.current
@@ -458,17 +471,16 @@ GlassWindow {
                             onClicked: win.saveCurrent() } } }
                 TextAreaLike { id: editor; width: parent.width
                                // Crossfade on tab switch (see switchTo).
-                               SequentialAnimation { id: editorFade
-                                   NumberAnimation { target: editor
-                                       property: "opacity"; to: 0.3
-                                       duration: Theme.fadeMs / 2 }
-                                   NumberAnimation { target: editor
-                                       property: "opacity"; to: 1
-                                       duration: Theme.fadeMs } }
+                               NumberAnimation { id: editorFade
+                                   target: editor; property: "opacity"
+                                   to: 1; duration: Theme.fadeMs
+                                   easing.type: Easing.OutCubic }
                                height: parent.height - 72
                                mono: win.mono; wrap: win.wrap
                                fontSize: win.fontSize
-                               onTextEdited: if (!win.syncing) win.markDirty() }
+                               onTextEdited: if (!win.syncing) {
+                                   win.markDirty(); outlineTimer.restart()
+                               } }
                 Row { width: parent.width; height: 20; spacing: 16
                     Text { color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
@@ -486,6 +498,8 @@ GlassWindow {
                                ? Theme.accent : Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
+                           elide: Text.ElideRight
+                           width: Math.max(60, parent.width - 360)
                            text: win.doc ? win.doc.status
                                          + (win.doc.dirty
                                             ? qsTr(" · unsaved") : "") : "" } } }
@@ -513,16 +527,18 @@ GlassWindow {
                         color: Theme.sidebarGlass
                         border.color: Theme.hairline; border.width: 1
                 Row { id: findRow; anchors.centerIn: parent; spacing: 8
-                    GlassTextField { id: findField; width: 170
+                    GlassTextField { id: findField
+                                     width: mainArea.width < 640 ? 104 : 170
                                      placeholder: qsTr("Find")
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTextChanged: win.findStatus = findField.text
                                          ? qsTr("%1 matches").arg(win.matchCount()) : ""
                                      onAccepted: win.findNext(false) }
-                    GlassTextField { id: replaceField; width: 170
+                    GlassTextField { id: replaceField
+                                     width: mainArea.width < 640 ? 104 : 170
                                      placeholder: qsTr("Replace with")
                                      anchors.verticalCenter: parent.verticalCenter }
-                    Text { visible: win.findStatus.length > 0
+                    Text { visible: mainArea.width >= 640
                            width: 104; elide: Text.ElideRight
                            horizontalAlignment: Text.AlignHCenter
                            text: win.findStatus; color: Theme.muted
