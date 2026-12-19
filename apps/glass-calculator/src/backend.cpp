@@ -7,7 +7,10 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QLocale>
+#include <QDir>
+#include <QFileInfo>
 #include <QSettings>
+#include <QStandardPaths>
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -1553,6 +1556,20 @@ bool CalcBackend::copyText(const QString& text) {
     if (!clip) return false;
     clip->setText(text);
     return true;
+}
+QString CalcBackend::graphExportPath() const {
+    QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::DocumentsLocation);
+    if (dir.isEmpty()) dir = QDir::homePath() + QStringLiteral("/Documents");
+    if (!QDir().mkpath(dir)) return QString();
+    for (int n = 1; n < 1000; ++n) {
+        const QString name = n == 1
+            ? QStringLiteral("Calculator Graph.png")
+            : QStringLiteral("Calculator Graph %1.png").arg(n);
+        const QString path = QDir(dir).filePath(name);
+        if (!QFileInfo::exists(path)) return path;
+    }
+    return QString();
 }
 QString CalcBackend::clipboardText() const {
     QClipboard* clip = QGuiApplication::clipboard();
