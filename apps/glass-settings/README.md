@@ -1008,3 +1008,26 @@ importWallpaper toString), none new. Not verified against a real
 paired phone/kdeconnectd in this sandbox — plugin key names
 follow KDE Connect's `<plugin>Enabled` convention and still owe
 a real-device check.
+
+AirPlay receiver pass: the three AirPlay rows are real over a
+systemd user unit (glass-airplay) running UxPlay. Allow-from
+maps to UxPlay -restrict (only device IDs with allow lines in
+~/.uxplayrc; empty list blocks everyone) vs unrestricted on
+this network (UxPlay has no peer-to-peer "Everyone" mode, so
+that option is gone rather than faked). Require-password maps
+to -pin, a one-time PIN printed to the service journal.
+UxPlay is AUR-only on Arch (profile carries a commented note,
+mkarchiso cannot pull it), so enabling without it installed
+fails honestly naming that. The unit file stores allow/PIN
+while off; changing them while on restarts the service.
+Verification codes row now counts TOTP entries in the
+Passwords vault (count only). Still honestly pending: Use
+watch/phone to unlock, AutoFill passkeys/cards/contact/
+verification-code filling, dictation, trackpad click
+pressure/force click, snapper exclude folders.
+Verification: tests/run-airplay-test.sh 23/23 (stub systemctl
+state + stub uxplay removed/restored); syntax-only compile
+clean; qmlformat parse ok on touched panes, qmllint only
+pre-existing missing-import noise. Not verified against a
+real iPhone/Mac AirPlay client or a real uxplay install —
+that check is still owed on hardware.
