@@ -77,6 +77,12 @@ public:
     // geocoded name/region stay stored and shown as the subtitle,
     // and fetches (keyed by coordinates) are unaffected.
     Q_INVOKABLE bool renamePlace(int index, const QString& nickname);
+    // Plain-text summary of a place (src/summary.*) in the current
+    // units; empty when the place has no forecast yet. copySummary
+    // puts it on the system clipboard, returning false (and leaving
+    // the clipboard untouched) when there is nothing to copy.
+    Q_INVOKABLE QString summaryText(int index) const;
+    Q_INVOKABLE bool copySummary(int index);
     Q_INVOKABLE void refreshAll();
     Q_INVOKABLE void refreshPlace(int index);
     // Ask GeoClue2 for the current location and select (creating or
