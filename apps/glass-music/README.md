@@ -216,3 +216,28 @@ identity), no tag editing, no album-artist grouping (Albums still
 group by album name, "Various Artists" when artists differ), and
 values are whitespace-collapsed/capped at 200 chars like
 genre/composer.
+
+Album-artist grouping (Dec 19, 2026, app-depth chunk): the
+labelled "no album-artist grouping" gap is closed. An album is
+now its name PLUS its album artist (src/albumgroup.h, grouped
+through the backend's albumGroupKey bridge so QML and the
+harness share one definition): two artists' "Greatest Hits"
+are two cards, and a compilation whose tracks differ but share
+one album artist (TPE2 / ALBUMARTIST / aART, e.g. "Various
+Artists") is one card naming that artist -- the old guessed
+"Various Artists" from differing track artists is gone. Rows
+carry albumArtist (tagged album artist, else the resolved
+artist, so untagged albums group by artist exactly as before);
+opening an album filters by name and album artist; Artists/
+Genres/Composers album counts count grouped albums; search
+matches album artist too. Verified: tests/run-albumgroup-
+test.sh 6/6, tests/run-tracktags-test.sh 168/168 (albumArtist
+resolution), backend syntax-compile against stub QtMultimedia
+headers (still no qt6-multimedia in this sandbox), qmllint
+warning count +1 vs HEAD, the same pre-existing unqualified-
+`Music` class. Still needs the Arch build + a tagged library
+(compilation + same-named albums) to verify live. Honest gaps:
+an untagged compilation (no album-artist tag, differing track
+artists) still splits per artist -- nothing in the files says
+it is one album; first scan remains synchronous; no tag
+editing; FLAC-in-Ogg/Speex comments unread.
