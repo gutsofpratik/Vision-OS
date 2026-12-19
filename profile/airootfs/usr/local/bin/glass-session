@@ -24,9 +24,10 @@ systemctl --user import-environment XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_
 # BindsTo target pulls it in, so xdg-autostart units (installer,
 # polkit agent, KDE Connect) actually run. daemon-reload first so the
 # autostart generator sees XDG_CURRENT_DESKTOP=Glass:KDE.
-systemctl --user daemon-reload 2>/dev/null || true
-systemctl --user start glass-session.target 2>/dev/null || true
 dbus-update-activation-environment --systemd XDG_SESSION_TYPE XDG_CURRENT_DESKTOP QT_QPA_PLATFORM 2>/dev/null || true
+# glass-session.target is started by glass-session-shell, KWin's
+# --exit-with-session client, so autostart units inherit a live
+# WAYLAND_DISPLAY instead of racing the compositor.
 
 # The shell binary is built from ../../shell and packaged as glass-shell.
 # Until that package exists, fall back to a plain KWin desktop so the live
@@ -39,4 +40,4 @@ fi
 
 # KWin owns compositing; the shell is a layer-shell client (menu bar, Dock,
 # launcher, search, control centre, notifications, lock screen).
-exec kwin_wayland --xwayland --exit-with-session="$SHELL_BIN"
+exec kwin_wayland --xwayland --exit-with-session=/usr/local/bin/glass-session-shell
