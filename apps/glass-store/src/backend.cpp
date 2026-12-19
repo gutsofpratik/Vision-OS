@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "permedit.h"
 #include <QDir>
 #include <QFile>
 #include <QDirIterator>
@@ -1038,6 +1039,8 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
         if (label.contains(QStringLiteral("--show-permissions"))
             || label.contains(QStringLiteral("--show-metadata"))) {
             m_permMainOk = ok;
+            if (ok && label.contains(QStringLiteral("--show-permissions")))
+                m_permEffective = out;
             if (ok) parsePermissionKeyfile(out,
                 label.contains(QStringLiteral("--show-metadata"))
                     ? QStringLiteral("Remote metadata")
@@ -1062,18 +1065,36 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             if (lvl == QStringLiteral("broad")) ++broad;
             else if (lvl == QStringLiteral("caution")) ++caution;
         }
+        QVariantList toggleRows;
+        if (m_permEditable && m_permMainOk)
+            for (const StorePermEdit::Toggle& t : StorePermEdit::toggles())
+                toggleRows << QVariantMap{
+                    {QStringLiteral("key"), t.key},
+                    {QStringLiteral("label"), t.label},
+                    {QStringLiteral("detail"), t.detail},
+                    {QStringLiteral("level"), t.level},
+                    {QStringLiteral("on"),
+                     StorePermEdit::effectiveState(m_permEffective, t.key)}};
         m_permissions = QVariantMap{
             {QStringLiteral("ok"), m_permMainOk},
             {QStringLiteral("title"), m_permTitle},
             {QStringLiteral("note"), m_permNote},
             {QStringLiteral("rows"), m_permRows},
             {QStringLiteral("raw"), m_permRaw.trimmed()},
+            {QStringLiteral("editable"), !toggleRows.isEmpty()},
+            {QStringLiteral("toggles"), toggleRows},
             {QStringLiteral("summary"), m_permMainOk
-                ? QStringLiteral("%1 permission(s)%2%3 — read-only here; "
-                                 "change them with flatpak override or Flatseal.")
+                ? QStringLiteral("%1 permission(s)%2%3 — %4")
                       .arg(m_permRows.size())
                       .arg(broad ? QStringLiteral(", %1 broad").arg(broad) : QString())
                       .arg(caution ? QStringLiteral(", %1 worth a look").arg(caution) : QString())
+                      .arg(m_permEditable
+                               ? QStringLiteral("toggle below to change "
+                                                "your overrides; restart "
+                                                "the app to apply")
+                               : QStringLiteral("read-only here; change "
+                                                "them with flatpak "
+                                                "override or Flatseal"))
                 : QStringLiteral("Could not read permissions — see the exact output below.")}};
         emit changed();
     });
@@ -1087,6 +1108,37 @@ StoreBackend::StoreBackend(QObject* parent) : QObject(parent),
             {QStringLiteral("raw"), m_permProc.errorString()},
             {QStringLiteral("summary"),
              QStringLiteral("Could not start flatpak — nothing is guessed.")}};
+        emit changed();
+    });
+    m_permEditProc.setProcessChannelMode(QProcess::MergedChannels);
+    connect(&m_permEditProc, &QProcess::finished, this,
+            [this](int code, QProcess::ExitStatus es) {
+        const QString out = QString::fromUtf8(m_permEditProc.readAll()).trimmed();
+        m_permBusy = false;
+        if (es == QProcess::NormalExit && code == 0) {
+            m_status = QStringLiteral("Permissions updated for %1 — restart "
+                                      "the app to apply.").arg(m_permAppId);
+            // Reload so every toggle shows the effective state the
+            // override really produced, never the tapped guess.
+            showPermissions(QStringLiteral("Flatpak"), QString(),
+                            m_permAppId, true);
+        } else {
+            m_status = QStringLiteral("Could not change permissions for %1 "
+                                      "(flatpak exited %2)%3. Nothing was "
+                                      "changed by guessing.")
+                           .arg(m_permAppId).arg(code)
+                           .arg(out.isEmpty() ? QString()
+                                              : QStringLiteral(": ") + out.left(300));
+            emit changed();
+        }
+    });
+    connect(&m_permEditProc, &QProcess::errorOccurred, this,
+            [this](QProcess::ProcessError e) {
+        if (e != QProcess::FailedToStart) return;
+        m_permBusy = false;
+        m_status = QStringLiteral("Could not start flatpak to change "
+                                  "permissions: ")
+            + m_permEditProc.errorString();
         emit changed();
     });
     loadCache();
@@ -2815,6 +2867,9 @@ void StoreBackend::showPermissions(const QString& source, const QString& remote,
     m_permRows.clear(); m_permRaw.clear(); m_permMainOk = false;
     m_permSteps.clear(); m_permStepLabels.clear();
     m_permTitle = appId;
+    m_permAppId = appId;
+    m_permEditable = source == QStringLiteral("Flatpak") && installed;
+    m_permEffective.clear();
     if (source != QStringLiteral("Flatpak")) {
         m_permNote = QStringLiteral("%1 packages are not sandboxed: they run with "
             "your full user permissions, and installing one asks for admin "
@@ -2856,7 +2911,8 @@ void StoreBackend::showPermissions(const QString& source, const QString& remote,
     if (installed) {
         m_permNote = QStringLiteral("What this app can reach now: the package's "
             "declared permissions with your overrides applied, then your "
-            "overrides themselves. Read-only here.");
+            "overrides themselves. Toggles change your override only — "
+            "the package is never modified.");
         m_permSteps = {{QStringLiteral("info"), QStringLiteral("--user"),
                         QStringLiteral("--show-permissions"), appId},
                        {QStringLiteral("override"), QStringLiteral("--user"),
@@ -2891,4 +2947,30 @@ void StoreBackend::showPermissions(const QString& source, const QString& remote,
         {QStringLiteral("summary"), QStringLiteral("Reading permissions…")}};
     emit changed();
     runNextPermissionStep();
+}
+void StoreBackend::setPermission(const QString& key, bool on) {
+    if (m_permBusy) {
+        m_status = QStringLiteral("Permissions are still loading — "
+                                  "wait a moment, then toggle again.");
+        emit changed();
+        return;
+    }
+    if (!m_permEditable || m_exe.isEmpty() || !safeId(m_permAppId)) {
+        m_status = QStringLiteral("Permissions can only be changed for "
+                                  "an installed Flatpak app.");
+        emit changed();
+        return;
+    }
+    const QStringList args =
+        StorePermEdit::overrideArgs(m_permAppId, key, on);
+    if (args.isEmpty()) {
+        m_status = QStringLiteral("Unknown permission: %1. Nothing changed.")
+                       .arg(key);
+        emit changed();
+        return;
+    }
+    m_permBusy = true;
+    m_permEditLabel = args.join(QLatin1Char(' '));
+    emit changed();
+    m_permEditProc.start(m_exe, args);
 }
