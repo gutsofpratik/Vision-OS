@@ -293,8 +293,8 @@ QtObject {
         light ? Qt.rgba(0.10, 0.10, 0.18, 0.28) : Qt.rgba(0, 0, 0, 0.50)
     // Warning amber (caps-lock / caution): light mode needs the
     // darker step to stay readable on bright glass.
-    readonly property color warning: filtered(
-        light ? "#9a5a00" : "#ffb340")
+    readonly property color warning: filtered("#ffb340")
+    readonly property color warningOnLight: filtered("#9a5a00")
     // Hold-to-open-details ring (Control Centre circles/tiles).
     readonly property int holdMs: 550
     readonly property int holdResetMs: 160
