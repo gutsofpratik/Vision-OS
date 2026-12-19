@@ -6,6 +6,7 @@
 // sets them) so QSettings never touches the real profile.
 #include "filesmodel.h"
 #include <QDir>
+#include <QFileInfo>
 #include <QFile>
 #include <QGuiApplication>
 #include <QSettings>
@@ -100,6 +101,26 @@ int main(int argc, char** argv) {
               && labels(model).last() == "Earlier",
           "date groups newest first");
     check(names(model).last() == "notes.txt", "old file in Earlier");
+
+    // Added: birth time, not mtime — notes.txt was modified in
+    // 2020 but created just now, so it groups with the fresh
+    // files (or Unknown Date where the filesystem keeps no birth
+    // time; never Earlier from its old mtime).
+    model.setGroupBy("added");
+    check(model.groupBy() == "added", "added key accepted");
+    {
+        const bool haveBirth =
+            QFileInfo(root.filePath("scope/notes.txt"))
+                .birthTime().isValid();
+        check(labels(model)
+                  == QStringList(5, haveBirth ? "Today"
+                                              : "Unknown Date"),
+              "added groups by birth time, not mtime");
+        check(column(model, FilesModel::GroupStartRole)
+                  == QStringList({"true", "false", "false", "false",
+                                  "false"}),
+              "one added group, one header");
+    }
 
     // Name: A-Z with the digit-led name in "#" last.
     model.setGroupBy("name");
