@@ -17,7 +17,7 @@ Rectangle {
          : area.containsMouse ? Theme.cardHover : Theme.off
     border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
-    scale: area.pressed ? 0.94 : 1.0
+    scale: area.pressed ? Theme.pressScale : 1.0
     Behavior on scale { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springSnap
         damping: Theme.springDamping; epsilon: 0.002 } }
@@ -53,6 +53,9 @@ Rectangle {
         root.dwellDone = false
     }
     GlassEdge { anchors.fill: parent; radius: root.radius }
+    // Pressed shade: colour feedback, not scale alone.
+    Rectangle { anchors.fill: parent; radius: root.radius
+        color: Theme.pressedShade; visible: area.pressed }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
            Accessible.ignored: true // name lives on the pill
            color: root.primary ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead
