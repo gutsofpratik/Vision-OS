@@ -30,7 +30,8 @@ Rectangle {
     border.width: input.activeFocus
         ? (Theme.keyboardNavigation ? 3 : 2) : 1
     Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
-    Behavior on border.width { NumberAnimation { duration: Theme.fadeMs
+    Behavior on border.width { NumberAnimation {
+        duration: Theme.reduceMotion ? 0 : Theme.fadeMs
         easing.type: Easing.OutQuint } }
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     function forceActiveFocus() { input.forceActiveFocus() }
@@ -209,6 +210,13 @@ Rectangle {
         return true
     }
     TextInput { id: input; clip: true; color: Theme.text
+        selectionColor: Theme.selection
+        selectedTextColor: Theme.text
+        Accessible.role: Accessible.EditableText
+        Accessible.name: root.placeholder
+        Accessible.description: root.ghost.length > 0
+            ? qsTr("Suggestion: %1. Press Tab to accept.")
+                  .arg(input.text + root.ghost) : ""
         onTextChanged: { root.applyTextOptions()
                          root.noteTypingFeedback()
                          root.updateGhost() }
