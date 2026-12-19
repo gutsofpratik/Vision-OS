@@ -57,7 +57,13 @@ Item {
             if (root._moveRow(1)) event.accepted = true
         }
     }
-    width: parent ? parent.width : 520
+    width: parent && isFinite(parent.width)
+           ? Math.max(0, parent.width) : 520
+    // Row label/detail as one AT group: the control alone
+    // ("On", a picker value) carried no row context.
+    Accessible.role: Accessible.Grouping
+    Accessible.name: root._hasDetail
+        ? root.label + ". " + root.detail : root.label
     implicitHeight: root._hasDetail ? Theme.rowHeightDetail : Theme.rowHeight
     // Label/detail anchored directly (no Column layout object per
     // row -- Settings lists carry hundreds of these). With detail,
@@ -67,7 +73,9 @@ Item {
     Text { x: Theme.rowInset
            width: root._textW
            y: (root.height - height) / 2 + (root._hasDetail ? -8 : 0)
-           text: root.label; color: Theme.text; font.family: Theme.font
+           // Empty label carries no text (detail precedent).
+           text: root.label.length > 0 ? root.label : ""
+           color: Theme.text; font.family: Theme.font
            font.pixelSize: Theme.fontSize; elide: Text.ElideRight }
     // Detail direct, visible+text gated: Loader+Text was two
     // objects in every one of hundreds of Settings rows; a hidden

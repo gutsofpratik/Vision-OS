@@ -1,5 +1,6 @@
 pragma ComponentBehavior: Bound
 import QtQuick
+import QtQuick.Window // Window.window for tooltip clamp
 // Icon-first toolbar button: drawn glyph, hover fill (80 ms), press
 // scale 0.98 (0 under Reduce Motion), instant focus ring, keyboard
 // Space/Return. Geometry on grid: 34x28 r14, glyph 17.
@@ -60,7 +61,12 @@ Rectangle {
     // Longer tooltip hint / selected state: description below.
     Accessible.focusable: root.enabled
     // Selected state was visual-only for AT.
-    Accessible.description: root.selected ? qsTr("Selected") : (root.toolTip !== root.label ? root.toolTip : "")
+    // Selected state AND the longer hint: selected used to
+    // swallow the tooltip description entirely.
+    Accessible.description: root.selected
+        ? (root.toolTip !== root.label && root.toolTip.length > 0
+           ? qsTr("Selected. %1").arg(root.toolTip) : qsTr("Selected"))
+        : (root.toolTip !== root.label ? root.toolTip : "")
     Accessible.onPressAction: if (root.enabled) root.clicked()
     // Tooltip (Dock pattern): 450 ms settle on hover so sweeping a
     // toolbar flashes nothing; keyboard focus gets the same delay
@@ -70,6 +76,21 @@ Rectangle {
         && root.toolTip.length > 0
         && (area.containsMouse || root.activeFocus)
     property bool _tipShown: false
+    // Tooltip x clamped inside the window: centred on a
+    // first/last toolbar button it used to fall off-window
+    // (known leftover). Placed when shown (mapToItem is not
+    // reactive to ancestor moves); window resize re-places.
+    property real _tipX: 0
+    function _placeTip() {
+        var centred = (root.width - tip.width) / 2
+        if (!Window.window) { root._tipX = centred; return }
+        var origin = root.mapToItem(null, 0, 0)
+        var lo = 4 - origin.x
+        var hi = Window.window.width - tip.width - 4 - origin.x
+        root._tipX = hi < lo ? lo : Math.max(lo, Math.min(hi, centred))
+    }
+    on_TipShownChanged: if (root._tipShown) root._placeTip()
+    onWidthChanged: if (root._tipShown) root._placeTip()
     on_TipWantedChanged: {
         if (root._tipWanted) tipTimer.restart()
         else { tipTimer.stop(); root._tipShown = false }
@@ -82,7 +103,7 @@ Rectangle {
             duration: Theme.fadeMs } }
         width: Math.min(tipText.implicitWidth + 20, 280)
         height: 24; radius: 12
-        x: (root.width - width) / 2
+        x: root._tipX
         y: root.toolTipAbove ? -height - 6 : root.height + 6
         color: Theme.panelColor
         border.color: Theme.hairline; border.width: 1

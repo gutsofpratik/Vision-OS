@@ -8,10 +8,13 @@ Rectangle {
     readonly property int _pad: isFinite(root.pad)
         ? Math.max(0, root.pad) : 4
     readonly property int _pad2: root._pad * 2
-    readonly property real _specW: Math.max(0,
-        root.width - Theme.specularInset * 2)
+    readonly property real _specW: isFinite(root.width)
+        ? Math.max(0, root.width - Theme.specularInset * 2) : 0
     implicitWidth: row.implicitWidth + _pad2
-    implicitHeight: Theme.groupH
+    // Grow for taller content: fixed groupH overflowed a
+    // 40px control above/below the capsule.
+    implicitHeight: Math.max(Theme.groupH,
+                             row.implicitHeight + _pad2)
     radius: isFinite(height) ? Math.max(0, height) / 2 : 0
     color: Theme.capsule
     border.color: Theme.hairline; border.width: 1
@@ -21,6 +24,9 @@ Rectangle {
         x: Theme.specularInset; y: 1
         width: root._specW
         height: 1; color: Theme.specular; opacity: 0.65 }
-    Row { id: row; x: (root.width - width) / 2
-          y: (root.height - height) / 2; spacing: Theme.space2 }
+    // Wider-than-group content pins to the pad instead of
+    // overflowing both ends (first control stays reachable).
+    Row { id: row; x: Math.max(root._pad, (root.width - width) / 2)
+          y: Math.max(0, (root.height - height) / 2)
+          spacing: Theme.space2 }
 }

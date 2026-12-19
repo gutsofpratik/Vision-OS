@@ -2,10 +2,12 @@ import QtQuick
 // White-glass capsule control, hairline, specular top.
 Rectangle {
     id: root; property bool hovered: false
-    readonly property real _specW: Math.max(0,
-        root.width - root.radius * 2)
+    readonly property real _specW: isFinite(root.width)
+        ? Math.max(0, root.width - root.radius * 2) : 0
     radius: isFinite(height) ? Math.max(0, height) / 2 : 0
-    color: root.hovered ? Theme.capsuleHover : Theme.capsule
+    // Disabled ancestor: hover wash must not read as live.
+    color: root.hovered && root.enabled ? Theme.capsuleHover
+                                        : Theme.capsule
     border.color: Theme.hairline; border.width: 1
     // Specular strip: direct rect, invisible under Reduce
     // Transparency (Loader+rect was two objects for one strip).

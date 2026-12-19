@@ -50,8 +50,15 @@ var _tintCount = 0;
 // Single-entry memo: lists rebind the same glyph+tint row after
 // row; identity hit skips the key concat + hash lookup entirely.
 var _lastUrl = "", _lastHex = "", _lastOut = "";
-var _whiteRe = /#ffffff/g; // was a fresh RegExp per cache miss
+// Placeholder white in any spelling a vendored SVG might
+// ship: #ffffff / #FFFFFF / #fff / white. The old exact
+// "#ffffff" check cached the plain url (white glyph) forever
+// for the other spellings.
+var _whiteRe = /#ffffff|#fff(?![0-9a-fA-F])|\bwhite\b/gi;
+var _hexRe = /^#[0-9a-fA-F]{6}$/;
 function tintedSource(url, hex) {
+    if (!_hexRe.test(hex))
+        return url; // never splice an unvalidated tint into SVG
     if (url === _lastUrl && hex === _lastHex)
         return _lastOut;
     var key = url + "|" + hex;
@@ -66,7 +73,7 @@ function tintedSource(url, hex) {
         var xhr = new XMLHttpRequest();
         xhr.open("GET", url, false);
         xhr.send();
-        if (xhr.responseText && xhr.responseText.indexOf("#ffffff") >= 0) {
+        if (xhr.responseText && xhr.responseText.search(_whiteRe) >= 0) {
             out = "data:image/svg+xml;utf8," + encodeURIComponent(
                       xhr.responseText.replace(_whiteRe, hex));
             ok = true;

@@ -51,8 +51,8 @@ Rectangle {
     // Rim pair as direct rects (was Loader+Item+2 rects per button).
     readonly property bool _rims: root.enabled && Theme.edgesOn
     // Rim width shared: both strips recomputed it per resize.
-    readonly property real _rimW: Math.max(0,
-        root.width - Theme.specularInset * 2)
+    readonly property real _rimW: isFinite(root.width)
+        ? Math.max(0, root.width - Theme.specularInset * 2) : 0
     readonly property real _labelMax: root.width - 16
     // Rim geometry as x/width bindings: four anchor lines per rim
     // re-evaluated on every button resize for the same inset math.
@@ -70,9 +70,12 @@ Rectangle {
            y: (root.height - height) / 2; text: root.label
            width: Math.max(0, Math.min(implicitWidth, root._labelMax))
            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
+           // Danger wins over primary, matching the fill above:
+           // primary+danger used to paint accentInk (dark on
+           // pale accents) on the red dangerFill.
            color: !root.enabled ? Theme.disabledText
-                : root.primary ? Theme.accentInk
-                : root.danger ? "white" : Theme.text
+                : root.danger ? "white"
+                : root.primary ? Theme.accentInk : Theme.text
            font.family: Theme.font; font.pixelSize: Theme.fontSize
            font.weight: Font.DemiBold }
     MouseArea { id: area; width: root.width; height: root.height

@@ -33,7 +33,13 @@ QtObject {
     }
     // Accent luminance once per accent change: accentText's walk
     // and accentInk each linearised the same three channels.
-    readonly property real _accentLum: _lum(accent)
+    // Direct Theme writes bypass Prefs normalisation: a
+    // transparent/translucent accent washed every fill and
+    // selection. Opaque-ify here (alpha 0 = unset -> blue ON);
+    // accentText/selection/luminance all read this, not raw.
+    readonly property color _accent: accent.a <= 0 ? "#0a84ff"
+        : Qt.rgba(accent.r, accent.g, accent.b, 1)
+    readonly property real _accentLum: _lum(_accent)
     readonly property color accentText: {
         // Nominal solid body, NOT windowBody: windowBody alpha
         // follows glassAlpha, so a Clear/Tinted slider drag
@@ -43,10 +49,10 @@ QtObject {
         // #f4f4f7): no colour parse + three pows per accent flip.
         var bg = dark ? 0.012286488356915872 : 0.9064986415748142
         var target = increaseContrast ? 7.0 : 4.6
-        var h = accent.hslHue
+        var h = _accent.hslHue
         if (h < 0) h = 0 // achromatic: hue undefined, saturation is 0
-        var s = accent.hslSaturation
-        var l = accent.hslLightness
+        var s = _accent.hslSaturation
+        var l = _accent.hslLightness
         var step = dark ? 0.02 : -0.02
         var c = Qt.hsla(h, s, l, 1)
         for (var i = 0; i < 60; ++i) {
@@ -121,7 +127,9 @@ QtObject {
     readonly property color muted: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
         : dark ? Qt.rgba(1, 1, 1, 0.72) : Qt.rgba(0, 0, 0, 0.62) // shell mirror: 0.55/0.65 under 4.5:1 on bright art
-    readonly property color off: dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10) // shell mirror
+    readonly property color off: increaseContrast
+        ? (dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.26))
+        : dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10) // shell mirror
     // Liquid Glass material (Dec 18 overhaul): translucent body, clearer
     // chrome, white-glass capsules, one specular hairline.
     // V2 mac grammar: CONTENT is near-opaque (glass is chrome only);
@@ -189,20 +197,26 @@ QtObject {
     readonly property color sidebarSelection: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.24) : Qt.rgba(0,0,0,0.16))
         : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
-    readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)
+    readonly property color sidebarSelectionHover: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.32) : Qt.rgba(0,0,0,0.22))
+        : dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)
     // Disabled controls (mac grammar): desaturate to grey, do NOT fade
     // the whole control with opacity — blanket 0.45 put a disabled
     // primary label at ~2.3:1 (dark) / ~1.8:1 (light) over the body.
     // These tokens keep the label >= 5.6:1 against its own fill in
     // both appearances (WCAG AA for normal text is 4.5:1; disabled
     // controls are exempt, but the label must stay legible).
-    readonly property color disabledText: dark ? Qt.rgba(1,1,1,0.72) : Qt.rgba(0,0,0,0.62)
+    readonly property color disabledText: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.88) : Qt.rgba(0,0,0,0.78))
+        : dark ? Qt.rgba(1,1,1,0.72) : Qt.rgba(0,0,0,0.62)
     // Grey fill replacing accent/danger on a disabled prominent button.
     readonly property color disabledFill: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
     // Weaker capsule for a disabled secondary button / segmented track.
     readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(1,1,1,0.35)
-    readonly property color hover: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(0,0,0,0.045)
-    readonly property color selection: Qt.rgba(accent.r, accent.g, accent.b, 0.28)
+    readonly property color hover: increaseContrast
+        ? (dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10))
+        : dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(0,0,0,0.045)
+    readonly property color selection: Qt.rgba(_accent.r, _accent.g, _accent.b, 0.28)
     readonly property color danger: "#e5484d"
     // Danger AS TEXT on panelColor: the fill red is ~3.7-4.0:1
     // there. Appearance-stepped like mac systemRed (dark lighter,
@@ -218,7 +232,8 @@ QtObject {
     // modal text must never ghost over window content.
     readonly property color panelColor: dark ? Qt.rgba(0.14, 0.14, 0.14, 0.97)
                                              : Qt.rgba(0.97, 0.97, 0.97, 0.97)
-    readonly property color backdrop: Qt.rgba(0, 0, 0, 0.34)
+    readonly property color backdrop: Qt.rgba(0, 0, 0,
+        increaseContrast ? 0.52 : 0.34)
     readonly property color segmentedPill: solidGlass
         ? (dark ? Qt.rgba(0.30,0.30,0.30,1) : "white")
         : dark ? Qt.rgba(1,1,1,0.16 + _ga30) : "white"

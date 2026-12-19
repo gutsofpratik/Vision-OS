@@ -1,5 +1,6 @@
 #pragma once
 #include <QObject>
+#include <QPointer>
 #include <QtQml/qqmlregistration.h>
 #include <QString>
 
@@ -49,7 +50,8 @@ private slots:
     void onShellAction(const QString& appId, const QString& actionId) {
         // m_published + non-empty: after resign m_appId is empty
         // and an empty-id action matched it forever.
-        if (m_published && !appId.isEmpty() && appId == m_appId)
+        if (m_published && !appId.isEmpty() && appId == m_appId
+                && !actionId.isEmpty())
             emit actionInvoked(actionId);
     }
 private:
@@ -58,7 +60,10 @@ private:
                      const QString& menusJson, bool canBack,
                      bool canUndo, bool canRedo);
     QString m_appId, m_appName;
-    QObject* m_publisher = nullptr; // last token publisher
+    // QPointer: a publisher destroyed without resigning left
+    // a dangling raw pointer, and a new window allocated at
+    // the same address could false-match resignFocusedFrom.
+    QPointer<QObject> m_publisher; // last token publisher
     // Last payload: publishFocused fires on every canUndo/canRedo
     // flip (i.e. while typing); re-sending an identical payload
     // each time was pure churn on the input path. Calls go out as

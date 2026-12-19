@@ -27,7 +27,9 @@ Rectangle {
     onActiveFocusChanged: if (activeFocus && root.enabled)
                               input.forceActiveFocus()
     Accessible.role: Accessible.EditableText
-    Accessible.name: root.placeholder
+    Accessible.name: root._hasPlaceholder ? root.placeholder
+                                          : qsTr("Text field")
+    Accessible.readOnly: input.readOnly
     Accessible.focusable: root.enabled
     implicitWidth: 220; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
     // 2 px accentText focus border, matching every other

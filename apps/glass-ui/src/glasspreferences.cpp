@@ -45,7 +45,7 @@ bool readBool(const QSettings& s, const QString& key, bool fallback) {
 // colours ("red") normalise too, so the setter's same-value
 // check is not fooled by format alone.
 QString normaliseAccent(const QString& v) {
-    const QColor c(v);
+    const QColor c(v.trimmed()); // hand-edited conf padding
     return c.isValid() ? c.name(QColor::HexRgb) : QString();
 }
 }

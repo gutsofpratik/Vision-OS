@@ -17,7 +17,8 @@ Rectangle {
     height: Theme.toggleH
     implicitWidth: Theme.toggleW
     implicitHeight: Theme.toggleH
-    radius: Math.max(0, toggle.height) / 2
+    radius: isFinite(toggle.height)
+        ? Math.max(0, toggle.height) / 2 : Theme.toggleH / 2
     // Disabled desaturates to the grey fill (Theme grammar);
     // the old blanket opacity 0.45 washed the accent track and
     // white knob toward the body in both appearances.
@@ -70,12 +71,12 @@ Rectangle {
     }
     // Knob travel cached: x binding re-ran width-6-knobWidth on
     // every spring tick (knob width itself animates on press).
-    readonly property real _travel: Math.max(0,
-        toggle.width - 6 - knob.width)
+    readonly property real _travel: isFinite(toggle.width)
+        ? Math.max(0, toggle.width - 6 - knob.width) : 0
     // Pointer->position denominator at rest knob width: was the
     // literal 18 (44px track), wrong for any caller-set width.
-    readonly property real _travelRest:
-        Math.max(1, toggle.width - 6 - Theme.toggleKnob)
+    readonly property real _travelRest: isFinite(toggle.width)
+        ? Math.max(1, toggle.width - 6 - Theme.toggleKnob) : 1
     readonly property real _knobHalf: knob.width / 2
     readonly property bool _focused: toggle.activeFocus && toggle.enabled
     readonly property real _knobY: (toggle.height - Theme.toggleKnob) / 2

@@ -23,7 +23,9 @@ Rectangle {
     // Right-click for GlassContextMenu call sites; x/y are window
     // coordinates, ready for menu.openAt(x, y). Left click unchanged.
     signal rightClicked(real x, real y)
-    width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
+    width: parent && isFinite(parent.width)
+           ? Math.max(0, parent.width) : 200
+    height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
     // Disabled rows (Item.enabled): grey pill + disabledText
     // below, no tab stop, no activation -- previously enabled:
     // false only stopped the MouseArea; Tab+Space still fired
@@ -147,7 +149,9 @@ Rectangle {
                 root.rightClicked(p.x, p.y)
             } else root.clicked()
         } }
-    Accessible.role: Accessible.ListItem; Accessible.name: root.label
+    Accessible.role: Accessible.ListItem
+    Accessible.name: root.label.length > 0 ? root.label
+                     : (root._hasIcon ? root.icon : qsTr("Item"))
     // Badge (unread count etc.) was visual-only for AT.
     Accessible.description: root._hasBadge ? root.badge : ""
     Accessible.selected: root.selected

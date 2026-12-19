@@ -7,6 +7,7 @@ import QtQuick
 // list of disclosure rows paid a framebuffer + repaint per chevron.
 Item {
     id: chev
+    Accessible.ignored: true // parent row carries name + state
     property bool expanded: false
     property color color: Theme.muted
     property bool reduceMotion: Theme.reduceMotion
@@ -24,8 +25,9 @@ Item {
         id: glyph
         // Square glyph centred in a possibly non-square box: a
         // stretched box used to stretch the caret with it.
-        readonly property real _side: Math.max(0,
-            Math.min(chev.width, chev.height))
+        readonly property real _side: isFinite(chev.width)
+                && isFinite(chev.height)
+            ? Math.max(0, Math.min(chev.width, chev.height)) : 0
         x: (chev.width - _side) / 2; y: (chev.height - _side) / 2
         width: _side; height: _side
         name: "chevron-right"

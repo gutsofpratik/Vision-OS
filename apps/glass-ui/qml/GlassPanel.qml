@@ -21,15 +21,16 @@ Rectangle {
     readonly property real _innerRadius: Math.max(0, root._radius - 1)
     // Rim strip width shared: both strips recomputed it per resize
     // (inner rect is panel minus the 1px margin on each side).
-    readonly property real _rimW: Math.max(0,
-        root.width - 2 - root._rimInset * 2)
+    readonly property real _rimW: isFinite(root.width)
+        ? Math.max(0, root.width - 2 - root._rimInset * 2) : 0
     color: Theme.glass; radius: Theme.radius
     border.color: Theme.hairline; border.width: 1
     // Edge overlays exist only when transparency is on: under Reduce
     // Transparency the Loader destroys all four instead of keeping
     // invisible items (and their gradient bindings) per panel.
     Loader {
-        width: parent.width; height: parent.height
+        width: isFinite(parent.width) ? Math.max(0, parent.width) : 0
+        height: isFinite(parent.height) ? Math.max(0, parent.height) : 0
         active: root.edgeOverlays && Theme.edgesOn
         // Gradient rect is the content root (no wrapper Item per
         // panel); rim strips anchor to it, 1px inside the panel.

@@ -16,6 +16,10 @@ import "IconMap.js" as IconMap
 // Hit areas are the parent's job (glyph box != hit box).
 Item {
     id: root
+    // Decorative: the parent control/row carries the name
+    // (icon-only buttons label themselves); an unnamed Image
+    // in the AT tree was pure noise per row.
+    Accessible.ignored: true
     property string name: "search"
     property string weight: ""
     property color color: Theme.text
@@ -30,34 +34,39 @@ Item {
     // height from callers still override these bindings.
     width: isFinite(size) ? Math.max(0, size) : 16
     height: isFinite(size) ? Math.max(0, size) : 16
+    // Names/weights are a lower-case API; a caller "Search" /
+    // "Fill" used to miss the map and render the magenta ?.
+    readonly property string _name: name.trim().toLowerCase()
+    readonly property string _weightIn: weight.trim().toLowerCase()
     readonly property bool _visionOriginal:
-        name === "stage" || name === "backup" || name === "capslock"
+        _name === "stage" || _name === "backup" || _name === "capslock"
     // Level clamped: a caller 140 / -40 (percent math upstream)
     // picked full/empty by accident of the comparisons, not intent.
     readonly property int _level: isFinite(level)
         ? Math.max(0, Math.min(100, level)) : 100
     readonly property string _effectiveName:
-        name === "battery" && isFinite(level) && level >= 0
+        _name === "battery" && isFinite(level) && level >= 0
             ? (_level <= 5 ? "battery-empty"
                : _level <= 25 ? "battery-low"
                : _level <= 55 ? "battery-medium"
                : _level <= 85 ? "battery-high" : "battery-full")
-            : name
+            : _name
     readonly property string _glyph: IconMap.map[_effectiveName] || ""
     readonly property bool known: _visionOriginal || _glyph.length > 0
-    readonly property bool _hasName: name.length > 0
+    readonly property bool _hasName: _name.length > 0
     readonly property bool _unknown: !known && _hasName
     // One box measure shared by weight choice + raster size (both
     // used to re-run Math.max(width, height) per resize tick).
     readonly property real _box: isFinite(width) && isFinite(height)
         ? Math.max(0, width, height) : 0
     readonly property string _weight:
-        weight === "bold" || weight === "fill" || weight === "regular"
-            ? weight
+        _weightIn === "bold" || _weightIn === "fill"
+                || _weightIn === "regular"
+            ? _weightIn
             : (_box >= 24 ? "regular" : "bold")
     readonly property string _source: !known ? ""
         : _visionOriginal
-            ? "qrc:/glass-ui/system-icons/vision/" + name + ".svg"
+            ? "qrc:/glass-ui/system-icons/vision/" + _name + ".svg"
             : "qrc:/glass-ui/system-icons/" + _weight + "/" + _glyph + ".svg"
 
     // Warn once per unknown name: list delegates rebind name on
@@ -94,7 +103,8 @@ Item {
         // file directly; any other tint loads the cached recolour.
         // Alpha rides on opacity either way (Theme.muted is
         // translucent white/black).
-        source: !root.known ? ""
+        // Zero-size box (collapsed row): do not decode at all.
+        source: !root.known || root._box <= 0 ? ""
             : root._white ? root._source
             : IconMap.tintedSource(root._source, root._hex)
         opacity: root.color.a
@@ -108,7 +118,8 @@ Item {
         // as its box changed by fractions of a pixel.
         sourceSize.width: root._raster
         sourceSize.height: root._raster
-        visible: root.known
+        visible: root.known && root._box > 0
+        Accessible.ignored: true
     }
     // Loud dev fallback: unknown names must never silently render as
     // a quiet ring/letter again (audit §2). Magenta ? = fix the name.
