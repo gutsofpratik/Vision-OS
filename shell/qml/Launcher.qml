@@ -40,7 +40,7 @@ Window {
             ["Camera","apps/scalable/accessories-camera.svg"],
             ["Clock","apps/scalable/preferences-system-time.svg"],
             ["Disks","devices/scalable/drive-harddisk.svg"],
-            ["Files","places/scalable/folder-blue.svg"],
+            ["Files","apps/scalable/file-manager.svg"],
             ["Activity Monitor","apps/scalable/utilities-system-monitor.svg"],
             ["Music","apps/scalable/elisa.svg"],
             ["Notes","apps/scalable/org.gnome.Notes.svg"],
