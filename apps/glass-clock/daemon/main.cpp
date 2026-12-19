@@ -49,10 +49,18 @@
 //    the Clock UI checks ListNames -- no activation side effect -- to
 //    show running/not-running). D-Bus activation + systemd user unit are
 //    shipped alongside; packaging wires them at ISO time.
+//  * Timer: the persisted countdown in settings.json ("timer",
+//    src/timerstate.* in the app) rings here too -- notification
+//    (Dismiss only) plus the timer tone for up to 60 s, even while
+//    Clock is closed; the app stays silent while the daemon runs
+//    so it never rings twice. Same missed rules as alarms: up to
+//    the missed window late still rings, older is logged and left
+//    for Clock to report on relaunch, first run baselines >2 min.
+//    A running timer also arms the RTC wake like an alarm.
 //  * Honest gaps: RTC wake depends on the permissions above and on
 //    firmware honouring wakealarm (suspend-to-RAM/disk; a fully powered
 //    off machine only wakes if firmware RTC wake is enabled). No
-//    timer/stopwatch handling (Clock-app only, still labelled there).
+//    stopwatch handling (Clock-app only, still labelled there).
 #include <QCoreApplication>
 #include <QDBusConnection>
 #include <QDBusInterface>
@@ -175,7 +183,7 @@ public:
                      .arg(m_nextAt.toString(QStringLiteral("yyyy-MM-dd HH:mm")),
                           m_nextWhat);
         else
-            s += QStringLiteral("; no upcoming alarm");
+            s += QStringLiteral("; nothing upcoming");
         if (const QDateTime remindAt = nextBedtimeReminder(
                 m_sleep, QDateTime::currentDateTime());
             remindAt.isValid())
@@ -320,6 +328,7 @@ private:
         m_snooze = loadJsonObject(snoozePath());
         m_settings = loadAlarmSettings();
         m_sleep = loadSleepSchedule();
+        m_persistedTimer = loadPersistedTimer();
         watchPaths();
         logLine(QStringLiteral("reload (%1): %2 alarm(s), %3 enabled, file %4")
                     .arg(why).arg(m_alarms.size()).arg(enabledCount())
@@ -366,6 +375,36 @@ private:
                     {QStringLiteral("noticedAt"), now.toString(Qt::ISODate)}};
                 stateDirty = true;
                 newlyMissed << qMakePair(label, snoozeAt);
+            }
+        }
+
+        // --- countdown timer (settings.json "timer") ---
+        if (m_persistedTimer.running) {
+            const QDateTime endAt =
+                QDateTime::fromMSecsSinceEpoch(m_persistedTimer.endAtMs);
+            if (endAt <= now) {
+                const QString key = QStringLiteral("timer@")
+                    + QString::number(m_persistedTimer.endAtMs);
+                if (!m_fired.contains(key)) {
+                    m_fired << key; // once, whatever the outcome
+                    stateDirty = true;
+                    const qint64 lateSecs = endAt.secsTo(now);
+                    if (lateSecs <= qint64(m_missedWindowMin) * 60
+                            && !(startup && m_firstRun && lateSecs > 120)) {
+                        fireTimer(endAt, lateSecs > 90);
+                    } else {
+                        // Too late to ring (or first-run baseline):
+                        // Clock reports it finished on relaunch.
+                        logLine(QStringLiteral(
+                            "timer ended %1 (%2 s ago) -- not rung "
+                            "(%3); Clock reports it on relaunch")
+                            .arg(endAt.toString(Qt::ISODate))
+                            .arg(lateSecs)
+                            .arg(startup && m_firstRun
+                                     ? QStringLiteral("first run")
+                                     : QStringLiteral("missed window passed")));
+                    }
+                }
             }
         }
 
@@ -438,6 +477,17 @@ private:
                 m_nextWhat = a.label.isEmpty() ? QStringLiteral("Alarm") : a.label;
             }
         }
+        if (m_persistedTimer.running) {
+            const QDateTime timerEnd =
+                QDateTime::fromMSecsSinceEpoch(m_persistedTimer.endAtMs);
+            if (timerEnd > now
+                    && (!m_nextAt.isValid() || timerEnd < m_nextAt)) {
+                m_nextAt = timerEnd;
+                m_nextWhat = m_persistedTimer.label.isEmpty()
+                    ? QStringLiteral("timer")
+                    : QStringLiteral("timer: ") + m_persistedTimer.label;
+            }
+        }
         const QDateTime snoozeNext = QDateTime::fromString(
             m_snooze.value(QStringLiteral("fireAt")).toString(), Qt::ISODate);
         if (snoozeNext.isValid() && snoozeNext > now
@@ -455,11 +505,11 @@ private:
         if (m_nextAt.isValid()) {
             ms = qMin(ms, qBound<qint64>(50, now.msecsTo(m_nextAt),
                                          qint64(30000)));
-            logLine(QStringLiteral("next alarm %1 (%2)")
+            logLine(QStringLiteral("next %2 at %1")
                         .arg(m_nextAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
                              m_nextWhat));
         } else {
-            logLine(QStringLiteral("no upcoming alarm"));
+            logLine(QStringLiteral("nothing upcoming"));
         }
         m_timer.start(int(ms));
         programRtcWake(now);
@@ -506,6 +556,28 @@ private:
                                 : QString()));
         notify(alarmId, summary, body, true);
         startRinging();
+    }
+
+    // Countdown finished: Dismiss-only notification (no snooze --
+    // a timer is not an alarm) plus the timer tone, capped at
+    // 60 s like the in-app ring.
+    void fireTimer(const QDateTime& endAt, bool missed) {
+        const QString summary = m_persistedTimer.label.isEmpty()
+            ? QStringLiteral("Timer finished")
+            : QStringLiteral("Timer finished · ") + m_persistedTimer.label;
+        const QString body = endAt.toString(QStringLiteral("HH:mm"))
+            + (missed ? QStringLiteral(" · timer ended while away")
+                      : QString());
+        logLine(QStringLiteral("FIRE timer ended %2%3: %1")
+                    .arg(summary,
+                         endAt.toString(QStringLiteral("yyyy-MM-dd HH:mm:ss")),
+                         missed ? QStringLiteral(" (missed, ringing late)")
+                                : QString()));
+        notify(QString(), summary, body, false);
+        AlarmSettings timerSettings = m_settings;
+        timerSettings.soundName = m_persistedTimer.soundName;
+        timerSettings.soundFile.clear(); // timer tone, not alarm file
+        startRinging(timerSettings, qMin(ringCapSeconds(), 60));
     }
 
     // One-time heads-up for an alarm recorded missed (too late to ring).
@@ -583,15 +655,16 @@ private:
     // --- ringing sound -------------------------------------------------
     // Repeats the selected tone until Snooze/Dismiss, capped so an
     // unattended alarm does not ring forever.
-    void startRinging() {
+    void startRinging() { startRinging(m_settings, ringCapSeconds()); }
+    void startRinging(const AlarmSettings& settings, int capSeconds) {
         stopRinging(QStringLiteral("replaced by new alarm"));
         bool silent = false;
-        const QString file = resolveAlarmSoundFile(m_settings, &silent);
+        const QString file = resolveAlarmSoundFile(settings, &silent);
         if (silent) {
-            logLine(QStringLiteral("sound: silent (alarmSound=none)"));
+            logLine(QStringLiteral("sound: silent (tone=none)"));
             return;
         }
-        if (m_settings.volume <= 0) {
+        if (settings.volume <= 0) {
             logLine(QStringLiteral("sound: silent (alarmVolume=0)"));
             return;
         }
@@ -601,16 +674,16 @@ private:
                 "not installed and no alarmSoundFile/GLASS_ALARM_SOUND)"));
             return;
         }
-        m_ringCommand = soundPlayerCommand(file, m_settings.volume);
+        m_ringCommand = soundPlayerCommand(file, settings.volume);
         if (m_ringCommand.program.isEmpty()) {
             logLine(QStringLiteral(
                 "sound: no-op (sound file %1 exists but no player found: "
                 "paplay/pw-play/ffplay/aplay)").arg(file));
             return;
         }
-        m_ringUntil = QDateTime::currentDateTime().addSecs(ringCapSeconds());
+        m_ringUntil = QDateTime::currentDateTime().addSecs(capSeconds);
         logLine(QStringLiteral("sound: ringing %1 via %2 at volume %3%4")
-                    .arg(file, m_ringCommand.name).arg(m_settings.volume)
+                    .arg(file, m_ringCommand.name).arg(settings.volume)
                     .arg(m_ringCommand.volumeApplied
                              ? QString()
                              : QStringLiteral(" (player has no volume flag; "
@@ -723,7 +796,7 @@ private:
                             == QStringLiteral("off");
         if (!m_nextAt.isValid() || !m_settings.wakeFromSuspend || rtcOff) {
             clearOurWake(!m_nextAt.isValid()
-                             ? QStringLiteral("no upcoming alarm")
+                             ? QStringLiteral("nothing upcoming")
                              : QStringLiteral("wake-from-suspend disabled"));
             m_rtcAttemptedFor = QDateTime();
             return;
@@ -875,6 +948,7 @@ private:
     QStringList m_missedDismissed;
     AlarmSettings m_settings;
     SleepSchedule m_sleep;
+    PersistedTimer m_persistedTimer;
     QProcess* m_ringProc = nullptr;
     QDateTime m_ringUntil;
     SoundPlayerCommand m_ringCommand;
@@ -975,6 +1049,16 @@ int main(int argc, char* argv[]) {
                                                  : qPrintable(soundFile));
         std::printf("wakeFromSuspend: %s\n",
                     settings.wakeFromSuspend ? "on" : "off");
+        const PersistedTimer timer = loadPersistedTimer();
+        std::printf("timer: %s total=%ds end=%s label=%s tone=%s\n",
+                    timer.running ? "running" : "not running",
+                    timer.totalSeconds,
+                    timer.endAtMs > 0
+                        ? qPrintable(QDateTime::fromMSecsSinceEpoch(
+                                         timer.endAtMs).toString(Qt::ISODate))
+                        : "-",
+                    qPrintable(timer.label),
+                    qPrintable(timer.soundName));
         const SleepSchedule sleep = loadSleepSchedule();
         const QDateTime remindAt = nextBedtimeReminder(sleep, now);
         std::printf("sleep: enabled=%d bedtime=%s wake=%s days=%s "
