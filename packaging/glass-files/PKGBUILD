@@ -2,16 +2,15 @@
 # Build on Arch:  cd packaging/glass-files && makepkg -f
 pkgname=glass-files
 pkgver=0.1.0
-pkgrel=10
+pkgrel=11
 pkgdesc="Vision OS Files: Finder-like file manager"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 # bsdtar (libarchive) extract + unzip/tar fallback, udisksctl eject
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'libarchive' 'unzip' 'tar' 'udisks2'
-         'glass-terminal' 'xdg-utils')
-optdepends=('xdg-terminal-exec: launch terminal apps from Files'
-            'qt6-imageformats: WebP/TIFF thumbnails'
+         'glass-terminal' 'xdg-utils' 'xdg-terminal-exec')
+optdepends=('qt6-imageformats: WebP/TIFF thumbnails'
             'kimageformats: AVIF/HEIC/JXL thumbnails')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
