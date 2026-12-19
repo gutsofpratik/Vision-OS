@@ -387,8 +387,8 @@ Window {
                                     running: card.entered < 1 }
                                 Component.onCompleted:
                                     win.enteredIds[card.modelData.id] = true
-                                radius: 22; color: Theme.card
-                                GlassEdge { anchors.fill: parent; radius: 22 }
+                                radius: Theme.radiusDock; color: Theme.card
+                                GlassEdge { anchors.fill: parent; radius: Theme.radiusDock }
                                 border.width: card.activeFocus ? 2 : 1
                                 border.color: card.activeFocus
                                               ? Theme.focusRing
