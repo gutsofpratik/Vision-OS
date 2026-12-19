@@ -46,7 +46,7 @@ jobs:
             if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
               rm -f "$d"/*-debug-*.pkg.tar.*
               if cp "$d"/*.pkg.tar.* repo/x86_64/; then built=$((built+1)); else failed="$failed $d(copy)"; fi
-              case "$d" in *glass-ui*|*glass-icon-theme*) pacman -U --noconfirm "$d"/*.pkg.tar.*;; esac
+              case "$d" in *glass-ui*) pacman -U --noconfirm "$d"/*.pkg.tar.*;; esac
             else
               echo "::warning::build failed: $d"; failed="$failed $d"
             fi
