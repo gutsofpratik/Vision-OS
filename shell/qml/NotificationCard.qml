@@ -11,6 +11,8 @@ import GlassShell
 Rectangle {
     id: root
     property var item: ({})
+    readonly property string iconPath: item && item.icon
+        ? Apps.resolveIconName(item.icon) : ""
     property bool bannerMode: false
     signal cardClicked()
     signal actionClicked(string key)
@@ -188,14 +190,16 @@ Rectangle {
     Row { id: content; anchors.left: parent.left; anchors.right: parent.right
           anchors.top: parent.top; anchors.margins: 12; spacing: 10
         Rectangle { width: 36; height: 36; radius: Theme.radiusMedia; color: Theme.off
+            // app_icon is a freedesktop NAME (or absolute path):
+            // resolve through the one shell resolver, bell only
+            // when truly unresolved.
             Image { id: iconImg; anchors.centerIn: parent; width: 28; height: 28
-                    source: root.item.icon && root.item.icon.charAt(0) === "/"
-                            ? "file://" + root.item.icon : ""
+                    source: root.iconPath !== "" ? "file://" + root.iconPath : ""
                     sourceSize.width: 56; sourceSize.height: 56
                     visible: status === Image.Ready }
             SystemIcon { anchors.centerIn: parent; name: "bell"
                    width: 18; height: 18; color: root.ink
-                   visible: !root.item.icon || root.item.icon.charAt(0) !== "/"
+                   visible: root.iconPath === ""
                            || iconImg.status === Image.Error } }
         Column { width: content.width - 46; spacing: 2
             Row { width: parent.width; spacing: 6
