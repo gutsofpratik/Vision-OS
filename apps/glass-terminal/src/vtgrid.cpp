@@ -87,7 +87,7 @@ VtGrid& VtGrid::operator=(const VtGrid& o) {
     m_scrollTop = o.m_scrollTop; m_scrollBottom = o.m_scrollBottom;
     m_alt = o.m_alt; m_wrapPending = o.m_wrapPending;
     m_wrapMode = o.m_wrapMode; m_cursorVisible = o.m_cursorVisible;
-    m_mouseMode = o.m_mouseMode; m_sgrMouse = o.m_sgrMouse;
+    m_mouseMode = o.m_mouseMode; m_mouseEncoding = o.m_mouseEncoding;
     m_bracketedPaste = o.m_bracketedPaste;
     m_focusReporting = o.m_focusReporting;
     m_pen = o.m_pen; m_savedPen = o.m_savedPen;
@@ -462,9 +462,20 @@ void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
                 if (next != m_mouseMode) {
                     m_mouseMode = next; m_events.modesChanged = true;
                 }
-            } else if (v == 1006) {
-                if (m_sgrMouse != on) {
-                    m_sgrMouse = on; m_events.modesChanged = true;
+            } else if (v == 1006 || v == 1015) {
+                // One encoding at a time: enabling SGR (1006) or
+                // urxvt (1015) replaces the other; resetting the
+                // active encoding falls back to X10, resetting an
+                // inactive one changes nothing (xterm grammar).
+                const MouseEncoding want =
+                    v == 1006 ? MouseEncoding::Sgr : MouseEncoding::Urxvt;
+                const MouseEncoding next =
+                    on ? want
+                       : (m_mouseEncoding == want
+                              ? MouseEncoding::X10 : m_mouseEncoding);
+                if (m_mouseEncoding != next) {
+                    m_mouseEncoding = next;
+                    m_events.modesChanged = true;
                 }
             } else if (v == 2004) {
                 if (m_bracketedPaste != on) {
@@ -492,14 +503,25 @@ QByteArray VtGrid::encodeMouse(int button, bool pressed, bool motion,
     col = qBound(1, col, m_cols);
     row = qBound(1, row, m_rows);
     int b = button + (modifiers & 0x1c) + (motion ? 32 : 0);
-    if (m_sgrMouse) {
+    if (m_mouseEncoding == MouseEncoding::Sgr) {
         return QByteArray("\x1b[<") + QByteArray::number(b) + ';'
             + QByteArray::number(col) + ';' + QByteArray::number(row)
             + (pressed || wheel || motion ? 'M' : 'm');
     }
-    // X10/normal encoding: single bytes offset by 32, release is
-    // button 3, coordinates saturate at 223 (255 - 32).
+    // X10 and urxvt share the button arithmetic: release is
+    // button 3 (which button let go is not reported), modifiers
+    // still ride along.
     if (!pressed && !wheel && !motion) b = 3 + (modifiers & 0x1c);
+    if (m_mouseEncoding == MouseEncoding::Urxvt) {
+        // urxvt (1015): CSI Cb ; Cx ; Cy M in decimal, Cb offset
+        // by 32 like X10 but with no 223 coordinate ceiling —
+        // the whole point of the mode on wide panes.
+        return QByteArray("\x1b[") + QByteArray::number(32 + b) + ';'
+            + QByteArray::number(col) + ';' + QByteArray::number(row)
+            + 'M';
+    }
+    // X10/normal encoding: single bytes offset by 32, coordinates
+    // saturate at 223 (255 - 32).
     QByteArray out("\x1b[M");
     out.append(char(32 + qMin(b, 223)));
     out.append(char(32 + qMin(col, 223)));
