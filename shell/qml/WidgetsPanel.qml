@@ -311,7 +311,8 @@ Window {
                                 required property int index
                                 width: widgetCol.width - 12
                                 height: win.slotHeight(slot.modelData)
-                                Behavior on height { SpringAnimation {
+                                Behavior on height { enabled: !Theme.reduceMotion
+                                    SpringAnimation {
                                     spring: Theme.springPanel
                                     damping: Theme.springDamping
                                     epsilon: 0.1 } }
@@ -328,6 +329,7 @@ Window {
                                       || win.previewShift(card.index))
                                 Behavior on y { enabled:
                                     win.dragId !== card.modelData.id
+                                    && !Theme.reduceMotion
                                     SpringAnimation {
                                         spring: Theme.springPanel
                                         damping: Theme.springDamping
@@ -360,7 +362,8 @@ Window {
                                         easing.type: Easing.InOutSine }
                                     onRunningChanged: if (!running)
                                                           jiggle.angle = 0 }
-                                Behavior on scale { SpringAnimation {
+                                Behavior on scale { enabled: !Theme.reduceMotion
+                                    SpringAnimation {
                                     spring: Theme.springSnap
                                     damping: Theme.springDamping
                                     epsilon: 0.002 } }
