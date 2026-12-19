@@ -20,6 +20,10 @@ Item {
     property string paneId: ""
     property bool paneActive: true
     property var dropHandler: null
+    // Main's SpringLoader (see SpringLoader.qml). Columns spring
+    // by selecting the folder -- the next Miller column opens,
+    // the root does not move.
+    property var springLoader: null
     signal paneActivated()
     // A folder DropArea sits inside the pane/column DropAreas;
     // while it is hovered the outer areas must stand down or the
@@ -262,18 +266,59 @@ Item {
                             DropArea { id: folderDrop; anchors.fill: parent
                                 enabled: entryRow.modelData.isDir
                                 keys: ["text/uri-list"]
-                                onExited: root.folderDropHover = Math.max(0, root.folderDropHover - 1)
+                                // Hover released on exit/drop/
+                                // destruction (see FileList).
+                                property bool hoverCounted: false
+                                function endHover() {
+                                    if (hoverCounted) {
+                                        hoverCounted = false
+                                        root.folderDropHover = Math.max(
+                                            0, root.folderDropHover - 1) } }
+                                Component.onDestruction: {
+                                    endHover()
+                                    if (root.springLoader)
+                                        root.springLoader.disarm(
+                                            entryRow.modelData.path,
+                                            root.model) }
+                                onExited: {
+                                    endHover()
+                                    if (root.springLoader)
+                                        root.springLoader.disarm(
+                                            entryRow.modelData.path,
+                                            root.model) }
                                 onEntered: drag => {
-                                    root.folderDropHover++
+                                    if (!hoverCounted) {
+                                        hoverCounted = true
+                                        root.folderDropHover++ }
                                     const a = root.dropHandler
                                         ? root.dropHandler("probe", drag,
                                               entryRow.modelData.path,
                                               root.model) : ""
-                                    if (a.length > 0)
+                                    if (a.length > 0) {
                                         drag.accept(a === "move"
                                             ? Qt.MoveAction : Qt.CopyAction)
-                                    else drag.accepted = false }
+                                        // Spring: open the next
+                                        // column, unless it is
+                                        // already open.
+                                        if (root.springLoader
+                                                && root.selections[
+                                                       column.colIndex]
+                                                   !== entryRow
+                                                       .modelData.path)
+                                            root.springLoader.arm(
+                                                entryRow.modelData.path,
+                                                root.model,
+                                                function() {
+                                                    root.select(
+                                                        column.colIndex,
+                                                        entryRow.modelData,
+                                                        0, entryRow.index)
+                                                })
+                                    } else drag.accepted = false }
                                 onDropped: drop => {
+                                    endHover()
+                                    if (root.springLoader)
+                                        root.springLoader.commit()
                                     const a = root.dropHandler
                                         ? root.dropHandler("drop", drop,
                                               entryRow.modelData.path,
@@ -281,7 +326,24 @@ Item {
                                     if (a.length > 0)
                                         drop.accept(a === "move"
                                             ? Qt.MoveAction : Qt.CopyAction)
-                                    else drop.accepted = false } } } }
+                                    else drop.accepted = false } }
+                            SpringProgress {
+                                anchors.left: parent.left
+                                anchors.right: parent.right
+                                anchors.leftMargin: 8
+                                anchors.rightMargin: 8
+                                anchors.bottom: parent.bottom
+                                anchors.bottomMargin: 2
+                                delayMs: root.springLoader
+                                         ? root.springLoader.delayMs
+                                         : 700
+                                active: root.springLoader !== null
+                                        && root.springLoader.armed
+                                        && root.springLoader.pendingPath
+                                           === entryRow.modelData.path
+                                        && root.springLoader
+                                               .pendingModel
+                                           === root.model } } }
                     Text { anchors.centerIn: parent; visible: list.count === 0
                            text: qsTr("Empty"); color: Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.subhead } } }
