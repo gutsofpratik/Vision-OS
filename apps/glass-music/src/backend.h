@@ -94,6 +94,11 @@ public:
     QString error() const { return m_error; }
     int favouriteCount() const { return m_favourites.size(); }
     Q_INVOKABLE void rescan();
+    // Album identity for the QML derivations (src/albumgroup.h):
+    // name + album artist, so same-named albums by different
+    // artists stay apart and a compilation stays together.
+    Q_INVOKABLE QString albumGroupKey(const QString& album,
+                                      const QString& albumArtist) const;
     Q_INVOKABLE QVariantList search(const QString& query, bool favouritesOnly) const;
     Q_INVOKABLE void toggleFavourite(const QString& path);
     Q_INVOKABLE bool openExternally(const QString& path);
