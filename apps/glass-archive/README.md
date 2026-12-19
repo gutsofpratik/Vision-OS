@@ -213,3 +213,26 @@ world-writable) are still restored as recorded; an implicit
 parent folder the listing never named is created by the tool
 with default mode and is not stripped (it carries no recorded
 bits to strip).
+
+7z link depth rule (Dec 19, 2026, app-depth chunk A): the
+"../sub/file.txt refused by the stricter root-relative check"
+gap closes. The probe now mirrors 7z's own two rules, measured
+against 7z 23.01 over a target-shape matrix: containment
+(resolved against the link's folder, it must stay inside the
+destination — a depth-positive "../../x/y/z.txt" from a shallow
+link still refuses) plus 7z's lexical depth rule (normal
+components minus ".." must be positive, or 7z drops the link
+mid-extract). So "../sub/file.txt" from "a/b/link" and
+"../../../x/y/z/w.txt" from "a/b/c/link" extract as real
+symlinks, while "../a.txt", "x/.." and "." — depth zero, dropped
+by 7z even though they resolve inside — refuse up front with
+nothing written. Tar and hard-link rules are unchanged.
+Verified: `tests/run-sevenzip-link-test.sh` ALL PASS (deep
+depth-positive links extracted and read through, dot link and
+escaping depth-positive link refused, prior
+absolute/escaping/internal-`..`/wildcard/encrypted/tar cases
+unchanged). Still missing: other permission bits (incl.
+world-writable) are still restored as recorded; an implicit
+parent folder the listing never named is created by the tool
+with default mode and is not stripped (it carries no recorded
+bits to strip).
