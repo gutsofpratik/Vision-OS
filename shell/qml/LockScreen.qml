@@ -371,7 +371,7 @@ Window {
     Rectangle {
         anchors.top: parent.top; anchors.topMargin: 16
         anchors.right: parent.right; anchors.rightMargin: 18
-        width: statusRow.implicitWidth + 26; height: 32; radius: 16
+        width: statusRow.implicitWidth + 26; height: 32; radius: Theme.radiusCapsule
         color: win.panelGlass; border.color: win.glassEdge; border.width: 1
         visible: System.wifiAvailable || System.battery >= 0
         Row { id: statusRow; anchors.centerIn: parent; spacing: 9
@@ -649,7 +649,7 @@ Window {
                     onClicked: eyeToggle.toggle() } }
             Rectangle { id: submitButton
                 visible: password.text !== "" && !System.authenticating
-                width: 32; height: 32; radius: 16; color: Theme.accent
+                width: 32; height: 32; radius: Theme.radiusCapsule; color: Theme.accent
                 Accessible.role: Accessible.Button
                 Accessible.name: "Log in"
                 Accessible.onPressAction: win.submit()
@@ -687,7 +687,7 @@ Window {
                Behavior on height { enabled: !win.reduceMotion
                    SpringAnimation { spring: Theme.springPanel
                    damping: Theme.springDamping; epsilon: 0.1 } }
-               radius: 14
+               radius: Theme.radiusCard
                color: win.panelGlass; border.color: Qt.rgba(1,0.62,0.04,0.55); border.width: 1
                anchors.horizontalCenter: parent.horizontalCenter
                Text { id: errText; anchors.centerIn: parent; text: win.error
@@ -792,7 +792,7 @@ Window {
                         from: 0; to: 1; duration: win.reduceMotion ? 0 : 420
                         easing.type: Easing.OutQuint }
                     running: true }
-                width: 330; height: 58; radius: 18
+                width: 330; height: 58; radius: Theme.cardRadius
                 Accessible.role: Accessible.StaticText
                 Accessible.name: notifItem.modelData.app + ": "
                     + notifItem.modelData.summary
@@ -837,7 +837,7 @@ Window {
                 Behavior on scale { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
-                height: 36; radius: 18; color: win.panelGlass
+                height: 36; radius: Theme.cardRadius; color: win.panelGlass
                 border.color: moreItem.activeFocus ? Theme.focusRing
                                                    : win.glassEdge
                 border.width: moreItem.activeFocus ? 2 : 1
@@ -891,7 +891,7 @@ Window {
                         from: 0; to: 1; duration: win.reduceMotion ? 0 : 320
                         easing.type: Easing.OutQuint }
                     running: true }
-                width: 208; height: 36; radius: 18; color: win.panelGlass
+                width: 208; height: 36; radius: Theme.cardRadius; color: win.panelGlass
                 border.color: a11yItem.activeFocus ? Theme.focusRing
                                                    : win.glassEdge
                 border.width: a11yItem.activeFocus ? 2 : 1
