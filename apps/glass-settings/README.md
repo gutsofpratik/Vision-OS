@@ -937,3 +937,30 @@ Internet Accounts + General stays running, only known
 missing-wallpaper-asset lines. Screenshot QA and hardware
 checks (real CalDAV server, fwupd firmware offer, testing
 repos on a real pacman.conf) remain the coordinator's step.
+
+## Dec 19, 2026 — Accessibility pending pass (captions/descriptions/switch)
+3 pending rows wired to real consumers, each detail stating its
+limit (shared a11y/* store read via common/glassa11y.h, incl. the
+Settings-local migration fallback):
+- **Accessibility > Audio descriptions**: Photos speaks a photo's
+  embedded EXIF description on open, or its name/date/dimensions/
+  camera when it has none (spd-say/espeak; GPS never spoken; no
+  scene recognition claimed).
+- **Accessibility > Captions > Prefer closed captions and
+  subtitles**: Music opens the lyrics panel by itself when a track
+  with lyrics starts (live-watched pref; closing by hand sticks
+  for that track).
+- **Accessibility > Switch control**: the shell Accessibility
+  panel scans its visible controls every 1.6 s while open; Space
+  presses the highlighted control. Panel-scoped, not system-wide
+  switch access, and the row says so.
+Still honestly pending: voice control / head pointer / live
+captions / dictation (no STT or tracking consumer), headphone
+accommodations (no EQ path), fn-key rows, AutoFill/Handoff/
+AirPlay, Desktop & Dock minimise-into-icon/hold-Option tiling/
+Spaces MRU, Family/Screen Time sharing, snapper exclude folders.
+Verification: audiodescription harness 13/13 (spoken-text builder
++ a11y store reader), glass-photos/glass-clock/glass-settings/
+shell builds, qmllint no new warning class on touched QML
+(Music backend syntax-checked only -- no QtMultimedia in this
+sandbox; Arch build still owed for that TU).
