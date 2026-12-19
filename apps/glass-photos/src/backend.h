@@ -4,6 +4,8 @@
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
+#include <atomic>
+#include <memory>
 class QFileSystemWatcher;
 class QProcess;
 class QTimer;
@@ -63,6 +65,28 @@ class PhotosBackend : public QObject {
     // through the same pref watcher as Live Text.
     Q_PROPERTY(bool audioDescriptions READ audioDescriptions
                NOTIFY audioDescriptionsChanged)
+    // Duplicates (Utilities > Duplicates): exact byte-for-byte
+    // copies only, proven by SHA-256 in src/duplicates.* — a
+    // resized or edited version of the same picture is never
+    // flagged. The scan runs off the UI thread (hashing a whole
+    // library must not freeze the grid) and is cancellable;
+    // state: idle | scanning | done | stale (library changed
+    // since the scan; the view rescans). Each group map:
+    // {paths, keeper, extras, count, sizeLabel,
+    //  reclaimableLabel} where keeper is the copy a merge keeps
+    // (favourite first, then album member) and extras the rest.
+    Q_PROPERTY(QString duplicatesState READ duplicatesState
+               NOTIFY duplicatesChanged)
+    Q_PROPERTY(QVariantList duplicateGroups READ duplicateGroups
+               NOTIFY duplicatesChanged)
+    Q_PROPERTY(int duplicateExtraCount READ duplicateExtraCount
+               NOTIFY duplicatesChanged)
+    Q_PROPERTY(QString duplicateReclaimable
+               READ duplicateReclaimable NOTIFY duplicatesChanged)
+    // Honest scan summary ("Scanned N photos · exact copies
+    // only · M unreadable skipped"), never a similarity claim.
+    Q_PROPERTY(QString duplicatesDetail READ duplicatesDetail
+               NOTIFY duplicatesChanged)
 public:
     explicit PhotosBackend(QObject* parent = nullptr);
     QStringList photos() const { return m_photos; }
@@ -150,10 +174,35 @@ public:
     // when the row is off, the file carries nothing to say, or no
     // speech tool (spd-say/espeak) is installed -- never faked.
     Q_INVOKABLE bool speakDescription(const QString& path);
+    QString duplicatesState() const { return m_duplicatesState; }
+    QVariantList duplicateGroups() const { return m_duplicateGroups; }
+    int duplicateExtraCount() const { return m_duplicateExtraCount; }
+    QString duplicateReclaimable() const {
+        return m_duplicateReclaimable;
+    }
+    QString duplicatesDetail() const { return m_duplicatesDetail; }
+    // Scan the whole library (no-op while a scan is running or
+    // a fresh result is already showing). rescanDuplicates
+    // forces a new scan; cancelDuplicates stops one in flight
+    // and drops back to idle without claiming a result.
+    Q_INVOKABLE void scanDuplicates();
+    Q_INVOKABLE void rescanDuplicates();
+    Q_INVOKABLE void cancelDuplicates();
+    // Merge one group: trash `extras`, keep `keeper`. Every
+    // extra is re-hashed against the keeper at merge time, so a
+    // copy edited since the scan is refused (counted `changed`),
+    // never trashed on a stale result; the keeper itself is
+    // never in the trash set. A favourite flag on a trashed
+    // copy transfers to the keeper. Returns {trashed, failed,
+    // missing, changed, favouriteTransferred, succeeded} and
+    // rescans when anything really moved.
+    Q_INVOKABLE QVariantMap mergeDuplicateGroup(
+        const QString& keeper, const QStringList& extras);
 signals:
     void changed();
     void liveTextChanged();
     void audioDescriptionsChanged();
+    void duplicatesChanged();
 private:
     void loadFavourites();
     bool saveFavourites();
@@ -161,6 +210,7 @@ private:
     bool readLiveTextEnabled() const;
     void watchLiveTextPref();
     void refreshAudioDescriptions();
+    void startDuplicateScan();
     void liveTextFail(int generation, const QString& message);
     void liveTextCleanupProcess();
     void liveTextStartOcr(int generation, const QString& imagePath,
@@ -179,4 +229,12 @@ private:
     int m_liveTextGeneration = 0;
     QString m_liveTextExe, m_liveTextTempPath, m_liveTextStage;
     QStringList m_liveTextLangs;
+    QString m_duplicatesState = QStringLiteral("idle");
+    QVariantList m_duplicateGroups;
+    int m_duplicateExtraCount = 0;
+    QString m_duplicateReclaimable, m_duplicatesDetail;
+    int m_duplicatesGeneration = 0;
+    // Shared with the scan thread; set by cancelDuplicates /
+    // a superseding scan so hashing stops between chunks.
+    std::shared_ptr<std::atomic_bool> m_duplicatesCancel;
 };
