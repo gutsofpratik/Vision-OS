@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-settings && makepkg -f
 pkgname=glass-settings
 pkgver=0.1.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Vision OS Settings: System-Settings-like panes with search-to-row"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -19,15 +19,20 @@ license=('GPL-3.0-or-later')
 # keyd: fn modifier remap row (service stays disabled until chosen).
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'kscreen' 'libpulse'
          'xdg-utils' 'orca' 'speech-dispatcher' 'keyd'
-         'networkmanager' 'bluez-utils' 'wireplumber' 'brightnessctl'
+         'networkmanager' 'bluez-utils' 'bluez' 'wireplumber' 'brightnessctl'
          'flatpak' 'pacman-contrib' 'polkit' 'snapper' 'kdeconnect'
          'cups' 'upower' 'power-profiles-daemon' 'fwupd'
-         'baloo' 'iproute2' 'openssh' 'pipewire' 'espeak-ng'
+         'baloo' 'iproute2' 'openssh' 'pipewire' 'pipewire-pulse' 'espeak-ng'
          'vdirsyncer' 'wtype' 'libsecret' 'udisks2' 'firewalld'
          'curl' 'python' 'avahi' 'libnotify' 'geoclue' 'samba'
          'nftables' 'cryptsetup' 'efibootmgr' 'procps-ng')
-optdepends=('whisper.cpp: dictation/live captions (whisper-cli)'
-            'eviacam: head-pointer camera tracking')
+optdepends=('whisper-cpp: dictation/live captions (whisper-cli)'
+            'eviacam: head-pointer camera tracking'
+            'ufw: alternative firewall backend'
+            'uxplay: AirPlay receiver'
+            'timeshift: snapshot alternative to snapper'
+            'cpupower: CPU governor boot persistence'
+            'glass-disks: Disks pane launcher')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
