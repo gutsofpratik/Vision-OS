@@ -57,13 +57,18 @@ Item {
         smooth: true
         asynchronous: true
         cache: true
-        // Render the SVG at 2x the glyph box so HiDPI stays crisp.
-        sourceSize.width: Math.max(32, root.width * 2)
-        sourceSize.height: Math.max(32, root.height * 2)
+        // Render the SVG at 2x the glyph box so HiDPI stays crisp,
+        // quantised to 16px steps: a glyph inside a resizing/
+        // animating parent used to re-rasterise the SVG every frame
+        // as its box changed by fractions of a pixel.
+        sourceSize.width: root._raster
+        sourceSize.height: root._raster
         // Vendored SVGs are placeholder-white: a white icon needs no
         // MultiEffect shader pass at all (common on blue ON chips).
         visible: root.known && root._white
     }
+    readonly property int _raster: Math.max(32,
+        Math.ceil(Math.max(root.width, root.height) * 2 / 16) * 16)
     readonly property bool _white:
         color.r > 0.99 && color.g > 0.99 && color.b > 0.99
         && color.a > 0.99

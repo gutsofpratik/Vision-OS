@@ -67,8 +67,9 @@ QtObject {
         // Integrate in locals: writing spring.value/velocity per
         // substep fired every consumer binding up to 8x per frame.
         var v = spring.value, vel = spring.velocity, tgt = spring.target
+        var twoZetaOmega = 2 * zeta * omega, omega2 = omega * omega
         for (var i = 0; i < steps; ++i) {
-            var accel = -2 * zeta * omega * vel - omega * omega * (v - tgt)
+            var accel = -twoZetaOmega * vel - omega2 * (v - tgt)
             vel += accel * h
             v += vel * h
         }

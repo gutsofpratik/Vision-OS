@@ -5,7 +5,7 @@ import QtQuick
 // label drops to Theme.disabledText — never a blanket opacity fade,
 // which washed the label to ~2:1 against the window body.
 // Keyboard-focusable (Tab) with accent focus ring; Space/Return activate.
-// Press feedback is a 0.97 scale + slight dim, 80ms, interruptible
+// Press feedback is a 0.97 scale (80ms) + instant slight dim, interruptible
 // (Behavior retargets mid-flight); Reduce Motion removes the scale.
 // Original component, no Apple/Microsoft assets.
 Rectangle {
@@ -27,7 +27,6 @@ Rectangle {
     border.color: root.activeFocus && root.enabled ? Theme.accent : Theme.hairline
     border.width: root.activeFocus && root.enabled ? 2 : 1
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-    Behavior on opacity { NumberAnimation { duration: Theme.pressMs } }
     Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.pressMs
                                           easing.type: Easing.OutCubic } }
     activeFocusOnTab: root.enabled
@@ -57,7 +56,6 @@ Rectangle {
            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
            color: !root.enabled ? Theme.disabledText
                 : (root.primary || root.danger) ? "white" : Theme.text
-           Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
            font.family: Theme.font; font.pixelSize: Theme.fontSize
            font.weight: Font.DemiBold }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true

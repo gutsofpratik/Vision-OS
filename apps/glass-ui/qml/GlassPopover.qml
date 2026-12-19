@@ -28,10 +28,16 @@ Item {
         // Opened from Component.onCompleted, neither root nor anchor
         // is laid out yet (all zeros -> panel pinned top-left).
         if (root.width === 0 || anchor.width === 0) {
-            deferTimer.anchorItem = anchor
-            deferTimer.restart()
+            // No Timer object per popover for this rare path: retry
+            // next frame, bounded so a never-laid-out anchor cannot
+            // spin callLater forever.
+            if (root._deferTries < 10) {
+                root._deferTries++
+                Qt.callLater(function() { root.openAt(anchor) })
+            }
             return
         }
+        root._deferTries = 0
         const p = anchor.mapToItem(root, 0, 0)
         const cx = p.x + anchor.width / 2
         root.arrowAbove = (p.y + anchor.height + panel.height + 16 <= root.height)
@@ -49,10 +55,7 @@ Item {
         if (root._shown) { root._shown = false; root.dismissed() }
     }
 
-    Timer { id: deferTimer; interval: 0
-            property var anchorItem: null
-            onTriggered: if (deferTimer.anchorItem)
-                             root.openAt(deferTimer.anchorItem) }
+    property int _deferTries: 0
     focus: root._shown
     Keys.onEscapePressed: root.close()
     MouseArea { anchors.fill: parent; enabled: root._shown

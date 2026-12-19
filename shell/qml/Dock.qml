@@ -40,6 +40,35 @@ Window {
     Behavior on width { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
+    // Per-rect refraction: the surface is 124px thick (plate 64 +
+    // tooltip room) and grows for the context menu, so whole-surface
+    // glass veiled/blurred the transparent band above the plate and
+    // bent at the surface edge. Publish plate (+ tooltip/context
+    // panel while shown) so Clear glass lives only on the plate,
+    // wallpaper colour straight through everywhere else. Auto-hide
+    // publishes the slid-out plate as-is: glass follows the sliver.
+    function publishRects() {
+        var out = []
+        var pp = plate.mapToItem(null, 0, 0)
+        out.push([pp.x, pp.y, plate.width, plate.height, plate.radius])
+        if (tooltip.opacity > 0.01) {
+            var tp = tooltip.mapToItem(null, 0, 0)
+            out.push([tp.x, tp.y, tooltip.width, tooltip.height,
+                      tooltip.radius])
+        }
+        if (contextPanel.opacity > 0.01) {
+            var cp = contextPanel.mapToItem(null, 0, 0)
+            out.push([cp.x, cp.y, contextPanel.width,
+                      contextPanel.height, contextPanel.radius])
+        }
+        ShellPrefs.publishGlassRects("dock", out)
+    }
+    Timer { id: rectTimer; interval: 350
+            onTriggered: win.publishRects() }
+    onWidthChanged: rectTimer.restart()
+    onHeightChanged: rectTimer.restart()
+    onContextNameChanged: rectTimer.restart()
+    onRevealedChanged: rectTimer.restart()
     // Settings ▸ Desktop & Dock (shared customize/*, live via watcher).
     // Defaults reproduce the original 46px icon / 64px plate geometry.
     property real iconSize: 46
@@ -72,7 +101,8 @@ Window {
     // raced the vertical/dockLeft and margin bindings settling
     // (offscreen smoke: "Cannot anchor to a null item" on side
     // edges, gone when the apply ran a tick later).
-    onPositionChanged: Qt.callLater(win.applyPlateAnchors)
+    onPositionChanged: { Qt.callLater(win.applyPlateAnchors)
+                         rectTimer.restart() }
     // Settings > Appearance > Folder colour (Downloads stack).
     property string folderColour: "Automatic"
     property bool revealed: false
@@ -461,6 +491,7 @@ Window {
     onHoverLabelChanged: {
         if (win.hoverLabel === "") { win.tipReady = false; tipTimer.stop() }
         else if (!win.tipReady) tipTimer.restart()
+        rectTimer.restart()
     }
     Rectangle { id: tooltip; visible: opacity > 0.01
         opacity: win.hoverLabel !== ""
@@ -1138,6 +1169,7 @@ Window {
             onTriggered: win.closeContext() }
     Component.onCompleted: {
         win.refreshPrefs()
+        rectTimer.restart()
         // QA only: screenshot the context menu enlarged.
         if (ShellPrefs.getString("qa/dock-context", "") === "1"
                 && win.entries.length > 0)

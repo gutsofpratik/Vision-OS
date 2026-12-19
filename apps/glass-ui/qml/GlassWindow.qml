@@ -403,7 +403,6 @@ Window {
         border.color: win.active ? Theme.hairline : Theme.separator
         border.width: win.chromeActive ? 1 : 0
         Behavior on radius { NumberAnimation { duration: Theme.fadeMs } }
-        Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
     }
     // Inner-edge shade: gradient strips just inside each edge give the
     // window depth against the wallpaper without a compositor shadow.
@@ -489,12 +488,14 @@ Window {
         sourceComponent: Rectangle {
         width: controlsRow.implicitWidth + 12; height: 32; radius: 16
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
-        Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+        Loader { active: !Theme.reduceTransparency
+                    anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.leftMargin: Theme.specularInset
                     anchors.rightMargin: Theme.specularInset
-                    height: 1; radius: 0.5; color: Theme.specular
-                    visible: !Theme.reduceTransparency }
+                    height: 1
+                    sourceComponent: Rectangle { anchors.fill: parent
+                    radius: 0.5; color: Theme.specular } }
         Row { id: controlsRow; anchors.centerIn: parent; spacing: 2
             Repeater {
                 // Static model: embedding win.canBack/canUndo/canRedo

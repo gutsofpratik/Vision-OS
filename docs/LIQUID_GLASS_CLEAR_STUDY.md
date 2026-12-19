@@ -87,3 +87,20 @@ banner toasts now publish per-card rects (glassPill walk, cap
 24) and Accessibility publishes its plate rect -- refraction
 bends at every floating card edge, no surface left refracting
 at the window edge. VM/video verdict owed.
+Batch Dec 19 (next): Dock joins per-rect refraction. The Dock
+surface is 124px thick (64 plate + tooltip room, 244+ with the
+context menu) but published no rects, so whole-surface glass
+veiled/blurred the transparent band above the plate and bent at
+the surface edge. Dock now publishes plate (+ tooltip/context
+panel while shown, auto-hide sliver as-is) to glass-rects-dock.json
+and the effect loads it: Clear glass lives only on the plate.
+Kind heuristics fixed to match real geometry: the old Dock range
+(height 48-110) never matched the 124px surface, so the Dock
+silently got GenericWindow frost with no lens; bottom-anchored
+124-420px and side-anchored (y>40, excludes top-right panels)
+strips are Dock now, and top-anchored full-width is MenuBar at
+any height (tall dropdowns were falling into Search and losing
+their menubar rects). Honest limit unchanged: CC/widgets/NC/
+banners/accessibility are all top-right overlays of similar size,
+geometry cannot tell them apart -- their per-card rects need the
+private Glass protocol / exposed surface identity. VM verdict owed.

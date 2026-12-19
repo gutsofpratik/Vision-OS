@@ -13,10 +13,12 @@ Loader { active: root.glyph.length === 0; anchors.centerIn: parent
         Loader { active: root.glyph.length > 0; anchors.centerIn: parent
             sourceComponent: Text {
             text: root.glyph; color: Theme.muted; font.pixelSize: Theme.largeTitle } } }
-    Text { width: parent.width; elide: Text.ElideRight
+    Loader { active: root.title.length > 0; visible: active
+           width: parent.width
+           sourceComponent: Text { width: parent.width; elide: Text.ElideRight
            horizontalAlignment: Text.AlignHCenter; text: root.title
            color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
-           font.weight: Font.DemiBold }
+           font.weight: Font.DemiBold } }
     Loader { active: root.detail.length > 0
            visible: active
            anchors.horizontalCenter: parent.horizontalCenter

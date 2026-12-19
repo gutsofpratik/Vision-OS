@@ -13,5 +13,4 @@ Rectangle {
         anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
         height: 1; color: Theme.specular; opacity: 0.5 }
     }
-    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
 }

@@ -30,7 +30,6 @@ Rectangle {
     color: seg.enabled ? Theme.capsule : Theme.disabledCapsule
     border.width: 1
     border.color: Theme.hairline
-    Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
     activeFocusOnTab: seg.enabled && seg.options.length > 0
     Accessible.role: Accessible.List
     Accessible.name: seg.label

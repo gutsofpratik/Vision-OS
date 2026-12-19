@@ -37,9 +37,6 @@ Rectangle {
             duration: toggle.reduceMotion ? Theme.reduceMotionColorMs : Theme.fadeMs
         }
     }
-    Behavior on opacity {
-        NumberAnimation { duration: Theme.fadeMs }
-    }
 
     // Knob travel: inset 3, knob 20 (24 while pressed — the glass
     // stretch), so x in [3, 44-3-knobWidth]. Position is a spring

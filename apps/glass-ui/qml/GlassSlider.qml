@@ -70,6 +70,9 @@ Item {
     function _thumbX(v) {
         return 10 + slider._frac(v) * (slider.width - 20)
     }
+    // One cached centre per frame: fill width, thumb x and bubble x
+    // each used to re-run _thumbX(_display) on every spring tick.
+    readonly property real _thumbCentre: slider._thumbX(slider._display)
     function _format(v) {
         var shown = slider.suffix === "%" && slider._range <= 1
             ? v * 100 : v
@@ -133,7 +136,7 @@ Item {
     Rectangle {
         anchors.verticalCenter: parent.verticalCenter
         x: 10
-        width: Math.max(6, slider._thumbX(slider._display) - 10)
+        width: Math.max(6, slider._thumbCentre - 10)
         height: 6
         radius: 3
         color: Theme.accent
@@ -171,7 +174,7 @@ Item {
         border.width: 1
         border.color: Theme.hairline
         anchors.verticalCenter: parent.verticalCenter
-        x: slider._thumbX(slider._display) - 10
+        x: slider._thumbCentre - 10
         transformOrigin: Item.Center
     }
     // Value bubble: fades 100 ms in / 140 ms out, text is exact
@@ -180,7 +183,7 @@ Item {
         active: slider.showBubble && slider._bubbleOpacity > 0.01
         y: -28
         x: Math.max(0, Math.min(slider.width - width,
-                                slider._thumbX(slider._display) - width / 2))
+                                slider._thumbCentre - width / 2))
         sourceComponent: Rectangle {
             opacity: slider._bubbleOpacity
             width: bubbleText.implicitWidth + 16

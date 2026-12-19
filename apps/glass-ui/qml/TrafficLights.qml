@@ -96,7 +96,6 @@ Row {
             color: root.windowActive && dot.dotEnabled ? dot.modelData.c : Theme.off
             border.color: Theme.hairline; border.width: 1
             scale: area.pressed && dot.dotEnabled && !Theme.reduceMotion ? 0.88 : 1
-            Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             Behavior on scale { NumberAnimation {
                 duration: Theme.reduceMotion ? 0 : 80
                 easing.type: Easing.OutCubic } }
@@ -155,7 +154,6 @@ Row {
         border.color: Theme.hairline; border.width: 1
         scale: fsArea.pressed && root.fullScreenEnabled
                && !Theme.reduceMotion ? 0.88 : 1
-        Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : 80
             easing.type: Easing.OutCubic } }

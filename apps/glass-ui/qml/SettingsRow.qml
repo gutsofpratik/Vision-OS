@@ -47,7 +47,10 @@ Item {
                font.family: Theme.font; font.pixelSize: Theme.subhead; elide: Text.ElideRight; width: parent.width } } }
     Row { id: controlSlot; anchors.right: parent.right; anchors.rightMargin: Theme.rowInset
           anchors.verticalCenter: parent.verticalCenter; spacing: 8 }
-    Rectangle { visible: !root.last; anchors.bottom: parent.bottom; anchors.left: parent.left
-                anchors.leftMargin: Theme.rowInset; anchors.right: parent.right
-                height: Theme.hairlineWidth; color: Theme.separator }
+    Loader { // separator built only when shown (last row has none)
+        active: !root.last
+        anchors.bottom: parent.bottom; anchors.left: parent.left
+        anchors.leftMargin: Theme.rowInset; anchors.right: parent.right
+        height: Theme.hairlineWidth
+        sourceComponent: Rectangle { anchors.fill: parent; color: Theme.separator } }
 }

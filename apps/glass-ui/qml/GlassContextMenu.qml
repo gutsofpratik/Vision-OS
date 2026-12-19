@@ -201,13 +201,16 @@ Item {
                         sourceComponent: Rectangle {
                             anchors.fill: parent; color: Theme.hairline }
                     }
-                    Rectangle { // hover / keyboard highlight
-                        visible: !row.modelData.separator
+                    Loader { // hover / keyboard highlight (not on separators)
+                        active: !row.modelData.separator
                         anchors.fill: parent
                         anchors.leftMargin: 5; anchors.rightMargin: 5
+                        sourceComponent: Rectangle {
+                        anchors.fill: parent
                         radius: 6
                         color: (row.enabledRow && root.currentIndex === row.index)
                                ? Theme.accent : "transparent"
+                        }
                     }
                     Loader { // checkmark, drawn never unicode
                         active: !!row.modelData.checked
@@ -234,20 +237,22 @@ Item {
                                    && row.enabledRow ? "white" : Theme.muted
                         }
                     }
-                    Text {
-                        visible: !row.modelData.separator
+                    Loader {
+                        active: !row.modelData.separator
                         x: root.hasGlyph ? 54 : 26
-                        width: panel.width - x - 12
+                        anchors.verticalCenter: parent.verticalCenter
+                        sourceComponent: Text {
+                        width: panel.width - (root.hasGlyph ? 54 : 26) - 12
                                - (row.hasTail
                                   ? tailLoader.implicitWidth + 14 : 0)
                         elide: Text.ElideRight
-                        anchors.verticalCenter: parent.verticalCenter
                         text: row.modelData.label !== undefined ? row.modelData.label : ""
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         opacity: row.enabledRow ? 1 : 0.6
                         color: root.currentIndex === row.index && row.enabledRow
                                ? "white"
                                : (row.modelData.danger ? Theme.danger : Theme.text)
+                        }
                     }
                     Loader { id: tailLoader // shortcut / why-disabled
                         active: row.hasTail

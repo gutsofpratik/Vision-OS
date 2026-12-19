@@ -8,7 +8,6 @@ Rectangle {
     id: root
     color: Theme.glass; radius: Theme.radius
     border.color: Theme.hairline; border.width: 1
-    Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     // Edge overlays exist only when transparency is on: under Reduce
     // Transparency the Loader destroys all four instead of keeping
     // invisible items (and their gradient bindings) per panel.

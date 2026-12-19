@@ -376,16 +376,48 @@ SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
         return SurfaceKind::Menu;
     }
     const KWin::RectF geo = window->frameGeometry();
+    const KWin::RectF out = window->screen()
+        ? window->screen()->geometryF() : KWin::RectF();
+    // Menu bar: top-anchored full-width strip. Height is 28 closed
+    // but grows downward for dropdowns -- without the anchor check a
+    // tall dropdown fell into the Search heuristic below, losing its
+    // menubar rects (whole-surface glass over the transparent bar).
+    if (geo.y() <= out.y() + 2.0 && out.width() > 0.0
+        && geo.width() >= out.width() * 0.95
+        && geo.height() < out.height() * 0.95) {
+        return SurfaceKind::MenuBar;
+    }
     if (geo.height() <= 40.0 && geo.width() > geo.height() * 4.0) {
         return SurfaceKind::MenuBar; // transparent menubar strip
     }
-    // Dock plate: short wide strip low on screen (602x76 at y=724 in
-    // the round-5 VM; isDock() false for layer-shell, so geometry is
-    // the only signal until the private Glass protocol exists).
-    if (geo.height() >= 48.0 && geo.height() <= 110.0
-        && geo.width() >= 280.0 && geo.width() <= 1100.0
-        && geo.y() > 320.0) {
+    // Dock: isDock() is false for layer-shell, so geometry is the
+    // only signal until the private Glass protocol exists. The
+    // surface is NOT plate-sized: bottom thickness is 124 (64 plate
+    // + tooltip room) and grows to 244+ for the context menu, always
+    // bottom-anchored; side docks are a 124-wide full-height strip
+    // at the left/right edge (widgets/NC/banners are 356-392 wide).
+    // The old 48-110px height range never matched the 124px surface,
+    // so the Dock silently got GenericWindow frost, no lens.
+    const bool bottomAnchored = out.height() > 0.0
+        && geo.y() + geo.height() >= out.y() + out.height() - 2.0;
+    if (bottomAnchored && geo.width() >= 280.0
+        && geo.width() <= 1400.0 && geo.height() >= 100.0
+        && geo.height() <= 420.0) {
         return SurfaceKind::Dock;
+    }
+    const bool sideAnchored = out.width() > 0.0
+        && (geo.x() <= out.x() + 2.0
+            || geo.x() + geo.width() >= out.x() + out.width() - 2.0);
+    // y > 40 excludes the top-right panels (widgets/NC/banners sit
+    // at y=0); width to 420 covers the side context-menu growth.
+    if (sideAnchored && geo.y() > 40.0 && geo.width() >= 100.0
+        && geo.width() <= 420.0 && geo.height() >= 280.0) {
+        return SurfaceKind::Dock;
+    }
+    if (geo.height() >= 48.0 && geo.height() <= 140.0
+        && geo.width() >= 280.0 && geo.width() <= 1400.0
+        && geo.y() > 320.0) {
+        return SurfaceKind::Dock; // no screen geometry fallback
     }
     if (geo.width() >= 480.0 && geo.height() >= 320.0) {
         return SurfaceKind::Search; // search / launcher / control centre
@@ -702,7 +734,9 @@ void GlassEffect::postPaintScreen()
 
 void GlassEffect::refreshPillRects(SurfaceKind kind)
 {
-    const char *name = kind == SurfaceKind::ControlCentre
+    const char *name = kind == SurfaceKind::Dock
+        ? "dock"
+        : kind == SurfaceKind::ControlCentre
         ? "controlcentre"
         : kind == SurfaceKind::Search ? "search"
         : kind == SurfaceKind::Launcher ? "launcher"

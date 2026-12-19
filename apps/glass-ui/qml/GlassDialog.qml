@@ -119,16 +119,18 @@ Item {
                                    color: "white"; font.family: Theme.font
                                    font.pixelSize: 24; font.bold: true } }
                     }
-                    Text { width: parent.width; wrapMode: Text.Wrap; text: root.title
-                           visible: root.title.length > 0
+                    Loader { active: root.title.length > 0; visible: active
+                           width: parent.width
+                           sourceComponent: Text { width: parent.width; wrapMode: Text.Wrap; text: root.title
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.title3; font.bold: true
-                           horizontalAlignment: Text.AlignHCenter }
-                    Text { width: parent.width; wrapMode: Text.Wrap; text: root.message
-                           visible: root.message.length > 0
+                           horizontalAlignment: Text.AlignHCenter } }
+                    Loader { active: root.message.length > 0; visible: active
+                           width: parent.width
+                           sourceComponent: Text { width: parent.width; wrapMode: Text.Wrap; text: root.message
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.25
-                           horizontalAlignment: Text.AlignHCenter }
+                           horizontalAlignment: Text.AlignHCenter } }
                     Item { width: 1; height: 4 }
                     // Equal-width buttons, centred as one group (mac alert grammar).
                     Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10
