@@ -312,7 +312,16 @@ bool ArchiveBackend::toolFor(const QString& path, QString& exe,
     } else if (format == QStringLiteral("tar")) {
         exe = QStandardPaths::findExecutable(QStringLiteral("tar"));
         listArgs = {QStringLiteral("-tvf"), path};
+        // --no-same-owner: extracted items belong to the user
+        // extracting, never to the archive's recorded uid/gid.
+        // As root tar would otherwise restore foreign ownership
+        // (and fail with exit 2 after writing the files when that
+        // owner cannot be chowned, e.g. a nogroup gid); as a
+        // normal user it is already the default, so this only
+        // removes the root surprise. Archive Utility likewise
+        // never hands extracted files to another owner.
         extractArgs = {QStringLiteral("-xvf"), path,
+                       QStringLiteral("--no-same-owner"),
                        QStringLiteral("-C"), dest};
         if (skipExisting)
             extractArgs << QStringLiteral("--skip-old-files");
