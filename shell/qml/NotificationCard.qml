@@ -67,7 +67,8 @@ Rectangle {
         + (root.item.app ? root.item.app + ": " : "")
         + (root.item.summary || "Notification")
     Accessible.description:
-        ((root.item.body || "")
+        ((root.item.time ? root.item.time + ". " : "")
+         + (root.item.body || "")
          + (root.hasDefaultAction
                 ? ((root.item.body ? ". " : "")
                    + "Opens the app.") : ""))
@@ -105,6 +106,7 @@ Rectangle {
         Column { width: content.width - 46; spacing: 2
             Row { width: parent.width; spacing: 6
                 Text { text: root.item.app || ""; color: root.inkMuted; elide: Text.ElideRight
+                       Accessible.ignored: true // card name carries it
                        width: parent.width - timeText.implicitWidth - 19
                        font.family: Theme.font; font.pixelSize: Theme.subhead; font.bold: true }
                 Rectangle { width: 7; height: 7; radius: 3.5
@@ -120,8 +122,10 @@ Rectangle {
                        color: root.ink; font.family: Theme.font
                        font.pixelSize: Theme.caption; font.bold: true }
                 Text { id: timeText; text: root.item.time || ""; color: root.inkMuted
+                       Accessible.ignored: true
                        font.family: Theme.font; font.pixelSize: Theme.subhead } }
             Text { text: root.item.summary || ""; color: root.ink; width: parent.width
+                   Accessible.ignored: true
                    wrapMode: Text.Wrap; maximumLineCount: 2
                    elide: Text.ElideRight
                    font.family: Theme.font
@@ -129,6 +133,7 @@ Rectangle {
                                      : Theme.fontSize
                    font.bold: true }
             Text { text: root.item.body || ""; color: root.inkMuted; width: parent.width
+                   Accessible.ignored: true
                    wrapMode: Text.Wrap; visible: text !== ""
                    maximumLineCount: root.bannerMode ? 3 : 6
                    elide: Text.ElideRight
@@ -139,11 +144,20 @@ Rectangle {
                 Repeater { model: root.item.actions || []
                     PillButton { required property var modelData
                         label: modelData.label
+                        accessibleName: modelData.label + ": "
+                            + (root.item.summary || "notification")
                         visible: modelData.key !== "default"
                         onClicked: root.actionClicked(modelData.key) } }
                 PillButton { label: "Snooze 15m"; visible: !root.bannerMode
+                             accessibleName: "Snooze 15 minutes: "
+                                 + (root.item.summary
+                                    || "notification")
                              onClicked: root.snoozeClicked() }
                 PillButton { label: root.bannerMode ? "Close" : "Dismiss"
+                             accessibleName: (root.bannerMode
+                                 ? "Close: " : "Dismiss: ")
+                                 + (root.item.summary
+                                    || "notification")
                              onClicked: root.bannerMode ? root.closeClicked()
                                                          : root.dismissClicked() } }
         }
