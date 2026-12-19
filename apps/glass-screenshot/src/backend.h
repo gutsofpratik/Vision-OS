@@ -35,6 +35,7 @@ class ShotBackend : public QObject {
     Q_PROPERTY(bool includePointer READ includePointer NOTIFY changed)
     Q_PROPERTY(bool copyAfter READ copyAfter NOTIFY changed)
     Q_PROPERTY(QVariantList locations READ locations NOTIFY changed)
+    Q_PROPERTY(QString customDir READ customDir NOTIFY changed)
 public:
     explicit ShotBackend(QObject* parent = nullptr);
     QString status() const { return m_status; }
@@ -51,7 +52,13 @@ public:
     bool includePointer() const { return m_options.includePointer; }
     bool copyAfter() const { return m_options.copyAfter; }
     QVariantList locations() const; // [{key,label,dir,checked}] menu order
+    QString customDir() const { return m_options.customDir; }
     Q_INVOKABLE void setSaveLocation(const QString& key);
+    // Options > Other Folder…: validate + create the folder, then
+    // make it the save location. False (status says why) for a
+    // file, an uncreatable or unwritable folder -- the previous
+    // location stays in force, nothing is silently redirected.
+    Q_INVOKABLE bool setCustomSaveFolder(const QString& url);
     Q_INVOKABLE void setIncludePointer(bool on);
     Q_INVOKABLE void setCopyAfter(bool on);
     Q_INVOKABLE void capture(const QString& mode, int delaySeconds,
