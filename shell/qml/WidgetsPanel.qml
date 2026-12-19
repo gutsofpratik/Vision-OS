@@ -45,8 +45,9 @@ Window {
                   function onSharedPrefsChanged() { win.refreshPrefs() } }
     visible: open || panel.opacity > 0.01
     color: "transparent"; flags: Qt.FramelessWindowHint
-    width: 372; height: 720
+    width: 372; height: 720 // right-column token, NC/banner agree
     property bool editing: false
+    onEditingChanged: win.refreshLayoutCaches()
     // Layout changes recreate card delegates (array model), so
     // a keyboard-activated grip would lose focus on every move:
     // remember which widget's grip to refocus on recreation.
@@ -154,7 +155,9 @@ Window {
     property var hiddenCache: []
     function refreshLayoutCaches() {
         win.shownCache = win.layout.filter(
-            function(w) { return w.visible })
+            function(w) { return w.visible
+                && (w.id !== "battery" || System.battery >= 0
+                    || win.editing) })
         win.hiddenCache = win.layout.filter(
             function(w) { return !w.visible })
     }
@@ -243,7 +246,7 @@ Window {
     // reorder/remove reads as a jump.
     property var enteredIds: ({})
     function slotHeight(w) {
-        return win.cardHeight(w) + (win.editing ? 34 : 0)
+        return win.cardHeight(w) // edit must not jump layout
     }
     function slotY(index) {
         var list = win.shown(), y = 0
@@ -322,7 +325,7 @@ Window {
         else win.flipOverride = null
     }
     function cardHeight(w) {
-        if (w.id === "calendar") return w.large ? 280 : 224
+        if (w.id === "calendar") return w.large ? 308 : 252
         if (w.id === "weather") return w.large ? 120 : 88
         if (w.id === "clock") return w.large ? 156 : 118
         return w.large ? 140 : 98
@@ -366,7 +369,11 @@ Window {
                                - (now.getSeconds() * 1000
                                   + now.getMilliseconds()) + 50 } }
 
+    // No outer container/title (mac grammar): cards float on
+    // wallpaper like CC pills; Edit Widgets pill at the bottom.
     GlassPanel { id: panel; radius: Theme.radiusControlCard
+        color: "transparent"; borderColor: "transparent"
+        shadow: false; material: false
         // Settings > Mouse > Swipe between pages: horizontal
         // scrolling pages to the neighbouring shell panel
         // (ShellState.noteHorizontalScroll); vertical wheel is
@@ -380,7 +387,6 @@ Window {
                     ShellState.noteHorizontalScroll(
                         event.angleDelta.x) } }
         opacity: win.open ? win.dimOpacity : 0
-        color: Theme.stylePlate
         HoverHandler { onHoveredChanged: win.panelHovered = hovered }
         scale: win.open ? 1 : 0.96
         transformOrigin: Item.TopRight
@@ -396,13 +402,6 @@ Window {
             damping: Theme.springDamping; epsilon: 0.002 } } anchors.fill: parent; anchors.margins: 12
         anchors.topMargin: 40 // clear the 28px menu bar
         Column { anchors.fill: parent; anchors.margins: 16; spacing: 10
-            Row { width: parent.width
-                Text { text: "Widgets"; color: Theme.text
-                       width: parent.width - editPill.width
-                       font.family: Theme.font; font.pixelSize: 16; font.bold: true }
-                PillButton { id: editPill; label: win.editing ? "Done" : "Edit"
-                             primary: win.editing
-                             onClicked: win.editing = !win.editing } }
             Item { width: parent.width; height: parent.height - 44
                 Flickable { id: flick; anchors.fill: parent; clip: true
                     boundsBehavior: Flickable.StopAtBounds
@@ -489,8 +488,8 @@ Window {
                                     running: card.entered < 1 }
                                 Component.onCompleted:
                                     win.enteredIds[card.modelData.id] = true
-                                radius: Theme.radiusDock; color: Theme.card
-                                GlassEdge { anchors.fill: parent; radius: Theme.radiusDock }
+                                radius: 22; color: Theme.card
+                                GlassEdge { anchors.fill: parent; radius: 22 }
                                 border.width: card.activeFocus ? 1 : 1
                                 border.color: card.activeFocus
                                               ? Theme.focusRing
@@ -633,7 +632,8 @@ Window {
                                     : ""
                                 Column { anchors.fill: parent; anchors.margins: 14
                                          spacing: 4
-                                    Text { text: card.modelData.title; color: Theme.muted
+                                    Text { visible: win.editing
+                                           text: card.modelData.title; color: Theme.muted
                                            Accessible.ignored: true
                                            font.family: Theme.font; font.pixelSize: Theme.subhead
                                            font.bold: true }
@@ -657,10 +657,11 @@ Window {
                                            font.family: Theme.font; font.pixelSize: 14
                                            font.bold: true }
                                     Grid { visible: card.modelData.id === "calendar"
-                                           columns: 7; spacing: 2
+                                           anchors.horizontalCenter: parent.horizontalCenter
+                                           columns: 7; spacing: 6
                                            Repeater { model: ["S","M","T","W","T","F","S"]
                                                Text { required property string modelData
-                                                   width: 38;
+                                                   width: 30;
                                            Accessible.ignored: true
                                                    horizontalAlignment: Text.AlignHCenter
                                                    text: modelData; color: Theme.muted
@@ -668,15 +669,15 @@ Window {
                                            Repeater { model: win.calendarCells
                                                Rectangle { id: cell
                                                    required property var modelData
-                                                   width: 38; height: 22; radius: 11
-                                                   color: cell.modelData.today ? Theme.accent
+                                                   width: 30; height: 30; radius: 15
+                                                   color: cell.modelData.today ? Theme.danger
                                                                           : "transparent"
                                                    Text { anchors.centerIn: parent
                                                        Accessible.ignored: true
                                                        text: cell.modelData.day > 0
                                                              ? cell.modelData.day : ""
                                                        color: cell.modelData.today ? "white"
-                                                            : cell.modelData.weekend ? Theme.muted
+                                                            : cell.modelData.weekend ? Theme.danger
                                                             : Theme.text
                                                        font.family: Theme.font; font.pixelSize: Theme.callout
                                                        font.bold: cell.modelData.today } } } }
@@ -776,31 +777,6 @@ Window {
                                            text: "Plugged in."
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.callout }
-                                    // Edit controls
-                                    Row { visible: win.editing; spacing: 6; topPadding: 4
-                                        PillButton { label: "Remove"
-                                            accessibleName: "Remove "
-                                                + card.modelData.title
-                                            onClicked: win.mutate(card.modelData.id,
-                                                function(w) { w.visible = false }) }
-                                        PillButton { label: card.modelData.large
-                                                            ? "Small" : "Large"
-                                            accessibleName: "Make "
-                                                + card.modelData.title
-                                                + (card.modelData.large
-                                                   ? " small" : " large")
-                                            onClicked: win.mutate(card.modelData.id,
-                                                function(w) { w.large = !w.large }) }
-                                        PillButton { label: "Up"
-                                            accessibleName: "Move "
-                                                + card.modelData.title
-                                                + " up"
-                                            onClicked: win.move(card.modelData.id, -1) }
-                                        PillButton { label: "Down"
-                                            accessibleName: "Move "
-                                                + card.modelData.title
-                                                + " down"
-                                            onClicked: win.move(card.modelData.id, 1) } }
                                 }
                                 // Remove badge (edit mode): removes the
                                 // widget from the panel, persisted;
@@ -957,6 +933,30 @@ Window {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
             }
+            Rectangle { id: editPill
+                anchors.horizontalCenter: parent.horizontalCenter
+                width: editPillText.implicitWidth + 24; height: 24
+                radius: 12
+                color: editPillHover.hovered ? Theme.cardHover
+                                             : Theme.card
+                border.color: editPill.activeFocus ? Theme.focusRing
+                                                   : "transparent"
+                border.width: editPill.activeFocus ? 1 : 1
+                Accessible.role: Accessible.Button
+                Accessible.name: win.editing ? "Done editing widgets"
+                                             : "Edit Widgets"
+                Accessible.onPressAction: win.editing = !win.editing
+                activeFocusOnTab: Theme.keyboardNavigation
+                Keys.onSpacePressed: win.editing = !win.editing
+                Keys.onReturnPressed: win.editing = !win.editing
+                Keys.onEnterPressed: win.editing = !win.editing
+                Text { id: editPillText; anchors.centerIn: parent
+                    text: win.editing ? "Done" : "Edit Widgets"
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: Theme.callout }
+                HoverHandler { id: editPillHover }
+                MouseArea { anchors.fill: parent
+                    onClicked: win.editing = !win.editing } }
         }
     }
     Shortcut { sequence: "Escape"; enabled: win.open

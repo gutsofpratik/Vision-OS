@@ -2,6 +2,7 @@ pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Prototype launcher: clear glass panel, search capsule centred at top,
 // quiet icon grid with real resolved icons. Type to filter, arrows move,
 // Enter launches, Escape closes.
@@ -55,6 +56,41 @@ Window {
         return out
     }
     readonly property string queryTrim: field.text.trim()
+    // Category chips + token (video 03:27): all-view shows the
+    // chip row; picking one filters the grid and the header
+    // field carries the category as a token.
+    property string category: ""
+    property bool sortDescending: false
+    readonly property var categoryNames: ["Utilities",
+        "Productivity", "Creativity", "Entertainment", "Social",
+        "Other"]
+    function bucketOf(a) {
+        var cats = (a.categoryList && a.categoryList.length)
+            ? a.categoryList.join(";")
+            : (a.categories || "")
+        cats = cats.toLowerCase()
+        if (/utility|system|settings|accessibility|security/.test(cats))
+            return "Utilities"
+        if (/office|productivity|finance|texteditor|spreadsheet|presentation|calendar|contact|email/.test(cats))
+            return "Productivity"
+        if (/graphics|photography|audio|video|multimedia|music|drawing/.test(cats))
+            return "Creativity"
+        if (/game|entertainment|player/.test(cats))
+            return "Entertainment"
+        if (/network|chat|social|instantmessaging|webbrowser/.test(cats))
+            return "Social"
+        return "Other"
+    }
+    function visibleEntries() {
+        var out = win.filtered(field.text)
+        if (win.category !== "")
+            out = out.filter(function(a) {
+                return win.bucketOf(a) === win.category })
+        if (win.sortDescending)
+            out = out.slice().sort(function(x, y) {
+                return y.name.localeCompare(x.name) })
+        return out
+    }
 
     // QA only: sandbox has no installed Glass apps; with qa/icon-dir set,
     // screenshot the shipped 20 with MacTahoe alias icons. Inert live.
@@ -65,32 +101,35 @@ Window {
         if (dir === win.qaDir) return win.qaCache
         win.qaDir = dir
         if (dir === "") { win.qaCache = null; return null }
-        var apps = [["About","apps/scalable/info.svg"],
-            ["Archive","apps/scalable/file-roller.svg"],
-            ["Calculator","apps/scalable/accessories-calculator.svg"],
-            ["Calendar","apps/scalable/calendar-blue-31.svg"],
-            ["Camera","apps/scalable/accessories-camera.svg"],
-            ["Clock","apps/scalable/preferences-system-time.svg"],
-            ["Disks","devices/scalable/drive-harddisk.svg"],
-            ["Files","apps/scalable/file-manager.svg"],
-            ["Activity Monitor","apps/scalable/utilities-system-monitor.svg"],
-            ["Music","apps/scalable/elisa.svg"],
-            ["Notes","apps/scalable/org.gnome.Notes.svg"],
-            ["Photos","apps/scalable/org.gnome.Loupe.svg"],
-            ["Reminders","apps/scalable/gnome-todo.svg"],
-            ["Screenshot","apps/scalable/accessories-screenshot.svg"],
-            ["Settings","apps/scalable/preferences-system.svg"],
-            ["Store","apps/scalable/synaptic.svg"],
-            ["Terminal","apps/scalable/utilities-terminal.svg"],
-            ["Text Editor","apps/scalable/accessories-text-editor.svg"],
-            ["Translate","apps/scalable/accessories-dictionary.svg"],
-            ["Weather","apps/scalable/org.gnome.Weather.svg"]]
+        var apps = [["About","apps/scalable/info.svg","System"],
+            ["Activity Monitor","apps/scalable/utilities-system-monitor.svg","System"],
+            ["Archive","apps/scalable/file-roller.svg","Utility"],
+            ["Calculator","apps/scalable/accessories-calculator.svg","Utility"],
+            ["Calendar","apps/scalable/calendar-blue-31.svg","Office;Calendar"],
+            ["Camera","apps/scalable/accessories-camera.svg","Graphics;Photography"],
+            ["Clock","apps/scalable/preferences-system-time.svg","Utility"],
+            ["Disks","devices/scalable/drive-harddisk.svg","System"],
+            ["Files","apps/scalable/file-manager.svg","System"],
+            ["Music","apps/scalable/elisa.svg","Audio;Music"],
+            ["Notes","apps/scalable/org.gnome.Notes.svg","Office;TextEditor"],
+            ["Photos","apps/scalable/org.gnome.Loupe.svg","Graphics;Photography"],
+            ["Reminders","apps/scalable/gnome-todo.svg","Office"],
+            ["Screenshot","apps/scalable/accessories-screenshot.svg","Utility"],
+            ["Settings","apps/scalable/preferences-system.svg","Settings"],
+            ["Store","apps/scalable/synaptic.svg","System"],
+            ["Terminal","apps/scalable/utilities-terminal.svg","System"],
+            ["Text Editor","apps/scalable/accessories-text-editor.svg","TextEditor"],
+            ["Translate","apps/scalable/accessories-dictionary.svg","Utility"],
+            ["Weather","apps/scalable/org.gnome.Weather.svg","Utility"]]
         win.qaCache = apps.map(function(a, i) {
-            return { name: a[0], comment: "", keywords: "", categories: "",
+            return { name: a[0], comment: "", keywords: "",
+                     categories: a[2],
+                     categoryList: a[2].split(";"),
                      searchText: a[0].toLowerCase(),
                      exec: "", index: i, icon: dir + "/" + a[1] } })
         return win.qaCache
     }
+    onCategoryChanged: grid.currentIndex = -1
     function launchEntry(a) {
         if (!a) return
         // QA entries carry no exec and a synthetic index: launching by
@@ -131,7 +170,8 @@ Window {
         grid.positionViewAtIndex(grid.currentIndex, GridView.Contain)
     }
     function prepare() {
-        win.primed = false; primeTimer.restart()
+        win.primed = true
+        win.category = ""
         // Stat-fingerprint gate: a full .desktop rescan + icon
         // re-resolve on every open was the Launcher's main cost;
         // installed/removed/edited apps still land immediately.
@@ -139,7 +179,7 @@ Window {
         win.appEntries = win.qaEntries() || Apps.entries()
         win.status = ""
         field.clear()
-        grid.currentIndex = grid.count > 0 ? 0 : -1
+        grid.currentIndex = -1 // no default plate (video)
         field.forceActiveFocus()
     }
     // Per-rect refraction (glass-rects-launcher.json): plate +
@@ -212,14 +252,49 @@ Window {
         // arrows/Enter/Escape live in the search field.
         MouseArea { anchors.fill: parent; z: -1
                     onClicked: field.forceActiveFocus() }
-        Column { anchors.fill: parent; anchors.margins: 28; spacing: 22
-            TextFieldLike { id: field; width: 360; height: 44
-                anchors.horizontalCenter: parent.horizontalCenter
-                placeholder: "Search"
+        // Dark legibility scrim: white labels must survive a
+        // bright wallpaper band behind Clear glass.
+        Rectangle { anchors.fill: parent; radius: panel.radius
+            visible: !Theme.light
+            color: Qt.rgba(0, 0, 0, 0.20) }
+        Column { anchors.fill: parent; anchors.margins: 28; spacing: 14
+            Row { width: parent.width; spacing: 10
+                GlassUI.GlassIcon { name: "grid"; width: 22; height: 22
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.text }
+                // Category token inside the header field area.
+                Rectangle { visible: win.category !== ""
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: tokenText.implicitWidth + 34; height: 30
+                    radius: 15; color: Theme.selection
+                    border.color: Theme.hairline; border.width: 1
+                    Accessible.role: Accessible.Button
+                    Accessible.name: "Category " + win.category
+                        + ". Press to clear."
+                    Accessible.onPressAction: win.category = ""
+                    Text { id: tokenText; anchors.centerIn: parent
+                        text: win.category; color: Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize
+                        font.bold: true }
+                    GlassUI.GlassIcon { name: "x"; width: 11; height: 11
+                        anchors.right: parent.right
+                        anchors.rightMargin: 9
+                        anchors.verticalCenter: parent.verticalCenter
+                        color: Theme.muted }
+                    MouseArea { anchors.fill: parent
+                        onClicked: win.category = "" } }
+            TextFieldLike { id: field; height: 44
+                width: parent.width - 32 - 44
+                       - (win.category !== ""
+                          ? tokenText.implicitWidth + 44 : 0)
+                placeholder: win.category !== "" ? win.category
+                                                 : "Applications"
                 accessibleName: qsTr("Search applications")
                 gridArrows: true
-                onTextChanged: { if (field.text !== "") win.primed = true
-                                 grid.currentIndex = grid.count > 0 ? 0 : -1 }
+                onTextChanged: {
+                    grid.currentIndex = field.text !== ""
+                        && grid.count > 0 ? 0 : -1 }
                 onAccepted: win.launchSelected()
                 onArrowPressed: (dx, dy) => win.moveSelection(dx, dy)
                 onPageNavigate: dir => win.pageSelection(dir)
@@ -228,13 +303,69 @@ Window {
                 onLookUp: word => {
                     ShellState.pendingSearchText = word
                     ShellState.toggleSearch() } }
-            Item { width: parent.width; height: parent.height - 110
+                Rectangle { width: 34; height: 34; radius: 17
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: sortHover.hovered ? Theme.cardHover
+                                             : "transparent"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.sortDescending
+                        ? "Sort by name, Z to A. Press for A to Z."
+                        : "Sort by name, A to Z. Press for Z to A."
+                    Accessible.onPressAction:
+                        win.sortDescending = !win.sortDescending
+                    activeFocusOnTab: Theme.keyboardNavigation
+                    Keys.onSpacePressed:
+                        win.sortDescending = !win.sortDescending
+                    Keys.onReturnPressed:
+                        win.sortDescending = !win.sortDescending
+                    GlassUI.GlassIcon { anchors.centerIn: parent
+                        name: "more"; width: 20; height: 20
+                        color: Theme.text }
+                    HoverHandler { id: sortHover }
+                    MouseArea { anchors.fill: parent
+                        onClicked: win.sortDescending =
+                            !win.sortDescending } }
+            }
+            Rectangle { width: parent.width; height: 1
+                        color: Theme.separator }
+            // Category chips (all-view only; token replaces them).
+            Row { spacing: 8; visible: win.category === ""
+                Repeater { model: win.categoryNames
+                    Rectangle { id: catChip
+                        required property string modelData
+                        width: catText.implicitWidth + 26; height: 30
+                        radius: 15; color: catHover.hovered
+                            ? Theme.cardHover : Theme.card
+                        border.color: catChip.activeFocus
+                            ? Theme.focusRing : Theme.hairline
+                        border.width: catChip.activeFocus ? 1 : 1
+                        Accessible.role: Accessible.Button
+                        Accessible.name: "Show " + catChip.modelData
+                        Accessible.onPressAction:
+                            win.category = catChip.modelData
+                        activeFocusOnTab: Theme.keyboardNavigation
+                        Keys.onSpacePressed:
+                            win.category = catChip.modelData
+                        Keys.onReturnPressed:
+                            win.category = catChip.modelData
+                        Text { id: catText; anchors.centerIn: parent
+                            text: catChip.modelData; color: Theme.text
+                            font.family: Theme.font
+                            font.pixelSize: Theme.fontSize }
+                        HoverHandler { id: catHover }
+                        MouseArea { anchors.fill: parent
+                            onClicked: win.category =
+                                catChip.modelData } } } }
+            Item { width: parent.width
+                   height: parent.height - 103
+                           - (win.category === "" ? 44 : 0)
                 // One selection plate glides between cells (arrow
                 // keys + hover) instead of per-cell colour swaps.
-                Rectangle { id: selPlate; radius: Theme.windowRadius; color: Theme.off
+                Rectangle { id: selPlate; radius: 16
+                    color: Theme.cardHover
                     GlassEdge { anchors.fill: parent; radius: Theme.windowRadius }
                     border.color: Theme.hairline; border.width: 1
-                    width: 112; height: 114
+                    width: 109; height: 110
                     readonly property int cols: Math.max(1,
                         Math.floor(grid.width / grid.cellWidth))
                     x: grid.currentIndex >= 0
@@ -257,25 +388,29 @@ Window {
                     Behavior on opacity { NumberAnimation {
                         duration: Theme.reduceMotion ? 0 : 120 } } }
                 GridView { id: grid; anchors.fill: parent
-                    cellWidth: 120; cellHeight: 122; clip: true
+                    cellWidth: 117; cellHeight: 118; clip: true
                     // Focus stays in the search field; the grid only
                     // tracks currentIndex (see moveSelection).
                     keyNavigationEnabled: false
                     highlightFollowsCurrentItem: false
                     boundsBehavior: Flickable.StopAtBounds
-                    model: win.filtered(field.text)
+                    model: win.visibleEntries()
                     // Filtering can invalidate the selection after the
                     // field's onTextChanged already ran (model binding
                     // order): never leave Enter/arrows with no target
                     // while matches exist.
                     onCountChanged: {
-                        if (count === 0) currentIndex = -1
-                        else if (currentIndex < 0 || currentIndex >= count)
+                        // No default plate: only a typed query
+                        // pre-selects its first match.
+                        if (count === 0 || field.text === "")
+                            currentIndex = -1
+                        else if (currentIndex < 0
+                                 || currentIndex >= count)
                             currentIndex = 0
                     }
                     delegate: Item { id: cell; required property var modelData
                         required property int index
-                        width: 120; height: 122
+                        width: 117; height: 118
                         // Assistive-tech route to the cell click;
                         // keyboard stays in the search field (arrows
                         // + Return), selection is announced so the
@@ -343,10 +478,18 @@ Window {
                                 epsilon: 0.002 } }
                             Item { width: 72; height: 72
                                 anchors.horizontalCenter: parent.horizontalCenter
+                                // Subtle plate so white icons keep
+                                // their edge on light glass.
                                 Rectangle { anchors.fill: parent; radius: Theme.radiusLauncherPlate
-                                    color: Theme.card
+                                    color: Theme.light
+                                           ? Qt.rgba(1, 1, 1, 0.28)
+                                           : "transparent"
+                                    border.color: Theme.light
+                                        ? Theme.hairline : "transparent"
+                                    border.width: 1
                                     visible: iconImg.status === Image.Error
-                                             || !cell.modelData.icon }
+                                             || !cell.modelData.icon
+                                             || Theme.light }
                                 Image { id: iconImg; anchors.centerIn: parent
                                     width: 72; height: 72
                                     source: cell.modelData.icon
@@ -364,7 +507,7 @@ Window {
                                     font.family: Theme.font
                                     font.pixelSize: Theme.largeTitle; font.bold: true } }
                             Text { text: cell.modelData.name; color: Theme.text
-                                   font.family: Theme.font; font.pixelSize: Theme.callout
+                                   font.family: Theme.font; font.pixelSize: 13
                                    width: 108
                                    horizontalAlignment: Text.AlignHCenter
                                    elide: Text.ElideRight } }
@@ -403,13 +546,13 @@ Window {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
-                Text { anchors.centerIn: parent; visible: grid.count === 0
+                Text { anchors.centerIn: parent
+                    visible: grid.count === 0 && win.queryTrim !== ""
                     Accessible.role: Accessible.StaticText
                     Accessible.name: text
                     width: parent.width - 48; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
-                    text: win.queryTrim === "" ? "No applications yet"
-                          : "No apps match “" + win.queryTrim + "”"
+                    text: "No apps match “" + win.queryTrim + "”"
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.fontSize }
             }

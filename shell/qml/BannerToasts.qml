@@ -24,7 +24,7 @@ Window {
     property bool surfaceVisible: false
     visible: surfaceVisible && !ShellState.locked
     color: "transparent"; flags: Qt.FramelessWindowHint
-    width: 384
+    width: 384 // card 360 + margins; right edge = NC/CC column
     // Grow instantly (an animated grow clips the incoming banner at
     // the surface edge), shrink animated (an instant shrink clips
     // the outgoing banner's exit). Cards are top-anchored either way,

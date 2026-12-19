@@ -15,12 +15,22 @@ Window {
     objectName: "search"; property bool open: ShellState.searchOpen
     visible: open || panel.opacity > 0.01; color: "transparent"
     flags: Qt.FramelessWindowHint; width: 656
-    // Panel top margin (96, below the menu bar) + column chrome +
-    // result rows, capped. Height animates so typing resizes the
-    // glass instead of snapping it.
+    // Resting state (video 00:52): floating capsule + 4 circular
+    // chips, no panel, no results. Typing / a mode grows the
+    // results card downward from the capsule.
+    readonly property bool expanded: win.results.length > 0
+        || win.mode !== "" || field.text.trim() !== ""
     height: Math.min(Screen.height - 16,
-                251 + Math.min(380, Math.max(54,
-                    win.results.length * 54 - 2)))
+                win.expanded
+                ? 252 + Math.min(380, Math.max(54,
+                    win.results.length * 54 - 2))
+                : 252)
+    // Liquid split morph 0..1 (video 08:33, ~0.4 s): one long
+    // capsule necks, pinches off a gooey blob, chips separate.
+    property real morph: 0
+    NumberAnimation { id: morphAnim; target: win; property: "morph"
+        from: 0; to: 1; duration: Theme.reduceMotion ? 0 : 450
+        easing.type: Easing.OutQuint }
     // Spring, not timed: typing retargets mid-flight and the glass
     // keeps its velocity instead of restarting an easing curve.
     Behavior on height { enabled: !Theme.reduceMotion
@@ -42,15 +52,24 @@ Window {
         if (!win.open && !win.visible) return
         var out = []
         // Opposite corners too: mapToItem carries the entrance
-        // scale/translate, panel.width does not.
-        var pp = panel.mapToItem(null, 0, 0)
-        var pq = panel.mapToItem(null, panel.width, panel.height)
-        out.push([pp.x, pp.y, pq.x - pp.x, pq.y - pp.y,
-                  panel.radius * (pq.x - pp.x) / panel.width])
+        // scale/translate, width does not. Resting rects are the
+        // capsule + chips; expanded adds the results card.
         var fp = field.mapToItem(null, 0, 0)
         var fq = field.mapToItem(null, field.width, field.height)
         out.push([fp.x, fp.y, fq.x - fp.x, fq.y - fp.y,
                   (fq.y - fp.y) / 2])
+        for (var i = 0; i < chipRepeater.count; ++i) {
+            var chip = chipRepeater.itemAt(i)
+            if (chip && chip.opacity > 0.05) {
+                var cp = chip.mapToItem(null, 0, 0)
+                var cq = chip.mapToItem(null, chip.width, chip.height)
+                out.push([cp.x, cp.y, cq.x - cp.x, cq.y - cp.y,
+                          (cq.x - cp.x) / 2]) } }
+        if (win.expanded) {
+            var rp = resultsCard.mapToItem(null, 0, 0)
+            var rq = resultsCard.mapToItem(null, resultsCard.width,
+                                           resultsCard.height)
+            out.push([rp.x, rp.y, rq.x - rp.x, rq.y - rp.y, 20]) }
         ShellPrefs.publishGlassRects("search", out, win.open)
     }
     property int rectTrackTicks: 0
@@ -302,7 +321,8 @@ Window {
         return out
     }
     function clipboardResults(t, limit) {
-        if (!win.showClipboard || t.length < 2) return []
+        if (!win.showClipboard) return []
+        if (t.length < 2 && win.mode !== "clipboard") return []
         var out = [], hist = System.clipboardHistory()
         for (var i = 0; i < hist.length && out.length < limit; ++i)
             if (hist[i].toLowerCase().indexOf(t) >= 0)
@@ -679,11 +699,15 @@ Window {
                 out = win.appendAll(win.settingsResults(win.term, 9),
                                     win.actionResults(win.term, 7, true))
             }
+        } else if (q.indexOf("clip:") === 0) {
+            win.mode = "clipboard"
+            win.term = q.substring(5).trim().toLowerCase()
+            out = win.clipboardResults(win.term, 12)
         } else if (t === "emoji" || t === "symbol") {
             out = win.emojiResults(t, 12)
         } else if (t === "") {
-            out = win.appendAll(win.historyResults("", 4),
-                                win.appResults("", 9))
+            // Resting capsule shows nothing below it (video).
+            out = []
         } else {
             if ((/^[0-9]/.test(t) || t.charAt(0) === "(" || t.charAt(0) === ".")
                     && /[+\-*/%^]/.test(t)) {
@@ -710,7 +734,7 @@ Window {
         }
         win.rebuilding = true
         win.results = out
-        list.currentIndex = out.length > 0 ? 0 : -1
+        list.currentIndex = out.length > 0 && field.text.trim() !== "" ? 0 : -1
         win.rebuilding = false
     }
     function kindLabel(kind) {
@@ -732,6 +756,8 @@ Window {
             return "Applications are turned off in Settings"
         if (win.mode === "files" && !win.showFiles)
             return "Files and folders are turned off in Settings"
+        if (win.mode === "clipboard")
+            return "Clipboard history is empty"
         if (win.term === "" && win.mode === "") return "Type to search"
         if (win.mode === "files") return win.term === "" ? "Type a filename to search your folders"
                                                          : "No files match “" + win.term + "”"
@@ -826,7 +852,10 @@ Window {
             win.status = System.copyText(r.value) ? "Copied " + r.value : "Copy failed"
     }
 
-    GlassPanel { id: panel
+    // No backing plate at rest: capsule + chips float on the
+    // wallpaper; only the expanded results get a glass card.
+    GlassPanel { id: panel; color: "transparent"
+        borderColor: "transparent"; shadow: false; material: false
         // Settings > Mouse > Swipe between pages: horizontal
         // scrolling pages to the neighbouring shell panel
         // (ShellState.noteHorizontalScroll); vertical wheel is
@@ -853,10 +882,38 @@ Window {
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
         anchors.fill: parent; anchors.margins: 8
-        anchors.topMargin: 96 // below the menu bar (top-anchored surface)
-        Column { anchors.fill: parent; anchors.margins: 14; spacing: 10
-            TextFieldLike { id: field; width: parent.width; height: 48
+        anchors.topMargin: 180 // group floats in the upper third (video)
+        Column { anchors.fill: parent; spacing: 10
+            Item { id: morphRow; width: parent.width; height: 60
+                // Metaball bridges: the neck between capsule and
+                // chip blob pinches shut as the morph settles.
+                Rectangle { id: neck
+                    visible: win.morph > 0.05 && win.morph < 0.9
+                             && !win.expanded
+                    x: field.width - 24
+                    width: Math.max(0, 600 - field.width)
+                    height: 48 * (1 - win.morph) + 4
+                    radius: height / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.card
+                    border.color: Theme.hairline; border.width: 1 }
+                Rectangle { id: blob
+                    visible: neck.visible
+                    x: 430 + 180 * win.morph
+                    width: 90 + 130 * win.morph
+                    height: 56 - 14 * win.morph
+                    radius: height / 2
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: Theme.card
+                    border.color: Theme.hairline; border.width: 1 }
+            TextFieldLike { id: field; height: 60; radius: 30
+                width: win.expanded ? morphRow.width
+                       : 348 + 292 * (1 - win.morph)
+                Behavior on width { enabled: !Theme.reduceMotion && win.expanded
+                    SpringAnimation { spring: Theme.springPanel
+                    damping: Theme.springDamping; epsilon: 0.25 } }
                 placeholder: "Search"
+                accessibleName: "Search"
                 // Look up: searching the word surfaces its
                 // Dictionary definition row (Results From gate
                 // still applies, as for typed searches).
@@ -917,172 +974,137 @@ Window {
             // move-restart, leave-cancel, once-per-entry as
             // PillButton/ToggleTile/Dock): the chips were the
             // one Search control a dwell user could not reach.
-            Row { id: chipRow; spacing: 6
-                Repeater { id: chipRepeater; model: [
-                        { label: "All", prefix: "", mode: "",
-                          name: "All results",
-                          desc: "Search everything. Removes the prefix." },
-                        { label: "> Actions", prefix: "> ", mode: "actions",
-                          name: "Actions only",
-                          desc: "Inserts the > prefix." },
-                        { label: "a: Apps", prefix: "a: ", mode: "apps",
-                          name: "Apps only",
-                          desc: "Inserts the a: prefix." },
-                        { label: "f: Files", prefix: "f: ", mode: "files",
-                          name: "Files only",
-                          desc: "Inserts the f: prefix." },
-                        { label: "c: Controls", prefix: "c: ", mode: "controls",
-                          name: "Controls only",
-                          desc: "Inserts the c: prefix." },
-                        { label: "= Calc", prefix: "= ", mode: "calc",
-                          name: "Calculator only",
-                          desc: "Inserts the = prefix." } ]
-                    Rectangle { id: chip; required property var modelData
-                        required property int index
-                        readonly property bool active:
-                            win.mode === chip.modelData.mode
-                        width: chipText.implicitWidth + 20; height: 26
-                        radius: 13
-                        color: chip.active
-                               ? Theme.accent
-                               : chipHover.hovered ? Theme.cardHover
-                                                   : Theme.card
-                        // Focus ring: white on the accent-filled
-                        // active chip (the ring token is the
-                        // accent, invisible there), focusRing
-                        // otherwise. Instant, no spring, so
-                        // Reduce Motion needs no gate here; the
-                        // press scale below is already gated.
-                        border.color: chip.activeFocus
-                            ? (chip.active ? "white"
-                                           : Theme.focusRing)
-                            : Theme.hairline
-                        border.width: chip.activeFocus ? 1 : 1
-                        activeFocusOnTab: Theme.keyboardNavigation
-                        function activate() {
-                            // Keep the typed term across modes.
-                            field.text = chip.modelData.prefix + win.term
-                            field.forceActiveFocus() }
-                        // Dwell control (Theme, live): resting the
-                        // pointer here activates after a pause;
-                        // moving restarts it, leaving cancels,
-                        // once per entry. Same pattern as
-                        // PillButton. The win.open guard keeps a
-                        // pause that outlives the overlay (Escape
-                        // with a stationary pointer) from firing
-                        // into a closed Search.
-                        property real dwellProgress: 0
-                        property bool dwellDone: false
-                        property real dwellX: 0
-                        property real dwellY: 0
-                        NumberAnimation { id: chipDwellAnim
-                            target: chip; property: "dwellProgress"
-                            from: 0; to: 1; duration: Theme.dwellMs
-                            onFinished: { chip.dwellDone = true
-                                if (Theme.dwellControl && win.open)
-                                    chip.activate() } }
-                        function dwellStart(x, y) {
-                            chip.dwellX = x; chip.dwellY = y
-                            if (Theme.dwellControl && !chip.dwellDone)
-                                chipDwellAnim.restart()
-                        }
-                        function dwellCancel() {
-                            chipDwellAnim.stop()
-                            chip.dwellProgress = 0
-                            chip.dwellDone = false
-                        }
-                        // A dwell pause must not survive the
-                        // overlay: hiding the surface may not
-                        // deliver onExited.
-                        Connections { target: win
-                            function onVisibleChanged() {
-                                if (!win.visible) chip.dwellCancel()
-                            } }
-                        Accessible.role: Accessible.RadioButton
-                        Accessible.name: chip.modelData.name
-                        Accessible.description: chip.modelData.desc
-                        Accessible.checked: chip.active
-                        Accessible.onPressAction: chip.activate()
-                        Keys.onSpacePressed: chip.activate()
-                        Keys.onReturnPressed: chip.activate()
-                        Keys.onEnterPressed: chip.activate() // keypad
-                        Keys.onEscapePressed: event => {
+            // Four circular mode chips (video): Applications,
+            // Files, Actions, Clipboard. Icon-only, no active
+            // fill at rest; click expands into that mode.
+            Repeater { id: chipRepeater; model: [
+                    { icon: "grid", prefix: "a: ", mode: "apps",
+                      name: "Applications",
+                      desc: "Search applications only." },
+                    { icon: "folder", prefix: "f: ", mode: "files",
+                      name: "Files",
+                      desc: "Search files and folders only." },
+                    { icon: "copy-stack", prefix: "> ", mode: "actions",
+                      name: "Actions",
+                      desc: "Run an action or shortcut." },
+                    { icon: "paste", prefix: "clip: ", mode: "clipboard",
+                      name: "Clipboard",
+                      desc: "Search clipboard history." } ]
+                Rectangle { id: chip; required property var modelData
+                    required property int index
+                    readonly property real local: Math.max(0, Math.min(1,
+                        (win.morph - chip.index * 0.08) / 0.76))
+                    readonly property bool active:
+                        win.mode === chip.modelData.mode
+                    width: 60; height: 60; radius: 30
+                    x: (440 + chip.index * 16) * (1 - chip.local)
+                       + (358 + chip.index * 70) * chip.local
+                    anchors.verticalCenter: parent.verticalCenter
+                    scale: (0.55 + 0.45 * chip.local)
+                           * (chipArea.pressed ? Theme.pressScale : 1)
+                    opacity: win.expanded ? 0
+                             : Math.max(0, Math.min(1,
+                                   (win.morph - 0.12) / 0.25))
+                    visible: opacity > 0.01
+                    color: chipHover.hovered ? Theme.cardHover
+                                             : Theme.card
+                    border.color: chip.activeFocus ? Theme.focusRing
+                                                   : Theme.hairline
+                    border.width: chip.activeFocus ? 1 : 1
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.fadeMs } }
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
+                    function activate() {
+                        field.text = chip.modelData.prefix
+                            + (win.mode === "" ? win.term : "")
+                        field.forceActiveFocus() }
+                    property real dwellProgress: 0
+                    property bool dwellDone: false
+                    property real dwellX: 0
+                    property real dwellY: 0
+                    NumberAnimation { id: chipDwellAnim
+                        target: chip; property: "dwellProgress"
+                        from: 0; to: 1; duration: Theme.dwellMs
+                        onFinished: { chip.dwellDone = true
+                            if (Theme.dwellControl && win.open)
+                                chip.activate() } }
+                    function dwellStart(x, y) {
+                        chip.dwellX = x; chip.dwellY = y
+                        if (Theme.dwellControl && !chip.dwellDone)
+                            chipDwellAnim.restart()
+                    }
+                    function dwellCancel() {
+                        chipDwellAnim.stop()
+                        chip.dwellProgress = 0
+                        chip.dwellDone = false
+                    }
+                    Connections { target: win
+                        function onVisibleChanged() {
+                            if (!win.visible) chip.dwellCancel()
+                        } }
+                    Accessible.role: Accessible.RadioButton
+                    Accessible.name: chip.modelData.name
+                    Accessible.description: chip.modelData.desc
+                    Accessible.checked: chip.active
+                    Accessible.onPressAction: chip.activate()
+                    activeFocusOnTab: Theme.keyboardNavigation
+                    Keys.onSpacePressed: chip.activate()
+                    Keys.onReturnPressed: chip.activate()
+                    Keys.onEnterPressed: chip.activate()
+                    Keys.onEscapePressed: event => {
+                        field.forceActiveFocus()
+                        event.accepted = true }
+                    Keys.onTabPressed: event => {
+                        if (chip.index >= chipRepeater.count - 1) {
                             field.forceActiveFocus()
-                            event.accepted = true }
-                        // Tab walks the row natively; only the
-                        // endpoints wrap, back to the field with
-                        // the selection reset to the far end so
-                        // the result/chip cycle restarts cleanly.
-                        Keys.onTabPressed: event => {
-                            if (chip.index
-                                    >= chipRepeater.count - 1) {
-                                if (win.results.length > 0) {
-                                    list.currentIndex = 0
-                                    list.positionViewAtIndex(
-                                        0, ListView.Contain) }
-                                field.forceActiveFocus()
-                                event.accepted = true
-                            } else event.accepted = false }
-                        Keys.onBacktabPressed: event => {
-                            if (chip.index <= 0) {
-                                if (win.results.length > 0) {
-                                    list.currentIndex =
-                                        win.results.length - 1
-                                    list.positionViewAtIndex(
-                                        list.currentIndex,
-                                        ListView.Contain) }
-                                field.forceActiveFocus()
-                                event.accepted = true
-                            } else event.accepted = false }
-                        scale: chipArea.pressed ? Theme.pressScale
-                               : chip.active ? 1.04 : 1.0
-                        Behavior on scale { enabled: !Theme.reduceMotion
-                            SpringAnimation {
-                            spring: Theme.springSnap
-                            damping: Theme.springDamping; epsilon: 0.002 } }
-                        Behavior on color { ColorAnimation {
-                            duration: Theme.fadeMs } }
-                        Text { id: chipText; anchors.centerIn: parent
-                               text: chip.modelData.label
-                               color: chip.active
-                                      ? "white" : Theme.text
-                               font.family: Theme.font; font.pixelSize: Theme.subhead
-                               // Always bold: toggling weight resized
-                               // the chip and shifted the whole row.
-                               font.bold: true }
-                        // Dwell pause filling along the chip foot
-                        // (white on the accent-filled active chip,
-                        // like the focus ring).
-                        Rectangle { height: 2; radius: 1
-                            color: chip.active ? "white"
-                                               : Theme.accent
-                            anchors.left: parent.left
-                            anchors.leftMargin: 10
-                            anchors.bottom: parent.bottom
-                            anchors.bottomMargin: 2
-                            width: (parent.width - 20)
-                                   * chip.dwellProgress
-                            visible: chip.dwellProgress > 0
-                                     && !chip.dwellDone }
-                        HoverHandler { id: chipHover }
-                        MouseArea { id: chipArea; anchors.fill: parent
-                            hoverEnabled: true
-                            onEntered: chip.dwellStart(mouseX, mouseY)
-                            onExited: chip.dwellCancel()
-                            onPositionChanged: mouse => {
-                                if (Math.abs(mouse.x - chip.dwellX) > 8
-                                        || Math.abs(mouse.y
-                                                    - chip.dwellY) > 8)
-                                    chip.dwellStart(mouse.x, mouse.y) }
-                            onClicked: chip.activate() } } }
+                            event.accepted = true
+                        } else event.accepted = false }
+                    Keys.onBacktabPressed: event => {
+                        if (chip.index <= 0) {
+                            field.forceActiveFocus()
+                            event.accepted = true
+                        } else event.accepted = false }
+                    GlassUI.GlassIcon { anchors.centerIn: parent
+                        name: chip.modelData.icon; weight: "bold"
+                        width: 24; height: 24; color: Theme.text
+                        // Glyphs appear only after separation.
+                        opacity: Math.max(0, Math.min(1,
+                            (chip.local - 0.55) / 0.45)) }
+                    Rectangle { height: 2; radius: 1
+                        color: Theme.accent
+                        anchors.left: parent.left
+                        anchors.leftMargin: 14
+                        anchors.bottom: parent.bottom
+                        anchors.bottomMargin: 7
+                        width: (parent.width - 28)
+                               * chip.dwellProgress
+                        visible: chip.dwellProgress > 0
+                                 && !chip.dwellDone }
+                    HoverHandler { id: chipHover }
+                    MouseArea { id: chipArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onEntered: chip.dwellStart(mouseX, mouseY)
+                        onExited: chip.dwellCancel()
+                        onPositionChanged: mouse => {
+                            if (Math.abs(mouse.x - chip.dwellX) > 8
+                                    || Math.abs(mouse.y - chip.dwellY) > 8)
+                                chip.dwellStart(mouse.x, mouse.y) }
+                        onClicked: chip.activate() } } }
             }
-            Item { width: parent.width
-                   height: parent.height - field.height - chipRow.height - 44
+            Rectangle { id: resultsCard; width: parent.width
+                   visible: win.expanded
+                   height: win.expanded
+                       ? Math.min(396, Math.max(70,
+                             win.results.length * 54 + 16)) : 0
+                   radius: 20; color: Theme.glassStrong
+                   border.color: Theme.hairline; border.width: 1
+                   GlassEdge { anchors.fill: parent; radius: 20 }
+                Item { anchors.fill: parent; anchors.margins: 8
                 // Sliding selection pill behind the rows (own item:
                 // ListView highlight component proved unreliable here).
                 Rectangle { width: parent.width; height: 52; radius: Theme.radiusCard
-                    color: Theme.accent
-                    GlassEdge { anchors.fill: parent; radius: Theme.radiusCard; strong: true }
+                    color: Theme.selection
                     y: list.currentIndex * 54 - list.contentY
                     opacity: list.currentIndex >= 0 ? 1 : 0
                     Behavior on y { enabled: !list.moving
@@ -1162,8 +1184,7 @@ Window {
                                 easing.type: Easing.OutQuint }
                             running: !win.primed }
                         Rectangle { id: tile; width: 36; height: 36; radius: Theme.radiusTile
-                            color: row.index === list.currentIndex
-                                   ? Qt.rgba(1,1,1,0.22) : Theme.card
+                            color: "transparent"
                             anchors.left: parent.left; anchors.leftMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             Image { id: iconImg; anchors.centerIn: parent
@@ -1183,8 +1204,7 @@ Window {
                                           ? "file"
                                           : row.modelData.kind === "action"
                                             ? "star" : "search"
-                                color: row.index === list.currentIndex
-                                       ? "white" : Theme.muted
+                                color: Theme.muted
                                 visible: !row.modelData.icon
                                        || iconImg.status === Image.Error } }
                         Column { anchors.left: tile.right
@@ -1194,29 +1214,25 @@ Window {
                             spacing: 1
                             Text { text: row.modelData.label; elide: Text.ElideRight
                                 width: parent.width
-                                color: row.index === list.currentIndex
-                                       ? "white" : Theme.text
-                                font.family: Theme.font; font.pixelSize: 14
-                                font.bold: true }
+                                color: Theme.text
+                                font.family: Theme.font; font.pixelSize: 14 }
                             Text { text: row.modelData.detail
                                 elide: Text.ElideRight; width: parent.width
                                 visible: text !== ""
-                                color: row.index === list.currentIndex
-                                       ? Qt.rgba(1,1,1,0.78) : Theme.muted
+                                color: Theme.muted
                                 font.family: Theme.font; font.pixelSize: Theme.callout } }
                         Text { id: tag; anchors.right: parent.right
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            text: win.kindLabel(row.modelData.kind)
-                            color: row.index === list.currentIndex
-                                   ? Qt.rgba(1,1,1,0.78) : Theme.muted
+                            text: row.modelData.kind === "app" ? ""
+                                  : win.kindLabel(row.modelData.kind)
+                            color: Theme.muted
                             font.family: Theme.font; font.pixelSize: Theme.subhead }
                         // Dwell pause filling along the row foot
                         // (white on the accent selection pill, like
                         // the active chip).
                         Rectangle { height: 2; radius: 1
-                            color: row.index === list.currentIndex
-                                   ? "white" : Theme.accent
+                            color: Theme.accent
                             anchors.left: parent.left
                             anchors.leftMargin: 12
                             anchors.bottom: parent.bottom
@@ -1274,9 +1290,12 @@ Window {
                        Accessible.role: Accessible.StaticText
                        Accessible.name: win.emptyText() }
             }
+                }
             // Status is feedback (Copied / couldn't launch), not
             // decoration: full text colour, not muted.
-            Text { text: win.status; height: 14
+            Text { text: win.status
+                   height: win.status !== "" ? 14 : 0
+                   visible: win.status !== ""
                    color: Theme.text; elide: Text.ElideRight
                    width: parent.width
                    font.family: Theme.font; font.pixelSize: Theme.callout
@@ -1286,6 +1305,7 @@ Window {
     }
     Component.onCompleted: win.refreshPrefs()
     onVisibleChanged: if (visible) {
+        win.morph = 0; morphAnim.restart()
         win.primed = false; primeTimer.restart()
         win.appEntries = win.qaEntries() || Apps.entries()
         win.status = ""

@@ -24,19 +24,27 @@ Window {
     id: win
     objectName: "controlcentre"; property bool open: ShellState.controlCentreOpen
     visible: open || panel.opacity > 0.01; color: "transparent"
-    flags: Qt.FramelessWindowHint; width: 356
+    flags: Qt.FramelessWindowHint
+    // Video block is ~15.6% of screen width; 324 (picker 640).
+    width: win.view === "add" ? 640 : 324
+    Behavior on width { enabled: !Theme.reduceMotion
+        SpringAnimation { spring: Theme.springPanel
+        damping: Theme.springDamping; epsilon: 0.25 } }
     // Height follows content (hidden tiles / detail views shrink the
     // panel, no dead slab): topMargin 40 + bottom margin 8 + column
     // margins 28. The hidden status line still counts in mainCol's
     // implicitHeight, so subtract it while empty.
-    height: win.view === "main"
-            ? 76 + mainCol.implicitHeight - (win.status === "" ? 12 : 0)
-            : 76 + detailCol.implicitHeight
+    height: win.view === "main" || win.view === "edit"
+            ? 62 + mainCol.implicitHeight - (win.status === "" ? 12 : 0)
+              + (win.view === "edit" ? 140 : 0)
+            : win.view === "add" ? 560
+            : 62 + detailCol.implicitHeight
     Behavior on height { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property string status: ""
-    property string view: "main" // main | wifi | bluetooth | hotspot | cast | focus | display | sound | edit
+    property string view: "main" // main | wifi | bluetooth | hotspot | cast | focus | display | sound | edit | add
+    readonly property bool editing: win.view === "edit" || win.view === "add"
     // Staggered content cascade on open / pane change (interruptible:
     // restarting mid-flight continues from the current value).
     property real cascade: 1
@@ -64,7 +72,7 @@ Window {
         property: "detailCascade"; from: 0; to: 1
         duration: Theme.cascadeMs; easing.type: Easing.OutQuint }
     onViewChanged: { win.trackRects(); if (win.open) {
-        if (win.view === "main") cascadeAnim.restart()
+        if (win.view === "main" || win.view === "edit") cascadeAnim.restart()
         else detailCascadeAnim.restart() } }
     // Publish pill rects for per-pill refraction (effect reads
     // glass-rects-controlcentre.json). Walk visible glassPill items.
@@ -88,6 +96,26 @@ Window {
     property bool showNearby: true
     property bool showStage: true
     property bool showMirror: true
+    // Every control is removable in edit mode (video minus
+    // badges) and re-addable from the Add Controls picker.
+    property var shown: ({})
+    function isShown(key) { return win.shown[key] !== false }
+    function setShown(key, v) {
+        win.setPref("show-" + key, v); win.loadPrefs() }
+    readonly property var catalogue: [
+        { key: "wifi", label: "Wi-Fi", icon: "wifi", cat: "Connectivity" },
+        { key: "bluetooth", label: "Bluetooth", icon: "bluetooth", cat: "Connectivity" },
+        { key: "nearby", label: "Nearby", icon: "nearby", cat: "Connectivity" },
+        { key: "mirror", label: "Screen Mirroring", icon: "mirror", cat: "Connectivity" },
+        { key: "focus", label: "Focus", icon: "focus", cat: "Focus" },
+        { key: "dark", label: "Dark Mode", icon: "appearance", cat: "Display & Brightness" },
+        { key: "display", label: "Display", icon: "sun", cat: "Display & Brightness" },
+        { key: "sound", label: "Sound", icon: "sound", cat: "Sound" },
+        { key: "nowplaying", label: "Now Playing", icon: "music", cat: "Now Playing" },
+        { key: "stage", label: "Stage", icon: "sidebar", cat: "Desktop" },
+        { key: "screenshot", label: "Screenshot", icon: "screenshot", cat: "Utilities" } ]
+    property string pickerCat: "All Controls"
+    property string pickerQuery: ""
     function pref(key, fallback) {
         return ShellPrefs.getString("cc/" + key, fallback ? "1" : "0") === "1"
     }
@@ -97,9 +125,13 @@ Window {
     // (Wallpaper.qml renders it); re-read on open + watcher.
     property bool stageOn: false
     function loadPrefs() {
-        win.showNearby = win.pref("show-nearby", true)
-        win.showStage = win.pref("show-stage", true)
-        win.showMirror = win.pref("show-mirror", true)
+        var m = {}
+        for (var i = 0; i < win.catalogue.length; ++i)
+            m[win.catalogue[i].key] =
+                win.pref("show-" + win.catalogue[i].key, true)
+        win.shown = m
+        win.showNearby = m.nearby; win.showStage = m.stage
+        win.showMirror = m.mirror
         var st = ShellPrefs.sharedGet(
             "customize/desktop-dock-stage-manager", "")
         win.stageOn = st === true || st === "true" || st === 1
@@ -135,6 +167,30 @@ Window {
         width: 24; height: 24
     }
 
+    // Edit-mode minus badge overlapping a control's top-left
+    // corner (video 01:59); tap removes that control.
+    component MinusBadge: Rectangle {
+        property string editKey: ""
+        property string editName: ""
+        visible: win.editing && editKey !== ""
+        z: 5; width: 22; height: 22; radius: 11
+        x: -6; y: -6
+        color: Theme.glassStrong
+        border.color: activeFocus ? Theme.focusRing : Theme.hairline
+        border.width: activeFocus ? 1 : 1
+        activeFocusOnTab: Theme.keyboardNavigation && visible
+        Accessible.role: Accessible.Button
+        Accessible.name: "Remove " + editName
+        Accessible.onPressAction: win.setShown(editKey, false)
+        Keys.onSpacePressed: win.setShown(editKey, false)
+        Keys.onReturnPressed: win.setShown(editKey, false)
+        Keys.onEnterPressed: win.setShown(editKey, false)
+        GlassUI.GlassIcon { anchors.centerIn: parent; name: "minus"
+            width: 12; height: 12; color: Theme.text }
+        MouseArea { anchors.fill: parent; anchors.margins: -6
+            onClicked: win.setShown(parent.editKey, false) }
+    }
+
     // Glyph-only glass circle (connectivity / stage / quick controls).
     // ON = blue filled + white glyph; OFF/unavailable = grey + muted.
     component CircleBtn: Rectangle {
@@ -148,11 +204,15 @@ Window {
         property bool checkable: true
         property string name: ""
         property string description: ""
+        property string editKey: ""
         signal clicked()
         signal held()
-        width: 66; height: 66; radius: width / 2
+        width: 52; height: 52; radius: width / 2
+        // Press/hover = full white inversion (video 01:15/01:30),
+        // not a wash; ON keeps its blue/white-disc fill.
         color: circ.on && circ.available ? Theme.accent
-               : (circArea.containsMouse ? Theme.cardHover : Theme.off)
+               : circArea.containsMouse && !win.editing
+                 ? "white" : Theme.card
         border.color: circ.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: circ.activeFocus ? 1 : 1
         opacity: circ.available ? 1.0 : 0.55
@@ -218,7 +278,9 @@ Window {
             circ.dwellDone = false
         }
         property color glyphColor: circ.on && circ.available ? "white"
-            : (circ.available ? Theme.text : Theme.muted)
+            : circArea.containsMouse && !win.editing
+              ? Theme.accent
+              : (circ.available ? Theme.text : Theme.muted)
         Item { anchors.fill: parent
             scale: circ.on && circ.available ? 1.0 : 0.9
             Behavior on scale { enabled: !Theme.reduceMotion
@@ -258,7 +320,9 @@ Window {
             anchors.bottom: parent.bottom; anchors.bottomMargin: 9
             width: 34 * circ.dwellProgress
             visible: circ.dwellProgress > 0 && !circ.dwellDone }
+        MinusBadge { editKey: circ.editKey; editName: circ.name }
         MouseArea { id: circArea; anchors.fill: parent
+            enabled: !win.editing
             hoverEnabled: true
             onEntered: circ.dwellStart(mouseX, mouseY)
             onExited: circ.dwellCancel()
@@ -288,9 +352,11 @@ Window {
         property bool on: false
         property bool available: true
         property bool holdable: false
+        property string editKey: ""
+        property bool whiteDisc: false
         signal clicked()
         signal held()
-        height: 62; radius: height / 2
+        height: 52; radius: height / 2
         color: tileArea.containsMouse ? Theme.cardHover : Theme.card
         border.color: tile.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: tile.activeFocus ? 1 : 1
@@ -343,10 +409,12 @@ Window {
             tileDwellAnim.stop(); tile.dwellProgress = 0
             tile.dwellDone = false
         }
-        Rectangle { id: circle; width: 42; height: 42; radius: 21
-            anchors.left: parent.left; anchors.leftMargin: 10
+        Rectangle { id: circle; width: 36; height: 36; radius: 18
+            anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            color: tile.on && tile.available ? Theme.accent : Theme.off
+            color: tile.on && tile.available
+                   ? (tile.whiteDisc ? "white" : Theme.accent)
+                   : Theme.off
             border.color: Theme.hairline; border.width: 1
             scale: tile.on && tile.available ? 1.0 : 0.92
             Behavior on scale { enabled: !Theme.reduceMotion
@@ -356,7 +424,8 @@ Window {
             GlassUI.GlassIcon { anchors.centerIn: parent; name: tile.icon
                    weight: tile.on && tile.available ? "fill" : "bold"
                    width: 21; height: 21
-                   color: tile.on && tile.available ? "white"
+                   color: tile.on && tile.available
+                          ? (tile.whiteDisc ? Theme.text : "white")
                           : (tile.available ? Theme.text : Theme.muted) } }
         Column { anchors.left: circle.right; anchors.leftMargin: 10
                  anchors.right: parent.right; anchors.rightMargin: 8
@@ -364,7 +433,7 @@ Window {
             Text { text: tile.label; color: Theme.text; elide: Text.ElideRight
                    Accessible.ignored: true // name/description on tile
                    width: parent.width
-                   font.family: Theme.font; font.pixelSize: 14; font.bold: true }
+                   font.family: Theme.font; font.pixelSize: 13; font.bold: true }
             Text { text: tile.subtitle; visible: tile.subtitle !== ""
                    Accessible.ignored: true
                    color: Theme.muted; elide: Text.ElideRight; width: parent.width
@@ -388,7 +457,18 @@ Window {
             anchors.bottom: parent.bottom; anchors.bottomMargin: 4
             width: (parent.width - 36) * tile.dwellProgress
             visible: tile.dwellProgress > 0 && !tile.dwellDone }
+        // Hover-reveal expand chevron (video 01:52); none at rest.
+        GlassUI.GlassIcon { name: "chevron-right"; width: 14; height: 14
+            anchors.right: parent.right; anchors.rightMargin: 7
+            anchors.verticalCenter: parent.verticalCenter
+            color: Theme.muted
+            opacity: tile.holdable && tileArea.containsMouse
+                     && !win.editing ? 1 : 0
+            Behavior on opacity { NumberAnimation {
+                duration: Theme.fadeMs } } }
+        MinusBadge { editKey: tile.editKey; editName: tile.label }
         MouseArea { id: tileArea; anchors.fill: parent
+            enabled: !win.editing
             hoverEnabled: true
             onEntered: tile.dwellStart(mouseX, mouseY)
             onExited: tile.dwellCancel()
@@ -435,19 +515,20 @@ Window {
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
-        anchors.fill: parent; anchors.margins: 8; anchors.topMargin: 40
+        anchors.fill: parent; anchors.margins: 6; anchors.topMargin: 34
 
         Item { id: viewport; anchors.fill: parent; clip: true
             // Main pane slides left out; detail slides in from the right.
             Item { id: mainPane; width: viewport.width; height: viewport.height
+                visible: win.view === "main" || win.view === "edit"
                 // Receded pane is scenery: without this its controls
                 // still took tab focus and clicks under the detail.
-                enabled: win.view === "main"
+                enabled: win.view === "main" || win.view === "edit"
                 // Parallax recession, not a full-width exit: the
                 // main pane stays partly present under the detail.
-                x: win.view === "main" ? 0 : -viewport.width * 0.28
-                opacity: win.view === "main" ? 1 : 0.35
-                scale: win.view === "main" || Theme.reduceMotion ? 1 : 0.97
+                x: win.view === "main" || win.view === "edit" ? 0 : -viewport.width * 0.28
+                opacity: win.view === "main" || win.view === "edit" ? 1 : 0.35
+                scale: win.view === "main" || win.view === "edit" || Theme.reduceMotion ? 1 : 0.97
                 transformOrigin: Item.Left
                 Behavior on scale { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springPanel
@@ -458,15 +539,17 @@ Window {
                 Behavior on opacity { NumberAnimation {
                     duration: Theme.reduceMotion ? 0 : 240
                     easing.type: Easing.OutQuint } }
-                Column { id: mainCol; anchors.fill: parent; anchors.margins: 14; spacing: 10
+                Column { id: mainCol; anchors.fill: parent; anchors.margins: 10; spacing: 8
                     // Rows 1-2: Wi-Fi + Bluetooth/Nearby circles left,
                     // tall Now Playing card right spanning both rows.
-                    Row { id: rowTop; width: parent.width; spacing: 10
+                    Row { id: rowTop; width: parent.width; spacing: 8
                         opacity: win.stages[0]
                         transform: Translate { y: (1 - win.stages[0]) * 12 }
-                        Column { id: leftTop; spacing: 10
-                            width: 160
-                            Capsule { width: parent.width; height: 62
+                        Column { id: leftTop; spacing: 8
+                            width: 152
+                            Capsule { width: parent.width
+                                visible: win.isShown("wifi")
+                                editKey: "wifi"
                                 label: "Wi-Fi"; icon: "wifi"; holdable: true
                                 on: System.wifiOn; available: System.wifiAvailable
                                 subtitle: !System.wifiAvailable ? "Not available"
@@ -476,33 +559,60 @@ Window {
                                        : "Wi-Fi couldn't change")
                                     : "Wi-Fi isn't available"
                                 onHeld: win.view = "wifi" }
-                            Row { spacing: 10
-                                CircleBtn { width: 75; height: 75
-                                    icon: "bluetooth"; holdable: true
-                                        name: "Bluetooth"
-                                    description: !System.bluetoothAvailable
-                                        ? "Not available"
-                                        : System.bluetoothOn ? "On" : "Off"
-                                    on: System.bluetoothOn
-                                    available: System.bluetoothAvailable
-                                    onClicked: win.status = System.bluetoothAvailable
-                                        ? (System.setBluetooth(!System.bluetoothOn) ? ""
-                                           : "Bluetooth couldn't change")
-                                        : "Bluetooth isn't available"
-                                    onHeld: win.view = "bluetooth" }
-                                // Nearby: no sharing backend yet — honest
-                                // unavailable. HOLD opens Hotspot (the
-                                // reference has no Hotspot tile, so its
-                                // detail lives here).
-                                CircleBtn { width: 75; height: 75
-                                    visible: win.showNearby
-                                    glyph: "nearby"; holdable: true
-                                        name: "Nearby sharing"
-                                    description: "Not available. Hold, or press Right when focused, for Hotspot."
+                            Capsule { width: parent.width
+                                visible: win.isShown("bluetooth")
+                                editKey: "bluetooth"
+                                label: "Bluetooth"; icon: "bluetooth"
+                                holdable: true
+                                on: System.bluetoothOn
+                                available: System.bluetoothAvailable
+                                subtitle: !System.bluetoothAvailable
+                                    ? "Not available"
+                                    : System.bluetoothOn ? "On" : "Off"
+                                onClicked: win.status = System.bluetoothAvailable
+                                    ? (System.setBluetooth(!System.bluetoothOn) ? ""
+                                       : "Bluetooth couldn't change")
+                                    : "Bluetooth isn't available"
+                                onHeld: win.view = "bluetooth" }
+                            // Nearby: no sharing backend yet — honest
+                            // unavailable. HOLD opens Hotspot.
+                            Capsule { width: parent.width
+                                visible: win.isShown("nearby")
+                                editKey: "nearby"
+                                label: "Nearby"; icon: "nearby"
+                                holdable: true
+                                on: false; available: false
+                                subtitle: "Off"
+                                onClicked: win.status =
+                                    "Nearby sharing isn't available yet"
+                                onHeld: win.view = "hotspot" }
+                            Row { spacing: 8
+                                visible: win.isShown("stage")
+                                          || win.isShown("mirror")
+                                CircleBtn { width: 52; height: 52
+                                    visible: win.isShown("stage")
+                                    editKey: "stage"
+                                    glyph: "stage"
+                                    name: "Stage"
+                                    description: win.stageOn
+                                        ? "On. Recent-apps strip on the desktop."
+                                        : "Off"
+                                    on: win.stageOn
+                                    onClicked: {
+                                        ShellPrefs.sharedSet(
+                                            "customize/desktop-dock-stage-manager",
+                                            !win.stageOn)
+                                        win.loadPrefs() } }
+                                CircleBtn { width: 52; height: 52
+                                    visible: win.isShown("mirror")
+                                    editKey: "mirror"
+                                    glyph: "mirror"; holdable: true
+                                    name: "Screen mirroring"
+                                    description: "Not available. Hold, or press Right when focused, for Screen Cast."
                                     on: false; available: false
                                     onClicked: win.status =
-                                        "Nearby sharing isn't available yet"
-                                    onHeld: win.view = "hotspot" }
+                                        "Screen mirroring isn't available yet"
+                                    onHeld: win.view = "cast" }
                             }
                         }
                         // Now Playing: live MPRIS backend (src/mpris.*,
@@ -512,7 +622,8 @@ Window {
                         // artwork and transport drives that player.
                         Rectangle { id: nowPlaying
                             property bool glassPill: true
-                            width: parent.width - leftTop.width - 10
+                            visible: win.isShown("nowplaying")
+                            width: parent.width - leftTop.width - 8
                             height: leftTop.height
                             radius: Theme.radiusControlCard; color: Theme.card
                             border.color: nowPlaying.activeFocus
@@ -539,8 +650,10 @@ Window {
                                 } else { ShellState.closeOverlays()
                                          Apps.launchExec("glass-music") } }
                             GlassEdge { anchors.fill: parent; radius: Theme.radiusControlCard }
-                            Column { anchors.fill: parent; anchors.margins: 14
-                                     spacing: 7
+                            MinusBadge { editKey: "nowplaying"
+                                         editName: "Now Playing" }
+                            Column { anchors.fill: parent; anchors.margins: 12
+                                     spacing: 6
                                 Rectangle { width: 46; height: 46; radius: 11
                                     color: Theme.off; clip: true
                                     border.color: Theme.hairline; border.width: 1
@@ -551,28 +664,29 @@ Window {
                                         sourceSize.height: 92
                                         asynchronous: true
                                         visible: status === Image.Ready }
-                                    Glyph { anchors.centerIn: parent
-                                        kind: "music"; width: 24; height: 24
-                                        tint: Theme.muted
-                                        visible: artImg.status
-                                                 !== Image.Ready } }
+                                    // Idle artwork is a blank tile
+                                    // (video), no music-note glyph.
+                                }
                                 Text { text: !Mpris.available
-                                           ? "Nothing playing"
+                                           ? "Not Playing"
                                            : Mpris.title !== "" ? Mpris.title
                                            : "Unknown title"
                                        color: Theme.text; elide: Text.ElideRight
                                        width: parent.width
-                                       font.family: Theme.font; font.pixelSize: 14
-                                       font.bold: true }
-                                Text { text: !Mpris.available ? "Open Music"
+                                       font.family: Theme.font; font.pixelSize: 13
+                                       font.bold: Mpris.available }
+                                Text { visible: Mpris.available
+                                       text: !Mpris.available ? ""
                                            : Mpris.artist !== "" ? Mpris.artist
                                            : Mpris.album !== "" ? Mpris.album
                                            : Mpris.playerName
-                                       color: Mpris.available ? Theme.muted
-                                                              : Theme.accent
+                                       color: Theme.muted
                                        elide: Text.ElideRight
                                        width: parent.width
                                        font.family: Theme.font; font.pixelSize: Theme.callout }
+                                Item { width: 1
+                                       height: Math.max(0,
+                                           nowPlaying.height - 168) }
                                 Row { spacing: 18; topPadding: 2
                                     Repeater {
                                         model: ["prev", "play", "next"]
@@ -671,89 +785,73 @@ Window {
                                     Apps.launchExec("glass-music") } }
                         }
                     }
-                    // Row 3: Focus capsule + Stage / Mirroring circles.
-                    Row { id: rowFocus; width: parent.width; spacing: 10
+                    // Row: Dark Mode + Screenshot circles, Focus
+                    // capsule on the right (video row 4).
+                    Row { id: rowFocus; width: parent.width; spacing: 8
                         opacity: win.stages[1]
                         transform: Translate { y: (1 - win.stages[1]) * 12 }
-                        Capsule { width: leftTop.width; height: 66
-                            label: "Focus"; icon: "focus"; holdable: true
+                        CircleBtn { width: 52; height: 52
+                            visible: win.isShown("dark")
+                            editKey: "dark"
+                            icon: "appearance"; name: "Dark Mode"
+                            description: Theme.light ? "Off" : "On"
+                            on: !Theme.light
+                            onClicked: {
+                                Theme.light = !Theme.light
+                                ShellPrefs.setAppearanceLight(Theme.light) } }
+                        CircleBtn { width: 52; height: 52
+                            visible: win.isShown("screenshot")
+                            editKey: "screenshot"
+                            icon: "screenshot"; name: "Screenshot"
+                            checkable: false
+                            description: "Open Screenshot"
+                            onClicked: {
+                                ShellState.closeOverlays()
+                                Apps.launchExec("glass-screenshot") } }
+                        Capsule { width: parent.width
+                                - (win.isShown("dark") ? 60 : 0)
+                                - (win.isShown("screenshot") ? 60 : 0)
+                            visible: win.isShown("focus")
+                            editKey: "focus"
+                            // Off: "Focus" one line. On: relabels
+                            // with a white moon disc (video 01:38).
+                            label: Notifications.focusMode
+                                   ? Notifications.focusModeName : "Focus"
+                            icon: "focus"; holdable: true
+                            whiteDisc: true
                             on: Notifications.focusMode
-                            subtitle: Notifications.focusMode ? Notifications.focusModeName : "Off"
+                            subtitle: Notifications.focusMode ? "On" : ""
                             onClicked: Notifications.setFocusMode(
                                            !Notifications.focusMode)
                             onHeld: win.view = "focus" }
-                        // Stage strip on the desktop (Wallpaper):
-                        // a real toggle of the shared Settings key.
-                        CircleBtn { width: 66; height: 66
-                            visible: win.showStage
-                            glyph: "stage"
-                            name: "Stage"
-                            description: win.stageOn
-                                ? "On. Recent-apps strip on the desktop."
-                                : "Off"
-                            on: win.stageOn
-                            onClicked: {
-                                ShellPrefs.sharedSet(
-                                    "customize/desktop-dock-stage-manager",
-                                    !win.stageOn)
-                                win.loadPrefs() } }
-                        CircleBtn { width: 66; height: 66
-                            visible: win.showMirror
-                            glyph: "mirror"; holdable: true
-                            name: "Screen mirroring"
-                            description: "Not available. Hold, or press Right when focused, for Screen Cast."
-                            on: false; available: false
-                            onClicked: win.status =
-                                "Screen mirroring isn't available yet"
-                            onHeld: win.view = "cast" }
                     }
                     // Display card: label inside top-left, slider inside.
-                    Rectangle { id: displayCard; width: parent.width; height: 74
+                    Rectangle { id: displayCard; width: parent.width; height: 68
+                        visible: win.isShown("display")
                         property bool glassPill: true
                         radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
                         opacity: win.stages[2]
                         transform: Translate { y: (1 - win.stages[2]) * 12 }
                         GlassEdge { anchors.fill: parent; radius: Theme.radiusControlCard }
+                        MinusBadge { editKey: "display"; editName: "Display" }
+                        MouseArea { anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right; height: 34
+                            enabled: !win.editing
+                            onClicked: win.view = "display" }
+                        Text { anchors.right: parent.right
+                               anchors.rightMargin: 14
+                               anchors.top: parent.top; anchors.topMargin: 12
+                               visible: System.brightness < 0
+                               text: "Not available"; color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.subhead }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Display"; color: Theme.text
                                font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.bold: true }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 44
-                               anchors.top: parent.top; anchors.topMargin: 12
-                               text: System.brightness >= 0
-                                     ? System.brightness + "%" : "Not available"
-                               color: Theme.muted
-                               font.family: Theme.font; font.pixelSize: Theme.subhead }
-                        Rectangle { width: 24; height: 24; radius: 12
-                            anchors.right: parent.right; anchors.rightMargin: 10
-                            anchors.top: parent.top; anchors.topMargin: 8
-                            color: dispExpandHover.hovered ? Theme.cardHover : Theme.off
-                            Behavior on color { ColorAnimation {
-                                duration: Theme.hoverMs } }
-                            border.color: activeFocus ? Theme.focusRing
-                                                      : Theme.hairline
-                            border.width: activeFocus ? 1 : 1
-                            scale: dispExpandArea.pressed ? Theme.pressScaleIcon : 1
-                            Behavior on scale { enabled: !Theme.reduceMotion
-                                SpringAnimation {
-                                spring: Theme.springSnap
-                                damping: Theme.springDamping; epsilon: 0.002 } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Display details"
-                            Accessible.onPressAction: win.view = "display"
-                            activeFocusOnTab: Theme.keyboardNavigation
-                            Keys.onSpacePressed: win.view = "display"
-                            Keys.onReturnPressed: win.view = "display"
-                            Keys.onEnterPressed: win.view = "display"
-                            GlassUI.GlassIcon { anchors.centerIn: parent
-                                name: "chevron-down"; width: 13; height: 13
-                                color: Theme.muted }
-                            HoverHandler { id: dispExpandHover }
-                            MouseArea { id: dispExpandArea
-                                anchors.fill: parent; anchors.margins: -6
-                                onClicked: win.view = "display" } }
                         SliderLike { anchors.left: parent.left
                             anchors.leftMargin: 16
                             anchors.right: parent.right; anchors.rightMargin: 16
@@ -765,12 +863,14 @@ Window {
                             // Backend set*() runs CLIs synchronously;
                             // debounce drags, commit on release.
                             onMoved: v => { brightTimer.pending = v; brightTimer.restart() }
+                            whiteFill: true
                             onReleased: v => { brightTimer.stop()
                                 win.status = System.setBrightness(v)
                                     ? "" : "Brightness couldn't change" } }
                     }
                     // Sound card: same, plus round AirPlay button right.
-                    Rectangle { id: soundCard; width: parent.width; height: 74
+                    Rectangle { id: soundCard; width: parent.width; height: 68
+                        visible: win.isShown("sound")
                         property bool glassPill: true
                         // Mirror button nests a pill inside this
                         // card; Theme.glassRects must descend.
@@ -781,46 +881,27 @@ Window {
                         transform: Translate { y: (1 - win.stages[3]) * 12 }
                         GlassEdge { anchors.fill: parent
                                     radius: Theme.radiusControlCard }
+                        MinusBadge { editKey: "sound"; editName: "Sound" }
+                        MouseArea { anchors.top: parent.top
+                            anchors.left: parent.left
+                            anchors.right: parent.right; height: 34
+                            enabled: !win.editing
+                            onClicked: win.view = "sound" }
+                        Text { anchors.right: parent.right
+                               anchors.rightMargin: 14
+                               anchors.top: parent.top; anchors.topMargin: 12
+                               visible: System.volume < 0
+                                       || System.volumeMuted
+                               text: System.volume < 0
+                                     ? "Not available" : "Muted"
+                               color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.subhead }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Sound"; color: Theme.text
                                font.family: Theme.font; font.pixelSize: Theme.fontSize
                                font.bold: true }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 44
-                               anchors.top: parent.top; anchors.topMargin: 12
-                               text: System.volume < 0 ? "Not available"
-                                     : System.volumeMuted ? "Muted"
-                                     : System.volume + "%"
-                               color: Theme.muted
-                               font.family: Theme.font; font.pixelSize: Theme.subhead }
-                        Rectangle { width: 24; height: 24; radius: 12
-                            anchors.right: parent.right; anchors.rightMargin: 10
-                            anchors.top: parent.top; anchors.topMargin: 8
-                            color: sndExpandHover.hovered ? Theme.cardHover : Theme.off
-                            Behavior on color { ColorAnimation {
-                                duration: Theme.hoverMs } }
-                            border.color: activeFocus ? Theme.focusRing
-                                                      : Theme.hairline
-                            border.width: activeFocus ? 1 : 1
-                            scale: sndExpandArea.pressed ? Theme.pressScaleIcon : 1
-                            Behavior on scale { enabled: !Theme.reduceMotion
-                                SpringAnimation {
-                                spring: Theme.springSnap
-                                damping: Theme.springDamping; epsilon: 0.002 } }
-                            Accessible.role: Accessible.Button
-                            Accessible.name: "Sound details"
-                            Accessible.onPressAction: win.view = "sound"
-                            activeFocusOnTab: Theme.keyboardNavigation
-                            Keys.onSpacePressed: win.view = "sound"
-                            Keys.onReturnPressed: win.view = "sound"
-                            Keys.onEnterPressed: win.view = "sound"
-                            GlassUI.GlassIcon { anchors.centerIn: parent
-                                name: "chevron-down"; width: 13; height: 13
-                                color: Theme.muted }
-                            HoverHandler { id: sndExpandHover }
-                            MouseArea { id: sndExpandArea
-                                anchors.fill: parent; anchors.margins: -6
-                                onClicked: win.view = "sound" } }
                         SliderLike { id: volSlider
                             anchors.left: parent.left; anchors.leftMargin: 16
                             anchors.right: mirrorBtn.left; anchors.rightMargin: 10
@@ -828,10 +909,11 @@ Window {
                             label: System.volumeMuted ? "Sound volume, muted"
                                                        : "Sound volume"
                             icon: System.volumeMuted ? "sound-mute" : "sound"
-                            iconRight: "sound"
+                            iconRight: ""
                             enabled: System.volume >= 0
                             value: System.volume >= 0 ? System.volume : 0
                             onMoved: v => { volTimer.pending = v; volTimer.restart() }
+                            whiteFill: true
                             onReleased: v => { volTimer.stop()
                                 win.status = System.setVolume(v)
                                     ? "" : "Volume couldn't change" }
@@ -847,43 +929,6 @@ Window {
                             description: "Screen mirroring isn't available yet"
                             onClicked: win.view = "cast" }
                     }
-                    // Quick controls: four glyph-only glass circles.
-                    Row { id: quickRow
-                          anchors.horizontalCenter: parent.horizontalCenter
-                          spacing: 14; topPadding: 2
-                          opacity: win.stages[4]
-                          transform: Translate { y: (1 - win.stages[4]) * 12 }
-                        Repeater {
-                            model: [
-                                { icon: "lock", name: "Lock" },
-                                { icon: "gear", name: "Settings" },
-                                { icon: "search", name: "Search" },
-                                { icon: Theme.light ? "focus" : "sun",
-                                  name: Theme.light
-                                        ? "Switch to dark appearance"
-                                        : "Switch to light appearance" } ]
-                            CircleBtn { id: quick
-                                required property var modelData
-                                required property int index
-                                width: 62; height: 62
-                                icon: quick.modelData.icon
-                                name: quick.modelData.name
-                                checkable: false
-                                onClicked: {
-                                    if (quick.index === 0) {
-                                        ShellState.locked = true
-                                        ShellState.closeOverlays()
-                                    } else if (quick.index === 1) {
-                                        win.openSettings("General")
-                                    } else if (quick.index === 2) {
-                                        ShellState.toggleSearch()
-                                    } else {
-                                        Theme.light = !Theme.light
-                                        ShellPrefs.setAppearanceLight(
-                                            Theme.light)
-                                    } } }
-                        }
-                    }
                     Text { text: win.status; color: Theme.muted
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
@@ -893,46 +938,97 @@ Window {
                            horizontalAlignment: Text.AlignHCenter
                            width: parent.width; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: Theme.subhead }
-                    // Edit Controls: small capsule, centred.
-                    Rectangle { id: editBtn
-                        property bool glassPill: true
+                    // Edit mode (video 01:59): same grid in place,
+                    // minus badges (on each control), 8 empty slot
+                    // circles, + opens the Add Controls picker.
+                    Grid { visible: win.view === "edit"
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        columns: 4; spacing: 8
+                        Repeater { model: 8
+                            Rectangle { width: 52; height: 52; radius: 26
+                                color: Theme.card
+                                border.color: Theme.hairline
+                                border.width: 1
+                                opacity: 0.55
+                                Accessible.ignored: true } } }
+                    Row { anchors.horizontalCenter: parent.horizontalCenter
+                        spacing: 8
                         opacity: win.stages[5]
                         transform: Translate { y: (1 - win.stages[5]) * 12 }
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: editText.implicitWidth + 28; height: 30
-                        radius: Theme.radiusButton; color: editHover.hovered
-                                              ? Theme.cardHover : Theme.card
-                        border.color: editBtn.activeFocus ? Theme.focusRing
-                                                          : Theme.hairline
-                        border.width: editBtn.activeFocus ? 1 : 1
-                        scale: editArea.pressed ? Theme.pressScaleIcon : 1.0
-                        Behavior on scale { enabled: !Theme.reduceMotion
-                            SpringAnimation {
-                            spring: Theme.springSnap
-                            damping: Theme.springDamping; epsilon: 0.002 } }
-                        Behavior on color { ColorAnimation {
-                            duration: Theme.fadeMs } }
-                        Accessible.role: Accessible.Button
-                        Accessible.name: "Edit Controls"
-                        Accessible.onPressAction: win.view = "edit"
-                        activeFocusOnTab: Theme.keyboardNavigation
-                        Keys.onSpacePressed: win.view = "edit"
-                        Keys.onReturnPressed: win.view = "edit"
-                        Keys.onEnterPressed: win.view = "edit"
-                        Text { id: editText; anchors.centerIn: parent
-                               text: "Edit Controls"; color: Theme.text
-                               font.family: Theme.font; font.pixelSize: Theme.callout }
-                        HoverHandler { id: editHover }
-                        MouseArea { id: editArea; anchors.fill: parent
-                            onClicked: win.view = "edit" } }
+                        Rectangle { id: addBtn
+                            visible: win.view === "edit"
+                            property bool glassPill: true
+                            width: 24; height: 24; radius: 12
+                            color: addHover.hovered ? Theme.cardHover
+                                                    : Theme.card
+                            border.color: addBtn.activeFocus
+                                ? Theme.focusRing : Theme.hairline
+                            border.width: addBtn.activeFocus ? 1 : 1
+                            Accessible.role: Accessible.Button
+                            Accessible.name: "Add Controls"
+                            Accessible.onPressAction: win.view = "add"
+                            activeFocusOnTab: Theme.keyboardNavigation
+                            Keys.onSpacePressed: win.view = "add"
+                            Keys.onReturnPressed: win.view = "add"
+                            Keys.onEnterPressed: win.view = "add"
+                            GlassUI.GlassIcon { anchors.centerIn: parent
+                                name: "plus"; width: 13; height: 13
+                                color: Theme.text }
+                            HoverHandler { id: addHover }
+                            MouseArea { anchors.fill: parent
+                                anchors.margins: -6
+                                onClicked: win.view = "add" } }
+                        Rectangle { id: editBtn
+                            property bool glassPill: true
+                            width: editText.implicitWidth + 24; height: 24
+                            radius: 12
+                            color: editHover.hovered ? Theme.cardHover
+                                                     : Theme.card
+                            border.color: editBtn.activeFocus
+                                ? Theme.focusRing : "transparent"
+                            border.width: editBtn.activeFocus ? 1 : 1
+                            scale: editArea.pressed
+                                   ? Theme.pressScaleIcon : 1.0
+                            Behavior on scale {
+                                enabled: !Theme.reduceMotion
+                                SpringAnimation {
+                                spring: Theme.springSnap
+                                damping: Theme.springDamping
+                                epsilon: 0.002 } }
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: win.view === "edit"
+                                ? "Done editing controls"
+                                : "Edit Controls"
+                            Accessible.onPressAction:
+                                win.view = win.view === "edit"
+                                           ? "main" : "edit"
+                            activeFocusOnTab: Theme.keyboardNavigation
+                            Keys.onSpacePressed: win.view = win.view === "edit" ? "main" : "edit"
+                            Keys.onReturnPressed: win.view = win.view === "edit" ? "main" : "edit"
+                            Keys.onEnterPressed: win.view = win.view === "edit" ? "main" : "edit"
+                            Text { id: editText; anchors.centerIn: parent
+                                   text: win.view === "edit" ? "Done"
+                                         : "Edit Controls"
+                                   color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            HoverHandler { id: editHover }
+                            MouseArea { id: editArea; anchors.fill: parent
+                                onClicked: win.view =
+                                    win.view === "edit" ? "main" : "edit" } }
+                    }
                 }
             }
 
             // Detail pane: replaces panel content, slides in from right.
             Item { id: detailPane; width: viewport.width; height: viewport.height
-                enabled: win.view !== "main"
-                x: win.view === "main" ? viewport.width : 0
-                opacity: win.view === "main" ? 0.35 : 1
+                visible: win.view !== "main" && win.view !== "edit"
+                         && win.view !== "add"
+                enabled: win.view !== "main" && win.view !== "edit" && win.view !== "add"
+                x: win.view === "main" || win.view === "edit" || win.view === "add" ? viewport.width : 0
+                opacity: win.view === "main" || win.view === "edit" || win.view === "add" ? 0.35 : 1
                 Behavior on x { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
@@ -1012,29 +1108,16 @@ Window {
                                 : (System.setBluetooth(!System.bluetoothOn)
                                    ? "" : "Bluetooth couldn't change") } }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           visible: win.view === "hotspot"
+                                    || win.view === "cast"
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
-                           opacity: win.detailStages[2]
-                           transform: Translate {
-                               y: (1 - win.detailStages[2]) * 10 }
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout; lineHeight: 1.35
-                           text: win.view === "wifi"
-                               ? "Choose a network, see known networks and advanced options in Settings."
-                               : win.view === "bluetooth"
-                               ? "Pair and manage nearby devices in Settings."
-                               : win.view === "hotspot"
+                           text: win.view === "hotspot"
                                ? "Hotspot isn't available on this device yet. Nothing is being shared."
-                               : win.view === "cast"
-                               ? "Screen mirroring isn't available yet. No display is being shared."
-                               : win.view === "focus"
-                               ? "Focus holds banners and quiets Notification Centre until you turn it off. Notifications are kept, never deleted."
-                               : win.view === "display"
-                               ? "Brightness applies immediately. Resolution, refresh rate and colour live in Settings."
-                               : win.view === "sound"
-                               ? "Volume and mute apply immediately. Output devices live in Settings."
-                               : "Choose which controls appear in Control Centre. Changes save immediately." }
-                    Rectangle { width: parent.width; height: 74
+                               : "Screen mirroring isn't available yet. No display is being shared." }
+                    Rectangle { width: parent.width; height: 68
                         visible: win.view === "display" || win.view === "sound"
                         opacity: win.detailStages[2]
                         transform: Translate { y: (1 - win.detailStages[2]) * 10 }
@@ -1047,23 +1130,14 @@ Window {
                                text: win.view === "display" ? "Brightness" : "Volume"
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.fontSize; font.bold: true }
-                        Text { anchors.right: parent.right; anchors.rightMargin: 16
-                               anchors.top: parent.top; anchors.topMargin: 12
-                               color: Theme.muted; font.family: Theme.font
-                               font.pixelSize: Theme.subhead
-                               text: win.view === "display"
-                                   ? (System.brightness >= 0
-                                      ? System.brightness + "%" : "Not available")
-                                   : (System.volume < 0 ? "Not available"
-                                      : System.volumeMuted ? "Muted"
-                                      : System.volume + "%") }
                         SliderLike { anchors.left: parent.left
                             anchors.leftMargin: 16
                             anchors.right: parent.right; anchors.rightMargin: 16
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 7
                             icon: win.view === "display" ? "sun"
                                   : System.volumeMuted ? "sound-mute" : "sound"
-                            iconRight: win.view === "display" ? "sun" : "sound"
+                            iconRight: win.view === "display" ? "sun" : ""
+                            whiteFill: true
                             label: win.view === "display"
                                    ? "Display brightness" : "Sound volume"
                             enabled: win.view === "display"
@@ -1087,98 +1161,229 @@ Window {
                             onLeadingClicked: if (win.view === "sound")
                                 win.status = System.setMuted(!System.volumeMuted)
                                     ? "" : "Sound couldn't change" } }
-                    Repeater {
-                        model: win.view === "wifi" ? [
-                            { k: "Current network", v: System.wifiOn ? "Connected" : "—" },
-                            { k: "Known networks", v: "In Settings" } ]
-                            : win.view === "bluetooth" ? [
-                            { k: "This device", v: System.bluetoothOn ? "Discoverable in Settings" : "Off" },
-                            { k: "Paired devices", v: "In Settings" } ]
-                            : win.view === "hotspot" ? [
-                            { k: "Sharing", v: "Off" },
-                            { k: "Connected devices", v: "None" } ]
-                            : win.view === "cast" ? [
-                            { k: "Displays", v: "None found" },
-                            { k: "Mirroring", v: "Off" } ]
-                            : win.view === "focus" ? [
-                            { k: "Banners", v: Notifications.focusMode
-                                               ? "Held" : "Shown" },
-                            { k: "Waiting", v: Notifications.count + "" } ]
-                            : win.view === "display" ? [
-                            { k: "Appearance", v: Theme.light ? "Light" : "Dark" },
-                            { k: "Night Shift", v: "In Settings" } ]
-                            : win.view === "sound" ? [
-                            { k: "Output", v: "In Settings" },
-                            { k: "AirPlay", v: "Not available yet" } ] : []
-                        Rectangle { id: infoRow; required property var modelData
-                            required property int index
-                            opacity: win.detailStages[3 + infoRow.index]
-                            transform: Translate {
-                                y: (1 - win.detailStages[3 + infoRow.index]) * 10 }
-                            width: parent.width; height: 44
-                            Accessible.role: Accessible.StaticText
-                            Accessible.name: infoRow.modelData.k
-                                + ": " + infoRow.modelData.v
-                            radius: Theme.cardRadius; color: Theme.card
-                            border.color: Theme.hairline; border.width: 1
-                            Text { anchors.left: parent.left; anchors.leftMargin: 14
-                                   Accessible.ignored: true
-                                   anchors.verticalCenter: parent.verticalCenter
-                                   width: parent.width * 0.42
-                                   elide: Text.ElideRight
-                                   text: infoRow.modelData.k; color: Theme.text
-                                   font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                            Text { anchors.right: parent.right; anchors.rightMargin: 14
-                                   Accessible.ignored: true
-                                   anchors.verticalCenter: parent.verticalCenter
-                                   width: parent.width * 0.52
-                                   elide: Text.ElideRight
-                                   horizontalAlignment: Text.AlignRight
-                                   text: infoRow.modelData.v; color: Theme.muted
-                                   font.family: Theme.font; font.pixelSize: Theme.callout } } }
-                    PillButton { visible: win.view !== "edit"
-                        opacity: win.detailStages[5]
-                        label: "Open Settings"
+                    // Display detail circles (video 01:44).
+                    Row { visible: win.view === "display"; spacing: 18
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        Column { spacing: 5
+                            CircleBtn { width: 52; height: 52
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                icon: "appearance"; name: "Dark Mode"
+                                on: !Theme.light
+                                onClicked: {
+                                    Theme.light = !Theme.light
+                                    ShellPrefs.setAppearanceLight(
+                                        Theme.light) } }
+                            Text { text: "Dark Mode"
+                                   anchors.horizontalCenter: parent.horizontalCenter
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            Text { text: Theme.light ? "Off" : "On"
+                                   anchors.horizontalCenter: parent.horizontalCenter
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                        Column { spacing: 5
+                            CircleBtn { width: 52; height: 52
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                icon: "night"; name: "Night Shift"
+                                available: false
+                                description: "Not available"
+                                onClicked: win.status =
+                                    "Night Shift isn't available yet" }
+                            Text { text: "Night Shift"
+                                   anchors.horizontalCenter: parent.horizontalCenter
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            Text { text: "Off"
+                                   anchors.horizontalCenter: parent.horizontalCenter
+                                   color: Theme.muted; font.family: Theme.font
+                                   font.pixelSize: Theme.subhead } }
+                    }
+                    // Focus detail: state row only, no invented
+                    // durations the backend cannot honour.
+                    Text { visible: win.view === "focus"
+                           width: parent.width
+                           text: Notifications.focusMode
+                                 ? "Banners are held until you turn Focus off. "
+                                   + Notifications.count + " waiting."
+                                 : "Banners are shown."
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           wrapMode: Text.Wrap }
+                    PillButton { opacity: win.detailStages[5]
+                        label: (win.view === "wifi" ? "Wi-Fi"
+                            : win.view === "bluetooth" ? "Bluetooth"
+                            : win.view === "hotspot" ? "Network"
+                            : win.view === "focus" ? "Focus"
+                            : win.view === "sound" ? "Sound"
+                            : "Display") + " Settings…"
                         onClicked: win.openSettings(
                             win.view === "wifi" ? "Wi-Fi"
                             : win.view === "bluetooth" ? "Bluetooth"
                             : win.view === "hotspot" ? "Network"
                             : win.view === "focus" ? "Notifications"
                             : win.view === "sound" ? "Sound" : "Displays") }
-                    PillButton { visible: win.view === "edit"
-                        opacity: win.detailStages[5]
-                        label: "Done"; primary: true
-                        onClicked: win.view = "main" }
-                    // Edit Controls: show/hide persisted tiles.
-                    Repeater {
-                        model: win.view === "edit" ? [
-                            { key: "show-nearby", label: "Nearby" },
-                            { key: "show-stage", label: "Stage" },
-                            { key: "show-mirror", label: "Mirroring" } ] : []
-                        Capsule { id: editTile; required property var modelData
-                            required property int index
-                            opacity: win.detailStages[2 + editTile.index]
-                            transform: Translate {
-                                y: (1 - win.detailStages[2 + editTile.index]) * 10 }
-                            width: parent.width
-                            label: editTile.modelData.label
-                            icon: editTile.on ? "check" : "x"
-                            on: editTile.modelData.key === "show-nearby"
-                                ? win.showNearby
-                                : editTile.modelData.key === "show-stage"
-                                ? win.showStage : win.showMirror
-                            subtitle: on ? "Shown" : "Hidden"
-                            onClicked: {
-                                var v = !editTile.on
-                                win.setPref(editTile.modelData.key, v)
-                                win.loadPrefs() } }
-                    }
                 }
+            }
+            // Add Controls picker (video 26:43): category list +
+            // control tiles with + badges; click + adds the
+            // control back to the grid (drag-to-place is not
+            // claimed). Done returns to in-place edit mode.
+            Item { id: pickerPane; anchors.fill: parent
+                visible: win.view === "add"
+                enabled: visible
+                Rectangle { anchors.fill: parent
+                    anchors.margins: 2; radius: 24
+                    property bool glassPill: true
+                    color: Theme.reduceTransparency
+                           ? Theme.glassStrong
+                           : Theme.light ? Qt.rgba(1, 1, 1, 0.80)
+                                         : Qt.rgba(0.10, 0.10, 0.12, 0.84)
+                    border.color: Theme.hairline; border.width: 1
+                    GlassEdge { anchors.fill: parent; radius: 24 }
+                    Column { anchors.fill: parent; anchors.margins: 16
+                             spacing: 12
+                        TextFieldLike { id: pickerSearch
+                            width: 240; height: 36
+                            placeholder: "Search Controls"
+                            onTextChanged: win.pickerQuery =
+                                text.trim().toLowerCase() }
+                        Row { width: parent.width
+                              height: parent.height - 110; spacing: 14
+                            Column { width: 190; spacing: 2
+                                Repeater { model: ["All Controls",
+                                        "Connectivity", "Focus",
+                                        "Display & Brightness", "Sound",
+                                        "Now Playing", "Desktop",
+                                        "Utilities"]
+                                    Rectangle { id: catRow
+                                        required property string modelData
+                                        width: 190; height: 32; radius: 9
+                                        color: win.pickerCat
+                                               === catRow.modelData
+                                               ? Theme.selection
+                                               : catHover.hovered
+                                                 ? Theme.cardHover
+                                                 : "transparent"
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: catRow.modelData
+                                        Accessible.onPressAction:
+                                            win.pickerCat = catRow.modelData
+                                        activeFocusOnTab:
+                                            Theme.keyboardNavigation
+                                        Keys.onSpacePressed:
+                                            win.pickerCat = catRow.modelData
+                                        Keys.onReturnPressed:
+                                            win.pickerCat = catRow.modelData
+                                        Text { anchors.left: parent.left
+                                               anchors.leftMargin: 10
+                                               anchors.verticalCenter:
+                                                   parent.verticalCenter
+                                               text: catRow.modelData
+                                               color: Theme.text
+                                               font.family: Theme.font
+                                               font.pixelSize: Theme.fontSize }
+                                        HoverHandler { id: catHover }
+                                        MouseArea { anchors.fill: parent
+                                            onClicked: win.pickerCat =
+                                                catRow.modelData } } } }
+                            Flickable { id: pickerFlick
+                                width: parent.width - 204
+                                height: parent.height; clip: true
+                                boundsBehavior: Flickable.StopAtBounds
+                                contentHeight: pickerGrid.implicitHeight
+                                Grid { id: pickerGrid; columns: 3
+                                       spacing: 10
+                                    Repeater { model: win.catalogue.filter(
+                                            function(c) {
+                                                return (win.pickerCat
+                                                    === "All Controls"
+                                                    || c.cat
+                                                       === win.pickerCat)
+                                                    && (win.pickerQuery === ""
+                                                        || c.label.toLowerCase()
+                                                           .indexOf(win.pickerQuery) >= 0) })
+                                        Rectangle { id: tilePick
+                                            required property var modelData
+                                            width: 118; height: 84
+                                            radius: 20; color: Theme.card
+                                            border.color: Theme.hairline
+                                            border.width: 1
+                                            readonly property bool present:
+                                                win.isShown(tilePick.modelData.key)
+                                            opacity: present ? 0.62 : 1
+                                            Accessible.role: Accessible.Button
+                                            Accessible.name:
+                                                (present ? "Remove "
+                                                         : "Add ")
+                                                + tilePick.modelData.label
+                                            Accessible.onPressAction:
+                                                win.setShown(
+                                                    tilePick.modelData.key,
+                                                    !tilePick.present)
+                                            activeFocusOnTab:
+                                                Theme.keyboardNavigation
+                                            Keys.onSpacePressed:
+                                                win.setShown(
+                                                    tilePick.modelData.key,
+                                                    !tilePick.present)
+                                            Keys.onReturnPressed:
+                                                win.setShown(
+                                                    tilePick.modelData.key,
+                                                    !tilePick.present)
+                                            Column {
+                                                anchors.centerIn: parent
+                                                spacing: 7
+                                                GlassUI.GlassIcon {
+                                                    anchors.horizontalCenter:
+                                                        parent.horizontalCenter
+                                                    name: tilePick.modelData.icon
+                                                    width: 28; height: 28
+                                                    color: Theme.text }
+                                                Text {
+                                                    anchors.horizontalCenter:
+                                                        parent.horizontalCenter
+                                                    text: tilePick.modelData.label
+                                                    color: Theme.text
+                                                    font.family: Theme.font
+                                                    font.pixelSize: Theme.callout } }
+                                            Rectangle { width: 22; height: 22
+                                                radius: 11; x: -6; y: -6
+                                                color: tilePick.present
+                                                       ? Theme.glassStrong
+                                                       : Theme.accent
+                                                border.color: Theme.hairline
+                                                border.width: 1
+                                                GlassUI.GlassIcon {
+                                                    anchors.centerIn: parent
+                                                    name: tilePick.present
+                                                          ? "check" : "plus"
+                                                    width: 12; height: 12
+                                                    color: tilePick.present
+                                                           ? Theme.text
+                                                           : "white" } }
+                                            MouseArea { anchors.fill: parent
+                                                onClicked: win.setShown(
+                                                    tilePick.modelData.key,
+                                                    !tilePick.present) } } } } }
+                        }
+                        Row { width: parent.width
+                            Text { width: parent.width - donePick.width
+                                   anchors.verticalCenter:
+                                       parent.verticalCenter
+                                   text: "Click a control to add or remove it."
+                                   color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            PillButton { id: donePick; label: "Done"
+                                primary: true
+                                onClicked: win.view = "edit" } }
+                    } }
             }
         }
     }
     Shortcut { sequence: "Escape"; enabled: win.open
-               onActivated: if (win.view !== "main") win.view = "main"
+               onActivated: if (win.view === "add") win.view = "edit"
+                            else if (win.view !== "main") win.view = "main"
                             else ShellState.controlCentreOpen = false }
     Component.onCompleted: {
         Theme.light = ShellPrefs.appearanceLight()

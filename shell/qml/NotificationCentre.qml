@@ -14,7 +14,7 @@ Window {
     objectName: "notifications"; property bool open: ShellState.notificationsOpen
     visible: open || panel.opacity > 0.01
     color: "transparent"; flags: Qt.FramelessWindowHint
-    width: 392; height: 760
+    width: 372; height: 760 // one right column
     property var groups: []
     // Card stagger plays on open only; a dismiss/arrival while open
     // rebuilds the list and must not replay it for every card.
@@ -134,20 +134,71 @@ Window {
                     Text { Accessible.role: Accessible.StaticText
                            Accessible.name: text
                            text: !Notifications.serviceRegistered
-                               ? "App notifications aren't arriving"
+                               ? "Another app is handling notifications"
                                : Notifications.focusMode
                                ? "Focus is on" : "Notification Centre"
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout } }
                 PillButton { id: focusPill
-                    label: Notifications.focusMode ? "Focus On" : "Focus"
+                    label: Notifications.focusMode ? "Focus On" : "Focus Off"
                     accessibleDescription: Notifications.focusMode
                         ? "Banners are held. Press to turn Focus off."
                         : "Press to hold banners with Focus."
                     primary: Notifications.focusMode
                     onClicked: Notifications.setFocusMode(
                                    !Notifications.focusMode) } }
-            Item { width: parent.width; height: parent.height - 96
+            // Merge direction (mac NC): date, widgets, then
+            // notifications in ONE column. Compact widget cards
+            // live here; Edit Widgets opens the full editor.
+            Row { width: parent.width; spacing: 8
+                Rectangle { width: (parent.width - 8) / 2; height: 76
+                    property bool glassPill: true
+                    radius: 20; color: Theme.card
+                    border.color: Theme.hairline; border.width: 1
+                    Column { anchors.fill: parent; anchors.margins: 12
+                             spacing: 2
+                        Text { id: ncClock; color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: 24
+                               font.weight: Font.Medium
+                               function tick() { text =
+                                   Qt.formatDateTime(new Date(),
+                                                     "h:mm AP") }
+                               Component.onCompleted: tick() }
+                        Text { text: "Clock"
+                               color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout } } }
+                Rectangle { width: (parent.width - 8) / 2; height: 76
+                    property bool glassPill: true
+                    radius: 20; color: Theme.card
+                    border.color: Theme.hairline; border.width: 1
+                    Accessible.role: Accessible.Button
+                    Accessible.name: System.battery >= 0
+                        ? "Battery " + System.battery + " percent"
+                        : "Widgets. Press to edit widgets."
+                    Accessible.onPressAction: {
+                        ShellState.notificationsOpen = false
+                        ShellState.widgetsOpen = true }
+                    Column { anchors.fill: parent; anchors.margins: 12
+                             spacing: 2
+                        Text { text: System.battery >= 0
+                                     ? System.battery + "%" : "Widgets"
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 24
+                               font.weight: Font.Medium }
+                        Text { text: System.battery >= 0 ? "Battery"
+                                     : "Calendar · Weather"
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               elide: Text.ElideRight
+                               width: parent.width } }
+                    MouseArea { anchors.fill: parent
+                        onClicked: {
+                            ShellState.notificationsOpen = false
+                            ShellState.widgetsOpen = true } } }
+            }
+            Item { width: parent.width; height: parent.height - 190
                 Flickable { id: flick; anchors.fill: parent; clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     contentHeight: groupCol.implicitHeight
@@ -206,7 +257,9 @@ Window {
                     anchors.right: parent.right
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom }
-                Column { anchors.centerIn: parent; spacing: 10
+                Column { anchors.horizontalCenter: parent.horizontalCenter
+                         anchors.top: parent.top; anchors.topMargin: 36
+                         spacing: 10
                          visible: Notifications.count === 0
                     GlassUI.GlassIcon { name: "bell"; width: 34; height: 34
                         color: Theme.muted
@@ -218,6 +271,11 @@ Window {
                            anchors.horizontalCenter: parent.horizontalCenter } }
             }
             Row { width: parent.width; spacing: 8
+                PillButton { label: "Edit Widgets"
+                             accessibleName: "Edit Widgets"
+                             onClicked: {
+                                 ShellState.notificationsOpen = false
+                                 ShellState.widgetsOpen = true } }
                 PillButton { label: "Clear all"; visible: Notifications.count > 0
                              accessibleName: "Clear all "
                                  + Notifications.count
@@ -261,7 +319,7 @@ Window {
     // midnight it showed yesterday. Refresh while open,
     // minute-aligned instead of polling every 20 s.
     Timer { repeat: true; running: win.open
-            onTriggered: { dateLine.tick()
+            onTriggered: { dateLine.tick(); ncClock.tick()
                            var now = new Date()
                            interval = 60000
                                - (now.getSeconds() * 1000

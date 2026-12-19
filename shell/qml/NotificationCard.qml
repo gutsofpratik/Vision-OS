@@ -140,7 +140,7 @@ Rectangle {
                     GradientStop { position: 1.0; color: "transparent" }
                 } }
         } }
-    implicitHeight: content.implicitHeight + 24
+    implicitHeight: content.implicitHeight + (root.bannerMode ? 20 : 24)
     // Dwell control (Theme, live): the pills dwell, the card body
     // did not. Resting 1.2 s runs the same cardClicked() as
     // click/Space/Accessible press (default action, or centre
@@ -185,23 +185,41 @@ Rectangle {
                             || Math.abs(mouse.y - root.dwellY) > 8)
                         root.dwellStart(mouse.x, mouse.y) }
                 onClicked: root.cardClicked() }
+    // Banner close: hover-only × badge overlapping the corner
+    // (mac grammar), never a resting Close pill.
+    Rectangle { z: 3; width: 22; height: 22; radius: 11
+        x: -6; y: -6
+        visible: root.bannerMode && cardHover.hovered
+        color: Theme.glassStrong
+        border.color: Theme.hairline; border.width: 1
+        Accessible.role: Accessible.Button
+        Accessible.name: "Close: " + (root.item.summary
+                                       || "notification")
+        Accessible.onPressAction: root.closeClicked()
+        GlassUI.GlassIcon { anchors.centerIn: parent; name: "x"
+            width: 11; height: 11; color: Theme.text }
+        MouseArea { anchors.fill: parent; anchors.margins: -6
+            onClicked: root.closeClicked() } }
     Row { id: content; anchors.left: parent.left; anchors.right: parent.right
           anchors.top: parent.top; anchors.margins: 12; spacing: 10
-        Rectangle { width: 36; height: 36; radius: Theme.radiusMedia; color: Theme.off
+        Rectangle { width: 38; height: 38; radius: 9
+            color: root.iconPath !== "" ? "transparent" : Theme.off
+            clip: true
             // app_icon is a freedesktop NAME (or absolute path):
             // resolve through the one shell resolver, bell only
             // when truly unresolved.
-            Image { id: iconImg; anchors.centerIn: parent; width: 28; height: 28
+            Image { id: iconImg; anchors.fill: parent
                     source: root.iconPath !== "" ? "file://" + root.iconPath : ""
-                    sourceSize.width: 56; sourceSize.height: 56
+                    sourceSize.width: 76; sourceSize.height: 76
                     asynchronous: true
                     visible: status === Image.Ready }
             GlassUI.GlassIcon { anchors.centerIn: parent; name: "bell"
                    width: 18; height: 18; color: root.ink
                    visible: root.iconPath === ""
                            || iconImg.status === Image.Error } }
-        Column { width: content.width - 46; spacing: 2
+        Column { width: content.width - 48; spacing: 2
             Row { width: parent.width; spacing: 6
+                  visible: !root.bannerMode
                 Text { text: root.item.app || ""; color: root.inkMuted; elide: Text.ElideRight
                        Accessible.ignored: true // card name carries it
                        width: parent.width - timeText.implicitWidth - 19
@@ -232,12 +250,14 @@ Rectangle {
             Text { text: root.item.body || ""; color: root.inkMuted; width: parent.width
                    Accessible.ignored: true
                    wrapMode: Text.Wrap; visible: text !== ""
-                   maximumLineCount: root.bannerMode ? 3 : 6
+                   maximumLineCount: root.bannerMode ? 2 : 6
                    elide: Text.ElideRight
                    font.family: Theme.font
                    font.pixelSize: root.captionLarge
                        ? Theme.fontSize : Theme.callout }
             Flow { width: parent.width; spacing: 6; topPadding: 4
+                visible: !root.bannerMode || cardHover.hovered
+                         || root.activeFocus
                 Repeater { model: root.item.actions || []
                     PillButton { required property var modelData
                         label: modelData.label
@@ -250,13 +270,12 @@ Rectangle {
                                  + (root.item.summary
                                     || "notification")
                              onClicked: root.snoozeClicked() }
-                PillButton { label: root.bannerMode ? "Close" : "Dismiss"
-                             accessibleName: (root.bannerMode
-                                 ? "Close: " : "Dismiss: ")
+                PillButton { label: "Dismiss"
+                             visible: !root.bannerMode
+                             accessibleName: "Dismiss: "
                                  + (root.item.summary
                                     || "notification")
-                             onClicked: root.bannerMode ? root.closeClicked()
-                                                         : root.dismissClicked() } }
+                             onClicked: root.dismissClicked() } }
         }
     }
 }

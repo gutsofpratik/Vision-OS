@@ -20,6 +20,8 @@ Item {
     property string icon: ""
     property string iconRight: ""
     property string label: ""
+    // CC grammar (video): white fill, no blue, small knob.
+    property bool whiteFill: false
     signal moved(int v)
     signal released(int v)
     signal leadingClicked()
@@ -157,23 +159,28 @@ Item {
             Behavior on height { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.05 } }
-            color: Theme.light ? Qt.rgba(0, 0, 0, 0.18)
-                               : Qt.rgba(1, 1, 1, 0.34)
+            color: root.whiteFill
+                   ? (Theme.light ? Qt.rgba(0, 0, 0, 0.28)
+                                  : Qt.rgba(1, 1, 1, 0.30))
+                   : Theme.light ? Qt.rgba(0, 0, 0, 0.18)
+                                 : Qt.rgba(1, 1, 1, 0.34)
             Rectangle { id: fill
                 width: parent.width * root.frac
                 height: parent.height; radius: height / 2
-                color: Theme.light ? Theme.accent : "white"
+                border.width: root.whiteFill && Theme.light ? 1 : 0
+                border.color: Qt.rgba(0, 0, 0, 0.22)
+                color: root.whiteFill || !Theme.light ? "white" : Theme.accent
                 Behavior on width { enabled: !area.pressed
                     && !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.1 } } } }
         // Oval white knob riding the fill end, clamped inside the track.
-        Rectangle { width: 27; height: 19; radius: 9.5
+        Rectangle { width: 22; height: 16; radius: 8
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: 2
             x: knob.x; color: Theme.knobShadow; opacity: Theme.knobShadowOpacity }
         Rectangle { id: knob
-            width: 27; height: 19; radius: 9.5
+            width: 22; height: 16; radius: 8
             anchors.verticalCenter: parent.verticalCenter
             x: Math.max(0, Math.min(track.width - width,
                 track.width * root.frac - width / 2))
