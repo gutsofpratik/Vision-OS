@@ -403,6 +403,13 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(bool warrantyRemind READ warrantyRemind
                NOTIFY changed)
+    // AirPlay receiver (glass-airplay user unit, see header).
+    Q_PROPERTY(bool airplayReceiver READ airplayReceiver
+               NOTIFY changed)
+    Q_PROPERTY(QString airplayAllow READ airplayAllow
+               NOTIFY changed)
+    Q_PROPERTY(bool airplayRequirePin READ airplayRequirePin
+               NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -507,6 +514,9 @@ public:
     QString accountSummary() const { return m_accountSummary; }
     QString warrantyCoverage() const { return m_warrantyCoverage; }
     bool warrantyRemind() const { return m_warrantyRemind; }
+    bool airplayReceiver() const { return m_airplayReceiver; }
+    QString airplayAllow() const { return m_airplayAllow; }
+    bool airplayRequirePin() const { return m_airplayRequirePin; }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -646,6 +656,11 @@ public:
     // Monthly anniversary reminder timer (see header); enabling
     // without a proof of purchase on file fails honestly.
     Q_INVOKABLE void setWarrantyRemind(bool on);
+    // AirPlay receiver unit (see header). Allow label: "Anyone
+    // on the Same Network" | "Only allowed devices".
+    Q_INVOKABLE void setAirplayReceiver(bool on);
+    Q_INVOKABLE void setAirplayAllow(const QString& label);
+    Q_INVOKABLE void setAirplayRequirePin(bool on);
 signals:
     void changed();
 private:
@@ -703,4 +718,10 @@ private:
     QString m_snapshotRestore;
     QString m_accountSummary, m_warrantyCoverage;
     bool m_warrantyRemind = false;
+    bool m_airplayReceiver = false;
+    QString m_airplayAllow;
+    bool m_airplayRequirePin = false;
+    // Rewrite the glass-airplay unit from the current
+    // allow/PIN members; false + error text on write failure.
+    bool writeAirplayUnit(QString& error);
 };
