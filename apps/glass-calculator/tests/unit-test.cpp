@@ -311,6 +311,77 @@ int main(int argc, char* argv[]) {
               && calc.units("Speed").contains("ft/s"),
           "Convert lists bit/PB/PiB/ft/s");
 
+    // Spelled-out numbers: same parser, so Math Notes, quantities,
+    // conversions and the keypad evaluator all inherit them.
+    expectConv(calc, "five km in miles", 3.1068559611866697, "mi");
+    expectConv(calc, "twenty five km in m", 25000, "m");
+    expectConv(calc, "a hundred km in m", 100000, "m");
+    expectConv(calc, "zero point five km in m", 500, "m");
+    expectConv(calc, "seventy-two f in c", 22.22222222222222, "°C");
+    expectConv(calc, "minus forty c in f", -40, "°F");
+    expectConv(calc, "twenty-five km + five km in m", 30000, "m");
+    check(ans1(calc, "twenty-five + three") == QStringLiteral("= 28"),
+          "twenty-five + three = 28: " + ans1(calc, "twenty-five + three"));
+    check(ans1(calc, "twenty - five") == QStringLiteral("= 15"),
+          "spaced hyphen stays subtraction: " + ans1(calc, "twenty - five"));
+    check(ans1(calc, "one hundred and five") == QStringLiteral("= 105"),
+          "one hundred and five: " + ans1(calc, "one hundred and five"));
+    check(ans1(calc, "two thousand twenty-four")
+              == QStringLiteral("= 2,024"),
+          "two thousand twenty-four: "
+              + ans1(calc, "two thousand twenty-four"));
+    check(ans1(calc, "one million two hundred thousand")
+              == QStringLiteral("= 1,200,000"),
+          "scales descend: "
+              + ans1(calc, "one million two hundred thousand"));
+    check(ans1(calc, "three point one four") == QStringLiteral("= 3.14"),
+          "three point one four: " + ans1(calc, "three point one four"));
+    check(ans1(calc, "five + three * two") == QStringLiteral("= 11"),
+          "spelled precedence: " + ans1(calc, "five + three * two"));
+    check(ans1(calc, "five minus three") == QStringLiteral("= 2"),
+          "five minus three is subtraction, not 5 x -3: "
+              + ans1(calc, "five minus three"));
+    check(ans1(calc, "five plus three") == QStringLiteral("= 8"),
+          "five plus three: " + ans1(calc, "five plus three"));
+    check(ans1(calc, "two hundred plus ten percent")
+              == QStringLiteral("= 220"),
+          "word operator keeps percent context: "
+              + ans1(calc, "two hundred plus ten percent"));
+    check(ans1(calc, "fifty percent") == QStringLiteral("= 0.5"),
+          "fifty percent: " + ans1(calc, "fifty percent"));
+    check(ans1(calc, "two hundred + ten percent")
+              == QStringLiteral("= 220"),
+          "macOS percent context, spelled: "
+              + ans1(calc, "two hundred + ten percent"));
+    a = notes(calc, "trip = five km\ntrip in mi");
+    check(a.size() == 2 && valueIs(a.at(0), 5, "km")
+              && valueIs(a.at(1), 3.1068559611866697, "mi"),
+          "spelled quantity variable: " + a.join(" | "));
+    a = notes(calc, "five = 3\nfive\nfive + one");
+    check(a.size() == 3 && a.at(1) == QStringLiteral("= 3")
+              && a.at(2) == QStringLiteral("= 4"),
+          "variable named five wins over the number word: "
+              + a.join(" | "));
+    expectError(calc, "five dollars in rupees", 0, "no currency rates");
+    expectError(calc, "five furlong in m", 0, "unknown unit: furlong");
+    expectBlank(calc, "I have five apples");
+    expectBlank(calc, "one day at a time");
+    expectBlank(calc, "chapter five in book");
+    expectBlank(calc, "five in the morning");
+    expectBlank(calc, "hundred");
+    expectBlank(calc, "a meeting");
+    r = calc.evaluateEx("five km in miles", false, false).toMap();
+    check(r.value("ok").toBool()
+              && std::fabs(r.value("value").toDouble()
+                           - 3.1068559611866697) < 1e-12
+              && r.value("unit").toString() == QStringLiteral("mi"),
+          "evaluateEx five km in miles: " + r.value("text").toString());
+    r = calc.evaluateEx("twenty-five + three", false, false).toMap();
+    check(r.value("ok").toBool() && r.value("value").toDouble() == 28,
+          "evaluateEx twenty-five + three");
+    check(ans1(calc, "y = x + five") == QStringLiteral("Graph"),
+          "y = x + five answers Graph");
+
     // Graph lines with conversions sample the affine rewrite.
     check(ans1(calc, "y = x km in mi") == QStringLiteral("Graph"),
           "y = x km in mi answers Graph");
