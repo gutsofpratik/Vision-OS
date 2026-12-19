@@ -1022,12 +1022,12 @@ Window {
                         height: Theme.sidebarIconSize
                         anchors.verticalCenter: parent.verticalCenter
                         color: System.dictationState === "recording"
-                            ? "#ffffff" : Theme.text }
+                            ? Theme.onAccent : Theme.text }
                     Text { anchors.verticalCenter: parent.verticalCenter
                         visible: System.dictationState !== "idle"
                         text: System.dictationStatus
                         color: System.dictationState === "recording"
-                            ? "#ffffff" : Theme.muted
+                            ? Theme.onAccent : Theme.muted
                         font.family: Theme.font
                         font.pixelSize: Theme.caption } }
                 HoverHandler { id: hoverDictation }
