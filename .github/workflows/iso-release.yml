@@ -88,6 +88,9 @@ jobs:
             fi
           done
           echo "built=$built failed:$failed"
+          # A tagged/release ISO must never silently ship stale fallback
+          # packages for code that failed to build at this commit.
+          if [ -n "$failed" ] && [ "${{ github.event_name }}" != "workflow_dispatch" ]; then echo "::error::release ISO build failures:$failed"; exit 1; fi
           [ "$built" -gt 0 ] || { echo "::error::zero packages built"; exit 1; }
           # Fallback: any glass-* that failed to build here is fetched from
           # the last green packages-latest release so the ISO still ships.
