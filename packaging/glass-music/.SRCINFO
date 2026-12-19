@@ -1,14 +1,18 @@
 pkgbase = glass-music
 	pkgdesc = Vision OS Music: Local music library
 	pkgver = 0.1.0
-	pkgrel = 2
+	pkgrel = 5
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
 	makedepends = cmake
 	makedepends = ninja
+	makedepends = qt6-multimedia
+	makedepends = qt6-multimedia-ffmpeg
 	depends = glass-ui
 	depends = qt6-base
 	depends = qt6-declarative
+	depends = qt6-multimedia
+	depends = qt6-multimedia-ffmpeg
 
 pkgname = glass-music
