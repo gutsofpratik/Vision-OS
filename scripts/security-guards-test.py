@@ -11,6 +11,14 @@ M3: Settings pkexec staging TOCTOU -- no content may be staged to
 M1: no click-to-unlock lock fallback; locking is refused without
     PAM and only PAM success clears the lock.
 M2: logind Lock/PrepareForSleep engagement + auth backoff exist.
+S1: identity from getpwuid(getuid()), never $USER/$LOGNAME --
+    Settings userName (pkexec chpasswd + SDDM autologin
+    steering), familyLocationDir (pkexec-created shared dir),
+    shell userName/userFullName (PAM lock + /run/media path).
+S2: GLASS_SETTINGS_*_ROOT test hooks honoured only under the
+    real home/temp via gatedTestRoot, else the system path.
+Wi-Fi: nmcli password via --ask + stdin, never argv.
+Sleep: logind delay inhibitor held/released/reacquired.
 """
 import pathlib
 import re
@@ -108,6 +116,61 @@ check("C1 glass-keyring shipped + trusted fingerprint",
       "glass-keyring" in pkgs_yml
       and "756C1E5EE276672E7F7893DCB25CA2FA0C531761"
           in read("packaging/glass-keyring/visionos-trusted"))
+
+# --- S1 identity ----------------------------------------------------------
+for rel in ("apps/glass-settings/src/settingsbackend.cpp",
+            "apps/glass-settings/src/personalinputbackend.cpp",
+            "shell/src/systemcontroller.cpp",
+            "shell/src/shellprefs.h"):
+    src = read(rel)
+    check(f"S1 {pathlib.Path(rel).name} no $USER/$LOGNAME identity",
+          'qEnvironmentVariable("USER")' not in src
+          and 'qEnvironmentVariable("LOGNAME")' not in src)
+    check(f"S1 {pathlib.Path(rel).name} getpwuid(getuid()) identity",
+          "getpwuid(getuid())" in src)
+check("S1 /run/media from uid identity",
+      '"/run/media/")+user' in system
+      and "const QString user=userName()" in system)
+check("S1 app-limit script id -un, not $USER",
+      "$(id -un)" in settings and r'\"$USER\"' not in settings)
+
+# --- S2 gated test roots ----------------------------------------------------
+for rel in ("apps/glass-settings/src/settingsbackend.cpp",
+            "apps/glass-settings/src/personalinputbackend.cpp"):
+    src = read(rel)
+    name = pathlib.Path(rel).name
+    check(f"S2 {name} gatedTestRoot defined",
+          "static QString gatedTestRoot(" in src
+          and "canonicalFilePath" in src
+          and 'QStringLiteral("/tmp")' in src
+          and "pw->pw_dir" in src)
+    check(f"S2 {name} no direct GLASS_SETTINGS_*_ROOT env read",
+          not re.search(r'qEnvironmentVariable\(\s*"GLASS_SETTINGS_[A-Z_]*_ROOT"',
+                        src))
+    roots = re.findall(r'"(GLASS_SETTINGS_[A-Z_]*_ROOT)"', src)
+    gated = re.findall(
+        r'gatedTestRoot\(\s*"(GLASS_SETTINGS_[A-Z_]*_ROOT)"', src)
+    check(f"S2 {name} every test root gated",
+          sorted(roots) == sorted(gated),
+          f"roots={sorted(roots)} gated={sorted(gated)}")
+
+# --- Wi-Fi password stdin ---------------------------------------------------
+check("Wi-Fi no password in nmcli argv",
+      'QStringLiteral("password") <<' not in settings
+      and 'QStringLiteral("password"), pw' not in settings
+      and 'args << QStringLiteral("password")' not in settings)
+check("Wi-Fi nmcli --ask + stdin password",
+      settings.count('QStringLiteral("--ask")') >= 3
+      and "password.toUtf8()" in settings
+      and "hotspotPw.toUtf8()" in settings)
+
+# --- Sleep delay inhibitor ----------------------------------------------------
+check("Sleep delay inhibitor held/released/reacquired",
+      '"Inhibit"' in system.replace("QStringLiteral(", '"')
+      and 'QStringLiteral("delay")' in system
+      and "m_sleepInhibitFd" in system
+      and "acquireSleepInhibitor" in system
+      and "releaseSleepInhibitor" in system)
 
 print(f"\n{len(failures)} failure(s)" if failures else "\nall guards pass")
 sys.exit(1 if failures else 0)

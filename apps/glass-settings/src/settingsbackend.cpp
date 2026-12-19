@@ -758,16 +758,20 @@ void SettingsBackend::setWifiEnabled(bool on) {
 void SettingsBackend::connectWifi(const QString& ssid, const QString& password) {
     if (m_wifiBusy || ssid.isEmpty()) return;
     m_wifiBusy = true; m_wifiError.clear(); emit wifiChanged();
-    QStringList args{QStringLiteral("device"), QStringLiteral("wifi"),
-                     QStringLiteral("connect"), ssid};
-    if (!password.isEmpty()) args << QStringLiteral("password") << password;
+    // Password on stdin via --ask, never argv (world-readable in
+    // /proc/<pid>/cmdline for the whole connect).
+    QStringList args;
+    if (!password.isEmpty()) args << QStringLiteral("--ask");
+    args << QStringLiteral("device") << QStringLiteral("wifi")
+         << QStringLiteral("connect") << ssid;
     run(QStringLiteral("nmcli"), args, 45000, kNmHint,
         [this](const CmdResult& r) {
         m_wifiBusy = false;
         if (!r.ok) m_wifiError = r.error;
         emit wifiChanged();
         refreshWifi(false);
-    });
+    }, password.isEmpty() ? QByteArray()
+                          : password.toUtf8() + '\n');
 }
 void SettingsBackend::connectWifiOptions(const QString& ssid,
         const QString& password, const QString& security,
@@ -791,10 +795,11 @@ void SettingsBackend::connectWifiOptions(const QString& ssid,
         emit wifiChanged(); return;
     }
     m_wifiBusy = true; m_wifiError.clear(); emit wifiChanged();
-    QStringList args{QStringLiteral("device"), QStringLiteral("wifi"),
-                     QStringLiteral("connect"), ssid};
-    if (!password.isEmpty())
-        args << QStringLiteral("password") << password;
+    // Password on stdin via --ask, never argv (see connectWifi).
+    QStringList args;
+    if (!password.isEmpty()) args << QStringLiteral("--ask");
+    args << QStringLiteral("device") << QStringLiteral("wifi")
+         << QStringLiteral("connect") << ssid;
     if (hidden) args << QStringLiteral("hidden") << QStringLiteral("yes");
     run(QStringLiteral("nmcli"), args, 45000, kNmHint,
         [this, ssid, remember, hidden](const CmdResult& r) {
@@ -843,7 +848,8 @@ void SettingsBackend::connectWifiOptions(const QString& ssid,
                 emit wifiChanged(); refreshWifi(false);
             });
         });
-    });
+    }, password.isEmpty() ? QByteArray()
+                          : password.toUtf8() + '\n');
 }
 void SettingsBackend::disconnectWifi() {
     if (m_wifiBusy) return;
@@ -1884,13 +1890,15 @@ QString SettingsBackend::kernel() const {
 QString SettingsBackend::cpuArch() const { return QSysInfo::currentCpuArchitecture(); }
 QString SettingsBackend::qtVersion() const { return QString::fromLatin1(qVersion()); }
 QString SettingsBackend::userName() const {
-    QString u = qEnvironmentVariable("USER");
-    if (u.isEmpty()) u = qEnvironmentVariable("LOGNAME");
-    if (u.isEmpty()) {
-        if (const passwd* pw = getpwuid(getuid()))
-            u = QString::fromUtf8(pw->pw_name);
-    }
-    return u.isEmpty() ? tr("(unknown)") : u;
+    // Identity comes from the uid, never $USER/$LOGNAME: this
+    // name steers pkexec chpasswd (own-password change) and the
+    // SDDM autologin User= line, so an inherited/forged
+    // environment must not be able to aim either at another
+    // account.
+    if (const passwd* pw = getpwuid(getuid());
+        pw && pw->pw_name && pw->pw_name[0])
+        return QString::fromUtf8(pw->pw_name);
+    return tr("(unknown)");
 }
 QString SettingsBackend::homePath() const { return QDir::homePath(); }
 
@@ -3780,11 +3788,49 @@ static QString configBaseDir() {
     return cfg.isEmpty() ? QDir::homePath() + QStringLiteral("/.config")
                          : cfg;
 }
+
+// Test-root gate (S2): GLASS_SETTINGS_*_ROOT hooks exist so the
+// fake-tool harnesses can point system trees (/etc, /sys, /proc,
+// /var, /dev, /usr/share) at fixtures. Honoured ONLY under the
+// real account home (getpwuid, never $HOME) or a temp dir
+// (/tmp, /var/tmp, /dev/shm) -- anywhere else the environment
+// could steer privileged writes (pkexec installs, chpasswd
+// targets, SDDM autologin) at an attacker-chosen tree, so the
+// system path wins. Symlinks are resolved through the deepest
+// existing ancestor so a link under home/temp cannot escape.
+static QString gatedTestRoot(const char* envName,
+                             const QString& systemPath) {
+    const QString env = qEnvironmentVariable(envName);
+    if (env.isEmpty() || !env.startsWith(QLatin1Char('/')))
+        return systemPath;
+    QString resolved = QDir::cleanPath(env);
+    QString tail;
+    while (!QFileInfo::exists(resolved)) {
+        const int slash = resolved.lastIndexOf(QLatin1Char('/'));
+        if (slash <= 0) return systemPath;
+        tail = resolved.mid(slash) + tail;
+        resolved = resolved.left(slash);
+    }
+    const QString canon = QFileInfo(resolved).canonicalFilePath();
+    if (canon.isEmpty()) return systemPath;
+    resolved = QDir::cleanPath(canon + tail);
+    QStringList allowed{QStringLiteral("/tmp"),
+                        QStringLiteral("/var/tmp"),
+                        QStringLiteral("/dev/shm")};
+    if (const passwd* pw = getpwuid(getuid());
+        pw && pw->pw_dir && pw->pw_dir[0])
+        allowed.append(QDir::cleanPath(
+            QString::fromUtf8(pw->pw_dir)));
+    for (const QString& base : allowed)
+        if (resolved == base
+            || resolved.startsWith(base + QLatin1Char('/')))
+            return resolved;
+    return systemPath;
+}
+
 static QString sysRootDir() {
-    // Test hook (inert when unset, like the QA deep links): lets the
-    // fake-tool harness point sysfs reads at a temp tree.
-    const QString env = qEnvironmentVariable("GLASS_SETTINGS_SYS_ROOT");
-    return env.isEmpty() ? QStringLiteral("/sys") : env;
+    return gatedTestRoot("GLASS_SETTINGS_SYS_ROOT",
+                         QStringLiteral("/sys"));
 }
 // Wi-Fi administrator requirements live in one polkit rules file
 // Settings owns outright. Only checked actions get a rule (they
@@ -5116,6 +5162,7 @@ void SettingsBackend::setHotspot(bool on) {
     }
     m_networkBusy = true; m_networkError.clear(); emit networkChanged();
     QStringList args;
+    QString hotspotPw;
     if (!on) {
         args = {QStringLiteral("connection"), QStringLiteral("down"),
                 QStringLiteral("uuid"), m_hotspotUuid};
@@ -5131,12 +5178,14 @@ void SettingsBackend::setHotspot(bool on) {
         for (int i = 0; i < 12; ++i)
             pw += QLatin1Char(chars[QRandomGenerator::global()
                                         ->bounded(int(sizeof(chars) - 1))]);
-        args = {QStringLiteral("device"), QStringLiteral("wifi"),
+        // Generated password on stdin via --ask, never argv.
+        hotspotPw = pw;
+        args = {QStringLiteral("--ask"),
+                QStringLiteral("device"), QStringLiteral("wifi"),
                 QStringLiteral("hotspot"),
                 QStringLiteral("ifname"), m_wifiDevice,
                 QStringLiteral("ssid"),
-                hostName() + QStringLiteral("-Vision"),
-                QStringLiteral("password"), pw};
+                hostName() + QStringLiteral("-Vision")};
     }
     run(QStringLiteral("nmcli"), args, 30000, kNmHint,
         [this, on](const CmdResult& r) {
@@ -5153,7 +5202,8 @@ void SettingsBackend::setHotspot(bool on) {
             emit networkChanged();
             refreshWifi(false);
         });
-    });
+    }, hotspotPw.isEmpty() ? QByteArray()
+                           : hotspotPw.toUtf8() + '\n');
 }
 void SettingsBackend::setHotspotBand(const QString& label) {
     // Band lives on the Hotspot profile; before the first hotspot
@@ -8190,10 +8240,9 @@ QString SettingsBackend::diskEncryption() const {
     if (rootSource.startsWith(QStringLiteral("/dev/mapper/"))
         || rootSource.startsWith(QStringLiteral("/dev/dm-")))
         return tr("On (root volume is on device-mapper/LUKS)");
-    const QString etcEnv =
-        qEnvironmentVariable("GLASS_SETTINGS_ETC_ROOT");
     const QString crypttab = readTextFile(
-        (etcEnv.isEmpty() ? QStringLiteral("/etc") : etcEnv)
+        gatedTestRoot("GLASS_SETTINGS_ETC_ROOT",
+                      QStringLiteral("/etc"))
         + QStringLiteral("/crypttab"));
     for (const QString& line : crypttab.split(QLatin1Char('\n')))
         if (!line.trimmed().isEmpty()
@@ -9510,10 +9559,8 @@ void SettingsBackend::openHelp() {
 // rest of the backend: writes settle on a re-read, failures surface
 // the tool's exact stderr, unknowns are never shown as off.
 static QString etcRootDir() {
-    // Test hook (inert when unset, like GLASS_SETTINGS_SYS_ROOT):
-    // lets the fake-tool harness point /etc writes at a temp tree.
-    const QString env = qEnvironmentVariable("GLASS_SETTINGS_ETC_ROOT");
-    return env.isEmpty() ? QStringLiteral("/etc") : env;
+    return gatedTestRoot("GLASS_SETTINGS_ETC_ROOT",
+                         QStringLiteral("/etc"));
 }
 static const QString kPkexecHint = QStringLiteral(
     "Install polkit (it is in the Vision package list) so Settings "
@@ -12731,9 +12778,8 @@ void SettingsBackend::readEnergyByApp() {
     // CPU time per program from /proc/<pid>/stat (utime+stime,
     // USER_HZ=100 on Linux). This is a CPU-time ranking, not a
     // watt meter — the pane detail says exactly that.
-    QString procRoot =
-        qEnvironmentVariable("GLASS_SETTINGS_PROC_ROOT");
-    if (procRoot.isEmpty()) procRoot = QStringLiteral("/proc");
+    const QString procRoot = gatedTestRoot(
+        "GLASS_SETTINGS_PROC_ROOT", QStringLiteral("/proc"));
     QMap<QString, qint64> ticks;
     const QStringList entries = QDir(procRoot).entryList(
         QDir::Dirs | QDir::NoDotAndDotDot);
@@ -14183,7 +14229,7 @@ void SettingsBackend::applyAppLimit() {
         "if [ \"$saved\" != \"$today\" ]; then\n"
         "  minutes=0; notified=0\n"
         "fi\n"
-        "idle=$(\"%4\" show-user \"$USER\" -p IdleHint "
+        "idle=$(\"%4\" show-user \"$(id -un)\" -p IdleHint "
         "--value 2>/dev/null)\n"
         "if [ \"$idle\" != \"yes\" ]; then\n"
         "  minutes=$((minutes + 1))\n"

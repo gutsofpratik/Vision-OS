@@ -21,6 +21,7 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusConnection>
+#include <QDBusUnixFileDescriptor>
 #include <QFileInfo>
 #ifdef __linux__
 #include <cerrno>
@@ -29,11 +30,13 @@
 #include <sys/ioctl.h>
 #include <unistd.h>
 #endif
+#ifdef __linux__
+#include <pwd.h> // getpwuid identity (never $USER)
+#endif
 #ifdef GLASS_HAVE_PAM
 #include <security/pam_appl.h>
 #include <cstdlib>
 #include <string.h> // strdup for PAM responses
-#include <pwd.h>
 #include <thread>
 #include <unistd.h>
 #endif
@@ -142,7 +145,45 @@ SystemController::SystemController(QObject* p):QObject(p){
                     QStringLiteral("org.freedesktop.login1.Manager"),
                     QStringLiteral("PrepareForSleep"), this,
                     SLOT(onPrepareForSleep(bool)));
+        acquireSleepInhibitor();
     }
+}
+void SystemController::acquireSleepInhibitor(){
+    if(m_sleepInhibitFd>=0) return;
+    QDBusMessage call=QDBusMessage::createMethodCall(
+        QStringLiteral("org.freedesktop.login1"),
+        QStringLiteral("/org/freedesktop/login1"),
+        QStringLiteral("org.freedesktop.login1.Manager"),
+        QStringLiteral("Inhibit"));
+    call<<QStringLiteral("sleep")<<QStringLiteral("Vision Shell")
+        <<QStringLiteral("Lock the screen before sleep")
+        <<QStringLiteral("delay");
+    auto* watcher=new QDBusPendingCallWatcher(
+        QDBusConnection::systemBus().asyncCall(call),this);
+    connect(watcher,&QDBusPendingCallWatcher::finished,this,
+            [this,watcher]{
+        watcher->deleteLater();
+        const QDBusMessage reply=watcher->reply();
+        if(reply.type()!=QDBusMessage::ReplyMessage
+           ||reply.arguments().isEmpty())
+            return; // no inhibitor: PrepareForSleep still locks,
+                    // suspend just is not delayed for it
+        const QDBusUnixFileDescriptor fd=
+            reply.arguments().first()
+                .value<QDBusUnixFileDescriptor>();
+#ifdef __linux__
+        if(fd.isValid()&&m_sleepInhibitFd<0&&!m_sleepPreparing)
+            m_sleepInhibitFd=::dup(fd.fileDescriptor());
+        // Late reply during PrepareForSleep: fd closes with the
+        // descriptor, reacquired on resume instead.
+#endif
+    });
+}
+void SystemController::releaseSleepInhibitor(){
+#ifdef __linux__
+    if(m_sleepInhibitFd>=0){ ::close(m_sleepInhibitFd);
+                             m_sleepInhibitFd=-1; }
+#endif
 }
 void SystemController::onLogindLock(){ emit lockRequested(); }
 void SystemController::setLockedHint(bool locked){
@@ -159,6 +200,7 @@ SystemController::~SystemController(){
     m_keyNotifiers.clear();
     if(m_inhibit){ m_inhibit->kill(); m_inhibit->waitForFinished(500); }
     if(m_dictProc){ m_dictProc->kill(); m_dictProc->waitForFinished(500); }
+    releaseSleepInhibitor();
 #ifdef __linux__
     for(int fd:m_evdevFds) ::close(fd);
     for(int fd:m_keyFds) ::close(fd);
@@ -479,9 +521,13 @@ void SystemController::checkDevices(){
     }
     // Removable mounts (udisks2 layout).
     QStringList mountNow;
-    const QString user=qEnvironmentVariable("USER");
-    for(const QString& base:{QStringLiteral("/run/media/")+user,
-                             QStringLiteral("/media/")+user})
+    const QString user=userName(); // uid identity, never $USER
+    // No passwd entry: scan nothing rather than every account's
+    // /run/media/ directory.
+    const QStringList bases=user.isEmpty()?QStringList()
+        :QStringList{QStringLiteral("/run/media/")+user,
+                     QStringLiteral("/media/")+user};
+    for(const QString& base:bases)
         for(const QString& e:QDir(base).entryList(
                 QDir::Dirs|QDir::NoDotAndDotDot,QDir::NoSort))
             mountNow<<base+QLatin1Char('/')+e;
@@ -1747,7 +1793,9 @@ bool SystemController::lockSession(){
     return true;
 }
 void SystemController::onPrepareForSleep(bool sleeping){
-    if(!sleeping) return;
+    if(!sleeping){ m_sleepPreparing=false;
+                   acquireSleepInhibitor(); return; }
+    m_sleepPreparing=true;
     // Settings > Lock Screen > Require password writes
     // ~/.config/kscreenlockerrc [Daemon] LockOnResume (absent =
     // on, matching the Settings read default). LockGrace is the
@@ -1761,13 +1809,23 @@ void SystemController::onPrepareForSleep(bool sleeping){
         QStringLiteral("true")).toString().toLower();
     if(v==QStringLiteral("true")||v==QStringLiteral("1"))
         emit lockRequested();
+    // Lock surface raised (or not required): drop the delay
+    // inhibitor so suspend proceeds now instead of waiting out
+    // logind's InhibitDelayMaxSec.
+    releaseSleepInhibitor();
 }
 QString SystemController::userName() const {
-#ifdef GLASS_HAVE_PAM
-    if(const passwd* pw=getpwuid(getuid()); pw&&pw->pw_name)
+    // Identity from the uid, never $USER/$LOGNAME: the lock
+    // screen authenticates this name via PAM and /run/media/<user>
+    // is scanned from it, so a forged environment must not aim
+    // either at another account. Empty when the uid has no
+    // passwd entry (QML falls back; PAM refuses).
+#ifdef __linux__
+    if(const passwd* pw=getpwuid(getuid());
+       pw&&pw->pw_name&&pw->pw_name[0])
         return QString::fromUtf8(pw->pw_name);
 #endif
-    return qEnvironmentVariable("USER");
+    return QString();
 }
 bool SystemController::playEarcon(const QString& kind){
     auto pref=[](const char* key,const QVariant& fb){

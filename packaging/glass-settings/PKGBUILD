@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-settings && makepkg -f
 pkgname=glass-settings
 pkgver=0.1.0
-pkgrel=33
+pkgrel=34
 pkgdesc="Vision OS Settings: System-Settings-like panes with search-to-row"
 arch=('x86_64')
 url="https://openhorizonlab.org"

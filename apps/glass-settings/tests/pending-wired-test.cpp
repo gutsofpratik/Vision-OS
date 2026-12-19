@@ -14,7 +14,10 @@
 #include <QGuiApplication>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QRegularExpression>
 #include <cstdio>
+#include <pwd.h>
+#include <unistd.h>
 
 static int failures = 0;
 static int checks = 0;
@@ -50,6 +53,17 @@ int main(int argc, char* argv[]) {
     const QString bin = qEnvironmentVariable("PENDING_TEST_BIN");
     const QString var = qEnvironmentVariable(
         "GLASS_SETTINGS_VAR_ROOT");
+    // Family dir identity is the uid's passwd name, never $USER
+    // (the harness exports USER=tester to prove it is ignored).
+    QString famUser;
+    if (const passwd* pw = getpwuid(getuid());
+        pw && pw->pw_name && pw->pw_name[0])
+        famUser = QString::fromUtf8(pw->pw_name);
+    if (famUser.isEmpty())
+        famUser = QStringLiteral("uid%1").arg(
+            static_cast<uint>(::getuid()));
+    famUser.replace(QRegularExpression(
+        QStringLiteral("[^A-Za-z0-9._-]")), QStringLiteral("-"));
     const QString docs = home + QStringLiteral("/Documents");
 
     // Fixtures: whisper model, Firefox + Chromium profiles
@@ -185,7 +199,7 @@ int main(int argc, char* argv[]) {
     // Family location: shared dir + file for local accounts.
     b.setFamilyLocationSharing(true);
     const QString sharedFile =
-        var + "/lib/vision/family/tester/location.json";
+        var + "/lib/vision/family/" + famUser + "/location.json";
     check(b.familyLocationSharing() && b.error().isEmpty(),
           "family location on: reads on");
     check(readFile(sharedFile).contains("\"latitude\": 18.52"),
@@ -274,14 +288,14 @@ int main(int argc, char* argv[]) {
     // files other accounts (and Store) read; off removes.
     b.setFamilyPurchaseSharing(true);
     const QString purchasesFile =
-        var + "/lib/vision/family/tester/purchases.json";
+        var + "/lib/vision/family/" + famUser + "/purchases.json";
     check(b.familyPurchaseSharing() && b.error().isEmpty()
               && readFile(purchasesFile)
                      .contains("org.example.App"),
           "purchase sharing on: app library shared");
     b.setFamilySubscriptionSharing(true);
     const QString subsFile =
-        var + "/lib/vision/family/tester/subscriptions.json";
+        var + "/lib/vision/family/" + famUser + "/subscriptions.json";
     check(b.familySubscriptionSharing() && b.error().isEmpty()
               && readFile(subsFile).contains("flathub"),
           "subscription sharing on: remotes shared");

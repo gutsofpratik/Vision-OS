@@ -15,6 +15,7 @@
 #include <QStandardPaths>
 #include <QSysInfo>
 #include <QVector>
+#include <pwd.h>
 #include <unistd.h>
 
 // See personalinputbackend.h for the store each row writes. The ini
@@ -415,15 +416,53 @@ static QString expandHome(QString path) {
     return path;
 }
 
+
+// Test-root gate (S2): GLASS_SETTINGS_*_ROOT hooks exist so the
+// fake-tool harnesses can point system trees (/etc, /sys, /proc,
+// /var, /dev, /usr/share) at fixtures. Honoured ONLY under the
+// real account home (getpwuid, never $HOME) or a temp dir
+// (/tmp, /var/tmp, /dev/shm) -- anywhere else the environment
+// could steer privileged writes (pkexec installs, chpasswd
+// targets, SDDM autologin) at an attacker-chosen tree, so the
+// system path wins. Symlinks are resolved through the deepest
+// existing ancestor so a link under home/temp cannot escape.
+static QString gatedTestRoot(const char* envName,
+                             const QString& systemPath) {
+    const QString env = qEnvironmentVariable(envName);
+    if (env.isEmpty() || !env.startsWith(QLatin1Char('/')))
+        return systemPath;
+    QString resolved = QDir::cleanPath(env);
+    QString tail;
+    while (!QFileInfo::exists(resolved)) {
+        const int slash = resolved.lastIndexOf(QLatin1Char('/'));
+        if (slash <= 0) return systemPath;
+        tail = resolved.mid(slash) + tail;
+        resolved = resolved.left(slash);
+    }
+    const QString canon = QFileInfo(resolved).canonicalFilePath();
+    if (canon.isEmpty()) return systemPath;
+    resolved = QDir::cleanPath(canon + tail);
+    QStringList allowed{QStringLiteral("/tmp"),
+                        QStringLiteral("/var/tmp"),
+                        QStringLiteral("/dev/shm")};
+    if (const passwd* pw = getpwuid(getuid());
+        pw && pw->pw_dir && pw->pw_dir[0])
+        allowed.append(QDir::cleanPath(
+            QString::fromUtf8(pw->pw_dir)));
+    for (const QString& base : allowed)
+        if (resolved == base
+            || resolved.startsWith(base + QLatin1Char('/')))
+            return resolved;
+    return systemPath;
+}
+
 static QString etcRoot() {
-    // Test hook (inert when unset, same name SettingsBackend uses):
-    // points /etc writes at a temp tree for the fake-tool harness.
-    const QString env = qEnvironmentVariable("GLASS_SETTINGS_ETC_ROOT");
-    return env.isEmpty() ? QStringLiteral("/etc") : env;
+    return gatedTestRoot("GLASS_SETTINGS_ETC_ROOT",
+                         QStringLiteral("/etc"));
 }
 static QString sysRoot() {
-    const QString env = qEnvironmentVariable("GLASS_SETTINGS_SYS_ROOT");
-    return env.isEmpty() ? QStringLiteral("/sys") : env;
+    return gatedTestRoot("GLASS_SETTINGS_SYS_ROOT",
+                         QStringLiteral("/sys"));
 }
 struct SnapshotList {
     bool ok = false;
@@ -722,12 +761,12 @@ static bool userUnitEnabled(const QString& unitFile,
         && out == QStringLiteral("enabled");
 }
 static QString devRoot() {
-    const QString env = qEnvironmentVariable("GLASS_SETTINGS_DEV_ROOT");
-    return env.isEmpty() ? QStringLiteral("/dev") : env;
+    return gatedTestRoot("GLASS_SETTINGS_DEV_ROOT",
+                         QStringLiteral("/dev"));
 }
 static QString varRoot() {
-    const QString env = qEnvironmentVariable("GLASS_SETTINGS_VAR_ROOT");
-    return env.isEmpty() ? QStringLiteral("/var") : env;
+    return gatedTestRoot("GLASS_SETTINGS_VAR_ROOT",
+                         QStringLiteral("/var"));
 }
 // ggml model for whisper-cli, same places the shell dictation
 // looks (read-only here; nothing is downloaded).
@@ -796,8 +835,17 @@ static QVector<CardProfile> cardProfiles() {
     return out;
 }
 static QString familyLocationDir() {
-    QString user = qEnvironmentVariable("USER");
-    if (user.isEmpty()) user = QStringLiteral("user");
+    // Identity from the uid, never $USER: this directory is
+    // created/chowned through pkexec and read by other local
+    // accounts, so a forged environment must not steer it into
+    // another account's family folder.
+    QString user;
+    if (const passwd* pw = getpwuid(getuid());
+        pw && pw->pw_name && pw->pw_name[0])
+        user = QString::fromUtf8(pw->pw_name);
+    if (user.isEmpty())
+        user = QStringLiteral("uid%1").arg(
+            static_cast<uint>(::getuid()));
     user.replace(QRegularExpression(QStringLiteral("[^A-Za-z0-9._-]")),
                  QStringLiteral("-"));
     return varRoot() + QStringLiteral("/lib/vision/family/") + user;
@@ -942,8 +990,9 @@ void PersonalInputBackend::readAll() {
 
     // Test hook (inert when unset): point dictionary checks at a
     // fixture tree instead of /usr/share.
-    QString share = qEnvironmentVariable("GLASS_SETTINGS_SHARE_ROOT");
-    if (share.isEmpty()) share = QStringLiteral("/usr/share");
+    const QString share = gatedTestRoot(
+        "GLASS_SETTINGS_SHARE_ROOT",
+        QStringLiteral("/usr/share"));
     auto dictState = [&share](const QStringList& names) {
         for (const QString& n : names)
             if (QFile::exists(share + QStringLiteral("/hunspell/") + n))
@@ -1670,9 +1719,9 @@ void PersonalInputBackend::readAll() {
     // process may be inspected by a debugger. Test hook like
     // the others points /proc at a fixture tree.
     {
-        QString proc = qEnvironmentVariable(
-            "GLASS_SETTINGS_PROC_ROOT");
-        if (proc.isEmpty()) proc = QStringLiteral("/proc");
+        const QString proc = gatedTestRoot(
+            "GLASS_SETTINGS_PROC_ROOT",
+            QStringLiteral("/proc"));
         QFile scope(proc + QStringLiteral(
                         "/sys/kernel/yama/ptrace_scope"));
         m_developerMode = scope.open(QIODevice::ReadOnly)
@@ -1695,9 +1744,9 @@ void PersonalInputBackend::readAll() {
     }
     // Translation languages: tesseract data actually installed.
     {
-        QString share = qEnvironmentVariable(
-            "GLASS_SETTINGS_SHARE_ROOT");
-        if (share.isEmpty()) share = QStringLiteral("/usr/share");
+        const QString share = gatedTestRoot(
+            "GLASS_SETTINGS_SHARE_ROOT",
+            QStringLiteral("/usr/share"));
         QStringList names;
         const QStringList files =
             QDir(share + QStringLiteral("/tessdata"))
@@ -2048,8 +2097,9 @@ void PersonalInputBackend::readAll() {
         QStringLiteral("glass-family-subscriptions.timer"));
     m_fnKeyAction = fnKeyActionRead();
     {
-        QString proc = qEnvironmentVariable("GLASS_SETTINGS_PROC_ROOT");
-        if (proc.isEmpty()) proc = QStringLiteral("/proc");
+        const QString proc = gatedTestRoot(
+            "GLASS_SETTINGS_PROC_ROOT",
+            QStringLiteral("/proc"));
         QFile mounts(proc + QStringLiteral("/mounts"));
         QStringList subvolumes;
         if (mounts.open(QIODevice::ReadOnly)) {
@@ -4218,8 +4268,8 @@ void PersonalInputBackend::setShowWindowsMode(
 
 void PersonalInputBackend::setDeveloperMode(bool on) {
     m_error.clear(); m_status.clear();
-    QString proc = qEnvironmentVariable("GLASS_SETTINGS_PROC_ROOT");
-    if (proc.isEmpty()) proc = QStringLiteral("/proc");
+    const QString proc = gatedTestRoot(
+        "GLASS_SETTINGS_PROC_ROOT", QStringLiteral("/proc"));
     const QString scopePath =
         proc + QStringLiteral("/sys/kernel/yama/ptrace_scope");
     if (!QFile::exists(scopePath)) {
@@ -4509,10 +4559,9 @@ void PersonalInputBackend::setAutoTimeZone(bool on) {
             return;
         }
         // Test hook (inert when unset): zoneinfo tree root.
-        QString zoneinfo =
-            qEnvironmentVariable("GLASS_SETTINGS_ZONEINFO_ROOT");
-        if (zoneinfo.isEmpty())
-            zoneinfo = QStringLiteral("/usr/share/zoneinfo");
+        const QString zoneinfo = gatedTestRoot(
+            "GLASS_SETTINGS_ZONEINFO_ROOT",
+            QStringLiteral("/usr/share/zoneinfo"));
         // The script runs as root from the timer, so it trusts
         // nothing from the network: the reply must be a plain
         // zone name that exists in the zoneinfo tree, and it

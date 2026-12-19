@@ -19,6 +19,10 @@
 #include <QUrl>
 #include <QMap>
 #include <cmath>
+#ifdef __linux__
+#include <pwd.h>
+#include <unistd.h>
+#endif
 #include "glasswallpaper.h"
 // Tiny QSettings bridge for QML (widget layout etc.). Qt.labs.settings is
 // not present in every Qt install we compile against, so persistence goes
@@ -545,9 +549,16 @@ public:
     // which case QML falls back to the account name.
     Q_INVOKABLE QString userFullName() const {
         // Asked on every menu-bar refreshPrefs; /etc/passwd and
-        // $USER do not change under a running session. Stamp-keyed
-        // so an account rename still lands without a restart.
-        const QString user = qEnvironmentVariable("USER");
+        // the uid identity do not change under a running
+        // session. Stamp-keyed so an account rename still lands
+        // without a restart. Identity from getpwuid, never
+        // $USER (a forged env would display another account).
+        QString user;
+#ifdef __linux__
+        if (const passwd* pw = getpwuid(getuid());
+            pw && pw->pw_name)
+            user = QString::fromUtf8(pw->pw_name);
+#endif
         const FileStamp stamp =
             fileStamp(QStringLiteral("/etc/passwd"));
         if (user == m_fullNameUser && stamp == m_fullNameStamp)

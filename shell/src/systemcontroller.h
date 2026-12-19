@@ -341,6 +341,14 @@ private:
     void noteClipboard();
     void pollDesktop();       // MRU Spaces tracker (2s, pref-gated)
     void setPhoneNearby(bool near);
+    // logind delay inhibitor: held so PrepareForSleep(true)
+    // arrives BEFORE suspend and the lock surface is raised
+    // first; released once lockRequested is emitted, letting
+    // suspend proceed; reacquired on resume.
+    void acquireSleepInhibitor();
+    void releaseSleepInhibitor();
+    int m_sleepInhibitFd=-1;
+    bool m_sleepPreparing=false; // drop late Inhibit replies
     void setDictation(const QString& state, const QString& status);
     void finishDictation();   // recorder stopped -> transcribe
     bool startRecording(bool voice); // dictation/voice shared
