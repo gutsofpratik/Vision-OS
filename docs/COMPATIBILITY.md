@@ -94,3 +94,5 @@ Update delegates here.
   AppStream screenshots/ratings, per-app permissions editor, firmware
   (fwupd) surface in the UI (script covers it), timeshift snapshot
   creation wiring.
+
+- `scripts/waydroid-preflight.sh` (read-only): binder device/kernel, GPU render node (Intel iGPU preferred, NVIDIA proprietary unsupported), Wayland session, init state — exit 0 ready / 2 blocked / 3 lane-missing, blockers named before first `waydroid init`.
