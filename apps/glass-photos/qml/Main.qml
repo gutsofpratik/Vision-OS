@@ -90,6 +90,8 @@ GlassWindow {
     property string mergeKeeper: ""      // duplicates merge pending
     property var mergeExtras: []         // confirm in trashDialog
     property string section: "library" // library|collections|favourites|recent|map|videos|screenshots|people|deleted|album|imports|duplicates
+    property string placeKey: ""     // Map: open place ("" = place list)
+    property string placeLabel: ""
     property string browseMode: "all"  // years|months|days|all
     property bool sidebarOpen: true
     property bool slideshow: false
@@ -152,9 +154,13 @@ GlassWindow {
     readonly property bool gridSection: !win.honestSection
         && win.section !== "collections"
         && win.section !== "duplicates"
-    readonly property bool honestSection: win.section === "map" || win.section === "videos"
+        && !(win.section === "map" && win.placeKey.length === 0)
+    readonly property bool honestSection: win.section === "videos"
         || win.section === "people" || win.section === "deleted"
     function setSection(sec, album) {
+        // Entering any section (Map included) starts at its list;
+        // opening a place does not go through setSection.
+        win.placeKey = ""; win.placeLabel = ""
         win.section = sec; win.current = ""
         win.selectedPaths = []; win.anchorPath = ""; win.selected = ""
         if (album !== undefined) Photos.setAlbum(album)
@@ -1061,13 +1067,20 @@ GlassWindow {
                              : win.section === "recent" ? qsTr("Recently Saved")
                              : win.section === "imports" ? qsTr("Imports")
                              : win.section === "screenshots" ? qsTr("Screenshots")
-                             : win.section === "map" ? qsTr("Map")
+                             : win.section === "map"
+                               ? (win.placeKey.length > 0 ? win.placeLabel
+                                                          : qsTr("Map"))
                              : win.section === "videos" ? qsTr("Videos")
                              : win.section === "people" ? qsTr("People & Pets")
                              : win.section === "deleted" ? qsTr("Recently Deleted")
                              : win.section === "duplicates" ? qsTr("Duplicates")
                              : win.albumName
-                        subtitle: win.section === "duplicates"
+                        subtitle: win.section === "map"
+                            && win.placeKey.length === 0
+                            ? qsTr("%1 places · %2 photos with location")
+                                  .arg(Photos.places.length)
+                                  .arg(Photos.locatedCount)
+                            : win.section === "duplicates"
                             ? (Photos.duplicatesState === "scanning"
                                ? qsTr("Scanning…")
                                : Photos.duplicateExtraCount > 0
@@ -1087,9 +1100,19 @@ GlassWindow {
                         visible: !win.honestSection
                                  && win.section !== "collections"
                                  && win.section !== "duplicates"
+                                 && !(win.section === "map"
+                                      && win.placeKey.length === 0)
                         anchors.right: parent.right; anchors.rightMargin: 14
                         anchors.verticalCenter: parent.verticalCenter
                         spacing: 8
+                        GlassButton { label: qsTr("‹ Places")
+                            visible: win.section === "map"
+                                     && win.placeKey.length > 0
+                            onClicked: { win.placeKey = ""
+                                         win.placeLabel = ""
+                                         Photos.setAlbum("")
+                                         win.clearSelection()
+                                         win.rebuildRows() } }
                         // Multi-selection actions replace sort/zoom
                         // (header width is finite at minimum size).
                         Row { visible: win.multiSelected; spacing: 8
@@ -1176,7 +1199,10 @@ GlassWindow {
                         onClicked: Photos.refresh() } }
                 // Honest pinned sections with no backend yet
                 EmptyState { anchors.centerIn: parent
-                    visible: !win.current && win.honestSection
+                    visible: !win.current && (win.honestSection
+                        || (win.section === "map"
+                            && win.placeKey.length === 0
+                            && Photos.places.length === 0))
                     icon: win.section === "map" ? "map"
                         : win.section === "videos" ? "video"
                         : win.section === "people" ? "people" : "trash"
@@ -1185,7 +1211,7 @@ GlassWindow {
                          : win.section === "people" ? qsTr("People & Pets")
                          : qsTr("Recently Deleted")
                     detail: win.section === "map"
-                        ? qsTr("Photos here don't carry location data, so there's nothing to place on a map.")
+                        ? qsTr("None of your photos carry GPS location data, so there are no places to show. Nothing is placed by guesswork.")
                         : win.section === "videos"
                         ? qsTr("Videos in Pictures aren't shown in Photos yet.")
                         : win.section === "people"
@@ -1415,9 +1441,70 @@ GlassWindow {
                                                 trashDialog.open() } } } } } } }
                 }
 
+                // Map place list: real GPS places (centroid label,
+                // count, cover). No tiles, no invented names.
+                Flickable {
+                    visible: !win.current && win.section === "map"
+                             && win.placeKey.length === 0
+                             && Photos.places.length > 0
+                    anchors.fill: parent
+                    anchors.topMargin: gridHeader.visible ? 70 : 10
+                    clip: true
+                    contentHeight: placeGrid.implicitHeight + 64
+                    Column { x: 20; y: 8; width: gridArea.width - 40
+                             spacing: 14
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               text: qsTr("Places are grouped from the GPS location in your photos (about 1 km each). Photos without location data aren't shown here, and no map tiles are downloaded.") }
+                        Grid { id: placeGrid; spacing: 20
+                            columns: Math.max(1, Math.floor((gridArea.width - 40) / 208))
+                            readonly property real cellW:
+                                (gridArea.width - 40
+                                 - (columns - 1) * spacing) / columns
+                            Repeater { model: Photos.places
+                                delegate: Column { id: placeCard
+                                    required property var modelData
+                                    width: placeGrid.cellW; spacing: 8
+                                    Rectangle { width: parent.width
+                                                height: parent.width * 0.745
+                                                radius: 12; clip: true
+                                                color: Theme.capsule
+                                                border.width: 1
+                                                border.color: Theme.hairline
+                                                activeFocusOnTab: true
+                                                Accessible.role: Accessible.Button
+                                                Accessible.name: placeCard.modelData.label
+                                                Keys.onReturnPressed: placeArea.clicked(null)
+                                                Keys.onSpacePressed: placeArea.clicked(null)
+                                        Image { anchors.fill: parent
+                                            fillMode: Image.PreserveAspectCrop
+                                            asynchronous: true
+                                            source: placeCard.modelData.cover
+                                                ? "file://" + placeCard.modelData.cover : "" }
+                                        MouseArea { id: placeArea
+                                            anchors.fill: parent
+                                            onClicked: {
+                                                win.placeKey = placeCard.modelData.key
+                                                win.placeLabel = placeCard.modelData.label
+                                                win.clearSelection()
+                                                Photos.setAlbum("place:" + placeCard.modelData.key)
+                                                win.rebuildRows() } } }
+                                    Text { width: parent.width
+                                           elide: Text.ElideRight
+                                           text: placeCard.modelData.label
+                                           color: Theme.text
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.fontSize
+                                           font.weight: Font.DemiBold }
+                                    Text { width: parent.width
+                                           text: qsTr("%1 photos").arg(placeCard.modelData.count)
+                                           color: Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.callout } } } } } }
                 Flickable {
                     id: gridFlick
-                    visible: !win.current && win.rows.length > 0 && win.section !== "collections" && win.section !== "duplicates" && !win.honestSection
+                    visible: !win.current && win.rows.length > 0 && win.section !== "collections" && win.section !== "duplicates" && !win.honestSection && !(win.section === "map" && win.placeKey.length === 0)
                     anchors.fill: parent
                     anchors.topMargin: gridHeader.visible ? 70 : 10
                     clip: true
