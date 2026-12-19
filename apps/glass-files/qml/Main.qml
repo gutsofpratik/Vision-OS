@@ -296,6 +296,18 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
+        // Screenshot QA hooks (inert in normal use, Music precedent):
+        // --view=icons|columns|gallery|list, --qa-select=<row>.
+        var args = Qt.application.arguments
+        var qaRow = -1
+        for (var i = 0; i < args.length; i++) {
+            if (args[i].indexOf("--view=") === 0)
+                Files.viewMode = args[i].substring(7)
+            else if (args[i].indexOf("--qa-select=") === 0)
+                qaRow = parseInt(args[i].substring(12))
+        }
+        if (qaRow >= 0) Qt.callLater(function() {
+            pane1.qaSelect(qaRow) })
     }
     // Search pill: magnifier + capsule field (toolbar right, mac grammar).
     component SearchPill: Rectangle {

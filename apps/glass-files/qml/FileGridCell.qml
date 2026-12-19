@@ -52,8 +52,30 @@ Rectangle {
     Column { anchors.fill: parent
         anchors.margins: cell.contentMargin
         spacing: cell.contentSpacing
-        Item { width: parent.width; height: cell.thumbHeight
-            Rectangle { anchors.fill: parent; visible: cell.isImage
+        Item { id: thumbBox; width: parent.width
+               height: cell.thumbHeight
+            // Frame hugs the painted image in Fit mode (Icons): a
+            // full-cell frame left portrait thumbnails as a narrow
+            // pillar inside a wide empty bordered slab. Crop mode
+            // (Gallery) fills the frame by design.
+            Rectangle { id: thumbFrame
+                        anchors.centerIn: parent
+                        visible: cell.isImage
+                        readonly property real aspect:
+                            thumb.implicitHeight > 0
+                                ? thumb.implicitWidth
+                                  / thumb.implicitHeight : 0
+                        width: cell.imageFillMode
+                                   === Image.PreserveAspectCrop
+                               || aspect <= 0
+                               ? parent.width
+                               : Math.min(parent.width,
+                                          parent.height * aspect)
+                        height: cell.imageFillMode
+                                    === Image.PreserveAspectCrop
+                                || aspect <= 0
+                                ? parent.height
+                                : width / aspect
                         radius: Theme.radiusMedia; clip: true
                         color: "transparent"
                         border.width: 1; border.color: Theme.hairline
@@ -81,7 +103,7 @@ Rectangle {
             color: Theme.text
             font.family: Theme.font; font.pixelSize: Theme.subhead
             horizontalAlignment: Text.AlignHCenter
-            elide: Text.ElideMiddle; maximumLineCount: 2
+            elide: Text.ElideRight; maximumLineCount: 2
             wrapMode: Text.Wrap }
         Item { width: parent.width; height: 9
             TagDots { anchors.horizontalCenter: parent.horizontalCenter

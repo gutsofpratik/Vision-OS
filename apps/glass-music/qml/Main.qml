@@ -98,6 +98,15 @@ GlassWindow {
         // Screenshot QA hooks (inert in normal use, Calculator precedent).
         var args = Qt.application.arguments
         if (args.indexOf("--now-playing") >= 0) win.nowPlaying = true
+        for (var i = 0; i < args.length; i++) {
+            if (args[i].indexOf("--view=") === 0) {
+                var v = args[i].substring(7)
+                if (["home","songs","albums","artists","genres",
+                     "composers","favourites","recent",
+                     "allplaylists"].indexOf(v) >= 0)
+                    win.view = v
+            }
+        }
         if (args.indexOf("--mini") >= 0) win.toggleMini()
         if (args.indexOf("--mini-large") >= 0) {
             if (!win.mini) win.toggleMini()
@@ -1636,10 +1645,14 @@ GlassWindow {
                                 Keys.onReturnPressed: open()
                                 Keys.onEnterPressed: open()
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("%1 by %2, %3 track(s)")
-                                    .arg(modelData.name)
-                                    .arg(modelData.artist)
-                                    .arg(modelData.count)
+                                Accessible.name: modelData.count === 1
+                                    ? qsTr("%1 by %2, 1 track")
+                                        .arg(modelData.name)
+                                        .arg(modelData.artist)
+                                    : qsTr("%1 by %2, %3 tracks")
+                                        .arg(modelData.name)
+                                        .arg(modelData.artist)
+                                        .arg(modelData.count)
                                 Accessible.onPressAction: open()
                                 Artwork {
                                     width: parent.width
@@ -1674,9 +1687,12 @@ GlassWindow {
                                        font.pixelSize: Theme.fontSize
                                        font.weight: Font.DemiBold }
                                 Text { width: parent.width
-                                       text: qsTr("%1 · %2 track(s)")
-                                                 .arg(albumCard.modelData.artist)
-                                                 .arg(albumCard.modelData.count)
+                                       text: albumCard.modelData.count === 1
+                                                 ? qsTr("%1 · 1 track")
+                                                     .arg(albumCard.modelData.artist)
+                                                 : qsTr("%1 · %2 tracks")
+                                                     .arg(albumCard.modelData.artist)
+                                                     .arg(albumCard.modelData.count)
                                        elide: Text.ElideRight
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout }
@@ -1752,9 +1768,15 @@ GlassWindow {
                                            font.weight: Font.DemiBold }
                                     Text { width: parent.width
                                            elide: Text.ElideRight
-                                           text: qsTr("%1 album(s) · %2 track(s)")
-                                                     .arg(artistRow.modelData.albumCount)
-                                                     .arg(artistRow.modelData.count)
+                                           text: (artistRow.modelData.albumCount === 1
+                                                      ? qsTr("1 album")
+                                                      : qsTr("%1 albums")
+                                                          .arg(artistRow.modelData.albumCount))
+                                                 + " · "
+                                                 + (artistRow.modelData.count === 1
+                                                      ? qsTr("1 track")
+                                                      : qsTr("%1 tracks")
+                                                          .arg(artistRow.modelData.count))
                                            color: Theme.muted
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout }

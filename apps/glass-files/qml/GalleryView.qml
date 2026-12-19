@@ -100,7 +100,7 @@ Item {
             required property int index
             view: root; row: index
             width: 144; height: 148
-            thumbHeight: 82; iconSize: 64
+            thumbHeight: 82; iconSize: 76
             contentMargin: 8; contentSpacing: 6
             imageFillMode: Image.PreserveAspectCrop
             sourceWidth: 288; sourceHeight: 168 }
@@ -111,7 +111,7 @@ Item {
     GroupedGrid { id: groupedGrid; anchors.fill: parent
         view: root
         itemWidth: 144; itemHeight: 148
-        thumbHeight: 82; iconSize: 64
+        thumbHeight: 82; iconSize: 76
         contentMargin: 8; contentSpacing: 6
         imageFillMode: Image.PreserveAspectCrop
         sourceWidth: 288; sourceHeight: 168 }

@@ -34,6 +34,16 @@ Item {
         iconView.selectedRows = rows
         gallery.selectedRows = rows
     }
+    // Screenshot QA: select one row the way a click would
+    // (columns drill/preview, grids/list highlight+inspector).
+    function qaSelect(row) {
+        if (model.viewMode === "columns") {
+            const list = model.entriesFor(model.path)
+            if (row >= 0 && row < list.length)
+                columnView.select(0, list[row], 0, row)
+        } else if (row >= 0 && row < model.count)
+            setSelection([row])
+    }
     function selectedPaths() {
         if (model.viewMode === "columns") return columnPaths.slice()
         let out = []
