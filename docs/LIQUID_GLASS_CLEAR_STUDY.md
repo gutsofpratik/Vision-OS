@@ -104,3 +104,12 @@ their menubar rects). Honest limit unchanged: CC/widgets/NC/
 banners/accessibility are all top-right overlays of similar size,
 geometry cannot tell them apart -- their per-card rects need the
 private Glass protocol / exposed surface identity. VM verdict owed.
+Batch Dec 19 (next): per-rect refraction hygiene. Overlays now
+publish an empty rect set on close (CC/widgets/notifications/
+accessibility/search/launcher/banners) so stale pill rects cannot
+bend the next surface; shell validates rects (finite, sane size,
+radius clamped to the pill, cap 24) and writes only on change.
+Effect rect cache key is (surface, mtime) -- mtime alone let one
+overlay's rects apply to another sharing a timestamp -- empty
+sets cache too, and the effect re-validates before the shader.
+VM/video verdict owed.

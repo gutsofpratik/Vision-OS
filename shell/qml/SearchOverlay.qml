@@ -27,7 +27,9 @@ Window {
         SpringAnimation { spring: Theme.springPanel
         damping: Theme.springDamping; epsilon: 0.25 } }
     property bool primed: true
-    onOpenChanged: { if (win.open) rectTimer.restart()
+    onOpenChanged: { if (!win.open)
+                         ShellPrefs.publishGlassRects("search", [])
+                     if (win.open) rectTimer.restart()
                      if (win.open
                           && ShellState.pendingSearchText.length > 0) {
                        field.text = ShellState.pendingSearchText

@@ -77,6 +77,7 @@ Window {
     }
     onOpenChanged: if (win.open) { win.refreshClock(); win.refreshWeather();
                                    rectTimer.restart() }
+                   else ShellPrefs.publishGlassRects("widgets", [])
 
     // Per-card refraction: publish floating card rects so the
     // effect bends at each card edge, not the window edge

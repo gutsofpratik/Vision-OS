@@ -74,6 +74,7 @@ Window {
     }
     Timer { id: pillTimer; interval: 350; onTriggered: win.publishPills() }
     onOpenChanged: if (win.open) pillTimer.restart()
+                   else ShellPrefs.publishGlassRects("controlcentre", [])
     onHeightChanged: pillTimer.restart()
     property bool showNearby: true
     property bool showStage: true

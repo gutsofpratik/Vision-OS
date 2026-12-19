@@ -78,6 +78,7 @@ Window {
             hideTimer.stop()
             win.surfaceVisible = true
         } else if (win.surfaceVisible) {
+            ShellPrefs.publishGlassRects("banners", [])
             hideTimer.restart()
         }
     }

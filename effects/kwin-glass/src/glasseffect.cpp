@@ -745,15 +745,28 @@ void GlassEffect::refreshPillRects(SurfaceKind kind)
         : kind == SurfaceKind::Notifications ? "notifications"
         : kind == SurfaceKind::Accessibility ? "accessibility"
         : kind == SurfaceKind::Banners ? "banners" : nullptr;
-    if (!name) { m_pillRects.clear(); m_pillRadii.clear(); return; }
+    if (!name) {
+        m_pillRects.clear(); m_pillRadii.clear();
+        m_pillRectsName.clear(); m_pillRectsMtime = QDateTime();
+        return;
+    }
     const QString path = QStandardPaths::writableLocation(
         QStandardPaths::ConfigLocation)
         + QStringLiteral("/GlassOS/glass-rects-")
         + QLatin1String(name) + QStringLiteral(".json");
     const QFileInfo info(path);
-    if (!info.exists()) { m_pillRects.clear(); m_pillRadii.clear(); return; }
-    if (info.lastModified() == m_pillRectsMtime && !m_pillRects.empty())
+    if (!info.exists()) {
+        m_pillRects.clear(); m_pillRadii.clear();
+        m_pillRectsName.clear(); m_pillRectsMtime = QDateTime();
         return;
+    }
+    // Cache key is (surface, mtime): mtime alone let one overlay's
+    // rects bend another surface when both files shared a timestamp,
+    // and an empty (closed) set must cache too, not re-read per frame.
+    if (m_pillRectsName == QLatin1String(name)
+        && info.lastModified() == m_pillRectsMtime)
+        return;
+    m_pillRectsName = QString::fromLatin1(name);
     m_pillRectsMtime = info.lastModified();
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) return;
@@ -762,9 +775,19 @@ void GlassEffect::refreshPillRects(SurfaceKind kind)
     for (const QJsonValue &v : arr) {
         const QJsonArray r = v.toArray();
         if (r.size() != 5 || m_pillRects.size() >= 24) continue;
-        m_pillRects.emplace_back(r[0].toDouble(), r[1].toDouble(),
-                                 r[2].toDouble(), r[3].toDouble());
-        m_pillRadii.push_back(float(r[4].toDouble()));
+        const double x = r[0].toDouble(), y = r[1].toDouble();
+        const double w = r[2].toDouble(), h = r[3].toDouble();
+        const double rad = r[4].toDouble();
+        // Never feed the shader a NaN/degenerate SDF: one bad rect
+        // would bend (or blank) the whole Clear surface.
+        if (!std::isfinite(x) || !std::isfinite(y)
+            || !std::isfinite(w) || !std::isfinite(h)
+            || !std::isfinite(rad) || w <= 4 || h <= 4
+            || w > 10000 || h > 10000)
+            continue;
+        m_pillRects.emplace_back(x, y, w, h);
+        m_pillRadii.push_back(float(
+            std::clamp(rad, 0.0, std::min(w, h) / 2.0)));
     }
 }
 

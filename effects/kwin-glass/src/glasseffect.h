@@ -151,6 +151,7 @@ private:
     std::vector<QRectF> m_pillRects;
     std::vector<float> m_pillRadii;
     QDateTime m_pillRectsMtime;
+    QString m_pillRectsName; // cache key: name + mtime (see cpp)
     void refreshPillRects(SurfaceKind kind);
     bool m_loggedRender = false;   // one-shot diagnostics (VM evidence)
     bool m_loggedCoverageFail = false;

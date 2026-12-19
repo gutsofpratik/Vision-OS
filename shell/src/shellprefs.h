@@ -15,6 +15,8 @@
 #include <QColor>
 #include <QImage>
 #include <QUrl>
+#include <QMap>
+#include <cmath>
 #include "glasswallpaper.h"
 // Tiny QSettings bridge for QML (widget layout etc.). Qt.labs.settings is
 // not present in every Qt install we compile against, so persistence goes
@@ -75,15 +77,31 @@ public:
         QJsonArray arr;
         for (const QVariant& v : rects) {
             const QVariantList r = v.toList();
-            if (r.size() != 5) continue;
-            QJsonArray row;
-            for (const QVariant& n : r) row.append(n.toDouble());
-            arr.append(row);
+            if (r.size() != 5 || arr.size() >= 24) continue;
+            const double x = r[0].toDouble(), y = r[1].toDouble();
+            const double w = r[2].toDouble(), h = r[3].toDouble();
+            double rad = r[4].toDouble();
+            // A NaN/degenerate rect would poison the shader SDF for
+            // the whole surface; drop it here, clamp the corner to
+            // the pill it describes.
+            if (!std::isfinite(x) || !std::isfinite(y)
+                || !std::isfinite(w) || !std::isfinite(h)
+                || !std::isfinite(rad) || w <= 4 || h <= 4
+                || w > 10000 || h > 10000)
+                continue;
+            rad = qBound(0.0, rad, qMin(w, h) / 2.0);
+            arr.append(QJsonArray{x, y, w, h, rad});
         }
+        const QByteArray json =
+            QJsonDocument(arr).toJson(QJsonDocument::Compact);
+        // Write-on-change: timers re-publish identical rects, and
+        // every rewrite churns the effect's mtime cache.
+        if (m_lastRectJson.value(name) == json) return;
+        m_lastRectJson.insert(name, json);
         QSaveFile f(dir + QStringLiteral("/glass-rects-") + name
                     + QStringLiteral(".json"));
         if (f.open(QIODevice::WriteOnly)) {
-            f.write(QJsonDocument(arr).toJson(QJsonDocument::Compact));
+            f.write(json);
             f.commit();
         }
     }
@@ -325,4 +343,5 @@ signals:
     void sharedPrefsChanged();
 private:
     QFileSystemWatcher m_watcher;
+    QMap<QString, QByteArray> m_lastRectJson;
 };

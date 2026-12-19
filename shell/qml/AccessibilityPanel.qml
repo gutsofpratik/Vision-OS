@@ -135,7 +135,8 @@ Window {
             onTriggered: win.scanStep() }
     onSwitchControlChanged: if (!switchControl) {
         scanIndex = -1; scanHold = false }
-    onOpenChanged: { if (!open) scanHold = false
+    onOpenChanged: { if (!open) { scanHold = false
+                     ShellPrefs.publishGlassRects("accessibility", []) }
                      else rectTimer.restart() }
     // Per-rect refraction: the panel plate bends at its own edge
     // (effect reads glass-rects-accessibility.json, Clear study).
