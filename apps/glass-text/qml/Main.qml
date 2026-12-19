@@ -56,6 +56,7 @@ GlassWindow {
         var args = Qt.application.arguments
         for (var i = 1; i < args.length; i++) {
             if (args[i] === "--find") win.findOpen = true
+            else if (args[i] === "--goto") win.openGoTo()
             else if (args[i] === "--prefs") prefsSheet.open()
             else win.openPath(args[i])
         }
@@ -68,6 +69,8 @@ GlassWindow {
     property int current: -1
     property int pendingClose: -1
     property bool findOpen: false
+    property bool gotoOpen: false
+    property string gotoStatus: ""
     property bool matchCase: false
     property string findStatus: ""
     property bool sidebarOpen: true
@@ -269,6 +272,26 @@ GlassWindow {
     function redoEdit() {
         if (win.doc) win.applyHistory(Doc.historyRedo(
             win.doc.id, editor.text, editor.cursorPosition)) }
+    function openGoTo() {
+        win.gotoOpen = true
+        var before = editor.text.substring(0, editor.cursorPosition)
+        gotoField.text = String(before.split("\n").length)
+        win.gotoStatus = qsTr("of %1 lines — 12:5 for a column, +5 / -2 to move")
+            .arg(editor.text.split("\n").length)
+        gotoField.forceActiveFocus(); gotoField.selectAll() }
+    function goToLine() {
+        var r = Doc.goToLineTarget(editor.text, gotoField.text,
+                                   editor.cursorPosition)
+        if (!r.ok) { win.gotoStatus = r.error; return }
+        win.gotoOpen = false
+        // No column given: select the whole line so the landing
+        // spot is unmissable; with a column, place the cursor.
+        if (r.hasColumn) editor.selectAndShow(r.offset, r.offset)
+        else editor.selectAndShow(r.lineStart, r.lineEnd)
+        if (win.current >= 0)
+            win.setStatus(win.current, r.clamped
+                ? qsTr("line %1 of %2 (clamped)").arg(r.line).arg(r.totalLines)
+                : qsTr("line %1 of %2").arg(r.line).arg(r.totalLines)) }
     function cursorLineCol() {
         var before = editor.text.substring(0, editor.cursorPosition)
         var line = before.split("\n").length
@@ -547,7 +570,12 @@ GlassWindow {
                                     ? editor.text.split("\n").length : 0) }
                     Text { color: Theme.muted; font.family: Theme.monoFont
                            font.pixelSize: Theme.subhead
-                           text: win.cursorLineCol() }
+                           text: win.cursorLineCol()
+                        MouseArea { anchors.fill: parent
+                                    cursorShape: Qt.PointingHandCursor
+                            onClicked: win.openGoTo() }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Go to line") }
                     Text { color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: win.language }
@@ -625,6 +653,54 @@ GlassWindow {
                         GlassIconButton { icon: "x"; label: qsTr("Close find")
                             onClicked: win.findOpen = false } } } }
 
+            // Go to Line — floating glass capsule (Ctrl+G, or
+            // click Ln/Col). Same motion grammar as Find.
+            Rectangle { visible: opacity > 0.01; z: 30
+                        opacity: win.gotoOpen ? 1 : 0
+                        scale: win.gotoOpen ? 1 : 0.97
+                        Behavior on opacity { NumberAnimation {
+                            duration: Theme.fadeMs } }
+                        Behavior on scale { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                        anchors.top: parent.top
+                        anchors.topMargin: Theme.toolbarHeight + 48
+                                           + (win.gotoOpen ? 0 : -8)
+                        Behavior on anchors.topMargin { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                        anchors.horizontalCenter: parent.horizontalCenter
+                        width: gotoRow.implicitWidth + 16; height: 46; radius: 23
+                        Behavior on width { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                        color: Theme.sidebarGlass
+                        border.color: Theme.hairline; border.width: 1
+                Row { id: gotoRow; anchors.centerIn: parent; spacing: 8
+                    Text { text: qsTr("Go to line"); color: Theme.text
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           font.weight: Font.DemiBold
+                           anchors.verticalCenter: parent.verticalCenter }
+                    GlassTextField { id: gotoField; width: 110
+                                     placeholder: qsTr("Line[:column]")
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onAccepted: win.goToLine() }
+                    Text { visible: mainArea.width >= 640
+                           width: 260; elide: Text.ElideRight
+                           text: win.gotoStatus; color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter }
+                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                        GlassIconButton { icon: "chevron-right"
+                                          label: qsTr("Go")
+                            onClicked: win.goToLine() }
+                        GlassIconButton { icon: "x"
+                                          label: qsTr("Close go to line")
+                            onClicked: { win.gotoOpen = false
+                                         editor.forceActiveFocus() } } } } }
+
             // Format capsule — floating over the editor.
             Rectangle { z: 20
                         anchors.horizontalCenter: parent.horizontalCenter
@@ -666,8 +742,9 @@ GlassWindow {
                onActivated: { win.findOpen = !win.findOpen
                               if (win.findOpen) findField.forceActiveFocus()
                               else editor.forceActiveFocus() } }
-    Shortcut { sequence: "Escape"; enabled: win.findOpen
-               onActivated: { win.findOpen = false
+    Shortcut { sequence: "Ctrl+G"; onActivated: win.openGoTo() }
+    Shortcut { sequence: "Escape"; enabled: win.findOpen || win.gotoOpen
+               onActivated: { win.findOpen = false; win.gotoOpen = false
                               editor.forceActiveFocus() } }
     Shortcut { sequence: "Ctrl+,"
                onActivated: prefsSheet.open() }
