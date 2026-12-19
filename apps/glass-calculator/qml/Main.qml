@@ -62,6 +62,9 @@ GlassWindow {
     property string toUnit: "mi"
     property string convertResult: ""
     property string convertFormula: ""
+    // Manual currency rates (Convert > Currency): the status line
+    // under the rate editor, refreshed on save/clear/category.
+    property string rateStatus: ""
 
     readonly property int tapeW: showTape ? 248 : 0
     function baseSize() {
@@ -222,7 +225,22 @@ GlassWindow {
         if (c === "Temperature") { win.fromUnit = "°C"; win.toUnit = "°F" }
         if (c === "Mass") { win.fromUnit = "kg"; win.toUnit = "lb" }
         if (c === "Data") { win.fromUnit = "GB"; win.toUnit = "GiB" }
+        if (c === "Currency") { win.fromUnit = "USD"; win.toUnit = "INR"
+                                win.refreshRates() }
         win.doConvert(false)
+    }
+    function refreshRates() {
+        var r = Calc.currencyRates()
+        var parts = []
+        var codes = Calc.currencyCodes()
+        for (var i = 0; i < codes.length; ++i)
+            if (r[codes[i]] !== undefined)
+                parts.push("1 USD = " + Calc.format(r[codes[i]])
+                           + " " + codes[i])
+        win.rateStatus = parts.length === 0
+            ? qsTr("No manual rates saved — currency conversion stays off until you save one. Rates are never fetched.")
+            : qsTr("Saved: %1 (changed %2). Your rates only — never fetched.")
+                  .arg(parts.join(" · ")).arg(Calc.currencyRatesUpdated())
     }
     function doConvert(record) {
         var v = parseFloat(String(convertInput.text).replace(/,/g, ""))
@@ -1075,7 +1093,8 @@ GlassWindow {
                                      label: modelData
                                      selected: win.category === modelData
                                      onTapped: win.setCategory(modelData) } } }
-                Item { width: parent.width; height: 356
+                Item { width: parent.width
+                       height: win.category === "Currency" ? 288 : 356
                     Rectangle { width: (parent.width - 56) / 2; height: parent.height
                                 radius: 16; color: Theme.grouped
                         Column { anchors.fill: parent; anchors.margins: 14; spacing: 8
@@ -1096,7 +1115,8 @@ GlassWindow {
                                             font.weight: Font.Light
                                             onTextChanged: win.doConvert(false)
                                             onAccepted: win.doConvert(true) } }
-                            Flickable { width: parent.width; height: 238; clip: true
+                            Flickable { width: parent.width; clip: true
+                                        height: win.category === "Currency" ? 170 : 238
                                         contentHeight: fromUnits.implicitHeight
                                 Column { id: fromUnits; width: parent.width; spacing: 2
                                     Repeater { model: Calc.units(win.category)
@@ -1154,7 +1174,8 @@ GlassWindow {
                                            ? Theme.largeTitle
                                            : text.length <= 15 ? Theme.title1
                                                                : Theme.title2 } }
-                            Flickable { width: parent.width; height: 238; clip: true
+                            Flickable { width: parent.width; clip: true
+                                        height: win.category === "Currency" ? 170 : 238
                                         contentHeight: toUnits.implicitHeight
                                 Column { id: toUnits; width: parent.width; spacing: 2
                                     Repeater { model: Calc.units(win.category)
@@ -1164,6 +1185,67 @@ GlassWindow {
                                             selected: win.toUnit === modelData
                                             onTapped: { win.toUnit = modelData
                                                         win.doConvert(false) } } } } } } } }
+                Column { visible: win.category === "Currency"
+                         width: parent.width; spacing: 6
+                    Row { spacing: 8
+                        Text { anchors.verticalCenter: parent.verticalCenter
+                               text: qsTr("Your manual rate — 1 USD =")
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.callout }
+                        Rectangle { width: 96; height: 32; radius: 9
+                                    color: Theme.grouped
+                                    border.color: rateValueInput.activeFocus
+                                        ? Theme.accent : Theme.separator
+                                    border.width: 1
+                            TextInput { id: rateValueInput; anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        clip: true; color: Theme.text
+                                        font.family: Theme.font
+                                        font.pixelSize: Theme.callout
+                                        Accessible.name: qsTr("Manual rate value") } }
+                        Rectangle { width: 72; height: 32; radius: 9
+                                    color: Theme.grouped
+                                    border.color: rateCodeInput.activeFocus
+                                        ? Theme.accent : Theme.separator
+                                    border.width: 1
+                            TextInput { id: rateCodeInput; anchors.fill: parent
+                                        anchors.leftMargin: 10
+                                        anchors.rightMargin: 10
+                                        verticalAlignment: TextInput.AlignVCenter
+                                        clip: true; color: Theme.text
+                                        font.family: Theme.font
+                                        font.pixelSize: Theme.callout
+                                        Accessible.name: qsTr("Currency code") }
+                            Text { anchors.left: parent.left
+                                   anchors.leftMargin: 10
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   visible: rateCodeInput.text.length === 0
+                                   text: "INR"; color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout } }
+                        CapsuleBtn { label: qsTr("Save rate")
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onTapped: {
+                                         var code = rateCodeInput.text.trim().toUpperCase()
+                                         var v = parseFloat(rateValueInput.text.replace(/,/g, ""))
+                                         if (Calc.setCurrencyRate(code, v)) {
+                                             win.refreshRates()
+                                             win.doConvert(false)
+                                         } else win.rateStatus = qsTr("Not saved — use a listed code (not USD, the base) and a rate above 0.") } }
+                        CapsuleBtn { label: qsTr("Clear rate")
+                                     anchors.verticalCenter: parent.verticalCenter
+                                     onTapped: {
+                                         var code = rateCodeInput.text.trim().toUpperCase()
+                                         if (Calc.clearCurrencyRate(code)) {
+                                             win.refreshRates()
+                                             win.doConvert(false)
+                                         } else win.rateStatus = qsTr("No saved rate for that code.") } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: win.rateStatus; color: Theme.muted
+                           font.family: Theme.font
+                           font.pixelSize: Theme.callout } }
                 Row { width: parent.width; spacing: 10
                     Text { anchors.verticalCenter: parent.verticalCenter
                            width: parent.width - 222; elide: Text.ElideRight
@@ -1184,7 +1266,7 @@ GlassWindow {
                 Column { anchors.fill: parent; spacing: 10
                     Text { id: notesIntro; width: parent.width
                            wrapMode: Text.Wrap
-                           text: qsTr("One calculation per line — answers on the right; click an answer to copy it with its unit. “rent = 12400” names a variable; “trip = 5 km”, then “trip in mi”, converts it. “5 km in miles”, “100 cm to m”, “72 f in c”, “2 kg in lb” and “1 GiB in MiB” (GiB ≠ GB) convert directly, spelled-out numbers work too (“five km in miles”, “twenty-five + three”), and “y = x^2” graphs. Unknown or mixed units show an error, currency has no rates source, other lines stay as notes.")
+                           text: qsTr("One calculation per line — answers on the right; click an answer to copy it with its unit. “rent = 12400” names a variable; “trip = 5 km”, then “trip in mi”, converts it. “5 km in miles”, “100 cm to m”, “72 f in c”, “2 kg in lb” and “1 GiB in MiB” (GiB ≠ GB) convert directly, spelled-out numbers work too (“five km in miles”, “twenty-five + three”), and “y = x^2” graphs. Unknown or mixed units show an error, currency converts only at manual rates you save in Convert (never fetched), other lines stay as notes.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     Rectangle { width: parent.width
