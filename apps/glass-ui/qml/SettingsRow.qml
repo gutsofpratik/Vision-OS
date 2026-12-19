@@ -57,10 +57,10 @@ Item {
            elide: Text.ElideRight; width: parent.width } }
     Row { id: controlSlot; anchors.right: parent.right; anchors.rightMargin: Theme.rowInset
           anchors.verticalCenter: parent.verticalCenter; spacing: 8 }
-    Loader { // separator built only when shown (last row has none)
-        active: !root.last
+    // Separator: direct rect (most rows show it; Loader+rect was
+    // two objects per row in hundred-row Settings lists).
+    Rectangle { visible: !root.last
         anchors.bottom: parent.bottom; anchors.left: parent.left
         anchors.leftMargin: Theme.rowInset; anchors.right: parent.right
-        height: Theme.hairlineWidth
-        sourceComponent: Rectangle { anchors.fill: parent; color: Theme.separator } }
+        height: Theme.hairlineWidth; color: Theme.separator }
 }

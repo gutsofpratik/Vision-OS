@@ -219,16 +219,14 @@ Item {
                         sourceComponent: Rectangle {
                             anchors.fill: parent; color: Theme.hairline }
                     }
-                    Loader { // hover / keyboard highlight (not on separators)
-                        active: !row.modelData.separator
+                    Rectangle { // hover / keyboard highlight
+                        visible: !row.modelData.separator
                         anchors.fill: parent
                         anchors.leftMargin: 5; anchors.rightMargin: 5
-                        sourceComponent: Rectangle {
-                        anchors.fill: parent
+                        anchors.topMargin: 0; anchors.bottomMargin: 0
                         radius: 6
                         color: (row.enabledRow && root.currentIndex === row.index)
                                ? Theme.accent : "transparent"
-                        }
                     }
                     Loader { // checkmark, drawn never unicode
                         active: !!row.modelData.checked
@@ -255,11 +253,10 @@ Item {
                                    && row.enabledRow ? "white" : Theme.muted
                         }
                     }
-                    Loader {
-                        active: !row.modelData.separator
+                    Text {
+                        visible: !row.modelData.separator
                         x: root.hasGlyph ? 54 : 26
                         anchors.verticalCenter: parent.verticalCenter
-                        sourceComponent: Text {
                         width: panel.width - (root.hasGlyph ? 54 : 26) - 12
                                - (row.hasTail
                                   ? tailLoader.implicitWidth + 14 : 0)
@@ -270,7 +267,6 @@ Item {
                         color: root.currentIndex === row.index && row.enabledRow
                                ? "white"
                                : (row.modelData.danger ? Theme.danger : Theme.text)
-                        }
                     }
                     Loader { id: tailLoader // shortcut / why-disabled
                         active: row.hasTail

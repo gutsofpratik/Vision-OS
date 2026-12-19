@@ -80,22 +80,18 @@ Item {
                     : root._shown ? Theme.sheetInMs : Theme.sheetOutMs } }
         // Square off the top corners so the sheet reads as attached to
         // the toolbar, not floating: cover strip in panel colour.
-        Loader { active: root.visible
+        Rectangle { visible: root.visible
                     anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.leftMargin: 1
                     anchors.right: parent.right; anchors.rightMargin: 1
-                    height: 12
-                    sourceComponent: Rectangle { anchors.fill: parent
-                    color: root.panelColor } }
+                    height: 12; color: root.panelColor }
         Column {
             anchors.fill: parent; anchors.margins: 20; spacing: 12
-            Loader { id: sheetTitle; active: root.title.length > 0
-                   visible: active
-                   width: parent.width
-                   sourceComponent: Text { width: parent.width; elide: Text.ElideRight
+            Text { id: sheetTitle; visible: root.title.length > 0
+                   width: parent.width; elide: Text.ElideRight
                    text: root.title
                    color: Theme.text; font.family: Theme.font
-                   font.pixelSize: Theme.title3; font.bold: true } }
+                   font.pixelSize: Theme.title3; font.bold: true }
             Item { id: contentHolder
                    width: parent.width
                    height: parent.height

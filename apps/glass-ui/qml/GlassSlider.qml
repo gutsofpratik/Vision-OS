@@ -24,7 +24,7 @@ Item {
     Accessible.role: Accessible.Slider
     Accessible.name: slider.label
     Accessible.focusable: slider.enabled
-    Accessible.description: slider._format(slider.value)
+    Accessible.description: slider._a11yText
     onEnabledChanged: if (!slider.enabled) {
         slider._dragging = false
         slider._detentHeld = NaN
@@ -73,6 +73,9 @@ Item {
     // One cached centre per frame: fill width, thumb x and bubble x
     // each used to re-run _thumbX(_display) on every spring tick.
     readonly property real _thumbCentre: slider._thumbX(slider._display)
+    // Cached a11y string: _format (toFixed + concat) ran on every
+    // drag tick even when the rounded text was unchanged.
+    property string _a11yText: ""
     function _format(v) {
         var shown = slider.suffix === "%" && slider._range <= 1
             ? v * 100 : v
@@ -92,6 +95,8 @@ Item {
         }
     }
     onValueChanged: {
+        var t = slider._format(slider.value)
+        if (t !== slider._a11yText) slider._a11yText = t
         if (!slider._dragging
                 && Math.abs(slider._spring.target - slider.value) > 1e-9)
             slider._spring.setTarget(slider.value)
@@ -116,6 +121,7 @@ Item {
     }
     onDetentsChanged: slider._syncDetents()
     Component.onCompleted: {
+        slider._a11yText = slider._format(slider.value)
         slider._syncDetents()
         slider._spring.jumpTo(slider.value)
         slider._display = slider.value

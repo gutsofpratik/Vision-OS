@@ -52,37 +52,57 @@ QtObject {
         }
     }
 
-    // Advance by dt seconds. Semi-implicit Euler, substeps <= 4 ms
-    // (stable for the fastest token, micro R=0.12 -> omega=52).
-    // dt is clamped to 33 ms: a hitched frame slows motion slightly
-    // instead of exploding or teleporting (27-X07 spiral guard).
+    // Advance by dt seconds with the EXACT analytic solution of
+    // the damped oscillator (was semi-implicit Euler in <=4 ms
+    // substeps: up to 9 iterations + trig-free but repeated accel
+    // math per spring per frame, and frame-rate-dependent error).
+    // Analytic = one evaluation, exact at any dt, identical motion
+    // at 60/120/185 Hz. dt clamped to 100 ms: a longer hitch lands
+    // near-settled instead of teleporting past the target state.
     function step(dt) {
         if (!spring._running)
             return
-        var total = Math.min(dt, 0.033)
+        var t = Math.min(dt, 0.1)
         var omega = spring._omega
         var zeta = spring._zeta
-        var steps = Math.max(1, Math.ceil(total / 0.004))
-        var h = total / steps
-        // Integrate in locals: writing spring.value/velocity per
-        // substep fired every consumer binding up to 8x per frame.
-        var v = spring.value, vel = spring.velocity, tgt = spring.target
-        var twoZetaOmega = 2 * zeta * omega, omega2 = omega * omega
-        for (var i = 0; i < steps; ++i) {
-            var accel = -twoZetaOmega * vel - omega2 * (v - tgt)
-            vel += accel * h
-            v += vel * h
+        var x0 = spring.value - spring.target
+        var v0 = spring.velocity
+        var x, vel
+        if (Math.abs(zeta - 1) < 1e-6) {
+            // Critically damped (all chrome): x=(A+Bt)e^-wt.
+            var b = v0 + omega * x0
+            var e = Math.exp(-omega * t)
+            var poly = x0 + b * t
+            x = poly * e
+            vel = (b - omega * poly) * e
+        } else if (zeta > 1) {
+            var disc = Math.sqrt(zeta * zeta - 1)
+            var r1 = -omega * (zeta - disc)
+            var r2 = -omega * (zeta + disc)
+            var c1 = (v0 - r2 * x0) / (r1 - r2)
+            var c2 = x0 - c1
+            var e1 = Math.exp(r1 * t), e2 = Math.exp(r2 * t)
+            x = c1 * e1 + c2 * e2
+            vel = c1 * r1 * e1 + c2 * r2 * e2
+        } else {
+            var wd = omega * Math.sqrt(1 - zeta * zeta)
+            var decay = Math.exp(-zeta * omega * t)
+            var cos = Math.cos(wd * t), sin = Math.sin(wd * t)
+            var k = (v0 + zeta * omega * x0) / wd
+            x = decay * (x0 * cos + k * sin)
+            vel = decay * ((k * wd - zeta * omega * x0) * cos
+                           - (x0 * wd + zeta * omega * k) * sin)
         }
-        if (Math.abs(v - tgt) <= spring.epsilon
+        if (Math.abs(x) <= spring.epsilon
                 && Math.abs(vel) <= spring.epsilon * 8) {
             spring.velocity = 0
-            spring.value = tgt   // land pixel-exact
+            spring.value = spring.target   // land pixel-exact
             spring._running = false
             spring._syncClock()
             spring.settled()
         } else {
             spring.velocity = vel
-            spring.value = v
+            spring.value = spring.target + x
         }
     }
 

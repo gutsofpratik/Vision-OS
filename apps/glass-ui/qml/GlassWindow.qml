@@ -228,7 +228,11 @@ Window {
         if (win.isFullScreen) win.exitFullScreen()
         else win.fullScreen()
     }
-    Shortcut { sequence: "F11"; onActivated: win.toggleFullScreen() }
+    // F11 exists only where fullscreen is possible (fixed-size
+    // windows carried a dead Shortcut for their whole life).
+    Loader { active: win.resizable || win.isFullScreen
+             sourceComponent: Shortcut { sequence: "F11"
+                                         onActivated: win.toggleFullScreen() } }
     // Escape-to-exit exists only in fullscreen (its only use).
     Loader { active: win.isFullScreen
              sourceComponent: Shortcut { sequence: "Escape"

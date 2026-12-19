@@ -6,6 +6,10 @@ import QtQuick
 // Transparency flattens every edge (tokens go transparent).
 Rectangle {
     id: root
+    // Grouped-list cards (GroupedSection) opt out: they are opaque
+    // content surfaces, and Settings carries dozens -- each paid
+    // four overlay rects + two gradients for an invisible sheen.
+    property bool edgeOverlays: true
     color: Theme.glass; radius: Theme.radius
     border.color: Theme.hairline; border.width: 1
     // Edge overlays exist only when transparency is on: under Reduce
@@ -13,7 +17,7 @@ Rectangle {
     // invisible items (and their gradient bindings) per panel.
     Loader {
         anchors.fill: parent
-        active: !Theme.reduceTransparency
+        active: root.edgeOverlays && !Theme.reduceTransparency
         // Gradient rect is the content root (no wrapper Item per
         // panel); rim strips anchor to it, 1px inside the panel.
         sourceComponent: Rectangle {

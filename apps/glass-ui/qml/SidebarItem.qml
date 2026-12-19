@@ -58,16 +58,15 @@ Rectangle {
         sourceComponent: Rectangle { radius: root.radius; color: "transparent"
                 border.width: 2; border.color: Theme.accent }
     }
-    // Icon-less rows carry no GlassIcon (Image + shader) at all.
-    Loader {
-        active: root.icon.length > 0
+    // Direct GlassIcon (visible toggles; empty name loads nothing
+    // and the unknown-name fallback stays inactive for "").
+    GlassIcon { visible: root.icon.length > 0
         anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
         anchors.verticalCenter: parent.verticalCenter
-        sourceComponent: GlassIcon { name: root.icon
-            weight: root.selected ? "fill" : "bold"
-            width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
-            color: root.selected ? Theme.text : Theme.muted }
-    }
+        name: root.icon
+        weight: root.selected ? "fill" : "bold"
+        width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
+        color: root.selected ? Theme.text : Theme.muted }
     Text { anchors.left: parent.left
            anchors.leftMargin: root.icon.length > 0 ? Theme.sidebarLabelX : Theme.space10
            anchors.right: parent.right
@@ -75,7 +74,7 @@ Rectangle {
            // the old fixed 28px elided labels early with no badge
            // and let a long badge overlap the label.
            anchors.rightMargin: root.badge.length > 0
-                                ? (badgeLoader.item ? badgeLoader.item.width : 0)
+                                ? badgeText.width
                                   + Theme.space10 + Theme.space8
                                 : Theme.space10
            elide: Text.ElideRight
@@ -83,18 +82,14 @@ Rectangle {
            text: root.label; color: Theme.text; font.family: Theme.font
            font.pixelSize: Theme.fontSize
            font.weight: root.selected ? Font.DemiBold : Font.Normal }
-    Loader { // badge built only when present (most rows have none)
-        id: badgeLoader
-        active: root.badge.length > 0
+    Text { id: badgeText; visible: root.badge.length > 0
         anchors.right: parent.right
         anchors.rightMargin: Theme.space10; anchors.verticalCenter: parent.verticalCenter
-        sourceComponent: Text {
-           width: Math.min(implicitWidth, 64); elide: Text.ElideRight
-           horizontalAlignment: Text.AlignRight
-           text: root.badge; color: Theme.muted; font.family: Theme.font
-           font.pixelSize: Theme.subhead
-           font.weight: root.selected ? Font.DemiBold : Font.Normal }
-    }
+        width: Math.min(implicitWidth, 64); elide: Text.ElideRight
+        horizontalAlignment: Text.AlignRight
+        text: root.badge; color: Theme.muted; font.family: Theme.font
+        font.pixelSize: Theme.subhead
+        font.weight: root.selected ? Font.DemiBold : Font.Normal }
     MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
         acceptedButtons: Qt.LeftButton | Qt.RightButton
         onClicked: mouse => {

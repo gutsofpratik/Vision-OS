@@ -9,13 +9,12 @@ Rectangle {
     radius: height / 2
     color: Theme.capsule
     border.color: Theme.hairline; border.width: 1
-    Loader { // specular strip, destroyed under Reduce Transparency
-        anchors.fill: parent
-        active: !Theme.reduceTransparency
-        sourceComponent: Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+    // Specular strip: direct rect, invisible under Reduce
+    // Transparency (Loader+rect was two objects for one strip).
+    Rectangle { visible: !Theme.reduceTransparency
+        anchors.top: parent.top; anchors.topMargin: 1
         anchors.left: parent.left; anchors.right: parent.right
         anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
         height: 1; color: Theme.specular; opacity: 0.65 }
-    }
     Row { id: row; anchors.centerIn: parent; spacing: Theme.space2 }
 }

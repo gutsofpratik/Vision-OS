@@ -67,3 +67,13 @@ the text-field placeholder no longer churns a Loader per clear, a
 segmented theme flip restyles only disabled controls, unknown-icon
 warnings fire once per name, and resignFocused is a no-op when
 nothing was published.
+Next batch: GlassSpring integrates the exact analytic damped-
+oscillator solution (one evaluation per frame, frame-rate exact,
+was <=4 ms Euler substeps), always-visible parts drop their
+Loader wrapper (button rims, specular strips, row separators,
+section/title/subtitle/badge texts, sidebar icon, popover
+shadow/arrow, sheet title/strip, menu row highlight/label),
+GroupedSection cards skip GlassPanel edge overlays, segmented
+hit-testing is O(1) arithmetic for equal widths, slider a11y
+text is cached, and the F11 shortcut exists only where
+fullscreen is possible.

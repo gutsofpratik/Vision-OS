@@ -189,6 +189,11 @@ Rectangle {
         }
     }
     function _indexAt(mx) {
+        // Equal widths: arithmetic, no delegate walk per hover pixel.
+        if (seg.equalWidths && seg._cellWidth > 0) {
+            var idx = Math.floor((mx - 4) / seg._cellWidth)
+            return idx >= 0 && idx < seg.options.length ? idx : -1
+        }
         for (var i = 0; i < seg.options.length; ++i) {
             var ci = segRepeater.itemAt(i)
             if (ci && mx >= 4 + ci.x && mx < 4 + ci.x + ci.width)
