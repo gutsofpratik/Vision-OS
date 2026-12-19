@@ -218,7 +218,8 @@ Window {
                         // (selPlate above) so it can glide.
                         Column { anchors.centerIn: parent; spacing: 8
                             scale: cellMouse.pressed ? 0.92 : 1.0
-                            Behavior on scale { SpringAnimation {
+                            Behavior on scale { enabled: !Theme.reduceMotion
+                                SpringAnimation {
                                 spring: Theme.springSnap
                                 damping: Theme.springDamping
                                 epsilon: 0.002 } }
