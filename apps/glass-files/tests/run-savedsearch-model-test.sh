@@ -14,7 +14,8 @@ moc=$(qmake6 -query QT_HOST_LIBEXECS)/moc
 g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
     "$here/savedsearch-model-test.cpp" \
     "$app/src/filesmodel.cpp" "$app/src/openwith.cpp" \
-    "$app/src/savedsearch.cpp" "$work/moc_filesmodel.cpp" \
+    "$app/src/savedsearch.cpp" "$app/src/grouping.cpp" \
+    "$work/moc_filesmodel.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml) \
     -o "$work/savedsearch-model-test"
 mkdir -p "$work/home" "$work/config"
