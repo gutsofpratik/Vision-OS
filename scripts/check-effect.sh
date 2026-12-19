@@ -94,7 +94,28 @@ int main() {
     assert(clampTintScale(NAN) == 1.0f && clampTintScale(9.0) == 2.0f);
     assert(clampCornerRadiusPx(-3.0) == 0.0f);
     assert(std::isfinite(lightAngleRadFor(NAN)));
-    assert(marginFor(dock) == dock.rimShiftPx + dock.blurPx * 2.0f + 4.0f);
+    // Margin covers Kawase support reach, not just blur*2:
+    // clamp-to-edge streaks biased frost inside the border.
+    assert(marginFor(dock) == dock.rimShiftPx + dock.blurPx * 3.0f + 8.0f);
+    assert(marginFor(generic) > 28.0f); // was 28 at blur 12
+    GlassParams wildBlur = dock; wildBlur.blurPx = 99.0f;
+    assert(marginFor(wildBlur) <= 64.0f);
+    wildBlur.blurPx = NAN;
+    assert(std::isfinite(marginFor(wildBlur)));
+    // Kawase chain shape: one source for host + margin.
+    assert(kawaseLevelsFor(2.0f) == 3 && kawaseLevelsFor(5.0f) == 3);
+    assert(kawaseLevelsFor(12.0f) == 4 && kawaseLevelsFor(0.0f) == 2);
+    assert(kawaseLevelsFor(NAN) == 2);
+    assert(kawaseOffsetPx(4.0f, 1.0f) == 2.0f);
+    assert(kawaseOffsetPx(4.0f, 2.0f) == 3.0f);
+    assert(kawaseOffsetPx(4.0f, NAN) == 2.0f);
+    // Solid tint predicate + rect fit slack scaling.
+    assert(isSolidTint(1.0f) && isSolidTint(0.999f));
+    assert(!isSolidTint(0.99f) && !isSolidTint(NAN));
+    assert(rectFitSlackPx(356.0f, 600.0f) == 12.0f);
+    assert(rectFitSlackPx(100.0f, 40.0f) == 4.0f);
+    assert(rectFitSlackPx(896.0f, 648.0f) > 4.5f); // overshoot
+    assert(rectFitSlackPx(NAN, NAN) == 4.0f);
     // Small-pill rim travel never crosses the pill centre.
     assert(bezelEffPx(12.0f, 8.0f) == 6.0f);
     assert(rimShiftEffPx(8.0f, 12.0f, 8.0f) == 6.0f);

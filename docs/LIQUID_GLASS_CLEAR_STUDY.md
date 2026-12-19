@@ -268,3 +268,31 @@ render (was two stats), marker kind parsed once per file
 change (was a toStdString alloc per surface per frame), quad
 uploaded once per composite instead of per scissor rect.
 VM/video verdict owed.
+Batch Dec 19 (next): damage-gated repaint, solid capture skip,
+margin reach. prePaintScreen expanded the repaint region for
+every glass surface on every frame anywhere on screen, so a
+video far from the Dock kept the Dock/CC/menubar capture+blur
+pipeline hot at frame rate; expansion now happens only when
+the frame damage intersects the surface or its backdrop margin
+(damage under/on/near the surface all intersect, so the sampled
+backdrop cannot go stale). Reduce Transparency paid a full
+backdrop capture per surface per frame for pixels the solid
+mix discarded; solid tint now binds a 1x1 dummy, skips capture
+and blur, and composites partial-coverage scissor rects instead
+of dropping the backdrop when another window overlaps part of
+the surface. Capture margin under-shot the Kawase support
+(blur*2+4; GenericWindow blur 12 had margin 28) and the chain
+sampled clamp-to-edge streaks inside the border; margin is
+rim+blur*3+8 capped 64, chain shape (levels/offset) is pure
+glassparams shared by host and margin. Rect/marker caches
+committed their key before reading, so one transient open
+failure froze bend geometry / overlay identity until the file
+changed again; keys now commit only after a successful read
+(parse errors keep the last good rect set). Rect fit slack
+scales with surface size (entrance spring overshoot dropped
+wide plates at fixed 4px). GL state restore now covers blend
+alpha factors/equations, scissor box and active texture unit.
+Shader: dither anchored surface-relative (capture-margin
+changes during the Clear<->Tinted drag made it jump), alpha
+early-exit, bezel floor local. NaN opacity/scale bail host-side.
+VM/video verdict owed.

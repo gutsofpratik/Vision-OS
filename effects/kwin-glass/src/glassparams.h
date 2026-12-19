@@ -169,13 +169,70 @@ inline GlassParams frostFallback(GlassParams p)
     return p;
 }
 
+// Dual-Kawase chain shape, one source for the host passes and
+// the margin below: levels halve each step, tap offset walks
+// DEVICE texels (blurPx is logical, so scale it or HiDPI frost
+// halves). These were open-coded in the host; the margin used
+// its own blur guess and the two could drift apart.
+inline int kawaseLevelsFor(float blurPx)
+{
+    if (!std::isfinite(blurPx) || blurPx < 2.0f)
+        return 2;
+    return blurPx < 6.0f ? 3 : 4;
+}
+
+inline float kawaseOffsetPx(float blurPx, float scale)
+{
+    const float s = std::isfinite(scale)
+        ? std::clamp(scale, 0.5f, 4.0f) : 1.0f;
+    const float b = std::isfinite(blurPx)
+        ? std::clamp(blurPx, 0.0f, 12.0f) : 0.0f;
+    return 1.0f + b * s * 0.25f;
+}
+
 // Backdrop capture / repaint-expansion margin (logical px), one
 // formula for scene registration, prePaint expansion and capture:
-// rim travel + blur reach + slack. Three open-coded copies could
-// drift and clip the bend at a surface edge.
+// rim travel + blur reach + slack. The old blur*2+4 under-shot
+// the Kawase support (offset taps at every halved level, up taps
+// at +-2 offset): near the capture edge the chain sampled
+// clamp-to-edge streaks, biasing frost inside the surface border
+// wherever the wallpaper kept changing past the margin -- worst
+// on GenericWindow (blur 12, margin was 28). blur*3+8 keeps the
+// residual weight at the capture edge negligible; capped so a
+// wild preset cannot balloon every capture.
 inline float marginFor(const GlassParams &p)
 {
-    return p.rimShiftPx + p.blurPx * 2.0f + 4.0f;
+    const float blur = std::isfinite(p.blurPx)
+        ? std::clamp(p.blurPx, 0.0f, 12.0f) : 0.0f;
+    const float rim = std::isfinite(p.rimShiftPx)
+        ? std::clamp(p.rimShiftPx, 0.0f, 10.0f) : 0.0f;
+    return std::min(rim + blur * 3.0f + 8.0f, 64.0f);
+}
+
+// A tint at (near) 1.0 hides the backdrop completely: the
+// composite colour is the tint whatever was captured, so the
+// host skips capture+blur entirely (Reduce Transparency paid a
+// full backdrop capture per surface per frame for pixels the
+// mix discarded). One predicate so host and tests agree.
+inline bool isSolidTint(float tint)
+{
+    return std::isfinite(tint) && tint >= 0.999f;
+}
+
+// Fit slack for shell-published rects vs the surface geometry.
+// Rects are transform-true, and entrance springs overshoot
+// (scale past 1.0) -- a fixed 4px slack dropped the plate rect
+// of a wide surface mid-overshoot (896px Launcher at 1.01 scale
+// is ~4.5px per side), blanking its backdrop for a frame.
+// Slack scales with the surface, floored at the old 4px; a
+// foreign set (CC pills in a banner surface) still misses by
+// hundreds of px and is rejected.
+inline float rectFitSlackPx(float geoWidth, float geoHeight)
+{
+    const float m = std::max(
+        std::isfinite(geoWidth) ? geoWidth : 0.0f,
+        std::isfinite(geoHeight) ? geoHeight : 0.0f);
+    return std::clamp(m * 0.02f, 4.0f, 24.0f);
 }
 
 // Tint actually composited: the Clear<->Tinted slider scales the

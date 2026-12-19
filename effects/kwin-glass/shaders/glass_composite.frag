@@ -14,8 +14,9 @@
 //  - No turbulence (wobble, not lens), no rainbow dispersion (<=1px, rim
 //    only), no glass-on-glass: one surface, one pass.
 //  - One specular silhouette from a global light direction; a faint
-//    counter-arc at 35%. No perpetual shimmer — the host moves lightAngle
-//    with pointer/velocity and springs it home; this shader is stateless.
+//    counter-arc at 35%. No perpetual shimmer — the light is fixed
+//    (config LightAngleDeg, top-left by default); this shader is
+//    stateless and the arc never moves under the pointer.
 //  - Dither kills banding in the tint gradient at ~1/255 amplitude.
 //
 // STATUS: GLSL-validated with glslangValidator (Arch chroot, Dec 17 2026)
@@ -30,9 +31,9 @@ uniform sampler2D backdropTexture; // Kawase output, expanded-margin capture
 uniform vec2 textureSizePx;        // backdropTexture size in pixels
 uniform vec4 surfaceRectPx;        // xy = top-left, zw = size, in capture px
 uniform float cornerRadiusPx;
-uniform float bezelPx;             // displacement band width (10-18)
-uniform float rimShiftPx;          // max rim displacement (6-14)
-uniform float glassSaturation;          // 1.50-1.75
+uniform float bezelPx;             // displacement band width (<=12)
+uniform float rimShiftPx;          // max rim displacement (<=10)
+uniform float glassSaturation;     // 1.0-1.40, hue-safe rescale below
 uniform vec4 tintColor;            // rgb tint, a = tint strength 0..1
 uniform float lightAngleRad;       // global specular light direction
 uniform float specularStrength;    // 0..1, host scales per kind/appearance
@@ -99,6 +100,12 @@ void main()
     float innerShadowAmp = clamp(innerShadowStrength, 0.0, 0.15);
     float dither = clamp(ditherAmount, 0.0, 4.0);
     float alpha = clamp(opacity, 0.0, 1.0);
+    // Fully faded: host bails before capture, but a stale uniform
+    // must never composite a ghost over the wallpaper.
+    if (alpha <= 0.0) {
+        fragColor = vec4(0.0);
+        return;
+    }
     // Fixed band widths below are logical px; the surface rect /
     // pill rects arrive in device px, so scale the bands or a 2x
     // display gets half-width specular/inner-shadow/mask feather.
@@ -154,7 +161,12 @@ void main()
     // Bezel clamps to the WINNING pill, not the surface: a small
     // pill (banner card, search capsule) under a 12px bezel never
     // reached a neutral centre, so its whole face displaced.
-    float bezelEff = min(bezel, max(min(gradHalf.x, gradHalf.y) * 0.75, 1.0));
+    // Floored at 1: inset/bezelEff below must never divide by a
+    // zero bezel (GenericWindow preset bezel is 0; the clamp at
+    // the top already floors it, this keeps the invariant local).
+    float bezelEff = max(min(bezel,
+                             max(min(gradHalf.x, gradHalf.y) * 0.75, 1.0)),
+                         1.0);
     // Rim travel clamps to the EFFECTIVE bezel too: it was clamped
     // only to the preset bezel, so a 16px-tall pill (bezelEff 6)
     // displaced 8px -- past its own centre, sampling the far side
@@ -270,8 +282,12 @@ void main()
     // solid tint (Reduce Transparency must be a clean solid, not
     // a noisy one) and scales it with opacity so a fading
     // surface does not sparkle against the wallpaper.
+    // Surface-relative dither coordinates: capture-space px shifts
+    // whenever the capture margin changes (Clear<->Tinted drag
+    // changes blur, hence margin), and the pattern jumped/sparkled
+    // mid-drag. Anchored to the surface it is stable.
     if (dither > 0.001)
-        col += (ign(px) - 0.5) * (dither / 255.0);
+        col += (ign(px - surfaceRectPx.xy) - 0.5) * (dither / 255.0);
 
     fragColor = vec4(clamp(col, 0.0, 1.0), mask * alpha);
 }

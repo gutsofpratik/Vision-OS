@@ -240,8 +240,20 @@ GlassEffect::Target *GlassEffect::acquireTarget(const QSize &size)
             reuse = m_targetPool.back().get();
         }
     }
-    if (!reuse->ensure(size))
-        return nullptr;
+    if (!reuse->ensure(size)) {
+        // The exact-size slot's FBO died (context reset): try the
+        // remaining free slots before degrading the whole surface
+        // to no backdrop for the frame.
+        reuse = nullptr;
+        for (auto &slot : m_targetPool) {
+            if (!slot->inUse && slot->ensure(size)) {
+                reuse = slot.get();
+                break;
+            }
+        }
+        if (!reuse)
+            return nullptr;
+    }
     reuse->inUse = true;
     reuse->lastUsed = m_poolClock;
     return reuse;
@@ -546,11 +558,17 @@ SurfaceKind markerKind(const QString &path, QString &cached,
     // so size in the key catches the fast switch.
     if (info.lastModified() != cachedMtime
         || info.size() != cachedSize) {
+        QFile f(path);
+        if (!f.open(QIODevice::ReadOnly | QIODevice::Text)) {
+            // Transient open failure: keep the old identity and do
+            // NOT commit the cache key, or the marker is never
+            // re-read until the file changes again (a CC open
+            // would keep the previous overlay's kind indefinitely).
+            return cachedKind;
+        }
         cachedMtime = info.lastModified();
         cachedSize = info.size();
-        QFile f(path);
-        cached = f.open(QIODevice::ReadOnly | QIODevice::Text)
-            ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+        cached = QString::fromUtf8(f.readAll()).trimmed();
         // Parse once per file change: kindForWindow runs per
         // surface per frame and used to toStdString() the cached
         // marker (a heap alloc) on every call.
@@ -783,6 +801,17 @@ void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
                 int(std::floor(geo.y() - margin)),
                 int(std::ceil(geo.width() + margin * 2.0)),
                 int(std::ceil(geo.height() + margin * 2.0)));
+            // Only expand when this frame's damage actually touches
+            // the surface or its backdrop margin. Unconditional
+            // expansion repainted (and recaptured+blurred) every
+            // glass surface on every frame anywhere on screen -- a
+            // video playing in a window far from the Dock kept the
+            // Dock/CC/menubar backdrop pipeline hot at frame rate.
+            // Damage under the surface, on the surface itself, or
+            // in the sampled margin all intersect `expanded`, so
+            // the backdrop can never go stale where it is sampled.
+            if (!data.paint.intersects(expanded))
+                continue;
             data.paint = data.paint.united(expanded);
             data.mask |= PAINT_SCREEN_REGION;
         }
@@ -849,7 +878,7 @@ bool GlassEffect::drawWindow(const KWin::RenderTarget &renderTarget,
                              KWin::WindowPaintData &data)
 {
     ++m_drawWindowCount;
-    const auto it = m_surfaces.constFind(window);
+    const auto it = m_surfaces.find(window);
     if (it != m_surfaces.cend()) {
         ++m_drawWindowTrackedCount;
         if (m_drawWindowTrackedCount == 1) {
@@ -893,8 +922,10 @@ bool GlassEffect::drawWindow(const KWin::RenderTarget &renderTarget,
         const SurfaceKind kind = kindForWindow(window);
         // prePaintScreen runs before drawWindow and only has the
         // cached kind; keep it current so its margin/skip logic
-        // follows the surface's real identity next frame.
-        m_surfaces[window].kind = kind;
+        // follows the surface's real identity next frame. (Via the
+        // iterator: operator[] would silently insert a default
+        // state if the surface was ever untracked mid-frame.)
+        it.value().kind = kind;
         // Glass first (backdrop + composite), then the chain draws the
         // window's own content over it. Any failure inside falls through
         // to plain window painting — never a broken frame.
@@ -954,13 +985,32 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
     if (cache.loaded && info.lastModified() == cache.mtime
         && info.size() == cache.size && geoSize == cache.geo)
         return cache;
+    QFile f(path);
+    if (!f.open(QIODevice::ReadOnly)) {
+        // Transient open failure: keep the old rect set and do not
+        // commit the cache key -- committing first (the old order)
+        // meant the file was never re-read until it changed again,
+        // so one failed open froze the bend geometry indefinitely.
+        return cache;
+    }
+    QJsonParseError parseError;
+    const QJsonDocument doc =
+        QJsonDocument::fromJson(f.readAll(), &parseError);
+    if (parseError.error != QJsonParseError::NoError
+        || !doc.isArray()) {
+        // Corrupt/foreign file: same retry-later rule. The shell
+        // writes atomically, so this is not a torn write; keeping
+        // the last good set beats blanking the backdrop, and the
+        // next publish (open/track ticks) replaces the file.
+        return cache;
+    }
     cache.mtime = info.lastModified();
     cache.size = info.size();
     cache.geo = geoSize;
     cache.loaded = true;
-    QFile f(path);
-    if (!f.open(QIODevice::ReadOnly)) return cache;
-    const QJsonArray arr = QJsonDocument::fromJson(f.readAll()).array();
+    const QJsonArray arr = doc.array();
+    const double slack = rectFitSlackPx(float(geoSize.width()),
+                                        float(geoSize.height()));
     cache.rects.clear(); cache.radii.clear();
     for (const QJsonValue &v : arr) {
         const QJsonArray r = v.toArray();
@@ -980,9 +1030,13 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
         // under the Launcher) does not fit this window -- CC pills
         // run ~600px tall inside a ~120px banner surface. Dropping
         // non-fitting rects keeps a wrong set from masking/bending
-        // this surface; 4px slack covers entrance transforms.
-        if (x < -4.0 || y < -4.0 || x + w > geoSize.width() + 4.0
-            || y + h > geoSize.height() + 4.0)
+        // this surface. Slack scales with the surface
+        // (glassparams rectFitSlackPx): entrance springs overshoot
+        // past scale 1.0 and a fixed 4px dropped wide plates
+        // mid-overshoot, blanking the backdrop for a frame.
+        if (x < -slack || y < -slack
+            || x + w > geoSize.width() + slack
+            || y + h > geoSize.height() + slack)
             continue;
         cache.rects.emplace_back(x, y, w, h);
         cache.radii.push_back(float(
@@ -1006,12 +1060,15 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         && window->frameGeometry().height() <= 40.0) {
         return false;
     }
-    if (opacity <= 0.001f) {
+    if (!std::isfinite(opacity) || opacity <= 0.001f) {
         // Fully faded (exit transition done): capturing and
         // blurring a backdrop to composite at alpha 0 is pure
-        // waste on the compositor thread.
+        // waste on the compositor thread. NaN opacity (a broken
+        // animation value) must bail too: NaN comparisons are
+        // false, so it used to sail through to a NaN alpha uniform.
         return false;
     }
+    opacity = std::min(opacity, 1.0f);
     GlassParams params = applyTintScale(
         applyOverrides(presetFor(kind), m_overrides),
         m_tintScale, m_overrides);
@@ -1027,6 +1084,17 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         // lens to a background surface.
         params = frostFallback(params);
     }
+    // Slider scales the veil; RT/IC floors hold (glassparams).
+    // Computed up front: a solid tint (Reduce Transparency)
+    // hides the backdrop completely, so capture, blur, the
+    // coverage gate and the capture-size cap are all skipped
+    // below -- the composite colour is the tint whatever was
+    // behind it, and RT used to pay a full backdrop capture per
+    // surface per frame for pixels the mix discarded.
+    const bool darkAppearance = m_darkAppearance || m_darkTint;
+    const float tint = effectiveTint(params, m_overrides,
+                                     m_tintScale, darkAppearance);
+    const bool solidTint = isSolidTint(tint);
 
     const KWin::RectF geo = window->frameGeometry();
     // Refresh once: the composite below used to call this again,
@@ -1043,6 +1111,15 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         }
     }
     const double scale = viewport.scale();
+    if (!std::isfinite(scale) || scale <= 0.0) {
+        return false; // broken viewport: never feed NaN geometry on
+    }
+    // Kawase offset scale clamped to the shader's deviceScale
+    // range: geometry uniforms below keep the true scale (SDF
+    // space is device px), but an extreme output scale must not
+    // walk the blur taps absurdly far per level.
+    const float uniformScale =
+        float(std::clamp(scale, 0.5, 4.0));
     const qreal margin = marginFor(params);
     const KWin::RectF expandedGeo(geo.x() - margin, geo.y() - margin,
                                   geo.width() + margin * 2.0,
@@ -1063,9 +1140,15 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     // and capturing it would feed back. prePaintScreen expansion makes
     // full coverage the normal case; partial damage degrades to the
     // window's own translucent background for one frame.
+    // Solid tint samples no backdrop, so there is nothing to feed
+    // back: partial coverage (another window over part of the
+    // Dock) composites the scissor rects instead of dropping the
+    // solid backdrop under the visible part for a frame.
     const KWin::Region covered = deviceRegion.intersected(windowDevice);
-    if (covered.boundingRect().width() < windowDevice.width() - 2
-        || covered.boundingRect().height() < windowDevice.height() - 2) {
+    if (!solidTint
+        && (covered.boundingRect().width() < windowDevice.width() - 2
+            || covered.boundingRect().height()
+                < windowDevice.height() - 2)) {
         if (!m_loggedCoverageFail) {
             m_loggedCoverageFail = true;
             qCInfo(lcGlass) << "coverage fail: repaint" << deviceRegion.boundingRect().width()
@@ -1077,8 +1160,9 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     }
 
     const QSize captureSize(captureDevice.width(), captureDevice.height());
-    if (qint64(captureSize.width()) * captureSize.height()
-        > m_maxCapturePixels) {
+    if (!solidTint
+        && qint64(captureSize.width()) * captureSize.height()
+            > m_maxCapturePixels) {
         // Perf cap: huge surface (e.g. full-width menubar at 4K) gets
         // Tier A frost, never an unbounded capture+blur per frame.
         params = frostFallback(params);
@@ -1089,31 +1173,52 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         GlassEffect *fx;
         ~PoolGuard() { fx->releaseTargets(); }
     } poolGuard{this};
-    Target *capture = acquireTarget(captureSize);
-    Target *blurred = acquireTarget(captureSize);
-    if (!capture || !blurred) {
+    // Solid tint: a 1x1 dummy texture to bind (the shader's mix
+    // at tint 1.0 discards the sample; RGBA8 garbage is finite,
+    // so the result is exactly the tint). No capture, no blur.
+    Target *capture = acquireTarget(solidTint ? QSize(1, 1)
+                                              : captureSize);
+    Target *blurred = solidTint ? nullptr
+                                : acquireTarget(captureSize);
+    if (!capture || (!solidTint && !blurred)) {
         if (!m_loggedRender) qCInfo(lcGlass) << "render bail: FBO ensure failed" << captureSize;
         return false;
     }
 
     // 1. Capture the backdrop (everything painted below this window).
-    KWin::GLFramebuffer::pushFramebuffer(capture->fbo.get());
-    const bool blitted = capture->fbo->blitFromRenderTarget(
-        renderTarget, viewport, captureDevice,
-        KWin::Rect(0, 0, captureSize.width(), captureSize.height()));
-    KWin::GLFramebuffer::popFramebuffer();
-    if (!blitted) {
-        if (!m_loggedRender) qCInfo(lcGlass) << "render bail: backdrop blit failed";
-        return false;
+    if (!solidTint) {
+        KWin::GLFramebuffer::pushFramebuffer(capture->fbo.get());
+        const bool blitted = capture->fbo->blitFromRenderTarget(
+            renderTarget, viewport, captureDevice,
+            KWin::Rect(0, 0, captureSize.width(), captureSize.height()));
+        KWin::GLFramebuffer::popFramebuffer();
+        if (!blitted) {
+            if (!m_loggedRender) qCInfo(lcGlass) << "render bail: backdrop blit failed";
+            return false;
+        }
     }
 
     // Save GL state we touch; KWin owns the context and expects its
-    // state back exactly as found.
+    // state back exactly as found. Blend alpha factors/equations,
+    // the scissor BOX and the active texture unit were not saved:
+    // glBlendFunc clobbered a separate alpha func, re-enabling
+    // scissor restored our clip box instead of KWin's, and the
+    // active unit stayed on TEXTURE0 for the next painter.
     const GLboolean blendWasEnabled = glIsEnabled(GL_BLEND);
     GLint blendSrc = GL_ONE, blendDst = GL_ZERO;
+    GLint blendSrcA = GL_ONE, blendDstA = GL_ZERO;
+    GLint blendEq = GL_FUNC_ADD, blendEqA = GL_FUNC_ADD;
     glGetIntegerv(GL_BLEND_SRC_RGB, &blendSrc);
     glGetIntegerv(GL_BLEND_DST_RGB, &blendDst);
+    glGetIntegerv(GL_BLEND_SRC_ALPHA, &blendSrcA);
+    glGetIntegerv(GL_BLEND_DST_ALPHA, &blendDstA);
+    glGetIntegerv(GL_BLEND_EQUATION_RGB, &blendEq);
+    glGetIntegerv(GL_BLEND_EQUATION_ALPHA, &blendEqA);
     const GLboolean scissorWasEnabled = glIsEnabled(GL_SCISSOR_TEST);
+    GLint scissorWas[4] = {0, 0, 0, 0};
+    glGetIntegerv(GL_SCISSOR_BOX, scissorWas);
+    GLint activeTextureWas = GL_TEXTURE0;
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTextureWas);
     GLint viewportWas[4] = {0, 0, 0, 0};
     glGetIntegerv(GL_VIEWPORT, viewportWas);
     glDisable(GL_BLEND);
@@ -1121,14 +1226,13 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     glActiveTexture(GL_TEXTURE0);
 
     // 2. Dual-Kawase chain. Levels halve each step; offset scales with
-    // the preset blur radius. Down the pool levels, up back to full size.
-    const int levels = params.blurPx < 2.0f ? 2
-        : params.blurPx < 6.0f               ? 3
-                                             : 4;
-    // blurPx is logical; the Kawase offset walks DEVICE texels, so
-    // scale it or HiDPI surfaces get half the intended frost.
-    const float offset = 1.0f + params.blurPx * float(scale) * 0.25f;
+    // the preset blur radius. Down the pool levels, up back to full
+    // size. Chain shape is pure glassparams (kawaseLevelsFor /
+    // kawaseOffsetPx) so marginFor and the host cannot drift.
+    const int levels = kawaseLevelsFor(params.blurPx);
+    const float offset = kawaseOffsetPx(params.blurPx, uniformScale);
     std::vector<Target *> levelTargets;
+    levelTargets.reserve(size_t(levels));
     auto runPass = [](KWin::GLShader *shader, KWin::GLTexture *src,
                       Target &dst, float passOffset) {
         KWin::GLFramebuffer::pushFramebuffer(dst.fbo.get());
@@ -1146,15 +1250,6 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         KWin::GLFramebuffer::popFramebuffer();
     };
 
-    // Slider scales the veil; RT/IC floors hold (glassparams).
-    // Computed before the Kawase chain: a solid tint (Reduce
-    // Transparency) hides the backdrop except the 1px AA mask
-    // edge, so blurring it first is pure cost -- composite
-    // straight from the capture.
-    const bool darkAppearance = m_darkAppearance || m_darkTint;
-    const float tint = effectiveTint(params, m_overrides,
-                                     m_tintScale, darkAppearance);
-    const bool solidTint = tint >= 0.999f;
     KWin::GLTexture *srcTex = capture->texture.get();
     QSize levelSize = captureSize;
     int usedLevels = 0;
@@ -1303,15 +1398,21 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                rectCache.radii[i] * float(scale));
         }
         // Union bounds let the shader exit before the 24-pill
-        // SDF loop on the transparent area between pills.
+        // SDF loop on the transparent area between pills. Zero
+        // when there are no pills (whole-surface kinds): a null
+        // QRectF's x/y are 0 anyway, but say so explicitly rather
+        // than publishing capture-origin bounds for a loop the
+        // shader will not run.
         shader->setUniform(
             "pillBoundsPx",
-            QVector4D(float((windowDevice.x() - captureDevice.x())
-                            + pillBounds.x() * scale),
-                      float((windowDevice.y() - captureDevice.y())
-                            + pillBounds.y() * scale),
-                      float(pillBounds.width() * scale),
-                      float(pillBounds.height() * scale)));
+            pillCount > 0
+                ? QVector4D(float((windowDevice.x() - captureDevice.x())
+                                  + pillBounds.x() * scale),
+                            float((windowDevice.y() - captureDevice.y())
+                                  + pillBounds.y() * scale),
+                            float(pillBounds.width() * scale),
+                            float(pillBounds.height() * scale))
+                : QVector4D(0.0f, 0.0f, 0.0f, 0.0f));
 
         // Quad in logical coords; texcoords in capture space (y-down,
         // matching surfaceRectPx). Vertices: TL, TR, BL, BR strip order
@@ -1388,16 +1489,24 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     }
     KWin::GLFramebuffer::popFramebuffer();
 
-    // Restore GL state exactly as found.
+    // Restore GL state exactly as found (blend factors AND
+    // equations, scissor enable AND box, active texture unit).
+    glBlendFuncSeparate(GLenum(blendSrc), GLenum(blendDst),
+                        GLenum(blendSrcA), GLenum(blendDstA));
+    glBlendEquationSeparate(GLenum(blendEq), GLenum(blendEqA));
     if (blendWasEnabled) {
         glEnable(GL_BLEND);
-        glBlendFunc(GLenum(blendSrc), GLenum(blendDst));
     } else {
         glDisable(GL_BLEND);
     }
+    glScissor(scissorWas[0], scissorWas[1], scissorWas[2],
+              scissorWas[3]);
     if (scissorWasEnabled) {
         glEnable(GL_SCISSOR_TEST);
+    } else {
+        glDisable(GL_SCISSOR_TEST);
     }
+    glActiveTexture(GLenum(activeTextureWas));
     glViewport(viewportWas[0], viewportWas[1], viewportWas[2],
                viewportWas[3]);
 
