@@ -1880,7 +1880,10 @@ void SystemController::pollModifierKeys(){
             fnChoice!=QLatin1String("Do Nothing")
             || shortcut!=QLatin1String("Off")
             || a11y.toBool()
-            || a11y.toString()==QLatin1String("true");
+            || a11y.toString()==QLatin1String("true")
+            || sharedPrefOn(
+                   "desktop-dock-hold-option-while-"
+                   "dragging-to-tile",false);
         if(!m_keyWatchActive){
             for(int fd:m_keyFds) ::close(fd);
             m_keyFds.clear();
@@ -1902,7 +1905,9 @@ void SystemController::pollModifierKeys(){
                             keyBits)>=0
                     && (((keyBits[KEY_FN/8]>>(KEY_FN%8))&1)
                         || ((keyBits[KEY_LEFTCTRL/8]
-                             >>(KEY_LEFTCTRL%8))&1));
+                             >>(KEY_LEFTCTRL%8))&1)
+                        || ((keyBits[KEY_LEFTALT/8]
+                             >>(KEY_LEFTALT%8))&1));
                 if(keys) m_keyFds.push_back(fd);
                 else ::close(fd);
             }
@@ -1915,9 +1920,17 @@ void SystemController::pollModifierKeys(){
         bool dead=false;
         while((n=::read(m_keyFds[i],&ev,sizeof(ev)))
               ==(ssize_t)sizeof(ev)){
-            // Press events for fn/Control only. Every other
-            // event is discarded here, unread beyond its code.
-            if(ev.type!=EV_KEY || ev.value!=1) continue;
+            // fn/Control presses and Option press/release
+            // only. Every other event is discarded here,
+            // unread beyond its code.
+            if(ev.type!=EV_KEY) continue;
+            if(ev.code==KEY_LEFTALT
+               || ev.code==KEY_RIGHTALT){
+                if(ev.value==1) noteOptionKey(true);
+                else if(ev.value==0) noteOptionKey(false);
+                continue;
+            }
+            if(ev.value!=1) continue;
             const qint64 atMs=(qint64)ev.time.tv_sec*1000
                 +ev.time.tv_usec/1000;
             if(ev.code==KEY_FN)
@@ -1975,6 +1988,71 @@ bool SystemController::applyHotCornerModifier(){
     }
     if(dirty) kwinReconfigure();
     return ok;
+}
+// --- Hold Option while dragging to tile ---
+// KWin edge tiling has no modifier option, so while the row
+// is on the user's ElectricBorderTiling choice is parked in
+// the shared store and kwinrc follows Option held/released
+// (evdev watcher above; needs input-group read access like
+// the fn rows). Turning the row off restores the parked
+// choice verbatim.
+bool SystemController::applyHoldOptionTiling(){
+    const QString kwin=a11yConfigRoot()
+        +QStringLiteral("/kwinrc");
+    const QString savedKey=QStringLiteral(
+        "customize/tiling-saved-electric-border");
+    const bool hold=sharedPrefOn(
+        "desktop-dock-hold-option-while-dragging-to-tile",
+        false);
+    const QString current=iniGet(
+        kwin,QStringLiteral("Windows"),
+        QStringLiteral("ElectricBorderTiling"));
+    bool ok=true;
+    if(hold){
+        QString saved=GlassWallpaper::sharedGet(
+            savedKey,QVariant()).toString();
+        if(saved.isEmpty()){
+            saved=current.isEmpty()
+                ? QStringLiteral("true") : current;
+            GlassWallpaper::sharedSet(savedKey,saved);
+        }
+        const QString want=m_optionHeld
+            ? QStringLiteral("true")
+            : QStringLiteral("false");
+        if(current!=want){
+            ok=iniSet(kwin,QStringLiteral("Windows"),
+                      QStringLiteral("ElectricBorderTiling"),
+                      want);
+            if(ok) kwinReconfigure();
+        }
+    }else{
+        m_optionHeld=false;
+        const QString saved=GlassWallpaper::sharedGet(
+            savedKey,QVariant()).toString();
+        if(!saved.isEmpty()){
+            if(current!=saved){
+                ok=iniSet(kwin,QStringLiteral("Windows"),
+                          QStringLiteral(
+                              "ElectricBorderTiling"),saved);
+                if(ok) kwinReconfigure();
+            }
+            GlassWallpaper::sharedSet(savedKey,QString());
+        }
+    }
+    return ok;
+}
+QString SystemController::noteOptionKey(bool held){
+    if(!sharedPrefOn(
+            "desktop-dock-hold-option-while-dragging-to-tile",
+            false))
+        return QStringLiteral("none");
+    if(m_optionHeld==held)
+        return held ? QStringLiteral("tiling-on")
+                    : QStringLiteral("tiling-off");
+    m_optionHeld=held;
+    applyHoldOptionTiling();
+    return held ? QStringLiteral("tiling-on")
+                : QStringLiteral("tiling-off");
 }
 bool SystemController::overview(){
     QDBusInterface accel(QStringLiteral("org.kde.kglobalaccel"),

@@ -167,6 +167,16 @@ public:
     // turning it off restores the saved borders. Idempotent;
     // called by the desktop surface on pref changes and QA.
     Q_INVOKABLE bool applyHotCornerModifier();
+    // Settings > Desktop & Dock > Hold Option while dragging
+    // to tile: KWin edge tiling has no modifier option, so
+    // while the row is on the shell parks the user's tiling
+    // choice and sets ElectricBorderTiling only while Option
+    // (Alt) is held on a readable evdev keyboard; turning
+    // the row off restores the parked choice. Idempotent;
+    // noteOptionKey is the held/released decision, invokable
+    // so the harness can drive it without a keyboard.
+    Q_INVOKABLE bool applyHoldOptionTiling();
+    Q_INVOKABLE QString noteOptionKey(bool held);
     // Hot-corner Overview action (and any shell surface that
     // needs it): KWin Overview via kglobalaccel, false when
     // KWin/the shortcut is unreachable.
@@ -348,6 +358,7 @@ private:
     QTimer m_fnSingleTimer;
     int m_keyPolls = 0;
     bool m_keyWatchActive = false;
+    bool m_optionHeld = false;
     qint64 m_lastFnMs = -1, m_lastCtrlMs = -1;
     int m_vol=-1,m_bright=-1,m_batt=-1;
 };
