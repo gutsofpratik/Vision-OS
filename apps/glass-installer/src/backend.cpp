@@ -276,7 +276,7 @@ QList<InstallerBackend::Step> InstallerBackend::buildSteps(
     for (const char* v : {"@", "@home", "@snapshots", "@var_log",
                              "@var_cache"})
         add(tr("Creating subvolumes"),
-            {"btrfs", "subvolume", "create", "/mnt/" + v});
+            {"btrfs", "subvolume", "create", QStringLiteral("/mnt/") + QLatin1String(v)});
     add(tr("Creating subvolumes"), {"umount", "/mnt"});
     const QString opts = QStringLiteral("compress=zstd,noatime");
     add(tr("Mounting system"),
