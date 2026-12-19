@@ -511,6 +511,87 @@ Window {
         win.highlight = -1
         win.openMenu = "DisplayModes"
     }
+    // Dwell control (Theme.dwellControl, live): titles, status
+    // items and menu/submenu rows were the bar's click-only
+    // controls. One shared area instead of ~25 copies of the
+    // PillButton/NotificationCard pattern: resting 1.2 s fires
+    // dwellActivated() through the SAME call as the site's
+    // onClicked / Accessible press, moving >8 px restarts the
+    // pause, leaving cancels, once per entry, 2 px progress bar
+    // along the foot. The pause rides an inner HoverHandler, not
+    // onEntered, so sites keep their own entered grammar (title
+    // tracking, row highlight/submenu hover) untouched.
+    // dwellArmed is the per-site guard, re-checked when the pause
+    // finishes and cancelling it the moment it drops: menu rows
+    // arm only while their menu (submenu) is open and the row is
+    // enabled, so a pause can never fire into a closed menu;
+    // titles / fast-user / Display arm only when dwell would
+    // OPEN their menu -- hover already tracks an open menu onto
+    // the title under the pointer, and resting there must not
+    // toggle it shut. Nothing fires while locked, and locking
+    // (or switching dwell off) cancels a pause mid-flight. A
+    // physical press supersedes the pause for that entry, so a
+    // click followed by a rest cannot toggle twice.
+    component DwellArea: MouseArea {
+        id: dwellArea
+        hoverEnabled: true
+        property bool dwellArmed: true
+        property color dwellBarColor: Theme.focusRing
+        signal dwellActivated()
+        property real dwellProgress: 0
+        property bool dwellDone: false
+        property real dwellX: 0
+        property real dwellY: 0
+        NumberAnimation { id: dwellAnim; target: dwellArea
+            property: "dwellProgress"; from: 0; to: 1; duration: 1200
+            onFinished: { dwellArea.dwellDone = true
+                if (Theme.dwellControl && dwellArea.dwellArmed
+                        && !ShellState.locked)
+                    dwellArea.dwellActivated() } }
+        function dwellStart(x, y) {
+            dwellArea.dwellX = x; dwellArea.dwellY = y
+            if (Theme.dwellControl && dwellArea.dwellArmed
+                    && !dwellArea.dwellDone && !ShellState.locked)
+                dwellAnim.restart()
+        }
+        function dwellCancel() {
+            dwellAnim.stop(); dwellArea.dwellProgress = 0
+            dwellArea.dwellDone = false
+        }
+        onDwellArmedChanged: if (!dwellArmed) dwellCancel()
+        onPressed: { dwellAnim.stop(); dwellArea.dwellProgress = 0
+                     dwellArea.dwellDone = true }
+        Connections { target: ShellState
+            function onLockedChanged() {
+                if (ShellState.locked) dwellArea.dwellCancel() } }
+        Connections { target: Theme
+            function onDwellControlChanged() {
+                if (!Theme.dwellControl) dwellArea.dwellCancel() } }
+        HoverHandler {
+            onHoveredChanged: {
+                if (hovered)
+                    dwellArea.dwellStart(point.position.x,
+                                         point.position.y)
+                else dwellArea.dwellCancel() }
+            onPointChanged: {
+                if (!hovered || dwellArea.dwellDone) return
+                // No pause running (armed/dwell switched on under
+                // a resting pointer): real motion starts one.
+                if (!dwellAnim.running
+                        || Math.abs(point.position.x
+                                    - dwellArea.dwellX) > 8
+                        || Math.abs(point.position.y
+                                    - dwellArea.dwellY) > 8)
+                    dwellArea.dwellStart(point.position.x,
+                                         point.position.y) } }
+        Rectangle { height: 2; radius: 1; color: dwellArea.dwellBarColor
+            anchors.left: parent.left; anchors.leftMargin: 6
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+            width: Math.max(0, parent.width - 12)
+                   * dwellArea.dwellProgress
+            visible: dwellArea.dwellProgress > 0
+                     && !dwellArea.dwellDone }
+    }
     Shortcut { sequence: "Escape"; enabled: win.openMenu !== ""
                onActivated: if (win.submenu.length > 0) {
                                 win.submenu = []; win.submenuFor = ""
@@ -722,11 +803,18 @@ Window {
                 Accessible.name: title.modelData + " menu"
                 Accessible.onPressAction: win.toggleTitle(
                     title.modelData, title.x, titleHover.hovered)
-                MouseArea { anchors.fill: parent; hoverEnabled: true
+                DwellArea { anchors.fill: parent
+                    // Armed only to open: while any menu is open,
+                    // hover tracking has already switched it to
+                    // this title, so a rest here must not close it.
+                    dwellArmed: win.openMenu !== title.modelData
                     onEntered: if (win.openMenu !== "" && win.openMenu !== title.modelData) {
                                    win.openMenu = title.modelData
                                    win.menuX = 12 + title.x
                                    win.highlight = -1 }
+                    onDwellActivated: win.toggleTitle(
+                        title.modelData, title.x,
+                        titleHover.hovered)
                     onClicked: win.toggleTitle(
                         title.modelData, title.x,
                         titleHover.hovered) }
@@ -745,8 +833,11 @@ Window {
                    Accessible.name: "Back"
                    Accessible.onPressAction:
                        if (FocusedApp.canBack) FocusedApp.invokeAction("app:back", -1)
-                   MouseArea { anchors.fill: parent; anchors.margins: -5
+                   DwellArea { anchors.fill: parent; anchors.margins: -5
                        enabled: FocusedApp.canBack
+                       dwellArmed: FocusedApp.canBack
+                       onDwellActivated:
+                           FocusedApp.invokeAction("app:back", -1)
                        onClicked: FocusedApp.invokeAction("app:back", -1) } }
             Text { text: "↶"; font.pixelSize: Theme.fontSize
                    color: FocusedApp.canUndo ? Theme.text : Theme.muted
@@ -754,8 +845,11 @@ Window {
                    Accessible.name: "Undo"
                    Accessible.onPressAction:
                        if (FocusedApp.canUndo) FocusedApp.invokeAction("app:undo", -1)
-                   MouseArea { anchors.fill: parent; anchors.margins: -5
+                   DwellArea { anchors.fill: parent; anchors.margins: -5
                        enabled: FocusedApp.canUndo
+                       dwellArmed: FocusedApp.canUndo
+                       onDwellActivated:
+                           FocusedApp.invokeAction("app:undo", -1)
                        onClicked: FocusedApp.invokeAction("app:undo", -1) } }
             Text { text: "↷"; font.pixelSize: Theme.fontSize
                    color: FocusedApp.canUndo ? Theme.text : Theme.muted
@@ -763,8 +857,11 @@ Window {
                    Accessible.name: "Redo"
                    Accessible.onPressAction:
                        if (FocusedApp.canUndo) FocusedApp.invokeAction("app:redo", -1)
-                   MouseArea { anchors.fill: parent; anchors.margins: -5
+                   DwellArea { anchors.fill: parent; anchors.margins: -5
                        enabled: FocusedApp.canUndo
+                       dwellArmed: FocusedApp.canUndo
+                       onDwellActivated:
+                           FocusedApp.invokeAction("app:redo", -1)
                        onClicked: FocusedApp.invokeAction("app:redo", -1) } }
         }
     }
@@ -779,7 +876,9 @@ Window {
                     font.weight: Font.DemiBold }
                 Accessible.role: Accessible.StaticText
                 Accessible.name: qsTr("VPN connected: %1").arg(System.vpnName)
-                MouseArea { anchors.fill: parent; anchors.margins: -4
+                DwellArea { anchors.fill: parent; anchors.margins: -4
+                            onDwellActivated:
+                                ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: Theme.sidebarIconSize; height: Theme.sidebarIconSize
                 anchors.verticalCenter: parent.verticalCenter
@@ -791,7 +890,9 @@ Window {
                     : qsTr("Wi-Fi off. Control Centre")
                 Accessible.onPressAction:
                     ShellState.toggleControlCentre()
-                MouseArea { anchors.fill: parent; anchors.margins: -6
+                DwellArea { anchors.fill: parent; anchors.margins: -6
+                            onDwellActivated:
+                                ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: "bluetooth"; width: Theme.sidebarIconSize - 1; height: Theme.sidebarIconSize - 1
                 anchors.verticalCenter: parent.verticalCenter
@@ -803,7 +904,9 @@ Window {
                     : qsTr("Bluetooth off. Control Centre")
                 Accessible.onPressAction:
                     ShellState.toggleControlCentre()
-                MouseArea { anchors.fill: parent; anchors.margins: -6
+                DwellArea { anchors.fill: parent; anchors.margins: -6
+                            onDwellActivated:
+                                ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: System.volumeMuted ? "sound-mute" : "sound"
                 width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; anchors.verticalCenter: parent.verticalCenter
@@ -815,7 +918,9 @@ Window {
                           .arg(System.volume)
                 Accessible.onPressAction:
                     ShellState.toggleControlCentre()
-                MouseArea { anchors.fill: parent; anchors.margins: -6
+                DwellArea { anchors.fill: parent; anchors.margins: -6
+                            onDwellActivated:
+                                ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: battWarnText.implicitWidth + 16
                 height: 20; radius: 10
@@ -838,8 +943,10 @@ Window {
                     .arg(System.battery)
                 Accessible.onPressAction:
                     win.batteryWarnDismissed = true
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
                             anchors.margins: -4
+                            onDwellActivated:
+                                win.batteryWarnDismissed = true
                             onClicked:
                                 win.batteryWarnDismissed = true } }
             Rectangle { width: battRow.implicitWidth + 12; height: 22; radius: 6
@@ -865,7 +972,9 @@ Window {
                     .arg(System.battery)
                 Accessible.onPressAction:
                     ShellState.toggleControlCentre()
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                            onDwellActivated:
+                                ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: dictRow.implicitWidth + 12; height: 22
                 radius: 6; anchors.verticalCenter: parent.verticalCenter
@@ -896,7 +1005,8 @@ Window {
                     .arg(System.dictationStatus.length > 0
                          ? System.dictationStatus : qsTr("ready"))
                 Accessible.onPressAction: System.dictationToggle()
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: System.dictationToggle()
                     onClicked: System.dictationToggle() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showSearch
@@ -908,7 +1018,9 @@ Window {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Search")
                 Accessible.onPressAction: ShellState.toggleSearch()
-                MouseArea { anchors.fill: parent; onClicked: ShellState.toggleSearch() } }
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: ShellState.toggleSearch()
+                    onClicked: ShellState.toggleSearch() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 color: hoverControlCentre.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -918,7 +1030,9 @@ Window {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Control Centre")
                 Accessible.onPressAction: ShellState.toggleControlCentre()
-                MouseArea { anchors.fill: parent; onClicked: ShellState.toggleControlCentre() } }
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: ShellState.toggleControlCentre()
+                    onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 color: hoverWidgets.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -928,7 +1042,9 @@ Window {
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Widgets")
                 Accessible.onPressAction: ShellState.toggleWidgets()
-                MouseArea { anchors.fill: parent; onClicked: ShellState.toggleWidgets() } }
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: ShellState.toggleWidgets()
+                    onClicked: ShellState.toggleWidgets() } }
             Rectangle { id: displayIcon; width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showDisplay
                 color: hoverDisplay.hovered ? Theme.off : "transparent"
@@ -940,7 +1056,14 @@ Window {
                 Accessible.name: qsTr("Display")
                 Accessible.onPressAction:
                     win.toggleDisplayModes(displayIcon)
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                    // Armed only to open the mode list (or, with
+                    // resolution changes off, to act): resting on
+                    // the icon must not close its own open menu.
+                    dwellArmed: !(win.allowResolution
+                                  && win.openMenu === "DisplayModes")
+                    onDwellActivated:
+                        win.toggleDisplayModes(displayIcon)
                     onClicked: win.toggleDisplayModes(displayIcon) } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showNowPlaying && Mpris.available
@@ -959,7 +1082,10 @@ Window {
                 Accessible.onPressAction:
                     if (Mpris.canPlayPause) Mpris.playPause()
                     else ShellState.toggleControlCentre()
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                    onDwellActivated:
+                        if (Mpris.canPlayPause) Mpris.playPause()
+                        else ShellState.toggleControlCentre()
                     onClicked: if (Mpris.canPlayPause) Mpris.playPause()
                                else ShellState.toggleControlCentre() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
@@ -973,7 +1099,8 @@ Window {
                 Accessible.name: qsTr("Accessibility Shortcuts")
                 Accessible.onPressAction:
                     ShellState.toggleAccessibility()
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: ShellState.toggleAccessibility()
                     onClicked: ShellState.toggleAccessibility() } }
             Rectangle { width: 28; height: 22; radius: 6
                 anchors.verticalCenter: parent.verticalCenter
@@ -987,7 +1114,9 @@ Window {
                 Accessible.name: qsTr("Nearby. Devices settings")
                 Accessible.onPressAction: Apps.launchExec(
                         "glass-settings --pane=Devices")
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: Apps.launchExec(
+                        "glass-settings --pane=Devices")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Devices") } }
             Rectangle { width: 28; height: 22; radius: 6
@@ -1002,7 +1131,9 @@ Window {
                 Accessible.name: qsTr("Stage Manager. Desktop and Dock settings")
                 Accessible.onPressAction: Apps.launchExec(
                         "glass-settings \"--pane=Desktop & Dock\"")
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: Apps.launchExec(
+                        "glass-settings \"--pane=Desktop & Dock\"")
                     onClicked: Apps.launchExec(
                         "glass-settings \"--pane=Desktop & Dock\"") } }
             Rectangle { width: 28; height: 22; radius: 6
@@ -1017,7 +1148,9 @@ Window {
                 Accessible.name: qsTr("Screen Mirroring. Displays settings")
                 Accessible.onPressAction: Apps.launchExec(
                         "glass-settings --pane=Displays")
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: Apps.launchExec(
+                        "glass-settings --pane=Displays")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Displays") } }
             Rectangle { width: 28; height: 22; radius: 6
@@ -1032,7 +1165,9 @@ Window {
                 Accessible.name: qsTr("Time Machine. General settings")
                 Accessible.onPressAction: Apps.launchExec(
                         "glass-settings --pane=General")
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: Apps.launchExec(
+                        "glass-settings --pane=General")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=General") } }
             Rectangle { width: inputCode.implicitWidth + 14; height: 22; radius: 6
@@ -1052,7 +1187,9 @@ Window {
                     .arg(win.inputLayoutCode)
                 Accessible.onPressAction: Apps.launchExec(
                     "glass-settings --pane=Keyboard")
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                    onDwellActivated: Apps.launchExec(
+                        "glass-settings --pane=Keyboard")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Keyboard") } }
             Rectangle { width: fastUserRow.implicitWidth + 12; height: 22; radius: 6
@@ -1079,9 +1216,12 @@ Window {
                     ShellPrefs.userFullName() !== ""
                     ? ShellPrefs.userFullName() : System.userName)
                 Accessible.onPressAction: win.toggleVisionMenu()
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
                     // User menu = the Vision menu (lock, sleep,
                     // restart, shut down), anchored at the right.
+                    // Armed only to open, like the titles.
+                    dwellArmed: win.openMenu !== "Vision"
+                    onDwellActivated: win.toggleVisionMenu()
                     onClicked: win.toggleVisionMenu() } }
             Text { text: Notifications.focusModeName
                    visible: Notifications.focusMode && win.showFocus
@@ -1093,7 +1233,10 @@ Window {
                        .arg(Notifications.focusModeName)
                    Accessible.onPressAction:
                        ShellState.toggleNotifications()
-                   MouseArea { anchors.fill: parent; onClicked: ShellState.toggleNotifications() } }
+                   DwellArea { anchors.fill: parent
+                       onDwellActivated:
+                           ShellState.toggleNotifications()
+                       onClicked: ShellState.toggleNotifications() } }
             // Clock click opens Notification Centre (macOS-first). The
             // badge counts centre items; referencing Notifications here
             // also instantiates the singleton (and its D-Bus server)
@@ -1108,7 +1251,9 @@ Window {
                     + qsTr(". Notification Centre")
                 Accessible.onPressAction:
                     ShellState.toggleNotifications()
-                MouseArea { anchors.fill: parent
+                DwellArea { anchors.fill: parent
+                            onDwellActivated:
+                                ShellState.toggleNotifications()
                             onClicked: ShellState.toggleNotifications() }
             Row { id: clockRow; spacing: 5; anchors.centerIn: parent
                 Rectangle { width: 16; height: 16; radius: 8; color: Theme.accent
@@ -1298,9 +1443,22 @@ Window {
                                   && menuItem.modelData.enabled !== false
                                   ? Qt.rgba(1,1,1,0.75) : Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.subhead }
-                    MouseArea { anchors.fill: parent; hoverEnabled: true
+                    DwellArea { anchors.fill: parent
                         enabled: win.openMenu !== ""
                                  && !menuItem.modelData.sep
+                        // Inert when disabled/separator, after the
+                        // menu closes, and on a submenu row whose
+                        // submenu hover already opened (dwelling
+                        // there must not reset its highlight).
+                        dwellArmed: win.openMenu !== ""
+                            && !menuItem.modelData.sep
+                            && menuItem.modelData.enabled !== false
+                            && (!menuItem.modelData.submenu
+                                || win.submenuFor
+                                   !== menuItem.modelData.label)
+                        // White on the accent highlight pill.
+                        dwellBarColor: win.highlight === menuItem.index
+                                       ? "white" : Theme.focusRing
                         onEntered: { // Disabled rows never take the
                             // highlight (white text, no pill).
                             win.highlight =
@@ -1310,6 +1468,7 @@ Window {
                                 win.hoverSubmenu(menuItem.modelData,
                                                  menuItem.index)
                             else win.hoverNoSubmenu() }
+                        onDwellActivated: menuItem.activate()
                         onClicked: menuItem.activate() }
                 } }
         }
@@ -1399,12 +1558,17 @@ Window {
                            color: win.subHighlight === subItem.index
                                   ? "white" : Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                    MouseArea { anchors.fill: parent; hoverEnabled: true
+                    DwellArea { anchors.fill: parent
                         enabled: win.submenu.length > 0
+                        dwellArmed: win.submenu.length > 0
+                            && subItem.modelData.enabled !== false
+                        dwellBarColor: win.subHighlight === subItem.index
+                                       ? "white" : Theme.focusRing
                         onEntered: { submenuCloseTimer.stop()
                                      win.subHighlight =
                             subItem.modelData.enabled === false
                             ? -1 : subItem.index }
+                        onDwellActivated: subItem.activate()
                         onClicked: subItem.activate() } } }
         }
     }
