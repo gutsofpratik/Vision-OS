@@ -874,6 +874,8 @@ private:
     // status/error text.
     void setKdeConnectPlugin(const QString& pluginKey,
                              const QString& label, bool on);
+    // purchases=true: app library file; false: remotes file.
+    void setFamilyLibrarySharing(bool purchases, bool on);
     void readAll();
     QString m_error, m_status;
     QString m_minimiseEffect, m_titlebarDoubleClick, m_recentMax;

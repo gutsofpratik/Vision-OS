@@ -766,6 +766,60 @@ static QString familyLocationDir() {
                  QStringLiteral("-"));
     return varRoot() + QStringLiteral("/lib/vision/family/") + user;
 }
+// Firefox profiles + their WebAuthn (passkey) switch:
+// security.webauth.webauthn in prefs.js/user.js (user.js wins,
+// absent = Firefox default on). Chromium has no equivalent
+// profile switch, so passkeys are Firefox-only here.
+struct PasskeyProfile { QString userJs; bool on = true; };
+static QVector<PasskeyProfile> passkeyProfiles() {
+    QVector<PasskeyProfile> out;
+    const QDir ff(QDir::homePath()
+                  + QStringLiteral("/.mozilla/firefox"));
+    for (const QString& name :
+         ff.entryList(QDir::Dirs | QDir::NoDotAndDotDot,
+                      QDir::Name)) {
+        const QString dir = ff.filePath(name);
+        if (!QFile::exists(dir + QStringLiteral("/prefs.js"))
+            && !QFile::exists(dir + QStringLiteral("/user.js")))
+            continue;
+        bool on = true;
+        static const QRegularExpression prefRe(QStringLiteral(
+            "security\\.webauth\\.webauthn\""
+            "\\s*,\\s*(true|false)"));
+        for (const QString& file :
+             {QStringLiteral("/prefs.js"),
+              QStringLiteral("/user.js")}) {
+            QFile f(dir + file);
+            if (!f.open(QIODevice::ReadOnly)) continue;
+            const auto m = prefRe.match(
+                QString::fromUtf8(f.readAll()));
+            if (m.hasMatch())
+                on = m.captured(1) == QStringLiteral("true");
+        }
+        out.append({dir + QStringLiteral("/user.js"), on});
+    }
+    return out;
+}
+// Managed keyd config for the fn modifier row. Only this file
+// is ours; a user's own /etc/keyd/*.conf is never touched.
+static QString fnKeydConfPath() {
+    return etcRoot() + QStringLiteral("/keyd/vision-fn.conf");
+}
+static QString fnKeyActionRead() {
+    QFile f(fnKeydConfPath());
+    if (!f.open(QIODevice::ReadOnly))
+        return QObject::tr("Function");
+    static const QRegularExpression re(QStringLiteral(
+        "^\\s*fn\\s*=\\s*(\\S+)"),
+        QRegularExpression::MultilineOption);
+    const auto m = re.match(QString::fromUtf8(f.readAll()));
+    if (!m.hasMatch()) return QObject::tr("Function");
+    if (m.captured(1) == QStringLiteral("leftcontrol"))
+        return QObject::tr("Control");
+    if (m.captured(1) == QStringLiteral("noop"))
+        return QObject::tr("No Action");
+    return QObject::tr("Function");
+}
 static QString geoclueWhereAmI() {
     QString exe = QStandardPaths::findExecutable(
         QStringLiteral("geoclue-where-am-i"));
@@ -1845,10 +1899,10 @@ void PersonalInputBackend::readAll() {
     }
 
     // Set up AutoFill: summary of the choices above it.
-    // Passkeys/contact/codes read the shared store (defaults
-    // are the rows' own); passwords is the real kwalletrc
-    // toggle and credit cards the browser profiles, both read
-    // from their real stores.
+    // Contact/codes read the shared store (defaults are the
+    // rows' own); passwords is the real kwalletrc toggle,
+    // passkeys the Firefox WebAuthn switch and credit cards
+    // the browser profiles, all read from their real stores.
     {
         const QVector<CardProfile> profiles = cardProfiles();
         m_autofillCards = !profiles.isEmpty();
@@ -1857,14 +1911,18 @@ void PersonalInputBackend::readAll() {
         auto onOff = [](bool on) {
             return on ? QObject::tr("on") : QObject::tr("off");
         };
+        const QVector<PasskeyProfile> passkeys =
+            passkeyProfiles();
+        m_autofillPasskeys = !passkeys.isEmpty();
+        for (const PasskeyProfile& profile : passkeys)
+            m_autofillPasskeys =
+                m_autofillPasskeys && profile.on;
         m_autofillSummary =
             tr("Manager: %1 · passwords %2 · passkeys %3 · "
                "credit cards %4 · contact %5 · verification "
                "codes: %6")
                 .arg(autofillManager(), onOff(m_walletFill),
-                     onOff(sharedCustomize(
-                               QStringLiteral("autofill-passkeys"),
-                               true).toBool()),
+                     onOff(m_autofillPasskeys),
                      onOff(m_autofillCards),
                      onOff(sharedCustomize(
                                QStringLiteral("autofill-contact"),
@@ -1944,6 +2002,15 @@ void PersonalInputBackend::readAll() {
         userUnit(QStringLiteral("glass-family-location"),
                  QStringLiteral("timer")),
         QStringLiteral("glass-family-location.timer"));
+    m_familyPurchaseSharing = userUnitEnabled(
+        userUnit(QStringLiteral("glass-family-purchases"),
+                 QStringLiteral("timer")),
+        QStringLiteral("glass-family-purchases.timer"));
+    m_familySubscriptionSharing = userUnitEnabled(
+        userUnit(QStringLiteral("glass-family-subscriptions"),
+                 QStringLiteral("timer")),
+        QStringLiteral("glass-family-subscriptions.timer"));
+    m_fnKeyAction = fnKeyActionRead();
     {
         QString proc = qEnvironmentVariable("GLASS_SETTINGS_PROC_ROOT");
         if (proc.isEmpty()) proc = QStringLiteral("/proc");
@@ -6118,6 +6185,368 @@ void PersonalInputBackend::setFamilyLocationSharing(bool on) {
                   .arg(sharedFile)
             : tr("Location sharing off; the shared location "
                  "file was removed.");
+        emit changed();
+    }
+}
+
+void PersonalInputBackend::setAutofillPasskeys(bool on) {
+    m_error.clear(); m_status.clear();
+    const QVector<PasskeyProfile> profiles = passkeyProfiles();
+    if (profiles.isEmpty()) {
+        fail(tr("No Firefox profile was found on this "
+                "computer, so there is no passkey (WebAuthn) "
+                "switch to set. Chromium exposes no equivalent "
+                "profile switch."));
+        return;
+    }
+    QString error;
+    for (const PasskeyProfile& profile : profiles) {
+        // user.js is applied at every Firefox start and wins
+        // over prefs.js; keep every other line.
+        QStringList kept;
+        QFile in(profile.userJs);
+        if (in.open(QIODevice::ReadOnly))
+            for (const QString& line :
+                 QString::fromUtf8(in.readAll())
+                     .split(QLatin1Char('\n')))
+                if (!line.contains(QStringLiteral(
+                        "security.webauth.webauthn\"")))
+                    kept << line;
+        while (!kept.isEmpty() && kept.last().trimmed().isEmpty())
+            kept.removeLast();
+        kept << QStringLiteral(
+                    "user_pref(\"security.webauth.webauthn\", "
+                    "%1);")
+                    .arg(on ? QStringLiteral("true")
+                            : QStringLiteral("false"));
+        if (!writeText(profile.userJs,
+                       kept.join(QLatin1Char('\n'))
+                           + QLatin1Char('\n'),
+                       error)) {
+            fail(error); return;
+        }
+    }
+    sharedCustomizeSet(QStringLiteral("autofill-passkeys"), on);
+    readAll();
+    if (m_autofillPasskeys != on)
+        fail(tr("Passkey AutoFill did not re-read as written "
+                "in the Firefox profile(s)."));
+    else {
+        m_status = on
+            ? tr("Passkeys on in Firefox; it applies at the "
+                 "next Firefox start.")
+            : tr("Passkeys off in Firefox at the next start; "
+                 "security-key sign-in there stops too, "
+                 "because Firefox has one WebAuthn switch.");
+        emit changed();
+    }
+}
+
+// Family purchase/subscription sharing: a daily timer writes
+// one world-readable JSON file other local accounts (and
+// Store's Installed page) can read. Purchases = the user
+// Flatpak app library; subscriptions = the user Flatpak
+// remotes this account follows. No cloud, no payment account.
+void PersonalInputBackend::setFamilyLibrarySharing(
+        bool purchases, bool on) {
+    m_error.clear(); m_status.clear();
+    const QString unit = purchases
+        ? QStringLiteral("glass-family-purchases")
+        : QStringLiteral("glass-family-subscriptions");
+    const QString fileName = purchases
+        ? QStringLiteral("purchases.json")
+        : QStringLiteral("subscriptions.json");
+    const QString service = userUnit(unit, QStringLiteral("service"));
+    const QString timer = userUnit(unit, QStringLiteral("timer"));
+    const QString dir = familyLocationDir();
+    const QString sharedFile = dir + QLatin1Char('/') + fileName;
+    const QString scriptPath = visionScriptPath(unit
+                                               + QStringLiteral(".py"));
+    QString error, out;
+    if (on) {
+        if (QStandardPaths::findExecutable(
+                QStringLiteral("flatpak")).isEmpty()) {
+            fail(tr("Flatpak is not installed, so there is no "
+                    "app library or remote list to share."));
+            return;
+        }
+        if (QStandardPaths::findExecutable(
+                QStringLiteral("python3")).isEmpty()) {
+            fail(tr("python3 is not installed, so the sharing "
+                    "script cannot run."));
+            return;
+        }
+        if (QStandardPaths::findExecutable(
+                QStringLiteral("pkexec")).isEmpty()) {
+            fail(tr("pkexec is not installed, so administrator "
+                    "approval cannot be asked to create the "
+                    "shared family folder."));
+            return;
+        }
+        QString pkOut, pkErr;
+        if (!runCapture(
+                QStringLiteral("pkexec"),
+                {QStringLiteral("sh"), QStringLiteral("-c"),
+                 QStringLiteral(
+                     "install -d -m 0755 \"$1\" && "
+                     "chown \"$2\" \"$1\""),
+                 QStringLiteral("sh"), dir,
+                 QString::number(static_cast<uint>(::getuid()))},
+                pkOut, pkErr, 120000)) {
+            fail(tr("Creating the shared family folder failed: "
+                    "%1").arg(pkErr.isEmpty() ? pkOut : pkErr));
+            return;
+        }
+        const QString script = purchases
+            ? QStringLiteral(
+                  "#!/usr/bin/env python3\n"
+                  "# Vision family purchase sharing (Settings).\n"
+                  "# Writes this account's Flatpak app library\n"
+                  "# where other local accounts can read it.\n"
+                  "import datetime, json, os, subprocess\n"
+                  "out = \"%1\"\n"
+                  "rows = []\n"
+                  "try:\n"
+                  "    txt = subprocess.run(\n"
+                  "        [\"flatpak\", \"list\", \"--user\","
+                  " \"--app\", \"--columns=application,name,"
+                  "version\"], capture_output=True, text=True,"
+                  " timeout=60).stdout\n"
+                  "except Exception:\n"
+                  "    txt = \"\"\n"
+                  "for line in txt.splitlines():\n"
+                  "    f = line.split(\"\\t\")\n"
+                  "    if len(f) >= 2 and f[0]:\n"
+                  "        rows.append({\"appId\": f[0],"
+                  " \"name\": f[1], \"version\":"
+                  " f[2] if len(f) > 2 else \"\"})\n"
+                  "data = {\"user\": os.environ.get(\"USER\","
+                  " \"\"), \"updated\": datetime.datetime.now()"
+                  ".astimezone().isoformat(timespec=\"seconds\"),"
+                  " \"apps\": rows}\n"
+                  "tmp = out + \".tmp\"\n"
+                  "with open(tmp, \"w\") as fh:\n"
+                  "    json.dump(data, fh)\n"
+                  "os.chmod(tmp, 0o644)\n"
+                  "os.replace(tmp, out)\n").arg(sharedFile)
+            : QStringLiteral(
+                  "#!/usr/bin/env python3\n"
+                  "# Vision family subscription sharing\n"
+                  "# (Settings). Writes this account's Flatpak\n"
+                  "# remotes where other local accounts can\n"
+                  "# read them.\n"
+                  "import datetime, json, os, subprocess\n"
+                  "out = \"%1\"\n"
+                  "rows = []\n"
+                  "try:\n"
+                  "    txt = subprocess.run(\n"
+                  "        [\"flatpak\", \"remotes\", \"--user\","
+                  " \"--columns=name,url\"],"
+                  " capture_output=True, text=True,"
+                  " timeout=60).stdout\n"
+                  "except Exception:\n"
+                  "    txt = \"\"\n"
+                  "for line in txt.splitlines():\n"
+                  "    f = line.split(\"\\t\")\n"
+                  "    if len(f) >= 2 and f[0]:\n"
+                  "        rows.append({\"name\": f[0],"
+                  " \"url\": f[1]})\n"
+                  "data = {\"user\": os.environ.get(\"USER\","
+                  " \"\"), \"updated\": datetime.datetime.now()"
+                  ".astimezone().isoformat(timespec=\"seconds\"),"
+                  " \"remotes\": rows}\n"
+                  "tmp = out + \".tmp\"\n"
+                  "with open(tmp, \"w\") as fh:\n"
+                  "    json.dump(data, fh)\n"
+                  "os.chmod(tmp, 0o644)\n"
+                  "os.replace(tmp, out)\n").arg(sharedFile);
+        if (!writeText(scriptPath, script, error)
+            || !QFile::setPermissions(scriptPath,
+                    QFileDevice::ReadOwner | QFileDevice::WriteOwner
+                        | QFileDevice::ExeOwner)) {
+            fail(error.isEmpty()
+                ? tr("Could not make %1 executable.").arg(scriptPath)
+                : error);
+            return;
+        }
+        if (!writeText(service,
+                       QStringLiteral(
+                           "[Unit]\nDescription=Vision family "
+                           "%1 sharing\n\n[Service]\n"
+                           "Type=oneshot\nExecStart=%2\n")
+                           .arg(purchases ? QStringLiteral("purchase")
+                                          : QStringLiteral("subscription"),
+                                scriptPath),
+                       error)
+            || !writeText(timer,
+                          QStringLiteral(
+                              "[Unit]\nDescription=Vision family "
+                              "sharing daily\n\n[Timer]\n"
+                              "OnBootSec=5min\nOnCalendar=daily\n"
+                              "Persistent=true\n\n[Install]\n"
+                              "WantedBy=timers.target\n"),
+                          error)) {
+            fail(error); return;
+        }
+        if (!runTool(QStringLiteral("systemctl"),
+                     {QStringLiteral("--user"),
+                      QStringLiteral("daemon-reload")}, out)
+            || !runTool(QStringLiteral("systemctl"),
+                        {QStringLiteral("--user"),
+                         QStringLiteral("enable"),
+                         QStringLiteral("--now"),
+                         unit + QStringLiteral(".timer")},
+                        out)) {
+            QFile::remove(service);
+            QFile::remove(timer);
+            fail(tr("systemd could not enable the family "
+                    "sharing timer: %1").arg(out));
+            return;
+        }
+        // First write now, so the shared file exists while
+        // the row claims sharing is on.
+        QString runOut, runErr;
+        if (!runCapture(scriptPath, {}, runOut, runErr, 90000)
+            || !QFile::exists(sharedFile)) {
+            fail(tr("The first shared %1 file could not be "
+                    "written: %2")
+                     .arg(fileName,
+                          runErr.isEmpty() ? runOut : runErr));
+            return;
+        }
+    } else {
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("disable"), QStringLiteral("--now"),
+                 unit + QStringLiteral(".timer")},
+                out);
+        QFile::remove(service);
+        QFile::remove(timer);
+        QFile::remove(scriptPath);
+        // Stop sharing means the shared file goes away too.
+        QFile::remove(sharedFile);
+        runTool(QStringLiteral("systemctl"),
+                {QStringLiteral("--user"),
+                 QStringLiteral("daemon-reload")}, out);
+    }
+    sharedCustomizeSet(purchases
+                           ? QStringLiteral("family-purchase-sharing")
+                           : QStringLiteral("family-subscription-sharing"),
+                       on);
+    readAll();
+    const bool now = purchases ? m_familyPurchaseSharing
+                               : m_familySubscriptionSharing;
+    if (now != on)
+        fail(tr("The family sharing timer did not re-read as "
+                "written."));
+    else {
+        m_status = on
+            ? tr("%1 sharing on for other accounts on this "
+                 "computer: %2, updated daily.")
+                  .arg(purchases ? tr("Purchase")
+                                 : tr("Subscription"),
+                       sharedFile)
+            : tr("%1 sharing off; the shared file was removed.")
+                  .arg(purchases ? tr("Purchase")
+                                 : tr("Subscription"));
+        emit changed();
+    }
+}
+void PersonalInputBackend::setFamilyPurchaseSharing(bool on) {
+    setFamilyLibrarySharing(true, on);
+}
+void PersonalInputBackend::setFamilySubscriptionSharing(bool on) {
+    setFamilyLibrarySharing(false, on);
+}
+
+void PersonalInputBackend::setFnKeyAction(const QString& label) {
+    m_error.clear(); m_status.clear();
+    const QString conf = fnKeydConfPath();
+    if (label == tr("Function")) {
+        if (QFile::exists(conf)) {
+            if (QStandardPaths::findExecutable(
+                    QStringLiteral("pkexec")).isEmpty()) {
+                fail(tr("pkexec is not installed, so "
+                        "administrator approval cannot be asked "
+                        "to remove the fn remap."));
+                return;
+            }
+            QString out, err;
+            if (!runCapture(
+                    QStringLiteral("pkexec"),
+                    {QStringLiteral("sh"), QStringLiteral("-c"),
+                     QStringLiteral(
+                         "rm -f \"$1\"; systemctl is-active "
+                         "--quiet keyd && systemctl restart "
+                         "keyd || true"),
+                     QStringLiteral("sh"), conf},
+                    out, err, 120000)) {
+                fail(tr("Removing the fn remap failed: %1")
+                         .arg(err.isEmpty() ? out : err));
+                return;
+            }
+        }
+    } else {
+        if (QStandardPaths::findExecutable(
+                QStringLiteral("keyd")).isEmpty()) {
+            fail(tr("keyd is not installed, so the fn key "
+                    "cannot be remapped on this computer."));
+            return;
+        }
+        if (QStandardPaths::findExecutable(
+                QStringLiteral("pkexec")).isEmpty()) {
+            fail(tr("pkexec is not installed, so administrator "
+                    "approval cannot be asked for the keyboard "
+                    "change."));
+            return;
+        }
+        const QString action = label == tr("Control")
+            ? QStringLiteral("leftcontrol")
+            : QStringLiteral("noop");
+        QString cache = QStandardPaths::writableLocation(
+            QStandardPaths::CacheLocation);
+        if (cache.isEmpty()) cache = QDir::tempPath();
+        QDir().mkpath(cache);
+        const QString tmpConf = cache
+            + QStringLiteral("/vision-fn.conf");
+        QString error;
+        if (!writeText(tmpConf,
+                       QStringLiteral(
+                           "# Vision OS fn modifier (Settings).\n"
+                           "[ids]\n*\n\n[main]\nfn = %1\n")
+                           .arg(action),
+                       error)) {
+            fail(error); return;
+        }
+        QString out, err;
+        if (!runCapture(
+                QStringLiteral("pkexec"),
+                {QStringLiteral("sh"), QStringLiteral("-c"),
+                 QStringLiteral(
+                     "install -D -m 0644 \"$1\" \"$2\" && "
+                     "systemctl enable keyd && "
+                     "systemctl restart keyd"),
+                 QStringLiteral("sh"), tmpConf, conf},
+                out, err, 120000)) {
+            fail(tr("Setting the fn key failed: %1")
+                     .arg(err.isEmpty() ? out : err));
+            return;
+        }
+    }
+    sharedCustomizeSet(
+        QStringLiteral("modifier-keys-function-fn"), label);
+    readAll();
+    if (m_fnKeyAction != label)
+        fail(tr("The fn key was set to %1, but the keyd "
+                "config still reports %2.")
+                 .arg(label, m_fnKeyAction));
+    else {
+        m_status = label == tr("Function")
+            ? tr("fn key back to Function; the Vision keyd "
+                 "remap was removed.")
+            : tr("fn key now acts as %1 (keyd). Keyboards "
+                 "whose fn never reaches the OS are "
+                 "unaffected.").arg(label);
         emit changed();
     }
 }
