@@ -219,3 +219,26 @@ multiday + ics regressions PASS, qmllint parse clean (missing-
 module warnings only), full CMake build of app + daemon against
 a locally built glass-ui, offscreen load with no QML errors.
 Still missing: time-zone support.
+
+Time-zone support (Dec 19, 2026, app-depth chunk): the last named
+gap is closed. A DTSTART/DTEND/EXDATE/RECURRENCE-ID with a TZID
+naming a resolvable zone is now an instant shown in local time
+(src/icalendar.* resolveZone: IANA names via Qt tzdata, leading
+"/" stripped, common Windows names Outlook writes mapped to IANA),
+with the original zone name kept on the event so CalDAV/.ics
+export emits that zone's wall time for the same instant. An
+unresolvable TZID (e.g. "Customized Time Zone") keeps its wall
+time and name verbatim — labelled in the editor sheet ("Zone: …
+times shown in your local time"), never silently converted.
+RRULE UNTIL with Z converts to local for expansion, and a
+datetime UNTIL no longer degrades to the bare date on re-export.
+Verified: tests/run-ics-test.sh ALL PASS under TZ=Asia/Kolkata
+and TZ=America/New_York (NY + Outlook-name + unknown-zone import,
+local-instant display, export round-trip of all three wall
+times), qmllint parses (missing-module warnings only). Honest
+limits: recurrence expansion still steps in local wall time, so
+a foreign-zone series crossing that zone's DST change can drift
+an hour from the origin zone's wall clock; VTIMEZONE definitions
+for unknown zones are preserved verbatim but not interpreted;
+there is no zone picker for new events (they are local, as
+before).
