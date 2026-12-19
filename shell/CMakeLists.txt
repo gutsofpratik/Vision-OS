@@ -23,7 +23,7 @@ endif()
 # 1121 of them unresolved-GlassIcon cascade noise.
 find_package(GlassUI QUIET)
 qt_add_executable(glass-shell src/main.cpp src/appsmodel.cpp src/systemcontroller.cpp
-    src/notificationserver.cpp src/focusedapp.cpp src/mpris.cpp)
+    src/notificationserver.cpp src/focusedapp.cpp src/mpris.cpp src/trayhost.cpp)
 # Singleton marking must precede qt_add_qml_module (see glass-ui).
 set_source_files_properties(qml/Theme.qml qml/ShellState.qml
     PROPERTIES QT_QML_SINGLETON_TYPE TRUE)
@@ -31,7 +31,7 @@ qt_add_qml_module(glass-shell
     URI GlassShell VERSION 1.0
     OUTPUT_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/GlassShell
     SOURCES src/appsmodel.h src/systemcontroller.h
-        src/notificationserver.h src/shellprefs.h src/focusedapp.h src/mpris.h
+        src/notificationserver.h src/shellprefs.h src/focusedapp.h src/mpris.h src/trayhost.h
     QML_FILES
         qml/Main.qml qml/Theme.qml qml/ShellState.qml qml/GlassPanel.qml qml/GlassEdge.qml
         qml/Wallpaper.qml qml/StageStrip.qml qml/MenuBar.qml qml/Dock.qml qml/SearchOverlay.qml qml/TextFieldLike.qml

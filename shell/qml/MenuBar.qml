@@ -647,7 +647,18 @@ Window {
             ["light", "sun"], ["dark", "night"],
             ["panel", "sidebar"], ["window", "app-window"],
             ["view", "eye"], ["sort", "sort"],
-            ["folder", "folder"], ["file", "file"]]
+            ["folder", "folder"], ["file", "file"],
+            ["bookmark", "star"], ["history", "clock"],
+            ["tab", "app-window"], ["developer", "terminal"],
+            ["console", "terminal"], ["debug", "warning"],
+            ["play", "play"], ["pause", "pause"],
+            ["volume", "sound"], ["mute", "sound-mute"],
+            ["subtitle", "lyrics"], ["call", "mic"],
+            ["message", "mail"], ["reply", "mail"],
+            ["archive", "archive"], ["layer", "collections"],
+            ["filter", "filter"], ["macro", "terminal"],
+            ["spelling", "check"], ["screenshot", "camera"],
+            ["overlay", "app-window"], ["record", "camera"]]
         for (var i = 0; i < words.length; ++i)
             if (l.indexOf(words[i][0]) >= 0) return words[i][1]
         return "more"
@@ -1371,6 +1382,35 @@ Window {
         }
     }
         Row { anchors.right: parent.right; anchors.rightMargin: 8; anchors.top: parent.top; height: 28; spacing: 8
+            // Tray menu extras (StatusNotifier host): foreign apps'
+            // tray icons live in the bar like macOS menu extras.
+            Repeater { model: TrayHost.items
+                Rectangle { width: 24; height: 22; radius: 11
+                    anchors.verticalCenter: parent.verticalCenter
+                    color: trayHover.hovered ? win.barHover : "transparent"
+                    GlassUI.GlassIcon { anchors.centerIn: parent
+                        name: modelData.icon || "app-window"
+                        width: 15; height: 15; color: win.barInk }
+                    HoverHandler { id: trayHover }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.title || modelData.id || "Tray item"
+                    Accessible.onPressAction: TrayHost.activate(
+                        modelData.service, modelData.path, 0, 28)
+                    DwellArea { anchors.fill: parent
+                        acceptedButtons: Qt.LeftButton | Qt.RightButton
+                        onDwellActivated: TrayHost.activate(
+                            modelData.service, modelData.path, 0, 28)
+                        onClicked: function(mouse) {
+                            if (mouse.button === Qt.RightButton)
+                                TrayHost.secondaryActivate(
+                                    modelData.service, modelData.path, 0, 28)
+                            else TrayHost.activate(
+                                modelData.service, modelData.path, 0, 28) }
+                        onWheel: function(wheel) {
+                            TrayHost.scroll(modelData.service,
+                                modelData.path,
+                                wheel.angleDelta.y > 0 ? 1 : -1,
+                                "vertical") } } } }
             Rectangle { width: vpnText.implicitWidth + 31; height: 20; radius: 10
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showVpn && System.vpnActive
@@ -2015,6 +2055,8 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                             parts.push(qsTr("Unavailable"))
                         if (menuItem.modelData.submenu)
                             parts.push(qsTr("Has submenu"))
+                        if (menuItem.modelData.shortcut)
+                            parts.push(menuItem.modelData.shortcut)
                         if (menuItem.modelData.detail)
                             parts.push(menuItem.modelData.detail)
                         if (win.highlight === menuItem.index
@@ -2071,7 +2113,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                            anchors.verticalCenter: parent.verticalCenter
                            visible: !menuItem.modelData.sep
                                     && !menuItem.modelData.submenu
-                           text: menuItem.modelData.detail || ""
+                           text: menuItem.modelData.shortcut || menuItem.modelData.detail || ""
                            color: win.highlight === menuItem.index
                                   && menuItem.modelData.enabled !== false
                                   ? Qt.rgba(1,1,1,0.75) : Theme.muted
@@ -2211,12 +2253,20 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                         ? "white" : Theme.text } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 48
                            anchors.right: parent.right
-                           anchors.rightMargin: 10; elide: Text.ElideRight
+                           anchors.rightMargin: 84; elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter
                            text: subItem.modelData.label || ""
                            color: win.subHighlight === subItem.index
                                   ? "white" : Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                    Text { anchors.right: parent.right; anchors.rightMargin: 10
+                           anchors.verticalCenter: parent.verticalCenter
+                           text: subItem.modelData.shortcut
+                                 || subItem.modelData.detail || ""
+                           color: win.subHighlight === subItem.index
+                                  && subItem.modelData.enabled !== false
+                                  ? Qt.rgba(1,1,1,0.75) : Theme.muted
+                           font.family: Theme.font; font.pixelSize: Theme.subhead }
                     DwellArea { anchors.fill: parent
                         enabled: win.submenu.length > 0
                         dwellArmed: win.submenu.length > 0

@@ -161,3 +161,35 @@ Menu click ──ActionInvoked / dbusmenu Event──────┘
   is inherited by every app (TrafficLights auto actions +
   `onClosing` interception; `closeGuard` veto hook). Detail:
   `docs/POLISH8_TEAM7.md`.
+
+## Broader compat (Dec 20, Pratik: app-specific options)
+
+A browser's top bar is not File/Edit/View/Window/Help: category
+profile menus give each app kind its macOS grammar, with the
+app's own shortcuts shown and dispatched via wtype (virtual
+keyboard) into the focused app:
+
+- **Browser** — History (Back/Forward/Reopen Closed Tab/Clear
+  Browsing Data), Bookmarks (Bookmark Tab/All Tabs/Manager/Bar),
+  Tabs (Next/Previous), Develop (DevTools/View Source/Console).
+- **Editor** — Selection, Go (File/Line/Symbol), Run (Debug F5),
+  Terminal. **Media** — Playback, Audio, Video, Subtitle.
+  **Office** — Insert, Format, Tools. **Chat** — Conversation
+  (mute/archive/voice/video call). **Mail** — Message, Go.
+  **Image** — Image, Layer, Select, Filter. **Game** — Pause,
+  Screenshot, Overlay. **Terminal/Files** foreign profiles too.
+- Generic foreign Edit (Undo/Cut/Copy/Paste/Select All/Find)
+  dispatches real shortcuts the same way. No wtype = items stay
+  visible with shortcuts, disabled "In the app" — never faked.
+- dbusmenu parsing is recursive (depth 4): submenus, shortcuts,
+  checkmarks, icons and hidden rows survive, so an app exporting
+  its real menus keeps Bookmarks/History/Selection verbatim.
+- **Tray**: `TrayHost` owns `org.kde.StatusNotifierWatcher`
+  (when free), renders items as menu-bar extras, dispatches
+  Activate/SecondaryActivate/Scroll. Notifications ride the
+  shell notification server, clipboard/drag-drop are Wayland
+  shared, HiDPI is compositor scale, file associations are the
+  mimeapps defaults — all recorded per app in its first-run
+  profile (`category`, `menuGrammar`, `shortcutDispatch`,
+  `notifications`, `tray`, `clipboard`, `dragDrop`, `hidpi`,
+  `fileAssociations`).

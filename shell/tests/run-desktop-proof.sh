@@ -176,7 +176,7 @@ EOF
 # menu. Only the data is stubbed; MenuBar.qml is the real one.
 qa_focused=${GLASS_QA_FOCUSED:-files}
 case "$qa_focused" in
-    linux|foreign) qa_name=Firefox; qa_origin=linux; qa_runtime=linux ;;
+    browser|linux|foreign) qa_name=Firefox; qa_origin=linux; qa_runtime=linux ;;
     wine) qa_name=Notepad; qa_origin=windows-wine; qa_runtime=wine ;;
     waydroid) qa_name=WhatsApp; qa_origin=android-waydroid; qa_runtime=waydroid ;;
     darling) qa_name=TextEdit; qa_origin=macos-darling; qa_runtime=darling ;;
@@ -191,6 +191,53 @@ if [ "$qa_focused" = files ]; then
         { title: "Go", items: [] },
         { title: "Window", items: [] },
         { title: "Help", items: [] } ]'
+elif [ "$qa_focused" = browser ] || [ "$qa_focused" = linux ] || [ "$qa_focused" = foreign ]; then
+    # Browser category profile (focusedapp.cpp categoryFor):
+    # History/Bookmarks/Tabs/Develop with app shortcuts.
+    qa_is_glass=false; qa_is_foreign=true
+    qa_menus='[
+        { title: "File", items: [
+            { label: "New Tab", action: "app:key:ctrl+t", enabled: true, shortcut: "Ctrl+T" },
+            { label: "New Window", action: "app:key:ctrl+n", enabled: true, shortcut: "Ctrl+N" },
+            { sep: true },
+            { label: "Close Tab", action: "app:key:ctrl+w", enabled: true, shortcut: "Ctrl+W" } ] },
+        { title: "Edit", items: [
+            { label: "Copy", action: "app:key:ctrl+c", enabled: true, shortcut: "Ctrl+C" },
+            { label: "Paste", action: "app:key:ctrl+v", enabled: true, shortcut: "Ctrl+V" },
+            { sep: true },
+            { label: "Find…", action: "app:key:ctrl+f", enabled: true, shortcut: "Ctrl+F" } ] },
+        { title: "View", items: [
+            { label: "Reload Page", action: "app:key:ctrl+r", enabled: true, shortcut: "Ctrl+R" },
+            { label: "Zoom In", action: "app:key:ctrl+plus", enabled: true, shortcut: "Ctrl++" } ] },
+        { title: "History", items: [
+            { label: "Back", action: "app:key:alt+Left", enabled: true, shortcut: "Alt+Left" },
+            { label: "Forward", action: "app:key:alt+Right", enabled: true, shortcut: "Alt+Right" },
+            { sep: true },
+            { label: "Reopen Closed Tab", action: "app:key:ctrl+shift+t", enabled: true, shortcut: "Ctrl+Shift+T" },
+            { label: "History", action: "app:key:ctrl+h", enabled: true, shortcut: "Ctrl+H" },
+            { sep: true },
+            { label: "Clear Browsing Data…", action: "app:key:ctrl+shift+Delete", enabled: true, shortcut: "Ctrl+Shift+Delete" } ] },
+        { title: "Bookmarks", items: [
+            { label: "Bookmark This Tab…", action: "app:key:ctrl+d", enabled: true, shortcut: "Ctrl+D" },
+            { label: "Bookmark All Tabs…", action: "app:key:ctrl+shift+d", enabled: true, shortcut: "Ctrl+Shift+D" },
+            { sep: true },
+            { label: "Bookmarks Manager", action: "app:key:ctrl+shift+o", enabled: true, shortcut: "Ctrl+Shift+O" },
+            { label: "Show Bookmarks Bar", action: "app:key:ctrl+shift+b", enabled: true, shortcut: "Ctrl+Shift+B" } ] },
+        { title: "Tabs", items: [
+            { label: "New Tab", action: "app:key:ctrl+t", enabled: true, shortcut: "Ctrl+T" },
+            { label: "Next Tab", action: "app:key:ctrl+Tab", enabled: true, shortcut: "Ctrl+Tab" },
+            { label: "Previous Tab", action: "app:key:ctrl+shift+Tab", enabled: true, shortcut: "Ctrl+Shift+Tab" } ] },
+        { title: "Develop", items: [
+            { label: "Developer Tools", action: "app:key:F12", enabled: true, shortcut: "F12" },
+            { label: "View Source", action: "app:key:ctrl+u", enabled: true, shortcut: "Ctrl+U" },
+            { label: "JavaScript Console", action: "app:key:ctrl+shift+j", enabled: true, shortcut: "Ctrl+Shift+J" } ] },
+        { title: "Window", items: [
+            { label: "Minimise", action: "app:minimise", enabled: true, detail: "" },
+            { label: "Zoom", action: "app:zoom", enabled: true, detail: "" },
+            { label: "Full Screen", action: "app:fullscreen", enabled: true, detail: "" } ] },
+        { title: "Help", items: [
+            { label: "About Firefox", action: "app:about", enabled: false, detail: "In the app" },
+            { label: "Search Actions…", action: "search", enabled: true, detail: "" } ] } ]'
 else
     qa_is_glass=false; qa_is_foreign=true
     qa_menus='[
@@ -326,18 +373,29 @@ QtObject {
 }
 EOF
 
+cat > "$work/GlassShell/TrayHost.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+QtObject {
+    signal changed()
+    property var items: []
+    function activate(s, p, x, y) {}
+    function secondaryActivate(s, p, x, y) {}
+    function scroll(s, p, d, o) {}
+}
+EOF
 # qmldir for both modules from the copied files.
 {
     echo "module GlassShell"
     echo "singleton Theme 1.0 Theme.qml"
     echo "singleton ShellState 1.0 ShellState.qml"
-    for n in System Apps FocusedApp ShellPrefs Mpris Notifications; do
+    for n in System Apps FocusedApp ShellPrefs Mpris Notifications TrayHost; do
         echo "singleton $n 1.0 $n.qml"
     done
     for f in "$work"/GlassShell/*.qml; do
         b=$(basename "$f" .qml)
         case "$b" in Theme|ShellState|System|Apps|FocusedApp|\
-            ShellPrefs|Mpris|Notifications) continue;; esac
+            ShellPrefs|Mpris|Notifications|TrayHost) continue;; esac
         echo "$b 1.0 $b.qml"
     done
 } > "$work/GlassShell/qmldir"
