@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.glassos.CalendarDaemon
+Exec=/usr/bin/glass-calendard
+SystemdService=glass-calendard.service
