@@ -2030,7 +2030,7 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+R"; onActivated: Music.rescan() }
     Shortcut { sequence: "Ctrl+Shift+M"; onActivated: win.toggleMini() }
     Shortcut { sequence: "Ctrl+L"
-               enabled: !!win.nowPath
+               enabled: !!win.nowPath && !win.mini
                onActivated: {
                    win.showLyrics = !win.showLyrics
                    if (win.showLyrics) {
