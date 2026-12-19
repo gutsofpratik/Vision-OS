@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "totp.h"
 #include <QCryptographicHash>
 #include <QFile>
 
@@ -83,14 +84,67 @@ void PasswordsBackend::persist() {
     emit changed();
 }
 void PasswordsBackend::addEntry(const QString& title, const QString& username,
-                                const QString& secret, const QString& notes) {
+                                const QString& secret, const QString& notes,
+                                const QString& totpSecret) {
     if (m_locked || title.trimmed().isEmpty()) return;
-    m_entries.prepend(QVariantMap{{QStringLiteral("id"), newId()},
+    if (!totpSecret.trimmed().isEmpty()
+        && !Totp::parse(totpSecret).valid()) {
+        m_error = QStringLiteral(
+            "That verification-code secret is not valid base32 "
+            "or an otpauth:// URL; entry not added.");
+        emit changed(); return;
+    }
+    QVariantMap entry{{QStringLiteral("id"), newId()},
         {QStringLiteral("title"), title.trimmed()},
         {QStringLiteral("username"), username},
         {QStringLiteral("secret"), secret},
-        {QStringLiteral("notes"), notes}});
+        {QStringLiteral("notes"), notes}};
+    if (!totpSecret.trimmed().isEmpty())
+        entry[QStringLiteral("totp")] = totpSecret.trimmed();
+    m_entries.prepend(entry);
     persist();
+}
+QVariantMap PasswordsBackend::totpCode(const QString& id) const {
+    if (m_locked) return {};
+    for (const QVariant& v : m_entries) {
+        const QVariantMap e = v.toMap();
+        if (e.value(QStringLiteral("id")).toString() != id)
+            continue;
+        const Totp::Params params = Totp::parse(
+            e.value(QStringLiteral("totp")).toString());
+        if (!params.valid()) return {};
+        const qint64 now =
+            QDateTime::currentSecsSinceEpoch();
+        return {{QStringLiteral("code"),
+                 Totp::codeAt(params, now)},
+                {QStringLiteral("secondsRemaining"),
+                 Totp::secondsRemaining(params, now)}};
+    }
+    return {};
+}
+bool PasswordsBackend::setEntryTotp(const QString& id,
+                                    const QString& totpSecret) {
+    if (m_locked) return false;
+    if (!totpSecret.trimmed().isEmpty()
+        && !Totp::parse(totpSecret).valid()) {
+        m_error = QStringLiteral(
+            "That verification-code secret is not valid base32 "
+            "or an otpauth:// URL; nothing changed.");
+        emit changed(); return false;
+    }
+    for (int i = 0; i < m_entries.size(); ++i) {
+        QVariantMap e = m_entries[i].toMap();
+        if (e.value(QStringLiteral("id")).toString() != id)
+            continue;
+        if (totpSecret.trimmed().isEmpty())
+            e.remove(QStringLiteral("totp"));
+        else
+            e[QStringLiteral("totp")] = totpSecret.trimmed();
+        m_entries[i] = e;
+        persist();
+        return true;
+    }
+    return false;
 }
 void PasswordsBackend::removeEntry(const QString& id) {
     if (m_locked) return;
