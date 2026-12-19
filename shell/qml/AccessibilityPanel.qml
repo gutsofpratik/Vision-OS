@@ -14,6 +14,12 @@ import GlassShell
 // shows its field only while that row is on; Enter/Speak speaks
 // via spd-say/espeak (System.speakTyped, gated there too).
 // Opened from the menu-bar accessibility icon or Search actions.
+// Switch control (Settings > Accessibility, shared a11y/*): while
+// the row is on and this panel is open, focus scans the visible
+// controls one at a time; Space/Return presses the highlighted
+// control (ToggleTile/PillButton already handle those keys). The
+// scan is this panel's, stated in the Settings row -- it does not
+// claim system-wide switch access.
 Window {
     id: win
     objectName: "accessibility"
@@ -30,6 +36,8 @@ Window {
     property bool showColourFilters: false
     property bool showReduceMotion: false
     property bool typeToSpeak: false
+    property bool switchControl: false
+    property int scanIndex: -1
     property bool screenReaderOn: false
     property bool zoomOn: false
     property bool colourFiltersOn: false
@@ -55,6 +63,8 @@ Window {
             "a11y-shortcut-reduce-motion", false)
         win.typeToSpeak = win.pref("accessibility-type-to-speak",
                                    false)
+        win.switchControl = win.pref(
+            "accessibility-switch-control", false)
         win.screenReaderOn = System.screenReaderEnabled()
         win.zoomOn = System.zoomEffectEnabled()
         win.colourFiltersOn = System.colourFiltersEnabled()
@@ -67,6 +77,26 @@ Window {
         win.refreshPrefs(); win.status = ""
         if (win.typeToSpeak) field.forceActiveFocus()
     }
+    // Switch-control scan targets, in panel order; only visible
+    // controls take part.
+    function scanTargets() {
+        var all = [screenReaderTile, zoomTile, colourTile,
+                   reduceMotionTile, settingsButton]
+        var out = []
+        for (var i = 0; i < all.length; ++i)
+            if (all[i].visible) out.push(all[i])
+        return out
+    }
+    function scanStep() {
+        var targets = win.scanTargets()
+        if (targets.length === 0) return
+        win.scanIndex = (win.scanIndex + 1) % targets.length
+        targets[win.scanIndex].forceActiveFocus()
+    }
+    Timer { id: scanTimer; interval: 1600; repeat: true
+            running: win.open && win.switchControl
+            onTriggered: win.scanStep() }
+    onSwitchControlChanged: if (!switchControl) scanIndex = -1
     function speak() {
         if (field.text.trim() === "") return
         win.status = System.speakTyped(field.text) ? ""
@@ -114,7 +144,7 @@ Window {
                        font.family: Theme.font
                        font.pixelSize: Theme.title2; font.bold: true
                        anchors.verticalCenter: parent.verticalCenter } }
-            ToggleTile { width: parent.width
+            ToggleTile { id: screenReaderTile; width: parent.width
                 visible: win.showScreenReader
                 label: "Screen reader"; subtitle: "Orca"
                 icon: "sound"; on: win.screenReaderOn
@@ -124,7 +154,7 @@ Window {
                             + "— Orca may not be installed"
                     else win.status = ""
                     win.refreshPrefs() } }
-            ToggleTile { width: parent.width
+            ToggleTile { id: zoomTile; width: parent.width
                 visible: win.showZoom
                 label: "Zoom"
                 subtitle: "Meta + = / Meta + −"
@@ -134,7 +164,7 @@ Window {
                         win.status = "Zoom couldn't change"
                     else win.status = ""
                     win.refreshPrefs() } }
-            ToggleTile { width: parent.width
+            ToggleTile { id: colourTile; width: parent.width
                 visible: win.showColourFilters
                 label: "Colour filters"
                 subtitle: "KWin colour-blindness correction"
@@ -144,7 +174,7 @@ Window {
                         win.status = "Colour filters couldn't change"
                     else win.status = ""
                     win.refreshPrefs() } }
-            ToggleTile { width: parent.width
+            ToggleTile { id: reduceMotionTile; width: parent.width
                 visible: win.showReduceMotion
                 label: "Reduce motion"
                 subtitle: "Calmer shell animations"
@@ -179,7 +209,7 @@ Window {
                    visible: win.status !== ""; text: win.status
                    color: Theme.danger; font.family: Theme.font
                    font.pixelSize: Theme.callout }
-            PillButton { label: "Accessibility Settings…"
+            PillButton { id: settingsButton; label: "Accessibility Settings…"
                 onClicked: {
                     ShellState.accessibilityOpen = false
                     Apps.launchExec(
