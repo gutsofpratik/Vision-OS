@@ -943,7 +943,7 @@ Window {
         Behavior on scale { enabled: !Theme.reduceMotion
             SpringAnimation { spring: Theme.springPanel
             damping: Theme.springDamping; epsilon: 0.002 } }
-        width: 200; height: contextCol.implicitHeight + 12; radius: 14
+        width: 200; height: contextCol.implicitHeight + 12; radius: Theme.radiusMenu
         color: Theme.glassStrong
         x: win.vertical
            ? (win.dockLeft ? plate.x + plate.width + 10
@@ -989,7 +989,7 @@ Window {
                         if (ctxItem.modelData.enabled !== false)
                             win.contextAction(ctxItem.modelData.action)
                     }
-                    Rectangle { anchors.fill: parent; radius: 6
+                    Rectangle { anchors.fill: parent; radius: Theme.radiusChip
                         color: (ctxHover.hovered
                                 || win.contextHighlight === ctxItem.index)
                                && ctxItem.modelData.enabled !== false
