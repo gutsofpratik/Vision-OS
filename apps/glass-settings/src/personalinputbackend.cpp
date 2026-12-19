@@ -280,6 +280,36 @@ static QString deviceValue(bool touchpad, const QString& key,
     return fallback;
 }
 
+// KDE Connect paired devices: subdirs of ~/.config/kdeconnect
+// carrying a device config or its pairing certificate. Anything
+// else in that folder is not a device and is left alone.
+static QStringList kdeConnectDeviceDirs() {
+    QDir root(configDir() + QStringLiteral("/kdeconnect"));
+    QStringList out;
+    for (const QString& name :
+         root.entryList(QDir::Dirs | QDir::NoDotAndDotDot,
+                        QDir::Name)) {
+        const QString dir = root.filePath(name);
+        if (QFile::exists(dir + QStringLiteral("/config"))
+            || QFile::exists(dir
+                             + QStringLiteral("/certificate.pem")))
+            out << dir;
+    }
+    return out;
+}
+// Aggregate plugin state: on when any paired device has it on;
+// an absent key is enabled (KDE Connect's default), and no paired
+// device reads off.
+static bool kdeConnectPluginEnabled(const QString& pluginKey) {
+    for (const QString& dir : kdeConnectDeviceDirs())
+        if (asBool(iniGet(dir + QStringLiteral("/config"),
+                          QStringLiteral("Plugins"), pluginKey,
+                          QString()),
+                   true))
+            return true;
+    return false;
+}
+
 PersonalInputBackend::PersonalInputBackend(QObject* parent)
     : QObject(parent) {
     readAll();
@@ -1296,6 +1326,14 @@ void PersonalInputBackend::readAll() {
                QStringLiteral("Wallet"), QStringLiteral("Enabled"),
                QString()),
         true);
+    // KDE Connect plugins, aggregate over paired devices (see
+    // header); no paired device reads off for all three.
+    m_sharedClipboard = kdeConnectPluginEnabled(
+        QStringLiteral("kdeconnect_clipboardEnabled"));
+    m_phoneNotifications = kdeConnectPluginEnabled(
+        QStringLiteral("kdeconnect_notificationsEnabled"));
+    m_handoffShare = kdeConnectPluginEnabled(
+        QStringLiteral("kdeconnect_shareEnabled"));
     // App Expose: Present Windows effect (enabled by default in
     // KWin; the four-finger swipe down is its gesture binding).
     m_appExpose = asBool(
@@ -3484,6 +3522,76 @@ void PersonalInputBackend::setWalletFill(bool on) {
         fail(tr("KDE Wallet setting did not re-read as written "
                 "in kwalletrc."));
     else emit changed();
+}
+
+void PersonalInputBackend::setKdeConnectPlugin(
+    const QString& pluginKey, const QString& label, bool on) {
+    m_error.clear(); m_status.clear();
+    const QStringList devices = kdeConnectDeviceDirs();
+    if (devices.isEmpty()) {
+        fail(tr("No paired KDE Connect device was found, so %1 "
+                "has nothing to apply to. Pair your phone first "
+                "in KDE Connect (install the KDE Connect app on "
+                "the phone), then try again.").arg(label));
+        return;
+    }
+    QString error;
+    for (const QString& dir : devices) {
+        if (!iniSet(dir + QStringLiteral("/config"),
+                    QStringLiteral("Plugins"), pluginKey,
+                    on ? QStringLiteral("true")
+                       : QStringLiteral("false"),
+                    error)) {
+            fail(error); return;
+        }
+    }
+    // Best-effort: a running daemon picks the plugin change up on
+    // restart; not running (or a failed restart) still leaves the
+    // written config, which applies when KDE Connect next starts.
+    QString out, err;
+    if (runCapture(QStringLiteral("pgrep"),
+                   {QStringLiteral("-x"),
+                    QStringLiteral("kdeconnectd")},
+                   out, err, 3000))
+        runCapture(QStringLiteral("systemctl"),
+                   {QStringLiteral("--user"),
+                    QStringLiteral("restart"),
+                    QStringLiteral("app-org.kde.kdeconnect.daemon"
+                                   "@autostart.service")},
+                   out, err, 5000);
+    readAll();
+    const bool aggregate =
+        pluginKey == QStringLiteral("kdeconnect_clipboardEnabled")
+            ? m_sharedClipboard
+        : pluginKey
+                == QStringLiteral("kdeconnect_notificationsEnabled")
+            ? m_phoneNotifications
+            : m_handoffShare;
+    if (aggregate != on) {
+        fail(tr("%1 did not re-read as written in the KDE "
+                "Connect device config.").arg(label));
+        return;
+    }
+    m_status = tr("%1 %2 for %3 paired KDE Connect device(s). "
+                  "The same plugin must also be on in KDE "
+                  "Connect on the phone.")
+                   .arg(label, on ? tr("on") : tr("off"))
+                   .arg(devices.size());
+    emit changed();
+}
+void PersonalInputBackend::setSharedClipboard(bool on) {
+    setKdeConnectPlugin(
+        QStringLiteral("kdeconnect_clipboardEnabled"),
+        tr("Shared clipboard"), on);
+}
+void PersonalInputBackend::setPhoneNotifications(bool on) {
+    setKdeConnectPlugin(
+        QStringLiteral("kdeconnect_notificationsEnabled"),
+        tr("Notifications from phone"), on);
+}
+void PersonalInputBackend::setHandoffShare(bool on) {
+    setKdeConnectPlugin(QStringLiteral("kdeconnect_shareEnabled"),
+                        tr("Handoff"), on);
 }
 
 void PersonalInputBackend::setAppExpose(const QString& label) {
