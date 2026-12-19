@@ -6,8 +6,9 @@
 #include <QVariantMap>
 
 // Reminders persisted as JSON (reminders.json + reminder-lists.json) in
-// the app data folder. No notification daemon yet: due/overdue state is
-// computed and shown in-app only (stated in the UI, not faked).
+// the app data folder. Due/early/subtask notifications fire from
+// glass-remindd (daemon/) while the app is closed; the UI labels
+// honestly whether that daemon is actually running.
 //
 // Item: {id, title, notes, due "yyyy-MM-dd[ HH:mm]"|"", priority 0..3
 //        (0 none, 1 low, 2 medium, 3 high), flagged, done, listId,
@@ -24,8 +25,8 @@
 //        Completing the parent completes them; a repeating parent's
 //        next occurrence starts with them all open again, flags kept
 //        and due dates shifted by the same repeat cycles.
-//        (repeat/early/location are saved preferences; no notification
-//        daemon consumes them yet -- labelled as such in the UI)
+//        (early is consumed by glass-remindd; location is a saved
+//        preference with no geofence backend -- labelled in the UI)
 // List: {id, name, color} -- one default "Reminders" list is created on
 //        first run so every item always has a home (structure, not data).
 // Smart list: {id, name, color, flaggedOnly, priorityMin (0 = any,
@@ -81,6 +82,11 @@ public:
     // QA hook: GLASS_REM_STATE env (today|scheduled|all|flagged|
     // completed|list|new) for screenshot states; empty normally.
     Q_INVOKABLE QString initialState() const;
+    // True when glass-remindd currently owns its D-Bus name
+    // (ListNames only — checking never activates the daemon).
+    // False also when this build has no QtDBus or no session bus,
+    // so the UI can label honestly that notifications will not fire.
+    Q_INVOKABLE bool notificationDaemonRunning() const;
     Q_INVOKABLE void updateItem(const QString& id, const QString& title,
                                 const QString& due, int priority,
                                 const QString& listId, bool flagged,
