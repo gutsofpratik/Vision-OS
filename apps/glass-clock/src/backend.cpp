@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "alarmstore.h"
+#include "timerrecents.h"
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDateTime>
@@ -117,6 +118,14 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
         const QVariantMap s0 = settings.first().toMap();
         m_settingsExtra = s0;
         m_lastTimerSeconds = s0.value(QStringLiteral("lastTimerSeconds")).toInt();
+        m_timerRecents = TimerRecents::sanitize(
+            s0.value(QStringLiteral("timerRecents")).toList());
+        // Migration: a pre-recents install only stored the last
+        // duration. That timer really was started, so it becomes
+        // the first (unlabelled) recent instead of vanishing.
+        if (m_timerRecents.isEmpty() && m_lastTimerSeconds > 0)
+            m_timerRecents = TimerRecents::record(
+                m_timerRecents, m_lastTimerSeconds, QString());
         const QString snd = s0.value(QStringLiteral("timerSound")).toString();
         if (!snd.isEmpty()) m_timerSound = GlassAlarm::timerSoundTone(snd);
         const GlassAlarm::AlarmSettings alarm = GlassAlarm::loadAlarmSettings();
@@ -165,6 +174,7 @@ void ClockBackend::persist() {
     QVariantMap settingsRecord = m_settingsExtra;
     settingsRecord[QStringLiteral("lastTimerSeconds")] = m_lastTimerSeconds;
     settingsRecord[QStringLiteral("timerSound")] = m_timerSound;
+    settingsRecord[QStringLiteral("timerRecents")] = m_timerRecents;
     settingsRecord[QStringLiteral("alarmSound")] = m_alarmSound;
     settingsRecord[QStringLiteral("alarmVolume")] = m_alarmVolume;
     settingsRecord[QStringLiteral("wakeFromSuspend")] = m_wakeFromSuspend;
@@ -581,6 +591,24 @@ QString ClockBackend::initialState() const {
 void ClockBackend::saveTimerSeconds(int seconds) {
     if (seconds <= 0 || seconds == m_lastTimerSeconds) return;
     m_lastTimerSeconds = seconds;
+    persist();
+}
+void ClockBackend::recordTimerUse(int seconds, const QString& label) {
+    if (seconds <= 0) return;
+    m_lastTimerSeconds = seconds;
+    m_timerRecents = TimerRecents::record(m_timerRecents, seconds, label);
+    persist();
+}
+void ClockBackend::removeTimerRecent(int seconds, const QString& label) {
+    const QVariantList next =
+        TimerRecents::remove(m_timerRecents, seconds, label);
+    if (next == m_timerRecents) return;
+    m_timerRecents = next;
+    persist();
+}
+void ClockBackend::clearTimerRecents() {
+    if (m_timerRecents.isEmpty()) return;
+    m_timerRecents.clear();
     persist();
 }
 void ClockBackend::saveTimerSound(const QString& sound) {
