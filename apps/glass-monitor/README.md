@@ -75,3 +75,16 @@ column settings (incl. a bogus key) — no QML errors. Right-click
 menu interaction itself still needs a real session.
 Still missing: per-process network/GPU (eBPF/root accounting),
 sample-process stack traces.
+
+Sample Process (Dec 19, 2026, app-depth chunk): View options /
+inspector Sample button / Ctrl+Shift+S opens a sample sheet —
+per-thread name+tid, state (Running first), CPU time, processor,
+and kernel wait channel or syscall number from
+/proc/<pid>/task/* (src/sample.* parsers: comm with parens/spaces,
+wchan 0/- and syscall -1 read as "—", never invented), a state
+summary ("1 Running · 12 Sleeping"), sampled-at time, and a
+256-thread cap stated when it bites. Refresh with Sample Again.
+Honest limit, stated in the sheet: no stack frames — kernel stacks
+need root/perf, user stacks need ptrace unwinding. Harness:
+tests/run-sample-test.sh (22 checks). Still missing: per-process
+network/GPU (eBPF/root accounting), symbolised stack traces.
