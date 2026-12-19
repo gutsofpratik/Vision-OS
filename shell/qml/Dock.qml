@@ -613,7 +613,7 @@ Window {
                         color: iconImg.status === Image.Ready
                                ? "transparent" : Theme.off
                         scale: win.scaleFor(win.cellCentre(cell.index))
-                               * (cellMouse.pressed ? 0.96 : 1.0)
+                               * (cellMouse.pressed ? Theme.pressScale : 1.0)
                         transformOrigin: win.vertical
                             ? (win.dockLeft ? Item.Left : Item.Right)
                             : Item.Bottom
@@ -653,10 +653,10 @@ Window {
                             running: cell.bouncing
                             loops: Animation.Infinite
                             NumberAnimation { target: bounce; property: "y"
-                                to: -win.iconSize * 0.55; duration: 320
+                                to: -win.iconSize * 0.55; duration: Theme.dockBounceUpMs
                                 easing.type: Easing.OutQuad }
                             NumberAnimation { target: bounce; property: "y"
-                                to: 0; duration: 380
+                                to: 0; duration: Theme.dockBounceDownMs
                                 easing.type: Easing.OutBounce } }
                         Behavior on scale { enabled: !Theme.reduceMotion
                             SpringAnimation {
@@ -666,7 +666,7 @@ Window {
                                text: cell.modelData.name.charAt(0)
                                visible: iconImg.status === Image.Error || !cell.modelData.icon
                                color: Theme.text; font.family: Theme.font
-                               font.pixelSize: 18; font.bold: true }
+                               font.pixelSize: Theme.dockLetterSize; font.bold: true }
                         Image { id: iconImg; anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
                                 source: cell.modelData.icon
@@ -838,9 +838,9 @@ Window {
                                text: stackCell.modelData.charAt(0)
                                color: Theme.text
                                visible: stackIcon.status === Image.Error
-                               font.family: Theme.font; font.pixelSize: 18 }
+                               font.family: Theme.font; font.pixelSize: Theme.dockLetterSize }
                         scale: win.scaleFor(win.stackCentre(stackCell.index))
-                               * (stackMouse.pressed ? 0.96 : 1.0)
+                               * (stackMouse.pressed ? Theme.pressScale : 1.0)
                         transformOrigin: win.vertical
                             ? (win.dockLeft ? Item.Left : Item.Right)
                             : Item.Bottom
