@@ -2,12 +2,14 @@
 # Build on Arch:  cd packaging/glass-notes && makepkg -f   (glass-ui first)
 pkgname=glass-notes
 pkgver=0.1.0
-pkgrel=7
+pkgrel=8
 pkgdesc="Vision OS Notes: Notes with search and pins"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'openssl' 'xdg-utils')  # OpenSSL REQUIRED; xdg-email mail share
+optdepends=('xdg-desktop-portal: native file chooser for file dialogs'
+            'xdg-desktop-portal-kde: KDE file-chooser portal backend')
 makedepends=('cmake' 'ninja' 'openssl' 'glass-ui' 'qt6-base' 'qt6-declarative')
 source=()
 sha256sums=()
