@@ -73,7 +73,9 @@ jobs:
           sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
           built=0; failed=""; seen=""
           # glass-ui first + install it: every app find_package(GlassUI)
-          for d in packaging/glass-ui/ packaging/glass-icon-theme/ packaging/*/; do
+          # Shipped set only: 20 apps + shell/ui/effect/icon/apps/installer.
+          # Eliminated apps stay archived in tree, never published.
+          for name in glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather; do d="packaging/$name/";
             [ -f "$d/PKGBUILD" ] || continue
             case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
             echo "== $d"
