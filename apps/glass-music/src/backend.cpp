@@ -582,8 +582,8 @@ void MusicBackend::clearQueue() {
 }
 
 // ---- lyrics -----------------------------------------------------------
-// Sidecar .lrc / embedded ID3-FLAC-MP4 tags via src/lyrics.* (Qt has
-// no lyrics metadata key). Loaded on track change and re-read when
+// Sidecar .lrc / embedded ID3-FLAC-Ogg-Opus-MP4-WAV tags via
+// src/lyrics.* (Qt has no lyrics metadata key). Loaded on track change and re-read when
 // the lyrics panel opens; a track with none stays honestly empty.
 void MusicBackend::loadLyrics(const QString& path) {
     QString source, sourceName;
