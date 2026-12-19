@@ -158,7 +158,7 @@ QtObject {
                                  : 0.26 + glassAlpha * 0.30)
     readonly property color hairline: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45))
-        : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.16) // shell mirror
+        : dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.15) // shell mirror
     readonly property color text: dark ? "white" : "#1c1c20"
     readonly property color muted: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
@@ -203,21 +203,21 @@ QtObject {
     // Reduce Transparency flattens all of them (opaque panel).
     readonly property color specular: !edgesOn
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.55 : 0.38)
-               : Qt.rgba(1,1,1,increaseContrast ? 0.95 : 0.85)
+        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.45 : 0.30)
+               : Qt.rgba(1,1,1,increaseContrast ? 0.75 : 0.55)
     readonly property color rimTop: !edgesOn
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.42 : 0.30)
-               : Qt.rgba(1,1,1,increaseContrast ? 0.75 : 0.55)
+        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.32 : 0.22)
+               : Qt.rgba(1,1,1,increaseContrast ? 0.60 : 0.42)
     readonly property color rimBottom: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.32) : Qt.rgba(0,0,0,0.10)
     readonly property color innerGlow: !edgesOn
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.35)
+        : dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(1,1,1,0.16)
     readonly property color glassSheenTop: !edgesOn
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(1,1,1,0.22)
+        : dark ? Qt.rgba(1,1,1,0.02) : Qt.rgba(1,1,1,0.055)
     readonly property color glassShadeBottom: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)

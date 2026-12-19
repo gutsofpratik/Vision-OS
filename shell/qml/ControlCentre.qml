@@ -197,31 +197,31 @@ Window {
                     radius: Math.max(0, ccg.radius - 1)
                     gradient: Gradient {
                         GradientStop { position: 0.0
-                            color: Qt.rgba(1, 1, 1, (Theme.light ? 0.10 : 0.15)
+                            color: Qt.rgba(1, 1, 1, (Theme.light ? 0.07 : 0.09)
                                            * ccg.strength) }
                         GradientStop { position: 0.38
                             color: Qt.rgba(1, 1, 1, 0.035 * ccg.strength) }
                         GradientStop { position: 0.65
                             color: "transparent" }
                         GradientStop { position: 1.0
-                            color: Qt.rgba(0, 0, 0, (Theme.light ? 0.06 : 0.17)
+                            color: Qt.rgba(0, 0, 0, (Theme.light ? 0.04 : 0.08)
                                            * ccg.strength) } } }
                 Rectangle { x: 1; y: 1
                     width: parent.width - 2; height: parent.height - 2
                     radius: Math.max(0, ccg.radius - 1)
                     color: "transparent"; border.width: 1
                     border.color: Theme.light
-                        ? Qt.rgba(0, 0, 0, 0.14 * ccg.strength)
-                        : Qt.rgba(1, 1, 1, 0.20 * ccg.strength) }
+                        ? Qt.rgba(0, 0, 0, 0.10 * ccg.strength)
+                        : Qt.rgba(1, 1, 1, 0.22 * ccg.strength) }
                 Rectangle { height: 1; y: 1
                     x: Math.max(6, Math.min(26, ccg.radius * 0.55))
                     width: Math.max(0, parent.width - 2 * x)
                     gradient: Gradient { orientation: Gradient.Horizontal
                         GradientStop { position: 0.0; color: "transparent" }
                         GradientStop { position: 0.22
-                            color: Qt.rgba(1, 1, 1, 0.52 * ccg.strength) }
+                            color: Qt.rgba(1, 1, 1, 0.38 * ccg.strength) }
                         GradientStop { position: 0.78
-                            color: Qt.rgba(1, 1, 1, 0.52 * ccg.strength) }
+                            color: Qt.rgba(1, 1, 1, 0.38 * ccg.strength) }
                         GradientStop { position: 1.0; color: "transparent" } } }
                 Rectangle { height: 1; y: parent.height - 2
                     x: Math.max(6, Math.min(26, ccg.radius * 0.55))
@@ -229,10 +229,10 @@ Window {
                     gradient: Gradient { orientation: Gradient.Horizontal
                         GradientStop { position: 0.0; color: "transparent" }
                         GradientStop { position: 0.25
-                            color: Qt.rgba(0, 0, 0, (Theme.light ? 0.14 : 0.30)
+                            color: Qt.rgba(0, 0, 0, (Theme.light ? 0.08 : 0.16)
                                        * ccg.strength) }
                         GradientStop { position: 0.75
-                            color: Qt.rgba(0, 0, 0, (Theme.light ? 0.14 : 0.30)
+                            color: Qt.rgba(0, 0, 0, (Theme.light ? 0.08 : 0.16)
                                        * ccg.strength) }
                         GradientStop { position: 1.0; color: "transparent" } } }
         }
@@ -262,7 +262,7 @@ Window {
         onPaint: {
             var ctx = getContext("2d"); ctx.reset()
             var w = width, h = height
-            var lw = Math.max(2, w * 0.088)
+            var lw = Math.max(2.2, w * 0.105)
             ctx.strokeStyle = mg.tint; ctx.fillStyle = mg.tint
             ctx.lineWidth = lw; ctx.lineCap = "round"
             function rr(x, y, rw, rh, r) {
@@ -280,9 +280,9 @@ Window {
                             -Math.PI / 2 - span, -Math.PI / 2 + span)
                     ctx.stroke() } }
             if (mg.kind === "airdrop") {
-                arcs(w / 2, h * 0.88, [w * 0.19, w * 0.33, w * 0.47], 0.96)
+                arcs(w / 2, h * 0.90, [w * 0.20, w * 0.35, w * 0.50], 1.08)
                 ctx.beginPath()
-                ctx.arc(w / 2, h * 0.88, Math.max(1.8, w * 0.078),
+                ctx.arc(w / 2, h * 0.90, Math.max(2.0, w * 0.09),
                         0, Math.PI * 2)
                 ctx.fill()
             } else if (mg.kind === "airplay") {
@@ -444,14 +444,14 @@ Window {
                      && !(circArea.containsMouse && !win.editing
                           && !(circ.on && circ.available)) }
         Item { anchors.fill: parent
-            scale: circ.on && circ.available ? 1.0 : 0.9
+            scale: circ.on && circ.available ? 1.0 : 0.94
             Behavior on scale { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
             GlassUI.GlassIcon { visible: circ.icon !== ""; name: circ.icon
                 weight: circ.on && circ.available ? "fill" : "bold"
                 anchors.centerIn: parent
-                width: circ.width * 0.46; height: circ.height * 0.46
+                width: circ.width * 0.52; height: circ.height * 0.52
                 color: circ.glyphColor }
             Glyph { visible: circ.glyph !== ""; kind: circ.glyph
                 anchors.centerIn: parent
@@ -459,7 +459,7 @@ Window {
                 tint: circ.glyphColor }
             MacGlyph { visible: circ.macGlyph !== ""; kind: circ.macGlyph
                 anchors.centerIn: parent
-                width: circ.width * 0.52; height: circ.height * 0.52
+                width: circ.width * 0.58; height: circ.height * 0.58
                 tint: circ.glyphColor; fill: circ.color } }
         // Hold-progress ring: fills over the 550ms hold so the
         // hold-for-details grammar is discoverable, never a surprise.
@@ -529,7 +529,9 @@ Window {
         signal held()
         height: 60; radius: height / 2
         color: tileArea.containsMouse ? Theme.ccGlassHover : Theme.ccGlass
-        border.color: tile.activeFocus ? Theme.focusRing : Qt.rgba(1,1,1,0.18)
+        border.color: tile.activeFocus ? Theme.focusRing
+                      : Theme.light ? Qt.rgba(0,0,0,0.12)
+                                    : Qt.rgba(1,1,1,0.20)
         border.width: tile.activeFocus ? 1 : 1
         opacity: tile.available ? 1.0 : 0.88
         scale: tileArea.pressed ? Theme.pressScale : 1.0
@@ -605,13 +607,13 @@ Window {
             GlassUI.GlassIcon { anchors.centerIn: parent; name: tile.icon
                    visible: tile.macGlyph === ""
                    weight: tile.on && tile.available ? "fill" : "bold"
-                   width: 22; height: 22
+                   width: 24; height: 24
                    color: tile.on && tile.available
                           ? (tile.whiteDisc ? Theme.ccOnInk : "white")
                           : Theme.ccInk }
             MacGlyph { anchors.centerIn: parent; kind: tile.macGlyph
                    visible: tile.macGlyph !== ""
-                   width: 24; height: 24
+                   width: 27; height: 27
                    tint: tile.on && tile.available
                          ? (tile.whiteDisc ? Theme.ccOnInk : "white")
                          : Theme.ccInk
@@ -1022,7 +1024,7 @@ Window {
                             label: Notifications.focusMode
                                    && Notifications.focusModeName !== ""
                                    ? Notifications.focusModeName : "Focus"
-                            icon: "focus"; holdable: true
+                            icon: "focus"; holdable: true; slash: false
                             whiteDisc: true
                             on: Notifications.focusMode
                             subtitle: Notifications.focusMode

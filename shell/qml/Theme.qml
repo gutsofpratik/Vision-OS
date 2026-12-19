@@ -167,8 +167,8 @@ QtObject {
     readonly property color glassBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.11, 0.11, 0.11, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.34 + 0.44 * tintT)
-                : Qt.rgba(0.10, 0.11, 0.12, 0.36 + 0.40 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.26 + 0.52 * tintT)
+                : Qt.rgba(0.10, 0.11, 0.12, 0.30 + 0.46 * tintT)
     // Wallpaper-average tint capped at 0.06 (was 0.15): video
     // colour is LOCAL (gradient across the plate), never a
     // uniform average wash -- 0.15 turned Clear into
@@ -180,8 +180,8 @@ QtObject {
     readonly property color glassStrong:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.11, 0.11, 0.11, 0.99))
-        : light ? Qt.rgba(0.97, 0.97, 0.98, 0.46 + 0.42 * tintT)
-                : Qt.rgba(0.11, 0.12, 0.13, 0.48 + 0.36 * tintT)
+        : light ? Qt.rgba(0.97, 0.97, 0.98, 0.38 + 0.50 * tintT)
+                : Qt.rgba(0.11, 0.12, 0.13, 0.42 + 0.42 * tintT)
     readonly property color chromeBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
@@ -191,8 +191,8 @@ QtObject {
         // 0.92 veil still read white-ish/milky over bright
         // wallpaper -- Pratik Dec 19 "photo Dock is tinted
         // not clear"), dark Tinted dark tint 0.72.
-        : light ? Qt.rgba(1, 1, 1, 0.18 + 0.60 * tintT)
-                : Qt.rgba(0.07, 0.08, 0.10, 0.30 + 0.42 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.14 + 0.64 * tintT)
+                : Qt.rgba(0.07, 0.08, 0.10, 0.24 + 0.48 * tintT)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.06))
@@ -253,24 +253,26 @@ QtObject {
     readonly property color ccGlass: _solid
         ? (light ? Qt.rgba(0.96, 0.96, 0.97, 0.97)
                  : Qt.rgba(0.16, 0.16, 0.17, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.30 + 0.52 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.36 + 0.42 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.22 + 0.60 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.28 + 0.50 * tintT)
     readonly property color ccGlassHover: _solid
         ? (light ? Qt.rgba(0.92, 0.92, 0.93, 0.97)
                  : Qt.rgba(0.20, 0.20, 0.21, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.42 + 0.46 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.46 + 0.38 * tintT)
+        : light ? Qt.rgba(1, 1, 1, 0.34 + 0.54 * tintT)
+                : Qt.rgba(0.08, 0.09, 0.11, 0.38 + 0.46 * tintT)
     readonly property color ccInk: light ? "#1d1d1f" : "white"
     readonly property color ccMuted: light
         ? Qt.rgba(0, 0, 0, 0.62) : Qt.rgba(1, 1, 1, 0.72)
     readonly property color ccOffDisc: _solid
         ? (light ? Qt.rgba(0.88, 0.88, 0.89, 0.97)
                  : Qt.rgba(0.22, 0.22, 0.23, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.22 + 0.30 * tintT)
-                : Qt.rgba(0.08, 0.09, 0.11, 0.28 + 0.30 * tintT)
-    readonly property color ccOnDisc: light ? "#1c1c20" : "white"
+        : light ? Qt.rgba(1, 1, 1, 0.42 + 0.20 * tintT)
+                : Qt.rgba(1, 1, 1, 0.16 + 0.08 * tintT)
+    readonly property color ccOnDisc: light
+        ? Qt.rgba(0.11, 0.11, 0.13, 0.88) : Qt.rgba(1, 1, 1, 0.92)
     readonly property color ccOnInk: light ? "white" : "#1c1c20"
-    readonly property color ccSliderFill: light ? "#1c1c20" : "white"
+    readonly property color ccSliderFill: light
+        ? Qt.rgba(0.11, 0.11, 0.13, 0.88) : Qt.rgba(1, 1, 1, 0.92)
     readonly property color ccSliderTrack: light
         ? Qt.rgba(0, 0, 0, 0.18) : Qt.rgba(1, 1, 1, 0.28)
     readonly property color hairline: increaseContrast
@@ -278,7 +280,7 @@ QtObject {
         // Light 0.22: panel edge must survive lavender/yellow
         // bands (28-11). Dark 0.16: 0.38 + innerGlow ring +
         // specular stacked into a chalk outline (08-C4).
-        : light ? Qt.rgba(0, 0, 0, 0.22) : Qt.rgba(1, 1, 1, 0.16)
+        : light ? Qt.rgba(0, 0, 0, 0.15) : Qt.rgba(1, 1, 1, 0.20)
     readonly property color highlight: light ? Qt.rgba(1, 1, 1, 0.55)
                                              : Qt.rgba(1, 1, 1, 0.30)
     // Liquid Glass material edges (shared by every shell surface via
@@ -330,7 +332,7 @@ QtObject {
     readonly property color glassShadeBottom: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(0, 0, 0, 0.04) : Qt.rgba(0, 0, 0, 0.12)
-    readonly property color shadow: light ? Qt.rgba(0, 0, 0, 0.28)
+    readonly property color shadow: light ? Qt.rgba(0, 0, 0, 0.22)
                                           : Qt.rgba(0, 0, 0, 0.50)
     readonly property color text: light ? "#1d1d1f" : "white"
     // Muted carries real text (subtitles, details) over glass on

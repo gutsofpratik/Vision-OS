@@ -224,7 +224,8 @@ Rectangle {
                     asynchronous: true
                     visible: status === Image.Ready }
             GlassUI.GlassIcon { anchors.centerIn: parent; name: "bell"
-                   width: 18; height: 18; color: root.ink
+                   weight: "bold"
+                   width: 20; height: 20; color: root.ink
                    visible: root.iconPath === ""
                            || iconImg.status === Image.Error } }
         Column { width: content.width - 48; spacing: 2

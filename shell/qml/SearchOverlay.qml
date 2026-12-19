@@ -921,7 +921,7 @@ Window {
                 Behavior on width { enabled: !Theme.reduceMotion && win.expanded
                     SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.25 } }
-                placeholder: "Search"
+                placeholder: "Spotlight Search"
                 fontSize: 21 // large capsule type (video Spotlight scale)
                 accessibleName: "Search"
                 // Look up: searching the word surfaces its

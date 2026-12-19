@@ -1,0 +1,159 @@
+// Real shell-surface screenshot proof (shell/tests).
+//
+// Instantiates ONE real overlay surface (Search / Launcher /
+// NotificationCentre / Widgets / LockScreen) from shell/qml over
+// the real wallpaper asset and grabs it composited in-scene at
+// desktop geometry, same recipe as desktop-proof.qml: only the
+// C++ backends are data stubs from the runner, every pixel of
+// the surface is the shipped QML. No compositor, so KWin
+// refraction/blur behind the clear glass is NOT proven here.
+//
+//   qml -I <import-root> surfaces-proof.qml -- \
+//       --surface=search|launcher|nc|widgets|lock \
+//       --variant=dark|light --out=/path/out.png \
+//       --wallpaper=/path/wall.jpg
+import QtQuick
+import QtQuick.Window
+import GlassShell
+
+Window {
+    id: root
+    width: 1600; height: 1000
+    visible: true
+    color: "black"
+    title: "Vision surfaces proof"
+
+    property string surface: "search"
+    property string variant: "dark"
+    property string outPath: ""
+    property string wallpaper: ""
+
+    SearchOverlay { id: searchWin }
+    Launcher { id: launcherWin }
+    NotificationCentre { id: ncWin }
+    WidgetsPanel { id: widgetsWin }
+    LockScreen { id: lockWin }
+    Wallpaper { id: desktopWin }
+
+    function target() {
+        if (root.surface === "launcher") return launcherWin
+        if (root.surface === "nc") return ncWin
+        if (root.surface === "widgets") return widgetsWin
+        if (root.surface === "lock") return lockWin
+        if (root.surface === "desktop") return desktopWin
+        return searchWin
+    }
+
+    Component.onCompleted: {
+        var args = Qt.application.arguments
+        for (var i = 0; i < args.length; ++i) {
+            if (args[i].indexOf("--surface=") === 0)
+                root.surface = args[i].substring(10)
+            else if (args[i].indexOf("--variant=") === 0)
+                root.variant = args[i].substring(10)
+            else if (args[i].indexOf("--out=") === 0)
+                root.outPath = args[i].substring(6)
+            else if (args[i].indexOf("--wallpaper=") === 0)
+                root.wallpaper = args[i].substring(12)
+        }
+        Theme.light = root.variant === "light"
+        Theme.reduceMotion = true
+        var win = root.target()
+        // Native surface geometry (Search 656 wide, NC/widgets
+        // one right column, Launcher 896x648); only the lock
+        // screen is a full-desktop surface.
+        if (root.surface === "lock" || root.surface === "desktop") {
+            win.width = root.width
+            win.height = root.height
+        }
+        if (root.surface === "search") ShellState.searchOpen = true
+        else if (root.surface === "launcher")
+            ShellState.launcherOpen = true
+        else if (root.surface === "nc")
+            ShellState.notificationsOpen = true
+        else if (root.surface === "widgets")
+            ShellState.widgetsOpen = true
+        else if (root.surface === "lock") ShellState.locked = true
+        win.visible = true
+        // Backdrop inside the surface window: grabToImage of a
+        // transparent window composites alpha as black for some
+        // surfaces (Search), hiding the clear glass. The real
+        // compositor shows wallpaper behind the veil, so put
+        // the same wallpaper there (proof-only, z below content).
+        if (root.surface !== "lock" && root.surface !== "desktop") {
+            var bg = backdrop.createObject(win.contentItem)
+            bg.source = "file://" + root.wallpaper
+            bg.width = win.width; bg.height = win.height
+        }
+        grabTimer.start()
+    }
+
+    Image {
+        anchors.fill: parent
+        source: root.wallpaper !== "" ? "file://" + root.wallpaper : ""
+        fillMode: Image.PreserveAspectCrop
+        smooth: true
+    }
+    Component {
+        id: backdrop
+        Image { z: -100; fillMode: Image.PreserveAspectCrop
+                smooth: true }
+    }
+    Image { id: surfImg
+        // Desktop placement: Search/Launcher centred, NC and
+        // widgets in the right column under the menu bar,
+        // lock full-bleed.
+        x: root.surface === "nc" || root.surface === "widgets"
+           ? root.width - width - 8
+           : (root.width - width) / 2
+        y: root.surface === "lock" || root.surface === "desktop" ? 0
+           : root.surface === "nc" || root.surface === "widgets"
+             ? 36 : Math.max(36, (root.height - height) / 2) }
+
+    Timer {
+        id: grabTimer
+        interval: 3000 // layout, icons, entrance settle
+        onTriggered: {
+            // Surface onCompleted may re-read appearance from
+            // prefs; re-assert the variant before grabbing
+            // (desktop-proof lesson).
+            Theme.light = root.variant === "light"
+            if (root.surface === "desktop")
+                desktopWin.source = "file://" + root.wallpaper
+            grabDelay.start()
+        }
+    }
+    Timer {
+        id: grabDelay
+        interval: 1000
+        onTriggered: {
+            var win = root.target()
+            console.log("surfaces-proof " + root.surface
+                        + " visible=" + win.visible
+                        + " size=" + win.width + "x" + win.height)
+            win.contentItem.grabToImage(function(r) {
+                surfImg.source = r.url
+                surfImg.width = win.width
+                surfImg.height = win.height
+                saveTimer.start()
+            }, Qt.size(win.width, win.height))
+        }
+    }
+    Timer {
+        id: saveTimer
+        interval: 400
+        onTriggered: {
+            root.contentItem.grabToImage(function(r) {
+                if (r.saveToFile(root.outPath)) {
+                    console.log("surfaces-proof: saved "
+                                + root.surface + " " + root.variant
+                                + " -> " + root.outPath)
+                    Qt.exit(0)
+                } else {
+                    console.error("surfaces-proof: save failed")
+                    Qt.exit(2)
+                }
+            }, Qt.size(root.width, root.height))
+        }
+    }
+}

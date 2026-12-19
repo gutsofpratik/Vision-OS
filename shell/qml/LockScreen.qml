@@ -141,8 +141,8 @@ Window {
     readonly property color panelGlass:
         reduceTransparency || Theme.increaseContrast
         ? (light ? Qt.rgba(1,1,1,0.94) : Qt.rgba(0.13,0.13,0.13,0.96))
-        : light ? Qt.rgba(1,1,1,0.30 + 0.52 * Theme.tintT)
-                : Qt.rgba(0.08,0.09,0.11,0.34 + 0.42 * Theme.tintT)
+        : light ? Qt.rgba(1,1,1,0.24 + 0.58 * Theme.tintT)
+                : Qt.rgba(0.08,0.09,0.11,0.30 + 0.46 * Theme.tintT)
     readonly property color glassEdge: Theme.increaseContrast
         ? (light ? Qt.rgba(0,0,0,0.45) : Qt.rgba(1,1,1,0.55))
         : light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)
@@ -156,16 +156,16 @@ Window {
         if (reduceTransparency || Theme.increaseContrast) return win.ink
         var b = Theme.tintWithWallpaper && Theme.tintColour.a > 0
                 ? Theme.tintColour
-                : Qt.rgba(0.91, 0.78, 0.40, 1)
-        return Qt.rgba(Math.min(1, b.r * 0.42 + 0.60),
-                       Math.min(1, b.g * 0.42 + 0.58),
-                       Math.min(1, b.b * 0.42 + 0.52), 0.96) }
+                : Qt.rgba(1, 1, 1, 1)
+        return Qt.rgba(Math.min(1, b.r * 0.22 + 0.78),
+                       Math.min(1, b.g * 0.22 + 0.78),
+                       Math.min(1, b.b * 0.22 + 0.80), 0.96) }
     // Dark translucent password pill (round 2 C): darkens the
     // wallpaper behind it in BOTH modes, never frosts light.
     readonly property color pillGlass:
         reduceTransparency || Theme.increaseContrast
         ? Qt.rgba(0.10, 0.10, 0.13, 0.97)
-        : Qt.rgba(0.07, 0.07, 0.13, 0.55)
+        : Qt.rgba(0.07, 0.07, 0.13, 0.42)
     readonly property color pillInk: "white"
     readonly property color pillPlaceholder: Qt.rgba(0.88, 0.86, 0.96, 0.72)
     // Liquid Glass capsule material for lock fields/buttons: top

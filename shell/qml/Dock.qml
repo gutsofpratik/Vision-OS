@@ -646,12 +646,12 @@ Window {
             return "file://" + win.qaIconDir + "/places/scalable/"
                    + (name === "Trash" ? "user-trash.svg" : "folder-download.svg")
         var resolved = Apps.resolveIconName(name === "Trash"
-            ? (Theme.light ? "user-trash" : "user-trash-dark")
+            ? "user-trash-dark"
             : "org.glassos.Downloads")
         return resolved !== "" ? "file://" + resolved
             : "file:///usr/share/icons/" + (Theme.light ? "MacTahoe-light" : "MacTahoe-dark") + "/places/scalable/"
               + (name === "Trash"
-                 ? (Theme.light ? "user-trash.svg" : "user-trash-dark.svg")
+                 ? "user-trash-dark.svg"
                  : "folder-download.svg")
     }
     // Full-trash variant, layered over the empty icon only when it
@@ -662,12 +662,10 @@ Window {
         if (win.qaIconDir !== "" && Apps.dock.length === 0)
             return "file://" + win.qaIconDir
                    + "/places/scalable/user-trash-full.svg"
-        var resolved = Apps.resolveIconName(Theme.light
-            ? "user-trash-full" : "user-trash-full-dark")
+        var resolved = Apps.resolveIconName("user-trash-full-dark")
         return resolved !== "" ? "file://" + resolved
             : "file:///usr/share/icons/" + (Theme.light ? "MacTahoe-light" : "MacTahoe-dark") + "/places/scalable/"
-              + (Theme.light ? "user-trash-full.svg"
-                             : "user-trash-full-dark.svg")
+              + "user-trash-full-dark.svg"
     }
     function stackLabel(name) {
         return name === "Trash" ? "Trash — " + win.trashStatus() : name

@@ -170,9 +170,9 @@ Window {
     readonly property color barInkDim: win.solidBar ? Theme.muted
         : Qt.rgba(1, 1, 1, 0.78)
     readonly property color barHalo: win.solidBar
-        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, Theme.light ? 0.68 : 0.45)
+        ? Theme.menuTextHalo : Qt.rgba(0, 0, 0, Theme.light ? 0.55 : 0.45)
     readonly property color barHover: win.solidBar ? Theme.off
-        : Qt.rgba(0, 0, 0, 0.20)
+        : Qt.rgba(0, 0, 0, 0.16)
     // Settings ▸ Menu Bar (shared customize/*, live via watcher).
     property bool showBackground: false
     property bool clockSeconds: false
@@ -1224,7 +1224,7 @@ Window {
     // falloff over pale wallpaper tops; fades out below the
     // bar so no edge/strip ever reads.
     Rectangle { anchors.left: parent.left; anchors.right: parent.right
-                anchors.top: parent.top; height: 54
+                anchors.top: parent.top; height: 44
                 visible: !win.solidBar
                 gradient: Gradient {
                     // Adaptive: pale light-mode wallpaper tops
@@ -1233,10 +1233,10 @@ Window {
                     // dark wallpaper needs only a whisper.
                     GradientStop { position: 0.0
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.28 : 0.16) }
+                                       Theme.light ? 0.15 : 0.10) }
                     GradientStop { position: 0.55
                         color: Qt.rgba(0, 0, 0,
-                                       Theme.light ? 0.10 : 0.05) }
+                                       Theme.light ? 0.05 : 0.03) }
                     GradientStop { position: 1.0
                         color: "transparent" } } }
     Rectangle { anchors.left: parent.left; anchors.right: parent.right

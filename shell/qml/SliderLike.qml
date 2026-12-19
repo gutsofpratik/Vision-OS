@@ -155,7 +155,7 @@ Item {
         Rectangle { id: rail
             anchors.left: parent.left; anchors.right: parent.right
             anchors.verticalCenter: parent.verticalCenter
-            height: 6; radius: height / 2
+            height: 10; radius: height / 2
             Behavior on height { enabled: !Theme.reduceMotion
                 SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.05 } }
@@ -183,12 +183,12 @@ Item {
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.1 } } } }
         // Oval white knob riding the fill end, clamped inside the track.
-        Rectangle { width: 21; height: 14; radius: 7
+        Rectangle { width: 18; height: 12; radius: 6
             anchors.verticalCenter: parent.verticalCenter
             anchors.verticalCenterOffset: 2
             x: knob.x; color: Theme.knobShadow; opacity: Theme.knobShadowOpacity }
         Rectangle { id: knob
-            width: 21; height: 14; radius: 7
+            width: 18; height: 12; radius: 6
             anchors.verticalCenter: parent.verticalCenter
             x: Math.max(0, Math.min(track.width - width,
                 track.width * root.frac - width / 2))

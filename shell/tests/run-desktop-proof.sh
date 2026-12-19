@@ -6,8 +6,10 @@
 # to the vendored MacTahoe files on disk (same SVGs the package
 # embeds). Fresh timestamped filenames, never overwrite a proof.
 #
-# Usage: sh shell/tests/run-desktop-proof.sh [output-dir]
-# Needs Qt6 Quick qml tool (QML_BIN overrides lookup).
+# Usage: sh shell/tests/run-desktop-proof.sh [output-dir] [surface]
+#   surface (optional): search|launcher|nc|widgets|lock renders
+#   surfaces-proof.qml for that one overlay instead of the
+#   desktop trio. Needs Qt6 Quick qml tool (QML_BIN overrides).
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 shell=$(dirname -- "$here")
@@ -33,7 +35,10 @@ ICON_DIR=${ICON_DIR:-/usr/share/icons/MacTahoe}
 work=$(mktemp -d)
 [ -n "${KEEP_WORK:-}" ] || trap 'rm -rf "$work"' EXIT
 echo "work: $work" >&2
-mkdir -p "$work/GlassShell" "$work/GlassUI" "$work/home"
+mkdir -p "$work/GlassShell" "$work/GlassUI" "$work/home/Desktop/Projects"
+# Seed desktop items so the desktop surface renders real icons.
+: > "$work/home/Desktop/Notes.txt"
+cp "$root/assets/wallpapers/glass-aurora-glass-dark.jpg" "$work/home/Desktop/Screenshot.jpg"
 cp "$shell"/qml/*.qml "$work/GlassShell/"
 cp "$root"/apps/glass-ui/qml/*.qml "$root"/apps/glass-ui/qml/*.js \
    "$work/GlassUI/"
@@ -70,6 +75,29 @@ QtObject {
     function setDisplayMode(m) {}
     function dictationToggle() {}
     function playEarcon(n) {}
+    // Surfaces-proof members (Search/Launcher/NC/Widgets/Lock).
+    property bool authAvailable: true
+    property bool authenticating: false
+    property bool capsLock: false
+    property bool capsLockKnown: true
+    property string capsLockSource: ""
+    property string passwordHint: ""
+    function authenticate(p) {}
+    function setCapsLockPolling(v) {}
+    function refreshCapsLock() {}
+    function noteCapsLockInference(v) {}
+    function refreshBatteryOnly() {}
+    function copyText(t) {}
+    function clearClipboardHistory() {}
+    function clipboardHistory() { return [] }
+    function calendarEvents() { return [] }
+    function contactResults(q) { return [] }
+    function dictionaryResults(q) { return [] }
+    function mailMessageResults(q) { return [] }
+    function weatherWidget() {
+        return { available: true, hasPlace: true, name: "Pune",
+                 temp: 29, hi: 32, lo: 21, fahrenheit: false,
+                 condition: "Sunny", stale: false } }
     function overview() {}
     function showDesktop() {}
     function switchDesktop(n) {}
@@ -113,12 +141,23 @@ QtObject {
             return "$ICON_DIR/places/scalable/user-trash.svg"
         if (n === "org.glassos.Downloads")
             return "$ICON_DIR/places/scalable/folder-download.svg"
+        if (n === "folder")
+            return "$ICON_DIR/places/scalable/folder.svg"
+        if (n === "text-x-generic")
+            return "$ICON_DIR/mimes/scalable/text-x-generic.svg"
         return ""
     }
     function refreshRunning() {}
     function refreshTrash() {}
     function reload() {}
+    function reloadIfChanged() {}
+    function entries() { return [] }
+    function launch(i) {}
+    function searchFiles(q) { return [] }
+    function openPath(p) {}
+    function openWebSearch(q) {}
     function launchExec(e) {}
+    function moveToTrash(p) {}
     function openDownloads() {}
     function openTrash() {}
     function emptyTrash() {}
@@ -144,7 +183,7 @@ QtObject {
     function invokeAction(a, i) {}
 }
 EOF
-cat > "$work/GlassShell/ShellPrefs.qml" <<'EOF'
+cat > "$work/GlassShell/ShellPrefs.qml" <<EOF
 pragma Singleton
 import QtQuick
 QtObject {
@@ -158,7 +197,11 @@ QtObject {
         return false
     }
     function setAppearanceLight(v) {}
-    function getString(k, d) { return d }
+    function getString(k, d) {
+        // QA icon dir so Search/Launcher render the real
+        // MacTahoe app set instead of letter tiles.
+        if (k === "qa/icon-dir") return "$ICON_DIR"
+        return d }
     function setString(k, v) {}
     function sharedGet(k, d) { return d }
     function sharedSet(k, v) {}
@@ -196,13 +239,31 @@ pragma Singleton
 import QtQuick
 QtObject {
     signal changed()
-    property var items: []
-    property int count: 0
-    property int badgeCount: 0
+    property var items: [
+        { id: 1, app: "Mail", summary: "Design review", actions: [], urgency: 1,
+          body: "The new glass build is ready to check.",
+          time: "now", grouping: "Automatic", icon: "" },
+        { id: 2, app: "Calendar", summary: "Standup in 15 minutes", actions: [], urgency: 1,
+          body: "Vision OS daily sync", time: "4:15 PM",
+          grouping: "Automatic", icon: "" } ]
+    property var banners: []
+    property var lockItems: items
+    property int count: 2
+    property int badgeCount: 2
+    property int snoozedCount: 0
     property bool hideBadges: false
+    property bool dimLockScreen: false
+    property bool serviceRegistered: true
     property string focusMode: ""
     property string focusModeName: ""
     function setFocusMode(m) { focusMode = m }
+    function clearAll() {}
+    function dismiss(id) {}
+    function dismissBanner(id) {}
+    function dismissGroup(app) {}
+    function invokeAction(id, a) {}
+    function invokeDefaultAction(id) {}
+    function snooze(id) {}
 }
 EOF
 
@@ -266,9 +327,16 @@ EOF
     done
 } > "$work/GlassUI/qmldir"
 
+surface=${2:-}
 stamp=$(date +%Y%m%d-%H%M%S)-$$
 for variant in dark light; do
-    out="$outdir/desktop-real-$stamp-$variant.png"
+    if [ -n "$surface" ]; then
+        proof="$here/surfaces-proof.qml"
+        out="$outdir/surface-$surface-real-$stamp-$variant.png"
+    else
+        proof="$here/desktop-proof.qml"
+        out="$outdir/desktop-real-$stamp-$variant.png"
+    fi
     wall="$root/assets/wallpapers/glass-aurora-glass-$variant.jpg"
     HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" \
     XDG_DATA_HOME="$work/home/.local/share" \
@@ -276,7 +344,8 @@ for variant in dark light; do
     QML_XHR_ALLOW_FILE_READ=1 \
     QT_FORCE_STDERR_LOGGING=1 \
         timeout 60 "$qml_bin" -I "$work" \
-            "$here/desktop-proof.qml" -- \
+            "$proof" -- \
+            "--surface=$surface" \
             "--variant=$variant" "--out=$out" "--wallpaper=$wall"
     if [ ! -s "$out" ]; then
         echo "run-desktop-proof: $variant produced no image" >&2
@@ -284,4 +353,4 @@ for variant in dark light; do
     fi
     echo "$variant: $out"
 done
-echo "DESKTOP PROOF SAVED (dark, light)"
+echo "PROOF SAVED (dark, light)${surface:+ surface=$surface}"
