@@ -158,3 +158,31 @@ build against `build/prefix` glass-ui, qmllint on touched QML
 (same 7 pre-existing warnings as HEAD, none new), offscreen
 smoke 5 s clean. Still missing: sharing, spring-loaded folders,
 group-by, disk-wide tag scan.
+
+Group by (Dec 19, 2026, app-depth chunk): Finder grouping, closing
+the "group-by" gap. Sort menu > Group by None / Name / Kind /
+Date Modified / Size, persisted per the shared QSettings keys
+(unknown stored values normalise to None). Entries order by group
+first — fixed group order whatever the sort direction (Today →
+Yesterday → Previous 7/30 Days → This Year → Earlier → Unknown
+Date by calendar day, A–Z with non-letters under "#" last, Folder
+first then alphabetical kinds, Folders → Zero Bytes → Small →
+Medium → Large → Huge) — then by the active sort inside each
+group. List view draws a header strip on each group's first row
+(Qt 6.4 ListView section delegates never instantiate under
+`ComponentBehavior: Bound` — verified by harness — so the header
+rides in-row via the model's `groupStart` role); Icons/Gallery
+follow the group ordering without headers (GridView has no
+sections on Qt 6.4), Columns is ungrouped as in Finder. Recents
+keeps recency order within each group. Folders group as "Folders"
+under Size rather than pretending to be 0 bytes (recursive size
+is not computed). Logic is pure in `src/grouping.*`; harnesses
+`tests/run-grouping-test.sh` (47 checks, every bucket boundary)
+and `tests/run-grouping-model-test.sh` (15 checks, real files,
+descending sort, persistence). Verified: full app build against
+`build/prefix` glass-ui, qmllint on touched QML (same 7
+pre-existing warnings, none new), offscreen smoke 5 s clean with
+Group by Kind preset. Still missing: sharing, spring-loaded
+folders, disk-wide tag scan, group-by-tags/date-added (no
+per-file tag reads in the sort comparator; birth time is not
+tracked), group headers in Icons/Gallery.
