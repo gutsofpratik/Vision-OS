@@ -241,3 +241,20 @@ an untagged compilation (no album-artist tag, differing track
 artists) still splits per artist -- nothing in the files says
 it is one album; first scan remains synchronous; no tag
 editing; FLAC-in-Ogg/Speex comments unread.
+
+FLAC-in-Ogg + Speex comments (Dec 19, 2026, app-depth chunk): the
+repeatedly labelled "FLAC-in-Ogg/Speex comments unread" gap is
+closed for both identity tags and lyrics. The Ogg packet walker
+(src/tracktags.*, src/lyrics.*) now recognises the FLAC-in-Ogg
+identification packet (0x7F "FLAC", version, big-endian header
+count), rebuilds the native FLAC metadata stream from the header
+packets and reads its Vorbis-comment block; a declared count of 0
+scans at most 64 packets and stops at the last metadata block, so
+audio frames are never read as tags. Speex's second packet is the
+comment body verbatim. The library scan also picks up *.oga and
+*.spx. Verified: tests/run-tracktags-test.sh 185/185 (was 168;
+multi-block FLAC-in-Ogg, zero header count, no-comment impostor
+audio packet, Speex identity) and tests/run-lyrics-test.sh 94/94
+(synced FLAC-in-Ogg lyrics, Speex lyrics, header-only Speex
+honestly empty). Still missing: first scan remains synchronous
+(no async scan yet), no tag editing.
