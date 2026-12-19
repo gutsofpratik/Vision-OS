@@ -37,6 +37,7 @@ IncreaseContrast=false
 LowPower=false
 TintScale=1.0
 DarkTint=false
+DarkAppearance=true
 LightAngleDeg=-135
 CornerRadiusPx=0
 MaxDisplacedSurfaces=3

@@ -183,3 +183,16 @@ Glass-ui Theme tokens re-mirrored to shell (hairline dark,
 muted, off, separator/sidebarSelection under Increase
 Contrast, windowSheen off under Reduce Transparency).
 VM/video verdict owed.
+Batch Dec 19 (next): compositor steady-state + appearance tint.
+Per-kind rect cache (single-slot cache re-read + JSON-parsed the
+rect file every frame whenever Dock+CC rendered together); FBO
+target pool keyed by size (shared capture/blurred/level targets
+reallocated GL textures per surface per frame at differing
+sizes); prePaint expansion skipped for the transparent menubar
+strip and closed rect-defined overlays (empty cached rects);
+cached kind refreshed from drawWindow. Reduce Transparency /
+Increase Contrast tint colour now follows appearance (shell
+syncs DarkAppearance into kwinrc): RT in dark mode composited
+solid white behind pills because the dark-tint gate also
+required legacy DarkTint, which ships off for Clear. VM/video
+verdict owed.

@@ -214,7 +214,8 @@ public:
     // material is neutral, colour is the wallpaper.
     Q_INVOKABLE void syncGlassEffect(double glassAlpha,
                                      bool reduceTransparency,
-                                     bool increaseContrast) {
+                                     bool increaseContrast,
+                                     bool darkAppearance) {
         const double a = qBound(0.1, glassAlpha, 0.95);
         // Clear preset (0.2) = scale 1.0 (shipped recipe); clearer
         // thins the veil, Tinted (0.78) firms it to the cap.
@@ -235,7 +236,14 @@ public:
             {QStringLiteral("IncreaseContrast"),
              increaseContrast ? QStringLiteral("true")
                               : QStringLiteral("false")},
-            {QStringLiteral("DarkTint"), QStringLiteral("false")}};
+            {QStringLiteral("DarkTint"), QStringLiteral("false")},
+            // Appearance drives the effect's firmed/solid tint
+            // colour (RT/IC): dark grey in dark mode, white in
+            // light. Without it RT composited a solid WHITE panel
+            // behind dark pills (DarkTint ships off for Clear).
+            {QStringLiteral("DarkAppearance"),
+             darkAppearance ? QStringLiteral("true")
+                            : QStringLiteral("false")}};
         // applyShared calls this on every prefs change, most of
         // which do not touch glass at all. Same want + kwinrc
         // untouched since we last verified it = nothing to read,

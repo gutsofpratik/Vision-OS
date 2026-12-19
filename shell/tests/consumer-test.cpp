@@ -873,20 +873,23 @@ int main(int argc, char** argv) {
         const QString root = conf + QStringLiteral("/glass-test");
         QDir().mkpath(root);
         qputenv("GLASS_SHELL_CONFIG_ROOT", root.toUtf8());
-        prefs.syncGlassEffect(0.2, false, false);
-        prefs.syncGlassEffect(0.2, false, false);
+        prefs.syncGlassEffect(0.2, false, false, true);
+        prefs.syncGlassEffect(0.2, false, false, true);
         QFile kwin(root + QStringLiteral("/kwinrc"));
         QString body = kwin.open(QIODevice::ReadOnly)
             ? QString::fromUtf8(kwin.readAll()) : QString();
         kwin.close();
         expect(body.contains(QStringLiteral("DarkTint=false")),
                "syncGlassEffect writes DarkTint=false");
+        expect(body.contains(
+                   QStringLiteral("DarkAppearance=true")),
+               "syncGlassEffect writes DarkAppearance");
         writeFile(root + QStringLiteral("/kwinrc"),
                   "[Effect-glass]\nTintScale=1.000\n"
                   "ReduceTransparency=false\n"
                   "IncreaseContrast=false\nDarkTint=true\n");
         spin(50);
-        prefs.syncGlassEffect(0.2, false, false);
+        prefs.syncGlassEffect(0.2, false, false, true);
         body = kwin.open(QIODevice::ReadOnly)
             ? QString::fromUtf8(kwin.readAll()) : QString();
         kwin.close();

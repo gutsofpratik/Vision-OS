@@ -42,6 +42,8 @@
 
 #include <QHash>
 #include <QDateTime>
+#include <QSize>
+#include <QSizeF>
 #include <QRectF>
 #include <QObject>
 #include <QString>
@@ -99,14 +101,23 @@ private:
         bool loggedNoWindowItem = false;
     };
 
-    // One render-target-sized texture + its FBO, reused across frames
-    // and reallocated only when the needed size changes.
+    // One render-target-sized texture + its FBO. Targets live in a
+    // small pool keyed by size: Dock + CC + menubar dropdown render
+    // in the same frame at different sizes, and the old single
+    // shared capture/blurred/level targets reallocated their GL
+    // textures on EVERY surface of EVERY frame whenever sizes
+    // differed. The pool keeps each size's targets alive across
+    // frames; acquire marks in-use for one render, release frees.
     struct Target {
         std::unique_ptr<KWin::GLTexture> texture;
         std::unique_ptr<KWin::GLFramebuffer> fbo;
         QSize size;
+        bool inUse = false;
+        quint64 lastUsed = 0;
         bool ensure(const QSize &wanted);
     };
+    Target *acquireTarget(const QSize &size);
+    void releaseTargets();
 
     bool isGlassWindow(KWin::EffectWindow *window) const;
     bool isFullscreenShellSurface(KWin::EffectWindow *window) const;
@@ -132,13 +143,13 @@ private:
     bool m_shadersLoaded = false;
     bool m_shadersFailed = false; // latched: log once, stay inactive
 
-    Target m_capture;              // full-size backdrop copy
-    Target m_blurred;              // full-size Kawase result
-    std::vector<Target> m_levels;  // downsample chain (halving sizes)
+    std::vector<std::unique_ptr<Target>> m_targetPool;
+    quint64 m_poolClock = 0;
 
     GlassOverrides m_overrides;    // config: a11y + low-power state
     float m_tintScale = 1.0f;      // Clear/Tinted strength multiplier
-    bool m_darkTint = false;
+    bool m_darkTint = false;       // legacy config, ORs into dark
+    bool m_darkAppearance = false; // shell-synced appearance
     float m_lightAngleRad = -2.356f; // global top-left light
     float m_cornerRadiusPx = 0.0f;   // 0 = per-kind default
     int m_maxDisplaced = 3;          // perf budget (study)
@@ -146,16 +157,24 @@ private:
     bool m_flipBackdropY = true;
     bool m_debugSolid = false; // config DebugSolid: magenta composite (VM diag)     // VM-VERIFY: blit orientation
     int m_displacedThisFrame = 0;
-    // Per-pill rects published by shell (window-local logical px,
-    // radius in .z of m_pillRadii parallel vector), mtime-cached.
-    std::vector<QRectF> m_pillRects;
-    std::vector<float> m_pillRadii;
-    QDateTime m_pillRectsMtime;
-    QString m_pillRectsName; // cache key: name + mtime + geo (see cpp)
-    QSizeF m_pillRectsGeo;   // fit filter depends on surface size
+    // Per-pill rects published by shell (window-local logical px),
+    // cached PER KIND. The old single-slot cache thrashed whenever
+    // two glass surfaces rendered in one frame (Dock + CC is the
+    // normal state): each draw missed the cache and re-read +
+    // JSON-parsed its rect file on the compositor thread, every
+    // frame. Cache key per kind: mtime + geometry (fit filter).
+    struct RectCache {
+        std::vector<QRectF> rects;
+        std::vector<float> radii;
+        QDateTime mtime;
+        QSizeF geo;      // fit filter depends on surface size
+        bool loaded = false; // file state known (even if empty)
+    };
+    RectCache m_rectCaches[int(SurfaceKind::Count)];
     // geoSize = surface size: rects that do not fit inside it are
     // another surface's stale set and are dropped, never bent.
-    void refreshPillRects(SurfaceKind kind, const QSizeF &geoSize);
+    const RectCache &refreshPillRects(SurfaceKind kind,
+                                      const QSizeF &geoSize);
     // Which top-right overlay is open, published by the shell
     // (glass-active-overlay.txt): CC/widgets/NC/accessibility/
     // banners share geometry, so identity comes from the marker,

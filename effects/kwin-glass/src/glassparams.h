@@ -160,6 +160,24 @@ inline float effectiveTint(const GlassParams &p, const GlassOverrides &o,
     return o.increaseContrast ? std::max(scaled, p.tintStrength) : scaled;
 }
 
+// Tint veil colour. Normal Clear is a neutral WHITE veil in both
+// appearances (wallpaper supplies the colour). But the firmed/solid
+// legibility surfaces (Increase Contrast, Reduce Transparency)
+// must match the appearance: a white solid behind dark-mode pills
+// fringed every AA edge white and lifted the whole panel, because
+// the old gate also required the legacy DarkTint config that the
+// profile now ships off. Dark appearance gets the dark grey the
+// QML solid tokens use; light keeps white.
+struct TintColour { float r, g, b; };
+inline TintColour tintColourFor(const GlassOverrides &o,
+                                bool darkAppearance)
+{
+    if (darkAppearance
+        && (o.reduceTransparency || o.increaseContrast))
+        return {0.11f, 0.11f, 0.11f};
+    return {1.0f, 1.0f, 1.0f};
+}
+
 // Kinds whose glass shape is defined by shell-published rects
 // (panel-less pills/cards, Dock plate inside its taller surface,
 // menubar dropdowns, inset Search/Launcher plates). For these a
