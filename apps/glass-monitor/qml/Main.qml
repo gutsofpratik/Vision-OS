@@ -337,7 +337,7 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Column { anchors.left: parent.left; anchors.leftMargin: 92
+        Column { anchors.left: parent.left; anchors.leftMargin: 84
                  anchors.verticalCenter: parent.verticalCenter; spacing: 1
             Text { text: qsTr("Activity Monitor"); color: Theme.text
                    width: 148; elide: Text.ElideRight
@@ -430,7 +430,7 @@ GlassWindow {
                                                     searchInput.forceActiveFocus() }
                             Keys.onEnterPressed: { searchInput.text = ""
                                                    searchInput.forceActiveFocus() }
-                            color: clearBtn.activeFocus ? Theme.accentText
+                            color: clearBtn.activeFocus ? Theme.text
                                  : clearArea.containsMouse
                                    ? Theme.text : Theme.muted
                             anchors.right: parent.right; anchors.rightMargin: 11

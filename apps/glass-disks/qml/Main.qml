@@ -713,7 +713,7 @@ GlassWindow {
                                                .arg(win.siblingCount(win.selected())) } } }
                     // Usage bar + legend
                     Column { width: parent.width; spacing: 10
-                        Rectangle { width: parent.width; height: 18
+                        Rectangle { width: parent.width; height: 22
                                     radius: height / 2
                                     color: Theme.off; clip: true
                                     border.color: Theme.hairline; border.width: 1
@@ -760,7 +760,7 @@ GlassWindow {
                                      value: win.selected()
                                             ? win.selected().otherText : "" }
                             Legend { width: parent.width / 3
-                                     dot: Theme.off; label: qsTr("Free")
+                                     dot: Theme.dark ? "#3a3a42" : "#d4d4da"; label: qsTr("Free")
                                      value: win.selected()
                                             ? win.selected().availText : "" } }
                         Text { visible: win.selected() !== null

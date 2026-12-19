@@ -47,7 +47,7 @@ GlassWindow {
         return item ? item.Accessible.role : Accessible.NoRole
         // qmllint enable plugin
     }
-    width: 980; height: 680; minimumWidth: 820; minimumHeight: 560
+    width: 860; height: 620; minimumWidth: 760; minimumHeight: 540
     visible: true; title: qsTr("Clock")
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -576,7 +576,7 @@ GlassWindow {
             opacity: visible ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
             Canvas { id: worldMap; width: parent.width
-                     height: Math.round(parent.height * 0.54)
+                     height: Math.round(parent.height * 0.62)
                      Accessible.role: Accessible.Image
                      Accessible.name: qsTr("World map with day and night terminator")
                      Accessible.description: qsTr("City times are listed below the map.")
@@ -589,12 +589,12 @@ GlassWindow {
                 onPaint: {
                     var ctx = getContext("2d")
                     ctx.reset()
-                    ctx.fillStyle = Theme.dark ? "#0a0a0c" : "#eef3f8"
+                    ctx.fillStyle = Theme.dark ? "#000000" : "#eef3f8"
                     ctx.fillRect(0, 0, width, height)
                     function X(lon) { return (lon + 180) / 360 * width }
                     function Y(lat) { return (78 - lat) / 140 * height }
                     // longitude graticule
-                    ctx.strokeStyle = Theme.dark ? "rgba(255,255,255,0.07)"
+                    ctx.strokeStyle = Theme.dark ? "rgba(255,255,255,0.05)"
                                                  : "rgba(0,0,0,0.07)"
                     ctx.lineWidth = 1
                     for (var lon = -150; lon <= 180; lon += 30) {
@@ -610,8 +610,9 @@ GlassWindow {
                       [[113,-22],[114,-28],[115,-34],[118,-35],[124,-33],[130,-32],[136,-35],[140,-38],[145,-38],[150,-37],[153,-30],[153,-25],[151,-20],[146,-19],[142,-11],[142,-15],[140,-18],[136,-15],[136,-12],[132,-11],[126,-14],[122,-17],[118,-20],[113,-22]],
                       [[-52,60],[-44,60],[-40,63],[-32,68],[-22,70],[-20,76],[-30,82],[-50,80],[-58,76],[-55,70],[-53,64]],
                       [[130,31],[133,34],[137,35],[140,36],[141,40],[142,44],[140,45],[138,38],[135,34],[131,33]],
-                      [[-5,50],[-3,53],[-5,55],[-3,58],[-1,57],[0,53],[1,51]]]
-                    ctx.fillStyle = Theme.dark ? "rgba(255,255,255,0.28)"
+                      [[-5,50],[-3,53],[-5,55],[-3,58],[-1,57],[0,53],[1,51]],
+                      [[-180,-63],[-120,-66],[-60,-64],[0,-68],[60,-66],[120,-65],[180,-63],[180,-78],[-180,-78]]]
+                    ctx.fillStyle = Theme.dark ? "rgba(255,255,255,0.16)"
                                                : "rgba(0,0,0,0.30)"
                     for (var i = 0; i < land.length; ++i) {
                         ctx.beginPath()
@@ -624,9 +625,9 @@ GlassWindow {
                     var now = new Date()
                     var utcH = now.getUTCHours() + now.getUTCMinutes() / 60
                     var subLon = 180 - utcH * 15
-                    ctx.strokeStyle = Theme.dark ? "rgba(255,255,255,0.75)"
+                    ctx.strokeStyle = Theme.dark ? "rgba(255,255,255,0.55)"
                                                  : "rgba(0,0,0,0.55)"
-                    ctx.lineWidth = 1.4
+                    ctx.lineWidth = 1
                     ctx.beginPath()
                     for (var x = 0; x <= width; x += 6) {
                         var lon2 = x / width * 360 - 180
@@ -640,8 +641,12 @@ GlassWindow {
                         clip: true
                         contentHeight: cityCol.implicitHeight + 16
                 Column { id: cityCol; width: parent.width
-                    // Local city first, like macOS World Clock.
-                    Item { width: parent.width; height: 62
+                    // Local city first, like macOS World Clock;
+                    // hidden until a city is saved (reference:
+                    // blank below the map when empty).
+                    Item { width: parent.width
+                           visible: Clock.zones.length > 0
+                           height: visible ? 62 : 0
                         Column { anchors.left: parent.left; anchors.leftMargin: 20
                                  anchors.verticalCenter: parent.verticalCenter
                                  spacing: 2; width: parent.width - 220
@@ -715,13 +720,6 @@ GlassWindow {
                                         anchors.right: parent.right
                                         anchors.rightMargin: 20
                                         height: 1; color: Theme.separator } } }
-                    Text { visible: Clock.zones.length === 0
-                           width: parent.width
-                           horizontalAlignment: Text.AlignHCenter
-                           topPadding: 28; lineHeight: 1.4
-                           text: qsTr("No cities yet\nClick + to add a city")
-                           color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: Theme.fontSize }
                     // Meeting time: convert one wall time across
                     // the local + saved cities (backend rules:
                     // spring-forward gap refused, fall-back
@@ -729,7 +727,8 @@ GlassWindow {
                     // says so). Nothing seeded -- defaults are
                     // today and the current local time.
                     Item { width: parent.width
-                           height: meetingCard.height + 24
+                           visible: Clock.zones.length > 0
+                           height: visible ? meetingCard.height + 24 : 0
                         GlassPanel { id: meetingCard
                             anchors.left: parent.left
                             anchors.right: parent.right

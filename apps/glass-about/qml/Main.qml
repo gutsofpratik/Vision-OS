@@ -241,34 +241,10 @@ GlassWindow {
     Item { id: content
            x: sidebar.x + sidebar.width + 8; y: 0
            width: parent.width - x; height: parent.height
-        Row { id: titleRow
-              anchors.top: parent.top; anchors.topMargin: 16
-              anchors.left: parent.left; anchors.leftMargin: Theme.pageMargin
-              anchors.right: parent.right
-              anchors.rightMargin: actionGroup.width + 28
-              spacing: 12
-            Text { text: About.deviceName; color: Theme.text
-                   elide: Text.ElideRight
-                   width: Math.max(0, Math.min(implicitWidth,
-                                   parent.width - byline.width - 12))
-                   font.family: Theme.font; font.pixelSize: Theme.title3
-                   font.weight: Font.DemiBold }
-            Text { id: byline; topPadding: 3
-                   elide: Text.ElideRight
-                   width: Math.min(implicitWidth,
-                                   Math.max(0, parent.width - 72))
-                   text: qsTr("Vision OS by Open Horizon Lab")
-                   color: Theme.muted
-                   font.family: Theme.font; font.pixelSize: Theme.callout } }
         Text { anchors.top: parent.top; anchors.topMargin: 21
                anchors.left: parent.left
-               // Clamp: a long device name elides inside titleRow, so
-               // its implicitWidth can exceed the row and would push
-               // this label past its own right anchor (negative width).
-               anchors.leftMargin: Math.min(
-                   Theme.pageMargin + titleRow.implicitWidth + Theme.space12,
-                   Math.max(Theme.pageMargin,
-                            parent.width - actionGroup.width - 152))
+               // Status label; the hero card carries device + byline.
+               anchors.leftMargin: Theme.pageMargin
                anchors.right: parent.right
                anchors.rightMargin: actionGroup.width + 32
                visible: opacity > 0.01
@@ -455,7 +431,7 @@ GlassWindow {
                        color: win.childName.length === 0 ? Theme.text
                              : (crumbArea.containsMouse
                                 || crumbCategory.activeFocus
-                                ? Theme.accentText : Theme.muted)
+                                ? Theme.text : Theme.muted)
                        Behavior on color { ColorAnimation {
                            duration: Theme.hoverMs } }
                        font.family: Theme.font; font.pixelSize: Theme.callout

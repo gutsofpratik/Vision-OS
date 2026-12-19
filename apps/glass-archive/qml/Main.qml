@@ -278,7 +278,7 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Text { anchors.left: parent.left; anchors.leftMargin: 104
+        Text { anchors.left: parent.left; anchors.leftMargin: 86
                anchors.verticalCenter: parent.verticalCenter
                text: qsTr("Archive"); color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.title3
@@ -303,11 +303,6 @@ GlassWindow {
            anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
            anchors.leftMargin: 20; anchors.rightMargin: 20
            anchors.bottomMargin: win.statusH
-        GlassTitle { visible: Arc.rows.length === 0
-                     anchors.top: parent.top; anchors.topMargin: 8
-                     anchors.left: parent.left; size: Theme.largeTitle
-                     title: qsTr("Archive")
-                     subtitle: qsTr("Inspect before you extract") }
         // Quiet centred drop zone until an archive is open
         Rectangle { visible: Arc.rows.length === 0
                     anchors.centerIn: parent

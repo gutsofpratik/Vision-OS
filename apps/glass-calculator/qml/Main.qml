@@ -867,7 +867,7 @@ GlassWindow {
         // accentText focus ring the hand-rolled copy lacked).
         GlassIconButton {
             id: sidebarBtn
-            anchors.left: parent.left; anchors.leftMargin: 96
+            anchors.left: parent.left; anchors.leftMargin: 78
             anchors.verticalCenter: parent.verticalCenter
             icon: "sidebar"; label: qsTr("History")
             selected: win.showTape
@@ -1103,8 +1103,8 @@ GlassWindow {
                            fontSizeMode: Text.HorizontalFit
                            minimumPixelSize: 14
                            text: win.displayMain(); color: Theme.text
-                           font.family: Theme.font; font.weight: Font.Light
-                           font.pixelSize: text.length <= 8 ? 40
+                           font.family: Theme.font; font.weight: Font.Normal
+                           font.pixelSize: text.length <= 8 ? 36
                                : text.length <= 11 ? 34
                                : text.length <= 15 ? 28
                                : text.length <= 20 ? 23 : 19 }
