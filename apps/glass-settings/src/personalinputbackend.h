@@ -410,6 +410,8 @@ class PersonalInputBackend : public QObject {
                NOTIFY changed)
     Q_PROPERTY(bool airplayRequirePin READ airplayRequirePin
                NOTIFY changed)
+    Q_PROPERTY(QString verificationCodes READ verificationCodes
+               NOTIFY changed)
 public:
     explicit PersonalInputBackend(QObject* parent = nullptr);
 
@@ -517,6 +519,9 @@ public:
     bool airplayReceiver() const { return m_airplayReceiver; }
     QString airplayAllow() const { return m_airplayAllow; }
     bool airplayRequirePin() const { return m_airplayRequirePin; }
+    QString verificationCodes() const {
+        return m_verificationCodes;
+    }
 
     // Re-read every store above. Cheap file reads; called when a
     // pane that shows these rows becomes visible.
@@ -720,6 +725,7 @@ private:
     bool m_warrantyRemind = false;
     bool m_airplayReceiver = false;
     QString m_airplayAllow;
+    QString m_verificationCodes;
     bool m_airplayRequirePin = false;
     // Rewrite the glass-airplay unit from the current
     // allow/PIN members; false + error text on write failure.
