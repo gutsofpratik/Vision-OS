@@ -119,7 +119,7 @@ GlassWindow {
     }
     GlassSheet { id: renameSheet; title: qsTr("Rename Place")
         sheetWidth: 420; sheetHeight: 260
-        Column { anchors.fill: parent; spacing: 14
+        Column { anchors.fill: parent; spacing: 16
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
@@ -414,26 +414,25 @@ GlassWindow {
         property string label: ""
         property string value: "—"
         property string sub: ""
-        height: 104; radius: 16
+        height: 104; radius: Theme.radiusCard
+        // Static card: hover brightens only — growing cards overlap
+        // neighbours and jitter the grid (mac Weather cards are still).
         color: cardHover.containsMouse ? Qt.rgba(1, 1, 1, 0.22)
                                        : Qt.rgba(1, 1, 1, 0.16)
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-        scale: cardHover.containsMouse && !Theme.reduceMotion ? 1.015 : 1
-        Behavior on scale { NumberAnimation { duration: Theme.springMs
-                                              easing.type: Easing.OutCubic } }
         border.width: 1
         border.color: Qt.rgba(1, 1, 1, 0.22)
         MouseArea { id: cardHover; anchors.fill: parent
                     hoverEnabled: true; z: -1 }
-        Column { anchors.left: parent.left; anchors.leftMargin: 14
-                 anchors.right: parent.right; anchors.rightMargin: 14
-                 anchors.verticalCenter: parent.verticalCenter; spacing: 3
+        Column { anchors.left: parent.left; anchors.leftMargin: 16
+                 anchors.right: parent.right; anchors.rightMargin: 16
+                 anchors.verticalCenter: parent.verticalCenter; spacing: 4
             Text { text: card.label; color: Qt.rgba(1,1,1,0.78)
                    width: parent.width; elide: Text.ElideRight
                    font.family: Theme.font; font.pixelSize: Theme.subhead; font.weight: Font.DemiBold }
             Text { text: card.value; color: "white"; elide: Text.ElideRight
                    width: parent.width
-                   font.family: Theme.font; font.pixelSize: 24
+                   font.family: Theme.font; font.pixelSize: Theme.title1
                    font.weight: Font.Light }
             Text { text: card.sub; color: Qt.rgba(1,1,1,0.8); width: parent.width
                    wrapMode: Text.Wrap; maximumLineCount: 2
@@ -443,7 +442,8 @@ GlassWindow {
 
     // Pure content ground (white light / near-black dark); glass is
     // chrome only — floating sidebar + toolbar capsules float over it.
-    Rectangle { anchors.fill: parent; radius: Theme.windowRadius; z: -2
+    Rectangle { anchors.fill: parent; z: -2
+                radius: win.chromeActive ? Theme.windowRadius : 0
                 gradient: Gradient {
                     GradientStop { position: 0; color: win.heroTop()
                         Behavior on color { ColorAnimation {
@@ -457,8 +457,8 @@ GlassWindow {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.leftMargin: Theme.sidebarWidth + 16
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 20
-        Row { anchors.right: parent.right; anchors.rightMargin: 16
-              anchors.verticalCenter: parent.verticalCenter; spacing: 10
+        Row { anchors.right: parent.right; anchors.rightMargin: 20
+              anchors.verticalCenter: parent.verticalCenter; spacing: 8
             GlassTextField { id: searchField; width: 0; visible: false
                              placeholder: qsTr("Search for a place")
                              onTextChanged: {
@@ -521,7 +521,11 @@ GlassWindow {
                 onClicked: win.searchOpen = false }
 
     // Transient copy feedback pill (never blocks clicks).
-    GlassPanel { z: 30; radius: 14; color: Theme.glassStrong
+    Rectangle { z: 29; anchors.fill: copyPill
+                anchors.topMargin: 6; anchors.bottomMargin: -6
+                radius: copyPill.radius; color: Theme.shadowSoft
+                opacity: copyPill.opacity; visible: copyPill.visible }
+    GlassPanel { id: copyPill; z: 30; radius: 19; color: Theme.glassStrong
                  visible: opacity > 0.01
                  opacity: win.copyNote.length > 0 ? 1 : 0
                  Behavior on opacity { NumberAnimation {
@@ -536,6 +540,11 @@ GlassWindow {
                font.weight: Font.DemiBold } }
 
     // ---- Search suggestions ------------------------------------------
+    Rectangle { z: 15; anchors.fill: searchPanel
+                anchors.topMargin: 6; anchors.bottomMargin: -6
+                radius: searchPanel.radius; color: Theme.shadowSoft
+                opacity: searchPanel.opacity
+                visible: searchPanel.visible }
     GlassPanel {
         id: searchPanel
         z: 16; visible: opacity > 0.01
@@ -569,14 +578,14 @@ GlassWindow {
                 Rectangle { id: searchRow
                             required property var modelData
                             required property int index
-                            width: searchCol.width; height: 46; radius: 10
+                            width: searchCol.width; height: Theme.rowHeight; radius: Theme.radiusRow
                             color: rowArea.containsMouse ? Theme.selection
                                                          : "transparent"
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
-                    Column { anchors.left: parent.left; anchors.leftMargin: 10
+                    Column { anchors.left: parent.left; anchors.leftMargin: 12
                              anchors.verticalCenter: parent.verticalCenter
-                             spacing: 1
+                             spacing: 2
                         Text { text: searchRow.modelData.name
                                width: searchRow.width - 48
                                elide: Text.ElideRight
@@ -610,6 +619,9 @@ GlassWindow {
     Row { anchors.fill: parent
         // ---- Floating places sidebar ----------------------------------
         Item { width: Theme.sidebarWidth + 16; height: parent.height
+            Rectangle { anchors.fill: parent; anchors.margins: 8
+                        anchors.topMargin: 14; anchors.bottomMargin: 2
+                        radius: Theme.radiusCard; color: Theme.shadowSoft }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                 color: "#0a2233"; border.color: Qt.rgba(1,1,1,0.14)
                 Flickable { anchors.fill: parent; clip: true
@@ -633,13 +645,13 @@ GlassWindow {
                             onAccepted: searchField.accepted() }
                         Rectangle { id: locRow
                                     width: parent.width; height: 36
-                                    radius: 10
+                                    radius: Theme.radiusRow
                                     color: locArea.containsMouse
                                            ? Theme.selection : "transparent"
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
                             border.width: locRow.activeFocus ? 2 : 0
-                            border.color: "white"
+                            border.color: Theme.accent
                             activeFocusOnTab: !Weather.locating
                             Keys.onSpacePressed: {
                                 if (!Weather.locating)
@@ -696,7 +708,7 @@ GlassWindow {
                         Text { visible: Weather.places.length === 0
                                width: parent.width; wrapMode: Text.Wrap
                                color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                               font.pixelSize: Theme.fontSize; lineHeight: Theme.lineHeightBody5
+                               font.pixelSize: Theme.fontSize; lineHeight: Theme.lineHeightBody
                                leftPadding: 4
                                text: qsTr("No places yet. Search to add one.") }
                         Repeater { id: placeRepeater
@@ -715,12 +727,9 @@ GlassWindow {
                                     || moveUpArea.containsMouse
                                     || moveDownArea.containsMouse
                                 width: sideCol.width; height: 84; radius: 14; clip: true
-                                scale: placeCard.hovered
-                                       && !Theme.reduceMotion ? 1.02 : 1
-                                Behavior on scale { NumberAnimation {
-                                    duration: Theme.springMs
-                                    easing.type: Easing.OutCubic } }
-                                border.width: placeCard.activeFocus ? 3
+                                // Still card; hover shows its buttons,
+                                // selection/focus is the border.
+                                border.width: placeCard.activeFocus ? 2
                                               : placeCard.sel ? 2 : 1
                                 border.color: placeCard.activeFocus
                                               || placeCard.sel ? "white"
@@ -967,7 +976,7 @@ GlassWindow {
                     boundsBehavior: Flickable.DragAndOvershootBounds
                     flickDeceleration: 2200; maximumFlickVelocity: 4200
             Column { id: mainCol; x: Theme.margin; width: detailFlick.width - Theme.margin * 2
-                     spacing: 14
+                     spacing: 16
                 SequentialAnimation { id: detailFade
                     NumberAnimation { target: mainCol; property: "opacity"
                                       to: 0.35; duration: Theme.fadeMs / 2 }
@@ -983,7 +992,7 @@ GlassWindow {
                 Item { width: 1; height: Theme.toolbarHeight + 4 }
 
                 // Error / offline banner (honest, never hides stale data)
-                GlassPanel { width: parent.width; radius: 12
+                GlassPanel { width: parent.width; radius: Theme.radiusCard
                              color: Theme.grouped
                              visible: Weather.error.length > 0
                              implicitHeight: errText.implicitHeight + 20
@@ -1151,7 +1160,7 @@ GlassWindow {
                                           + win.place.alertsChecked : "") } }
 
                 // Empty state
-                Rectangle { width: parent.width; height: 420; radius: 20
+                Rectangle { width: parent.width; height: 420; radius: Theme.radiusPanel
                        visible: win.place === null; clip: true
                        gradient: Gradient {
                            GradientStop { position: 0
@@ -1159,7 +1168,7 @@ GlassWindow {
                            GradientStop { position: 1
                                color: Theme.dark ? win.heroBottom()
                                                  : "#aebfd4" } }
-                    Column { anchors.centerIn: parent; spacing: 14
+                    Column { anchors.centerIn: parent; spacing: 16
                         EmptyState { width: 360
                                      icon: "weather"
                                      title: qsTr("No places yet")
@@ -1837,7 +1846,7 @@ GlassWindow {
                     Column { width: footerRow.width - 60; spacing: 4
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody5
+                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
                            text: win.hasData
                                ? qsTr("Open-Meteo · ")
                                  + win.place.timezone + " · "
@@ -1848,11 +1857,11 @@ GlassWindow {
                                : qsTr("Open-Meteo") }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody5
+                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
                            text: qsTr("Alerts: derived from Open-Meteo forecast thresholds (labelled, not official); US places also get official National Weather Service alerts (api.weather.gov). Severe alerts notify once via desktop notifications. Current location comes from GeoClue2 (the system location service) only — never guessed from your IP address; the place name for a fix is looked up from its coordinates via BigDataCloud. Map tiles are © OpenStreetMap contributors, fetched for the visible map only and cached on this device.") }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font
-                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody5
+                           font.pixelSize: Theme.subhead; lineHeight: Theme.lineHeightBody
                            text: qsTr("Free Open-Meteo quota is shared by this network (10,000 weighted calls/day, non-commercial). A refresh sends 2 requests per place, a search 1; places refresh one at a time so the app never bursts the limit.") } }
                     GlassGroup {
                         GlassIconButton { icon: "trash"

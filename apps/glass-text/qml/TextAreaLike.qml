@@ -49,8 +49,7 @@ Rectangle {
                              : Math.max(flick.width - 96, implicitWidth)
             readOnly: root.readOnly
             color: Theme.text
-            selectionColor: Qt.rgba(Theme.accent.r, Theme.accent.g,
-                                    Theme.accent.b, 0.35)
+            selectionColor: Theme.selection
             selectedTextColor: Theme.text
             font.family: root.mono ? Theme.monoFont : Theme.font
             font.pixelSize: root.fontSize

@@ -122,7 +122,7 @@ GlassWindow {
                        win.laneColor(lane).b, 0.16)
         Text { id: badgeText; anchors.centerIn: parent
                text: parent.lane + (parent.score >= 0 ? " · " + parent.score + "/100" : "")
-               color: Theme.muted; font.family: Theme.font
+               color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.caption; font.weight: Font.DemiBold }
     }
     // App tile: the real AppStream icon when metadata resolved one
@@ -143,7 +143,7 @@ GlassWindow {
             for (let i = 0; i < name.length; i++) h = (h * 31 + name.charCodeAt(i)) % 997
             return palette[h % palette.length]
         }
-        width: 44; height: 44; radius: 11; clip: true
+        width: 44; height: 44; radius: Theme.radiusMedia; clip: true
         gradient: Gradient { orientation: Gradient.Horizontal
             GradientStop { position: 0
                 color: iconImg.status === Image.Ready
@@ -170,19 +170,23 @@ GlassWindow {
         property string label: qsTr("Get")
         property bool enabled: true
         signal clicked()
-        width: Math.max(64, pillText.implicitWidth + 28); height: 28; radius: 14
-        opacity: enabled ? 1 : 0.4
+        width: Math.max(64, pillText.implicitWidth + 28)
+        height: Theme.buttonH; radius: Theme.radiusButton
         border.width: activeFocus ? 2 : 0; border.color: Theme.accent
         activeFocusOnTab: enabled
         Keys.onSpacePressed: if (enabled) clicked()
         Keys.onReturnPressed: if (enabled) clicked()
-        color: pillArea.containsMouse && enabled
+        // Disabled desaturates (Theme tokens), never blanket opacity.
+        color: !enabled ? Theme.disabledCapsule
+               : pillArea.containsMouse
                ? (Theme.dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10))
                : (Theme.dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.06))
         Text { id: pillText; anchors.centerIn: parent; text: parent.label
-               color: Theme.accent; font.family: Theme.font
+               color: parent.enabled ? Theme.accent : Theme.disabledText
+               font.family: Theme.font
                font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold }
-        scale: pillArea.pressed ? 0.96 : 1
+        scale: pillArea.pressed && enabled && !Theme.reduceMotion
+               ? Theme.pressScale : 1
         Behavior on scale { NumberAnimation { duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         MouseArea { id: pillArea; anchors.fill: parent; hoverEnabled: true
@@ -235,10 +239,15 @@ GlassWindow {
                 radius: win.chromeActive ? Theme.windowRadius : 0 }
 
     // ---- Floating inset sidebar ----
+    // Soft shadow under the floating sidebar (GlassSidebar itself
+    // carries only hairline + specular; floating chrome casts).
+    Rectangle { z: 1; anchors.fill: sidebar
+                anchors.topMargin: 6; anchors.bottomMargin: -6
+                radius: Theme.radiusCard; color: Theme.shadowSoft }
     GlassSidebar { id: sidebar; z: 2
-        anchors.left: parent.left; anchors.leftMargin: 10
-        anchors.top: parent.top; anchors.topMargin: 10
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 10
+        anchors.left: parent.left; anchors.leftMargin: Theme.sidebarInset
+        anchors.top: parent.top; anchors.topMargin: Theme.sidebarInset
+        anchors.bottom: parent.bottom; anchors.bottomMargin: Theme.sidebarInset
         width: Theme.sidebarWidth
         Column { anchors.fill: parent; anchors.margins: 12; spacing: 2
             Item { width: parent.width; height: 30
@@ -254,7 +263,7 @@ GlassWindow {
                                       onClicked: Store.refresh() } } }
             Item { width: 1; height: 8 }
             // Search capsule
-            Rectangle { width: parent.width; height: 32; radius: 10
+            Rectangle { width: parent.width; height: Theme.searchHeight; radius: 10
                 color: Theme.dark ? Qt.rgba(1, 1, 1, 0.09)
                                   : Qt.rgba(0, 0, 0, 0.055)
                 border.width: 1
@@ -320,7 +329,6 @@ GlassWindow {
                     badge: quietItem.modelData.id === "system"
                            && Store.systemUpdates.length > 0
                            ? String(Store.systemUpdates.length) : ""
-                    opacity: win.page === quietItem.modelData.id ? 1 : 0.78
                     onClicked: {
                         win.page = quietItem.modelData.id
                         if (quietItem.modelData.id === "installed") Store.refresh()
@@ -345,7 +353,7 @@ GlassWindow {
                     Rectangle { width: 22; height: 14; radius: 7; color: "white"
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 y: 22 } }
-                Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                Column { anchors.verticalCenter: parent.verticalCenter; spacing: 2
                     Text { text: qsTr("Local user"); color: Theme.text
                            width: 150; elide: Text.ElideRight
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
@@ -361,7 +369,8 @@ GlassWindow {
     Item { anchors.left: sidebar.right; anchors.right: parent.right
            anchors.top: parent.top; anchors.bottom: parent.bottom
         // Fixed header: large title · status · busy / cancel
-        Column { id: header; x: 28; y: 24; width: parent.width - 56; spacing: 4
+        Column { id: header; x: Theme.pageMargin; y: 20
+                 width: parent.width - Theme.pageMargin * 2; spacing: 4
             Row { width: parent.width; spacing: 12
                 GlassTitle { title: win.pageTitle; size: Theme.largeTitle
                              subtitle: win.pageSubtitle
@@ -383,15 +392,15 @@ GlassWindow {
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             // Offline / cache / queue banner: cached data and queued
             // work are always labelled, never passed off as live.
-            Rectangle { width: parent.width; radius: 12; color: Theme.grouped
+            Rectangle { width: parent.width; radius: Theme.radiusCard; color: Theme.grouped
                         visible: (Store.connectivityKnown && !Store.online)
                                  || Store.downloadsPausedForMetered
                                  || Store.queuedActions.length > 0
                                  || (win.browsePage && Store.resultsFromCache)
                         height: visible ? bannerRow.implicitHeight + 20 : 0
                 Row { id: bannerRow; anchors.left: parent.left
-                      anchors.leftMargin: 14; anchors.right: parent.right
-                      anchors.rightMargin: 14
+                      anchors.leftMargin: 16; anchors.right: parent.right
+                      anchors.rightMargin: 16
                       anchors.verticalCenter: parent.verticalCenter
                       spacing: 10
                     GlassIcon { name: "globe"; width: 16; height: 16
@@ -429,7 +438,9 @@ GlassWindow {
             anchors.top: header.bottom; anchors.topMargin: 14
             anchors.bottom: parent.bottom
             contentWidth: width; contentHeight: pageCol.implicitHeight + 40
-            Column { id: pageCol; x: 28; width: scroller.width - 56; spacing: 20
+            Column { id: pageCol; x: Theme.pageMargin
+                     width: scroller.width - Theme.pageMargin * 2
+                     spacing: Theme.sectionGap
                 opacity: 1
                 transform: Translate { id: pageShift; x: 0 }
                 Connections { target: win; function onPageChanged() {
@@ -658,9 +669,9 @@ GlassWindow {
                                 color: row.expanded ? Theme.hover
                                        : (rowArea.containsMouse ? Theme.hover
                                                                 : "transparent") }
-                            AppTile { x: 6; y: 12; name: row.modelData.name
+                            AppTile { x: 8; y: 12; name: row.modelData.name
                                       iconSource: row.modelData.iconSource || "" }
-                            Column { anchors.left: parent.left; anchors.leftMargin: 62
+                            Column { anchors.left: parent.left; anchors.leftMargin: 64
                                      anchors.right: parent.right
                                      anchors.rightMargin: 96; y: 14; spacing: 2
                                 Row { spacing: 8
@@ -689,7 +700,7 @@ GlassWindow {
                                        color: Theme.muted; font.family: Theme.font
                                        font.pixelSize: Theme.callout } }
                             GetPill { anchors.right: parent.right
-                                      anchors.rightMargin: 6; y: 20
+                                      anchors.rightMargin: 8; y: 19
                                       label: Store.connectivityKnown && !Store.online
                                              ? qsTr("Queue") : qsTr("Get")
                                       enabled: !Store.busy
@@ -701,7 +712,7 @@ GlassWindow {
                                          NumberAnimation {
                                              duration: Theme.fadeMs
                                              easing.type: Easing.OutCubic } }
-                                     anchors.left: parent.left; anchors.leftMargin: 62
+                                     anchors.left: parent.left; anchors.leftMargin: 64
                                      anchors.right: parent.right
                                      anchors.rightMargin: 12; y: 68; spacing: 10
                                 Text { width: parent.width; wrapMode: Text.Wrap
@@ -752,7 +763,7 @@ GlassWindow {
                                                 required property var modelData
                                                 spacing: 4; width: 200
                                                 Rectangle { width: 200; height: 104
-                                                            radius: 10; clip: true
+                                                            radius: Theme.radiusMedia; clip: true
                                                             color: Theme.grouped
                                                     Image { id: shotImg
                                                             anchors.fill: parent
@@ -820,7 +831,7 @@ GlassWindow {
                             Rectangle { visible: !row.expanded
                                         anchors.bottom: parent.bottom
                                         anchors.left: parent.left
-                                        anchors.leftMargin: 62
+                                        anchors.leftMargin: 64
                                         anchors.right: parent.right; height: 1
                                         color: Theme.separator }
                             MouseArea { id: rowArea; anchors.fill: parent; z: -1
@@ -844,10 +855,10 @@ GlassWindow {
                     Repeater { model: Store.installed
                         delegate: Item { id: instRow; required property var modelData
                             width: pageCol.width; height: 68
-                            AppTile { x: 6; anchors.verticalCenter: parent.verticalCenter
+                            AppTile { x: 8; anchors.verticalCenter: parent.verticalCenter
                                       name: instRow.modelData.name
                                       iconSource: instRow.modelData.iconSource || "" }
-                            Column { anchors.left: parent.left; anchors.leftMargin: 62
+                            Column { anchors.left: parent.left; anchors.leftMargin: 64
                                      anchors.right: parent.right
                                      anchors.rightMargin: 380
                                      anchors.verticalCenter: parent.verticalCenter
@@ -898,7 +909,7 @@ GlassWindow {
                                         } } } }
                             Rectangle { anchors.bottom: parent.bottom
                                         anchors.left: parent.left
-                                        anchors.leftMargin: 62
+                                        anchors.leftMargin: 64
                                         anchors.right: parent.right; height: 1
                                         color: Theme.separator } } }
                     Item { width: parent.width
@@ -991,7 +1002,7 @@ GlassWindow {
 
                 // ---------- Updates ----------
                 Column { visible: win.page === "updates"
-                         width: parent.width; spacing: 14
+                         width: parent.width; spacing: 16
                     // Queued installs/updates: persisted, labelled as
                     // not done yet, retryable/removable. Flatpak items
                     // also retry automatically when back online.
@@ -1067,10 +1078,10 @@ GlassWindow {
                         Repeater { model: Store.updates
                             delegate: Item { id: updRow; required property var modelData
                                 width: pageCol.width; height: 68
-                                AppTile { x: 6; anchors.verticalCenter: parent.verticalCenter
+                                AppTile { x: 8; anchors.verticalCenter: parent.verticalCenter
                                           name: updRow.modelData.name
                                           iconSource: updRow.modelData.iconSource || "" }
-                                Column { anchors.left: parent.left; anchors.leftMargin: 62
+                                Column { anchors.left: parent.left; anchors.leftMargin: 64
                                          anchors.right: updBtns.left
                                          anchors.rightMargin: 12
                                          anchors.verticalCenter: parent.verticalCenter
@@ -1100,7 +1111,7 @@ GlassWindow {
                                         } } }
                                 Rectangle { anchors.bottom: parent.bottom
                                             anchors.left: parent.left
-                                            anchors.leftMargin: 62
+                                            anchors.leftMargin: 64
                                             anchors.right: parent.right; height: 1
                                             color: Theme.separator } } }
                         Item { width: parent.width
@@ -1123,7 +1134,7 @@ GlassWindow {
 
                 // ---------- System Update (all Arch-related updates) ----------
                 Column { visible: win.page === "system"
-                         width: parent.width; spacing: 14
+                         width: parent.width; spacing: 16
                     GroupedSection { width: parent.width; title: qsTr("Vision system software")
                         Column { width: parent.width; spacing: 6
                                  topPadding: 12; bottomPadding: 12
@@ -1229,7 +1240,7 @@ GlassWindow {
                                 width: pageCol.width; implicitHeight: 52
                                 Column { anchors.left: parent.left; anchors.leftMargin: 14
                                          anchors.right: removeBtn.left; anchors.rightMargin: 12
-                                         anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                                         anchors.verticalCenter: parent.verticalCenter; spacing: 2
                                     Text { width: parent.width; elide: Text.ElideRight
                                            text: srcRow.modelData.name; color: Theme.text
                                            font.family: Theme.font
@@ -1403,7 +1414,7 @@ GlassWindow {
                                          anchors.right: parent.right
                                          anchors.rightMargin: 14
                                          anchors.verticalCenter: parent.verticalCenter
-                                         spacing: 1
+                                         spacing: 2
                                     Text { width: parent.width; elide: Text.ElideRight
                                            text: laneRow.modelData.name + " · "
                                                  + laneRow.modelData.tool
@@ -1432,14 +1443,14 @@ GlassWindow {
     GlassSheet { id: installSheet; title: qsTr("Install")
         sheetWidth: 480
         sheetHeight: installCol.implicitHeight + 92
-        Column { id: installCol; spacing: 14; width: parent.width
-            Row { width: parent.width; spacing: 14
+        Column { id: installCol; spacing: 16; width: parent.width
+            Row { width: parent.width; spacing: 16
                 AppTile { width: 56; height: 56; radius: 14
                     anchors.verticalCenter: parent.verticalCenter
                     name: win.pendingInstall ? win.pendingInstall.name : ""
                     iconSource: win.pendingInstall
                                 ? (win.pendingInstall.iconSource || "") : "" }
-                Column { width: parent.width - 70; spacing: 3
+                Column { width: parent.width - 70; spacing: 4
                     anchors.verticalCenter: parent.verticalCenter
                     Text { width: parent.width; elide: Text.ElideRight
                         text: win.pendingInstall
@@ -1572,7 +1583,7 @@ GlassWindow {
                                                ? Theme.danger
                                                : permToggleItem.modelData.level === "caution"
                                                  ? "#e8a13a" : "#2f9e6e" }
-                            Column { id: permToggleText; spacing: 1
+                            Column { id: permToggleText; spacing: 2
                                      anchors.left: parent.left
                                      anchors.leftMargin: 22
                                      anchors.right: parent.right
@@ -1621,7 +1632,7 @@ GlassWindow {
                                                ? Theme.danger
                                                : permRowItem.modelData.level === "caution"
                                                  ? "#e8a13a" : "#2f9e6e" }
-                            Column { id: permTextCol; spacing: 1
+                            Column { id: permTextCol; spacing: 2
                                      anchors.left: parent.left
                                      anchors.leftMargin: 22
                                      anchors.right: parent.right

@@ -403,19 +403,30 @@ GlassWindow {
                    anchors.verticalCenter: parent.verticalCenter }
             Rectangle { visible: scale > 0.01
                         scale: win.doc && win.doc.dirty ? 1 : 0
+                        // Critically damped, no bounce on chrome.
                         Behavior on scale { NumberAnimation {
-                            duration: Theme.springMs
-                            easing.type: Easing.OutBack } }
+                            duration: Theme.fadeMs
+                            easing.type: Easing.OutCubic } }
                         width: 8; height: 8; radius: 4; color: Theme.accent
                         anchors.verticalCenter: parent.verticalCenter } }
         Row { anchors.right: parent.right; anchors.rightMargin: 20
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            Rectangle { width: 168; height: 32; radius: 16
+            Rectangle { id: searchCapsule
+                        width: 168; height: Theme.searchHeight; radius: 16
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.capsule
-                        border.color: win.findOpen ? Theme.accent
-                                                   : Theme.hairline
-                        border.width: 1
+                        color: searchArea.containsMouse
+                               ? Theme.capsuleHover : Theme.capsule
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.hoverMs } }
+                        border.color: win.findOpen
+                                      || searchCapsule.activeFocus
+                                      ? Theme.accent : Theme.hairline
+                        border.width: searchCapsule.activeFocus ? 2 : 1
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed: { win.findOpen = true
+                                               findField.forceActiveFocus() }
+                        Keys.onReturnPressed: { win.findOpen = true
+                                                findField.forceActiveFocus() }
                 GlassIcon { anchors.left: parent.left; anchors.leftMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
                             name: "search"; width: 15; height: 15
@@ -425,7 +436,8 @@ GlassWindow {
                        text: qsTr("Search"); color: Theme.muted
                        font.family: Theme.font
                        font.pixelSize: Theme.fontSize }
-                MouseArea { anchors.fill: parent
+                MouseArea { id: searchArea; anchors.fill: parent
+                            hoverEnabled: true
                     onClicked: { win.findOpen = true
                                  findField.forceActiveFocus() } }
                 Accessible.role: Accessible.Button
@@ -452,12 +464,16 @@ GlassWindow {
                Behavior on width { NumberAnimation { duration: Theme.springMs
                                                      easing.type: Easing.OutCubic } }
                height: parent.height
-            GlassSidebar { width: 232; height: parent.height - 16
+            Rectangle { x: 8; y: 14; width: 232
+                        height: parent.height - 16
+                        radius: Theme.radiusCard; color: Theme.shadowSoft }
+            GlassSidebar { width: Theme.sidebarWidth
+                           height: parent.height - 16
                            x: 8; y: 8
                 Flickable { anchors.fill: parent; anchors.margins: 12
                             clip: true; contentWidth: width
                             contentHeight: sideCol.implicitHeight
-                    Column { id: sideCol; width: parent.width; spacing: 18
+                    Column { id: sideCol; width: parent.width; spacing: 16
                         Item { width: parent.width; height: 28
                             TrafficLights {
                                 anchors.left: parent.left
@@ -466,7 +482,7 @@ GlassWindow {
                                 onCloseClicked: win.close()
                                 onMinimiseClicked: win.showMinimized()
                                 onZoomClicked: win.toggleMaximised() } }
-                        Column { width: parent.width; spacing: 4
+                        Column { width: parent.width; spacing: Theme.sectionHeaderGap
                             SectionHeader { text: qsTr("Documents") }
                             Repeater { model: win.docs
                                 delegate: Item { id: docItem
@@ -486,7 +502,7 @@ GlassWindow {
                                     Rectangle { anchors.right: parent.right
                                                 anchors.rightMargin: 4
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                width: 20; height: 20; radius: 10
+                                                width: 24; height: 24; radius: 12
                                                 visible: docItem.index === win.current
                                                     || docHover.hovered
                                                 color: docCloseArea.containsMouse
@@ -500,7 +516,7 @@ GlassWindow {
                                                     anchors.fill: parent
                                                     hoverEnabled: true
                                             onClicked: win.closeTab(docItem.index) } } } } }
-                        Column { width: parent.width; spacing: 4
+                        Column { width: parent.width; spacing: Theme.sectionHeaderGap
                             SectionHeader { text: qsTr("Outline") }
                             Text { visible: win.outlineList.length === 0
                                    width: parent.width; wrapMode: Text.Wrap
@@ -512,14 +528,14 @@ GlassWindow {
                                     required property var modelData
                                     width: sideCol.width; height: Theme.sidebarRow
                                     SidebarItem {
-                                        x: (outItem.modelData.level - 1) * 14
+                                        x: (outItem.modelData.level - 1) * 16
                                         width: sideCol.width - x
                                         label: outItem.modelData.title
                                         icon: "note"
                                         onClicked: editor.selectAndShow(
                                             outItem.modelData.pos,
                                             outItem.modelData.pos) } } } }
-                        Column { width: parent.width; spacing: 4
+                        Column { width: parent.width; spacing: Theme.sectionHeaderGap
                                  visible: win.recentsList.length > 0
                             SectionHeader { text: qsTr("Recent") }
                             Repeater { model: win.recentsList
@@ -528,7 +544,7 @@ GlassWindow {
                                     width: sideCol.width
                                     label: modelData.name; icon: "file"
                                     onClicked: win.openPath(modelData.path) } } }
-                        Column { width: parent.width; spacing: 4
+                        Column { width: parent.width; spacing: Theme.sectionHeaderGap
                                  visible: win.folderList.length > 0
                             SectionHeader { text: qsTr("In this folder") }
                             Repeater { model: win.folderList
@@ -592,7 +608,7 @@ GlassWindow {
                                     Rectangle { anchors.right: parent.right
                                                 anchors.rightMargin: 6
                                                 anchors.verticalCenter: parent.verticalCenter
-                                                width: 20; height: 20; radius: 10
+                                                width: 22; height: 22; radius: 11
                                                 color: pillCloseArea.containsMouse
                                                     ? Theme.hover : "transparent"
                                         GlassIcon { anchors.centerIn: parent
@@ -666,9 +682,16 @@ GlassWindow {
                                             ? qsTr(" · unsaved") : "") : "" } } }
 
             // Find & replace — floating glass capsule.
-            Rectangle { visible: opacity > 0.01; z: 30
+            Rectangle { z: 29; anchors.fill: findCapsule
+                        anchors.topMargin: 6; anchors.bottomMargin: -6
+                        radius: findCapsule.radius
+                        color: Theme.shadowSoft
+                        opacity: findCapsule.opacity
+                        visible: findCapsule.visible }
+            Rectangle { id: findCapsule
+                        visible: opacity > 0.01; z: 30
                         opacity: win.findOpen ? 1 : 0
-                        scale: win.findOpen ? 1 : 0.97
+                        scale: win.findOpen || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
                         Behavior on opacity { NumberAnimation {
                             duration: Theme.fadeMs } }
                         Behavior on scale { NumberAnimation {
@@ -715,7 +738,7 @@ GlassWindow {
                             onClicked: win.findNext(false) }
                         GlassIconButton { icon: "edit"; label: qsTr("Replace")
                             onClicked: win.replaceOne() }
-                        GlassIconButton { icon: "refresh"
+                        GlassIconButton { icon: "repeat"
                                           label: qsTr("Replace all")
                             onClicked: win.replaceAll() }
                         GlassIconButton { icon: "eye"
@@ -727,9 +750,16 @@ GlassWindow {
 
             // Go to Line — floating glass capsule (Ctrl+G, or
             // click Ln/Col). Same motion grammar as Find.
-            Rectangle { visible: opacity > 0.01; z: 30
+            Rectangle { z: 29; anchors.fill: gotoCapsule
+                        anchors.topMargin: 6; anchors.bottomMargin: -6
+                        radius: gotoCapsule.radius
+                        color: Theme.shadowSoft
+                        opacity: gotoCapsule.opacity
+                        visible: gotoCapsule.visible }
+            Rectangle { id: gotoCapsule
+                        visible: opacity > 0.01; z: 30
                         opacity: win.gotoOpen ? 1 : 0
-                        scale: win.gotoOpen ? 1 : 0.97
+                        scale: win.gotoOpen || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
                         Behavior on opacity { NumberAnimation {
                             duration: Theme.fadeMs } }
                         Behavior on scale { NumberAnimation {
@@ -774,7 +804,11 @@ GlassWindow {
                                          editor.forceActiveFocus() } } } } }
 
             // Format capsule — floating over the editor.
-            Rectangle { z: 20
+            Rectangle { z: 19; anchors.fill: formatCapsule
+                        anchors.topMargin: 6; anchors.bottomMargin: -6
+                        radius: formatCapsule.radius
+                        color: Theme.shadowSoft }
+            Rectangle { id: formatCapsule; z: 20
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom; anchors.bottomMargin: 40
                         width: formatRow.implicitWidth + 16; height: 42
@@ -870,7 +904,7 @@ GlassWindow {
     // format capsule uses, so the two never disagree.
     GlassSheet { id: prefsSheet; title: qsTr("Preferences")
                  sheetWidth: 480; sheetHeight: 330
-        Column { anchors.fill: parent; spacing: 14
+        Column { anchors.fill: parent; spacing: 16
             GroupedSection { width: parent.width
                 SettingsRow { label: qsTr("Wrap lines")
                     GlassToggle { on: win.wrap
@@ -898,7 +932,7 @@ GlassWindow {
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.callout
                    text: qsTr("Documents are plain text; each file's encoding and line endings are preserved on save. Preferences apply immediately and are saved for next time.") }
-            Row { anchors.right: parent.right; spacing: 10
+            Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: prefsSheet.close() } } } }
     Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }

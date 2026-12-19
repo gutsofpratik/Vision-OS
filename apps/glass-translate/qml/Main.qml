@@ -238,7 +238,7 @@ GlassWindow {
         color: chipArea.containsMouse ? Theme.selection : Theme.grouped
         border.width: chip.activeFocus ? 2 : 1
         border.color: chip.activeFocus ? Theme.accent : Theme.separator
-        scale: chipArea.pressed ? 0.95 : 1
+        scale: chipArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on scale { NumberAnimation { duration: Theme.fadeMs
                                               easing.type: Easing.OutCubic } }
@@ -258,19 +258,20 @@ GlassWindow {
 
     // Pure content ground (white light / near-black dark); glass is
     // chrome only — floating sidebar + toolbar capsules float over it.
-    Rectangle { anchors.fill: parent; radius: Theme.windowRadius
-                color: Theme.content; z: -2 }
+    Rectangle { anchors.fill: parent; z: -2
+                radius: win.chromeActive ? Theme.windowRadius : 0
+                color: Theme.content }
 
     // ================= unified toolbar =================
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
-        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 16
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Column { anchors.left: parent.left; anchors.leftMargin: 92
+        Column { anchors.left: parent.left; anchors.leftMargin: 96
                  anchors.verticalCenter: parent.verticalCenter; spacing: 0
             Text { text: qsTr("Translate"); color: Theme.text
                    font.family: Theme.font; font.pixelSize: Theme.title3
@@ -278,7 +279,7 @@ GlassWindow {
             Text { text: qsTr("Offline dictionary")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.subhead } }
-        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 16
+        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { icon: "clock"; label: qsTr("History")
                 selected: win.sideTab === "history"
@@ -297,25 +298,33 @@ GlassWindow {
                         boundsBehavior: Flickable.StopAtBounds
                         contentHeight: mainCol.implicitHeight + 34
                 Column { id: mainCol
-                         x: Theme.margin; y: 14
-                         width: parent.width - Theme.margin * 2
-                         spacing: 14
+                         x: Theme.pageMargin; y: 16
+                         width: parent.width - Theme.pageMargin * 2
+                         spacing: 16
                     // language bar: segmented pickers + swap disc
                     Item { width: parent.width; height: 40
                         GlassSegmented { anchors.left: parent.left
                                          anchors.verticalCenter: parent.verticalCenter
                             options: win.langOptions; value: win.fromLang
                             onChanged: function(v) { win.setFrom(v) } }
+                        Rectangle { anchors.centerIn: parent
+                                    anchors.verticalCenterOffset: 3
+                                    width: 40; height: 40; radius: 20
+                                    color: Theme.shadowSoft }
                         Rectangle { id: swapDisc; anchors.centerIn: parent
                                     width: 40; height: 40; radius: 20
-                                    color: Theme.accent
+                                    color: swapArea.containsMouse
+                                           ? Qt.lighter(Theme.accent, 1.12)
+                                           : Theme.accent
+                                    Behavior on color { ColorAnimation {
+                                        duration: Theme.hoverMs } }
                                     border.width: swapDisc.activeFocus ? 2 : 0
-                                    border.color: "white"
+                                    border.color: Theme.text
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed: win.swap()
                                     Keys.onReturnPressed: win.swap()
                                     Keys.onEnterPressed: win.swap()
-                                    scale: swapArea.pressed ? 0.93 : 1
+                                    scale: swapArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
                                     Behavior on scale { NumberAnimation {
                                         duration: Theme.fadeMs
                                         easing.type: Easing.OutCubic } }
@@ -342,7 +351,7 @@ GlassWindow {
                     // panes as grouped inset cards
                     Row { width: parent.width; spacing: 12
                         GlassPanel { width: (parent.width - 12) / 2; height: 258
-                                     radius: 16; color: Theme.grouped
+                                     radius: Theme.radiusCard; color: Theme.grouped
                                      border.width: 1; border.color: Theme.separator
                             Column { anchors.fill: parent; anchors.margins: 16
                                      spacing: 8
@@ -455,12 +464,12 @@ GlassWindow {
                                         drop.acceptProposedAction()
                                     } }
                                 Rectangle { anchors.fill: parent
-                                    radius: 16; color: "transparent"
+                                    radius: Theme.radiusCard; color: "transparent"
                                     visible: parent.containsDrag
                                     border.width: 2
                                     border.color: Theme.accent } } }
                         GlassPanel { width: (parent.width - 12) / 2; height: 258
-                                     radius: 16; color: Theme.grouped
+                                     radius: Theme.radiusCard; color: Theme.grouped
                                      border.width: 1; border.color: Theme.separator
                             Column { anchors.fill: parent; anchors.margins: 16
                                      spacing: 8
@@ -634,9 +643,13 @@ GlassWindow {
         }
         // ================= floating sidebar =================
         Item { width: 296; height: parent.height
+            Rectangle { anchors.fill: parent; anchors.margins: 8
+                        anchors.leftMargin: 0; anchors.topMargin: 14
+                        anchors.bottomMargin: 2
+                        radius: Theme.radiusCard; color: Theme.shadowSoft }
             GlassSidebar { anchors.fill: parent; anchors.margins: 8
                            anchors.leftMargin: 0
-                Column { anchors.fill: parent; anchors.margins: 12; spacing: 10
+                Column { anchors.fill: parent; anchors.margins: 12; spacing: 8
                     Row { id: sideHead; width: parent.width; spacing: 8
                         GlassSegmented { id: sideSeg
                             options: [ { label: qsTr("History"), value: "history" },
@@ -698,7 +711,7 @@ GlassWindow {
                                 id: sideRow
                                 required property var modelData
                                 required property int index
-                                width: sideList.width; height: 62; radius: 10
+                                width: sideList.width; height: 62; radius: Theme.radiusRow
                                 color: sideArea.containsMouse
                                        || sideRow.activeFocus
                                        ? Theme.selection : "transparent"
@@ -736,7 +749,7 @@ GlassWindow {
                                     win.restore(sideRow.modelData)
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
-                                Column { anchors.left: parent.left; anchors.leftMargin: 11
+                                Column { anchors.left: parent.left; anchors.leftMargin: 12
                                          anchors.right: parent.right; anchors.rightMargin: 34
                                          anchors.verticalCenter: parent.verticalCenter; spacing: 2
                                     Text { width: parent.width; elide: Text.ElideRight
