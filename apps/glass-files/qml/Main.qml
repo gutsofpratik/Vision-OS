@@ -432,6 +432,12 @@ GlassWindow {
             { label: qsTr("Sort by Size"), id: "size", checked: win.activeModel.sortKey === "size" },
             { label: qsTr("Sort by Kind"), id: "kind", checked: win.activeModel.sortKey === "kind" },
             { separator: true },
+            { label: qsTr("Group by None"), id: "group:none", checked: win.activeModel.groupBy === "none" },
+            { label: qsTr("Group by Name"), id: "group:name", checked: win.activeModel.groupBy === "name" },
+            { label: qsTr("Group by Kind"), id: "group:kind", checked: win.activeModel.groupBy === "kind" },
+            { label: qsTr("Group by Date Modified"), id: "group:modified", checked: win.activeModel.groupBy === "modified" },
+            { label: qsTr("Group by Size"), id: "group:size", checked: win.activeModel.groupBy === "size" },
+            { separator: true },
             { label: qsTr("Ascending"), id: "asc", checked: win.activeModel.sortAscending },
             { label: qsTr("Show Hidden Files"), id: "hidden", checked: win.activeModel.showHidden },
             { label: qsTr("Search Subfolders"), id: "recursive", checked: win.activeModel.searchRecursive } ]
@@ -439,6 +445,7 @@ GlassWindow {
             if (id === "asc") win.activeModel.sortAscending = !win.activeModel.sortAscending
             else if (id === "hidden") win.activeModel.showHidden = !win.activeModel.showHidden
             else if (id === "recursive") win.activeModel.searchRecursive = !win.activeModel.searchRecursive
+            else if (id.indexOf("group:") === 0) win.activeModel.groupBy = id.substring(6)
             else win.activeModel.sortKey = id } }
     GlassContextMenu { id: fileMenu
         model: [
