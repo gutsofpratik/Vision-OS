@@ -1,643 +1,1272 @@
 {
- "source": "original Glass glyphs; mactahoe = locked MacTahoe theme (GPL-3.0) symbolic equivalent",
+ "source": "Phosphor Icons (MIT), pinned subset \u2014 see phosphor/manifest.json + phosphor/LICENSE",
+ "phosphor_version": "v2.0.8",
+ "phosphor_commit": "d42782b2abe747d904b971ccab48b182a1455f86",
+ "note": "System/status/menu symbols only. App icons stay MacTahoe (GPL-3.0) per locked decision; this manifest no longer maps to MacTahoe symbolic.",
+ "weight_rule": "16px bold resting / fill status+selected; 20px bold, fill ON; 24px+ regular, fill emphasis",
  "icons": {
   "accessibility": {
-   "mactahoe": "preferences-desktop-accessibility-symbolic",
-   "svg": "svg/accessibility.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "person-arms-spread",
+   "freedesktop": "preferences-desktop-accessibility-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/person-arms-spread.svg",
+    "fill": "phosphor/fill/person-arms-spread.svg",
+    "regular": "phosphor/regular/person-arms-spread.svg"
+   }
+  },
+  "airplane": {
+   "phosphor": "airplane",
+   "freedesktop": "airplane-mode-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/airplane.svg",
+    "fill": "phosphor/fill/airplane.svg",
+    "regular": "phosphor/regular/airplane.svg"
+   }
+  },
+  "app-window": {
+   "phosphor": "app-window",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/app-window.svg",
+    "fill": "phosphor/fill/app-window.svg",
+    "regular": "phosphor/regular/app-window.svg"
+   }
   },
   "appearance": {
-   "mactahoe": null,
-   "svg": "svg/appearance.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "circle-half",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/circle-half.svg",
+    "fill": "phosphor/fill/circle-half.svg",
+    "regular": "phosphor/regular/circle-half.svg"
+   }
+  },
+  "archive": {
+   "phosphor": "archive",
+   "freedesktop": "package-x-generic-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/archive.svg",
+    "fill": "phosphor/fill/archive.svg",
+    "regular": "phosphor/regular/archive.svg"
+   }
+  },
+  "at": {
+   "phosphor": "at",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/at.svg",
+    "fill": "phosphor/fill/at.svg",
+    "regular": "phosphor/regular/at.svg"
+   }
+  },
+  "backup": {
+   "phosphor": null,
+   "origin": "vision-original (in-house, spec \u00a73)",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/vision/backup.svg",
+    "fill": "phosphor/vision/backup.svg",
+    "regular": "phosphor/vision/backup.svg"
+   }
   },
   "battery": {
-   "mactahoe": "battery-full-symbolic",
-   "svg": "svg/battery.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "battery-full",
+   "freedesktop": "battery-full-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/battery-full.svg",
+    "fill": "phosphor/fill/battery-full.svg",
+    "regular": "phosphor/regular/battery-full.svg"
+   }
   },
   "battery-charging": {
-   "mactahoe": "battery-full-charging-symbolic",
-   "svg": "svg/battery-charging.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "battery-charging",
+   "freedesktop": "battery-full-charging-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/battery-charging.svg",
+    "fill": "phosphor/fill/battery-charging.svg",
+    "regular": "phosphor/regular/battery-charging.svg"
+   }
+  },
+  "battery-empty": {
+   "phosphor": "battery-empty",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/battery-empty.svg",
+    "fill": "phosphor/fill/battery-empty.svg",
+    "regular": "phosphor/regular/battery-empty.svg"
+   }
+  },
+  "battery-full": {
+   "phosphor": "battery-full",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/battery-full.svg",
+    "fill": "phosphor/fill/battery-full.svg",
+    "regular": "phosphor/regular/battery-full.svg"
+   }
+  },
+  "battery-high": {
+   "phosphor": "battery-high",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/battery-high.svg",
+    "fill": "phosphor/fill/battery-high.svg",
+    "regular": "phosphor/regular/battery-high.svg"
+   }
+  },
+  "battery-low": {
+   "phosphor": "battery-low",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/battery-low.svg",
+    "fill": "phosphor/fill/battery-low.svg",
+    "regular": "phosphor/regular/battery-low.svg"
+   }
+  },
+  "battery-medium": {
+   "phosphor": "battery-medium",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/battery-medium.svg",
+    "fill": "phosphor/fill/battery-medium.svg",
+    "regular": "phosphor/regular/battery-medium.svg"
+   }
+  },
+  "battery-warning": {
+   "phosphor": "battery-warning",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/battery-warning.svg",
+    "fill": "phosphor/fill/battery-warning.svg",
+    "regular": "phosphor/regular/battery-warning.svg"
+   }
   },
   "bell": {
-   "mactahoe": "preferences-system-notifications-symbolic",
-   "svg": "svg/bell.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "bell",
+   "freedesktop": "preferences-system-notifications-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/bell.svg",
+    "fill": "phosphor/fill/bell.svg",
+    "regular": "phosphor/regular/bell.svg"
+   }
   },
   "bell-off": {
-   "mactahoe": "notifications-disabled-symbolic",
-   "svg": "svg/bell-off.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "bell-slash",
+   "freedesktop": "notifications-disabled-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/bell-slash.svg",
+    "fill": "phosphor/fill/bell-slash.svg",
+    "regular": "phosphor/regular/bell-slash.svg"
+   }
   },
   "bluetooth": {
-   "mactahoe": "bluetooth-active-symbolic",
-   "svg": "svg/bluetooth.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "bluetooth",
+   "freedesktop": "bluetooth-active-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/bluetooth.svg",
+    "fill": "phosphor/fill/bluetooth.svg",
+    "regular": "phosphor/regular/bluetooth.svg"
+   }
+  },
+  "bluetooth-off": {
+   "phosphor": "bluetooth-slash",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/bluetooth-slash.svg",
+    "fill": "phosphor/fill/bluetooth-slash.svg",
+    "regular": "phosphor/regular/bluetooth-slash.svg"
+   }
   },
   "brightness": {
-   "mactahoe": "display-brightness-symbolic",
-   "svg": "svg/brightness.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "sun-dim",
+   "freedesktop": "display-brightness-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/sun-dim.svg",
+    "fill": "phosphor/fill/sun-dim.svg",
+    "regular": "phosphor/regular/sun-dim.svg"
+   }
+  },
+  "calculator": {
+   "phosphor": "calculator",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/calculator.svg",
+    "fill": "phosphor/fill/calculator.svg",
+    "regular": "phosphor/regular/calculator.svg"
+   }
   },
   "calendar": {
-   "mactahoe": "x-office-calendar-symbolic",
-   "svg": "svg/calendar.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "calendar",
+   "freedesktop": "x-office-calendar-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/calendar.svg",
+    "fill": "phosphor/fill/calendar.svg",
+    "regular": "phosphor/regular/calendar.svg"
+   }
   },
   "camera": {
-   "mactahoe": "camera-photo-symbolic",
-   "svg": "svg/camera.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "camera",
+   "freedesktop": "camera-photo-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/camera.svg",
+    "fill": "phosphor/fill/camera.svg",
+    "regular": "phosphor/regular/camera.svg"
+   }
+  },
+  "capslock": {
+   "phosphor": null,
+   "origin": "vision-original (in-house, spec \u00a73)",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/vision/capslock.svg",
+    "fill": "phosphor/vision/capslock.svg",
+    "regular": "phosphor/vision/capslock.svg"
+   }
   },
   "check": {
-   "mactahoe": "object-select-symbolic",
-   "svg": "svg/check.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "check",
+   "freedesktop": "object-select-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/check.svg",
+    "fill": "phosphor/fill/check.svg",
+    "regular": "phosphor/regular/check.svg"
+   }
   },
   "chevron-down": {
-   "mactahoe": "pan-down-symbolic",
-   "svg": "svg/chevron-down.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "caret-down",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/caret-down.svg",
+    "fill": "phosphor/fill/caret-down.svg",
+    "regular": "phosphor/regular/caret-down.svg"
+   }
   },
   "chevron-left": {
-   "mactahoe": "go-previous-symbolic",
-   "svg": "svg/chevron-left.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "caret-left",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/caret-left.svg",
+    "fill": "phosphor/fill/caret-left.svg",
+    "regular": "phosphor/regular/caret-left.svg"
+   }
   },
   "chevron-right": {
-   "mactahoe": "go-next-symbolic",
-   "svg": "svg/chevron-right.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "caret-right",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/caret-right.svg",
+    "fill": "phosphor/fill/caret-right.svg",
+    "regular": "phosphor/regular/caret-right.svg"
+   }
+  },
+  "chevron-up": {
+   "phosphor": "caret-up",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/caret-up.svg",
+    "fill": "phosphor/fill/caret-up.svg",
+    "regular": "phosphor/regular/caret-up.svg"
+   }
   },
   "clock": {
-   "mactahoe": "alarm-symbolic",
-   "svg": "svg/clock.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "clock",
+   "freedesktop": "alarm-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/clock.svg",
+    "fill": "phosphor/fill/clock.svg",
+    "regular": "phosphor/regular/clock.svg"
+   }
+  },
+  "cloud": {
+   "phosphor": "cloud",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/cloud.svg",
+    "fill": "phosphor/fill/cloud.svg",
+    "regular": "phosphor/regular/cloud.svg"
+   }
+  },
+  "collections": {
+   "phosphor": "squares-four",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/squares-four.svg",
+    "fill": "phosphor/fill/squares-four.svg",
+    "regular": "phosphor/regular/squares-four.svg"
+   }
+  },
+  "columns": {
+   "phosphor": "columns",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/columns.svg",
+    "fill": "phosphor/fill/columns.svg",
+    "regular": "phosphor/regular/columns.svg"
+   }
   },
   "control-centre": {
-   "mactahoe": null,
-   "svg": "svg/control-centre.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "sliders-horizontal",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/sliders-horizontal.svg",
+    "fill": "phosphor/fill/sliders-horizontal.svg",
+    "regular": "phosphor/regular/sliders-horizontal.svg"
+   }
   },
   "copy": {
-   "mactahoe": "edit-copy-symbolic",
-   "svg": "svg/copy.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "copy",
+   "freedesktop": "edit-copy-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/copy.svg",
+    "fill": "phosphor/fill/copy.svg",
+    "regular": "phosphor/regular/copy.svg"
+   }
+  },
+  "cursor-click": {
+   "phosphor": "cursor-click",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/cursor-click.svg",
+    "fill": "phosphor/fill/cursor-click.svg",
+    "regular": "phosphor/regular/cursor-click.svg"
+   }
+  },
+  "devices": {
+   "phosphor": "devices",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/devices.svg",
+    "fill": "phosphor/fill/devices.svg",
+    "regular": "phosphor/regular/devices.svg"
+   }
+  },
+  "disc": {
+   "phosphor": "disc",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/disc.svg",
+    "fill": "phosphor/fill/disc.svg",
+    "regular": "phosphor/regular/disc.svg"
+   }
+  },
+  "disk": {
+   "phosphor": "hard-drive",
+   "freedesktop": "drive-harddisk-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/hard-drive.svg",
+    "fill": "phosphor/fill/hard-drive.svg",
+    "regular": "phosphor/regular/hard-drive.svg"
+   }
   },
   "display": {
-   "mactahoe": "video-display-symbolic",
-   "svg": "svg/display.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "monitor",
+   "freedesktop": "video-display-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/monitor.svg",
+    "fill": "phosphor/fill/monitor.svg",
+    "regular": "phosphor/regular/monitor.svg"
+   }
   },
   "download": {
-   "mactahoe": "folder-download-symbolic",
-   "svg": "svg/download.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "download-simple",
+   "freedesktop": "folder-download-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/download-simple.svg",
+    "fill": "phosphor/fill/download-simple.svg",
+    "regular": "phosphor/regular/download-simple.svg"
+   }
+  },
+  "downloads": {
+   "phosphor": "download-simple",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/download-simple.svg",
+    "fill": "phosphor/fill/download-simple.svg",
+    "regular": "phosphor/regular/download-simple.svg"
+   }
+  },
+  "drag": {
+   "phosphor": "hand-grabbing",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/hand-grabbing.svg",
+    "fill": "phosphor/fill/hand-grabbing.svg",
+    "regular": "phosphor/regular/hand-grabbing.svg"
+   }
+  },
+  "duplicates": {
+   "phosphor": "files",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/files.svg",
+    "fill": "phosphor/fill/files.svg",
+    "regular": "phosphor/regular/files.svg"
+   }
   },
   "edit": {
-   "mactahoe": "document-edit-symbolic",
-   "svg": "svg/edit.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "pencil-simple",
+   "freedesktop": "document-edit-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/pencil-simple.svg",
+    "fill": "phosphor/fill/pencil-simple.svg",
+    "regular": "phosphor/regular/pencil-simple.svg"
+   }
+  },
+  "eject": {
+   "phosphor": "eject",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/eject.svg",
+    "fill": "phosphor/fill/eject.svg",
+    "regular": "phosphor/regular/eject.svg"
+   }
   },
   "expand": {
-   "mactahoe": "view-fullscreen-symbolic",
-   "svg": "svg/expand.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "arrows-out",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/arrows-out.svg",
+    "fill": "phosphor/fill/arrows-out.svg",
+    "regular": "phosphor/regular/arrows-out.svg"
+   }
   },
   "eye": {
-   "mactahoe": "view-reveal-symbolic",
-   "svg": "svg/eye.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "eye",
+   "freedesktop": "view-reveal-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/eye.svg",
+    "fill": "phosphor/fill/eye.svg",
+    "regular": "phosphor/regular/eye.svg"
+   }
   },
   "eye-off": {
-   "mactahoe": "view-conceal-symbolic",
-   "svg": "svg/eye-off.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "eye-slash",
+   "freedesktop": "view-conceal-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/eye-slash.svg",
+    "fill": "phosphor/fill/eye-slash.svg",
+    "regular": "phosphor/regular/eye-slash.svg"
+   }
   },
   "file": {
-   "mactahoe": "text-x-generic-symbolic",
-   "svg": "svg/file.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "file",
+   "freedesktop": "text-x-generic-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/file.svg",
+    "fill": "phosphor/fill/file.svg",
+    "regular": "phosphor/regular/file.svg"
+   }
+  },
+  "filter": {
+   "phosphor": "funnel",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/funnel.svg",
+    "fill": "phosphor/fill/funnel.svg",
+    "regular": "phosphor/regular/funnel.svg"
+   }
+  },
+  "first-aid": {
+   "phosphor": "first-aid",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/first-aid.svg",
+    "fill": "phosphor/fill/first-aid.svg",
+    "regular": "phosphor/regular/first-aid.svg"
+   }
+  },
+  "flag": {
+   "phosphor": "flag",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/flag.svg",
+    "fill": "phosphor/fill/flag.svg",
+    "regular": "phosphor/regular/flag.svg"
+   }
+  },
+  "flashlight": {
+   "phosphor": "flashlight",
+   "freedesktop": "flashlight-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/flashlight.svg",
+    "fill": "phosphor/fill/flashlight.svg",
+    "regular": "phosphor/regular/flashlight.svg"
+   }
   },
   "focus": {
-   "mactahoe": "weather-clear-night-symbolic",
-   "svg": "svg/focus.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "moon",
+   "freedesktop": "weather-clear-night-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/moon.svg",
+    "fill": "phosphor/fill/moon.svg",
+    "regular": "phosphor/regular/moon.svg"
+   }
   },
   "folder": {
-   "mactahoe": "folder-symbolic",
-   "svg": "svg/folder.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "folder",
+   "freedesktop": "folder-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/folder.svg",
+    "fill": "phosphor/fill/folder.svg",
+    "regular": "phosphor/regular/folder.svg"
+   }
+  },
+  "gallery": {
+   "phosphor": "images",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/images.svg",
+    "fill": "phosphor/fill/images.svg",
+    "regular": "phosphor/regular/images.svg"
+   }
   },
   "gear": {
-   "mactahoe": "preferences-system-symbolic",
-   "svg": "svg/gear.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "gear",
+   "freedesktop": "preferences-system-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/gear.svg",
+    "fill": "phosphor/fill/gear.svg",
+    "regular": "phosphor/regular/gear.svg"
+   }
+  },
+  "gear-six": {
+   "phosphor": "gear-six",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/gear-six.svg",
+    "fill": "phosphor/fill/gear-six.svg",
+    "regular": "phosphor/regular/gear-six.svg"
+   }
   },
   "globe": {
-   "mactahoe": "network-workgroup-symbolic",
-   "svg": "svg/globe.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "globe",
+   "freedesktop": "web-browser-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/globe.svg",
+    "fill": "phosphor/fill/globe.svg",
+    "regular": "phosphor/regular/globe.svg"
+   }
+  },
+  "grid": {
+   "phosphor": "squares-four",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/squares-four.svg",
+    "fill": "phosphor/fill/squares-four.svg",
+    "regular": "phosphor/regular/squares-four.svg"
+   }
+  },
+  "heart": {
+   "phosphor": "heart",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/heart.svg",
+    "fill": "phosphor/fill/heart.svg",
+    "regular": "phosphor/regular/heart.svg"
+   }
+  },
+  "help": {
+   "phosphor": "question",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/question.svg",
+    "fill": "phosphor/fill/question.svg",
+    "regular": "phosphor/regular/question.svg"
+   }
   },
   "home": {
-   "mactahoe": "go-home-symbolic",
-   "svg": "svg/home.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "house",
+   "freedesktop": "go-home-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/house.svg",
+    "fill": "phosphor/fill/house.svg",
+    "regular": "phosphor/regular/house.svg"
+   }
+  },
+  "hourglass": {
+   "phosphor": "hourglass",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/hourglass.svg",
+    "fill": "phosphor/fill/hourglass.svg",
+    "regular": "phosphor/regular/hourglass.svg"
+   }
   },
   "image": {
-   "mactahoe": "image-x-generic-symbolic",
-   "svg": "svg/image.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "image",
+   "freedesktop": "image-x-generic-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/image.svg",
+    "fill": "phosphor/fill/image.svg",
+    "regular": "phosphor/regular/image.svg"
+   }
+  },
+  "import": {
+   "phosphor": "download-simple",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/download-simple.svg",
+    "fill": "phosphor/fill/download-simple.svg",
+    "regular": "phosphor/regular/download-simple.svg"
+   }
   },
   "info": {
-   "mactahoe": "dialog-information-symbolic",
-   "svg": "svg/info.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "info",
+   "freedesktop": "dialog-information-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/info.svg",
+    "fill": "phosphor/fill/info.svg",
+    "regular": "phosphor/regular/info.svg"
+   }
+  },
+  "key": {
+   "phosphor": "key",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/key.svg",
+    "fill": "phosphor/fill/key.svg",
+    "regular": "phosphor/regular/key.svg"
+   }
   },
   "keyboard": {
-   "mactahoe": "input-keyboard-symbolic",
-   "svg": "svg/keyboard.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "keyboard",
+   "freedesktop": "input-keyboard-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/keyboard.svg",
+    "fill": "phosphor/fill/keyboard.svg",
+    "regular": "phosphor/regular/keyboard.svg"
+   }
   },
-  "list-view": {
-   "mactahoe": "view-list-symbolic",
-   "svg": "svg/list-view.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+  "library": {
+   "phosphor": "books",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/books.svg",
+    "fill": "phosphor/fill/books.svg",
+    "regular": "phosphor/regular/books.svg"
+   }
+  },
+  "lightning": {
+   "phosphor": "lightning",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/lightning.svg",
+    "fill": "phosphor/fill/lightning.svg",
+    "regular": "phosphor/regular/lightning.svg"
+   }
+  },
+  "list": {
+   "phosphor": "list",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/list.svg",
+    "fill": "phosphor/fill/list.svg",
+    "regular": "phosphor/regular/list.svg"
+   }
   },
   "lock": {
-   "mactahoe": "system-lock-screen-symbolic",
-   "svg": "svg/lock.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "lock",
+   "freedesktop": "system-lock-screen-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/lock.svg",
+    "fill": "phosphor/fill/lock.svg",
+    "regular": "phosphor/regular/lock.svg"
+   }
+  },
+  "lyrics": {
+   "phosphor": "list-dashes",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/list-dashes.svg",
+    "fill": "phosphor/fill/list-dashes.svg",
+    "regular": "phosphor/regular/list-dashes.svg"
+   }
+  },
+  "map": {
+   "phosphor": "map-trifold",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/map-trifold.svg",
+    "fill": "phosphor/fill/map-trifold.svg",
+    "regular": "phosphor/regular/map-trifold.svg"
+   }
+  },
+  "mic": {
+   "phosphor": "microphone",
+   "freedesktop": "audio-input-microphone-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/microphone.svg",
+    "fill": "phosphor/fill/microphone.svg",
+    "regular": "phosphor/regular/microphone.svg"
+   }
   },
   "minus": {
-   "mactahoe": "list-remove-symbolic",
-   "svg": "svg/minus.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "minus",
+   "freedesktop": "list-remove-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/minus.svg",
+    "fill": "phosphor/fill/minus.svg",
+    "regular": "phosphor/regular/minus.svg"
+   }
+  },
+  "mirror": {
+   "phosphor": "screencast",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/screencast.svg",
+    "fill": "phosphor/fill/screencast.svg",
+    "regular": "phosphor/regular/screencast.svg"
+   }
+  },
+  "monitor": {
+   "phosphor": "pulse",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/pulse.svg",
+    "fill": "phosphor/fill/pulse.svg",
+    "regular": "phosphor/regular/pulse.svg"
+   }
   },
   "more": {
-   "mactahoe": null,
-   "svg": "svg/more.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "dots-three",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/dots-three.svg",
+    "fill": "phosphor/fill/dots-three.svg",
+    "regular": "phosphor/regular/dots-three.svg"
+   }
   },
   "mouse": {
-   "mactahoe": "input-mouse-symbolic",
-   "svg": "svg/mouse.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "mouse",
+   "freedesktop": "input-mouse-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/mouse.svg",
+    "fill": "phosphor/fill/mouse.svg",
+    "regular": "phosphor/regular/mouse.svg"
+   }
   },
   "music": {
-   "mactahoe": "audio-x-generic-symbolic",
-   "svg": "svg/music.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "music-note",
+   "freedesktop": "audio-x-generic-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/music-note.svg",
+    "fill": "phosphor/fill/music-note.svg",
+    "regular": "phosphor/regular/music-note.svg"
+   }
+  },
+  "mute": {
+   "phosphor": "speaker-simple-slash",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/speaker-simple-slash.svg",
+    "fill": "phosphor/fill/speaker-simple-slash.svg",
+    "regular": "phosphor/regular/speaker-simple-slash.svg"
+   }
+  },
+  "nearby": {
+   "phosphor": "broadcast",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/broadcast.svg",
+    "fill": "phosphor/fill/broadcast.svg",
+    "regular": "phosphor/regular/broadcast.svg"
+   }
+  },
+  "next": {
+   "phosphor": "skip-forward",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/skip-forward.svg",
+    "fill": "phosphor/fill/skip-forward.svg",
+    "regular": "phosphor/regular/skip-forward.svg"
+   }
+  },
+  "note": {
+   "phosphor": "note",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/note.svg",
+    "fill": "phosphor/fill/note.svg",
+    "regular": "phosphor/regular/note.svg"
+   }
+  },
+  "paste": {
+   "phosphor": "clipboard-text",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/clipboard-text.svg",
+    "fill": "phosphor/fill/clipboard-text.svg",
+    "regular": "phosphor/regular/clipboard-text.svg"
+   }
   },
   "pause": {
-   "mactahoe": "media-playback-pause-symbolic",
-   "svg": "svg/pause.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "pause",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/pause.svg",
+    "fill": "phosphor/fill/pause.svg",
+    "regular": "phosphor/regular/pause.svg"
+   }
+  },
+  "pen": {
+   "phosphor": "pen",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/pen.svg",
+    "fill": "phosphor/fill/pen.svg",
+    "regular": "phosphor/regular/pen.svg"
+   }
+  },
+  "people": {
+   "phosphor": "users",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/users.svg",
+    "fill": "phosphor/fill/users.svg",
+    "regular": "phosphor/regular/users.svg"
+   }
   },
   "play": {
-   "mactahoe": "media-playback-start-symbolic",
-   "svg": "svg/play.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "play",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/play.svg",
+    "fill": "phosphor/fill/play.svg",
+    "regular": "phosphor/regular/play.svg"
+   }
   },
   "plus": {
-   "mactahoe": "list-add-symbolic",
-   "svg": "svg/plus.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "plus",
+   "freedesktop": "list-add-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/plus.svg",
+    "fill": "phosphor/fill/plus.svg",
+    "regular": "phosphor/regular/plus.svg"
+   }
+  },
+  "power": {
+   "phosphor": "power",
+   "freedesktop": "system-shutdown-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/power.svg",
+    "fill": "phosphor/fill/power.svg",
+    "regular": "phosphor/regular/power.svg"
+   }
+  },
+  "prev": {
+   "phosphor": "skip-back",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/skip-back.svg",
+    "fill": "phosphor/fill/skip-back.svg",
+    "regular": "phosphor/regular/skip-back.svg"
+   }
   },
   "printer": {
-   "mactahoe": "printer-symbolic",
-   "svg": "svg/printer.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "printer",
+   "freedesktop": "printer-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/printer.svg",
+    "fill": "phosphor/fill/printer.svg",
+    "regular": "phosphor/regular/printer.svg"
+   }
   },
   "privacy": {
-   "mactahoe": "security-high-symbolic",
-   "svg": "svg/privacy.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "shield-check",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/shield-check.svg",
+    "fill": "phosphor/fill/shield-check.svg",
+    "regular": "phosphor/regular/shield-check.svg"
+   }
+  },
+  "queue": {
+   "phosphor": "queue",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/queue.svg",
+    "fill": "phosphor/fill/queue.svg",
+    "regular": "phosphor/regular/queue.svg"
+   }
+  },
+  "radio": {
+   "phosphor": "radio",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/radio.svg",
+    "fill": "phosphor/fill/radio.svg",
+    "regular": "phosphor/regular/radio.svg"
+   }
+  },
+  "recents": {
+   "phosphor": "clock-counter-clockwise",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/clock-counter-clockwise.svg",
+    "fill": "phosphor/fill/clock-counter-clockwise.svg",
+    "regular": "phosphor/regular/clock-counter-clockwise.svg"
+   }
+  },
+  "redo": {
+   "phosphor": "arrow-clockwise",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/arrow-clockwise.svg",
+    "fill": "phosphor/fill/arrow-clockwise.svg",
+    "regular": "phosphor/regular/arrow-clockwise.svg"
+   }
   },
   "refresh": {
-   "mactahoe": "view-refresh-symbolic",
-   "svg": "svg/refresh.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "arrows-clockwise",
+   "freedesktop": "view-refresh-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/arrows-clockwise.svg",
+    "fill": "phosphor/fill/arrows-clockwise.svg",
+    "regular": "phosphor/regular/arrows-clockwise.svg"
+   }
+  },
+  "repeat": {
+   "phosphor": "repeat",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/repeat.svg",
+    "fill": "phosphor/fill/repeat.svg",
+    "regular": "phosphor/regular/repeat.svg"
+   }
+  },
+  "save": {
+   "phosphor": "floppy-disk",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/floppy-disk.svg",
+    "fill": "phosphor/fill/floppy-disk.svg",
+    "regular": "phosphor/regular/floppy-disk.svg"
+   }
+  },
+  "screenshot": {
+   "phosphor": "frame-corners",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/frame-corners.svg",
+    "fill": "phosphor/fill/frame-corners.svg",
+    "regular": "phosphor/regular/frame-corners.svg"
+   }
   },
   "search": {
-   "mactahoe": "edit-find-symbolic",
-   "svg": "svg/search.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "magnifying-glass",
+   "freedesktop": "system-search-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/magnifying-glass.svg",
+    "fill": "phosphor/fill/magnifying-glass.svg",
+    "regular": "phosphor/regular/magnifying-glass.svg"
+   }
   },
   "share": {
-   "mactahoe": "document-send-symbolic",
-   "svg": "svg/share.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "export",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/export.svg",
+    "fill": "phosphor/fill/export.svg",
+    "regular": "phosphor/regular/export.svg"
+   }
+  },
+  "shield": {
+   "phosphor": "shield",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/shield.svg",
+    "fill": "phosphor/fill/shield.svg",
+    "regular": "phosphor/regular/shield.svg"
+   }
+  },
+  "shuffle": {
+   "phosphor": "shuffle",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/shuffle.svg",
+    "fill": "phosphor/fill/shuffle.svg",
+    "regular": "phosphor/regular/shuffle.svg"
+   }
+  },
+  "sidebar": {
+   "phosphor": "sidebar-simple",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/sidebar-simple.svg",
+    "fill": "phosphor/fill/sidebar-simple.svg",
+    "regular": "phosphor/regular/sidebar-simple.svg"
+   }
   },
   "sort": {
-   "mactahoe": null,
-   "svg": "svg/sort.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "sort-ascending",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/sort-ascending.svg",
+    "fill": "phosphor/fill/sort-ascending.svg",
+    "regular": "phosphor/regular/sort-ascending.svg"
+   }
+  },
+  "sort-ascending": {
+   "phosphor": "sort-ascending",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/sort-ascending.svg",
+    "fill": "phosphor/fill/sort-ascending.svg",
+    "regular": "phosphor/regular/sort-ascending.svg"
+   }
+  },
+  "sort-descending": {
+   "phosphor": "sort-descending",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/sort-descending.svg",
+    "fill": "phosphor/fill/sort-descending.svg",
+    "regular": "phosphor/regular/sort-descending.svg"
+   }
   },
   "sound": {
-   "mactahoe": "audio-volume-high-symbolic",
-   "svg": "svg/sound.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "speaker-simple-high",
+   "freedesktop": "audio-volume-high-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/speaker-simple-high.svg",
+    "fill": "phosphor/fill/speaker-simple-high.svg",
+    "regular": "phosphor/regular/speaker-simple-high.svg"
+   }
+  },
+  "sound-low": {
+   "phosphor": "speaker-simple-low",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/speaker-simple-low.svg",
+    "fill": "phosphor/fill/speaker-simple-low.svg",
+    "regular": "phosphor/regular/speaker-simple-low.svg"
+   }
   },
   "sound-mute": {
-   "mactahoe": "audio-volume-muted-symbolic",
-   "svg": "svg/sound-mute.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "speaker-simple-slash",
+   "freedesktop": "audio-volume-muted-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/speaker-simple-slash.svg",
+    "fill": "phosphor/fill/speaker-simple-slash.svg",
+    "regular": "phosphor/regular/speaker-simple-slash.svg"
+   }
+  },
+  "stage": {
+   "phosphor": null,
+   "origin": "vision-original (in-house, spec \u00a73)",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/vision/stage.svg",
+    "fill": "phosphor/vision/stage.svg",
+    "regular": "phosphor/vision/stage.svg"
+   }
   },
   "star": {
-   "mactahoe": "starred-symbolic",
-   "svg": "svg/star.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "star",
+   "freedesktop": "starred-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/star.svg",
+    "fill": "phosphor/fill/star.svg",
+    "regular": "phosphor/regular/star.svg"
+   }
+  },
+  "stop": {
+   "phosphor": "stop",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/stop.svg",
+    "fill": "phosphor/fill/stop.svg",
+    "regular": "phosphor/regular/stop.svg"
+   }
+  },
+  "store": {
+   "phosphor": "storefront",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/storefront.svg",
+    "fill": "phosphor/fill/storefront.svg",
+    "regular": "phosphor/regular/storefront.svg"
+   }
   },
   "sun": {
-   "mactahoe": "weather-clear-symbolic",
-   "svg": "svg/sun.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "sun",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/sun.svg",
+    "fill": "phosphor/fill/sun.svg",
+    "regular": "phosphor/regular/sun.svg"
+   }
+  },
+  "tag": {
+   "phosphor": "tag",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/tag.svg",
+    "fill": "phosphor/fill/tag.svg",
+    "regular": "phosphor/regular/tag.svg"
+   }
+  },
+  "terminal": {
+   "phosphor": "terminal-window",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/terminal-window.svg",
+    "fill": "phosphor/fill/terminal-window.svg",
+    "regular": "phosphor/regular/terminal-window.svg"
+   }
+  },
+  "translate": {
+   "phosphor": "translate",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/translate.svg",
+    "fill": "phosphor/fill/translate.svg",
+    "regular": "phosphor/regular/translate.svg"
+   }
   },
   "trash": {
-   "mactahoe": "user-trash-symbolic",
-   "svg": "svg/trash.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "trash",
+   "freedesktop": "user-trash-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/trash.svg",
+    "fill": "phosphor/fill/trash.svg",
+    "regular": "phosphor/regular/trash.svg"
+   }
+  },
+  "undo": {
+   "phosphor": "arrow-counter-clockwise",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/arrow-counter-clockwise.svg",
+    "fill": "phosphor/fill/arrow-counter-clockwise.svg",
+    "regular": "phosphor/regular/arrow-counter-clockwise.svg"
+   }
+  },
+  "user": {
+   "phosphor": "user",
+   "freedesktop": "avatar-default-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/user.svg",
+    "fill": "phosphor/fill/user.svg",
+    "regular": "phosphor/regular/user.svg"
+   }
   },
   "users": {
-   "mactahoe": "system-users-symbolic",
-   "svg": "svg/users.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "users",
+   "freedesktop": "system-users-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/users.svg",
+    "fill": "phosphor/fill/users.svg",
+    "regular": "phosphor/regular/users.svg"
+   }
+  },
+  "video": {
+   "phosphor": "video-camera",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/video-camera.svg",
+    "fill": "phosphor/fill/video-camera.svg",
+    "regular": "phosphor/regular/video-camera.svg"
+   }
   },
   "warning": {
-   "mactahoe": "dialog-warning-symbolic",
-   "svg": "svg/warning.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "warning",
+   "freedesktop": "dialog-warning-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/warning.svg",
+    "fill": "phosphor/fill/warning.svg",
+    "regular": "phosphor/regular/warning.svg"
+   }
+  },
+  "weather": {
+   "phosphor": "cloud-sun",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/cloud-sun.svg",
+    "fill": "phosphor/fill/cloud-sun.svg",
+    "regular": "phosphor/regular/cloud-sun.svg"
+   }
   },
   "widgets": {
-   "mactahoe": "view-grid-symbolic",
-   "svg": "svg/widgets.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "squares-four",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/squares-four.svg",
+    "fill": "phosphor/fill/squares-four.svg",
+    "regular": "phosphor/regular/squares-four.svg"
+   }
   },
   "wifi": {
-   "mactahoe": "network-wireless-signal-excellent-symbolic",
-   "svg": "svg/wifi.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "wifi-high",
+   "freedesktop": "network-wireless-signal-excellent-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/wifi-high.svg",
+    "fill": "phosphor/fill/wifi-high.svg",
+    "regular": "phosphor/regular/wifi-high.svg"
+   }
+  },
+  "wifi-high": {
+   "phosphor": "wifi-high",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/wifi-high.svg",
+    "fill": "phosphor/fill/wifi-high.svg",
+    "regular": "phosphor/regular/wifi-high.svg"
+   }
+  },
+  "wifi-low": {
+   "phosphor": "wifi-low",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/wifi-low.svg",
+    "fill": "phosphor/fill/wifi-low.svg",
+    "regular": "phosphor/regular/wifi-low.svg"
+   }
+  },
+  "wifi-medium": {
+   "phosphor": "wifi-medium",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/wifi-medium.svg",
+    "fill": "phosphor/fill/wifi-medium.svg",
+    "regular": "phosphor/regular/wifi-medium.svg"
+   }
+  },
+  "wifi-none": {
+   "phosphor": "wifi-none",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/wifi-none.svg",
+    "fill": "phosphor/fill/wifi-none.svg",
+    "regular": "phosphor/regular/wifi-none.svg"
+   }
   },
   "wifi-off": {
-   "mactahoe": "network-wireless-disabled-symbolic",
-   "svg": "svg/wifi-off.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "wifi-slash",
+   "freedesktop": "network-wireless-offline-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/wifi-slash.svg",
+    "fill": "phosphor/fill/wifi-slash.svg",
+    "regular": "phosphor/regular/wifi-slash.svg"
+   }
+  },
+  "wrench": {
+   "phosphor": "wrench",
+   "freedesktop": null,
+   "svg": {
+    "bold": "phosphor/bold/wrench.svg",
+    "fill": "phosphor/fill/wrench.svg",
+    "regular": "phosphor/regular/wrench.svg"
+   }
   },
   "x": {
-   "mactahoe": "window-close-symbolic",
-   "svg": "svg/x.svg",
-   "grid": 24,
-   "stroke": 2.0,
-   "optical_px": [
-    15,
-    16,
-    18
-   ]
+   "phosphor": "x",
+   "freedesktop": "window-close-symbolic",
+   "svg": {
+    "bold": "phosphor/bold/x.svg",
+    "fill": "phosphor/fill/x.svg",
+    "regular": "phosphor/regular/x.svg"
+   }
   }
  }
 }
