@@ -188,6 +188,72 @@ Window {
             System.showDesktop()
         }
     }
+    // Stage strip cells (below) are click targets on a surface
+    // that never takes keyboard focus (surfaces.h: wallpaper is
+    // KeyboardInteractivityNone), so their non-pointer routes
+    // are Accessible press and dwell. DwellArea is the same
+    // grammar as MenuBar's: rest 1.2 s to click, >8px move
+    // restarts, leaving cancels, once per entry, a physical
+    // press supersedes the pause, and nothing fires while
+    // locked or after Stage is switched off mid-pause.
+    component DwellArea: MouseArea {
+        id: dwellArea
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        property bool dwellArmed: true
+        signal dwellActivated()
+        property real dwellProgress: 0
+        property bool dwellDone: false
+        property real dwellX: 0
+        property real dwellY: 0
+        NumberAnimation { id: dwellAnim; target: dwellArea
+            property: "dwellProgress"; from: 0; to: 1; duration: 1200
+            onFinished: { dwellArea.dwellDone = true
+                if (Theme.dwellControl && dwellArea.dwellArmed
+                        && !ShellState.locked)
+                    dwellArea.dwellActivated() } }
+        function dwellStart(x, y) {
+            dwellArea.dwellX = x; dwellArea.dwellY = y
+            if (Theme.dwellControl && dwellArea.dwellArmed
+                    && !dwellArea.dwellDone && !ShellState.locked)
+                dwellAnim.restart()
+        }
+        function dwellCancel() {
+            dwellAnim.stop(); dwellArea.dwellProgress = 0
+            dwellArea.dwellDone = false
+        }
+        onDwellArmedChanged: if (!dwellArmed) dwellCancel()
+        onPressed: { dwellAnim.stop(); dwellArea.dwellProgress = 0
+                     dwellArea.dwellDone = true }
+        Connections { target: ShellState
+            function onLockedChanged() {
+                if (ShellState.locked) dwellArea.dwellCancel() } }
+        Connections { target: Theme
+            function onDwellControlChanged() {
+                if (!Theme.dwellControl) dwellArea.dwellCancel() } }
+        HoverHandler {
+            onHoveredChanged: {
+                if (hovered)
+                    dwellArea.dwellStart(point.position.x,
+                                         point.position.y)
+                else dwellArea.dwellCancel() }
+            onPointChanged: {
+                if (!hovered || dwellArea.dwellDone) return
+                if (!dwellAnim.running
+                        || Math.abs(point.position.x
+                                    - dwellArea.dwellX) > 8
+                        || Math.abs(point.position.y
+                                    - dwellArea.dwellY) > 8)
+                    dwellArea.dwellStart(point.position.x,
+                                         point.position.y) } }
+        Rectangle { height: 2; radius: 1; color: Theme.focusRing
+            anchors.left: parent.left; anchors.leftMargin: 6
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 1
+            width: Math.max(0, parent.width - 12)
+                   * dwellArea.dwellProgress
+            visible: dwellArea.dwellProgress > 0
+                     && !dwellArea.dwellDone }
+    }
     // Desktop gestures (above): horizontal two-finger scroll on
     // the desktop, pinch in for Launcher, spread for Show
     // Desktop. Ctrl+wheel is how many trackpads report pinch to
@@ -447,14 +513,28 @@ Window {
                                    font.pixelSize: Theme.caption
                                    horizontalAlignment:
                                        Text.AlignHCenter } }
-                        MouseArea { anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: Apps.launchExec(
+                        Rectangle { anchors.fill: parent; radius: 12
+                            color: Theme.cardHover
+                            opacity: stageAppArea.containsMouse
+                                     && !ShellState.locked ? 1 : 0
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.reduceMotion
+                                          ? 0 : Theme.fadeMs } } }
+                        DwellArea { id: stageAppArea
+                            anchors.fill: parent
+                            dwellArmed: win.stageOn
+                            onClicked: if (!ShellState.locked)
+                                Apps.launchExec(
+                                    stageApp.modelData.exec)
+                            onDwellActivated: Apps.launchExec(
                                 stageApp.modelData.exec) }
                         Accessible.role: Accessible.Button
                         Accessible.name: stageApp.modelData.name
-                        Accessible.onPressAction: Apps.launchExec(
-                            stageApp.modelData.exec) } } }
+                        Accessible.description: qsTr("Recent app")
+                        Accessible.onPressAction:
+                            if (!ShellState.locked)
+                                Apps.launchExec(
+                                    stageApp.modelData.exec) } } }
             Column { width: parent.width; spacing: 8
                 visible: win.stageItems
                 Repeater { model: ["Downloads", "Trash"]
@@ -484,19 +564,34 @@ Window {
                                    font.pixelSize: Theme.caption
                                    horizontalAlignment:
                                        Text.AlignHCenter } }
-                        MouseArea { anchors.fill: parent
-                            cursorShape: Qt.PointingHandCursor
-                            onClicked: stageItem.modelData
-                                       === "Trash"
-                                ? Apps.openTrash()
-                                : Apps.openDownloads() }
+                        Rectangle { anchors.fill: parent; radius: 12
+                            color: Theme.cardHover
+                            opacity: stageItemArea.containsMouse
+                                     && !ShellState.locked ? 1 : 0
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.reduceMotion
+                                          ? 0 : Theme.fadeMs } } }
+                        DwellArea { id: stageItemArea
+                            anchors.fill: parent
+                            dwellArmed: win.stageOn
+                            onClicked: if (!ShellState.locked)
+                                stageItem.activate()
+                            onDwellActivated: stageItem.activate() }
+                        function activate() {
+                            if (stageItem.modelData === "Trash")
+                                Apps.openTrash()
+                            else Apps.openDownloads()
+                        }
                         Accessible.role: Accessible.Button
-                        Accessible.name: stageItem.modelData
+                        Accessible.name: stageItem.modelData === "Trash"
+                            && !Apps.trashEmpty
+                            ? qsTr("Trash, %1 items").arg(Apps.trashCount)
+                            : stageItem.modelData
                         Accessible.onPressAction:
-                            stageItem.modelData === "Trash"
-                            ? Apps.openTrash()
-                            : Apps.openDownloads() } } }
-            Item { width: parent.width
+                            if (!ShellState.locked) stageItem.activate()
+                        } } }
+            Item { id: stageWidget
+                width: parent.width
                 height: stageWidgetCol.implicitHeight
                 visible: win.stageWidgets
                 Column { id: stageWidgetCol
@@ -517,13 +612,29 @@ Window {
                            font.family: Theme.font
                            font.pixelSize: Theme.caption
                            horizontalAlignment: Text.AlignHCenter } }
-                MouseArea { anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    onClicked: ShellState.toggleWidgets() }
+                Rectangle { anchors.fill: parent; radius: 12
+                    color: Theme.cardHover
+                    opacity: stageWidgetArea.containsMouse
+                             && !ShellState.locked ? 1 : 0
+                    Behavior on opacity { NumberAnimation {
+                        duration: Theme.reduceMotion
+                                  ? 0 : Theme.fadeMs } } }
+                DwellArea { id: stageWidgetArea
+                    anchors.fill: parent
+                    dwellArmed: win.stageOn && win.stageWidgets
+                    onClicked: if (!ShellState.locked)
+                        ShellState.toggleWidgets()
+                    onDwellActivated: ShellState.toggleWidgets() }
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("Widgets")
+                Accessible.description: (win.stageClock !== ""
+                    ? win.stageClock + ", " : "")
+                    + (System.battery >= 0
+                       ? qsTr("Battery %1%").arg(System.battery)
+                       : qsTr("Mains power"))
                 Accessible.onPressAction:
-                    ShellState.toggleWidgets() }
+                    if (!ShellState.locked)
+                        ShellState.toggleWidgets() }
         }
     }
 }
