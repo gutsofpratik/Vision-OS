@@ -1,7 +1,7 @@
 pkgbase = glass-store
 	pkgdesc = Vision OS Store: Install apps with a pre-install dry run
 	pkgver = 0.1.0
-	pkgrel = 12
+	pkgrel = 13
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -25,5 +25,6 @@ pkgbase = glass-store
 	optdepends = wine: Windows compatibility lane
 	optdepends = waydroid: Android lane
 	optdepends = timeshift: snapshot alternative to snapper
+	optdepends = archlinux-appstream-data: catalog enrichment
 
 pkgname = glass-store
