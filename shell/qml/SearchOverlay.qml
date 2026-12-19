@@ -488,6 +488,48 @@ Window {
                  detail: expr + "  ·  Enter copies the result", icon: "",
                  value: win.formatNumber(r.value) }
     }
+    // Emoji & Symbols (Settings > Keyboard > Press fn key to
+    // opens Search here): a named set, matched by name or by
+    // the word "emoji"; picking one copies it for pasting --
+    // Search fields are the shell's, so copy is the honest
+    // insert. Symbols ride along (© ® ™ ° ± × ÷ → ← ↑ ↓ ♥ ★).
+    function emojiResults(t, limit) {
+        var all = [
+            ["😀", "grinning face smile"], ["😂", "joy laugh tears"],
+            ["🙂", "slight smile"], ["😉", "wink"],
+            ["😍", "heart eyes love"], ["🤔", "thinking"],
+            ["😴", "sleepy"], ["😢", "cry sad"],
+            ["😡", "angry"], ["👍", "thumbs up yes"],
+            ["👎", "thumbs down no"], ["👏", "clap applause"],
+            ["🙏", "please thanks pray"], ["💪", "strong muscle"],
+            ["🔥", "fire hot"], ["✨", "sparkles shine"],
+            ["🎉", "party celebration"], ["❤️", "heart love"],
+            ["💔", "broken heart"], ["⭐", "star"],
+            ["☀️", "sun sunny"], ["🌙", "moon night"],
+            ["☔", "umbrella rain"], ["⚡", "lightning bolt"],
+            ["🍎", "apple"], ["☕", "coffee"],
+            ["🚀", "rocket launch"], ["💡", "idea bulb"],
+            ["📌", "pin"], ["✅", "check done yes"],
+            ["❌", "cross no"], ["⚠️", "warning"],
+            ["©", "copyright symbol"], ["®", "registered symbol"],
+            ["™", "trademark symbol"], ["°", "degree symbol"],
+            ["±", "plus minus symbol"], ["×", "multiply symbol"],
+            ["÷", "divide symbol"], ["→", "arrow right symbol"],
+            ["←", "arrow left symbol"], ["↑", "arrow up symbol"],
+            ["↓", "arrow down symbol"], ["♥", "heart suit symbol"],
+            ["★", "star symbol"]
+        ]
+        var out = new Array()
+        for (var i = 0; i < all.length && out.length < limit; ++i) {
+            if (t === "emoji" || t === "symbol"
+                    || all[i][1].indexOf(t) >= 0)
+                out.push({ kind: "emoji",
+                           label: all[i][0] + "  " + all[i][1],
+                           detail: "Enter copies it", icon: "",
+                           value: all[i][0] })
+        }
+        return out
+    }
     function rebuild() {
         var q = field.text.trim(), t = q.toLowerCase()
         win.mode = ""; win.term = t
@@ -515,6 +557,8 @@ Window {
                 out = win.settingsResults(win.term, 9)
                       .concat(win.actionResults(win.term, 7, true))
             }
+        } else if (t === "emoji" || t === "symbol") {
+            out = win.emojiResults(t, 12)
         } else if (t === "") {
             out = win.historyResults("", 4)
                   .concat(win.appResults("", 9))
@@ -524,7 +568,8 @@ Window {
                 var crow = win.calcRow(q)
                 if (crow) out.push(crow)
             }
-            out = out.concat(win.settingsResults(t, 3))
+            out = out.concat(win.emojiResults(t, 3))
+                     .concat(win.settingsResults(t, 3))
                      .concat(win.appResults(t, 6))
                      .concat(win.actionResults(t, 3, false))
             if (t.length >= 2) out = out.concat(win.fileResults(t, 4))
@@ -553,6 +598,7 @@ Window {
              : kind === "dictionary" ? "Dictionary"
              : kind === "mailmessage" ? "Mail/Messages"
              : kind === "related" ? "Related"
+             : kind === "emoji" ? "Emoji"
              : kind === "web" ? "Web" : ""
     }
     function emptyText() {
@@ -643,7 +689,7 @@ Window {
             else win.status = "That app isn't available"
         } else if (r.kind === "settings") win.launchSettings()
         else if (r.kind === "action") win.doAction(r.action)
-        else if (r.kind === "calc")
+        else if (r.kind === "calc" || r.kind === "emoji")
             win.status = System.copyText(r.value) ? "Copied " + r.value : "Copy failed"
     }
 
