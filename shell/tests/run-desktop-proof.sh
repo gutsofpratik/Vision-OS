@@ -9,7 +9,14 @@
 # Usage: sh shell/tests/run-desktop-proof.sh [output-dir] [surface]
 #   surface (optional): search|launcher|nc|widgets|lock renders
 #   surfaces-proof.qml for that one overlay instead of the
-#   desktop trio. Needs Qt6 Quick qml tool (QML_BIN overrides).
+#   desktop trio.
+# GLASS_QA_FOCUSED=files|linux|wine|waydroid|darling picks the
+# focused-app stub (mirroring FocusedApp::applyQaFixture +
+# genericMenus profile titles/items: foreign Window verbs and
+# Close Window are real/enabled, Edit stays "In the app");
+# GLASS_QA_OPEN_MENU=<title>
+# opens that menu in the shot. Default: Files, no menu open.
+# Needs Qt6 Quick qml tool (QML_BIN overrides lookup).
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 shell=$(dirname -- "$here")
@@ -163,23 +170,75 @@ QtObject {
     function emptyTrash() {}
 }
 EOF
-cat > "$work/GlassShell/FocusedApp.qml" <<'EOF'
-pragma Singleton
-import QtQuick
-QtObject {
-    signal changed()
-    property string appName: "Files"
-    property bool isGlass: true
-    property bool canBack: false
-    property bool canUndo: false
-    property bool canRedo: false
-    property var menus: [
+# Focused-app stub values mirror the C++ QA fixtures
+# (focusedapp.cpp applyQaFixture/genericMenus): foreign lanes get
+# profile menus with honest disabled items, Files keeps its Go
+# menu. Only the data is stubbed; MenuBar.qml is the real one.
+qa_focused=${GLASS_QA_FOCUSED:-files}
+case "$qa_focused" in
+    linux|foreign) qa_name=Firefox; qa_origin=linux; qa_runtime=linux ;;
+    wine) qa_name=Notepad; qa_origin=windows-wine; qa_runtime=wine ;;
+    waydroid) qa_name=WhatsApp; qa_origin=android-waydroid; qa_runtime=waydroid ;;
+    darling) qa_name=TextEdit; qa_origin=macos-darling; qa_runtime=darling ;;
+    *) qa_focused=files; qa_name=Files; qa_origin=glass; qa_runtime=glass ;;
+esac
+if [ "$qa_focused" = files ]; then
+    qa_is_glass=true; qa_is_foreign=false
+    qa_menus='[
         { title: "File", items: [] },
         { title: "Edit", items: [] },
         { title: "View", items: [] },
         { title: "Go", items: [] },
         { title: "Window", items: [] },
-        { title: "Help", items: [] } ]
+        { title: "Help", items: [] } ]'
+else
+    qa_is_glass=false; qa_is_foreign=true
+    qa_menus='[
+        { title: "File", items: [
+            { label: "Open Files", action: "files", enabled: true, detail: "" },
+            { label: "Open Terminal", action: "terminal", enabled: true, detail: "" },
+            { sep: true },
+            { label: "Close Window", action: "app:close", enabled: true, detail: "" } ] },
+        { title: "Edit", items: [
+            { label: "Undo", action: "app:undo", enabled: false, detail: "In the app" },
+            { label: "Copy", action: "app:copy", enabled: false, detail: "In the app" },
+            { label: "Paste", action: "app:paste", enabled: false, detail: "In the app" },
+            { sep: true },
+            { label: "Search…", action: "search", enabled: true, detail: "" } ] },
+        { title: "View", items: [
+            { label: "Search", action: "search", enabled: true, detail: "" },
+            { label: "Control Centre", action: "controls", enabled: true, detail: "" },
+            { label: "Widgets", action: "widgets", enabled: true, detail: "" },
+            { sep: true },
+            { label: "Light Appearance", action: "appearance", enabled: true, detail: "" } ] },
+        { title: "Window", items: [
+            { label: "Minimise", action: "app:minimise", enabled: true, detail: "" },
+            { label: "Zoom", action: "app:zoom", enabled: true, detail: "" },
+            { label: "Full Screen", action: "app:fullscreen", enabled: true, detail: "" },
+            { sep: true },
+            { label: "Close Window", action: "app:close", enabled: true, detail: "" },
+            { sep: true },
+            { label: "Close Shell Panels", action: "close-panels", enabled: true, detail: "" } ] },
+        { title: "Help", items: [
+            { label: "About '"$qa_name"'", action: "app:about", enabled: false, detail: "In the app" },
+            { label: "Search Actions…", action: "search", enabled: true, detail: "" } ] } ]'
+fi
+cat > "$work/GlassShell/FocusedApp.qml" <<EOF
+pragma Singleton
+import QtQuick
+QtObject {
+    signal changed()
+    property string appName: "$qa_name"
+    property string origin: "$qa_origin"
+    property string runtime: "$qa_runtime"
+    property bool isGlass: $qa_is_glass
+    property bool isForeign: $qa_is_foreign
+    property bool windowFullScreen: false
+    property bool windowMinimized: false
+    property bool canBack: false
+    property bool canUndo: false
+    property bool canRedo: false
+    property var menus: $qa_menus
     function invokeAction(a, i) {}
 }
 EOF
@@ -335,7 +394,7 @@ for variant in dark light; do
         out="$outdir/surface-$surface-real-$stamp-$variant.png"
     else
         proof="$here/desktop-proof.qml"
-        out="$outdir/desktop-real-$stamp-$variant.png"
+        out="$outdir/desktop-real-$qa_focused-$stamp-$variant.png"
     fi
     wall="$root/assets/wallpapers/glass-aurora-glass-$variant.jpg"
     HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" \
@@ -346,7 +405,8 @@ for variant in dark light; do
         timeout 60 "$qml_bin" -I "$work" \
             "$proof" -- \
             "--surface=$surface" \
-            "--variant=$variant" "--out=$out" "--wallpaper=$wall"
+            "--variant=$variant" "--out=$out" "--wallpaper=$wall" \
+            "--open-menu=${GLASS_QA_OPEN_MENU:-}"
     if [ ! -s "$out" ]; then
         echo "run-desktop-proof: $variant produced no image" >&2
         exit 1

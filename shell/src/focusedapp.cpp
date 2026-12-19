@@ -74,7 +74,11 @@ QString FocusedApp::classifyOrigin(const QString& resourceClass,
         || cls.startsWith(QStringLiteral("android."))
         || (weakId && cap.contains(QStringLiteral("waydroid"))))
         return QStringLiteral("android-waydroid");
+    // Darling windows report darling.* or the macOS bundle id
+    // itself (com.apple.TextEdit); a weak-identity caption ending
+    // in .app is the host marker.
     if (id.contains(QStringLiteral("darling"))
+        || cls.startsWith(QStringLiteral("com.apple."))
         || (weakId && cap.contains(QStringLiteral(".app"))))
         return QStringLiteral("macos-darling");
     // Wine/Proton: the exe is the window class; Steam Proton games
@@ -92,6 +96,10 @@ QString FocusedApp::classifyOrigin(const QString& resourceClass,
     return QStringLiteral("linux");
 }
 
+// Human app name from a foreign window class: strip the runtime/
+// exe decoration first (notepad.exe is Notepad, not "Exe";
+// waydroid.com.whatsapp is WhatsApp), keep the segment's own
+// casing (TextEdit), title-case only all-lower-case segments.
 static QString displayNameFor(const QString& cls, const QString& caption,
                               const QString& origin) {
     // Steam Proton classes are opaque ids; the caption is the game.
@@ -99,16 +107,57 @@ static QString displayNameFor(const QString& cls, const QString& caption,
         && !caption.trimmed().isEmpty())
         return caption.trimmed();
     QString base = cls;
-    // notepad.exe -> Notepad, not "Exe" (last dot segment).
     if (base.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive)
         || base.endsWith(QStringLiteral(".msi"), Qt::CaseInsensitive))
         base.chop(4);
+    for (const QString& prefix : {QStringLiteral("waydroid."),
+                                  QStringLiteral("darling."),
+                                  QStringLiteral("wine.")}) {
+        if (base.startsWith(prefix, Qt::CaseInsensitive))
+            base = base.mid(prefix.size());
+    }
     QString name = base.section(QLatin1Char('.'), -1);
-    if (origin == QLatin1String("android-waydroid")
-        && name.isEmpty())
-        name = QStringLiteral("Android");
-    if (!name.isEmpty()) name[0] = name[0].toUpper();
-    return name.isEmpty() ? QStringLiteral("App") : name;
+    // A generic tail (…apps.main, …window) names the toolkit, not
+    // the app: fall back one segment.
+    const QString lower = name.toLower();
+    if ((lower == QStringLiteral("main")
+         || lower == QStringLiteral("window")
+         || lower == QStringLiteral("app"))
+        && base.contains(QLatin1Char('.')))
+        name = base.section(QLatin1Char('.'), -2, -2);
+    if (name.isEmpty())
+        return origin == QLatin1String("android-waydroid")
+            ? QStringLiteral("Android") : QStringLiteral("App");
+    // Well-known casing the class cannot carry.
+    if (lower == QStringLiteral("whatsapp"))
+        return QStringLiteral("WhatsApp");
+    if (lower == QStringLiteral("textedit"))
+        return QStringLiteral("TextEdit");
+    name.replace(QLatin1Char('-'), QLatin1Char(' '));
+    name.replace(QLatin1Char('_'), QLatin1Char(' '));
+    if (name == name.toLower()) {
+        // Title-case each word of an all-lower-case segment
+        // (gnome text editor -> Gnome Text Editor); mixed-case
+        // segments (TextEdit, Firefox) keep their casing.
+        for (int i = 0; i < name.size(); ++i)
+            if (i == 0 || name[i - 1] == QLatin1Char(' '))
+                name[i] = name[i].toUpper();
+    } else {
+        name[0] = name[0].toUpper();
+    }
+    return name;
+}
+
+// Short lane name written next to "origin" in the profile JSON;
+// same mapping as FocusedApp::runtime().
+static QString runtimeForOrigin(const QString& origin) {
+    if (origin == QLatin1String("windows-wine"))
+        return QStringLiteral("wine");
+    if (origin == QLatin1String("android-waydroid"))
+        return QStringLiteral("waydroid");
+    if (origin == QLatin1String("macos-darling"))
+        return QStringLiteral("darling");
+    return origin; // glass / linux / desktop
 }
 
 FocusedApp::FocusedApp(QObject* parent) : QObject(parent) {
@@ -139,13 +188,16 @@ void FocusedApp::setIdentity(const QString& appId,
 
 QVariantList FocusedApp::genericMenus(const QString& appId,
                                       const QString& name,
-                                      const QString& origin) {
+                                      const QString& origin,
+                                      bool fullScreen, bool minimized) {
     // Rebuilt on every focus/caption change before; the result
-    // only depends on (appId, name, origin), so cache it.
-    // QVariantList copies are refcounted, handing the cached
-    // list out is cheap.
+    // only depends on (appId, name, origin, window state), so
+    // cache it. QVariantList copies are refcounted, handing the
+    // cached list out is cheap.
     const QString cacheKey = appId + QLatin1Char('\x01') + name
-                             + QLatin1Char('\x01') + origin;
+                             + QLatin1Char('\x01') + origin
+        + (fullScreen ? QStringLiteral("\x01" "fs") : QString())
+        + (minimized ? QStringLiteral("\x01" "min") : QString());
     const auto cached = m_genericCache.constFind(cacheKey);
     if (cached != m_genericCache.constEnd()) return cached.value();
     const bool glass = origin == QLatin1String("glass");
@@ -229,11 +281,18 @@ QVariantList FocusedApp::genericMenus(const QString& appId,
                 item("Light Appearance", "appearance")};
     }
     if (window.isEmpty())
-        window = {item("Minimise", "app:minimise", windowReal,
-                       windowReal ? QString() : noWindow),
+        // Labels/state follow the reporter: a fullscreen window
+        // offers Exit Full Screen, a minimized one cannot be
+        // minimised again. The verbs themselves are real for
+        // every non-desktop origin (KWin script / app signal).
+        window = {item("Minimise", "app:minimise",
+                       windowReal && !minimized,
+                       minimized ? QStringLiteral("Minimised")
+                                 : windowReal ? QString() : noWindow),
                   item("Zoom", "app:zoom", windowReal,
                        windowReal ? QString() : noWindow),
-                  item("Full Screen", "app:fullscreen", windowReal,
+                  item(fullScreen ? "Exit Full Screen" : "Full Screen",
+                       "app:fullscreen", windowReal,
                        windowReal ? QString() : noWindow),
                   sep(),
                   item("Close Window", "app:close", windowReal,
@@ -277,7 +336,7 @@ void FocusedApp::writeFirstRunProfile(const QString& appId,
     const bool glass = origin == QLatin1String("glass");
     const bool desktop = origin == QLatin1String("desktop");
     const QJsonObject policy{
-        {"origin", origin},
+        {"origin", origin}, {"runtime", runtimeForOrigin(origin)},
         {"decoration", glass ? QStringLiteral("glass")
                              : desktop ? QStringLiteral("none")
                                        : QStringLiteral("kwin-traffic-lights")},
@@ -308,6 +367,15 @@ void FocusedApp::writeFirstRunProfile(const QString& appId,
         if (!existing.contains(QStringLiteral("origin"))) {
             for (auto it = policy.begin(); it != policy.end(); ++it)
                 existing[it.key()] = it.value();
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                return; // retry next publish
+            f.write(QJsonDocument(existing).toJson(QJsonDocument::Indented));
+        } else if (!existing.contains(QStringLiteral("runtime"))) {
+            // Origin-carrying profile from before the runtime
+            // alias: add only that key (derived from the profile's
+            // own origin), user edits stay untouched.
+            existing[QStringLiteral("runtime")] = runtimeForOrigin(
+                existing.value(QStringLiteral("origin")).toString());
             if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
                 return; // retry next publish
             f.write(QJsonDocument(existing).toJson(QJsonDocument::Indented));
@@ -347,6 +415,11 @@ void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
         return;
     const bool sameMenus = m_haveMenusJson && m_appId == appId
         && m_lastMenusJson == menusJson;
+    // Glass self-reports carry no window state: keep the
+    // reporter's fullscreen/minimized for the same app, reset it
+    // for a different one (unknown until the reporter speaks).
+    if (m_appId != appId)
+        m_windowFullScreen = m_windowMinimized = false;
     // Self-reported: glass-ui senders are org.glassos.*, but
     // classify anyway so a foreign sender gets its real origin.
     setIdentity(appId, classifyOrigin(appId, appName, title));
@@ -370,13 +443,15 @@ void FocusedApp::ClearFocusedApp(const QString& appId) {
     if (m_appId != appId) return;
     if (m_appId == QLatin1String("org.glassos.desktop")
         && m_source == QLatin1String("profile")
-        && !m_canBack && !m_canUndo && !m_canRedo)
+        && !m_canBack && !m_canUndo && !m_canRedo
+        && !m_windowFullScreen && !m_windowMinimized)
         return; // already the desktop state; no binding storm
     setIdentity(QStringLiteral("org.glassos.desktop"),
                 QStringLiteral("desktop"));
     m_haveMenusJson = false; m_lastMenusJson.clear();
     m_appName = QStringLiteral("Desktop"); m_title.clear();
     m_source = QStringLiteral("profile");
+    m_windowFullScreen = m_windowMinimized = false;
     m_menus = genericMenus(m_appId, m_appName, m_origin);
     m_canBack = m_canUndo = m_canRedo = false;
     emit changed();
@@ -390,35 +465,61 @@ void FocusedApp::ClearFocusedWindow() {
 
 void FocusedApp::SetFocusedWindow(const QString& caption,
                                   const QString& resourceClass,
-                                  const QString& resourceName, int /*pid*/) {
+                                  const QString& resourceName, int pid) {
+    // Original reporter signature (backward compat): no window
+    // state was reported, so neither fullscreen nor minimized.
+    SetFocusedWindow(caption, resourceClass, resourceName, pid,
+                     false, false);
+}
+
+void FocusedApp::SetFocusedWindow(const QString& caption,
+                                  const QString& resourceClass,
+                                  const QString& resourceName, int /*pid*/,
+                                  bool fullScreen, bool minimized) {
     QString cls = resourceClass.isEmpty() ? resourceName : resourceClass;
     if (cls.isEmpty()) cls = QStringLiteral("unknown");
     const QString origin = classifyOrigin(resourceClass, resourceName,
                                           caption);
     // Glass app already self-reported richer menus: keep them, just
-    // refresh the title. Otherwise build the first-run profile menus.
+    // refresh the title and window state. Otherwise build the
+    // first-run profile menus.
     if (isGlass() && cls.contains(m_appId.section(QLatin1Char('.'), -1),
                                    Qt::CaseInsensitive)) {
-        if (m_title != caption) { m_title = caption; emit changed(); }
+        if (m_title != caption || m_windowFullScreen != fullScreen
+            || m_windowMinimized != minimized) {
+            m_title = caption;
+            m_windowFullScreen = fullScreen;
+            m_windowMinimized = minimized;
+            emit changed();
+        }
         return;
     }
     // Same foreign window, new caption (browser tab titles flip
-    // constantly): menus/name/source cannot change, so skip the
-    // generic-menu rebuild and the profile stat -- unless the new
-    // caption reclassifies the window (weak identity), in which
-    // case origin/profile/window dispatch must follow.
+    // constantly) and/or new fullscreen/minimized state:
+    // name/source cannot change, so skip the profile stat;
+    // profile menus rebuild only when the state they display
+    // changed -- or when the new caption reclassifies the window
+    // (weak identity), in which case origin/profile/window
+    // dispatch must follow.
     if (cls == m_appId && m_source != QLatin1String("glass")) {
         const bool reclassified = origin != m_origin;
+        const bool stateChanged = m_windowFullScreen != fullScreen
+            || m_windowMinimized != minimized;
         if (reclassified) {
             setIdentity(cls, origin);
             m_appName = displayNameFor(cls, caption, origin);
-            if (m_source == QLatin1String("profile"))
-                m_menus = genericMenus(cls, m_appName, origin);
             writeFirstRunProfile(cls, m_appName, m_source, origin);
         }
-        if (m_title != caption || m_canBack || m_canUndo || m_canRedo
+        if ((reclassified || stateChanged)
+            && m_source == QLatin1String("profile"))
+            m_menus = genericMenus(cls, m_appName, m_origin,
+                                   fullScreen, minimized);
+        if (m_title != caption || stateChanged
+            || m_canBack || m_canUndo || m_canRedo
             || reclassified) {
             m_title = caption;
+            m_windowFullScreen = fullScreen;
+            m_windowMinimized = minimized;
             m_canBack = m_canUndo = m_canRedo = false;
             emit changed();
         }
@@ -428,6 +529,8 @@ void FocusedApp::SetFocusedWindow(const QString& caption,
     m_haveMenusJson = false; m_lastMenusJson.clear();
     m_appName = displayNameFor(cls, caption, origin);
     m_title = caption;
+    m_windowFullScreen = fullScreen;
+    m_windowMinimized = minimized;
     m_canBack = m_canUndo = m_canRedo = false;
     if (!m_dbusMenus.isEmpty()
         && m_dbusService.contains(cls.section(QLatin1Char('.'), -1),
@@ -435,7 +538,8 @@ void FocusedApp::SetFocusedWindow(const QString& caption,
         m_source = QStringLiteral("dbusmenu"); m_menus = m_dbusMenus;
     } else {
         m_source = QStringLiteral("profile");
-        m_menus = genericMenus(cls, m_appName, origin);
+        m_menus = genericMenus(cls, m_appName, origin,
+                               fullScreen, minimized);
     }
     writeFirstRunProfile(cls, m_appName, m_source, origin);
     emit changed();
@@ -665,8 +769,11 @@ void FocusedApp::fetchDbusMenu(const QString& service, const QString& path) {
 
 void FocusedApp::applyQaFixture(const QString& which) {
     // Screenshot QA only (GLASS_QA_FOCUSED=files|settings|terminal|
-    // foreign|wine|waydroid|darling):
-    // same code paths as live focus, labelled fixture data.
+    // linux|wine|waydroid|darling, foreign = linux alias): same
+    // code paths as live focus, labelled fixture data. The four
+    // foreign fixtures use representative host-window classes for
+    // each compat lane, so name/origin/runtime/profile derivation
+    // is the real one, not a stub.
     if (which == QStringLiteral("files"))
         SetFocusedApp(QStringLiteral("org.glassos.files"), QStringLiteral("Files"),
                       QStringLiteral("Documents"), QString(), true, true);
@@ -678,22 +785,24 @@ void FocusedApp::applyQaFixture(const QString& which) {
         SetFocusedApp(QStringLiteral("org.glassos.terminal"),
                       QStringLiteral("Terminal"), QStringLiteral("bash — 120×30"),
                       QString(), false, false);
-    else if (which == QStringLiteral("foreign"))
+    else if (which == QStringLiteral("foreign")
+             || which == QStringLiteral("linux"))
         SetFocusedWindow(QStringLiteral("GitHub — Mozilla Firefox"),
                          QStringLiteral("org.mozilla.firefox"),
-                         QStringLiteral("firefox"), 0);
+                         QStringLiteral("firefox"), 0, false, false);
     else if (which == QStringLiteral("wine"))
-        SetFocusedWindow(QStringLiteral("Untitled - Notepad"),
+        SetFocusedWindow(QStringLiteral("Untitled — Notepad"),
                          QStringLiteral("notepad.exe"),
-                         QStringLiteral("notepad.exe"), 0);
+                         QStringLiteral("notepad.exe"), 0, false, false);
     else if (which == QStringLiteral("waydroid"))
-        SetFocusedWindow(QStringLiteral("Settings"),
-                         QStringLiteral("waydroid.com.android.settings"),
-                         QStringLiteral("waydroid"), 0);
+        SetFocusedWindow(QStringLiteral("WhatsApp"),
+                         QStringLiteral("waydroid.com.whatsapp"),
+                         QStringLiteral("waydroid.com.whatsapp"),
+                         0, false, false);
     else if (which == QStringLiteral("darling"))
-        SetFocusedWindow(QStringLiteral("Untitled"),
-                         QStringLiteral("darling"),
-                         QStringLiteral("darling"), 0);
+        SetFocusedWindow(QStringLiteral("Untitled — TextEdit"),
+                         QStringLiteral("com.apple.TextEdit"),
+                         QStringLiteral("TextEdit"), 0, false, false);
 }
 
 void AppMenuRegistrar::RegisterWindow(uint windowId,

@@ -6,6 +6,31 @@ settings — and Glass custom things (tri-colour discs, traffic lights +
 fullscreen disc, back/undo/redo, glass chrome) integrate automatically
 into every app on first run, without editing each app's own style.
 
+**"Every app" defined** (Dec 19, 2026): every window the compositor
+can focus, in exactly one lane — first-party Glass apps, Linux apps
+(native Wayland or XWayland, dbusmenu-exporting or not), Windows apps
+hosted by Wine/Proton, Android apps hosted by Waydroid, and macOS
+apps hosted by Darling (experimental lane). For every one of them the
+menu bar shows, with no per-app work: the bold app name (derived from
+the window class, runtime decoration stripped — `notepad.exe` is
+Notepad, `waydroid.com.whatsapp` is WhatsApp, `com.apple.TextEdit` is
+TextEdit), an app menu (About / Settings… / Hide / Quit, honestly
+disabled where the shell cannot inject), File/Edit/View/Window/Help
+titles, a first-run profile under `~/.config/glassos/app-profiles/`
+(carrying both its `origin` — `glass|linux|windows-wine|
+android-waydroid|macos-darling|desktop` — and the short `runtime`
+alias `glass|linux|wine|waydroid|darling|desktop`; `FocusedApp.origin`
+/ `isForeign` / `runtime` expose the same single classification),
+3 traffic lights and a shadow. Glass material is NOT forced onto
+foreign apps: they keep their own material under the KWin server
+decoration. What varies by lane is only menu *fidelity*: Glass and
+dbusmenu apps publish real menus; the rest get profile menus whose
+in-app commands stay in the app, labelled as such — while the
+foreign Window verbs (Minimise / Zoom / Full Screen / Close Window)
+are real for every lane (one-shot KWin scripts, below). No lane is
+faked as another, and no focused window is left with the previous
+app's name or menus.
+
 ## How it works
 
 ```
@@ -17,10 +42,26 @@ Menu click ──ActionInvoked / dbusmenu Event──────┘
 
 1. **Focus** — Wayland clients cannot see other windows, so the
    compositor reports it: `shell/data/kwin/glass-focus-reporter`
-   (KWin script, `workspace.windowActivated` → D-Bus
-   `org.glassos.ShellMenu.SetFocusedWindow(caption, resourceClass,
-   resourceName, pid)`). Glass apps also self-report on activation, so
-   menus work even before the script is enabled.
+   (KWin script → D-Bus `org.glassos.ShellMenu.SetFocusedWindow(
+   caption, resourceClass, resourceName, pid, fullScreen,
+   minimized)`). It reports on `windowActivated`, on the *active*
+   window's `captionChanged` (live title: browser tabs, document
+   names), `fullScreenChanged` and `minimizedChanged` (the Window
+   menu shows Exit Full Screen / Minimised from real state, exposed
+   as `FocusedApp.windowFullScreen` / `windowMinimized`), and
+   re-reports on `windowAdded` (already-active opens; per-window
+   hooks are attached there and to pre-existing windows at load) and
+   `windowRemoved` (closing the last window clears to Desktop
+   instead of leaving a dead app's menus). Background windows
+   retitling themselves never steal the bar: per-window hooks only
+   report while their window is the active one. The original
+   4-arg `SetFocusedWindow(caption, resourceClass, resourceName,
+   pid)` slot stays as the backward-compatible form (D-Bus tells
+   the overloads apart by signature): an older reporter against a
+   newer shell keeps working, minus window state; reporter and
+   shell ship in the same `glass-shell` package. Glass apps also
+   self-report on activation, so menus work even before the script
+   is enabled.
 2. **Menu sources** (shell `FocusedApp`, `shell/src/focusedapp.*`):
    - `glass` — first-party apps publish via glass-ui `GlassAppMenu`
      (`apps/glass-ui/src/glassappmenu.*`). `GlassWindow` does this
@@ -38,16 +79,19 @@ Menu click ──ActionInvoked / dbusmenu Event──────┘
      generic File/Edit/View/Window/Help with real shell actions and
      honest disabled items ("In the app") where the shell cannot
      inject commands. Profile written once to
-     `~/.config/glassos/app-profiles/<appId>.json` (origin,
+     `~/.config/glassos/app-profiles/<appId>.json` (origin, runtime,
      decoration, shadow, glassKind, traffic lights, fullscreen
      disc, custom controls, windowActions). Pre-origin profiles are
      migrated once; a profile already carrying `origin` is never
-     rewritten.
+     rewritten (a missing `runtime` alias key is added from its own
+     origin, nothing else touched).
    - **Origin classification** (`FocusedApp::classifyOrigin`, QML
-     `FocusedApp.origin` / `isForeign`): `glass` / `linux` /
-     `windows-wine` (.exe class, Wine/Proton, `steam_app_*`,
-     gamescope) / `android-waydroid` (`waydroid.<package>`,
-     `com.android.*`) / `macos-darling` / `desktop`, from
+     `FocusedApp.origin` / `isForeign`, short lane alias
+     `FocusedApp.runtime` = wine/waydroid/darling): `glass` /
+     `linux` / `windows-wine` (.exe class, Wine/Proton,
+     `steam_app_*`, gamescope) / `android-waydroid`
+     (`waydroid.<package>`, `com.android.*`) / `macos-darling`
+     (`darling.*`, `com.apple.*`) / `desktop`, from
      resourceClass/resourceName, caption only for weak identity (a
      browser tab titled "foo.exe" must not reclassify Firefox).
      Policy per origin: glass = glass decoration + soft shadow +
@@ -92,8 +136,16 @@ Menu click ──ActionInvoked / dbusmenu Event──────┘
 - Shell claims `org.glassos.ShellMenu` and, if free,
   `com.canonical.AppMenu.Registrar` (KDE's own registrar wins if
   already running; profile menus still apply).
-- QA fixtures: `GLASS_QA_FOCUSED=files|settings|terminal|foreign|wine|waydroid|darling`
-  drives the same code paths for screenshots.
+- QA fixtures: `GLASS_QA_FOCUSED=files|settings|terminal|linux|
+  wine|waydroid|darling` (`foreign` = linux alias) drives the same
+  code paths for screenshots — the four foreign fixtures use
+  representative host-window classes (`org.mozilla.firefox`,
+  `notepad.exe`, `waydroid.com.whatsapp`, `com.apple.TextEdit`), so
+  app-name/origin/runtime/profile derivation is the real one. The
+  desktop proof mirrors them: `GLASS_QA_FOCUSED=wine
+  GLASS_QA_OPEN_MENU=Notepad sh shell/tests/run-desktop-proof.sh`
+  renders the real MenuBar/Dock QML with that app focused and its
+  app menu open.
 
 ## Team7 polish8 update (Dec 18, 2026)
 

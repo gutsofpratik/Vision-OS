@@ -38,8 +38,11 @@
 // shell can legitimately move another app's window.
 // Focus itself comes from the KWin script in data/kwin/glass-focus-
 // reporter (Wayland clients cannot see other windows; the compositor
-// can). Glass apps also self-report on activation, so menus work even
-// before the KWin script is enabled.
+// can). It also reports the active window's caption/fullscreen/
+// minimized changes, so the title stays live and the Window menu
+// shows real state (windowFullScreen/windowMinimized). Glass apps
+// also self-report on activation, so menus work even before the
+// KWin script is enabled.
 class FocusedApp : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(FocusedApp)
@@ -56,6 +59,16 @@ class FocusedApp : public QObject {
     Q_PROPERTY(bool isGlass READ isGlass NOTIFY changed)
     Q_PROPERTY(QString origin READ origin NOTIFY changed)
     Q_PROPERTY(bool isForeign READ isForeign NOTIFY changed)
+    // Short lane name for the same classification (glass / linux /
+    // wine / waydroid / darling / desktop): an alias of origin
+    // (windows-wine -> wine, android-waydroid -> waydroid,
+    // macos-darling -> darling), never a second classification.
+    Q_PROPERTY(QString runtime READ runtime NOTIFY changed)
+    // Focused window state from the KWin reporter (extra
+    // SetFocusedWindow args): the Window menu and any future
+    // fullscreen menu-bar behaviour read these, not a guess.
+    Q_PROPERTY(bool windowFullScreen READ windowFullScreen NOTIFY changed)
+    Q_PROPERTY(bool windowMinimized READ windowMinimized NOTIFY changed)
 public:
     explicit FocusedApp(QObject* parent = nullptr);
     QString appId() const { return m_appId; }
@@ -74,6 +87,17 @@ public:
         return m_origin != QLatin1String("glass")
             && m_origin != QLatin1String("desktop");
     }
+    QString runtime() const {
+        if (m_origin == QLatin1String("windows-wine"))
+            return QStringLiteral("wine");
+        if (m_origin == QLatin1String("android-waydroid"))
+            return QStringLiteral("waydroid");
+        if (m_origin == QLatin1String("macos-darling"))
+            return QStringLiteral("darling");
+        return m_origin; // glass / linux / desktop
+    }
+    bool windowFullScreen() const { return m_windowFullScreen; }
+    bool windowMinimized() const { return m_windowMinimized; }
     // Origin classification from the KWin reporter's identity
     // triple. Static + public so QA/tests can pin the table.
     static QString classifyOrigin(const QString& resourceClass,
@@ -97,10 +121,22 @@ public slots:
     // closed / desktop focused). Without this the menu bar kept
     // showing the closed app's name and menus indefinitely.
     void ClearFocusedWindow();
-    // Called by the KWin focus-reporter script on windowActivated.
+    // Called by the KWin focus-reporter script on windowActivated
+    // (and on the active window's captionChanged /
+    // fullScreenChanged / minimizedChanged, plus windowAdded /
+    // windowRemoved re-reports). The 4-arg form is the original
+    // reporter signature and stays forever: an older reporter
+    // against this shell keeps working, it just cannot report
+    // window state (treated as neither fullscreen nor minimized).
+    // D-Bus distinguishes the overloads by signature (sssi vs
+    // sssibb); reporter and shell ship in one package.
     void SetFocusedWindow(const QString& caption,
                                       const QString& resourceClass,
                                       const QString& resourceName, int pid);
+    void SetFocusedWindow(const QString& caption,
+                                      const QString& resourceClass,
+                                      const QString& resourceName, int pid,
+                                      bool fullScreen, bool minimized);
 public:
     // Dispatch a menu item. actionId "app:<id>" goes to the focused app
     // (Glass signal or dbusmenu Event); returns false for shell actions.
@@ -116,7 +152,9 @@ signals:
 private:
     void applyQaFixture(const QString& which);
     QVariantList genericMenus(const QString& appId, const QString& name,
-                              const QString& origin);
+                              const QString& origin,
+                              bool fullScreen = false,
+                              bool minimized = false);
     void writeFirstRunProfile(const QString& appId, const QString& name,
                               const QString& source,
                               const QString& origin);
@@ -140,6 +178,7 @@ private:
     QHash<uint, QString> m_registeredMenus;
     bool m_isGlass = false; // cached for bindings; desktop is not glass
     QString m_origin = QStringLiteral("desktop");
+    bool m_windowFullScreen = false, m_windowMinimized = false;
     int m_kwinActionCounter = 0; // unique one-shot script names
     // Last published menusJson: Glass apps republish on title /
     // canUndo flips while typing, and re-parsing identical JSON

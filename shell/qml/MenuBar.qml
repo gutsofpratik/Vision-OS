@@ -711,7 +711,8 @@ Window {
             // for THIS app. Glass apps handle every one in
             // GlassWindow (About dialog, settings dialog or the
             // app's own, hide = minimise, quit = close); foreign
-            // apps keep them honestly disabled with the reason.
+            // apps keep About/Settings/Hide honestly disabled
+            // with the reason, but Quit is real (KWin script).
             return [
             { label: "About " + FocusedApp.appName, action: "app:about",
               enabled: FocusedApp.isGlass,
@@ -726,8 +727,11 @@ Window {
               enabled: FocusedApp.isGlass,
               detail: FocusedApp.isGlass ? "" : "In the app" },
             { label: "Quit " + FocusedApp.appName, action: "app:close",
-              enabled: FocusedApp.isGlass,
-              detail: FocusedApp.isGlass ? "" : "In the app" } ]
+              // Foreign close is real too (one-shot KWin script);
+              // only the desktop has no window to quit.
+              enabled: FocusedApp.isGlass || FocusedApp.isForeign,
+              detail: (FocusedApp.isGlass || FocusedApp.isForeign)
+                      ? "" : "No window" } ]
         }
         // App-published menu: id is "menu:<title>", so a menu
         // titled exactly like the app (or "Vision"/"Help") is

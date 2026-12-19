@@ -12,7 +12,7 @@
 //
 //   qml -I <import-root> desktop-proof.qml -- \
 //       --variant=dark|light --out=/path/out.png \
-//       --wallpaper=/path/wall.jpg
+//       --wallpaper=/path/wall.jpg [--open-menu=<title>]
 import QtQuick
 import QtQuick.Window
 import GlassShell
@@ -27,6 +27,7 @@ Window {
     property string variant: "dark"
     property string outPath: ""
     property string wallpaper: ""
+    property string openMenu: ""
 
     MenuBar { id: menuBar }
     Dock { id: dock }
@@ -41,6 +42,8 @@ Window {
                 root.outPath = args[i].substring(6)
             else if (args[i].indexOf("--wallpaper=") === 0)
                 root.wallpaper = args[i].substring(12)
+            else if (args[i].indexOf("--open-menu=") === 0)
+                root.openMenu = args[i].substring(12)
         }
         Theme.light = root.variant === "light"
         Theme.reduceMotion = true
@@ -81,6 +84,11 @@ Window {
             // Re-assert the variant and give bindings a frame to
             // repaint dark ink before grabbing.
             Theme.light = root.variant === "light"
+            // Open the requested menu through the real title
+            // toggle (app menu sits after Vision, ~64px in), so
+            // the shot proves the focused app's own menu items.
+            if (root.openMenu !== "")
+                menuBar.toggleTitle(root.openMenu, 64, true)
             grabDelay.start()
         }
     }
