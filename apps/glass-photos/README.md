@@ -223,3 +223,25 @@ selection/duplicates/places deps). Still missing: face/pet
 recognition itself (manual tags only, deliberately not
 faked), cover choice (first live tag wins), merge-two-people,
 video playback, sync, map tiles/place names.
+
+Merge + cover choice (Dec 19, 2026, app-depth chunk): the last
+two People gaps are closed. Card menu "Merge into…" folds a
+duplicate person into another (sheet picks the keeper, a confirm
+states the tags move and the record is removed, photos stay);
+the keeper keeps id/name/tag order, gains the merged tags with
+moved vs already-tagged counts in the status, adopts the merged
+cover only when it has none, and viewing the merged-away person
+lands on the keeper's grid. Cover choice: inside a person's
+grid, right-click "Use as Cover Photo" (checked; again clears),
+card menu "Clear Cover Photo" when one is chosen. The choice
+persists as "cover" in people.json (only a tagged path is ever
+stored or read back; older files without the key read exactly
+as before), falls back to the first live tag while the chosen
+file is out of the library (kept, so restoring brings it back,
+and coverChosen never claims the fallback), and dies with its
+tag on untag. Rules in src/people.* (mergePeople/setCover).
+Verified: tests/run-people-test.sh 55/55 (was 40), full app
+CMake build, qmllint 0, offscreen smoke in the people QA state
+with seeded duplicate people + a chosen cover. Still missing:
+face/pet recognition itself (manual tags only), video playback,
+sync, map tiles/place names.
