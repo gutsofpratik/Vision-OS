@@ -1808,7 +1808,7 @@ QVariant CalendarBackend::exportIcs(const QString& path) {
             return fail(QStringLiteral("Could not write %1: %2")
                             .arg(candidate, why));
         }
-        return {{QStringLiteral("ok"), true},
+        return QVariantMap{{QStringLiteral("ok"), true},
                 {QStringLiteral("path"), candidate},
                 {QStringLiteral("count"), int(cal.components.size())},
                 {QStringLiteral("error"), QString()}};
@@ -1926,7 +1926,7 @@ QVariant CalendarBackend::importIcs(const QString& path) {
         ++added;
     }
     if (added > 0) persist();
-    return {{QStringLiteral("ok"), true},
+    return QVariantMap{{QStringLiteral("ok"), true},
             {QStringLiteral("added"), added},
             {QStringLiteral("duplicates"), duplicates},
             {QStringLiteral("skipped"), skipped},
