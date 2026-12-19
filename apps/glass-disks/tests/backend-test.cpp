@@ -112,6 +112,40 @@ int main(int argc, char* argv[]) {
               && disks.smartStatus().contains("Not applicable"),
           "SMART on non-device refused");
 
+    // Reveal/copy/info: unknown and unmounted are refused exactly,
+    // info text carries real fields, copy without a GUI clipboard
+    // (this harness is a QCoreApplication) claims nothing.
+    disks.revealVolume("/dev/no-such-volume-glass-test");
+    check(disks.isError() && disks.status().contains("no longer listed"),
+          "reveal unknown volume refused (" + disks.status() + ")");
+    check(disks.volumeInfoText("/dev/no-such-volume-glass-test").isEmpty(),
+          "info text empty for unknown volume");
+    if (!rootDevice.isEmpty()) {
+        const QString info = disks.volumeInfoText(rootDevice);
+        check(info.contains("Device: " + rootDevice)
+                  && info.contains("Mount Point: /")
+                  && info.contains("Capacity: "),
+              "info text has device/mount/capacity");
+        disks.copyText(rootDevice, "device");
+        check(disks.isError()
+                  && disks.status().contains("Clipboard is not available"),
+              "copy without GUI clipboard refused honestly");
+        disks.copyText(QString(), "volume UUID");
+        check(disks.isError()
+                  && disks.status().contains("Nothing to copy"),
+              "copy of unreported field refused");
+    }
+    for (const QVariant& v : disks.mounts()) {
+        QVariantMap m = v.toMap();
+        if (!m.value("mounted").toBool()) {
+            disks.revealVolume(m.value("device").toString());
+            check(disks.isError()
+                      && disks.status().contains("not mounted"),
+                  "reveal unmounted volume refused");
+            break;
+        }
+    }
+
     std::printf("%s (%d failure(s))\n",
                 failures == 0 ? "ALL PASS" : "FAILURES", failures);
     return failures == 0 ? 0 : 1;
