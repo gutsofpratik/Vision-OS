@@ -1,7 +1,7 @@
 pkgbase = glass-podcasts
 	pkgdesc = Vision OS Podcasts: Subscribe to podcast RSS feeds and browse episodes
 	pkgver = 0.1.0
-	pkgrel = 1
+	pkgrel = 2
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -10,5 +10,6 @@ pkgbase = glass-podcasts
 	depends = glass-ui
 	depends = qt6-base
 	depends = qt6-declarative
+	depends = xdg-utils
 
 pkgname = glass-podcasts
