@@ -179,6 +179,8 @@ Window {
                              anchors.verticalCenter:
                                  parent.verticalCenter }
                 Text { text: "Accessibility"; color: Theme.text
+                       Accessible.role: Accessible.StaticText
+                       Accessible.name: text
                        font.family: Theme.font
                        font.pixelSize: Theme.title2; font.bold: true
                        anchors.verticalCenter: parent.verticalCenter } }
@@ -240,12 +242,16 @@ Window {
                     primary: true
                     onClicked: System.voiceControlToggle() }
                 Text { anchors.verticalCenter: parent.verticalCenter
+                    Accessible.role: Accessible.StaticText
+                    Accessible.name: text
                     width: parent.width - listenPill.width - 8
                     wrapMode: Text.WordWrap
                     text: System.dictationStatus
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.callout } }
             Text { width: parent.width; wrapMode: Text.WordWrap
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
                    visible: !win.anyShortcut && !win.typeToSpeak
                    text: "Choose shortcut features in Settings "
                        + "> Accessibility > Accessibility Shortcut."
@@ -254,6 +260,7 @@ Window {
             Column { width: parent.width; spacing: 8
                      visible: win.typeToSpeak
                 Text { text: "Type to speak"; color: Theme.text
+                       Accessible.ignored: true // field name
                        font.family: Theme.font
                        font.pixelSize: Theme.fontSize; font.bold: true }
                 Row { width: parent.width; spacing: 8
@@ -282,6 +289,8 @@ Window {
                                      parent.verticalCenter
                                  onClicked: win.speak() } } }
             Text { width: parent.width; wrapMode: Text.WordWrap
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
                    visible: win.status !== ""; text: win.status
                    color: Theme.danger; font.family: Theme.font
                    font.pixelSize: Theme.callout }
