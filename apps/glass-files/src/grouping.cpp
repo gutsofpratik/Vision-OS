@@ -5,7 +5,8 @@ namespace grouping {
 QString normalisedKey(const QString& key) {
     const QString k = key.trimmed().toLower();
     if (k == QStringLiteral("name") || k == QStringLiteral("kind")
-        || k == QStringLiteral("modified") || k == QStringLiteral("size"))
+        || k == QStringLiteral("modified") || k == QStringLiteral("size")
+        || k == QStringLiteral("tags"))
         return k;
     return QStringLiteral("none");
 }
@@ -49,10 +50,44 @@ static QString sizeLabel(bool isDir, qint64 sizeBytes) {
     return QStringLiteral("Huge (≥ 100 MB)");
 }
 
+// Preset tag colours in Finder order (the same seven the
+// inspector offers); index in this list is the group rank.
+static const QStringList& presetTags() {
+    static const QStringList presets = {
+        QStringLiteral("Red"), QStringLiteral("Orange"),
+        QStringLiteral("Yellow"), QStringLiteral("Green"),
+        QStringLiteral("Blue"), QStringLiteral("Purple"),
+        QStringLiteral("Grey")};
+    return presets;
+}
+static QString tagsLabel(const QStringList& tags) {
+    // Earliest tag in Finder order wins: preset colours first
+    // (canonical spelling, so "red" and "Red" share one group),
+    // then the alphabetically first custom tag as stored.
+    // Blank/duplicate entries in a hand-written xattr are ignored.
+    // Presets first, scanned in Finder order so the order tags
+    // happen to be stored in never decides the group.
+    for (const QString& preset : presetTags())
+        for (const QString& raw : tags)
+            if (raw.trimmed().compare(preset, Qt::CaseInsensitive) == 0)
+                return preset;
+    QString custom;
+    for (const QString& raw : tags) {
+        const QString tag = raw.trimmed();
+        if (tag.isEmpty()) continue;
+        if (custom.isEmpty()
+            || tag.compare(custom, Qt::CaseInsensitive) < 0)
+            custom = tag;
+    }
+    return custom.isEmpty() ? QStringLiteral("No Tags") : custom;
+}
+
 QString labelFor(const QString& key, const QString& name,
                  const QString& kind, bool isDir, qint64 sizeBytes,
-                 const QDateTime& modified, const QDateTime& now) {
+                 const QDateTime& modified, const QDateTime& now,
+                 const QStringList& tags) {
     const QString k = normalisedKey(key);
+    if (k == QStringLiteral("tags")) return tagsLabel(tags);
     if (k == QStringLiteral("name")) return nameLabel(name);
     if (k == QStringLiteral("kind"))
         return kind.isEmpty() ? QStringLiteral("File") : kind;
@@ -76,6 +111,15 @@ int rankFor(const QString& key, const QString& label) {
         if (label == QStringLiteral("This Year")) return 4;
         if (label == QStringLiteral("Earlier")) return 5;
         return 6; // Unknown Date
+    }
+    if (k == QStringLiteral("tags")) {
+        const int preset = presetTags().indexOf(label);
+        if (preset >= 0) return preset;
+        // Custom tags share a rank and order A–Z by label text;
+        // untagged items always come last.
+        return label == QStringLiteral("No Tags")
+            ? int(presetTags().size()) + 1
+            : int(presetTags().size());
     }
     if (k == QStringLiteral("size")) {
         if (label == QStringLiteral("Folders")) return 0;
