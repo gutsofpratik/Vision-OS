@@ -54,6 +54,7 @@ GlassWindow {
     property string saveFormat: "jpg"
     property bool mirror: false
     property int burstCount: 1       // 1 = single photo | 5 | 10 | 20
+    property int burstIntervalMs: 0  // 0 fastest | 500 | 1000 | 2000
     property string effect: ""       // "" | mono | sepia | vivid
     function captureNow() {
         if (win.mode === "video") {
@@ -64,7 +65,8 @@ GlassWindow {
         if (win.burstCount > 1)
             Camera.captureBurst(win.selectedDevice, win.burstCount,
                                 parseInt(parts[0]), parseInt(parts[1]),
-                                win.mirror, win.saveFormat, win.effect)
+                                win.mirror, win.saveFormat, win.effect,
+                                win.burstIntervalMs)
         else
             Camera.captureStill(win.selectedDevice, parseInt(parts[0]),
                                 parseInt(parts[1]), win.mirror,
@@ -803,8 +805,25 @@ GlassWindow {
                                       { label: "20", value: "20" }]
                             value: String(win.burstCount)
                             onChanged: v => win.burstCount = parseInt(v) } }
+                    Item { width: parent.width; height: 34
+                           opacity: win.burstCount > 1 ? 1 : 0.45
+                        Text { text: qsTr("Burst Interval")
+                               color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassSegmented { equalWidths: false
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            options: [{ label: qsTr("Fastest"), value: "0" },
+                                      { label: "0.5s", value: "500" },
+                                      { label: "1s", value: "1000" },
+                                      { label: "2s", value: "2000" } ]
+                            value: String(win.burstIntervalMs)
+                            onChanged: v => win.burstIntervalMs = parseInt(v) } }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           text: qsTr("The shutter saves that many photos in a row to Pictures. Press Esc or the shutter to cancel — photos already saved stay.")
+                           text: qsTr("The shutter saves that many photos in a row to Pictures, spaced by the interval (Fastest is whatever the camera delivers). Press Esc or the shutter to cancel — photos already saved stay.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                     Item { width: parent.width; height: 34
@@ -981,6 +1000,11 @@ GlassWindow {
                    win.burstCount === 1 ? 5
                    : (win.burstCount === 5 ? 10
                       : (win.burstCount === 10 ? 20 : 1)) }
+    Shortcut { sequence: "Shift+B"; enabled: win.viewing === null
+               onActivated: win.burstIntervalMs =
+                   win.burstIntervalMs === 0 ? 500
+                   : (win.burstIntervalMs === 500 ? 1000
+                      : (win.burstIntervalMs === 1000 ? 2000 : 0)) }
     Shortcut { sequence: "E"; enabled: win.viewing === null
                onActivated: win.effect =
                    win.effect === "" ? "mono"
