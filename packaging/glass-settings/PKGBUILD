@@ -3,7 +3,7 @@
 # Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-settings
 pkgver=0.1.0
-pkgrel=11
+pkgrel=12
 pkgdesc="Vision OS Settings: System-Settings-like panes with search-to-row"
 arch=('x86_64')
 url="https://trykrafto.xyz"
@@ -24,7 +24,9 @@ depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'kscreen' 'libpulse'
          'flatpak' 'pacman-contrib' 'polkit' 'snapper' 'kdeconnect'
          'cups' 'upower' 'power-profiles-daemon' 'fwupd'
          'baloo' 'iproute2' 'openssh' 'pipewire' 'espeak-ng'
-         'vdirsyncer' 'wtype' 'libsecret' 'udisks2' 'firewalld')
+         'vdirsyncer' 'wtype' 'libsecret' 'udisks2' 'firewalld'
+         'curl' 'python' 'avahi' 'libnotify' 'geoclue' 'samba'
+         'nftables' 'cryptsetup' 'efibootmgr' 'procps-ng')
 optdepends=('whisper.cpp: dictation/live captions (whisper-cli)'
             'eviacam: head-pointer camera tracking')
 makedepends=('cmake' 'ninja')
