@@ -10,7 +10,7 @@ sudo pacman -S archiso
 cd ~/workspace/glass-os/iso
 ./scripts/check-prereqs.sh
 sudo ./build.sh
-sha256sum -c out/glassos-*.iso.sha256
+sha256sum -c out/visionos-*.iso.sha256
 ```
 
 ## 2. Boot in QEMU (on the build machine or Pratik's PC)
@@ -19,7 +19,7 @@ sha256sum -c out/glassos-*.iso.sha256
 qemu-system-x86_64 -enable-kvm -m 8192 -smp 4 \
   -cpu host -machine q35 \
   -device virtio-vga-gl -display gtk,gl=on \
-  -drive file=out/glassos-YYYY.MM.DD-x86_64.iso,format=raw,if=ide,readonly=on \
+  -drive file=out/visionos-YYYY.MM.DD-x86_64.iso,format=raw,if=ide,readonly=on \
   -boot d
 ```
 

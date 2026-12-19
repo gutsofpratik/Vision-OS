@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the Vision OS v0.1 live ISO with mkarchiso.
-# Arch host only, root required. Produces out/glassos-*.iso + .sha256.
+# Arch host only, root required. Produces out/visionos-*.iso + .sha256
+# (profile iso_name=visionos; glassos-*.iso accepted as legacy fallback).
 # VM-FIRST: test per docs/TESTING_VM.md. Never install to a main drive
 # from an unverified build; v0.1 has no installer by design.
 set -euo pipefail
@@ -40,7 +41,8 @@ echo "    work: $WORK"
 echo "    out:  $OUT"
 mkarchiso -v -w "$WORK" -o "$OUT" "$PROFILE_COPY"
 
-iso="$(ls -t "$OUT"/glassos-*.iso | head -1)"
+iso="$(ls -t "$OUT"/visionos-*.iso "$OUT"/glassos-*.iso 2>/dev/null | head -1 || true)"
+[[ -n "$iso" && -f "$iso" ]] || { echo "error: mkarchiso produced no visionos-*.iso (or legacy glassos-*.iso) in $OUT" >&2; ls -la "$OUT" >&2 || true; exit 1; }
 echo "==> Built: $iso"
 ( cd "$OUT" && sha256sum "$(basename "$iso")" > "$(basename "$iso").sha256" )
 echo "==> Checksum: $iso.sha256"

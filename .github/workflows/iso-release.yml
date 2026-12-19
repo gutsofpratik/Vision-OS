@@ -366,8 +366,8 @@ jobs:
         run: |
           export WORK="$GITHUB_WORKSPACE/work" OUT="$GITHUB_WORKSPACE/out"
           ./build.sh
-          iso="$(ls -t out/glassos-*.iso 2>/dev/null | head -1 || true)"
-          [ -n "$iso" ] && [ -f "$iso" ] || { echo "::error::build.sh produced no out/glassos-*.iso"; ls -la out/ || true; exit 1; }
+          iso="$(ls -t out/visionos-*.iso out/glassos-*.iso 2>/dev/null | head -1 || true)"
+          [ -n "$iso" ] && [ -f "$iso" ] || { echo "::error::build.sh produced no out/visionos-*.iso (or legacy glassos-*.iso)"; ls -la out/ || true; exit 1; }
           final="out/Vision-OS-$VERSION-x86_64.iso"
           mv "$iso" "$final"
           rm -f out/*.sha256
