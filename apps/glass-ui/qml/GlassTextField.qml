@@ -27,8 +27,14 @@ Rectangle {
     readonly property string _iconName: root.icon.length > 0 ? root.icon
                                         : root.search ? "search" : ""
     readonly property bool _hasIcon: root._iconName.length > 0
-    readonly property bool _showClear: root.clearButton && !root._empty
-                                       && root.enabled
+    // mac filled-field grammar (rask FilledTextField, MIT): the
+    // clear button appears only while the field holds text AND
+    // has focus or the pointer -- not permanently. Space stays
+    // reserved so text never jumps when it fades in.
+    readonly property bool _reserveClear: root.clearButton
+                                          && !root._empty && root.enabled
+    readonly property bool _showClear: root._reserveClear
+        && (input.activeFocus || hoverArea.containsMouse)
     signal accepted()
     // Edit-menu compat (Team7 polish8): GlassWindow's Edit fallback
     // calls these on the focused item; forward to the inner input.
@@ -80,7 +86,7 @@ Rectangle {
         id: input
         anchors.fill: parent
         anchors.leftMargin: root._hasIcon ? 30 : Theme.space10
-        anchors.rightMargin: root._showClear ? 28 : Theme.space10
+        anchors.rightMargin: root._reserveClear ? 28 : Theme.space10
         verticalAlignment: TextInput.AlignVCenter
         clip: true
         enabled: root.enabled

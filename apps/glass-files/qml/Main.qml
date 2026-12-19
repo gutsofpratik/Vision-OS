@@ -12,7 +12,12 @@ import GlassFiles
 // Drag-and-drop: DragHandler sources in every view, DropAreas on
 // pane backgrounds, folders, sidebar rows and breadcrumbs; internal
 // and external text/uri-list, Option-drag copies, same-volume moves,
-// other-volume copies. Spring-loaded folders: resting an accepted
+// other-volume copies. Tabs (Finder grammar; pattern cross-checked
+// against gelenmedya/rustyfiles tabs + rask TabStrip, both MIT --
+// concept port, no code copied): Ctrl+T new tab in the same place,
+// Ctrl+W close, Ctrl+Tab/Ctrl+Shift+Tab cycle, tab bar only with
+// 2+ tabs as on macOS; each tab remembers folder/Recents/tag/saved
+// search, filter and view mode. Spring-loaded folders: resting an accepted
 // drag over a folder/sidebar row/breadcrumb opens it after a delay
 // (SpringLoader), drag-leave or Escape cancels, Space opens at
 // once. macOS-first, no ribbon.
@@ -136,6 +141,64 @@ GlassWindow {
         dualPane = !dualPane
         Files.dualPane = dualPane
         if (!dualPane) activatePane(0)
+    }
+    // ---- Tabs ----
+    property var tabs: [null]
+    property int activeTab: 0
+    function tabSnapshot() {
+        const m = win.activeModel
+        return { title: win.folderTitle(), path: m.path,
+                 special: m.specialMode, tag: m.tagFilter,
+                 saved: m.activeSavedSearch, filter: m.filter,
+                 viewMode: m.viewMode }
+    }
+    function saveActiveTab() {
+        const copy = win.tabs.slice()
+        copy[win.activeTab] = win.tabSnapshot()
+        win.tabs = copy
+    }
+    function restoreTab(snap) {
+        if (!snap) return
+        const m = win.activeModel
+        m.viewMode = snap.viewMode
+        if (snap.special === "recents") m.showRecents()
+        else if (snap.special === "saved" && snap.saved.length > 0)
+            m.showSavedSearch(snap.saved)
+        else if (snap.tag.length > 0) m.showTag(snap.tag)
+        else if (snap.path.length > 0) m.navigate(snap.path)
+        searchField.text = snap.filter
+        m.filter = snap.filter
+    }
+    function newTab() {
+        win.saveActiveTab()
+        const copy = win.tabs.slice()
+        copy.splice(win.activeTab + 1, 0, win.tabSnapshot())
+        win.tabs = copy
+        win.activeTab = win.activeTab + 1
+    }
+    function switchTab(index) {
+        if (index === win.activeTab || index < 0
+                || index >= win.tabs.length) return
+        win.saveActiveTab()
+        win.activeTab = index
+        win.restoreTab(win.tabs[index])
+    }
+    function closeTab(index) {
+        if (win.tabs.length <= 1) return
+        win.saveActiveTab()
+        const copy = win.tabs.slice()
+        copy.splice(index, 1)
+        win.tabs = copy
+        if (index < win.activeTab) win.activeTab = win.activeTab - 1
+        else if (index === win.activeTab) {
+            win.activeTab = Math.min(index, copy.length - 1)
+            win.restoreTab(copy[win.activeTab])
+        }
+    }
+    function cycleTab(step) {
+        if (win.tabs.length <= 1) return
+        win.switchTab((win.activeTab + step + win.tabs.length)
+                      % win.tabs.length)
     }
     // One spring-loader for the window (see SpringLoader.qml):
     // folder rows/cells, sidebar rows and breadcrumbs arm it.
@@ -372,8 +435,76 @@ GlassWindow {
                     duration: Theme.springMs; easing.type: Easing.OutCubic } }
                 onTextChanged: win.activeModel.filter = text } }
     }
+    // Tab bar: only with 2+ tabs (macOS Finder), centred labels,
+    // active tab on the selection capsule, close x on hover,
+    // + at the trailing end.
+    Item { id: tabBar
+        anchors.top: toolbar.bottom
+        anchors.left: sidebar.right; anchors.leftMargin: 8
+        anchors.right: parent.right; anchors.rightMargin: 8
+        height: win.tabs.length > 1 ? 30 : 0
+        visible: height > 0
+        clip: true
+        Row { anchors.fill: parent; spacing: 4
+            Repeater { model: win.tabs
+                delegate: Rectangle { id: tabCell
+                    required property var modelData
+                    required property int index
+                    readonly property bool isActive:
+                        tabCell.index === win.activeTab
+                    width: Math.max(110, Math.min(210,
+                        (tabBar.width - 44) / win.tabs.length - 4))
+                    height: 26; y: 2; radius: 8
+                    color: tabCell.isActive ? Theme.selection
+                         : tabHover.hovered ? Theme.capsuleHover
+                                            : Theme.capsule
+                    Behavior on color {
+                        ColorAnimation { duration: Theme.hoverMs } }
+                    Text { anchors.centerIn: parent
+                        width: parent.width - 44
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        text: tabCell.isActive ? win.folderTitle()
+                              : (tabCell.modelData
+                                 ? tabCell.modelData.title : "")
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.callout
+                        font.weight: tabCell.isActive
+                                     ? Font.DemiBold : Font.Normal }
+                    Text { anchors.left: parent.left
+                        anchors.leftMargin: 7
+                        anchors.verticalCenter: parent.verticalCenter
+                        visible: tabHover.hovered
+                        text: "\u00d7"; color: Theme.muted
+                        font.family: Theme.font; font.pixelSize: 13
+                        MouseArea { anchors.fill: parent
+                            anchors.margins: -5
+                            onClicked: win.closeTab(tabCell.index) } }
+                    HoverHandler { id: tabHover }
+                    MouseArea { anchors.fill: parent; z: -1
+                        onClicked: win.switchTab(tabCell.index) }
+                    Accessible.role: Accessible.PageTab
+                    Accessible.name: tabCell.isActive
+                        ? win.folderTitle()
+                        : (tabCell.modelData
+                           ? tabCell.modelData.title : "")
+                    Accessible.selected: tabCell.isActive
+                    Accessible.onPressAction:
+                        win.switchTab(tabCell.index) } }
+            Rectangle { width: 26; height: 26; y: 2; radius: 8
+                color: plusHover.hovered ? Theme.capsuleHover
+                                         : Theme.capsule
+                Text { anchors.centerIn: parent; text: "+"
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: 15 }
+                HoverHandler { id: plusHover }
+                MouseArea { anchors.fill: parent
+                    onClicked: win.newTab() }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("New Tab")
+                Accessible.onPressAction: win.newTab() } } }
     Item { id: content
-        anchors.top: toolbar.bottom; anchors.bottom: pathBar.top
+        anchors.top: tabBar.bottom; anchors.bottom: pathBar.top
         anchors.bottomMargin: 6
         anchors.left: sidebar.right; anchors.leftMargin: 8
         anchors.right: info.visible ? info.left : parent.right
@@ -640,6 +771,10 @@ GlassWindow {
     GlassContextMenu { id: bgMenu
         model: [
             { label: qsTr("New Folder…"), id: "newfolder", shortcut: "Ctrl+Shift+N" },
+            { label: qsTr("New Tab"), id: "newtab", shortcut: "Ctrl+T" },
+            { label: qsTr("Close Tab"), id: "closetab", shortcut: "Ctrl+W",
+              enabled: win.tabs.length > 1,
+              why: qsTr("Only one tab is open") },
             { label: qsTr("Paste"), id: "paste", shortcut: "Ctrl+V",
               enabled: win.activeModel.clipboardHasFiles,
               why: qsTr("Copy a file first") },
@@ -673,6 +808,8 @@ GlassWindow {
               why: qsTr("Open Trash first") } ]
         onTriggered: (index, id) => {
             if (id === "newfolder") newFolderSheet.open()
+            else if (id === "newtab") win.newTab()
+            else if (id === "closetab") win.closeTab(win.activeTab)
             else if (id === "paste") { win.activeModel.pasteHere(); win.refreshOtherPane() }
             else if (id === "hidden") win.activeModel.showHidden = !win.activeModel.showHidden
             else if (id === "selectall") win.selectAll()
@@ -1574,6 +1711,11 @@ GlassWindow {
     // ---- Shortcuts ----
     Shortcut { sequence: "Ctrl+Shift+N"; onActivated: newFolderSheet.open() }
     Shortcut { sequence: "Ctrl+\\"; onActivated: win.toggleDualPane() }
+    Shortcut { sequence: "Ctrl+T"; onActivated: win.newTab() }
+    Shortcut { sequence: "Ctrl+W"; enabled: win.tabs.length > 1
+               onActivated: win.closeTab(win.activeTab) }
+    Shortcut { sequence: "Ctrl+Tab"; onActivated: win.cycleTab(1) }
+    Shortcut { sequence: "Ctrl+Shift+Tab"; onActivated: win.cycleTab(-1) }
     Shortcut { sequence: "Tab"; enabled: win.dualPane
         && !searchField.inputFocus && !quickLook.visible
         && !newFolderSheet.visible && !renameSheet.visible

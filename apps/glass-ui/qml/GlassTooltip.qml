@@ -1,10 +1,11 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 // Shared toolbar tooltip (video-study 29 P1: icon-only controls
-// had labels for Accessible only, nothing on hover). Frosted
-// menu-material pill with a small tail toward the anchor, shown
-// after Theme.tooltipDelayMs of steady hover, static (no glide --
-// glide is Dock grammar, toolbar tooltips just appear).
+// had labels for Accessible only, nothing on hover). macOS help
+// tag grammar (pattern studied in rask-project/rask HelpTag, MIT):
+// plain rounded tag, NO tail/beak, 11px label, +16/+8 padding,
+// shown after Theme.tooltipDelayMs of steady hover, static (no
+// glide -- glide is Dock grammar, toolbar tooltips just appear).
 // Usage: GlassTooltip { text: "Search"; shown: area.containsMouse }
 // Anchors itself centred above its parent; parent must not clip.
 Item {
@@ -36,9 +37,9 @@ Item {
         id: pill
         anchors.horizontalCenter: parent.horizontalCenter
         y: root.above ? -height - 10 : parent.height + 10
-        width: label.implicitWidth + 16
-        height: 24
-        radius: 8
+        width: Math.min(label.implicitWidth, 480) + 16
+        height: label.implicitHeight + 8
+        radius: 6
         color: Theme.menuGlass
         border.color: Theme.hairline
         border.width: 1
@@ -55,20 +56,9 @@ Item {
             text: root.text
             color: Theme.text
             font.family: Theme.font
-            font.pixelSize: Theme.callout
-        }
-        // Tail: rotated square in the same material, pointing down
-        // at the anchor control.
-        Rectangle {
-            anchors.horizontalCenter: parent.horizontalCenter
-            y: root.above ? parent.height - 5 : -3
-            width: 8; height: 8
-            rotation: 45
-            radius: 1
-            color: Theme.menuGlass
-            border.color: Theme.hairline
-            border.width: 1
-            z: -1
+            font.pixelSize: 11
+            elide: Text.ElideMiddle
+            width: Math.min(implicitWidth, 480)
         }
     }
 }
