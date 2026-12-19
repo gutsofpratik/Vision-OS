@@ -824,7 +824,9 @@ GlassWindow {
                        : (win.profileLight ? "#c92a2a" : "#ff7a72")
                    font.family: Theme.monoFont; font.pixelSize: Theme.subhead
                    anchors.verticalCenter: parent.verticalCenter }
-            Text { visible: win.statusText.length === 0 && win.width >= 780
+            Text { visible: win.statusText.length === 0
+                            && win.width >= 780
+                                + Math.max(0, win.tabs.length - 1) * 150
                             && (win.revision, win.tab && win.tab.cwd.length > 0)
                    text: (win.revision, win.tab) ? win.tab.cwd : ""
                    color: win.capsuleMuted
@@ -898,8 +900,16 @@ GlassWindow {
                                font.weight: tabPill.index === win.current
                                    ? Font.DemiBold : Font.Normal
                                elide: Text.ElideRight
+                               // Shrink with tab count: fixed
+                               // caps overflowed the clipped
+                               // capsule (left tabs unreachable)
+                               // at min width with 3+ tabs.
                                width: Math.min(implicitWidth,
-                                                win.width < 780 ? 76 : 130) }
+                                   Math.max(34, Math.min(
+                                       win.width < 780 ? 76 : 130,
+                                       (win.width - 380)
+                                           / Math.max(1, win.tabs.length)
+                                           - 40))) }
                         Rectangle { anchors.right: parent.right
                                     anchors.rightMargin: 3
                                     anchors.verticalCenter: parent.verticalCenter

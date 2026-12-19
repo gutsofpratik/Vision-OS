@@ -1102,8 +1102,8 @@ GlassWindow {
                                  || (win.view === "composers" && win.composersCache.length === 0))
                     icon: win.query.length > 0 ? "search"
                         : win.view === "genres" ? "tag"
-                        : win.view === "composers" ? "edit"
-                        : win.view === "artists" ? "users" : "music"
+                        : win.view === "composers" ? "pen"
+                        : win.view === "artists" ? "people" : "music"
                     title: win.query.length > 0 ? qsTr("No matches")
                          : win.view === "genres" ? qsTr("No genres yet")
                          : win.view === "composers" ? qsTr("No composers yet")

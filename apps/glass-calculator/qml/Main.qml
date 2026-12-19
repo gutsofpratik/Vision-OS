@@ -748,11 +748,12 @@ GlassWindow {
         property bool selected: false
         signal tapped()
         width: capText.implicitWidth + 22; height: 26; radius: 13
-        color: cap.selected ? Theme.selection
+        color: !cap.enabled ? Theme.disabledCapsule
+             : cap.selected ? Theme.selection
              : capArea.containsMouse ? Theme.capsuleHover : Theme.capsule
         border.color: cap.activeFocus ? Theme.accent : Theme.hairline
         border.width: cap.activeFocus ? 2 : 1
-        activeFocusOnTab: true
+        activeFocusOnTab: cap.enabled
         Keys.onSpacePressed: cap.activate()
         Keys.onReturnPressed: cap.activate()
         function activate() {
@@ -761,20 +762,22 @@ GlassWindow {
             else if (win.mode === "notes") notesEdit.forceActiveFocus()
             else keyCatcher.forceActiveFocus()
         }
-        scale: capArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
+        scale: capArea.pressed && cap.enabled && !Theme.reduceMotion
+               ? Theme.pressScale : 1
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : 80
             easing.type: Easing.OutCubic } }
         Text { id: capText; anchors.centerIn: parent; text: cap.label
-               color: cap.selected ? Theme.accentText : Theme.text
+               color: !cap.enabled ? Theme.disabledText
+                    : cap.selected ? Theme.accentText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: cap.selected ? Font.DemiBold : Font.Normal }
         MouseArea { id: capArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: cap.tapped() }
         Accessible.role: Accessible.Button; Accessible.name: cap.label
         Accessible.selected: cap.selected
-        Accessible.onPressAction: cap.activate()
+        Accessible.onPressAction: if (cap.enabled) cap.activate()
     }
 
     // ================= top bar =================
@@ -1338,10 +1341,15 @@ GlassWindow {
                                   && convertInput.text.trim().length > 0
                                   ? win.dangerText : Theme.muted
                            font.family: Theme.font; font.pixelSize: Theme.callout }
+                    // No result ("—": bad input / no rate) means
+                    // there is nothing to copy or keep; these used
+                    // to stay live and copy the dash itself.
                     CapsuleBtn { label: qsTr("Copy result")
+                                 enabled: win.convertResult !== "—"
                                  anchors.verticalCenter: parent.verticalCenter
                                  onTapped: Calc.copyText(win.convertResult + " " + win.toUnit) }
                     CapsuleBtn { label: qsTr("Add to history")
+                                 enabled: win.convertResult !== "—"
                                  anchors.verticalCenter: parent.verticalCenter
                                  onTapped: win.doConvert(true) } }
             }

@@ -302,7 +302,11 @@ GlassWindow {
                           onClicked: { refreshBtn.spin += 360
                                        About.refresh(); win.copied = false } }
             GlyphButton { glyph: win.copied ? "check" : "copy"
-                          label: qsTr("Copy report"); selected: win.copied
+                          // The check + wash are visual only; the
+                          // accessible name carries the outcome too.
+                          label: win.copied ? qsTr("Report copied")
+                                            : qsTr("Copy report")
+                          selected: win.copied
                           onClicked: { win.copied = About.copySummary()
                                        if (win.copied) copiedTimer.restart() } }
             GlyphButton { glyph: "download"

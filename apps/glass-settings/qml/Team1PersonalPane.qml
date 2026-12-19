@@ -1648,12 +1648,43 @@ Flickable {
                                                "#8e8e93"]
                                 delegate: Rectangle { id: sw
                                     required property string modelData
+                                    readonly property string colourName:
+                                        ({ "#0a84ff": qsTr("Blue"),
+                                           "#5e5ce6": qsTr("Indigo"),
+                                           "#bf5af2": qsTr("Purple"),
+                                           "#ff375f": qsTr("Pink"),
+                                           "#ff453a": qsTr("Red"),
+                                           "#ff9f0a": qsTr("Orange"),
+                                           "#ffd60a": qsTr("Yellow"),
+                                           "#30d158": qsTr("Green"),
+                                           "#64d2ff": qsTr("Teal"),
+                                           "#8e8e93": qsTr("Grey") })
+                                        [sw.modelData] || sw.modelData
                                     width: 24; height: 24; radius: 12
                                     color: sw.modelData
-                                    border.width: Theme.accent === sw.modelData
+                                    // Focus ring is accent + wider, so
+                                    // it never reads as the selected
+                                    // ring (text colour) or vice versa.
+                                    border.width: sw.activeFocus ? 3
+                                        : Theme.accent === sw.modelData
                                         ? 2 : 1
-                                    border.color: Theme.accent === sw.modelData
+                                    border.color: sw.activeFocus
+                                        ? Theme.accent
+                                        : Theme.accent === sw.modelData
                                         ? Theme.text : Theme.hairline
+                                    activeFocusOnTab: true
+                                    Keys.onSpacePressed: sw.pick()
+                                    Keys.onReturnPressed: sw.pick()
+                                    Keys.onEnterPressed: sw.pick()
+                                    function pick() {
+                                        Prefs.accent = sw.modelData
+                                        Theme.accent = sw.modelData }
+                                    Accessible.role: Accessible.RadioButton
+                                    Accessible.name: qsTr("Accent colour %1")
+                                        .arg(sw.colourName)
+                                    Accessible.checked:
+                                        Theme.accent === sw.modelData
+                                    Accessible.onPressAction: sw.pick()
                                     GlassIcon { anchors.centerIn: parent
                                         name: "check"; width: 12; height: 12
                                         // Dark check on pale swatches
@@ -1665,8 +1696,7 @@ Flickable {
                                                ? "#1c1c20" : "white"
                                         visible: Theme.accent === sw.modelData }
                                     MouseArea { anchors.fill: parent
-                                        onClicked: { Prefs.accent = sw.modelData
-                                                     Theme.accent = sw.modelData } } } } } }
+                                        onClicked: sw.pick() } } } } }
                     Item { width: parent.width; height: 48
                         Text { anchors.left: parent.left; anchors.leftMargin: 14
                                anchors.verticalCenter: parent.verticalCenter
@@ -2493,16 +2523,31 @@ Flickable {
                font.pixelSize: Theme.subhead }
         Item { visible: root.pane === "General" && root.sub.length > 0
                width: parent.width; implicitHeight: 30
-            Rectangle { width: 26; height: 26; radius: 13
+            Rectangle { id: helpBtn
+                        width: 26; height: 26; radius: 13
                         anchors.right: parent.right
-                        color: Theme.capsule
-                        border.color: Theme.hairline; border.width: 1
+                        color: helpArea.pressed ? Theme.selection
+                             : helpArea.containsMouse ? Theme.capsuleHover
+                                                      : Theme.capsule
+                        border.color: helpBtn.activeFocus ? Theme.accent
+                                                          : Theme.hairline
+                        border.width: helpBtn.activeFocus ? 2 : 1
+                        Behavior on color { ColorAnimation {
+                            duration: Theme.fadeMs } }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: root.helpOpen = !root.helpOpen
+                Keys.onReturnPressed: root.helpOpen = !root.helpOpen
+                Keys.onEnterPressed: root.helpOpen = !root.helpOpen
                 GlassIcon { anchors.centerIn: parent; name: "help"
-                       width: 15; height: 15; color: Theme.muted }
-                MouseArea { anchors.fill: parent
+                       width: 15; height: 15
+                       color: root.helpOpen ? Theme.accent : Theme.muted }
+                MouseArea { id: helpArea; anchors.fill: parent
+                            hoverEnabled: true
                             onClicked: root.helpOpen = !root.helpOpen }
                 Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Help") } }
+                Accessible.name: qsTr("Help")
+                Accessible.checked: root.helpOpen
+                Accessible.onPressAction: root.helpOpen = !root.helpOpen } }
         Text { visible: root.pane !== "General"
                width: parent.width; wrapMode: Text.WordWrap
             text: qsTr("Rows marked “backend pending” save your choice and take effect when that backend lands. Nothing here fakes a result.")

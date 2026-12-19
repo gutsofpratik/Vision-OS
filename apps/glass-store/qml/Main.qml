@@ -321,6 +321,15 @@ GlassWindow {
                             anchors.verticalCenter: parent.verticalCenter
                             width: 22; height: 22; radius: 11
                             color: clearArea.containsMouse ? Theme.hover : "transparent"
+                            border.width: activeFocus ? 2 : 0
+                            border.color: Theme.accent
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: { query.text = ""
+                                                   query.forceActiveFocus() }
+                            Keys.onReturnPressed: { query.text = ""
+                                                    query.forceActiveFocus() }
+                            Keys.onEnterPressed: { query.text = ""
+                                                   query.forceActiveFocus() }
                             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                             scale: clearArea.pressed && !Theme.reduceMotion
                                    ? Theme.pressScaleIcon : 1
@@ -334,6 +343,7 @@ GlassWindow {
                                 onClicked: { query.text = ""
                                              query.forceActiveFocus() } }
                     Accessible.role: Accessible.Button
+                    Accessible.focusable: true
                     Accessible.name: qsTr("Clear search")
                     Accessible.onPressAction: query.text = "" } }
             Item { width: 1; height: 10 }
@@ -586,6 +596,7 @@ GlassWindow {
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed: win.page = "categories"
                                     Keys.onReturnPressed: win.page = "categories"
+                                    Keys.onEnterPressed: win.page = "categories"
                                     border.width: heroBrowseBtn.activeFocus ? 2 : 0
                                     border.color: Theme.accent
                             Text { id: heroBtn; anchors.centerIn: parent

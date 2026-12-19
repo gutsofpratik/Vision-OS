@@ -86,6 +86,11 @@ GlassWindow {
     property string filter: ""
     property string format: ".zip"
     property bool encrypt: false
+    // Theme.danger as small text is ~3.6:1 on the light body
+    // (About/Calculator already carry this darker step); icons,
+    // fills and tints keep the token, text uses this.
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
     // Encryption follows the destination name the user actually
     // typed, not just the format picker.
     readonly property bool encryptable: {
@@ -269,7 +274,7 @@ GlassWindow {
                                                      win.extractNewFolder)) }
             Text { id: unsafeText; visible: Arc.unsafeCount > 0
                    width: parent.width; wrapMode: Text.Wrap
-                   color: Theme.danger; font.family: Theme.font
+                   color: win.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout
                    text: qsTr("%1 entr(ies) point outside the destination and block extraction.")
                          .arg(Arc.unsafeCount) }
@@ -347,7 +352,7 @@ GlassWindow {
                                        elide: Text.ElideMiddle
                                        text: row.modelData.name
                                        color: row.modelData.unsafe
-                                              ? Theme.danger : Theme.text
+                                              ? win.dangerText : Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
                                 Text { width: 130; height: 30
@@ -563,7 +568,7 @@ GlassWindow {
                           || (createPw.text.length > 0
                               && createPw2.text.length > 0
                               && createPw.text !== createPw2.text)
-                          ? Theme.danger : Theme.muted
+                          ? win.dangerText : Theme.muted
                    font.family: Theme.font
                    font.pixelSize: Theme.callout
                    text: !win.encryptable
@@ -595,7 +600,7 @@ GlassWindow {
                           } } }
         Text { id: createNote; width: parent.width; wrapMode: Text.Wrap
                color: Arc.destinationExists(destPath.text)
-                      ? Theme.danger : Theme.muted
+                      ? win.dangerText : Theme.muted
                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                font.family: Theme.font; font.pixelSize: Theme.callout
                text: Arc.destinationExists(destPath.text)
@@ -619,7 +624,7 @@ GlassWindow {
                 Text { width: parent.width - (Arc.busy ? 110 : 0)
                        wrapMode: Text.Wrap; maximumLineCount: 2
                        elide: Text.ElideRight; text: Arc.status
-                       color: Arc.isError ? Theme.danger : Theme.muted
+                       color: Arc.isError ? win.dangerText : Theme.muted
                        font.family: Theme.font; font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 GlassButton { label: qsTr("Cancel"); visible: Arc.busy
@@ -888,7 +893,7 @@ GlassWindow {
                 Text { visible: Arc.passwordError.length > 0
                        width: parent.width; wrapMode: Text.Wrap
                        horizontalAlignment: Text.AlignHCenter
-                       color: Theme.danger; font.family: Theme.font
+                       color: win.dangerText; font.family: Theme.font
                        font.pixelSize: Theme.callout
                        text: Arc.passwordError }
                 Item { width: 1; height: 4 }

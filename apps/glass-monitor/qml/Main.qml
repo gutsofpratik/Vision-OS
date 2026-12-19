@@ -1027,9 +1027,10 @@ GlassWindow {
                         height: 1; color: Theme.separator }
             Item { id: detailStrip; visible: win.detailVisible
                    width: parent.width; clip: true
-                   height: Math.min(win.tab === "disk" ? 124 : 92,
+                   height: Math.min(win.tab === "memory" ? 92 : 124,
                                     win.tab === "memory" ? memFlow.implicitHeight
-                        : win.tab === "energy" ? 46
+                        : win.tab === "energy"
+                          ? Math.max(46, thermalFlow.implicitHeight)
                         : diskFlow.implicitHeight)
                 Flow { id: memFlow; visible: win.tab === "memory"
                        anchors.left: parent.left; anchors.right: parent.right
@@ -1076,7 +1077,8 @@ GlassWindow {
                            font.pixelSize: Theme.callout; lineHeight: 1.25
                            text: Mon.batteryPresent ? Mon.batteryDetail
                                : qsTr("No battery or thermal sensors are reported on this machine. Energy per process is shown as CPU time.") }
-                    Flow { width: parent.width - (Mon.batteryPresent ? 532 : 476)
+                    Flow { id: thermalFlow
+                           width: parent.width - (Mon.batteryPresent ? 532 : 476)
                            anchors.verticalCenter: parent.verticalCenter
                            spacing: 14
                         Repeater { model: Mon.thermals

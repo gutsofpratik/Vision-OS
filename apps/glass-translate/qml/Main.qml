@@ -629,7 +629,7 @@ GlassWindow {
                                        height: 18
                                        opacity: win.sourceRoman.length > 0
                                                 && win.fromLang !== "en" ? 1 : 0
-                                       text: win.sourceRoman; color: Theme.accent
+                                       text: win.sourceRoman; color: Theme.accentText
                                        font.family: Theme.font; font.pixelSize: 14
                                        font.italic: true }
                                 // Language guess is offered, never
@@ -768,8 +768,6 @@ GlassWindow {
                                                height: Math.max(parent.height,
                                                    implicitHeight)
                                                readOnly: true
-                                               Accessible.role: Accessible.StaticText
-                                               Accessible.name: win.result
                                                Accessible.description: win.roman
                                                selectByMouse: true; textFormat: TextEdit.RichText
                                                text: win.resultRich
@@ -1007,7 +1005,7 @@ GlassWindow {
                                        : "" }
                             Text { width: parent.width; wrapMode: Text.Wrap
                                    visible: win.flashRevealed
-                                   color: Theme.accent; font.family: Theme.font
+                                   color: Theme.accentText; font.family: Theme.font
                                    font.pixelSize: 20
                                    Accessible.role: Accessible.StaticText
                                    Accessible.name: text

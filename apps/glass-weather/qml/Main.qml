@@ -1532,8 +1532,11 @@ GlassWindow {
                 Row { width: parent.width; spacing: 12; visible: win.hasData
                     GlassPanel { width: (parent.width - 12) / 2; height: 186
                                  radius: Theme.radiusCard
+                                 // White ink below: RT glass is
+                                 // light in light mode, so keep
+                                 // the opaque sky (hero grammar).
                                  color: Theme.reduceTransparency
-                                        ? Theme.glass
+                                        ? win.heroTop()
                                         : Qt.rgba(1,1,1,0.16)
                                  border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 16; width: parent.width - 32; spacing: 4
@@ -1586,8 +1589,11 @@ GlassWindow {
                                        : qsTr("Open-Meteo returned no air-quality data here.") } } }
                     GlassPanel { width: (parent.width - 12) / 2; height: 186
                                  radius: Theme.radiusCard
+                                 // White ink below: RT glass is
+                                 // light in light mode, so keep
+                                 // the opaque sky (hero grammar).
                                  color: Theme.reduceTransparency
-                                        ? Theme.glass
+                                        ? win.heroTop()
                                         : Qt.rgba(1,1,1,0.16)
                                  border.color: Qt.rgba(1,1,1,0.22)
                         Column { x: 12; y: 10; width: parent.width - 24
@@ -2402,7 +2408,9 @@ GlassWindow {
                             Text { width: parent.width
                                    horizontalAlignment: Text.AlignHCenter
                                    elide: Text.ElideRight
-                                   color: Qt.rgba(1,1,1,0.85)
+                                   color: Theme.reduceTransparency
+                                          ? Theme.muted
+                                          : Qt.rgba(1,1,1,0.85)
                                    font.family: Theme.font
                                    font.pixelSize: Theme.caption
                                    text: win.hasData

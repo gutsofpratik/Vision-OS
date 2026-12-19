@@ -398,22 +398,43 @@ GlassWindow {
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
                         GlassIcon { id: ejectBtn
+                            // Opacity, not visible: a hover-only
+                            // visible:false button can never take
+                            // keyboard focus. Eligible rows reserve
+                            // the slot (name width above), so the
+                            // label no longer shifts on hover.
                             visible: srow.modelData.kind === "volume"
                                      && srow.modelData.vol.removable
                                      && srow.modelData.vol.mounted
                                      && srow.modelData.vol.canUnmount
-                                     && (sideArea.containsMouse
-                                         || ejectArea.containsMouse)
+                            opacity: sideArea.containsMouse
+                                     || ejectArea.containsMouse
+                                     || ejectBtn.activeFocus ? 1 : 0
+                            Behavior on opacity { NumberAnimation {
+                                duration: Theme.fadeMs } }
+                            activeFocusOnTab: visible
+                            Keys.onSpacePressed: Disks.ejectVolume(
+                                srow.modelData.vol.device)
+                            Keys.onReturnPressed: Disks.ejectVolume(
+                                srow.modelData.vol.device)
                             anchors.right: parent.right
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
                             name: "eject"; width: 14; height: 14
                             color: ejectArea.containsMouse
+                                   || ejectBtn.activeFocus
                                    ? Theme.text : Theme.muted
+                            Rectangle { anchors.fill: parent
+                                        anchors.margins: -3; radius: 7
+                                        color: "transparent"
+                                        visible: ejectBtn.activeFocus
+                                        border.width: 2
+                                        border.color: Theme.accent }
                             MouseArea { id: ejectArea
                                         anchors.fill: parent
                                         anchors.margins: -7
                                         hoverEnabled: true
+                                        enabled: ejectBtn.opacity > 0.01
                                         onClicked:
                                             Disks.ejectVolume(
                                                 srow.modelData.vol.device) }

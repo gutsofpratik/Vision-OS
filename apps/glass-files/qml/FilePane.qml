@@ -133,7 +133,8 @@ Item {
             color: root.active ? Theme.text : Theme.muted
             font.family: Theme.font; font.pixelSize: Theme.fontSize
             font.weight: root.active ? Font.DemiBold : Font.Normal
-            elide: Text.ElideRight; width: parent.width * 0.45 }
+            elide: Text.ElideRight
+            width: Math.max(0, parent.width * 0.45 - 28) }
         Text { anchors.right: parent.right; anchors.rightMargin: 14
             anchors.left: parent.left; anchors.leftMargin: parent.width * 0.5
             anchors.verticalCenter: parent.verticalCenter

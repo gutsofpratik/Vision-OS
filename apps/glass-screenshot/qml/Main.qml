@@ -55,14 +55,25 @@ GlassWindow {
         if (!dest) return
         // The grab is of the whole stage: keep the floating markup
         // capsule and any open label field out of the saved copy.
+        // Saving while the Crop tool is up must also hide the crop
+        // overlay/bar, or the dim, handles and size pill are baked
+        // into the annotated copy (applyCrop already hides them).
         win.contentItem.forceActiveFocus()
         markupCapsule.visible = false
         textField.visible = false
+        cropOverlay.visible = false
+        cropBar.visible = false
         stage.grabToImage(function(result) {
             markupCapsule.visible = Qt.binding(
                 function() { return markupCapsule.opacity > 0.01 })
             textField.visible = Qt.binding(
                 function() { return win.textDraft !== null })
+            cropOverlay.visible = Qt.binding(
+                function() { return win.tool === "crop"
+                                    && Shot.lastFile.length > 0 })
+            cropBar.visible = Qt.binding(
+                function() { return win.tool === "crop"
+                                    && Shot.lastFile.length > 0 })
             toolSeg.forceActiveFocus()
             var ok = result.saveToFile(dest)
             Shot.noteSaved(dest, ok)

@@ -1959,7 +1959,9 @@ GlassWindow {
                                    font.family: Theme.font
                                    font.pixelSize: Theme.largeTitle
                                    font.weight: Font.DemiBold } }
-                        Text { width: parent.width; elide: Text.ElideRight
+                        // Wrap, never elide: at minimum width the
+                        // elided tail was the save status itself.
+                        Text { width: parent.width; wrapMode: Text.Wrap
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                text: qsTr("Edited %1  ·  %2  ·  %3 words  ·  %4 characters%5")

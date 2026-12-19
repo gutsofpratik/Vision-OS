@@ -832,8 +832,11 @@ GlassWindow {
                                        ? Theme.selection : Theme.off
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
+                                // Theme.text, not accent: a selected
+                                // chip's fill IS accent, so an accent
+                                // focus ring was invisible on it.
                                 border.color: sleepDayChip.activeFocus
-                                              ? Theme.accent : Theme.hairline
+                                              ? Theme.text : Theme.hairline
                                 border.width: sleepDayChip.activeFocus ? 2 : 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayShort[parent.index]
@@ -895,7 +898,7 @@ GlassWindow {
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
                                 border.color: sleepEditChip.activeFocus
-                                              ? Theme.accent : Theme.hairline
+                                              ? Theme.text : Theme.hairline
                                 border.width: sleepEditChip.activeFocus ? 2 : 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayNames[parent.index]
@@ -1116,7 +1119,7 @@ GlassWindow {
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } }
                                 border.color: editDayChip.activeFocus
-                                              ? Theme.accent : Theme.hairline
+                                              ? Theme.text : Theme.hairline
                                 border.width: editDayChip.activeFocus ? 2 : 1
                                 Text { anchors.centerIn: parent
                                        text: win.dayShort[parent.index]
@@ -1748,7 +1751,7 @@ GlassWindow {
                             Keys.onDeletePressed: Clock.removeTimerRecent(
                                 recentChip.modelData.seconds,
                                 recentChip.modelData.label)
-                            width: recentText.implicitWidth + 44
+                            width: Math.min(recentText.implicitWidth, 220) + 44
                             height: 30; radius: 15
                             color: win.timerRunning
                                    ? Theme.disabledCapsule

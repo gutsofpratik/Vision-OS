@@ -1381,9 +1381,10 @@ GlassWindow {
                                .arg(win.wordCount()).arg(editor.text.length)
                                .arg(editor.text.length
                                     ? editor.text.split("\n").length : 0) }
-                    Text { visible: editor.selectionEnd
+                    Text { id: selText
+                           visible: editor.selectionEnd
                                         > editor.selectionStart
-                           color: Theme.accent; font.family: Theme.font
+                           color: Theme.accentText; font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            text: qsTr("%1 selected")
                                .arg(editor.selectionEnd
@@ -1418,8 +1419,12 @@ GlassWindow {
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            elide: Text.ElideRight
+                           // Subtract every visible sibling +
+                           // its spacing, or the selection
+                           // count pushed status off-row.
                            width: Math.max(60, parent.width
                                - countsText.width - lineColText.width
+                               - (selText.visible ? selText.width + 16 : 0)
                                - (langText.visible ? langText.width + 16 : 0)
                                - (formatText.visible ? formatText.width + 16 : 0)
                                - 32)

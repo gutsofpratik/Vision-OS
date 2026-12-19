@@ -434,7 +434,7 @@ GlassPanel {
                 Repeater { model: root.currentTags
                     delegate: Rectangle { id: chip
                         required property string modelData
-                        width: Math.min(chipText.implicitWidth + 30,
+                        width: Math.min(chipText.implicitWidth + 34,
                                         parent.width); height: 24
                         radius: height / 2
                         activeFocusOnTab: true

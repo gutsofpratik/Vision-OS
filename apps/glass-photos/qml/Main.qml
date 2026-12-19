@@ -2240,8 +2240,27 @@ GlassWindow {
                                             chipName.implicitWidth + 40,
                                             panelCol.width)
                                         color: Theme.capsule
-                                        border.width: 1
-                                        border.color: Theme.hairline
+                                        border.width: personChip.activeFocus
+                                                      ? 2 : 1
+                                        border.color: personChip.activeFocus
+                                                      ? Theme.accent
+                                                      : Theme.hairline
+                                        // Whole chip untags: it must be
+                                        // reachable without a mouse too.
+                                        activeFocusOnTab: true
+                                        Keys.onSpacePressed: personChip.remove()
+                                        Keys.onReturnPressed: personChip.remove()
+                                        Keys.onEnterPressed: personChip.remove()
+                                        function remove() {
+                                            Photos.untagPeople(
+                                                [win.current || win.selected],
+                                                personChip.modelData.id) }
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: qsTr(
+                                            "Remove %1 from this photo")
+                                            .arg(personChip.modelData.name)
+                                        Accessible.onPressAction:
+                                            personChip.remove()
                                         Text { id: chipName
                                                anchors.left: parent.left
                                                anchors.leftMargin: 11
@@ -2261,13 +2280,7 @@ GlassWindow {
                                                name: "x"; width: 12; height: 12
                                                color: Theme.muted }
                                         MouseArea { anchors.fill: parent
-                                            Accessible.role: Accessible.Button
-                                            Accessible.name: qsTr(
-                                                "Remove %1 from this photo")
-                                                .arg(personChip.modelData.name)
-                                            onClicked: Photos.untagPeople(
-                                                [win.current || win.selected],
-                                                personChip.modelData.id) } }
+                                            onClicked: personChip.remove() } }
                                 }
                             }
                             Text {
@@ -2462,7 +2475,9 @@ GlassWindow {
                                         text: Photos.liveTextText
                                         color: Theme.text
                                         selectionColor: Theme.accent
-                                        selectedTextColor: "white"
+                                        // Ink, not white: pale accents
+                                        // (yellow/teal) wash white out.
+                                        selectedTextColor: Theme.accentInk
                                         font.family: Theme.font
                                         font.pixelSize: Theme.fontSize
                                         Accessible.role: Accessible.EditableText

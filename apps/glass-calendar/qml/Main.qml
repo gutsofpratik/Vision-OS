@@ -2214,7 +2214,30 @@ GlassWindow {
                                     text: win.editorType === "reminder" ? qsTr("Title") : qsTr("New Event")
                                     color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.title3
                                     font.weight: Font.DemiBold } }
-                            Rectangle { width: 110; height: 26; radius: Theme.radiusRow; color: calPickArea.containsMouse ? Theme.selection : Theme.capsule
+                            Rectangle { id: calPick; width: 110; height: 26; radius: Theme.radiusRow
+                                color: calPickArea.containsMouse ? Theme.selection : Theme.capsule
+                                border.color: calPick.activeFocus ? Theme.accent : "transparent"
+                                border.width: calPick.activeFocus ? 2 : 0
+                                objectName: "localFocus"
+                                activeFocusOnTab: win.editorType === "event"
+                                function open() {
+                                    if (win.editorType !== "event") return
+                                    win.openPicker(calPick, "editorColor",
+                                        win.calendars.map(function(c) {
+                                            return { label: c.name, value: c.key,
+                                                     hex: c.hex } })) }
+                                Keys.onSpacePressed: calPick.open()
+                                Keys.onReturnPressed: calPick.open()
+                                Accessible.role: Accessible.Button
+                                Accessible.name: win.editorType === "reminder"
+                                    ? qsTr("Reminders")
+                                    : qsTr("Calendar: %1").arg(
+                                          win.calendars.filter(
+                                              function(c) {
+                                                  return c.key
+                                                      === win.editorColor
+                                              })[0].name)
+                                Accessible.onPressAction: calPick.open()
                                 Row { anchors.centerIn: parent; spacing: 5
                                     Rectangle { width: 9; height: 9; radius: 4.5
                                         anchors.verticalCenter: parent.verticalCenter
@@ -2224,14 +2247,13 @@ GlassWindow {
                                                : win.calendars.filter(function(c){return c.key===win.editorColor})[0].name
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     GlassIcon { name: "chevron-down"; width: 11; height: 11
+                                        visible: win.editorType === "event"
                                         anchors.verticalCenter: parent.verticalCenter; color: Theme.muted } }
                                 MouseArea { id: calPickArea; anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: win.openPicker(calPickArea.parent,
-                                        "editorColor",
-                                        win.calendars.map(function(c) {
-                                            return { label: c.name, value: c.key,
-                                                     hex: c.hex } })) } } }
+                                    enabled: win.editorType === "event"
+                                    onClicked: { calPick.forceActiveFocus()
+                                                 calPick.open() } } } }
                         Rectangle { width: parent.width; height: 1; color: Theme.separator }
                         Item { width: parent.width; height: 24
                             visible: win.editorType === "event"
@@ -2259,7 +2281,17 @@ GlassWindow {
                     width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
                     height: evCol.implicitHeight + 24
                     Column { id: evCol; anchors.fill: parent; anchors.margins: 12; spacing: 8
-                        Item { width: parent.width; height: 24
+                        Item { id: dateHead; width: parent.width; height: 24
+                            objectName: "localFocus"; activeFocusOnTab: true
+                            Keys.onSpacePressed:
+                                win.dateFieldsOpen = !win.dateFieldsOpen
+                            Keys.onReturnPressed:
+                                win.dateFieldsOpen = !win.dateFieldsOpen
+                            Rectangle { anchors.fill: parent
+                                anchors.margins: -3; radius: Theme.radiusRow
+                                color: "transparent"
+                                border.color: Theme.accent; border.width: 2
+                                visible: dateHead.activeFocus }
                             Row { width: parent.width
                                 Text { width: parent.width - 150
                                     elide: Text.ElideRight
@@ -2274,9 +2306,15 @@ GlassWindow {
                                           : win.fmt12(evStart.text) + " – " + win.fmt12(evEnd.text)
                                     color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout } }
                             MouseArea { anchors.fill: parent
-                                onClicked: win.dateFieldsOpen = !win.dateFieldsOpen }
+                                onClicked: { dateHead.forceActiveFocus()
+                                    win.dateFieldsOpen
+                                        = !win.dateFieldsOpen } }
                             Accessible.role: Accessible.Button
-                            Accessible.name: qsTr("Edit date and time") }
+                            Accessible.name: qsTr("Edit date and time")
+                            Accessible.description: win.dateFieldsOpen
+                                ? qsTr("Expanded") : qsTr("Collapsed")
+                            Accessible.onPressAction:
+                                win.dateFieldsOpen = !win.dateFieldsOpen }
                         Item { width: parent.width; clip: true
                             height: win.dateFieldsOpen ? 70 : 0
                             Behavior on height { NumberAnimation {
@@ -2326,8 +2364,13 @@ GlassWindow {
                                 elide: Text.ElideRight
                                 text: qsTr("Time Zone"); color: Theme.text
                                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                            Rectangle { width: 150; height: 26; radius: Theme.radiusRow
+                            Rectangle { id: insTz; width: 150; height: 26; radius: Theme.radiusRow
                                 color: insTzArea.containsMouse ? Theme.selection : Theme.capsule
+                                border.color: insTz.activeFocus ? Theme.accent : "transparent"
+                                border.width: insTz.activeFocus ? 2 : 0
+                                objectName: "localFocus"; activeFocusOnTab: true
+                                Keys.onSpacePressed: win.openTzPicker(insTz)
+                                Keys.onReturnPressed: win.openTzPicker(insTz)
                                 Text { anchors.centerIn: parent
                                     text: Calendar.timeZoneLabel(win.editingTzid)
                                     color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
@@ -2335,9 +2378,14 @@ GlassWindow {
                                     horizontalAlignment: Text.AlignHCenter }
                                 MouseArea { id: insTzArea; anchors.fill: parent
                                     hoverEnabled: true
-                                    onClicked: win.openTzPicker(insTzArea.parent) }
+                                    onClicked: { insTz.forceActiveFocus()
+                                                 win.openTzPicker(insTz) } }
                                 Accessible.role: Accessible.Button
-                                Accessible.name: qsTr("Time Zone") } }
+                                Accessible.name: qsTr("Time Zone: %1")
+                                    .arg(Calendar.timeZoneLabel(
+                                             win.editingTzid))
+                                Accessible.onPressAction:
+                                    win.openTzPicker(insTz) } }
                         Text { width: parent.width; wrapMode: Text.Wrap
                             visible: win.tzNote().length > 0
                             text: win.tzNote()
@@ -2357,7 +2405,24 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: pickRow.modelData.label; color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow; color: pickArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { id: pickTrigger; width: 150; height: 26; radius: Theme.radiusRow
+                                    color: pickArea.containsMouse ? Theme.selection : Theme.capsule
+                                    border.color: pickTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.width: pickTrigger.activeFocus ? 2 : 0
+                                    objectName: "localFocus"; activeFocusOnTab: true
+                                    function open() {
+                                        win.openPicker(pickTrigger,
+                                            pickRow.modelData.prop,
+                                            win.pickerOpts(
+                                                pickRow.modelData.opts)) }
+                                    Keys.onSpacePressed: pickTrigger.open()
+                                    Keys.onReturnPressed: pickTrigger.open()
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("%1: %2")
+                                        .arg(pickRow.modelData.label)
+                                        .arg(win[pickRow.modelData.prop])
+                                    Accessible.onPressAction:
+                                        pickTrigger.open()
                                     Text { anchors.centerIn: parent
                                         text: win[pickRow.modelData.prop]
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
@@ -2365,9 +2430,9 @@ GlassWindow {
                                         horizontalAlignment: Text.AlignHCenter }
                                     MouseArea { id: pickArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.openPicker(pickArea.parent,
-                                            pickRow.modelData.prop,
-                                            win.pickerOpts(pickRow.modelData.opts)) } } } }
+                                        onClicked: {
+                                            pickTrigger.forceActiveFocus()
+                                            pickTrigger.open() } } } } }
                         // Repeat detail: interval, weekly days,
                         // monthly mode, end condition, summary,
                         // skipped occurrences, edit scope.
@@ -2379,7 +2444,25 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Every"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow; color: intervalArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { id: intervalTrigger; width: 150; height: 26; radius: Theme.radiusRow
+                                    color: intervalArea.containsMouse ? Theme.selection : Theme.capsule
+                                    border.color: intervalTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.width: intervalTrigger.activeFocus ? 2 : 0
+                                    objectName: "localFocus"; activeFocusOnTab: true
+                                    function open() {
+                                        win.openPicker(intervalTrigger,
+                                            "repeatInterval",
+                                            [1,2,3,4,6,8,12].map(
+                                                function(n) {
+                                                    return { label: "" + n,
+                                                             value: n } })) }
+                                    Keys.onSpacePressed: intervalTrigger.open()
+                                    Keys.onReturnPressed: intervalTrigger.open()
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Repeat every: %1")
+                                        .arg(win.repeatInterval)
+                                    Accessible.onPressAction:
+                                        intervalTrigger.open()
                                     Text { anchors.centerIn: parent
                                         text: win.repeatInterval + " "
                                             + (win.repeatChoice === "Daily" ? qsTr("day(s)")
@@ -2389,10 +2472,10 @@ GlassWindow {
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: intervalArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.openPicker(intervalArea.parent,
-                                            "repeatInterval",
-                                            [1,2,3,4,6,8,12].map(function(n) {
-                                                return { label: "" + n, value: n } })) } } }
+                                        onClicked: {
+                                            intervalTrigger
+                                                .forceActiveFocus()
+                                            intervalTrigger.open() } } } }
                             Row { width: parent.width; spacing: 4
                                   visible: win.repeatChoice === "Weekly"
                                 Repeater { model: win.weekdayCodes
@@ -2406,6 +2489,28 @@ GlassWindow {
                                         color: dayChip.on ? win.calRed
                                        : dayChipArea.containsMouse ? Theme.selection
                                                                    : Theme.hover
+                                        border.color: dayChip.activeFocus
+                                                      ? Theme.accent
+                                                      : "transparent"
+                                        border.width: dayChip.activeFocus
+                                                      ? 2 : 0
+                                        objectName: "localFocus"
+                                        activeFocusOnTab: true
+                                        function toggle() {
+                                            var days = win.repeatByDay.slice()
+                                            var i = days.indexOf(
+                                                dayChip.modelData)
+                                            if (i >= 0) days.splice(i, 1)
+                                            else days.push(dayChip.modelData)
+                                            // Keep Mon..Sun order for a
+                                            // stable rule.
+                                            win.repeatByDay
+                                                = win.weekdayCodes.filter(
+                                                    function(c) {
+                                                        return days.indexOf(c)
+                                                               >= 0 }) }
+                                        Keys.onSpacePressed: dayChip.toggle()
+                                        Keys.onReturnPressed: dayChip.toggle()
                                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                         Text { anchors.centerIn: parent
                                             text: ["M","T","W","T","F","S","S"][dayChip.index]
@@ -2416,16 +2521,13 @@ GlassWindow {
                                             anchors.fill: parent
                                             hoverEnabled: true
                                             onClicked: {
-                                                var days = win.repeatByDay.slice()
-                                                var i = days.indexOf(dayChip.modelData)
-                                                if (i >= 0) days.splice(i, 1)
-                                                else days.push(dayChip.modelData)
-                                                // Keep Mon..Sun order for a stable rule.
-                                                win.repeatByDay = win.weekdayCodes.filter(
-                                                    function(c) { return days.indexOf(c) >= 0 }) } }
+                                                dayChip.forceActiveFocus()
+                                                dayChip.toggle() } }
                                         Accessible.role: Accessible.CheckBox
                                         Accessible.name: dayChip.modelData
-                                        Accessible.checked: dayChip.on } } }
+                                        Accessible.checked: dayChip.on
+                                        Accessible.onPressAction:
+                                            dayChip.toggle() } } }
                             Row { width: parent.width
                                   visible: win.repeatChoice === "Monthly"
                                 Text { width: parent.width - 150; height: 26
@@ -2433,31 +2535,65 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Monthly on"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow; color: monthlyArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { id: monthlyTrigger; width: 150; height: 26; radius: Theme.radiusRow
+                                    color: monthlyArea.containsMouse ? Theme.selection : Theme.capsule
+                                    border.color: monthlyTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.width: monthlyTrigger.activeFocus ? 2 : 0
+                                    objectName: "localFocus"; activeFocusOnTab: true
+                                    function open() {
+                                        win.openPicker(monthlyTrigger,
+                                            "monthlyMode",
+                                            [{ label: qsTr("Same date"),
+                                               value: "date" },
+                                             { label: qsTr("Nth weekday"),
+                                               value: "weekday" }]) }
+                                    Keys.onSpacePressed: monthlyTrigger.open()
+                                    Keys.onReturnPressed: monthlyTrigger.open()
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Monthly on")
+                                    Accessible.onPressAction:
+                                        monthlyTrigger.open()
                                     Text { anchors.centerIn: parent
                                         text: win.monthlyMode === "weekday"
                                               ? qsTr("Nth weekday") : qsTr("Same date")
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: monthlyArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.openPicker(monthlyArea.parent,
-                                            "monthlyMode",
-                                            [{ label: qsTr("Same date"), value: "date" },
-                                             { label: qsTr("Nth weekday"), value: "weekday" }]) } } }
+                                        onClicked: {
+                                            monthlyTrigger
+                                                .forceActiveFocus()
+                                            monthlyTrigger.open() } } } }
                             Row { width: parent.width
                                 Text { width: parent.width - 150; height: 26
                                     verticalAlignment: Text.AlignVCenter
                                     elide: Text.ElideRight
                                     text: qsTr("Ends"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow; color: endsArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { id: endsTrigger; width: 150; height: 26; radius: Theme.radiusRow
+                                    color: endsArea.containsMouse ? Theme.selection : Theme.capsule
+                                    border.color: endsTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.width: endsTrigger.activeFocus ? 2 : 0
+                                    objectName: "localFocus"; activeFocusOnTab: true
+                                    function open() {
+                                        win.openPicker(endsTrigger,
+                                            "repeatEnd",
+                                            win.pickerOpts(
+                                                ["Never", "On date",
+                                                 "After"])) }
+                                    Keys.onSpacePressed: endsTrigger.open()
+                                    Keys.onReturnPressed: endsTrigger.open()
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Repeat ends: %1")
+                                        .arg(win.repeatEnd)
+                                    Accessible.onPressAction:
+                                        endsTrigger.open()
                                     Text { anchors.centerIn: parent; text: win.repeatEnd
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: endsArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.openPicker(endsArea.parent,
-                                            "repeatEnd",
-                                            win.pickerOpts(["Never", "On date", "After"])) } } }
+                                        onClicked: {
+                                            endsTrigger.forceActiveFocus()
+                                            endsTrigger.open() } } } }
                             Row { width: parent.width; spacing: 6
                                   visible: win.repeatEnd !== "Never"
                                 Field { id: insRepeatUntil; width: 130
@@ -2568,7 +2704,10 @@ GlassWindow {
                                     Text { text: evDate.text === Calendar.today
                                                ? qsTr("Today")
                                                : Calendar.dateLabel(evDate.text, "d MMM yyyy")
-                                        color: "#ff6482"; font.family: Theme.font; font.pixelSize: Theme.callout } }
+                                        // #ff6482 is ~2.6:1 as 12px text on
+                                        // light capsule; deeper pink there.
+                                        color: Theme.dark ? "#ff6482" : "#c2183f"
+                                        font.family: Theme.font; font.pixelSize: Theme.callout } }
                                 GlassToggle { on: win.remDateOn
                                     onToggled: value => win.remDateOn = value } }
                             Rectangle { width: parent.width; height: 1; color: Theme.separator }
@@ -2587,8 +2726,13 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Time Zone"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 150; height: 26; radius: Theme.radiusRow
+                                Rectangle { id: remTz; width: 150; height: 26; radius: Theme.radiusRow
                                     color: remTzArea.containsMouse ? Theme.selection : Theme.capsule
+                                    border.color: remTz.activeFocus ? Theme.accent : "transparent"
+                                    border.width: remTz.activeFocus ? 2 : 0
+                                    objectName: "localFocus"; activeFocusOnTab: true
+                                    Keys.onSpacePressed: win.openTzPicker(remTz)
+                                    Keys.onReturnPressed: win.openTzPicker(remTz)
                                     Text { anchors.centerIn: parent
                                         text: Calendar.timeZoneLabel(win.editingTzid)
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
@@ -2596,9 +2740,14 @@ GlassWindow {
                                         horizontalAlignment: Text.AlignHCenter }
                                     MouseArea { id: remTzArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.openTzPicker(remTzArea.parent) }
+                                        onClicked: { remTz.forceActiveFocus()
+                                                     win.openTzPicker(remTz) } }
                                     Accessible.role: Accessible.Button
-                                    Accessible.name: qsTr("Time Zone") } }
+                                    Accessible.name: qsTr("Time Zone: %1")
+                                        .arg(Calendar.timeZoneLabel(
+                                                 win.editingTzid))
+                                    Accessible.onPressAction:
+                                        win.openTzPicker(remTz) } }
                             Text { width: parent.width; wrapMode: Text.Wrap
                                 visible: win.tzNote().length > 0
                                 text: win.tzNote()
@@ -2611,14 +2760,34 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Repeat"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 110; height: 26; radius: Theme.radiusRow; color: remRepeatArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { id: remRepeatTrigger; width: 110; height: 26; radius: Theme.radiusRow
+                                    color: remRepeatArea.containsMouse ? Theme.selection : Theme.capsule
+                                    border.color: remRepeatTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.width: remRepeatTrigger.activeFocus ? 2 : 0
+                                    objectName: "localFocus"; activeFocusOnTab: true
+                                    function open() {
+                                        win.openPicker(remRepeatTrigger,
+                                            "remRepeat",
+                                            win.pickerOpts(
+                                                ["Never","Daily","Weekly",
+                                                 "Monthly","Yearly"])) }
+                                    Keys.onSpacePressed:
+                                        remRepeatTrigger.open()
+                                    Keys.onReturnPressed:
+                                        remRepeatTrigger.open()
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Repeat: %1")
+                                        .arg(win.remRepeat)
+                                    Accessible.onPressAction:
+                                        remRepeatTrigger.open()
                                     Text { anchors.centerIn: parent; text: win.remRepeat
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: remRepeatArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.openPicker(remRepeatArea.parent,
-                                            "remRepeat",
-                                            win.pickerOpts(["Never","Daily","Weekly","Monthly","Yearly"])) } } }
+                                        onClicked: {
+                                            remRepeatTrigger
+                                                .forceActiveFocus()
+                                            remRepeatTrigger.open() } } } }
                             Row { spacing: 6; width: parent.width
                                   visible: win.remRepeat !== "Never"
                                 GlassIcon { name: "repeat"; width: 13; height: 13
@@ -2653,14 +2822,34 @@ GlassWindow {
                                     elide: Text.ElideRight
                                     text: qsTr("Priority"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 110; height: 26; radius: Theme.radiusRow; color: remPrioArea.containsMouse ? Theme.selection : Theme.capsule
+                                Rectangle { id: remPrioTrigger; width: 110; height: 26; radius: Theme.radiusRow
+                                    color: remPrioArea.containsMouse ? Theme.selection : Theme.capsule
+                                    border.color: remPrioTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.width: remPrioTrigger.activeFocus ? 2 : 0
+                                    objectName: "localFocus"; activeFocusOnTab: true
+                                    function open() {
+                                        win.openPicker(remPrioTrigger,
+                                            "remPriority",
+                                            win.pickerOpts(
+                                                ["None","Low","Medium",
+                                                 "High"])) }
+                                    Keys.onSpacePressed:
+                                        remPrioTrigger.open()
+                                    Keys.onReturnPressed:
+                                        remPrioTrigger.open()
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Priority: %1")
+                                        .arg(win.remPriority)
+                                    Accessible.onPressAction:
+                                        remPrioTrigger.open()
                                     Text { anchors.centerIn: parent; text: win.remPriority
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout }
                                     MouseArea { id: remPrioArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.openPicker(remPrioArea.parent,
-                                            "remPriority",
-                                            win.pickerOpts(["None","Low","Medium","High"])) } } }
+                                        onClicked: {
+                                            remPrioTrigger
+                                                .forceActiveFocus()
+                                            remPrioTrigger.open() } } } }
                             Rectangle { width: parent.width; height: 1; color: Theme.separator }
                             Row { width: parent.width
                                 Text { width: parent.width - 54; height: 26
@@ -2951,12 +3140,19 @@ GlassWindow {
                         Rectangle { id: sw; required property var modelData
                             width: 30; height: 30; radius: 15
                             color: sw.modelData.hex
-                            border.color: win.editorColor === sw.modelData.key
+                            border.color: sw.activeFocus ? Theme.accent
+                                          : win.editorColor === sw.modelData.key
                                           ? Theme.text
                                           : swArea.containsMouse ? Theme.accent
                                                                  : Theme.hairline
-                            border.width: win.editorColor === sw.modelData.key
+                            border.width: sw.activeFocus
+                                          || win.editorColor === sw.modelData.key
                                           || swArea.containsMouse ? 2 : 1
+                            objectName: "localFocus"; activeFocusOnTab: true
+                            Keys.onSpacePressed:
+                                win.editorColor = sw.modelData.key
+                            Keys.onReturnPressed:
+                                win.editorColor = sw.modelData.key
                             GlassIcon { anchors.centerIn: parent; name: "check"
                                    visible: win.editorColor === sw.modelData.key
                                    width: 14; height: 14
@@ -2965,9 +3161,15 @@ GlassWindow {
                                           ? "#1c1c20" : "white" }
                             MouseArea { id: swArea; anchors.fill: parent
                                         hoverEnabled: true
-                                        onClicked: win.editorColor = sw.modelData.key }
+                                        onClicked: { sw.forceActiveFocus()
+                                            win.editorColor
+                                                = sw.modelData.key } }
                             Accessible.role: Accessible.Button
-                            Accessible.name: sw.modelData.name } }
+                            Accessible.name: sw.modelData.name
+                            Accessible.selected:
+                                win.editorColor === sw.modelData.key
+                            Accessible.onPressAction:
+                                win.editorColor = sw.modelData.key } }
                     Text { anchors.verticalCenter: parent.verticalCenter
                            text: win.calendars.filter(function(c) {
                                return c.key === win.editorColor })[0].name
@@ -3041,9 +3243,15 @@ GlassWindow {
                         text: qsTr("Time Zone"); color: Theme.text
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
-                    Rectangle { width: 230; height: 26; radius: Theme.radiusRow
+                    Rectangle { id: sheetTz; width: 230; height: 26; radius: Theme.radiusRow
                         color: sheetTzArea.containsMouse
                                ? Theme.selection : Theme.capsule
+                        border.color: sheetTz.activeFocus ? Theme.accent
+                                                          : "transparent"
+                        border.width: sheetTz.activeFocus ? 2 : 0
+                        objectName: "localFocus"; activeFocusOnTab: true
+                        Keys.onSpacePressed: win.openTzPicker(sheetTz)
+                        Keys.onReturnPressed: win.openTzPicker(sheetTz)
                         Text { anchors.centerIn: parent
                             text: Calendar.timeZoneLabel(win.editingTzid)
                             color: Theme.text; font.family: Theme.font
@@ -3052,9 +3260,13 @@ GlassWindow {
                             horizontalAlignment: Text.AlignHCenter }
                         MouseArea { id: sheetTzArea; anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: win.openTzPicker(sheetTzArea.parent) }
+                            onClicked: { sheetTz.forceActiveFocus()
+                                         win.openTzPicker(sheetTz) } }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Time Zone") } }
+                        Accessible.name: qsTr("Time Zone: %1")
+                            .arg(Calendar.timeZoneLabel(win.editingTzid))
+                        Accessible.onPressAction:
+                            win.openTzPicker(sheetTz) } }
                 Text { width: parent.width; wrapMode: Text.Wrap
                     visible: win.tzNote().length > 0
                     text: win.tzNote()
@@ -3067,9 +3279,18 @@ GlassWindow {
                         text: qsTr("Alert"); color: Theme.text
                         font.family: Theme.font
                         font.pixelSize: Theme.fontSize }
-                    Rectangle { width: 180; height: 26; radius: Theme.radiusRow
+                    Rectangle { id: sheetAlert; width: 180; height: 26; radius: Theme.radiusRow
                         color: sheetAlertArea.containsMouse
                                ? Theme.selection : Theme.capsule
+                        border.color: sheetAlert.activeFocus ? Theme.accent
+                                                             : "transparent"
+                        border.width: sheetAlert.activeFocus ? 2 : 0
+                        objectName: "localFocus"; activeFocusOnTab: true
+                        function open() {
+                            win.openPicker(sheetAlert, "alertChoice",
+                                win.pickerOpts(win.alertOptions)) }
+                        Keys.onSpacePressed: sheetAlert.open()
+                        Keys.onReturnPressed: sheetAlert.open()
                         Text { anchors.centerIn: parent
                             text: win.alertChoice
                             color: Theme.text; font.family: Theme.font
@@ -3078,11 +3299,12 @@ GlassWindow {
                             horizontalAlignment: Text.AlignHCenter }
                         MouseArea { id: sheetAlertArea; anchors.fill: parent
                             hoverEnabled: true
-                            onClicked: win.openPicker(sheetAlertArea.parent,
-                                "alertChoice",
-                                win.pickerOpts(win.alertOptions)) }
+                            onClicked: { sheetAlert.forceActiveFocus()
+                                         sheetAlert.open() } }
                         Accessible.role: Accessible.Button
-                        Accessible.name: qsTr("Alert") }
+                        Accessible.name: qsTr("Alert: %1")
+                            .arg(win.alertChoice)
+                        Accessible.onPressAction: sheetAlert.open() }
                     Text { width: parent.width - 254
                         anchors.verticalCenter: parent.verticalCenter
                         wrapMode: Text.Wrap
@@ -3184,7 +3406,26 @@ GlassWindow {
                             width: parent.width; height: 34; radius: Theme.radiusRow
                             color: acctCalArea.containsMouse ? Theme.hover
                                                              : Theme.capsule
-                            border.color: Theme.hairline; border.width: 1
+                            border.color: acctCal.activeFocus
+                                          ? Theme.accent : Theme.hairline
+                            border.width: acctCal.activeFocus ? 2 : 1
+                            objectName: "localFocus"; activeFocusOnTab: true
+                            Keys.onSpacePressed:
+                                Calendar.setDefaultCalendar(
+                                    acctCal.modelData.href)
+                            Keys.onReturnPressed:
+                                Calendar.setDefaultCalendar(
+                                    acctCal.modelData.href)
+                            Accessible.role: Accessible.Button
+                            Accessible.name: acctCal.modelData.name
+                            Accessible.description:
+                                qsTr("Make default calendar")
+                            Accessible.selected:
+                                Calendar.defaultCalendarHref
+                                === acctCal.modelData.href
+                            Accessible.onPressAction:
+                                Calendar.setDefaultCalendar(
+                                    acctCal.modelData.href)
                             Rectangle { width: 12; height: 12; radius: 6
                                 anchors.left: parent.left; anchors.leftMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
@@ -3211,8 +3452,9 @@ GlassWindow {
                                          === acctCal.modelData.href }
                             MouseArea { id: acctCalArea; anchors.fill: parent
                                 hoverEnabled: true
-                                onClicked: Calendar.setDefaultCalendar(
-                                               acctCal.modelData.href) } } } }
+                                onClicked: { acctCal.forceActiveFocus()
+                                    Calendar.setDefaultCalendar(
+                                        acctCal.modelData.href) } } } } }
                 Column { width: parent.width; spacing: 6
                          visible: Calendar.conflicts.length > 0
                     SectionLabel { text: qsTr("Sync conflicts — changed here and on the server") }
@@ -3256,7 +3498,7 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            text: win.icsStatus.length > 0 ? win.icsStatus
                                : qsTr("Export writes every event (recurrence included) to the file above and never overwrites — a taken name takes the next number. Import adds the file's events as local copies; duplicates are skipped.")
-                           color: win.icsFailed ? Theme.danger : Theme.muted
+                           color: win.icsFailed ? win.calRedText : Theme.muted
                            font.family: Theme.font
                            font.pixelSize: Theme.caption; lineHeight: 1.3 } }
                 Row { width: parent.width; spacing: 8

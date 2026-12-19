@@ -880,11 +880,19 @@ GlassWindow {
                            font.family: Theme.font
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold }
-                    GlassSegmented { equalWidths: false
+                    GlassSegmented { id: modeSeg; equalWidths: false
                         options: [{ label: qsTr("Photo"), value: "photo" },
                                   { label: qsTr("Video"), value: "video" }]
                         value: win.mode
-                        onChanged: function(v) { win.setMode(v) } }
+                        onChanged: function(v) {
+                            win.setMode(v)
+                            // setMode refuses to leave Video while
+                            // recording; the segmented already
+                            // committed its own value, so rebind or
+                            // it shows Photo over a live recording.
+                            modeSeg.value = Qt.binding(
+                                function() { return win.mode })
+                        } }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            text: qsTr("Video records to Pictures with the microphone when one is present (video only otherwise). It needs the live preview; mirror and effects apply to photos only. Press V to switch mode, P to pause or resume a recording.")
                            color: Theme.muted; font.family: Theme.font
@@ -1395,15 +1403,26 @@ GlassWindow {
                onActivated: win.skipViewer(10000) }
     Shortcut { sequence: "M"; enabled: win.viewingVideo
                onActivated: Camera.setViewerMuted(!Camera.viewerMuted) }
+    // Arrow shortcuts must not steal keys from a focused seek /
+    // volume slider (Left/Right there scrub, Up/Down set level);
+    // everywhere else in the viewer they step / adjust as before.
     Shortcut { sequence: "Up"; enabled: win.viewingVideo
+                   && win.roleOf(win.activeFocusItem)
+                      !== Accessible.Slider
                onActivated: win.setViewerVolume(
                    Camera.viewerVolume + 0.1) }
     Shortcut { sequence: "Down"; enabled: win.viewingVideo
+                   && win.roleOf(win.activeFocusItem)
+                      !== Accessible.Slider
                onActivated: win.setViewerVolume(
                    Camera.viewerVolume - 0.1) }
     Shortcut { sequence: "Left"; enabled: win.viewing !== null
+                   && win.roleOf(win.activeFocusItem)
+                      !== Accessible.Slider
                onActivated: win.stepViewing(-1) }
     Shortcut { sequence: "Right"; enabled: win.viewing !== null
+                   && win.roleOf(win.activeFocusItem)
+                      !== Accessible.Slider
                onActivated: win.stepViewing(1) }
     Shortcut { sequence: "G"; enabled: win.viewing === null
                onActivated: win.showGrid = !win.showGrid }

@@ -1668,7 +1668,12 @@ GlassWindow {
                                                         Keys.onEnterPressed:
                                                             Reminders.toggleFlag(remRow.modelData.id)
                                                 GlassIcon { anchors.centerIn: parent
-                                                       name: "star"
+                                                       // Flag, not star:
+                                                       // the action, the
+                                                       // Flagged list and
+                                                       // the inspector all
+                                                       // use the flag glyph.
+                                                       name: "flag"
                                                        weight: remRow.modelData.flagged
                                                                ? "fill" : "bold"
                                                        width: 16; height: 16

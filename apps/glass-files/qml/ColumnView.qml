@@ -419,7 +419,7 @@ Item {
                         Repeater { model: root.previewTags
                             delegate: Rectangle { id: chip
                                 required property string modelData
-                                width: Math.min(chipText.implicitWidth + 30, 220)
+                                width: Math.min(chipText.implicitWidth + 34, 220)
                                 height: 24
                                 radius: height / 2
                                 activeFocusOnTab: true
