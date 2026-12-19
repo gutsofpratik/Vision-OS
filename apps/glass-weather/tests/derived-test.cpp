@@ -279,6 +279,121 @@ int main(int argc, char** argv) {
             "age clock skew");
     checkEq(cacheAgeLabel(0, now), QString(), "age unknown");
 
+    // Hourly outlooks: UV protection window, temp/feels extremes,
+    // peak gust, fog/frost risk, rain start — missing fields skip.
+    QVariantList hours{
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("Now")},
+                    {QStringLiteral("temp"), 18.0},
+                    {QStringLiteral("feels"), 17.0},
+                    {QStringLiteral("uv"), 1.0},
+                    {QStringLiteral("wind"), 10.0},
+                    {QStringLiteral("gust"), 20.0},
+                    {QStringLiteral("windDir"), 90.0},
+                    {QStringLiteral("dewPoint"), 9.0},
+                    {QStringLiteral("humidity"), 55},
+                    {QStringLiteral("visibilityKm"), 20.0},
+                    {QStringLiteral("precipProb"), 10},
+                    {QStringLiteral("precip"), 0.0}},
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("13:00")},
+                    {QStringLiteral("temp"), 27.0},
+                    {QStringLiteral("feels"), 29.0},
+                    {QStringLiteral("uv"), 7.5},
+                    {QStringLiteral("wind"), 18.0},
+                    {QStringLiteral("gust"), 44.0},
+                    {QStringLiteral("windDir"), 225.0},
+                    {QStringLiteral("dewPoint"), 15.0},
+                    {QStringLiteral("humidity"), 48},
+                    {QStringLiteral("visibilityKm"), 18.0},
+                    {QStringLiteral("precipProb"), 20},
+                    {QStringLiteral("precip"), 0.0}},
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("16:00")},
+                    {QStringLiteral("temp"), 24.0},
+                    {QStringLiteral("feels"), 24.0},
+                    {QStringLiteral("uv"), 3.2},
+                    {QStringLiteral("precipProb"), 65},
+                    {QStringLiteral("precip"), 0.4}},
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("05:00")},
+                    {QStringLiteral("temp"), -1.0},
+                    {QStringLiteral("feels"), -4.0},
+                    {QStringLiteral("uv"), -1.0},
+                    {QStringLiteral("dewPoint"), -1.5},
+                    {QStringLiteral("humidity"), 97},
+                    {QStringLiteral("visibilityKm"), 0.4},
+                    {QStringLiteral("precipProb"), 5},
+                    {QStringLiteral("precip"), 0.0}}};
+    UvOutlook uv = uvOutlook(hours);
+    checkNear(uv.peak, 7.5, 1e-9, "uv peak");
+    checkEq(uv.peakLabel, QStringLiteral("13:00"), "uv peak label");
+    checkEq(uv.protectFrom, QStringLiteral("13:00"), "uv protect from");
+    checkEq(uv.protectUntil, QStringLiteral("16:00"), "uv protect until");
+    check(uv.hoursAtLeast3 == 2 && uv.hoursAtLeast6 == 1,
+          "uv protection hours");
+    check(!uvOutlook(QVariantList{}).peak, "uv outlook empty absent");
+    TempOutlook to = tempOutlook(hours);
+    checkNear(to.minTempC, -1.0, 1e-9, "temp outlook min");
+    checkEq(to.maxLabel, QStringLiteral("13:00"), "temp outlook max label");
+    checkNear(to.maxFeelsC, 29.0, 1e-9, "feels outlook max");
+    WindOutlook wo = windOutlook(hours);
+    checkNear(wo.peakGustKmh, 44.0, 1e-9, "peak gust");
+    checkEq(wo.peakGustCompass, QStringLiteral("SW"), "peak gust compass");
+    checkNear(wo.peakWindKmh, 18.0, 1e-9, "peak sustained wind");
+    FogOutlook fo = fogOutlook(hours);
+    checkNear(fo.minVisibilityKm, 0.4, 1e-9, "fog min visibility");
+    checkEq(fo.word, QStringLiteral("High fog risk"), "fog high risk");
+    check(fogOutlook(QVariantList{}).word.isEmpty(),
+          "fog no data no word");
+    FrostOutlook fro = frostOutlook(hours);
+    checkEq(fro.word, QStringLiteral("Frost likely"), "frost likely");
+    checkEq(fro.minLabel, QStringLiteral("05:00"), "frost label");
+    RainStart rs = rainStart(hours);
+    check(rs.inHours == 2 && rs.label == QStringLiteral("16:00"),
+          "rain start first likely hour");
+    check(rainStart(QVariantList{}).inHours == -1, "rain start none");
+
+    // Pollen bands + dominant type; all-absent stays absent.
+    checkEq(pollenCategory(0), QStringLiteral("None"), "pollen none");
+    checkEq(pollenCategory(5), QStringLiteral("Low"), "pollen low");
+    checkEq(pollenCategory(30), QStringLiteral("Moderate"),
+            "pollen moderate");
+    checkEq(pollenCategory(100), QStringLiteral("High"), "pollen high");
+    checkEq(pollenCategory(500), QStringLiteral("Very high"),
+            "pollen very high");
+    check(pollenCategory(-1).isEmpty(), "pollen missing empty");
+    PollenReading pr = dominantPollen(QVariantMap{
+        {QStringLiteral("Grass"), 42.0},
+        {QStringLiteral("Birch"), 3.0}});
+    check(pr.type == QStringLiteral("Grass")
+              && pr.category == QStringLiteral("Moderate"),
+          "dominant pollen");
+    check(!dominantPollen(QVariantMap{}).value,
+          "pollen absent outside coverage");
+
+    // Place comparison: delta vs selected, no-data rows honest.
+    QVariantList places{
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("Pune")},
+                    {QStringLiteral("hasData"), true},
+                    {QStringLiteral("temp"), 30.0},
+                    {QStringLiteral("condition"),
+                     QStringLiteral("Clear sky")},
+                    {QStringLiteral("hi"), 33.0},
+                    {QStringLiteral("lo"), 19.0}},
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("London")},
+                    {QStringLiteral("nickname"),
+                     QStringLiteral("Work")},
+                    {QStringLiteral("hasData"), true},
+                    {QStringLiteral("temp"), 12.0}},
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("Nowhere")},
+                    {QStringLiteral("hasData"), false}}};
+    QVariantList rows = placeComparison(places, 0);
+    check(rows.size() == 3, "comparison row count");
+    checkNear(rows.at(1).toMap().value(QStringLiteral("deltaC"))
+                  .toDouble(),
+              -18.0, 1e-9, "comparison delta vs selected");
+    checkEq(rows.at(1).toMap().value(QStringLiteral("name")).toString(),
+            QStringLiteral("Work"), "comparison nickname wins");
+    check(!rows.at(2).toMap().contains(QStringLiteral("tempC")),
+          "comparison no-data row has no temp");
+
     std::printf("derived: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

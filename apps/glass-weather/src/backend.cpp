@@ -1,4 +1,5 @@
 #include "backend.h"
+#include "astro.h"
 #include "derived.h"
 #include "maptiles.h"
 #include "placeorder.h"
@@ -64,7 +65,22 @@
 //     precipPeakProb/precipPeakLabel/precipFirstLikely/
 //     precipNext24Mm/precipWetHours, weekWarmestDay/weekColdestDay/
 //     weekWettestDay/weekAvgHi/weekAvgLo/weekPrecipMm.
-//   hourly entries also carry precip (mm), feels (°C), humidity (%).
+//   hourly entries also carry precip (mm), feels (°C), humidity (%),
+//     uv (-1 when omitted), wind/gust (km/h), windDir (°),
+//     dewPoint (°C), visibilityKm (-1 when omitted).
+//   Computed at fetch time (src/astro.*, place-local, labelled
+//     approximate in the UI): civil/nautical/astro dawn+dusk,
+//     goldenMorning/Evening, blueMorning/Evening, polarState
+//     ("" | polar-day | polar-night), nightKind, moonName,
+//     moonIllum (%), moonAge (days), moonrise/moonset (absent
+//     when the moon does not rise/set that day), moonNote,
+//     nextFullMoon/nextNewMoon (approx dates).
+//   Hourly outlooks (src/derived.*): uvPeak/uvPeakLabel/
+//     uvProtectFrom/uvProtectUntil, tempMin24/tempMax24 (+labels),
+//     feelsMin24/feelsMax24, gustPeak24 (+label/compass),
+//     fogRisk, frostRisk, rainStartLabel/rainStartInHours.
+//   pollenType/pollenValue/pollenCategory from the air-quality
+//     call (CAMS, Europe only; absent elsewhere, never "none").
 namespace {
 // WMO weather codes as returned by Open-Meteo.
 QString conditionFor(int code) {
@@ -228,6 +244,9 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
     QJsonArray hApparent = hourly.value(QStringLiteral("apparent_temperature")).toArray();
     QJsonArray hPrecip = hourly.value(QStringLiteral("precipitation")).toArray();
     QJsonArray hGust = hourly.value(QStringLiteral("wind_gusts_10m")).toArray();
+    QJsonArray hTemp = hourly.value(QStringLiteral("temperature_2m")).toArray();
+    QJsonArray hProb = hourly.value(QStringLiteral("precipitation_probability")).toArray();
+    QJsonArray hVis = hourly.value(QStringLiteral("visibility")).toArray();
     const int end = qMin(start + 24, int(hTime.size()));
     int thunderAt = -1, hailAt = -1;
     double maxGust = p.value(QStringLiteral("gusts")).toDouble();
@@ -359,6 +378,61 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
                            "use sunscreen.")
                 .arg(uv, 0, 'f', 1),
             QStringLiteral("Today"), source, false);
+    }
+    // Frost / fog / rain-soon advisories from the same forecast
+    // (derived, not official — the source line says so). These are
+    // advisory severity, so they never trigger a notification.
+    double minTemp = 1e9; QString minTempWhen;
+    double minVisKm = -1; QString minVisWhen;
+    int rainSoonAt = -1;
+    for (int i = start; i < end; ++i) {
+        if (!hTemp.at(i).isNull() && at(hTemp, i) < minTemp) {
+            minTemp = at(hTemp, i);
+            minTempWhen = timeOf(hTime.at(i).toString());
+        }
+        if (i < hVis.size() && !hVis.at(i).isNull()) {
+            double km = hVis.at(i).toDouble() / 1000.0;
+            if (minVisKm < 0 || km < minVisKm) {
+                minVisKm = km;
+                minVisWhen = timeOf(hTime.at(i).toString());
+            }
+        }
+        if (rainSoonAt < 0 && i - start <= 3 && i > start
+            && at(hProb, i) >= 70.0)
+            rainSoonAt = i;
+    }
+    if (minTemp <= 0.0) {
+        alerts << makeAlert(
+            idFor("frost"),
+            minTemp <= -3.0 ? QStringLiteral("warning")
+                            : QStringLiteral("advisory"),
+            QStringLiteral("Frost expected"),
+            QStringLiteral("Forecast temperature falls to %1. "
+                           "Protect tender plants and expect icy "
+                           "patches on untreated surfaces.")
+                .arg(alertTemp(minTemp, fahrenheit)),
+            minTempWhen, source, false);
+    }
+    if (minVisKm >= 0.0 && minVisKm < 0.5
+        && !(visKm >= 0.0 && visKm < 0.2)) {
+        alerts << makeAlert(
+            idFor("fog-forecast"), QStringLiteral("advisory"),
+            QStringLiteral("Fog expected"),
+            QStringLiteral("Forecast visibility drops to about %1. "
+                           "Allow extra time travelling.")
+                .arg(weatherunits::formatElevation(
+                    minVisKm * 1000.0, distanceUnit)),
+            minVisWhen, source, false);
+    }
+    if (rainSoonAt >= 0
+        && p.value(QStringLiteral("precip")).toDouble() <= 0.0) {
+        alerts << makeAlert(
+            idFor("rain-soon"), QStringLiteral("advisory"),
+            QStringLiteral("Rain likely soon"),
+            QStringLiteral("Precipitation chance reaches %1% within "
+                           "the next few hours.")
+                .arg(int(at(hProb, rainSoonAt))),
+            timeOf(hTime.at(rainSoonAt).toString()), source, false);
     }
     sortAlerts(alerts);
     return alerts;
@@ -780,7 +854,9 @@ void WeatherBackend::fetchForecastNow(int index) {
                                   "precipitation_probability,dew_point_2m,"
                                   "visibility,apparent_temperature,"
                                   "precipitation,wind_gusts_10m,"
-                                  "pressure_msl,relative_humidity_2m"));
+                                  "pressure_msl,relative_humidity_2m,"
+                                  "uv_index,wind_speed_10m,"
+                                  "wind_direction_10m,cloud_cover"));
     q.addQueryItem(QStringLiteral("daily"),
                    QStringLiteral("weather_code,temperature_2m_max,"
                                   "temperature_2m_min,sunrise,sunset,"
@@ -875,6 +951,10 @@ void WeatherBackend::fetchForecastNow(int index) {
         QJsonArray hFeels = hourly.value(QStringLiteral("apparent_temperature")).toArray();
         QJsonArray hHumidity = hourly.value(QStringLiteral("relative_humidity_2m")).toArray();
         QJsonArray hPressure = hourly.value(QStringLiteral("pressure_msl")).toArray();
+        QJsonArray hUv = hourly.value(QStringLiteral("uv_index")).toArray();
+        QJsonArray hWind = hourly.value(QStringLiteral("wind_speed_10m")).toArray();
+        QJsonArray hGustH = hourly.value(QStringLiteral("wind_gusts_10m")).toArray();
+        QJsonArray hWindDir = hourly.value(QStringLiteral("wind_direction_10m")).toArray();
         QString hourKey = nowIso.left(13); // "yyyy-MM-ddTHH"
         int start = 0;
         for (int i = 0; i < hTime.size(); ++i)
@@ -893,6 +973,16 @@ void WeatherBackend::fetchForecastNow(int index) {
                 {QStringLiteral("precip"), at(hPrecip, i)},
                 {QStringLiteral("feels"), at(hFeels, i)},
                 {QStringLiteral("humidity"), int(at(hHumidity, i))},
+                {QStringLiteral("uv"),
+                 i < hUv.size() && !hUv.at(i).isNull()
+                     ? hUv.at(i).toDouble() : -1.0},
+                {QStringLiteral("wind"), at(hWind, i)},
+                {QStringLiteral("gust"), at(hGustH, i)},
+                {QStringLiteral("windDir"), at(hWindDir, i)},
+                {QStringLiteral("dewPoint"), at(hDew, i)},
+                {QStringLiteral("visibilityKm"),
+                 i < hVis.size() && !hVis.at(i).isNull()
+                     ? hVis.at(i).toDouble() / 1000.0 : -1.0},
                 {QStringLiteral("isDay"), at(hDay, i, 1) > 0.5}};
         }
         p[QStringLiteral("hourly")] = hours;
@@ -1021,6 +1111,82 @@ void WeatherBackend::fetchForecastNow(int index) {
             setOpt("weekAvgHi", week.avgHiC);
             setOpt("weekAvgLo", week.avgLoC);
             setOpt("weekPrecipMm", week.totalPrecipMm);
+            // Hourly outlooks from the same next-24 h list.
+            UvOutlook uvOut = uvOutlook(hours);
+            setOpt("uvPeak", uvOut.peak);
+            p[QStringLiteral("uvPeakLabel")] = uvOut.peakLabel;
+            p[QStringLiteral("uvProtectFrom")] = uvOut.protectFrom;
+            p[QStringLiteral("uvProtectUntil")] = uvOut.protectUntil;
+            TempOutlook tempOut = tempOutlook(hours);
+            setOpt("tempMin24", tempOut.minTempC);
+            setOpt("tempMax24", tempOut.maxTempC);
+            p[QStringLiteral("tempMin24Label")] = tempOut.minLabel;
+            p[QStringLiteral("tempMax24Label")] = tempOut.maxLabel;
+            setOpt("feelsMin24", tempOut.minFeelsC);
+            setOpt("feelsMax24", tempOut.maxFeelsC);
+            WindOutlook windOut = windOutlook(hours);
+            setOpt("gustPeak24", windOut.peakGustKmh);
+            p[QStringLiteral("gustPeak24Label")] =
+                windOut.peakGustLabel;
+            p[QStringLiteral("gustPeak24Compass")] =
+                windOut.peakGustCompass;
+            p[QStringLiteral("fogRisk")] = fogOutlook(hours).word;
+            p[QStringLiteral("frostRisk")] = frostOutlook(hours).word;
+            RainStart rain = rainStart(hours);
+            p[QStringLiteral("rainStartInHours")] = rain.inHours;
+            p[QStringLiteral("rainStartLabel")] = rain.label;
+            // Astronomy for the place-local day (src/astro.*):
+            // twilight phases, golden/blue hour, polar day/night,
+            // moon phase + moonrise/moonset. Computed, labelled
+            // approximate; absent crossings stay absent.
+            QDate localDate = QDate::fromString(
+                p.value(QStringLiteral("updated")).toString().left(10),
+                QStringLiteral("yyyy-MM-dd"));
+            const int utcOffset =
+                p.value(QStringLiteral("utcOffset")).toInt();
+            auto setStr = [&p](const char* key, const QString& v) {
+                if (v.isEmpty()) p.remove(QString::fromLatin1(key));
+                else p[QString::fromLatin1(key)] = v;
+            };
+            weatherastro::SunDay sun = weatherastro::sunDay(
+                localDate, lat, lon, utcOffset);
+            if (sun.valid) {
+                setStr("civilDawn", sun.civilDawn);
+                setStr("civilDusk", sun.civilDusk);
+                setStr("nauticalDawn", sun.nauticalDawn);
+                setStr("nauticalDusk", sun.nauticalDusk);
+                setStr("astroDawn", sun.astroDawn);
+                setStr("astroDusk", sun.astroDusk);
+                setStr("goldenMorning", sun.goldenMorning);
+                setStr("goldenEvening", sun.goldenEvening);
+                setStr("blueMorning", sun.blueMorning);
+                setStr("blueEvening", sun.blueEvening);
+                setStr("polarState", sun.polar);
+                setStr("nightKind", sun.nightKind);
+                p[QStringLiteral("astroDaylightMinutes")] =
+                    sun.daylightMinutes;
+            }
+            weatherastro::MoonDay moon = weatherastro::moonDay(
+                localDate, lat, lon, utcOffset);
+            if (moon.valid) {
+                p[QStringLiteral("moonName")] = moon.phase.name;
+                p[QStringLiteral("moonIllum")] =
+                    qRound(moon.phase.illumination * 100.0);
+                p[QStringLiteral("moonAge")] = moon.phase.ageDays;
+                p[QStringLiteral("moonDistanceKm")] =
+                    moon.phase.distanceKm;
+                setStr("moonrise", moon.moonrise);
+                setStr("moonset", moon.moonset);
+                setStr("moonNote",
+                       moon.alwaysUp
+                           ? QStringLiteral("Moon stays up all day")
+                           : moon.alwaysDown
+                                 ? QStringLiteral(
+                                       "Moon stays below the horizon today")
+                                 : QString());
+                p[QStringLiteral("nextFullMoon")] = moon.nextFullMoon;
+                p[QStringLiteral("nextNewMoon")] = moon.nextNewMoon;
+            }
         }
         QVariantList merged =
             derivedAlerts(p, hourly, daily, start, m_windUnit,
@@ -1043,6 +1209,15 @@ void WeatherBackend::fetchForecastNow(int index) {
         aq.addQueryItem(QStringLiteral("longitude"), QString::number(lon, 'f', 4));
         aq.addQueryItem(QStringLiteral("current"),
                         QStringLiteral("us_aqi,european_aqi,pm2_5,pm10"));
+        // Pollen is CAMS hourly, Europe only; outside coverage the
+        // values come back null and pollen stays absent (the UI
+        // says not reported, never "none").
+        aq.addQueryItem(QStringLiteral("hourly"),
+                        QStringLiteral("alder_pollen,birch_pollen,"
+                                       "grass_pollen,mugwort_pollen,"
+                                       "olive_pollen,ragweed_pollen"));
+        aq.addQueryItem(QStringLiteral("forecast_days"),
+                        QStringLiteral("1"));
         aq.addQueryItem(QStringLiteral("timezone"), QStringLiteral("auto"));
         aqUrl.setQuery(aq);
         beginRequest();
@@ -1052,8 +1227,10 @@ void WeatherBackend::fetchForecastNow(int index) {
             if (aqReply->error() != QNetworkReply::NoError) {
                 fetchNwsAlerts(lat, lon); return;
             }
-            QJsonObject cur = QJsonDocument::fromJson(aqReply->readAll())
-                                  .object().value(QStringLiteral("current")).toObject();
+            QJsonObject aqRoot =
+                QJsonDocument::fromJson(aqReply->readAll()).object();
+            QJsonObject cur =
+                aqRoot.value(QStringLiteral("current")).toObject();
             if (cur.isEmpty() || cur.value(QStringLiteral("us_aqi")).isNull()) {
                 fetchNwsAlerts(lat, lon); return;
             }
@@ -1065,6 +1242,47 @@ void WeatherBackend::fetchForecastNow(int index) {
                     pp[QStringLiteral("aqiEu")] = int(cur.value(QStringLiteral("european_aqi")).toDouble());
                     pp[QStringLiteral("pm25")] = cur.value(QStringLiteral("pm2_5")).toDouble();
                     pp[QStringLiteral("pm10")] = cur.value(QStringLiteral("pm10")).toDouble();
+                    // Dominant pollen at the current local hour.
+                    QJsonObject aqHourly = aqRoot
+                        .value(QStringLiteral("hourly")).toObject();
+                    QJsonArray aqTimes = aqHourly
+                        .value(QStringLiteral("time")).toArray();
+                    QString aqHourKey = cur
+                        .value(QStringLiteral("time")).toString().left(13);
+                    int aqIdx = -1;
+                    for (int h = 0; h < aqTimes.size(); ++h)
+                        if (aqTimes.at(h).toString().left(13) >= aqHourKey) {
+                            aqIdx = h; break;
+                        }
+                    QVariantMap pollenByType;
+                    const QPair<const char*, const char*> pollenTypes[] = {
+                        {"alder_pollen", "Alder"}, {"birch_pollen", "Birch"},
+                        {"grass_pollen", "Grass"},
+                        {"mugwort_pollen", "Mugwort"},
+                        {"olive_pollen", "Olive"},
+                        {"ragweed_pollen", "Ragweed"}};
+                    if (aqIdx >= 0) {
+                        for (const auto& t : pollenTypes) {
+                            QJsonArray vals = aqHourly.value(
+                                QString::fromLatin1(t.first)).toArray();
+                            if (aqIdx < vals.size()
+                                && !vals.at(aqIdx).isNull())
+                                pollenByType[QString::fromLatin1(t.second)] =
+                                    vals.at(aqIdx).toDouble();
+                        }
+                    }
+                    weatherderived::PollenReading pollen =
+                        weatherderived::dominantPollen(pollenByType);
+                    if (pollen.value) {
+                        pp[QStringLiteral("pollenType")] = pollen.type;
+                        pp[QStringLiteral("pollenValue")] = *pollen.value;
+                        pp[QStringLiteral("pollenCategory")] =
+                            pollen.category;
+                    } else {
+                        pp.remove(QStringLiteral("pollenType"));
+                        pp.remove(QStringLiteral("pollenValue"));
+                        pp.remove(QStringLiteral("pollenCategory"));
+                    }
                     m_places[i] = pp; save(); emit changed();
                     fetchNwsAlerts(lat, lon); return;
                 }
@@ -1462,7 +1680,8 @@ void WeatherBackend::applyLocationFix(double lat, double lon,
             // Old forecast/alerts/AQI describe the old place.
             for (const char* key : {"alerts", "alertsNote",
                                     "alertsChecked", "aqi", "aqiEu",
-                                    "pm25", "pm10"})
+                                    "pm25", "pm10", "pollenType",
+                                    "pollenValue", "pollenCategory"})
                 p.remove(QLatin1String(key));
             if (p.value(QStringLiteral("hasData")).toBool())
                 p[QStringLiteral("stale")] = true;

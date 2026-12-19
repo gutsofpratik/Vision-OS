@@ -384,6 +384,45 @@ int main(int argc, char** argv) {
                    "no invented fetch age");
     }
 
+    // Astro/outlook lines: twilight, moon, UV window, frost,
+    // pollen — only when stamped, labelled computed/derived.
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("civilDawn")] = QStringLiteral("06:37");
+        p[QStringLiteral("civilDusk")] = QStringLiteral("18:26");
+        p[QStringLiteral("goldenEvening")] =
+            QStringLiteral("17:24–18:26");
+        p[QStringLiteral("moonName")] = QStringLiteral("Waxing Gibbous");
+        p[QStringLiteral("moonIllum")] = 78;
+        p[QStringLiteral("moonrise")] = QStringLiteral("13:47");
+        p[QStringLiteral("uvProtectFrom")] = QStringLiteral("10:00");
+        p[QStringLiteral("uvProtectUntil")] = QStringLiteral("15:00");
+        p[QStringLiteral("frostRisk")] = QStringLiteral("Frost possible");
+        p[QStringLiteral("pollenType")] = QStringLiteral("Grass");
+        p[QStringLiteral("pollenValue")] = 42.0;
+        p[QStringLiteral("pollenCategory")] =
+            QStringLiteral("Moderate");
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral("civil twilight 06:37–18:26"),
+                 "twilight line");
+        checkHas(s, QStringLiteral("golden hour 17:24–18:26"),
+                 "golden hour line");
+        checkHas(s, QStringLiteral("Waxing Gibbous, 78% illuminated"),
+                 "moon line");
+        checkHas(s, QStringLiteral("moonrise 13:47"), "moonrise line");
+        checkHas(s, QStringLiteral("sun protection 10:00–15:00"),
+                 "uv protection window");
+        checkHas(s, QStringLiteral("frost possible (derived"),
+                 "frost derived label");
+        checkHas(s, QStringLiteral("Grass pollen 42 grains/m³"),
+                 "pollen line");
+        QString bare = summaryText(pune(), false);
+        checkLacks(bare, QStringLiteral("Moon (computed"),
+                   "no invented moon");
+        checkLacks(bare, QStringLiteral("pollen"),
+                   "no invented pollen");
+    }
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;

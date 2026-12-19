@@ -387,6 +387,222 @@ WeekInsights weekInsights(const QVariantList& daily) {
     return out;
 }
 
+
+UvOutlook uvOutlook(const QVariantList& hourly) {
+    UvOutlook out;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        if (!hasNum(h, "uv") || num(h, "uv") < 0.0) continue;
+        const double uv = num(h, "uv");
+        const QString label =
+            h.value(QStringLiteral("label")).toString().trimmed();
+        if (!out.peak || uv > *out.peak) {
+            out.peak = uv;
+            out.peakLabel = label;
+        }
+        if (uv >= 3.0) {
+            ++out.hoursAtLeast3;
+            if (out.protectFrom.isEmpty()) out.protectFrom = label;
+            out.protectUntil = label;
+        }
+        if (uv >= 6.0) ++out.hoursAtLeast6;
+    }
+    return out;
+}
+
+TempOutlook tempOutlook(const QVariantList& hourly) {
+    TempOutlook out;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        const QString label =
+            h.value(QStringLiteral("label")).toString().trimmed();
+        if (hasNum(h, "temp")) {
+            const double t = num(h, "temp");
+            if (!out.minTempC || t < *out.minTempC) {
+                out.minTempC = t;
+                out.minLabel = label;
+            }
+            if (!out.maxTempC || t > *out.maxTempC) {
+                out.maxTempC = t;
+                out.maxLabel = label;
+            }
+        }
+        if (hasNum(h, "feels")) {
+            const double f = num(h, "feels");
+            if (!out.minFeelsC || f < *out.minFeelsC) out.minFeelsC = f;
+            if (!out.maxFeelsC || f > *out.maxFeelsC) out.maxFeelsC = f;
+        }
+    }
+    return out;
+}
+
+WindOutlook windOutlook(const QVariantList& hourly) {
+    WindOutlook out;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        if (hasNum(h, "wind") && num(h, "wind") >= 0.0
+            && (!out.peakWindKmh || num(h, "wind") > *out.peakWindKmh))
+            out.peakWindKmh = num(h, "wind");
+        if (hasNum(h, "gust") && num(h, "gust") >= 0.0
+            && (!out.peakGustKmh || num(h, "gust") > *out.peakGustKmh)) {
+            out.peakGustKmh = num(h, "gust");
+            out.peakGustLabel =
+                h.value(QStringLiteral("label")).toString().trimmed();
+            out.peakGustCompass = hasNum(h, "windDir")
+                ? compass16(num(h, "windDir")) : QString();
+        }
+    }
+    return out;
+}
+
+FogOutlook fogOutlook(const QVariantList& hourly) {
+    FogOutlook out;
+    double spreadHumidity = -1.0;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        if (hasNum(h, "visibilityKm") && num(h, "visibilityKm") >= 0.0
+            && (!out.minVisibilityKm
+                || num(h, "visibilityKm") < *out.minVisibilityKm)) {
+            out.minVisibilityKm = num(h, "visibilityKm");
+            out.minVisibilityLabel =
+                h.value(QStringLiteral("label")).toString().trimmed();
+        }
+        if (hasNum(h, "temp") && hasNum(h, "dewPoint")) {
+            const double spread = num(h, "temp") - num(h, "dewPoint");
+            if (!out.minSpreadC || spread < *out.minSpreadC) {
+                out.minSpreadC = spread;
+                spreadHumidity = hasNum(h, "humidity")
+                    ? num(h, "humidity") : -1.0;
+            }
+        }
+    }
+    if (!out.minVisibilityKm && !out.minSpreadC) return out;
+    const bool visHigh = out.minVisibilityKm && *out.minVisibilityKm < 1.0;
+    const bool visModerate =
+        out.minVisibilityKm && *out.minVisibilityKm < 4.0;
+    const bool spreadHigh = out.minSpreadC && *out.minSpreadC <= 1.0
+        && spreadHumidity >= 95.0;
+    const bool spreadModerate = out.minSpreadC
+        && *out.minSpreadC <= 2.5 && spreadHumidity >= 90.0;
+    out.word = (visHigh || spreadHigh)
+        ? QStringLiteral("High fog risk")
+        : (visModerate || spreadModerate)
+              ? QStringLiteral("Moderate fog risk")
+              : QStringLiteral("Low fog risk");
+    return out;
+}
+
+FrostOutlook frostOutlook(const QVariantList& hourly) {
+    FrostOutlook out;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        if (!hasNum(h, "temp")) continue;
+        if (!out.minTempC || num(h, "temp") < *out.minTempC) {
+            out.minTempC = num(h, "temp");
+            out.minLabel =
+                h.value(QStringLiteral("label")).toString().trimmed();
+        }
+    }
+    if (out.minTempC) {
+        if (*out.minTempC <= 0.0)
+            out.word = QStringLiteral("Frost likely");
+        else if (*out.minTempC <= 2.0)
+            out.word = QStringLiteral("Frost possible");
+    }
+    return out;
+}
+
+RainStart rainStart(const QVariantList& hourly) {
+    RainStart out;
+    for (int i = 0; i < hourly.size(); ++i) {
+        QVariantMap h = hourly.at(i).toMap();
+        const bool likely =
+            (hasNum(h, "precipProb") && num(h, "precipProb") >= 50.0)
+            || (hasNum(h, "precip") && num(h, "precip") >= 0.1);
+        if (likely) {
+            out.inHours = i;
+            out.label =
+                h.value(QStringLiteral("label")).toString().trimmed();
+            return out;
+        }
+    }
+    return out;
+}
+
+QString pollenCategory(double grainsPerM3) {
+    if (!finite(grainsPerM3) || grainsPerM3 < 0.0) return QString();
+    if (grainsPerM3 < 1.0) return QStringLiteral("None");
+    if (grainsPerM3 < 10.0) return QStringLiteral("Low");
+    if (grainsPerM3 < 50.0) return QStringLiteral("Moderate");
+    if (grainsPerM3 < 200.0) return QStringLiteral("High");
+    return QStringLiteral("Very high");
+}
+
+PollenReading dominantPollen(const QVariantMap& byType) {
+    PollenReading out;
+    // CAMS types as the backend keys them (display name -> value).
+    for (auto it = byType.begin(); it != byType.end(); ++it) {
+        bool ok = false;
+        const double v = it.value().toDouble(&ok);
+        if (!ok || !finite(v) || v < 0.0) continue;
+        if (!out.value || v > *out.value) {
+            out.value = v;
+            out.type = it.key();
+        }
+    }
+    if (out.value) out.category = pollenCategory(*out.value);
+    return out;
+}
+
+QVariantList placeComparison(const QVariantList& places,
+                             int selectedIndex) {
+    QVariantList rows;
+    std::optional<double> selectedTemp;
+    if (selectedIndex >= 0 && selectedIndex < places.size()) {
+        QVariantMap sel = places.at(selectedIndex).toMap();
+        if (sel.value(QStringLiteral("hasData")).toBool()
+            && hasNum(sel, "temp"))
+            selectedTemp = num(sel, "temp");
+    }
+    for (int i = 0; i < places.size(); ++i) {
+        QVariantMap p = places.at(i).toMap();
+        QVariantMap row;
+        QString name = p.value(QStringLiteral("nickname"))
+                           .toString().trimmed();
+        if (name.isEmpty())
+            name = p.value(QStringLiteral("name")).toString().trimmed();
+        row[QStringLiteral("name")] = name;
+        row[QStringLiteral("index")] = i;
+        row[QStringLiteral("selected")] = i == selectedIndex;
+        const bool hasData =
+            p.value(QStringLiteral("hasData")).toBool();
+        row[QStringLiteral("hasData")] = hasData;
+        if (hasData) {
+            if (hasNum(p, "temp")) {
+                row[QStringLiteral("tempC")] = num(p, "temp");
+                if (selectedTemp)
+                    row[QStringLiteral("deltaC")] =
+                        num(p, "temp") - *selectedTemp;
+            }
+            QString condition =
+                p.value(QStringLiteral("condition")).toString().trimmed();
+            if (!condition.isEmpty())
+                row[QStringLiteral("condition")] = condition;
+            if (hasNum(p, "hi")) row[QStringLiteral("hiC")] = num(p, "hi");
+            if (hasNum(p, "lo")) row[QStringLiteral("loC")] = num(p, "lo");
+            if (hasNum(p, "wind") && num(p, "wind") >= 0.0)
+                row[QStringLiteral("windKmh")] = num(p, "wind");
+            if (hasNum(p, "aqi")) row[QStringLiteral("aqi")] = num(p, "aqi");
+            if (hasNum(p, "precipPeakProb")
+                && num(p, "precipPeakProb") >= 0.0)
+                row[QStringLiteral("precipPeakProb")] =
+                    num(p, "precipPeakProb");
+        }
+        rows << row;
+    }
+    return rows;
+}
+
 Staleness stalenessTier(qint64 fetchedAtEpoch, qint64 nowEpoch) {
     if (fetchedAtEpoch <= 0) return Staleness::VeryStale;
     const qint64 age = std::max<qint64>(0, nowEpoch - fetchedAtEpoch);

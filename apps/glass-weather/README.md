@@ -263,3 +263,39 @@ on load), persisted in places.json — pure logic in
 Still missing: official alerts outside the US, moonrise/moonset
 (no source), polar day/night daylight (sunrise/sunset strings
 cannot express it, so nothing is shown rather than invented).
+
+Astro + hourly outlooks (Dec 19, 2026): new pure module
+`src/astro.*` (harness `tests/run-astro-test.sh`) computes, for the
+place-local day from coordinates + UTC offset only (NOAA solar
+series, Meeus truncated lunar series, ~minute accuracy, labelled
+computed/approx in the UI): civil/nautical/astronomical twilight,
+golden hour (sun -4..+6 deg) and blue hour (-6..-4 deg) ranges,
+solar noon, daylight minutes, polar day/night (Tromso-verified:
+sun never rises/sets, midday civil twilight still shown) and
+white-night classification (civil/nautical/astronomical twilight
+all night, e.g. Reykjavik/London solstice), plus moon phase name,
+illumination, age, approximate distance, moonrise/moonset (absent
+when the moon does not rise/set that day, with an honest
+stays-up/stays-down note), and approximate next full/new moon
+dates. This closes the moonrise/moonset and polar gaps the
+previous update listed; official alerts outside the US remain
+missing (no source). Hourly fetch now also carries `uv_index`,
+wind speed/direction, gusts, dew point and visibility per hour;
+derived outlooks (in `src/derived.*`) add the UV peak +
+sun-protection window (UV 3+ first/last hour), next-24 h
+temperature/feels extremes, peak gust with time + compass, fog
+risk (forecast visibility + dew-point spread), frost risk and
+rain-start (first likely hour), all absent when the API omitted
+the field. New derived advisories (labelled derived, not
+official, advisory severity so they never notify): frost
+expected, fog expected, rain likely soon. Pollen from the
+existing air-quality call (CAMS hourly alder/birch/grass/
+mugwort/olive/ragweed, Europe only): dominant type + grains/m3
+band shown when reported, "not reported here" elsewhere — never
+"none" outside coverage. UI: next-24 h temperature/feels chart
+with gust bars (Accessible summary), saved-places comparison
+panel (2+ forecasts, delta vs selected), TWILIGHT, GOLDEN/BLUE
+HOUR, POLLEN and NEXT 24 HOURS cards, moon card with rise/set,
+polar state in the sun card, UV protection window, peak gust,
+fog/frost/rain-start in their cards. Copied summary gains Sky /
+Moon / Outlook lines with computed/derived labelling.

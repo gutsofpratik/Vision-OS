@@ -247,6 +247,83 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                 + bits.join(QStringLiteral(" · "));
     }
 
+    // Sky + outlook lines (computed astronomy / derived outlooks,
+    // present only when stamped; labelled as such).
+    {
+        QStringList bits;
+        QString polar = str(place, "polarState");
+        if (polar == QStringLiteral("polar-day"))
+            bits << QStringLiteral("Polar day (sun stays up)");
+        else if (polar == QStringLiteral("polar-night"))
+            bits << QStringLiteral("Polar night (sun stays down)");
+        QString civilDawn = str(place, "civilDawn");
+        QString civilDusk = str(place, "civilDusk");
+        if (!civilDawn.isEmpty() && !civilDusk.isEmpty())
+            bits << QStringLiteral("civil twilight ") + civilDawn
+                + QStringLiteral("–") + civilDusk;
+        QString nightKind = str(place, "nightKind");
+        if (!nightKind.isEmpty()) bits << nightKind.toLower();
+        QString golden = str(place, "goldenEvening");
+        if (!golden.isEmpty())
+            bits << QStringLiteral("golden hour ") + golden;
+        if (!bits.isEmpty())
+            lines << QStringLiteral("Sky (computed, approx): ")
+                + bits.join(QStringLiteral(" · "));
+    }
+    {
+        QStringList bits;
+        QString moonName = str(place, "moonName");
+        if (!moonName.isEmpty()) {
+            QString moon = moonName;
+            if (hasNum(place, "moonIllum"))
+                moon += QStringLiteral(", ")
+                    + QString::number(qRound(num(place, "moonIllum")))
+                    + QStringLiteral("% illuminated");
+            bits << moon;
+        }
+        QString moonrise = str(place, "moonrise");
+        QString moonset = str(place, "moonset");
+        if (!moonrise.isEmpty())
+            bits << QStringLiteral("moonrise ") + moonrise;
+        if (!moonset.isEmpty())
+            bits << QStringLiteral("moonset ") + moonset;
+        QString moonNote = str(place, "moonNote");
+        if (!moonNote.isEmpty()) bits << moonNote.toLower();
+        if (!bits.isEmpty())
+            lines << QStringLiteral("Moon (computed, approx): ")
+                + bits.join(QStringLiteral(" · "));
+    }
+    {
+        QStringList bits;
+        QString protectFrom = str(place, "uvProtectFrom");
+        QString protectUntil = str(place, "uvProtectUntil");
+        if (!protectFrom.isEmpty() && !protectUntil.isEmpty())
+            bits << QStringLiteral("sun protection ") + protectFrom
+                + QStringLiteral("–") + protectUntil
+                + QStringLiteral(" (UV 3+)");
+        QString frost = str(place, "frostRisk");
+        if (!frost.isEmpty())
+            bits << frost.toLower()
+                + QStringLiteral(" (derived, not official)");
+        QString fog = str(place, "fogRisk");
+        if (!fog.isEmpty() && fog != QStringLiteral("Low fog risk"))
+            bits << fog.toLower()
+                + QStringLiteral(" (derived, not official)");
+        QString pollenType = str(place, "pollenType");
+        if (!pollenType.isEmpty() && hasNum(place, "pollenValue")) {
+            QString pollen = pollenType + QStringLiteral(" pollen ")
+                + QString::number(qRound(num(place, "pollenValue")))
+                + QStringLiteral(" grains/m³");
+            QString cat = str(place, "pollenCategory");
+            if (!cat.isEmpty())
+                pollen += QStringLiteral(" (") + cat + QLatin1Char(')');
+            bits << pollen;
+        }
+        if (!bits.isEmpty())
+            lines << QStringLiteral("Outlook: ")
+                + bits.join(QStringLiteral(" · "));
+    }
+
     // Alerts keep severity, timing and official/derived labelling.
     QVariantList alerts = place.value(QStringLiteral("alerts")).toList();
     bool anyOfficial = false;

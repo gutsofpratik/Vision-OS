@@ -178,6 +178,12 @@ public:
         const QVariantList& alerts) const {
         return weatherderived::alertSummaryText(alerts);
     }
+    // Saved places side by side against the selected place
+    // (src/derived.* placeComparison); rows carry only fields
+    // each place actually has.
+    Q_INVOKABLE QVariantList comparisonRows() const {
+        return weatherderived::placeComparison(m_places, m_selected);
+    }
     // Plain-text summary of a place (src/summary.*) in the current
     // units; empty when the place has no forecast yet. copySummary
     // puts it on the system clipboard, returning false (and leaving

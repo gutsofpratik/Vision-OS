@@ -1,6 +1,7 @@
 #pragma once
 #include <QString>
 #include <QVariantList>
+#include <QVariantMap>
 #include <optional>
 
 // Derived weather metrics, kept pure (no QObject/network/filesystem)
@@ -132,6 +133,83 @@ struct WeekInsights {
     std::optional<double> avgHiC, avgLoC, totalPrecipMm;
 };
 WeekInsights weekInsights(const QVariantList& daily);
+
+
+// --- Hourly outlooks (next-24 h hourly list) -------------------------
+// Same honesty rule as precipOutlook: a field the API omitted (or
+// the backend's -1 sentinel) is skipped, never zero-filled, and an
+// outlook with no usable hours stays empty/absent.
+struct UvOutlook {
+    std::optional<double> peak; // highest hourly UV index
+    QString peakLabel;
+    QString protectFrom, protectUntil; // first/last hour UV >= 3
+    int hoursAtLeast3 = 0, hoursAtLeast6 = 0;
+};
+UvOutlook uvOutlook(const QVariantList& hourly); // reads "uv"
+
+struct TempOutlook {
+    std::optional<double> minTempC, maxTempC;
+    QString minLabel, maxLabel;
+    std::optional<double> minFeelsC, maxFeelsC;
+};
+TempOutlook tempOutlook(const QVariantList& hourly);
+
+struct WindOutlook {
+    std::optional<double> peakGustKmh, peakWindKmh;
+    QString peakGustLabel, peakGustCompass; // from "windDir" that hour
+};
+WindOutlook windOutlook(const QVariantList& hourly);
+
+// Fog risk from the forecast itself: lowest visibility, tightest
+// temperature/dew-point spread and the humidity at that hour.
+// word is "High fog risk" / "Moderate fog risk" / "Low fog risk",
+// "" when neither visibility nor dew point was reported.
+struct FogOutlook {
+    std::optional<double> minVisibilityKm;
+    QString minVisibilityLabel;
+    std::optional<double> minSpreadC; // temp - dew point
+    QString word;
+};
+FogOutlook fogOutlook(const QVariantList& hourly);
+
+// Frost from the coldest forecast hour: "Frost likely" at/below
+// 0 °C, "Frost possible" at/below 2 °C, else "". Derived from the
+// forecast, not an official warning (the UI/alerts label it so).
+struct FrostOutlook {
+    std::optional<double> minTempC;
+    QString minLabel, word;
+};
+FrostOutlook frostOutlook(const QVariantList& hourly);
+
+// First hour precipitation becomes likely (chance >= 50 % or
+// amount >= 0.1 mm); inHours is its index in the next-24 h list
+// (0 = the current hour), -1 when no hour qualifies.
+struct RainStart {
+    int inHours = -1;
+    QString label;
+};
+RainStart rainStart(const QVariantList& hourly);
+
+// --- Pollen (Open-Meteo CAMS, Europe only) ---------------------------
+// Grains/m³ band; "" for missing/negative. The dominant type is
+// the highest reported of the known CAMS pollen types; when every
+// type is absent/null (outside CAMS coverage) the reading is
+// empty so the UI says "not reported", never "none".
+QString pollenCategory(double grainsPerM3);
+struct PollenReading {
+    QString type; // "Grass", "Birch", ...
+    std::optional<double> value;
+    QString category;
+};
+PollenReading dominantPollen(const QVariantMap& byType);
+
+// --- Saved-place comparison ------------------------------------------
+// One row per saved place (sidebar order) against the selected
+// place: name, hasData, and when both have data tempC, deltaC
+// (this place minus selected), condition, hiC/loC, windKmh, aqi —
+// each present only when the place actually carries it.
+QVariantList placeComparison(const QVariantList& places,
+                             int selectedIndex);
 
 // --- Cache staleness -------------------------------------------------
 // Age of a persisted snapshot from its real fetch time (epoch
