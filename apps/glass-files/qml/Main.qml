@@ -12,7 +12,10 @@ import GlassFiles
 // Drag-and-drop: DragHandler sources in every view, DropAreas on
 // pane backgrounds, folders, sidebar rows and breadcrumbs; internal
 // and external text/uri-list, Option-drag copies, same-volume moves,
-// other-volume copies. macOS-first, no ribbon.
+// other-volume copies. Spring-loaded folders: resting an accepted
+// drag over a folder/sidebar row/breadcrumb opens it after a delay
+// (SpringLoader), drag-leave or Escape cancels, Space opens at
+// once. macOS-first, no ribbon.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -95,11 +98,16 @@ GlassWindow {
         Files.dualPane = dualPane
         if (!dualPane) activatePane(0)
     }
+    // One spring-loader for the window (see SpringLoader.qml):
+    // folder rows/cells, sidebar rows and breadcrumbs arm it.
+    SpringLoader { id: springLoader }
     // Single drop entry point for every DropArea (pane, folder,
     // sidebar, breadcrumb). mode "probe" only asks the backend
     // which action would happen (for highlight/label); "drop"
     // performs it. Returns "copy"/"move"/"mixed"/"" (refused).
     function performDrop(mode, event, destDir, destModel) {
+        // A landed drop ends any pending spring, wherever it fell.
+        if (mode === "drop") springLoader.commit()
         let paths = []
         let forceCopy = false, forceMove = false, sourcePane = ""
         if (event.formats.indexOf("application/x-vision-files") >= 0) {
@@ -205,6 +213,7 @@ GlassWindow {
         anchors.left: parent.left; anchors.margins: 8
         width: 208
         model: win.activeModel; dropHandler: win.performDrop
+        springLoader: springLoader
         onEditSavedSearch: name => savedSearchSheet.openEdit(name)
         onDeleteSavedSearch: name => {
             win.pendingDeleteSaved = name
@@ -288,7 +297,7 @@ GlassWindow {
                    : content.width
             model: Files; paneId: win.windowToken + ":0"
             dual: win.dualPane; active: win.activePane === 0
-            dropHandler: win.performDrop
+            dropHandler: win.performDrop; springLoader: springLoader
             onActivated: win.activatePane(0)
             onContextRequested: (row, x, y) => fileMenu.openAt(x, y)
             onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
@@ -324,7 +333,7 @@ GlassWindow {
             anchors.left: divider.right; anchors.right: parent.right
             model: pane2Model; paneId: win.windowToken + ":1"
             dual: win.dualPane; active: win.activePane === 1
-            dropHandler: win.performDrop
+            dropHandler: win.performDrop; springLoader: springLoader
             onActivated: win.activatePane(1)
             onContextRequested: (row, x, y) => fileMenu.openAt(x, y)
             onBackgroundContext: (x, y) => bgMenu.openAt(x, y)
@@ -380,16 +389,33 @@ GlassWindow {
                         border.width: 2; border.color: Theme.accent }
                     MouseArea { anchors.fill: parent
                         onClicked: win.activeModel.navigate(win.activeModel.pathParts()[crumb.index + 1]) }
+                    SpringProgress {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.leftMargin: 4; anchors.rightMargin: 4
+                        anchors.bottom: parent.bottom
+                        delayMs: springLoader.delayMs
+                        active: springLoader.armed
+                                && springLoader.pendingModel
+                                   === win.activeModel
+                                && springLoader.pendingPath
+                                   === win.activeModel.pathParts()[
+                                           crumb.index + 1] }
                     DropArea { id: crumbDrop; anchors.fill: parent
                         keys: ["text/uri-list"]
+                        onExited: springLoader.disarm(
+                            win.activeModel.pathParts()[crumb.index + 1],
+                            win.activeModel)
                         onEntered: drag => {
+                            const dest = win.activeModel.pathParts()[
+                                             crumb.index + 1]
                             const a = win.performDrop("probe", drag,
-                                win.activeModel.pathParts()[crumb.index + 1],
-                                win.activeModel)
-                            if (a.length > 0)
+                                dest, win.activeModel)
+                            if (a.length > 0) {
                                 drag.accept(a === "move" ? Qt.MoveAction
                                                           : Qt.CopyAction)
-                            else drag.accepted = false }
+                                springLoader.arm(dest, win.activeModel)
+                            } else drag.accepted = false }
                         onDropped: drop => {
                             const a = win.performDrop("drop", drop,
                                 win.activeModel.pathParts()[crumb.index + 1],
@@ -1339,8 +1365,19 @@ GlassWindow {
     // Look — Shortcut otherwise wins over the focused item's Keys.
     Shortcut { sequence: "Delete"; enabled: win.bareKeysLive
                onActivated: if (win.selectedPaths().length > 0) { win.activeModel.trashPaths(win.selectedPaths()); win.refreshOtherPane() } }
+    // Space mid-drag springs the hovered folder open at once
+    // (Finder); otherwise it is Quick Look, as before.
     Shortcut { sequence: "Space"; enabled: win.bareKeysLive
-               onActivated: if (win.selected >= 0 && !quickLook.visible) quickLook.open() }
+               onActivated: {
+                   if (springLoader.armed) springLoader.fireNow()
+                   else if (win.selected >= 0 && !quickLook.visible)
+                       quickLook.open() } }
+    // Escape cancels a pending spring. Enabled only while armed,
+    // so sheets/Quick Look keep their own Escape; during a native
+    // drag the compositor may swallow Escape to cancel the drag
+    // itself, which also ends the spring via drag-leave.
+    Shortcut { sequence: "Escape"; enabled: springLoader.armed
+               onActivated: springLoader.cancel() }
     Shortcut { sequence: "Return"; enabled: win.bareKeysLive
                onActivated: if (win.selected >= 0) win.activeModel.openIndex(win.selected) }
     Shortcut { sequence: "Backspace"; enabled: win.bareKeysLive
