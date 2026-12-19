@@ -66,8 +66,16 @@ echo "Latitude: 18.52"
 echo "Longitude: 73.86"
 echo "Accuracy: 25.0 meters"
 EOF
+cat > "$work/bin/flatpak" <<'EOF'
+#!/bin/sh
+case "$1" in
+  list) printf 'org.example.App\tExample App\t1.2\n' ;;
+  remotes) printf 'flathub\thttps://dl.flathub.org/repo/\n' ;;
+esac
+exit 0
+EOF
 for exe in whisper-cli parec pactl notify-send eviacam \
-           vdirsyncer secret-tool; do
+           vdirsyncer secret-tool keyd; do
     printf '#!/bin/sh\nexit 0\n' > "$work/bin/$exe"
 done
 chmod +x "$work/bin"/*

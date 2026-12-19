@@ -243,6 +243,84 @@ int main(int argc, char* argv[]) {
               && readFile(davConfig).contains("[pair vision_notes]"),
           "DAV account: re-add replaces, keeps other pair");
 
+    // Passkeys: Firefox WebAuthn switch written + re-read;
+    // summary follows; Chromium-only fails honestly.
+    check(b.autofillPasskeys(), "passkeys: Firefox default on");
+    b.setAutofillPasskeys(false);
+    check(!b.autofillPasskeys() && b.error().isEmpty()
+              && readFile(home
+                     + "/.mozilla/firefox/abcd.default/user.js")
+                     .contains(
+                         "security.webauth.webauthn\", false")
+              && b.autofillSummary().contains("passkeys off"),
+          "passkeys off: user.js written, summary follows");
+    b.setAutofillPasskeys(true);
+    check(b.autofillPasskeys()
+              && readFile(home
+                     + "/.mozilla/firefox/abcd.default/user.js")
+                     .contains(
+                         "security.webauth.webauthn\", true"),
+          "passkeys on: reads on, Firefox rewritten");
+    QDir(home + "/.mozilla").rename(
+        home + "/.mozilla", home + "/.mozilla-away");
+    b.setAutofillPasskeys(false);
+    check(b.error().contains("No Firefox profile"),
+          "passkeys: no Firefox profile fails honestly");
+    QDir(home + "/.mozilla-away").rename(
+        home + "/.mozilla-away", home + "/.mozilla");
+    b.refresh();
+
+    // Family purchase/subscription sharing: shared JSON
+    // files other accounts (and Store) read; off removes.
+    b.setFamilyPurchaseSharing(true);
+    const QString purchasesFile =
+        var + "/lib/vision/family/tester/purchases.json";
+    check(b.familyPurchaseSharing() && b.error().isEmpty()
+              && readFile(purchasesFile)
+                     .contains("org.example.App"),
+          "purchase sharing on: app library shared");
+    b.setFamilySubscriptionSharing(true);
+    const QString subsFile =
+        var + "/lib/vision/family/tester/subscriptions.json";
+    check(b.familySubscriptionSharing() && b.error().isEmpty()
+              && readFile(subsFile).contains("flathub"),
+          "subscription sharing on: remotes shared");
+    b.setFamilyPurchaseSharing(false);
+    b.setFamilySubscriptionSharing(false);
+    check(!b.familyPurchaseSharing()
+              && !b.familySubscriptionSharing()
+              && !QFile::exists(purchasesFile)
+              && !QFile::exists(subsFile),
+          "family sharing off: shared files removed");
+    QFile::remove(bin + "/flatpak");
+    b.setFamilyPurchaseSharing(true);
+    check(!b.familyPurchaseSharing()
+              && b.error().contains("Flatpak is not installed"),
+          "purchase sharing: no flatpak fails honestly");
+
+    // fn modifier: keyd managed config via pkexec stub.
+    check(b.fnKeyAction() == "Function",
+          "fn: fresh reads Function");
+    b.setFnKeyAction("Control");
+    const QString fnConf = qEnvironmentVariable(
+        "GLASS_SETTINGS_ETC_ROOT") + "/keyd/vision-fn.conf";
+    check(b.fnKeyAction() == "Control" && b.error().isEmpty()
+              && readFile(fnConf).contains("fn = leftcontrol"),
+          "fn Control: keyd config written");
+    b.setFnKeyAction("No Action");
+    check(b.fnKeyAction() == "No Action"
+              && readFile(fnConf).contains("fn = noop"),
+          "fn No Action: keyd noop written");
+    b.setFnKeyAction("Function");
+    check(b.fnKeyAction() == "Function"
+              && !QFile::exists(fnConf),
+          "fn Function: managed config removed");
+    QFile::remove(bin + "/keyd");
+    b.setFnKeyAction("Control");
+    check(b.fnKeyAction() == "Function"
+              && b.error().contains("keyd is not installed"),
+          "fn: no keyd fails honestly");
+
     std::printf("%d/%d checks passed\n", checks - failures,
                 checks);
     return failures == 0 ? 0 : 1;
