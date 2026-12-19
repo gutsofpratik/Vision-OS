@@ -205,6 +205,16 @@ Window {
                 win.contextHighlight = i; return }
         }
     }
+    // Home/End jump to the first/last usable context row,
+    // matching the menu bar's menu grammar.
+    function jumpContext(toEnd) {
+        var items = win.contextItems
+        for (var step = 0; step < items.length; ++step) {
+            var i = toEnd ? items.length - 1 - step : step
+            if (items[i].enabled !== false) {
+                win.contextHighlight = i; return }
+        }
+    }
     function trashStatus() {
         return Apps.trashEmpty ? "Empty"
             : Apps.trashCount + (Apps.trashCount === 1 ? " item" : " items")
@@ -919,6 +929,10 @@ Window {
                onActivated: win.moveContext(1) }
     Shortcut { sequence: "Up"; enabled: win.contextName !== ""
                onActivated: win.moveContext(-1) }
+    Shortcut { sequence: "Home"; enabled: win.contextName !== ""
+               onActivated: win.jumpContext(false) }
+    Shortcut { sequence: "End"; enabled: win.contextName !== ""
+               onActivated: win.jumpContext(true) }
     function activateContextHighlight() {
         var it = win.contextItems[win.contextHighlight]
         if (it && it.enabled !== false)
@@ -935,6 +949,16 @@ Window {
     // instead of leaving it floating with no Escape path.
     onActiveChanged: if (!active && win.contextName !== "")
                          win.closeContext()
+    // Locking closes the context menu and cancels any dwell /
+    // tooltip state, so nothing is mid-gesture after unlock.
+    Connections { target: ShellState
+                  function onLockedChanged() {
+                      if (!ShellState.locked) return
+                      win.closeContext()
+                      win.hoverLabel = ""; win.hoverStack = ""
+                      win.hoverLarge = false
+                      if (win.dwellKey !== "")
+                          win.dwellCancel(win.dwellKey) } }
     // Click-away inside the surface + a quiet timeout remain as
     // backstops (e.g. focus never granted).
     MouseArea { anchors.fill: parent; z: -1
