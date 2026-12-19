@@ -44,6 +44,21 @@
 // duplicates. Invalid or duplicate tags in a hand-edited or synced
 // file are dropped on load/import, never trusted.
 //
+// Hashtags typed in an unlocked note's body auto-tag it: on save,
+// load and sync import (the latter two without bumping `updated`),
+// '#name' runs in the plain-text body merge into the tags, existing
+// tags first. Additive only: deleting the hashtag from the body
+// does not remove the tag (remove the chip as well -- and a chip
+// removed while its hashtag remains in the body reappears at the
+// next save/load). A '#' counts only at the start or after
+// whitespace/opening punctuation, immediately before tag
+// characters, so "# Heading", "example.com/#frag" and "##double"
+// never tag; "#123" is digits-only and rejected like any tag.
+// Locked notes never extract, even while session-unlocked: tags
+// are plaintext metadata (and sync as such), so extracting would
+// leak decrypted body content into them. Tags already on a note
+// stay visible when it is locked, manual and auto alike.
+//
 // Smart folders (saved searches, macOS Notes grammar): a named set
 // of criteria -- query text, tag, folder, pinned-only,
 // has-attachments, modified-within-days (0 = any, else 1/7/30/90/
