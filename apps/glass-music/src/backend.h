@@ -7,6 +7,7 @@
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
+#include <QSet>
 #include <atomic>
 #include <memory>
 
@@ -282,6 +283,7 @@ private:
     void startPlayback(const QString& path, bool fromHistory);
     void advance(bool manual); // end-of-track (manual=false) or Next
     void setPlaybackError(const QString& error);
+    void handlePlaybackFailure(const QString& error); // stop+skip-on-error, bounded
     void publishMpris(); // PropertiesChanged for the player interface
     void loadLyrics(const QString& path); // sidecar/embedded, on track change
     void watchCaptionsPref();
@@ -319,6 +321,9 @@ private:
     bool m_repeatOne = false;
     double m_rate = 1.0;
     bool m_advancing = false; // end-of-track re-entrancy guard
+    bool m_handlingFailure = false;
+    int m_consecutiveFailures = 0;
+    QSet<QString> m_failedPaths; // skip-on-error run, cleared on load
     bool m_captionsPreferred = false;
     QFileSystemWatcher* m_prefWatcher = nullptr;
     QFileSystemWatcher* m_libraryWatcher = nullptr;

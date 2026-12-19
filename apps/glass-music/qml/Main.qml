@@ -442,10 +442,11 @@ GlassWindow {
         win.play(list[Math.floor(Math.random() * list.length)].path)
     }
     function togglePlay() {
-        if (win.selected && win.selected !== win.nowPath)
-            win.play(win.selected)
-        else
-            Music.togglePlayPause()
+        // Play/Pause acts on playback, never on the selection;
+        // selection only seeds playback when nothing is loaded.
+        if (win.nowPath) Music.togglePlayPause()
+        else if (win.selected) win.play(win.selected)
+        else Music.togglePlayPause()
     }
     function fmtTime(ms) {
         if (!ms || ms <= 0) return "\u2014:\u2014"
@@ -3025,6 +3026,10 @@ GlassWindow {
                    font.family: Theme.font
                    font.pixelSize: Theme.callout; lineHeight: 1.35 }
             Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Stop Playback")
+                              visible: tagSheet.playing
+                              onClicked: { Music.stop()
+                                           tagSheet.playing = false } }
                 GlassButton { label: qsTr("Cancel")
                               onClicked: tagSheet.close() }
                 GlassButton { id: tagSaveBtn; label: qsTr("Save")

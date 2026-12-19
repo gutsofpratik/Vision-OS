@@ -46,6 +46,32 @@ QVariantList loadList(const QString& name) {
     if (e.error != QJsonParseError::NoError || !doc.isArray()) return {};
     return doc.array().toVariantList();
 }
+QVariantList loadPlaylists() {
+    // playlists.json is user-editable/corruptible: never trust its
+    // shape. Keep only {name: non-empty unique, paths: [strings]},
+    // deduped and capped, so a bad file cannot crash or wedge QML.
+    QVariantList out; QSet<QString> names;
+    for (const QVariant& v : loadList(QStringLiteral("playlists.json"))) {
+        if (!v.canConvert<QVariantMap>()) continue;
+        QVariantMap pl = v.toMap();
+        QString name = pl.value(QStringLiteral("name")).toString().trimmed();
+        if (name.isEmpty() || names.contains(name.toLower())) continue;
+        QVariant pathsVar = pl.value(QStringLiteral("paths"));
+        if (!pathsVar.canConvert<QStringList>()
+                && pathsVar.typeId() != QMetaType::QVariantList) continue;
+        QStringList paths; QSet<QString> seen;
+        for (const QString& p : pathsVar.toStringList()) {
+            if (p.isEmpty() || seen.contains(p)) continue;
+            seen.insert(p); paths << p;
+            if (paths.size() >= 10000) break;
+        }
+        names.insert(name.toLower());
+        out << QVariantMap{{QStringLiteral("name"), name},
+                           {QStringLiteral("paths"), paths}};
+        if (out.size() >= 1000) break;
+    }
+    return out;
+}
 bool saveList(const QString& name, const QVariantList& list) {
     // Atomic: a crash mid-write must not truncate favourites/playlists.
     QSaveFile f(dataFile(name));
@@ -99,11 +125,14 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
             m_advancing = true;
             advance(false);
             m_advancing = false;
-        } else if (status == QMediaPlayer::InvalidMedia
-                   && m_playbackError.isEmpty()) {
-            setPlaybackError(QStringLiteral(
+        } else if (status == QMediaPlayer::InvalidMedia) {
+            handlePlaybackFailure(QStringLiteral(
                 "Music could not decode that file. Right-click it to "
                 "open it in your default player."));
+        } else if (status == QMediaPlayer::LoadedMedia
+                   || status == QMediaPlayer::BufferedMedia) {
+            m_consecutiveFailures = 0;
+            m_failedPaths.clear();
         }
         emit playbackChanged();
         publishMpris();
@@ -111,7 +140,7 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
     connect(m_player, &QMediaPlayer::errorOccurred, this,
             [this](QMediaPlayer::Error error, const QString& errorString) {
         if (error == QMediaPlayer::NoError) return;
-        setPlaybackError(errorString.isEmpty()
+        handlePlaybackFailure(errorString.isEmpty()
             ? QStringLiteral("Playback failed. Right-click the track "
                              "to open it in your default player.")
             : errorString);
@@ -123,7 +152,7 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
         QString p = v.toMap().value(QStringLiteral("path")).toString();
         if (!p.isEmpty() && !m_favourites.contains(p)) m_favourites << p;
     }
-    m_playlists = loadList(QStringLiteral("playlists.json"));
+    m_playlists = loadPlaylists();
     m_captionsPreferred =
         GlassA11y::readBool(GlassA11y::preferCaptionsKey(), false);
     watchCaptionsPref();
@@ -757,14 +786,21 @@ void MusicBackend::playTrack(const QString& path,
 }
 void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
     if (!QFileInfo::exists(path)) {
-        setPlaybackError(QStringLiteral("That file no longer exists: %1")
-                             .arg(QFileInfo(path).fileName()));
+        if (m_player) m_player->stop(); // never old audio, new identity
+        if (m_currentPath != path) {
+            m_currentPath = path; loadLyrics(path);
+            emit currentPathChanged();
+        }
+        handlePlaybackFailure(QStringLiteral(
+            "That file no longer exists: %1")
+            .arg(QFileInfo(path).fileName()));
         return;
     }
     if (QMediaDevices::audioOutputs().isEmpty()) {
         // No output device: say so instead of faking a playing state.
         // The track still becomes current so the UI can offer the
         // default-player fallback for exactly this track.
+        if (m_player) m_player->stop();
         if (m_currentPath != path) {
             m_currentPath = path;
             loadLyrics(path);
@@ -803,6 +839,33 @@ void MusicBackend::startPlayback(const QString& path, bool fromHistory) {
     emit playbackChanged();
     publishMpris();
 }
+void MusicBackend::handlePlaybackFailure(const QString& error) {
+    if (m_handlingFailure) return;
+    m_handlingFailure = true;
+    if (m_player) m_player->stop();
+    setPlaybackError(error);
+    if (!m_currentPath.isEmpty()) m_failedPaths.insert(m_currentPath);
+    ++m_consecutiveFailures;
+    // Skip-on-error, bounded: only to a track not already failed in
+    // this run, at most 20 consecutive skips, deferred out of the
+    // player's signal so setSource is not re-entered mid-error.
+    bool hasCandidate = false;
+    for (const QString& p : m_queue)
+        if (!m_failedPaths.contains(p)) hasCandidate = true;
+    for (const QString& p : m_context)
+        if (!m_failedPaths.contains(p)) hasCandidate = true;
+    m_handlingFailure = false;
+    if (hasCandidate && m_consecutiveFailures <= 20) {
+        QTimer::singleShot(0, this, [this] {
+            // Drop failed queue entries, then advance manually
+            // (repeat-one must not trap us on the broken track).
+            m_queue.removeIf([this](const QString& p) {
+                return m_failedPaths.contains(p); });
+            emit queueChanged();
+            advance(true);
+        });
+    }
+}
 void MusicBackend::togglePlayPause() {
     if (!m_player) return;
     if (playing()) { m_player->pause(); return; }
@@ -824,20 +887,35 @@ void MusicBackend::pause() {
     if (m_player) m_player->pause();
 }
 void MusicBackend::stop() {
-    if (m_player) m_player->stop();
+    if (m_player) { m_player->stop(); m_player->setSource(QUrl()); }
+    m_currentPath.clear();
+    m_metaTitle.clear(); m_metaArtist.clear(); m_metaAlbum.clear();
+    m_playbackError.clear();
+    m_consecutiveFailures = 0; m_failedPaths.clear();
+    loadLyrics(QString());
+    emit currentPathChanged();
+    emit playbackChanged();
+    publishMpris();
 }
 void MusicBackend::advance(bool manual) {
-    if (m_repeatOne && !m_currentPath.isEmpty()) {
+    if (m_repeatOne && !manual && !m_currentPath.isEmpty()
+            && !m_failedPaths.contains(m_currentPath)) {
         startPlayback(m_currentPath, true);
         return;
     }
     if (!m_queue.isEmpty()) {
         int pick = 0;
         if (m_shuffle && m_queue.size() > 1) {
-            // Shuffle within Up Next, avoiding an immediate repeat.
-            do { pick = int(QRandomGenerator::global()->bounded(
-                     quint32(m_queue.size()))); }
-            while (m_queue[pick] == m_currentPath);
+            // Bounded shuffle: duplicates of the current track in
+            // the queue must not spin forever (freeze bug).
+            QList<int> cand;
+            for (int i = 0; i < m_queue.size(); i++)
+                if (m_queue[i] != m_currentPath
+                        && !m_failedPaths.contains(m_queue[i]))
+                    cand << i;
+            if (!cand.isEmpty())
+                pick = cand[int(QRandomGenerator::global()->bounded(
+                    quint32(cand.size())))];
         }
         QString nextPath = m_queue.takeAt(pick);
         emit queueChanged();
@@ -851,9 +929,14 @@ void MusicBackend::advance(bool manual) {
     int at = m_context.indexOf(m_currentPath);
     int pick;
     if (m_shuffle && m_context.size() > 1) {
-        do { pick = int(QRandomGenerator::global()->bounded(
-                 quint32(m_context.size()))); }
-        while (m_context[pick] == m_currentPath);
+        QList<int> cand;
+        for (int i = 0; i < m_context.size(); i++)
+            if (m_context[i] != m_currentPath
+                    && !m_failedPaths.contains(m_context[i]))
+                cand << i;
+        pick = cand.isEmpty() ? qMax(at, 0)
+            : cand[int(QRandomGenerator::global()->bounded(
+                  quint32(cand.size())))];
     } else if (at < 0) {
         pick = 0;
     } else if (!manual && at + 1 >= m_context.size()) {
