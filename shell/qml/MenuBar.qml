@@ -478,6 +478,39 @@ Window {
             }
         }
     }
+    // Menu-title toggle shared by the title MouseArea and its
+    // Accessible press (the bar takes no keyboard while idle,
+    // so the press action is the screen-reader route in).
+    function toggleTitle(name, x, hovered) {
+        if (win.openMenu === name) {
+            win.closeAll()
+            win.titlePillShown = hovered
+        } else {
+            win.openMenu = name
+            win.menuX = 12 + x
+            win.highlight = -1
+        }
+    }
+    function toggleVisionMenu() {
+        if (win.openMenu === "Vision") win.closeAll()
+        else { win.menuX = win.width - 260
+               win.openMenu = "Vision"
+               win.highlight = -1 }
+    }
+    function toggleDisplayModes(icon) {
+        if (!win.allowResolution) {
+            ShellState.toggleControlCentre(); return
+        }
+        if (win.openMenu === "DisplayModes") {
+            win.closeAll(); return
+        }
+        win.displayModeError = ""
+        win.displayModeItems = System.displayModes()
+        var pt = icon.mapToItem(barContent, 0, 0)
+        win.menuX = pt.x + icon.width - 264
+        win.highlight = -1
+        win.openMenu = "DisplayModes"
+    }
     Shortcut { sequence: "Escape"; enabled: win.openMenu !== ""
                onActivated: if (win.submenu.length > 0) {
                                 win.submenu = []; win.submenuFor = ""
@@ -685,19 +718,18 @@ Window {
                             win.titlePillShown = true
                         } else if (win.openMenu === "")
                             win.titlePillShown = false } }
+                Accessible.role: Accessible.Button
+                Accessible.name: title.modelData + " menu"
+                Accessible.onPressAction: win.toggleTitle(
+                    title.modelData, title.x, titleHover.hovered)
                 MouseArea { anchors.fill: parent; hoverEnabled: true
                     onEntered: if (win.openMenu !== "" && win.openMenu !== title.modelData) {
                                    win.openMenu = title.modelData
                                    win.menuX = 12 + title.x
                                    win.highlight = -1 }
-                    onClicked: {
-                        if (win.openMenu === title.modelData) {
-                            win.closeAll()
-                            win.titlePillShown = titleHover.hovered
-                        } else {
-                            win.openMenu = title.modelData
-                            win.menuX = 12 + title.x
-                            win.highlight = -1 } } }
+                    onClicked: win.toggleTitle(
+                        title.modelData, title.x,
+                        titleHover.hovered) }
             } }
     }
     Rectangle { // injected custom controls for the focused app
@@ -709,16 +741,28 @@ Window {
         Row { id: customRow; anchors.centerIn: parent; spacing: 12
             Text { text: "‹"; font.pixelSize: 16
                    color: FocusedApp.canBack ? Theme.text : Theme.muted
+                   Accessible.role: Accessible.Button
+                   Accessible.name: "Back"
+                   Accessible.onPressAction:
+                       if (FocusedApp.canBack) FocusedApp.invokeAction("app:back", -1)
                    MouseArea { anchors.fill: parent; anchors.margins: -5
                        enabled: FocusedApp.canBack
                        onClicked: FocusedApp.invokeAction("app:back", -1) } }
             Text { text: "↶"; font.pixelSize: Theme.fontSize
                    color: FocusedApp.canUndo ? Theme.text : Theme.muted
+                   Accessible.role: Accessible.Button
+                   Accessible.name: "Undo"
+                   Accessible.onPressAction:
+                       if (FocusedApp.canUndo) FocusedApp.invokeAction("app:undo", -1)
                    MouseArea { anchors.fill: parent; anchors.margins: -5
                        enabled: FocusedApp.canUndo
                        onClicked: FocusedApp.invokeAction("app:undo", -1) } }
             Text { text: "↷"; font.pixelSize: Theme.fontSize
                    color: FocusedApp.canUndo ? Theme.text : Theme.muted
+                   Accessible.role: Accessible.Button
+                   Accessible.name: "Redo"
+                   Accessible.onPressAction:
+                       if (FocusedApp.canUndo) FocusedApp.invokeAction("app:redo", -1)
                    MouseArea { anchors.fill: parent; anchors.margins: -5
                        enabled: FocusedApp.canUndo
                        onClicked: FocusedApp.invokeAction("app:redo", -1) } }
@@ -741,17 +785,36 @@ Window {
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.wifiOn ? Theme.text : Theme.muted
                 visible: System.wifiAvailable && win.showWifi
+                Accessible.role: Accessible.Button
+                Accessible.name: System.wifiOn
+                    ? qsTr("Wi-Fi on. Control Centre")
+                    : qsTr("Wi-Fi off. Control Centre")
+                Accessible.onPressAction:
+                    ShellState.toggleControlCentre()
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: "bluetooth"; width: Theme.sidebarIconSize - 1; height: Theme.sidebarIconSize - 1
                 anchors.verticalCenter: parent.verticalCenter
                 color: System.bluetoothOn ? Theme.text : Theme.muted
                 visible: System.bluetoothAvailable && win.showBluetooth
+                Accessible.role: Accessible.Button
+                Accessible.name: System.bluetoothOn
+                    ? qsTr("Bluetooth on. Control Centre")
+                    : qsTr("Bluetooth off. Control Centre")
+                Accessible.onPressAction:
+                    ShellState.toggleControlCentre()
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
             SystemIcon { name: System.volumeMuted ? "sound-mute" : "sound"
                 width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; anchors.verticalCenter: parent.verticalCenter
                 color: Theme.text; visible: System.volume >= 0 && win.showSound
+                Accessible.role: Accessible.Button
+                Accessible.name: System.volumeMuted
+                    ? qsTr("Sound muted. Control Centre")
+                    : qsTr("Sound, %1 percent. Control Centre")
+                          .arg(System.volume)
+                Accessible.onPressAction:
+                    ShellState.toggleControlCentre()
                 MouseArea { anchors.fill: parent; anchors.margins: -6
                             onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: battWarnText.implicitWidth + 16
@@ -796,6 +859,12 @@ Window {
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
                 HoverHandler { id: hoverBattery }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr(
+                    "Battery, %1 percent. Control Centre")
+                    .arg(System.battery)
+                Accessible.onPressAction:
+                    ShellState.toggleControlCentre()
                 MouseArea { anchors.fill: parent
                             onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: dictRow.implicitWidth + 12; height: 22
@@ -826,6 +895,7 @@ Window {
                 Accessible.name: qsTr("Dictation: %1")
                     .arg(System.dictationStatus.length > 0
                          ? System.dictationStatus : qsTr("ready"))
+                Accessible.onPressAction: System.dictationToggle()
                 MouseArea { anchors.fill: parent
                     onClicked: System.dictationToggle() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
@@ -835,6 +905,9 @@ Window {
                 SystemIcon { anchors.centerIn: parent; name: "search"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverSearch }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Search")
+                Accessible.onPressAction: ShellState.toggleSearch()
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleSearch() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 color: hoverControlCentre.hovered ? Theme.off : "transparent"
@@ -842,6 +915,9 @@ Window {
                 SystemIcon { anchors.centerIn: parent; name: "control-centre"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverControlCentre }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Control Centre")
+                Accessible.onPressAction: ShellState.toggleControlCentre()
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 color: hoverWidgets.hovered ? Theme.off : "transparent"
@@ -849,6 +925,9 @@ Window {
                 SystemIcon { anchors.centerIn: parent; name: "widgets"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverWidgets }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Widgets")
+                Accessible.onPressAction: ShellState.toggleWidgets()
                 MouseArea { anchors.fill: parent; onClicked: ShellState.toggleWidgets() } }
             Rectangle { id: displayIcon; width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showDisplay
@@ -857,21 +936,12 @@ Window {
                 SystemIcon { anchors.centerIn: parent; name: "brightness"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverDisplay }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Display")
+                Accessible.onPressAction:
+                    win.toggleDisplayModes(displayIcon)
                 MouseArea { anchors.fill: parent
-                    onClicked: {
-                        if (!win.allowResolution) {
-                            ShellState.toggleControlCentre(); return
-                        }
-                        if (win.openMenu === "DisplayModes") {
-                            win.closeAll(); return
-                        }
-                        win.displayModeError = ""
-                        win.displayModeItems = System.displayModes()
-                        var p = displayIcon.mapToItem(barContent, 0, 0)
-                        win.menuX = p.x + displayIcon.width - 264
-                        win.highlight = -1
-                        win.openMenu = "DisplayModes"
-                    } } }
+                    onClicked: win.toggleDisplayModes(displayIcon) } }
             Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showNowPlaying && Mpris.available
                          && Mpris.playbackStatus !== "Stopped"
@@ -882,6 +952,13 @@ Window {
                        color: Mpris.playbackStatus === "Playing"
                               ? Theme.accent : Theme.muted }
                 HoverHandler { id: hoverNowPlaying }
+                Accessible.role: Accessible.Button
+                Accessible.name: Mpris.playbackStatus === "Playing"
+                    ? qsTr("Now Playing, playing. Pause")
+                    : qsTr("Now Playing, paused. Play")
+                Accessible.onPressAction:
+                    if (Mpris.canPlayPause) Mpris.playPause()
+                    else ShellState.toggleControlCentre()
                 MouseArea { anchors.fill: parent
                     onClicked: if (Mpris.canPlayPause) Mpris.playPause()
                                else ShellState.toggleControlCentre() } }
@@ -892,6 +969,10 @@ Window {
                 SystemIcon { anchors.centerIn: parent; name: "accessibility"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverA11y }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Accessibility Shortcuts")
+                Accessible.onPressAction:
+                    ShellState.toggleAccessibility()
                 MouseArea { anchors.fill: parent
                     onClicked: ShellState.toggleAccessibility() } }
             Rectangle { width: 28; height: 22; radius: 6
@@ -902,6 +983,10 @@ Window {
                 SystemIcon { anchors.centerIn: parent; name: "share"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverNearby }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Nearby. Devices settings")
+                Accessible.onPressAction: Apps.launchExec(
+                        "glass-settings --pane=Devices")
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Devices") } }
@@ -913,6 +998,10 @@ Window {
                 SystemIcon { anchors.centerIn: parent; name: "stage"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverStage }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Stage Manager. Desktop and Dock settings")
+                Accessible.onPressAction: Apps.launchExec(
+                        "glass-settings \"--pane=Desktop & Dock\"")
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
                         "glass-settings \"--pane=Desktop & Dock\"") } }
@@ -924,6 +1013,10 @@ Window {
                 SystemIcon { anchors.centerIn: parent; name: "mirror"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverMirror }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Screen Mirroring. Displays settings")
+                Accessible.onPressAction: Apps.launchExec(
+                        "glass-settings --pane=Displays")
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Displays") } }
@@ -935,6 +1028,10 @@ Window {
                 SystemIcon { anchors.centerIn: parent; name: "backup"
                        width: Theme.sidebarIconSize; height: Theme.sidebarIconSize; color: Theme.text }
                 HoverHandler { id: hoverBackup }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("Time Machine. General settings")
+                Accessible.onPressAction: Apps.launchExec(
+                        "glass-settings --pane=General")
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=General") } }
@@ -949,6 +1046,12 @@ Window {
                        font.family: Theme.font
                        font.pixelSize: Theme.fontSize; font.bold: true }
                 HoverHandler { id: hoverInput }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr(
+                    "Input source, %1. Keyboard settings")
+                    .arg(win.inputLayoutCode)
+                Accessible.onPressAction: Apps.launchExec(
+                    "glass-settings --pane=Keyboard")
                 MouseArea { anchors.fill: parent
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Keyboard") } }
@@ -971,18 +1074,25 @@ Window {
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
                 HoverHandler { id: hoverFastUser }
+                Accessible.role: Accessible.Button
+                Accessible.name: qsTr("%1. Vision menu").arg(
+                    ShellPrefs.userFullName() !== ""
+                    ? ShellPrefs.userFullName() : System.userName)
+                Accessible.onPressAction: win.toggleVisionMenu()
                 MouseArea { anchors.fill: parent
-                    onClicked: {
-                        // User menu = the Vision menu (lock, sleep,
-                        // restart, shut down), anchored at the right.
-                        if (win.openMenu === "Vision") win.closeAll()
-                        else { win.menuX = win.width - 260
-                               win.openMenu = "Vision"
-                               win.highlight = -1 } } } }
+                    // User menu = the Vision menu (lock, sleep,
+                    // restart, shut down), anchored at the right.
+                    onClicked: win.toggleVisionMenu() } }
             Text { text: Notifications.focusModeName
                    visible: Notifications.focusMode && win.showFocus
                    anchors.verticalCenter: parent.verticalCenter
                    color: Theme.accent; font.family: Theme.font; font.pixelSize: Theme.fontSize; font.bold: true
+                   Accessible.role: Accessible.Button
+                   Accessible.name: qsTr(
+                       "Focus, %1. Notification Centre")
+                       .arg(Notifications.focusModeName)
+                   Accessible.onPressAction:
+                       ShellState.toggleNotifications()
                    MouseArea { anchors.fill: parent; onClicked: ShellState.toggleNotifications() } }
             // Clock click opens Notification Centre (macOS-first). The
             // badge counts centre items; referencing Notifications here
@@ -993,6 +1103,11 @@ Window {
                 color: hoverClock.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 HoverHandler { id: hoverClock }
+                Accessible.role: Accessible.Button
+                Accessible.name: clock.text
+                    + qsTr(". Notification Centre")
+                Accessible.onPressAction:
+                    ShellState.toggleNotifications()
                 MouseArea { anchors.fill: parent
                             onClicked: ShellState.toggleNotifications() }
             Row { id: clockRow; spacing: 5; anchors.centerIn: parent
