@@ -5,8 +5,7 @@
 # Usage: install-theme.sh <upstream-dir> <icons-dest-dir> <aliases.tsv>
 set -euo pipefail
 SRC=$1 DEST=$2 ALIASES=$3
-mkdir -p "$DEST/MacTahoe" "$DEST/MacTahoe-light" "$DEST/MacTahoe-dark" \
-         "$DEST/hicolor/scalable/apps"
+mkdir -p "$DEST/MacTahoe" "$DEST/MacTahoe-light" "$DEST/MacTahoe-dark"
 
 # --- base theme: src/ then links/ overlay (symlinks preserved,
 # targets are same-directory basenames, valid once merged) ---
@@ -30,7 +29,9 @@ for d in actions animations apps categories devices emotes emblems \
   ln -sfn "$d" "$DEST/MacTahoe/$d@2x"
 done
 
-# --- org.glassos.* aliases (20 shipped apps + Downloads + Trash) ---
+# --- org.glassos.* aliases: aliases.tsv is the single source of
+# truth (20 shipped apps + Launchpad/AppMenu + Downloads + Trash);
+# no hard-coded overrides here. Missing target = build failure. ---
 while IFS=$'\t' read -r alias target; do
   case "$alias" in ''|'#'*) continue;; esac
   cat=${target%%/*}; name=${target#*/}
@@ -38,24 +39,10 @@ while IFS=$'\t' read -r alias target; do
     echo "error: alias target missing: $alias -> $target" >&2; exit 1; }
   ln -sfn "../../$cat/scalable/$name.svg" \
     "$DEST/MacTahoe/apps/scalable/$alias.svg"
-  # No hicolor alias: each glass app package owns its hicolor icon;
-  # duplicating it here is a pacman file conflict (round7 ISO fail).
+  # No hicolor alias: the MacTahoe alias is the only app icon
+  # (rejected in-house hicolor tiles were deleted Dec 19, 2026);
+  # resolvers must walk theme inheritance, not a hicolor shortcut.
 done < "$ALIASES"
-
-# Finder/Dock app icons (Pratik, Dec 19 2026): MacTahoe lock covers
-# APP icons only; system icons are a separate research item and are
-# not assumed covered here. Files is the Finder-style MacTahoe
-# file-manager face, never the plain blue folder the aliases table
-# still names; Launchpad/App Menu gets the MacTahoe app-grid icon
-# for the Dock's synthetic launcher entry.
-for spec in "org.glassos.Files apps/scalable/file-manager" \
-            "org.glassos.Launchpad apps/scalable/view-app-grid" \
-            "org.glassos.AppMenu apps/scalable/view-app-grid"; do
-  set -- $spec
-  test -e "$DEST/MacTahoe/$2.svg" || {
-    echo "error: dock alias target missing: $1 -> $2" >&2; exit 1; }
-  ln -sfn "../../$2.svg" "$DEST/MacTahoe/apps/scalable/$1.svg"
-done
 
 # --- light variant: inherits base, status icons recoloured dark ---
 cp "$SRC/COPYING" "$SRC/AUTHORS" "$DEST/MacTahoe-light/"

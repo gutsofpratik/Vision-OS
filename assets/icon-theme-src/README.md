@@ -22,20 +22,44 @@ re-ask). Hunt notes: `docs/ICON_REPOS.md`, `docs/ICON_REPOS_MAC.md`.
   `MacTahoe-light` / `MacTahoe-dark` as inheriting variants with the
   upstream recolour rules (status `#f2f2f2→#363636` light;
   symbolic/small `#363636→#dedede` + dark trash, dark).
-- `aliases.tsv`: `org.glassos.*` (20 shipped apps + Downloads +
-  Trash) → upstream icons, also linked into `hicolor/scalable/apps`
-  so hicolor-only resolvers find them. Folders/mimetypes/devices/
-  actions/status come from the theme itself.
-- Apple-trademark glyphs in the repo are not aliased: Finder face
-  (all file-manager names), App Store "A" (softwarecenter/discover/
-  pamac/mintinstall), Photos flower (shotwell), Tue/1 calendar,
-  Apple-logo drive (gnome-disks/gparted/partitionmanager), Intel-logo
-  info icons. Generic repo alternatives are used instead (blue
-  folder, synaptic box, Loupe, calendar-blue-31, bare drive-harddisk,
-  blue "i") — visually verified Dec 18, 2026. No icon was redrawn.
-  Note: the full upstream theme still contains those glyphs under
-  their upstream names for third-party apps; Glass OS's own apps and
-  Dock never reference them.
+- `aliases.tsv` is the **single source of truth** for `org.glassos.*`
+  aliases (20 shipped apps + Launchpad/AppMenu + Downloads + Trash
+  = 24 rows) → generic upstream `apps/*` names (Downloads/Trash keep
+  their correct `places/*` names). `install-theme.sh` installs
+  exactly those rows, fails the build on a missing target, and
+  carries no hard-coded overrides. There is **no hicolor alias**:
+  the MacTahoe alias is the only app icon (the rejected in-house
+  hicolor tiles/PNGs were deleted Dec 19, 2026); resolvers walk
+  theme inheritance. Folders/mimetypes/devices/actions/status come
+  from the theme itself. Targets were verified against the pinned
+  tree (`src/` + `links/` merged) Dec 19, 2026; wrong-category and
+  named-third-party targets (elisa, org.gnome.Notes/Loupe/Weather,
+  gnome-todo, synaptic, file-roller, places/folder,
+  devices/drive-harddisk, preferences-system-time,
+  accessories-dictionary, info) were replaced with generic names.
+- **Finder decision (Pratik, Dec 19, 2026 — made once, do not flip
+  back):** Files aliases to `apps/file-manager`, the Finder-style
+  two-tone face, per his instruction "in finder u need to add finder
+  icons". This supersedes the earlier rule that Apple-trademark
+  glyphs are not aliased for Vision apps, for this one Dock/Files
+  app icon only. The Dock Apps/Launcher cell uses the generic
+  `apps/view-app-grid` dot grid (never a rocket glyph) and is
+  labelled "Apps", not "Launchpad", in tooltips/a11y. GPL-3.0 covers
+  the artwork licence; it does not clear Apple trademarks —
+  residual exposure also exists because the full upstream theme
+  ships Apple glyphs under upstream names for third-party apps.
+  Pruning those names at install time is a packaging option for
+  Pratik, not recreation work.
+- Other Apple-trademark glyphs in the repo are still not aliased:
+  App Store "A" (softwarecenter/discover/pamac/mintinstall — Store
+  uses `software-manager` instead), Photos flower (shotwell — Photos
+  uses `accessories-image-viewer`), Tue/1 calendar
+  (calendar-blue-31 instead), Apple-logo drive
+  (gnome-disks/gparted/partitionmanager — Disks uses `partitions`),
+  Intel-logo info icons (About uses `help-about`). No icon was
+  redrawn. Note: the full upstream theme still contains those
+  glyphs under their upstream names for third-party apps; Vision
+  OS's own apps and Dock never reference them.
 - Default theme: `MacTahoe-dark` (dark appearance) via
   `profile/airootfs/etc/xdg/kdeglobals` + GTK settings; light
   appearance should switch to `MacTahoe-light` (shell/settings wiring
