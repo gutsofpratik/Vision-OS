@@ -40,6 +40,10 @@ rygel
 iwd
 bluez
 bluez-utils
+# KDE Connect: phone pairing for Settings Shared clipboard /
+# Notifications from phone / Handoff rows (per-device clipboard,
+# notifications and share plugins; phone needs the KDE Connect app).
+kdeconnect
 wireless_tools
 wpa_supplicant
 dhcpcd
