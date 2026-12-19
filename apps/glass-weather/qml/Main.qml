@@ -30,6 +30,17 @@ GlassWindow {
             { label: qsTr("Celsius"), action: "app:celsius" },
             { label: qsTr("Fahrenheit"), action: "app:fahrenheit" },
             { sep: true },
+            // Wind/pressure units are their own choices, not
+            // chained to °C/°F (persisted; see src/units.*).
+            { label: qsTr("Wind: km/h"), action: "app:wind-kmh" },
+            { label: qsTr("Wind: mph"), action: "app:wind-mph" },
+            { label: qsTr("Wind: m/s"), action: "app:wind-ms" },
+            { label: qsTr("Wind: knots"), action: "app:wind-kn" },
+            { sep: true },
+            { label: qsTr("Pressure: hPa"), action: "app:pressure-hpa" },
+            { label: qsTr("Pressure: inHg"), action: "app:pressure-inhg" },
+            { label: qsTr("Pressure: mmHg"), action: "app:pressure-mmhg" },
+            { sep: true },
             { label: qsTr("Zoom Map In"), action: "app:map-zoom-in" },
             { label: qsTr("Zoom Map Out"), action: "app:map-zoom-out" } ] },
         { title: qsTr("Window"), items: [
@@ -53,6 +64,10 @@ GlassWindow {
             win.requestRemovePlace(Weather.selectedIndex)
         else if (actionId === "celsius") Weather.fahrenheit = false
         else if (actionId === "fahrenheit") Weather.fahrenheit = true
+        else if (actionId.indexOf("wind-") === 0)
+            Weather.windUnit = actionId.substring(5)
+        else if (actionId.indexOf("pressure-") === 0)
+            Weather.pressureUnit = actionId.substring(9)
         else if (actionId === "map-zoom-in")
             Weather.mapZoom = Weather.mapZoom + 1
         else if (actionId === "map-zoom-out")
@@ -189,8 +204,15 @@ GlassWindow {
     function tempUnit() { return Weather.fahrenheit ? "°F" : "°C" }
     function wind(kmh) {
         if (kmh === undefined || kmh === null) return "—"
-        return Weather.fahrenheit ? Math.round(kmh * 0.621371) + " mph"
-                                  : Math.round(kmh) + " km/h"
+        // Read the unit property so bindings re-evaluate when the
+        // View-menu choice changes (the formatter is C++-side).
+        var unit = Weather.windUnit
+        return Weather.formatWind(kmh)
+    }
+    function pressure(hpa) {
+        if (hpa === undefined || hpa === null) return "—"
+        var unit = Weather.pressureUnit
+        return Weather.formatPressure(hpa)
     }
     function uvWord(uv) {
         if (uv === undefined || uv === null) return ""
@@ -1742,7 +1764,14 @@ GlassWindow {
                                    font.weight: Font.DemiBold }
                             Canvas { width: parent.width; height: 52
                                 property real val: win.hasData ? win.place.pressure : 1013
+                                // Repaint in the new unit when the
+                                // View-menu pressure choice changes.
+                                property string unit: Weather.pressureUnit
                                 onValChanged: requestPaint()
+                                onUnitChanged: requestPaint()
+                                Accessible.role: Accessible.StaticText
+                                Accessible.name: qsTr("Pressure %1")
+                                    .arg(win.pressure(val))
                                 onPaint: {
                                     var ctx = getContext("2d"); ctx.reset()
                                     var cx = width / 2, cy = 50, r = 42
@@ -1757,7 +1786,7 @@ GlassWindow {
                                     ctx.fillStyle = "white"
                                     ctx.font = "600 15px Inter"
                                     ctx.textAlign = "center"
-                                    ctx.fillText(Math.round(val) + " hPa", cx, cy - 8)
+                                    ctx.fillText(win.pressure(val), cx, cy - 8)
                                 } }
                             Row { width: parent.width
                                 Text { width: parent.width / 2; text: qsTr("Low")
