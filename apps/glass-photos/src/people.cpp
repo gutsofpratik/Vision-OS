@@ -48,6 +48,11 @@ QList<Person> parsePeople(const QByteArray& bytes, bool* ok) {
              o.value(QStringLiteral("paths")).toArray())
             if (p.isString()) paths << p.toString();
         paths = cleanPaths(paths);
+        // Chosen cover (absent in files written before cover
+        // choice existed): kept only when it is a tagged path.
+        QString cover =
+            o.value(QStringLiteral("cover")).toString();
+        if (!paths.contains(cover)) cover.clear();
         // A duplicate id or duplicate name is the same person
         // written twice (hand edit, older bug): merge the tags
         // into the first entry instead of dropping them.
@@ -56,8 +61,11 @@ QList<Person> parsePeople(const QByteArray& bytes, bool* ok) {
         if (at >= 0) {
             people[at].paths =
                 cleanPaths(people[at].paths + paths);
+            if (people[at].coverPath.isEmpty()
+                && people[at].paths.contains(cover))
+                people[at].coverPath = cover;
         } else {
-            people << Person{id, name, paths};
+            people << Person{id, name, paths, cover};
         }
     }
     return people;
@@ -68,10 +76,14 @@ QByteArray serializePeople(const QList<Person>& people) {
     for (const Person& person : people) {
         QJsonArray paths;
         for (const QString& p : person.paths) paths.append(p);
-        arr.append(QJsonObject{
-            {QStringLiteral("id"), person.id},
-            {QStringLiteral("name"), person.name},
-            {QStringLiteral("paths"), paths}});
+        QJsonObject entry{{QStringLiteral("id"), person.id},
+                          {QStringLiteral("name"), person.name},
+                          {QStringLiteral("paths"), paths}};
+        // Only a tagged cover is written; no choice, no key, so
+        // older builds read the file exactly as before.
+        if (person.paths.contains(person.coverPath))
+            entry.insert(QStringLiteral("cover"), person.coverPath);
+        arr.append(entry);
     }
     return QJsonDocument(QJsonObject{
                              {QStringLiteral("version"), 1},
@@ -100,7 +112,7 @@ bool addPerson(QList<Person>& people, const QString& id,
     if (id.isEmpty() || !validName(name)) return false;
     if (indexOfId(people, id) >= 0 || indexOfName(people, name) >= 0)
         return false;
-    people << Person{id, normalizedName(name), {}};
+    people << Person{id, normalizedName(name), {}, QString()};
     return true;
 }
 
@@ -120,6 +132,40 @@ bool removePerson(QList<Person>& people, const QString& id) {
     return true;
 }
 
+MergeOutcome mergePeople(QList<Person>& people, const QString& keepId,
+                         const QString& mergeId) {
+    MergeOutcome out;
+    if (keepId == mergeId) return out;
+    const int keepAt = indexOfId(people, keepId);
+    const int mergeAt = indexOfId(people, mergeId);
+    if (keepAt < 0 || mergeAt < 0) return out;
+    out.found = true;
+    const Person merged = people[mergeAt];
+    for (const QString& path : merged.paths) {
+        if (people[keepAt].paths.contains(path)) {
+            ++out.alreadyTagged;
+        } else {
+            people[keepAt].paths << path;
+            ++out.movedTags;
+        }
+    }
+    if (people[keepAt].coverPath.isEmpty()
+        && people[keepAt].paths.contains(merged.coverPath))
+        people[keepAt].coverPath = merged.coverPath;
+    people.removeAt(mergeAt);
+    return out;
+}
+
+bool setCover(QList<Person>& people, const QString& id,
+              const QString& path) {
+    const int at = indexOfId(people, id);
+    if (at < 0) return false;
+    if (!path.isEmpty() && !people[at].paths.contains(path))
+        return false;
+    people[at].coverPath = path;
+    return true;
+}
+
 static TagOutcome setTagged(QList<Person>& people, const QString& id,
                             const QStringList& paths, bool tagged) {
     TagOutcome out;
@@ -133,6 +179,11 @@ static TagOutcome setTagged(QList<Person>& people, const QString& id,
             ++out.changed;
         } else if (!tagged && has) {
             people[at].paths.removeAll(path);
+            // The chosen cover is no longer tagged with this
+            // person; the choice goes with the tag instead of
+            // pointing at somebody else's photo.
+            if (people[at].coverPath == path)
+                people[at].coverPath.clear();
             ++out.changed;
         } else {
             ++out.unchanged;
@@ -184,13 +235,17 @@ QVariantList summarize(const QList<Person>& people,
             else
                 ++missing;
         }
+        const bool chosenLive =
+            !person.coverPath.isEmpty() && live.contains(person.coverPath);
         out << QVariantMap{
             {QStringLiteral("id"), person.id},
             {QStringLiteral("name"), person.name},
             {QStringLiteral("count"), live.size()},
             {QStringLiteral("missingCount"), missing},
             {QStringLiteral("cover"),
-             live.isEmpty() ? QString() : live.first()},
+             chosenLive ? person.coverPath
+                        : (live.isEmpty() ? QString() : live.first())},
+            {QStringLiteral("coverChosen"), chosenLive},
             {QStringLiteral("paths"), live}};
     }
     std::sort(out.begin(), out.end(),

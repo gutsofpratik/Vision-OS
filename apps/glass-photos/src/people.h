@@ -20,6 +20,10 @@ struct Person {
     QString id;        // stable, generated once (UUID, no braces)
     QString name;      // as typed, whitespace-normalised
     QStringList paths; // tagged photo paths, tag order, deduped
+    // User-chosen cover photo ("" = none chosen, first live tag
+    // wins). Only ever a tagged path; kept while the file is out
+    // of the library so restoring it brings the cover back.
+    QString coverPath;
 };
 
 // Trim + collapse internal whitespace runs to single spaces, so
@@ -61,6 +65,28 @@ bool renamePerson(QList<Person>& people, const QString& id,
 // drops the record.
 bool removePerson(QList<Person>& people, const QString& id);
 
+// Merge `mergeId` into `keepId` (the same person named twice):
+// the keeper keeps its id and name, gains every tag it did not
+// already have (keeper tag order first, then the merged person's
+// order), and the merged record is removed. Cover: the keeper's
+// chosen cover wins; with none, the merged person's chosen cover
+// is adopted when it is among the merged tags. Photo files are
+// never touched. False (list untouched) for unknown ids or
+// merging a person into themselves.
+struct MergeOutcome {
+    bool found = false;   // both people existed and differed
+    int movedTags = 0;    // tags the keeper gained
+    int alreadyTagged = 0; // merged tags the keeper already had
+};
+MergeOutcome mergePeople(QList<Person>& people, const QString& keepId,
+                         const QString& mergeId);
+
+// Choose (or, with an empty path, clear) the cover photo. The
+// path must be one of the person's tagged photos -- a cover of
+// somebody else's photo is refused, never stored.
+bool setCover(QList<Person>& people, const QString& id,
+              const QString& path);
+
 struct TagOutcome {
     bool found = false; // the person exists
     int changed = 0;    // newly tagged (tag) / untagged (untag)
@@ -80,12 +106,15 @@ QVariantList peopleForPath(const QList<Person>& people,
                            const QString& path);
 
 // Card data for the People list against the live library: each
-// map {id, name, count, missingCount, cover, paths} where paths
-// holds only tagged photos still in `livePaths` (tag order),
-// count is its size, missingCount the tagged paths no longer in
-// the library (trashed/moved -- the tag is kept, so restoring
-// the file brings it back), and cover the first live tagged
-// photo ("" when none). Sorted by count descending, then name.
+// map {id, name, count, missingCount, cover, coverChosen, paths}
+// where paths holds only tagged photos still in `livePaths`
+// (tag order), count is its size, missingCount the tagged paths
+// no longer in the library (trashed/moved -- the tag is kept, so
+// restoring the file brings it back), and cover the user's
+// chosen cover when it is live, else the first live tagged
+// photo ("" when none); coverChosen says the shown cover is the
+// chosen one (a chosen cover out of the library falls back, it
+// is not claimed). Sorted by count descending, then name.
 QVariantList summarize(const QList<Person>& people,
                        const QSet<QString>& livePaths);
 
