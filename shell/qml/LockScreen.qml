@@ -10,10 +10,13 @@ import GlassUI as GlassUI
 // from the shared store; the original procedural ribbon-glass art is
 // only the fallback when no real picture resolves. The lock design
 // itself is the login/time/date UI below, not the background.
-// short date + huge glyph-glass clock top-centre (translucent interior,
-// wallpaper shows through, thin white hairline, no box, no OS name),
-// avatar + name + glass password capsule bottom-centre, notifications
-// bottom-left with bodies hidden, accessibility/power bottom-right.
+// Round 2 C: date over huge bold wallpaper-tinted glass clock
+// top-centre (no scrim/blur box, no OS name), avatar + name +
+// dark translucent password pill bottom-centre VISIBLE FROM
+// THE START (no click-to-reveal, no hint line), notifications
+// bottom-left with bodies hidden, EMPTY bottom corners (no
+// accessibility/power discs; both stay reachable by keyboard
+// shortcut + a screen-reader/tab stop, see moreStop below).
 // Unlock is real PAM (System.authenticate) only: without PAM,
 // locking is refused at entry (ShellState.requestLock) and there
 // is no click-to-unlock fallback. Escape never unlocks.
@@ -26,7 +29,7 @@ Window {
     flags: Qt.FramelessWindowHint
     property string error: ""
     property int attempts: 0
-    property bool revealed: false
+    property bool revealed: true // pill always visible (round 2 C P0-1)
     property bool light: ShellPrefs.appearanceLight()
     property string wpSource: ""
     property string wpFill: "fill"
@@ -131,6 +134,28 @@ Window {
     readonly property color glassEdge: Theme.increaseContrast
         ? (light ? Qt.rgba(0,0,0,0.45) : Qt.rgba(1,1,1,0.55))
         : light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)
+    // Wallpaper-tinted pale glass ink, ONE family for date +
+    // clock (round 2 C P0-3): sampled wallpaper tint when the
+    // tint pref supplies one, else the warm pale-yellow family
+    // on camera; lifted toward white so glyphs read as glass
+    // over the bands, never black date / grey clock / flat
+    // white. Reduce Transparency / Increase Contrast go solid.
+    readonly property color clockInk: {
+        if (reduceTransparency || Theme.increaseContrast) return win.ink
+        var b = Theme.tintWithWallpaper && Theme.tintColour.a > 0
+                ? Theme.tintColour
+                : Qt.rgba(0.91, 0.78, 0.40, 1)
+        return Qt.rgba(Math.min(1, b.r * 0.42 + 0.60),
+                       Math.min(1, b.g * 0.42 + 0.58),
+                       Math.min(1, b.b * 0.42 + 0.52), 0.96) }
+    // Dark translucent password pill (round 2 C): darkens the
+    // wallpaper behind it in BOTH modes, never frosts light.
+    readonly property color pillGlass:
+        reduceTransparency || Theme.increaseContrast
+        ? Qt.rgba(0.10, 0.10, 0.13, 0.97)
+        : Qt.rgba(0.07, 0.07, 0.13, 0.55)
+    readonly property color pillInk: "white"
+    readonly property color pillPlaceholder: Qt.rgba(0.88, 0.86, 0.96, 0.72)
     // Liquid Glass capsule material for lock fields/buttons: top
     // light falloff + fading specular rim, same recipe as shell
     // GlassPanel. Flat under Reduce Transparency. Zero Vision
@@ -398,43 +423,31 @@ Window {
                 opacity: Notifications.dimLockScreen ? 0.45 : 0
                 Behavior on opacity { NumberAnimation {
                     duration: win.reduceMotion ? 0 : 450 } } }
-    // Legibility vignettes: top for clock, bottom for login cluster.
-        Rectangle { anchors.top: parent.top; width: parent.width; height: parent.height * 0.34
-            gradient: Gradient {
-                GradientStop { position: 0; color: win.light ? Qt.rgba(0,0,0,0.18) : Qt.rgba(0,0,0,0.30) }
-                GradientStop { position: 1; color: "transparent" } } }
-        Rectangle { anchors.bottom: parent.bottom; width: parent.width; height: parent.height * 0.36
-            gradient: Gradient {
-                GradientStop { position: 0; color: "transparent" }
-                GradientStop { position: 1; color: win.light ? Qt.rgba(0,0,0,0.14) : Qt.rgba(0,0,0,0.40) } } }
+    // No scrim/vignette/blur over the lock wallpaper (round 2
+    // C: full-bleed, undimmed; legibility is tinted clock +
+    // dark pill + shadowed name). The Focus "Dim Lock Screen"
+    // rectangle above is a user setting, not a scrim.
     }
-    // Quiet status capsule, top-right.
-    Rectangle {
-        anchors.top: parent.top; anchors.topMargin: 16
+    // Sparse top-right status (round 2 C P1-6): battery glyph
+    // only, white, no capsule/wifi/percentage. No input-source
+    // label: the shell has no layout backend, and a hard-coded
+    // "ABC" would be fake data -- gap reported, not faked.
+    GlassUI.GlassIcon { anchors.top: parent.top; anchors.topMargin: 14
         anchors.right: parent.right; anchors.rightMargin: 18
-        width: statusRow.implicitWidth + 26; height: 32; radius: Theme.radiusCapsule
-        color: win.panelGlass; border.color: win.glassEdge; border.width: 1
-        visible: System.wifiAvailable || System.battery >= 0
-        Row { id: statusRow; anchors.centerIn: parent; spacing: 9
-            GlassUI.GlassIcon { name: System.wifiOn ? "wifi" : "wifi-off"; width: 16; height: 16
-                         anchors.verticalCenter: parent.verticalCenter
-                         color: win.ink; visible: System.wifiAvailable }
-            GlassUI.GlassIcon { name: "battery"; width: 21; height: 16; color: win.ink
-                         level: System.battery
-                         anchors.verticalCenter: parent.verticalCenter
-                         visible: System.battery >= 0 }
-            Text { text: System.battery >= 0 ? System.battery + "%" : ""
-                   visible: System.battery >= 0; color: win.ink
-                   anchors.verticalCenter: parent.verticalCenter
-                   font.family: Theme.font; font.pixelSize: Theme.callout; font.weight: Font.Medium } }
-    }
+        name: "battery"; width: 22; height: 16; color: "white"
+        level: System.battery; visible: System.battery >= 0
+        Accessible.role: Accessible.StaticText
+        Accessible.name: System.battery >= 0
+            ? "Battery " + System.battery + "%" : "" }
     MouseArea { anchors.fill: parent
-        onClicked: { win.revealed = true; win.focusAuth() } }
+        onClicked: win.focusAuth() }
     // ---- Clock: date over huge glyph-glass time, top-centre.
     Column { id: clockCol; anchors.top: parent.top
-        anchors.topMargin: Math.max(28, win.height * 0.055)
-        readonly property int clockSize: Math.max(72, Math.min(172,
-            win.width * 0.13, win.height * 0.23))
+        anchors.topMargin: Math.max(28, win.height * 0.085)
+        // Cap height ~11% of screen (round 2 C P1-4): pixel
+        // size ~0.16 x height at Inter's cap ratio.
+        readonly property int clockSize: Math.max(64, Math.min(150,
+            win.width * 0.11, win.height * 0.16))
         anchors.horizontalCenter: parent.horizontalCenter; spacing: 0
         property real entered: 0
         opacity: entered
@@ -450,18 +463,16 @@ Window {
                    Accessible.ignored: true // shadow copy
                    horizontalAlignment: Text.AlignHCenter
                    visible: !win.reduceTransparency
-                   color: win.light ? Qt.rgba(1,1,1,0.55) : Qt.rgba(0,0,0,0.35)
+                   color: Qt.rgba(0,0,0,0.28)
                    font.family: Theme.font; font.pixelSize: 23
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 }
             Text { id: date; width: parent.width
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
                    horizontalAlignment: Text.AlignHCenter
-                   color: win.reduceTransparency ? win.ink
-                        : win.light ? Qt.rgba(0.10,0.10,0.10,0.78) // neutral ink
-                                    : Qt.rgba(1,1,1,0.88)
+                   color: win.clockInk
                    style: Text.Outline
-                   styleColor: win.light ? Qt.rgba(1,1,1,0.65) : Qt.rgba(1,1,1,0.35)
+                   styleColor: Qt.rgba(1,1,1,0.30)
                    font.family: Theme.font; font.pixelSize: 23
                    font.weight: Font.DemiBold; font.letterSpacing: 0.4 } }
         Item { anchors.horizontalCenter: parent.horizontalCenter
@@ -479,9 +490,8 @@ Window {
                    color: win.light ? Qt.rgba(0,0,0,0.28)
                                     : Qt.rgba(1,1,1,0.20)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
-                   font.weight: win.clockAppearance === "Bold" ? Font.Bold
-                        : win.clockAppearance === "Thin" ? Font.Light
-                        : Font.Medium
+                   font.weight: win.clockAppearance === "Thin" ? Font.Light
+                        : Font.Bold
                    font.letterSpacing: -clockCol.clockSize * 0.04 }
             Text { text: time.text; x: -2; y: -2; width: parent.width
                    Accessible.ignored: true // refraction ghost
@@ -489,23 +499,19 @@ Window {
                    visible: !win.reduceTransparency
                    color: Qt.rgba(1,1,1, win.light ? 0.35 : 0.10)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
-                   font.weight: win.clockAppearance === "Bold" ? Font.Bold
-                        : win.clockAppearance === "Thin" ? Font.Light
-                        : Font.Medium
+                   font.weight: win.clockAppearance === "Thin" ? Font.Light
+                        : Font.Bold
                    font.letterSpacing: -clockCol.clockSize * 0.04 }
             Text { id: time; width: parent.width
                    Accessible.role: Accessible.StaticText
                    Accessible.name: text
                    horizontalAlignment: Text.AlignHCenter
-                   color: win.reduceTransparency ? win.ink
-                        : win.light ? Qt.rgba(0.12,0.12,0.13,0.72) // neutral ink, wallpaper is colour
-                                    : Qt.rgba(1,1,1,0.82)
+                   color: win.clockInk
                    style: Text.Outline
-                   styleColor: Qt.rgba(1,1,1, win.light ? 0.45 : 0.35)
+                   styleColor: Qt.rgba(1,1,1,0.30)
                    font.family: Theme.font; font.pixelSize: clockCol.clockSize
-                   font.weight: win.clockAppearance === "Bold" ? Font.Bold
-                        : win.clockAppearance === "Thin" ? Font.Light
-                        : Font.Medium
+                   font.weight: win.clockAppearance === "Thin" ? Font.Light
+                        : Font.Bold
                    font.letterSpacing: -clockCol.clockSize * 0.04 } }
         Text { visible: win.showLockMessage
                Accessible.role: Accessible.StaticText
@@ -519,7 +525,7 @@ Window {
                color: win.inkSoft; font.family: Theme.font
                font.pixelSize: Theme.callout; font.weight: Font.Medium }
         function tick() { var n = new Date()
-            date.text = Qt.formatDateTime(n, "dddd, MMMM d")
+            date.text = Qt.formatDateTime(n, "ddd d MMM") // Sat 19 Dec
             time.text = Qt.formatDateTime(n,
                 win.clock24 ? "HH:mm" : "h:mm") }
         Component.onCompleted: { tick(); clockIn.restart() }
@@ -550,116 +556,88 @@ Window {
             NumberAnimation { target: shakeOffset; property: "x"; to: -7; duration: 70 }
             NumberAnimation { target: shakeOffset; property: "x"; to: 0; duration: 60 }
         }
-        Item { width: 92
+        Item { width: 64
                height: win.showNamePhoto === "Name and photo"
-                       && !win.nameAndPassword ? 92 : 0
+                       && !win.nameAndPassword ? 64 : 0
                visible: win.showNamePhoto === "Name and photo"
                         && !win.nameAndPassword
                anchors.horizontalCenter: parent.horizontalCenter
-            scale: win.revealed ? 1.0 : 0.97
-            Behavior on scale { enabled: !Theme.reduceMotion
-                SpringAnimation { spring: Theme.springGentle
-                damping: Theme.springDamping; epsilon: 0.002 } }
-            Rectangle { anchors.fill: parent; radius: 46
-                color: "transparent"; border.color: win.glassEdge; border.width: 1.5 }
-            Rectangle { anchors.fill: parent; anchors.margins: 4; radius: 42
-                // Clear glass disc: wallpaper colour carries it,
-                // no tinted blue/purple slab (mac lock grammar).
-                color: win.panelGlass
-                border.color: win.glassEdge; border.width: 1
-                Rectangle { anchors.top: parent.top; anchors.topMargin: 9
-                    anchors.horizontalCenter: parent.horizontalCenter
-                    width: 40; height: 21; radius: 10
-                    color: Qt.rgba(1,1,1,0.22) }
-                Text { anchors.centerIn: parent; color: win.ink
-                       Accessible.ignored: true // initial, name below
-                       text: win.displayName !== "" ? win.displayName.charAt(0).toUpperCase() : "?"
-                       font.family: Theme.font; font.pixelSize: 34; font.weight: Font.DemiBold } }
+            // Flat matte grey disc + generic silhouette (round 2
+            // C P1-5): ~6% of height, no gloss pill, no ring, no
+            // initial letter, no gradient.
+            Rectangle { anchors.fill: parent; radius: 32
+                color: Qt.rgba(0.62, 0.62, 0.64, 0.92)
+                GlassUI.GlassIcon { anchors.centerIn: parent
+                    name: "user"; width: 38; height: 38
+                    Accessible.ignored: true
+                    color: Qt.rgba(0.32, 0.32, 0.34, 1) } }
             MouseArea { anchors.fill: parent
-                onClicked: { win.revealed = true; win.focusAuth() } } }
+                onClicked: win.focusAuth() } }
         Text { visible: win.showNamePhoto !== "Hidden"
                         && !win.nameAndPassword
                Accessible.role: Accessible.StaticText
                Accessible.name: text
-               text: win.displayName; color: win.ink
+               text: win.displayName; color: "white"
                style: Text.Outline
-               styleColor: win.light ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.30)
+               styleColor: Qt.rgba(0,0,0,0.35)
                font.family: Theme.font; font.pixelSize: Theme.title2; font.weight: Font.DemiBold
                anchors.horizontalCenter: parent.horizontalCenter }
         // Name field, only in "Name and password" login-window
-        // style (see loginWindowStyle above); Enter moves to
-        // the password field, submit() checks the name.
+        // style; same dark pill grammar as the password field.
         Rectangle { visible: System.authAvailable
                              && win.nameAndPassword
-            opacity: win.revealed ? 1 : 0
-            height: win.revealed ? 46 : 0
-            Behavior on height { enabled: !Theme.reduceMotion
-                SpringAnimation { spring: Theme.springPanel
-                damping: Theme.springDamping; epsilon: 0.1 } }
-            Behavior on opacity { NumberAnimation {
-                duration: win.reduceMotion ? 0 : 280; easing.type: Easing.OutQuint } }
-            width: 292; radius: Theme.radiusControlCard; color: win.panelGlass
-            border.color: userNameInput.activeFocus ? Theme.focusRing : win.glassEdge
-            border.width: userNameInput.activeFocus ? 1.5 : 1
+            height: visible ? 38 : 0
+            width: 260; radius: 19; color: win.pillGlass
+            border.color: userNameInput.activeFocus
+                          ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
+            border.width: 1
             anchors.horizontalCenter: parent.horizontalCenter
-            LockGlassSheen { }
-            GlassUI.GlassIcon { anchors.left: parent.left; anchors.leftMargin: 15
-                anchors.verticalCenter: parent.verticalCenter
-                name: "user"; width: 15; height: 15; color: win.inkSoft }
             TextInput { id: userNameInput; anchors.fill: parent
                 Accessible.role: Accessible.EditableText
                 Accessible.name: "Name"
-                anchors.leftMargin: 42; anchors.rightMargin: 42
-                horizontalAlignment: TextInput.AlignHCenter
-                onTextChanged: if (text !== "") win.revealed = true
+                anchors.leftMargin: 18; anchors.rightMargin: 18
+                horizontalAlignment: TextInput.AlignLeft
                 verticalAlignment: TextInput.AlignVCenter
-                color: win.ink; clip: true
-                font.family: Theme.font; font.pixelSize: Theme.title3
+                color: win.pillInk; clip: true
+                font.family: Theme.font; font.pixelSize: 14
                 enabled: !System.authenticating
                 onAccepted: password.forceActiveFocus() }
-            Text { anchors.centerIn: parent
+            Text { anchors.left: parent.left; anchors.leftMargin: 18
+                   anchors.verticalCenter: parent.verticalCenter
                    Accessible.ignored: true // placeholder
                    visible: userNameInput.text === ""
                    text: "Name"
-                   color: win.inkSoft; font.family: Theme.font; font.pixelSize: 14 } }
+                   color: win.pillPlaceholder
+                   font.family: Theme.font; font.pixelSize: 14 } }
+        // Password pill: ALWAYS visible from the first lock
+        // frame, focused, caret in field (round 2 C P0-1).
+        // Dark translucent, fully rounded, placeholder/dots
+        // left-aligned, circled-arrow submit only when
+        // non-empty. No lock glyph, no eye, no hint line.
         Rectangle { visible: System.authAvailable
-            opacity: win.revealed ? 1 : 0
-            height: win.revealed ? 46 : 0
-            Behavior on height { enabled: !Theme.reduceMotion
-                SpringAnimation { spring: Theme.springPanel
-                damping: Theme.springDamping; epsilon: 0.1 } }
-            Behavior on opacity { NumberAnimation {
-                duration: win.reduceMotion ? 0 : 280; easing.type: Easing.OutQuint } }
-            width: 292; radius: Theme.radiusControlCard; color: win.panelGlass
-            border.color: password.activeFocus ? Theme.focusRing : win.glassEdge
-            border.width: password.activeFocus ? 1.5 : 1
+            height: visible ? 38 : 0
+            width: 260; radius: 19; color: win.pillGlass
+            border.color: password.activeFocus
+                          ? Qt.rgba(1,1,1,0.55) : Qt.rgba(1,1,1,0.22)
+            border.width: 1
             anchors.horizontalCenter: parent.horizontalCenter
-            LockGlassSheen { }
-            GlassUI.GlassIcon { anchors.left: parent.left; anchors.leftMargin: 15
-                anchors.verticalCenter: parent.verticalCenter
-                name: "lock"; width: 15; height: 15; color: win.inkSoft }
             TextInput { id: password; anchors.fill: parent
                 Accessible.role: Accessible.EditableText
                 Accessible.name: "Password"
                 Accessible.description: System.authenticating
                     ? "Verifying" : "Enter password, then Return"
-                anchors.leftMargin: 42; anchors.rightMargin: 48
-                horizontalAlignment: TextInput.AlignHCenter
-                onTextChanged: if (text !== "") win.revealed = true
+                anchors.leftMargin: 18; anchors.rightMargin: 44
+                horizontalAlignment: TextInput.AlignLeft
                 verticalAlignment: TextInput.AlignVCenter
-                echoMode: TextInput.Password; color: win.ink; clip: true
-                font.family: Theme.font; font.pixelSize: Theme.title3
+                echoMode: TextInput.Password; color: win.pillInk
+                clip: true
+                font.family: Theme.font; font.pixelSize: 14
                 enabled: !System.authenticating
                 onAccepted: win.submit()
                 // Caps Lock inference fallback (only used when no
-                // keyboard LED is readable -- System decides): a
-                // letter's case XOR Shift is the Caps state, and the
-                // CapsLock key flips a previously inferred state.
-                // Qt has no Caps Lock keyboard modifier to read.
-                // Events are never accepted here; typing proceeds.
+                // keyboard LED is readable -- System decides).
                 Keys.onPressed: event => {
                     if (event.key === Qt.Key_CapsLock) {
-                        win.revealed = true
                         if (System.capsLockKnown
                                 && System.capsLockSource
                                    === "inferred from typing")
@@ -676,30 +654,19 @@ Window {
                         }
                     }
                 } }
-            Text { anchors.centerIn: parent; visible: password.text === ""
+            Text { anchors.left: parent.left; anchors.leftMargin: 18
+                   anchors.verticalCenter: parent.verticalCenter
+                   visible: password.text === ""
                    Accessible.ignored: true // placeholder
-                   text: System.authenticating ? "Verifying…" : "Enter Password"
-                   color: win.inkSoft; font.family: Theme.font; font.pixelSize: 14 }
-            GlassUI.GlassIcon { id: eyeToggle
-                anchors.right: parent.right; anchors.rightMargin: 44
-                anchors.verticalCenter: parent.verticalCenter
-                visible: password.text !== ""
-                name: "eye"; width: 17; height: 17
-                Accessible.role: Accessible.CheckBox
-                Accessible.name: "Show password"
-                Accessible.checked:
-                    password.echoMode === TextInput.Normal
-                Accessible.onPressAction: eyeToggle.toggle()
-                function toggle() {
-                    password.echoMode =
-                        password.echoMode === TextInput.Password
-                        ? TextInput.Normal : TextInput.Password }
-                color: password.echoMode === TextInput.Password ? win.inkSoft : Theme.accent
-                MouseArea { anchors.fill: parent; anchors.margins: -7
-                    onClicked: eyeToggle.toggle() } }
+                   text: System.authenticating ? "Verifying\u2026"
+                                               : "Enter Password"
+                   color: win.pillPlaceholder
+                   font.family: Theme.font; font.pixelSize: 14 }
             Rectangle { id: submitButton
                 visible: password.text !== "" && !System.authenticating
-                width: 32; height: 32; radius: Theme.radiusCapsule; color: Theme.accent
+                width: 26; height: 26; radius: 13
+                color: Qt.rgba(1,1,1,0.16)
+                border.color: Qt.rgba(1,1,1,0.55); border.width: 1
                 Accessible.role: Accessible.Button
                 Accessible.name: "Log in"
                 Accessible.onPressAction: win.submit()
@@ -707,28 +674,15 @@ Window {
                 Behavior on scale { enabled: !win.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
-                anchors.right: parent.right; anchors.rightMargin: 7
+                anchors.right: parent.right; anchors.rightMargin: 6
                 anchors.verticalCenter: parent.verticalCenter
-                GlassUI.GlassIcon { anchors.centerIn: parent; name: "chevron-right"
-                    width: 16; height: 16; color: "white" }
+                GlassUI.GlassIcon { anchors.centerIn: parent
+                    name: "chevron-right"
+                    width: 14; height: 14; color: "white" }
                 MouseArea { id: submitArea; anchors.fill: parent
                             onClicked: win.submit() } } }
-        Text { opacity: win.revealed ? 0 : 1
-               height: win.revealed ? 0 : implicitHeight
-               Behavior on height { enabled: !win.reduceMotion
-                   SpringAnimation { spring: Theme.springPanel
-                   damping: Theme.springDamping; epsilon: 0.1 } }
-               Behavior on opacity { NumberAnimation {
-                   duration: win.reduceMotion ? 0 : 200
-                   easing.type: Easing.OutQuint } }
-               Accessible.role: Accessible.StaticText
-               Accessible.name: text
-               text: "Click or press any key to log in"
-               color: win.inkSoft; font.family: Theme.font; font.pixelSize: Theme.fontSize
-               anchors.horizontalCenter: parent.horizontalCenter }
         Rectangle { visible: opacity > 0.01
-               opacity: System.authAvailable && win.revealed
-                        && win.error !== "" ? 1 : 0
+               opacity: System.authAvailable && win.error !== "" ? 1 : 0
                Behavior on opacity { NumberAnimation {
                    duration: win.reduceMotion ? 0 : 200
                    easing.type: Easing.OutQuint } }
@@ -759,7 +713,7 @@ Window {
         // height slot so it never shifts the login cluster.
         Item { visible: height > 0.5
                width: 320
-               height: System.authAvailable && win.revealed ? 24 : 0
+               height: System.authAvailable ? 24 : 0
                Behavior on height { enabled: !win.reduceMotion
                    SpringAnimation { spring: Theme.springPanel
                    damping: Theme.springDamping; epsilon: 0.1 } }
@@ -791,7 +745,7 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                         color: win.light ? Theme.warningOnLight : Theme.warning
                         font.family: Theme.font; font.pixelSize: Theme.callout
                         font.weight: Font.Medium } } } }
-        Text { visible: !System.authAvailable && win.revealed
+        Text { visible: !System.authAvailable
                Accessible.role: Accessible.StaticText
                Accessible.name: text
                text: "Password check isn't available in this build, so this screen cannot be unlocked here"
@@ -799,14 +753,12 @@ GlassUI.GlassIcon { name: "capslock"; width: 14; height: 14
                anchors.horizontalCenter: parent.horizontalCenter }
     }
     Shortcut { sequence: "Escape"
-               enabled: win.visible && (win.revealed || win.moreOpen)
+               enabled: win.visible && win.moreOpen
                onActivated: {
                    if (win.moreOpen) { win.moreOpen = false; win.a11yOpen = false
                                        win.confirmAction = ""
                                        win.focusAuth() }
-                   else { win.revealed = false; password.text = ""
-                          userNameInput.text = ""
-                          password.echoMode = TextInput.Password } } }
+                   } }
     // Notifications bottom-left, bodies hidden while locked.
     Column { anchors.left: parent.left; anchors.leftMargin: 20
              anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 8
@@ -841,8 +793,10 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                     Text { text: notifItem.modelData.summary; color: win.ink; elide: Text.ElideRight
                            Accessible.ignored: true
                            width: 256; font.family: Theme.font; font.pixelSize: Theme.fontSize } } } } }
-    // Bottom-right: accessibility + power glass circles (mac corners),
-    // expanding to Sleep / Restart / Shut Down / Accessibility pills.
+    // Power/accessibility pills, summoned only by keyboard
+    // (Ctrl+Alt+P / Ctrl+Alt+A) or the invisible tab stop
+    // below: bottom corners stay EMPTY (round 2 C P0-2, no
+    // discs on camera in 2:04 of lock footage).
     Column { anchors.right: parent.right; anchors.rightMargin: 20
              anchors.bottom: parent.bottom; anchors.bottomMargin: 20; spacing: 8
         Repeater { model: win.moreOpen ? (win.showPowerButtons
@@ -963,76 +917,44 @@ width: 34; height: 34; radius: Theme.radiusTile; color: Theme.accent
                 }
                 MouseArea { anchors.fill: parent
                     onClicked: a11yItem.activate() } } }
-        Row { anchors.right: parent.right; spacing: 10
-            Rectangle { id: a11yCircle
-                width: 42; height: 42; radius: 21; color: win.panelGlass
-                border.color: a11yCircle.activeFocus ? Theme.focusRing
-                                                     : win.glassEdge
-                border.width: a11yCircle.activeFocus ? 1 : 1
-                activeFocusOnTab: true
-                function activate() {
-                    win.moreOpen = true; win.a11yOpen = !win.a11yOpen }
-                Accessible.onPressAction: a11yCircle.activate()
-                Keys.onSpacePressed: a11yCircle.activate()
-                Keys.onReturnPressed: a11yCircle.activate()
-                Keys.onEnterPressed: a11yCircle.activate() // keypad
-                scale: a11yBtnArea.pressed ? Theme.pressScaleIcon : 1.0
-                Behavior on scale { enabled: !Theme.reduceMotion
-                    SpringAnimation { spring: Theme.springSnap
-                    damping: Theme.springDamping; epsilon: 0.002 } }
-                Accessible.role: Accessible.Button; Accessible.name: "Accessibility options"
-                Canvas { anchors.centerIn: parent; width: 20; height: 20
-                    property color stroke: win.ink
-                    onStrokeChanged: requestPaint()
-                    onPaint: { var ctx = getContext("2d"); ctx.reset()
-                        ctx.strokeStyle = stroke; ctx.fillStyle = stroke
-                        ctx.lineWidth = 1.8; ctx.lineCap = "round"
-                        ctx.beginPath(); ctx.arc(10, 3.6, 2.1, 0, Math.PI * 2); ctx.fill()
-                        ctx.beginPath(); ctx.moveTo(3.5, 7.5); ctx.lineTo(16.5, 7.5); ctx.stroke()
-                        ctx.beginPath(); ctx.moveTo(10, 7.5); ctx.lineTo(10, 12.5)
-                        ctx.lineTo(6.8, 18); ctx.moveTo(10, 12.5); ctx.lineTo(13.2, 18); ctx.stroke() } }
-                MouseArea { id: a11yBtnArea; anchors.fill: parent
-                    onClicked: a11yCircle.activate() } }
-            Rectangle { id: powerCircle
-                width: 42; height: 42; radius: 21; color: win.panelGlass
-                border.color: powerCircle.activeFocus ? Theme.focusRing
-                                                      : win.glassEdge
-                border.width: powerCircle.activeFocus ? 1 : 1
-                activeFocusOnTab: true
-                function activate() {
-                    win.moreOpen = !win.moreOpen
-                    if (!win.moreOpen) {
-                        win.a11yOpen = false; win.confirmAction = "" } }
-                Accessible.onPressAction: powerCircle.activate()
-                Keys.onSpacePressed: powerCircle.activate()
-                Keys.onReturnPressed: powerCircle.activate()
-                Keys.onEnterPressed: powerCircle.activate() // keypad
-                scale: powerBtnArea.pressed ? Theme.pressScaleIcon : 1.0
-                Behavior on scale { enabled: !Theme.reduceMotion
-                    SpringAnimation { spring: Theme.springSnap
-                    damping: Theme.springDamping; epsilon: 0.002 } }
-                Accessible.role: Accessible.Button
-                Accessible.name: win.moreOpen ? "Close power options" : "Power options"
-                Canvas { anchors.centerIn: parent; width: 20; height: 20
-                    property color stroke: win.ink
-                    onStrokeChanged: requestPaint()
-                    onPaint: { var ctx = getContext("2d"); ctx.reset()
-                        ctx.strokeStyle = stroke; ctx.lineWidth = 1.9; ctx.lineCap = "round"
-                        ctx.beginPath(); ctx.arc(10, 11, 6.4, -Math.PI * 0.35, Math.PI * 1.35); ctx.stroke()
-                        ctx.beginPath(); ctx.moveTo(10, 2.4); ctx.lineTo(10, 9.4); ctx.stroke() } }
-                MouseArea { id: powerBtnArea; anchors.fill: parent
-                    onClicked: powerCircle.activate() } } }
+        // Invisible keyboard/screen-reader stop: Tab from the
+        // password field lands here (focus ring only while
+        // focused), Space/Return opens the pills above. No
+        // disc, no label at rest -- corner stays empty.
+        Item { id: moreStop; width: 28; height: 28
+            anchors.right: parent.right
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: "Power and accessibility options"
+            Accessible.onPressAction: moreStop.activate()
+            function activate() {
+                win.moreOpen = !win.moreOpen
+                if (!win.moreOpen) {
+                    win.a11yOpen = false; win.confirmAction = "" } }
+            Keys.onSpacePressed: moreStop.activate()
+            Keys.onReturnPressed: moreStop.activate()
+            Keys.onEnterPressed: moreStop.activate()
+            Rectangle { anchors.fill: parent; radius: 14
+                color: "transparent"
+                border.color: Theme.focusRing; border.width: 1
+                visible: moreStop.activeFocus } }
     }
+    Shortcut { sequence: "Ctrl+Alt+P"; enabled: win.visible
+        onActivated: { win.moreOpen = !win.moreOpen
+            if (!win.moreOpen) {
+                win.a11yOpen = false; win.confirmAction = "" } } }
+    Shortcut { sequence: "Ctrl+Alt+A"; enabled: win.visible
+        onActivated: { win.moreOpen = true
+            win.a11yOpen = !win.a11yOpen } }
     onVisibleChanged: if (visible) {
         System.refreshCapsLock()
         heroIn.restart(); clockIn.restart(); authIn.restart()
-        win.error = ""; win.revealed = false
+        win.error = ""
         win.moreOpen = false; win.a11yOpen = false; win.confirmAction = ""
         win.refreshNotifs()
         win.light = ShellPrefs.appearanceLight()
         win.refreshWallpaper()
         win.refreshLockPrefs()
-        if (ShellPrefs.getString("qa/lock-revealed", "") === "1") win.revealed = true
         if (ShellPrefs.getString("qa/lock-more", "") === "1") {
             win.moreOpen = true; win.a11yOpen = true }
         password.text = ""; password.echoMode = TextInput.Password

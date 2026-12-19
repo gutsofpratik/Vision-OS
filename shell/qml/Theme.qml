@@ -119,8 +119,10 @@ QtObject {
           ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
         : iconWidgetStyle === "Dark" ? Qt.rgba(0.09, 0.09, 0.09, 0.92)
         : iconWidgetStyle === "Clear"
-          ? (light ? Qt.rgba(1, 1, 1, 0.50 + _ga40)
-                   : Qt.rgba(0.10, 0.10, 0.11, 0.54 + _ga40))
+          // Round 2 (video 3:05): Clear glass does NOT darken
+          // in Dark -- Dock plate stays near-white over the
+          // wallpaper in both modes (wallpaper carries it).
+          ? Qt.rgba(1, 1, 1, 0.50 + _ga40)
         : iconWidgetStyle === "Tinted"
           ? Qt.tint(chrome, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
           : chrome
@@ -144,10 +146,12 @@ QtObject {
     //   dockGlass) 0.60, menus/banners/tooltips (glassStrong/
     //   menuGlass) 0.85, CC dark veil (ccGlass) 0.44 dark over
     //   wallpaper with white ink even in light mode, inner
-    //   card step +0.09 over its plate. Dark mode veils are
-    //   neutral CHARCOAL at the same totals (white-alpha over
-    //   bright wallpaper left white ink illegible); colour
-    //   still bleeds through the remaining alpha + blur.
+    //   card step +0.09 over its plate. Round 2 split: text
+    //   plates/menus/Search/Launcher darken neutral CHARCOAL
+    //   in Dark at the same totals, but Clear chrome (Dock/
+    //   CC/menu bar) does NOT darken -- light veil + dark
+    //   ink (chrome) / same veil + white ink (CC) both modes;
+    //   colour bleeds through the remaining alpha + blur.
     // glassAlpha slider moves Clear -> Tinted (firmer veil).
     readonly property color glassBase:
         _solid
@@ -172,8 +176,11 @@ QtObject {
     readonly property color chromeBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
-        : light ? Qt.rgba(1, 1, 1, 0.52 + _ga40)
-                : Qt.rgba(0.10, 0.10, 0.11, 0.54 + _ga40)
+        // Clear chrome (Dock) stays a light veil in Dark too
+        // (round 2 A2: plate sampled near-white in Dark over
+        // bright wallpaper). Only menus/Search/Launcher/
+        // sheets/popovers (glassStrong/glass) darken charcoal.
+        : Qt.rgba(1, 1, 1, 0.52 + _ga40)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.06))
@@ -205,26 +212,39 @@ QtObject {
     readonly property color bannerGlass: glassStrong
     readonly property color tooltipGlass: glassStrong
     readonly property color menuInk: text
+    // Search/Launcher/sheets/popovers DO darken charcoal in
+    // Dark (round 2 A2: Spotlight pill + Launcher panel dark-
+    // tinted, wallpaper bleeding through) -- glassStrong total.
+    readonly property color searchGlass: glassStrong
+    readonly property color launcherGlass: glass
+    // Ink on the Clear chrome plate (Dock): the plate stays
+    // light in Dark, so its ink stays dark -- white only on
+    // the deliberate Dark icon style or a solid a11y plate.
+    readonly property color chromeInk:
+        iconWidgetStyle === "Dark" || (_solid && !light)
+        ? "white" : "#1d1d1f"
+    readonly property color chromeHairline:
+        iconWidgetStyle === "Dark" || (_solid && !light)
+        ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(0, 0, 0, 0.18)
     // Control Centre is panel-less over arbitrary wallpaper, so
     // it controls its own luminance: DARK veil + white ink in
     // BOTH modes (video 01:30/26:43; cross-A R2). On-state is
     // a white disc with dark glyph; blue is connectivity only
     // (consumer grammar). Off discs stay translucent dark
     // glass with a rim, never solid grey.
+    // Round 2 A2: CC in Dark is visually the SAME clear glass
+    // as in Light (2:33 vs 3:05) -- one veil, both modes.
     readonly property color ccGlass: _solid
         ? Qt.rgba(0.16, 0.16, 0.17, 0.97)
-        : light ? Qt.rgba(0.13, 0.13, 0.15, 0.40 + _ga20)
-                : Qt.rgba(0.10, 0.10, 0.11, 0.66 + _ga30)
+        : Qt.rgba(0.13, 0.13, 0.15, 0.40 + _ga20)
     readonly property color ccGlassHover: _solid
         ? Qt.rgba(0.20, 0.20, 0.21, 0.97)
-        : light ? Qt.rgba(0.13, 0.13, 0.15, 0.46 + _ga20)
-                : Qt.rgba(0.10, 0.10, 0.11, 0.74 + _ga30)
+        : Qt.rgba(0.13, 0.13, 0.15, 0.46 + _ga20)
     readonly property color ccInk: "white"
     readonly property color ccMuted: Qt.rgba(1, 1, 1, 0.72)
     readonly property color ccOffDisc: _solid
         ? Qt.rgba(0.22, 0.22, 0.23, 0.97)
-        : light ? Qt.rgba(0.13, 0.13, 0.15, 0.32)
-                : Qt.rgba(1, 1, 1, 0.10)
+        : Qt.rgba(0.13, 0.13, 0.15, 0.32)
     readonly property color ccOnDisc: "white"
     readonly property color ccOnInk: "#1c1c20"
     readonly property color ccSliderFill: "white"

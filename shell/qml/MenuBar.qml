@@ -559,6 +559,58 @@ Window {
         while (out.length > 0 && out[out.length - 1].sep) out.pop()
         return out
     }
+    // Round 2 B: EVERY menu row carries a leading glyph
+    // (desktop/Apple/Notes/Preview menus on camera), label
+    // column aligned even where mac leaves a row glyph-less.
+    // One MacTahoe family via GlassIcon; hover inverts glyph
+    // + text together on the accent pill. Explicit item.glyph
+    // wins; dbusmenu/app rows fall back by label keywords.
+    function glyphFor(item) {
+        if (!item || item.sep) return ""
+        if (item.glyph) return item.glyph
+        var a = item.action || "", l = (item.label || "").toLowerCase()
+        var byAction = { "about": "info", "settings": "gear",
+            "settings-displays": "display", "store": "store",
+            "files": "folder", "terminal": "terminal",
+            "lock": "lock", "sleep": "night", "restart": "refresh",
+            "shutdown": "power", "logout": "user",
+            "force-quit": "x", "search": "search",
+            "launcher": "grid", "controls": "control-centre",
+            "notifications": "bell", "widgets": "widgets",
+            "close-panels": "x", "reload-apps": "refresh",
+            "focus-on": "focus", "focus-1h": "clock",
+            "focus-evening": "night", "focus-settings": "focus",
+            "appearance": "appearance",
+            "appearance-light": "sun", "appearance-dark": "night" }
+        if (byAction[a]) return byAction[a]
+        if (a.indexOf("recent:") === 0) return "recents"
+        if (a.indexOf("display-mode:") === 0) return "display"
+        if (a === "app:about") return "info"
+        if (a === "app:close") return "x"
+        if (a === "app-settings") return "gear"
+        var words = [["about", "info"], ["settings", "gear"],
+            ["store", "store"], ["recent", "recents"],
+            ["quit", "x"], ["close", "x"], ["lock", "lock"],
+            ["sleep", "night"], ["restart", "refresh"],
+            ["shut down", "power"], ["log out", "user"],
+            ["hide", "eye-off"], ["minimise", "minus"],
+            ["minimize", "minus"], ["zoom", "expand"],
+            ["full screen", "expand"], ["cut", "edit"],
+            ["copy", "copy"], ["paste", "paste"],
+            ["search", "search"], ["find", "search"],
+            ["open", "folder-open"], ["new", "file-plus"],
+            ["save", "save"], ["print", "printer"],
+            ["share", "share"], ["delete", "trash"],
+            ["trash", "trash"], ["help", "help"],
+            ["report", "warning"], ["appearance", "appearance"],
+            ["light", "sun"], ["dark", "night"],
+            ["panel", "sidebar"], ["window", "app-window"],
+            ["view", "eye"], ["sort", "sort"],
+            ["folder", "folder"], ["file", "file"]]
+        for (var i = 0; i < words.length; ++i)
+            if (l.indexOf(words[i][0]) >= 0) return words[i][1]
+        return "more"
+    }
     function itemsFor(name) {
         if (name === "DisplayModes") {
             var items = win.displayModeError !== ""
@@ -1772,7 +1824,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
     GlassPanel { id: menuPanel
         visible: win.openMenu !== "" || opacity > 0.01
         x: Math.max(6, Math.min(win.menuX, win.width - width - 6)); y: 32
-        width: 264
+        width: 288
         height: Math.min(menuCol.implicitHeight + 12,
                          Math.max(120, win.height - 40))
         radius: Theme.radiusMenu
@@ -1873,7 +1925,18 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                color: win.highlight === menuItem.index
                                       && menuItem.modelData.enabled !== false
                                       ? "white" : Theme.text } }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 26
+                    Loader { anchors.left: parent.left
+                           anchors.leftMargin: 25
+                           anchors.verticalCenter: parent.verticalCenter
+                           active: !menuItem.modelData.sep
+                           sourceComponent: GlassUI.GlassIcon {
+                               name: win.glyphFor(menuItem.modelData)
+                               width: 15; height: 15
+                               color: menuItem.modelData.enabled === false
+                                      ? Theme.muted
+                                      : win.highlight === menuItem.index
+                                        ? "white" : Theme.text } }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 48
                            anchors.right: parent.right
                            anchors.rightMargin: menuItem.modelData.submenu
                                                 ? 30 : 64
@@ -1952,7 +2015,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
            ? menuPanel.x + menuPanel.width - 4
            : Math.max(6, menuPanel.x - width + 4)
         y: win.submenuY
-        width: 220; height: subCol.implicitHeight + 12; radius: Theme.radiusMenu
+        width: 244; height: subCol.implicitHeight + 12; radius: Theme.radiusMenu
         color: Theme.glassStrong
         opacity: win.submenu.length > 0 ? 1 : 0
         scale: win.submenu.length > 0 ? 1 : 0.97
@@ -2023,7 +2086,18 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                name: "check"; width: 13; height: 13
                                color: win.subHighlight === subItem.index
                                       ? "white" : Theme.text } }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 26
+                    Loader { anchors.left: parent.left
+                           anchors.leftMargin: 25
+                           anchors.verticalCenter: parent.verticalCenter
+                           active: true
+                           sourceComponent: GlassUI.GlassIcon {
+                               name: win.glyphFor(subItem.modelData)
+                               width: 15; height: 15
+                               color: subItem.modelData.enabled === false
+                                      ? Theme.muted
+                                      : win.subHighlight === subItem.index
+                                        ? "white" : Theme.text } }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 48
                            anchors.right: parent.right
                            anchors.rightMargin: 10; elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter

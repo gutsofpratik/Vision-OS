@@ -895,7 +895,7 @@ Window {
                     height: 48 * (1 - win.morph) + 4
                     radius: height / 2
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.card
+                    color: Theme.searchGlass
                     border.color: Theme.hairline; border.width: 1 }
                 Rectangle { id: blob
                     visible: neck.visible
@@ -904,9 +904,10 @@ Window {
                     height: 56 - 14 * win.morph
                     radius: height / 2
                     anchors.verticalCenter: parent.verticalCenter
-                    color: Theme.card
+                    color: Theme.searchGlass
                     border.color: Theme.hairline; border.width: 1 }
             TextFieldLike { id: field; height: 60; radius: 30
+                fill: Theme.searchGlass
                 width: win.expanded ? morphRow.width
                        : 348 + 292 * (1 - win.morph)
                 Behavior on width { enabled: !Theme.reduceMotion && win.expanded
@@ -1008,7 +1009,7 @@ Window {
                                    (win.morph - 0.12) / 0.25))
                     visible: opacity > 0.01
                     color: chipHover.hovered ? Theme.cardHover
-                                             : Theme.card
+                                             : Theme.searchGlass
                     border.color: chip.activeFocus ? Theme.focusRing
                                                    : Theme.hairline
                     border.width: chip.activeFocus ? 1 : 1

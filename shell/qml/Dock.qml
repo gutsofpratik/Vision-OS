@@ -3,6 +3,7 @@ import QtQuick
 import QtQml
 import QtQuick.Window
 import GlassShell
+import GlassUI as GlassUI
 // Prototype Dock: floating clear-glass plate centred on the edge
 // Settings > Desktop & Dock > Position on screen chose (bottom /
 // left / right, shared customize/*, live; main.cpp re-anchors the
@@ -327,27 +328,28 @@ Window {
     function rebuildContextItems() {
         if (win.contextKind === "trash") {
             win.contextItems = [
-                { label: "Open", action: "open" },
+                { label: "Open", action: "open", glyph: "folder-open" },
                 { label: win.contextMessage !== "" ? win.contextMessage
                          : win.trashStatus(),
-                  action: "", enabled: false },
+                  action: "", enabled: false, glyph: "info" },
                 { label: win.contextConfirmEmpty
                          ? "Empty Trash permanently?" : "Empty Trash…",
                   action: win.contextConfirmEmpty ? "confirm-empty" : "empty",
+                  glyph: "trash",
                   enabled: !Apps.trashEmpty } ]
         } else if (win.contextKind === "downloads") {
             win.contextItems = [
-                { label: "Open", action: "open" },
-                { label: "Downloads folder", action: "", enabled: false } ]
+                { label: "Open", action: "open", glyph: "folder-open" },
+                { label: "Downloads folder", action: "", enabled: false, glyph: "info" } ]
         } else if (win.contextExec === "glass-launcher") {
             win.contextItems = [
-                { label: "Open", action: "open" },
-                { label: "App menu", action: "", enabled: false } ]
+                { label: "Open", action: "open", glyph: "folder-open" },
+                { label: "App menu", action: "", enabled: false, glyph: "info" } ]
         } else {
             win.contextItems = [
-                { label: "Open", action: "open" },
+                { label: "Open", action: "open", glyph: "folder-open" },
                 { label: win.contextRunning ? "Running" : "Not running",
-                  action: "", enabled: false } ]
+                  action: "", enabled: false, glyph: "info" } ]
         }
     }
     function openContext(name, exec, running, centre, kind) {
@@ -849,7 +851,7 @@ Window {
                                visible: iconImg.status === Image.Error || !cell.modelData.icon
                                text: visible
                                    ? cell.modelData.name.charAt(0) : ""
-                               color: Theme.text; font.family: Theme.font
+                               color: Theme.chromeInk; font.family: Theme.font
                                font.pixelSize: Theme.dockLetterSize; font.bold: true }
                         Image { id: iconImg; anchors.centerIn: parent
                                 width: win.iconSize; height: win.iconSize
@@ -868,7 +870,7 @@ Window {
                             width: Math.max(16,
                                 appBadgeText.implicitWidth + 8)
                             height: 16; radius: 8; color: "#ff3b30"
-                            border.color: Theme.glassStrong
+                            border.color: Theme.stylePlate
                             border.width: 1
                             Text { id: appBadgeText
                                    anchors.centerIn: parent
@@ -956,7 +958,7 @@ Window {
                             ? (Theme.differentiateWithoutColour
                                ? 14 : 4) : 4
                         radius: 2
-                        color: Theme.text; opacity: Theme.dockIndicatorOpacity
+                        color: Theme.chromeInk; opacity: Theme.dockIndicatorOpacity
                         x: win.vertical
                            ? (win.dockLeft ? -5 : parent.width + 1)
                            : (parent.width - width) / 2
@@ -1043,7 +1045,7 @@ Window {
                             anchors.rightMargin: -3; anchors.topMargin: -3
                             width: Math.max(16, badgeText.implicitWidth + 8)
                             height: 16; radius: 8; color: "#ff3b30"
-                            border.color: Theme.glassStrong; border.width: 1
+                            border.color: Theme.stylePlate; border.width: 1
                             Text { id: badgeText; anchors.centerIn: parent
                                    text: Apps.trashCount > 99 ? "99+"
                                                               : Apps.trashCount
@@ -1219,7 +1221,17 @@ Window {
                                ? Theme.accent : "transparent"
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
-                    Text { anchors.left: parent.left; anchors.leftMargin: 10
+                    GlassUI.GlassIcon { anchors.left: parent.left
+                           anchors.leftMargin: 9
+                           anchors.verticalCenter: parent.verticalCenter
+                           name: ctxItem.modelData.glyph || "info"
+                           width: 15; height: 15
+                           color: ctxItem.modelData.enabled === false
+                                  ? Theme.muted
+                                  : (ctxHover.hovered
+                                     || win.contextHighlight === ctxItem.index)
+                                    ? "white" : Theme.text }
+                    Text { anchors.left: parent.left; anchors.leftMargin: 32
                            anchors.right: parent.right; anchors.rightMargin: 10
                            elide: Text.ElideRight
                            anchors.verticalCenter: parent.verticalCenter

@@ -30,8 +30,12 @@ Rectangle {
     // move through results instead of leaving the field.
     signal tabNavigate(int dir)
     property bool gridArrows: false
+    // Host material: Search capsule darkens charcoal in Dark
+    // (Theme.searchGlass, round 2); fields inside a plate
+    // (Launcher) keep the card step over their plate.
+    property color fill: Theme.card
     readonly property bool fieldFocused: input.activeFocus
-    height: 44; radius: 22; color: Theme.card
+    height: 44; radius: 22; color: root.fill
     border.color: input.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: input.activeFocus
         ? (Theme.keyboardNavigation ? 3 : 2) : 1
