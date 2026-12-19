@@ -67,6 +67,15 @@ SystemController::SystemController(QObject* p):QObject(p){
     connect(&m_autoBrightTimer,&QTimer::timeout,this,
             [this]{ applyAutoBrightness(); applyTrueTone(); });
     m_autoBrightTimer.start(20000);
+    // MRU Spaces tracker + phone-presence inhibitor: both
+    // inert while their Settings row is off (checked per tick).
+    connect(&m_spaceTimer,&QTimer::timeout,this,
+            &SystemController::pollDesktop);
+    m_spaceTimer.start(2000);
+    connect(&m_phoneTimer,&QTimer::timeout,this,
+            [this]{ checkPhonePresence(); });
+    m_phoneTimer.start(20000);
+    checkPhonePresence();
 }
 SystemController::~SystemController(){
 #ifdef __linux__
@@ -814,7 +823,74 @@ bool SystemController::showDesktop(){
                                        true);
     return reply.type()!=QDBusMessage::ErrorMessage;
 }
+bool SystemController::minimiseFocusedWindow(){
+    QDBusInterface accel(QStringLiteral("org.kde.kglobalaccel"),
+        QStringLiteral("/component/kwin"),
+        QStringLiteral("org.kde.kglobalaccel.Component"),
+        QDBusConnection::sessionBus());
+    if(!accel.isValid()) return false;
+    const QDBusMessage reply=accel.call(
+        QStringLiteral("invokeShortcut"),
+        QStringLiteral("Window Minimize"));
+    return reply.type()!=QDBusMessage::ErrorMessage;
+}
+void SystemController::noteDesktopVisit(int desktop){
+    if(desktop<=0) return;
+    m_desktopMru.removeAll(desktop);
+    m_desktopMru.prepend(desktop);
+    while(m_desktopMru.size()>16) m_desktopMru.removeLast();
+}
+QVariantList SystemController::desktopMru() const {
+    QVariantList out;
+    for(int d:m_desktopMru) out.append(d);
+    return out;
+}
+static int kwinCurrentDesktop(){
+    QDBusInterface kwin(QStringLiteral("org.kde.KWin"),
+        QStringLiteral("/KWin"),QStringLiteral("org.kde.KWin"),
+        QDBusConnection::sessionBus());
+    if(!kwin.isValid()) return -1;
+    const QDBusMessage reply=kwin.call(
+        QStringLiteral("currentDesktop"));
+    if(reply.type()==QDBusMessage::ErrorMessage
+            || reply.arguments().isEmpty()) return -1;
+    return reply.arguments().first().toInt();
+}
+void SystemController::pollDesktop(){
+    if(!sharedPrefOn("desktop-dock-automatically-rearrange-"
+                     "spaces-based-on-most-recent-use",true))
+        return;
+    const int cur=kwinCurrentDesktop();
+    if(cur>0) noteDesktopVisit(cur);
+}
 bool SystemController::switchDesktop(int dir){
+    // Rearrange Spaces by most recent use: go to the most
+    // recently used other Space instead of the numeric
+    // neighbour. Any D-Bus miss falls through to the plain
+    // next/previous shortcut below.
+    if(sharedPrefOn("desktop-dock-automatically-rearrange-"
+                    "spaces-based-on-most-recent-use",true)){
+        const int cur=kwinCurrentDesktop();
+        if(cur>0){
+            noteDesktopVisit(cur);
+            int target=-1;
+            for(int d:m_desktopMru) if(d!=cur){ target=d; break; }
+            if(target>0){
+                QDBusInterface kwin(QStringLiteral("org.kde.KWin"),
+                    QStringLiteral("/KWin"),
+                    QStringLiteral("org.kde.KWin"),
+                    QDBusConnection::sessionBus());
+                if(kwin.isValid()){
+                    const QDBusMessage reply=kwin.call(
+                        QStringLiteral("setCurrentDesktop"),target);
+                    if(reply.type()!=QDBusMessage::ErrorMessage){
+                        noteDesktopVisit(target);
+                        return true;
+                    }
+                }
+            }
+        }
+    }
     if(dir==0) return false;
     QDBusInterface accel(QStringLiteral("org.kde.kglobalaccel"),
         QStringLiteral("/component/kwin"),
@@ -940,6 +1016,20 @@ void SystemController::noteClipboard(){
     if(!clip) return;
     QString text=clip->text().trimmed();
     if(text.isEmpty()) return;
+    // Verification codes AutoFill copied (or the user copied)
+    // must not outlive delete-after-use inside Search history:
+    // a bare 4-8 digit string is never archived while the
+    // AutoFill row is on and the policy is not Keep.
+    static const QRegularExpression codeOnly(
+        QStringLiteral("^[0-9]{4,8}$"));
+    if(codeOnly.match(text).hasMatch()
+            && sharedPrefOn("passwords-keys-autofill-"
+                            "verification-codes",true)
+            && GlassWallpaper::sharedGet(
+                   QStringLiteral("customize/autofill-codes"),
+                   QStringLiteral("Delete after use")).toString()
+                   != QLatin1String("Keep"))
+        return;
     if(text.size()>500) text=text.left(500);
     QStringList hist=clipboardHistory();
     hist.removeAll(text);
@@ -1053,7 +1143,12 @@ QVariantList SystemController::contactResults(const QString& term,
         if (detail.isEmpty())
             detail = m.value(QStringLiteral("phone")).toString();
         out.append(QVariantMap{{QStringLiteral("name"), name},
-                               {QStringLiteral("detail"), detail}});
+                               {QStringLiteral("detail"), detail},
+                               // AutoFill contact information:
+                               // shell fields complete the e-mail.
+                               {QStringLiteral("email"),
+                                m.value(QStringLiteral("email"))
+                                    .toString()}});
     }
     return out;
 }
@@ -1337,4 +1432,185 @@ void SystemController::authenticate(const QString& password){
 #else
     Q_UNUSED(password);
 #endif
+}
+
+// --- Use watch/phone to unlock (KDE Connect presence) ---------
+void SystemController::setPhoneNearby(bool near){
+    if(m_phoneNearby==near) return;
+    m_phoneNearby=near;
+    emit changed();
+}
+bool SystemController::checkPhonePresence(){
+    if(!sharedPrefOn("handoff-unlock",false)){
+        if(m_inhibit){ m_inhibit->kill(); m_inhibit->deleteLater();
+                       m_inhibit=nullptr; }
+        setPhoneNearby(false);
+        return false;
+    }
+    // GLASS_SHELL_KDECONNECT_CLI is the harness fixture hook
+    // (same pattern as the IIO/sharing ones); inert when unset.
+    QString cli=qEnvironmentVariable("GLASS_SHELL_KDECONNECT_CLI");
+    if(cli.isEmpty()) cli=QStringLiteral("kdeconnect-cli");
+    QString out;
+    bool reachable=false;
+    if(run(cli,{QStringLiteral("--list-available")},&out,6000)){
+        for(const QString& line:out.split(QLatin1Char('\n'),
+                                          Qt::SkipEmptyParts)){
+            const QString t=line.trimmed();
+            // "- Phone: <id> (paired and reachable)"; the
+            // "0 devices found" line is not a device.
+            if(t.contains(QLatin1Char(':'))
+                    && !t.startsWith(QLatin1String("0 ")))
+                reachable=true;
+        }
+    }
+    if(reachable && !m_inhibit){
+        // Hold an idle inhibitor while the phone is near: the
+        // screen does not auto-lock/sleep on idle. A manual
+        // lock still asks for the password -- presence is not
+        // authentication, and the Settings row says so.
+        m_inhibit=new QProcess(this);
+        m_inhibit->start(QStringLiteral("systemd-inhibit"),
+            {QStringLiteral("--what=idle"),
+             QStringLiteral("--who=Vision OS"),
+             QStringLiteral("--why=Phone nearby (Use watch/"
+                            "phone to unlock)"),
+             QStringLiteral("sleep"),QStringLiteral("infinity")});
+        if(!m_inhibit->waitForStarted(2000)){
+            m_inhibit->deleteLater(); m_inhibit=nullptr;
+            reachable=false; // could not hold it: say so
+        }
+    } else if(!reachable && m_inhibit){
+        m_inhibit->kill(); m_inhibit->deleteLater();
+        m_inhibit=nullptr;
+    }
+    setPhoneNearby(reachable);
+    return reachable;
+}
+// --- Dictation (pw-record -> whisper-cli -> wtype/clipboard) --
+void SystemController::setDictation(const QString& state,
+                                    const QString& status){
+    m_dictState=state; m_dictStatus=status;
+    emit changed();
+}
+static QString dictationModel(){
+    const QString env=qEnvironmentVariable("GLASS_DICTATION_MODEL");
+    if(!env.isEmpty() && QFile::exists(env)) return env;
+    const QStringList dirs={
+        QDir::homePath()+QStringLiteral("/.local/share/whisper"),
+        QStringLiteral("/usr/share/whisper.cpp"),
+        QStringLiteral("/usr/share/whisper")};
+    for(const QString& d:dirs){
+        const QStringList models=QDir(d).entryList(
+            {QStringLiteral("ggml-*.bin")},QDir::Files,QDir::Name);
+        if(!models.isEmpty()) return d+QLatin1Char('/')+models.first();
+    }
+    return QString();
+}
+bool SystemController::dictationToggle(){
+    if(m_dictState==QLatin1String("recording")){
+        if(m_dictProc) m_dictProc->terminate(); // finishDictation
+        return true;
+    }
+    if(m_dictState==QLatin1String("transcribing")) return false;
+    if(!sharedPrefOn("keyboard-dictation",false)){
+        setDictation(QStringLiteral("unavailable"),
+            QStringLiteral("Dictation is off in Settings > "
+                           "Keyboard"));
+        return false;
+    }
+    const QString recorder=QStandardPaths::findExecutable(
+        QStringLiteral("pw-record"));
+    const QString whisper=QStandardPaths::findExecutable(
+        QStringLiteral("whisper-cli"));
+    const QString model=dictationModel();
+    if(recorder.isEmpty() || whisper.isEmpty() || model.isEmpty()){
+        QStringList missing;
+        if(recorder.isEmpty()) missing << QStringLiteral("pw-record");
+        if(whisper.isEmpty())
+            missing << QStringLiteral("whisper-cli (whisper.cpp)");
+        if(model.isEmpty())
+            missing << QStringLiteral("a ggml model in "
+                "~/.local/share/whisper");
+        setDictation(QStringLiteral("unavailable"),
+            QStringLiteral("Dictation needs %1")
+                .arg(missing.join(QStringLiteral(", "))));
+        return false;
+    }
+    m_dictWav=QStandardPaths::writableLocation(
+                  QStandardPaths::TempLocation)
+              +QStringLiteral("/glass-dictation.wav");
+    m_dictProc=new QProcess(this);
+    connect(m_dictProc,&QProcess::finished,this,
+            [this](int,QProcess::ExitStatus){ finishDictation(); });
+    m_dictProc->start(recorder,
+        {QStringLiteral("--rate"),QStringLiteral("16000"),
+         QStringLiteral("--channels"),QStringLiteral("1"),
+         m_dictWav});
+    if(!m_dictProc->waitForStarted(2000)){
+        m_dictProc->deleteLater(); m_dictProc=nullptr;
+        setDictation(QStringLiteral("unavailable"),
+            QStringLiteral("Could not start pw-record"));
+        return false;
+    }
+    setDictation(QStringLiteral("recording"),
+                 QStringLiteral("Listening… click the mic to stop"));
+    return true;
+}
+void SystemController::finishDictation(){
+    if(m_dictProc){ m_dictProc->deleteLater(); m_dictProc=nullptr; }
+    const QString whisper=QStandardPaths::findExecutable(
+        QStringLiteral("whisper-cli"));
+    const QString model=dictationModel();
+    if(whisper.isEmpty() || model.isEmpty()
+            || !QFile::exists(m_dictWav)){
+        setDictation(QStringLiteral("unavailable"),
+            QStringLiteral("Dictation recording was lost"));
+        return;
+    }
+    // Settings > Keyboard > Dictation language (shared store).
+    const QString label=GlassWallpaper::sharedGet(
+        QStringLiteral("customize/keyboard-language"),
+        QStringLiteral("English (India)")).toString();
+    const QString lang=label.contains(QStringLiteral("हिन्दी"))
+            ? QStringLiteral("hi")
+        : label.contains(QStringLiteral("मराठी"))
+            ? QStringLiteral("mr") : QStringLiteral("en");
+    setDictation(QStringLiteral("transcribing"),
+                 QStringLiteral("Transcribing…"));
+    m_dictProc=new QProcess(this);
+    connect(m_dictProc,&QProcess::finished,this,
+        [this](int code,QProcess::ExitStatus){
+            QString text;
+            if(m_dictProc){
+                text=QString::fromUtf8(
+                    m_dictProc->readAllStandardOutput()).trimmed();
+                m_dictProc->deleteLater(); m_dictProc=nullptr;
+            }
+            QFile::remove(m_dictWav);
+            if(code!=0 || text.isEmpty()){
+                setDictation(QStringLiteral("idle"),
+                    QStringLiteral("Nothing was transcribed"));
+                return;
+            }
+            const QString wtype=QStandardPaths::findExecutable(
+                QStringLiteral("wtype"));
+            if(!wtype.isEmpty()
+                    && run(wtype,{text},nullptr,4000)){
+                setDictation(QStringLiteral("idle"),
+                    QStringLiteral("Typed: %1").arg(text));
+            } else if(copyText(text)){
+                setDictation(QStringLiteral("idle"),
+                    QStringLiteral("Copied (no wtype): %1")
+                        .arg(text));
+            } else {
+                setDictation(QStringLiteral("idle"),
+                    QStringLiteral("Transcribed: %1").arg(text));
+            }
+        });
+    m_dictProc->start(whisper,
+        {QStringLiteral("-m"),model,
+         QStringLiteral("-f"),m_dictWav,
+         QStringLiteral("-l"),lang,
+         QStringLiteral("-nt"),QStringLiteral("-np")});
 }
