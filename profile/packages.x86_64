@@ -248,7 +248,14 @@ vdirsyncer
 libsecret
 udisks2
 
-# --- AUR-only: NOT installable by mkarchiso, needs a Vision OS repo ---------
+# --- Compatibility/portal support (all official extra/multilib) ------------
+# These were once mislabelled "AUR-only"; every uncommented line below is
+# in Arch extra (lib32-* in multilib), so mkarchiso installs them. Do not
+# comment them out: xdg-desktop-portal(-kde) backs the file-chooser/
+# screencast portals (airootfs/etc/xdg/xdg-desktop-portal/glass-portals
+# .conf), wine-gecko/mono + vkd3d back the Wine lane, waydroid is the
+# Android lane the Store launches. Only the commented lines at the end
+# of this block are genuinely AUR-only.
 waydroid
 wine-gecko
 wine-mono
@@ -279,7 +286,7 @@ egl-wayland
 # bottles         # prefer Flatpak route above
 
 # --- Official-repo additions: update/snapshot lanes -------------------------
-# (Below the AUR block for history only; these are all in Arch extra.)
+# (Below the compatibility block for history only; Arch extra.)
 polkit
 # Firmware updates via LVFS (fwupdmgr); the installer already
 # pacstraps it, the live ISO was missing it. Refresh timer is
