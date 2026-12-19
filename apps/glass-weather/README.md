@@ -170,3 +170,27 @@ offscreen smoke with a seeded Pune snapshot that live-fetched and
 cached the real z10 tiles (10/721/458 + 10/722/458, 256x256 PNGs)
 with only those pre-existing warnings in the log. Visual check +
 keyboard traversal in a real session still owed.
+
+Wind/pressure units (Dec 19, 2026): wind and pressure units are
+now their own View-menu choices, independent of the °C/°F toggle —
+wind km/h / mph / m/s / knots, pressure hPa / inHg / mmHg —
+persisted in places.json (`windUnit`/`pressureUnit`). A store from
+before this starts from the old behaviour (mph iff °F, hPa) and a
+corrupt stored value falls back the same way, never to a guessed
+unit; after that, temperature toggles never move the wind unit.
+Stored measurements stay metric; conversion/formatting is pure in
+`src/units.*` (exact factors, m/s one decimal, inHg two decimals,
+missing/negative measurements show "—") with a harness in `tests/`
+(`run-units-test.sh`, 54 checks). The Wind/Wind Gusts cards, the
+pressure gauge (now also Accessible as "Pressure <value>"), the
+copied summary (which gains a Pressure line) and newly derived
+gust alerts all speak the chosen units; a gust alert already in a
+saved snapshot keeps its old unit until the next refresh, since
+alert text is baked at fetch time. Precipitation (mm), visibility
+(km) and elevation (m) are still metric-only. Verified: units
+(54) + summary (53) + placeorder (47) + maptiles (47) harnesses,
+full build, qmllint (only the pre-existing Theme.lineHeightBody5
+warnings), and a 6 s offscreen smoke seeded with a kn/inHg store
+(units round-tripped through load/save; only those pre-existing
+warnings in the log). Picking units from the View menu in a real
+session still owed.
