@@ -29,22 +29,26 @@ Apple/Microsoft assets, no copied GPL shader code.
 glass surface (Dock / menu / search / control centre / lock capsule)
   1. capture backdrop with expanded margin (rimShift + blur reach,
      so edges never smear transparent black)
-  2. dual-Kawase blur, ~3 levels, LOW radius (1.5-4px equivalent —
-     something sharp must remain for the bezel to bend)
+  2. dual-Kawase blur, heavy interior frost (plates/CC 24px,
+     Dock 15, menu/capsule 12-14 Kawase-equivalent — hatch
+     detail erased inside, bend concentrated at the rim)
   3. glass_composite.frag:
        rounded-rect SDF -> gradient normal
        bezel band only: t = 1 - inset/bezel, strength = t^2.2
        sample toward centre by strength * rimShift (centre neutral)
        <=1px dispersion along normal, rim only
-       saturation 1.50-1.75 -> adaptive tint (Clear/Tinted)
-       inner shadow -> one specular arc + 35% counter-arc + fresnel
+       saturation 1.32-1.38 -> tint remainder ~0.02-0.03 (the
+       veil total lives in QML, counted once per surface class)
+       inner shadow -> top specular arc wrapping the corners,
+       fading down colour-catching sides, 12% counter-arc
        ~1/255 dither -> AA SDF mask
   4. composite drawn under the window's own content
 ```
 
-Per-surface presets live in `src/glassparams.h` (Dock bezel 18/shift 12,
-capsules 11/7.5, menus 14/8.5 with legibility tint, search/control
-centre 16/9.5 exclusive, lock capsule 16/10). Unknown/third-party
+Per-surface presets live in `src/glassparams.h` (Dock bezel 12/shift 10,
+capsules 8/7.5, menus 8/7, search/control centre 12/8 exclusive,
+lock capsule 12/10; blur/tint/specular per the video-study
+material classes above). Unknown/third-party
 windows get `GenericWindow`: honest plain blur, no displacement —
 `ext-background-effect-v1` carries only an integer region, so shaping
 refraction for strangers would be faking it. A private Glass protocol
@@ -52,7 +56,8 @@ refraction for strangers would be faking it. A private Glass protocol
 
 Accessibility/power overrides mirror the prototype: Reduce Transparency
 → solid; low power / frame pressure → Tier A frosted; Increase Contrast
-→ stronger tint. Hard caps in code: dispersion ≤1px, rim shift ≤16px.
+→ stronger tint. Hard caps in code: dispersion ≤1px, rim shift ≤10px,
+blur ≤30px. Tier A / low-power frost keeps a fallback rim arc (~0.35).
 
 ## Files
 

@@ -153,7 +153,7 @@ float cornerRadiusFor(SurfaceKind kind)
     case SurfaceKind::Search:
     case SurfaceKind::Launcher:
     case SurfaceKind::Accessibility:
-        return 24.0f; // Theme.radius panel plate
+        return 28.0f; // Theme.radius panel plate
     case SurfaceKind::Widgets:
     case SurfaceKind::Notifications:
     case SurfaceKind::Banners:
@@ -166,9 +166,9 @@ float cornerRadiusFor(SurfaceKind kind)
         return 24.0f;
     case SurfaceKind::GenericWindow:
     case SurfaceKind::Count: // sentinel, never a real surface
-        return 12.0f;
+        return 22.0f; // window corner class (Theme.windowRadius 24)
     }
-    return 12.0f;
+    return 22.0f;
 }
 
 } // namespace

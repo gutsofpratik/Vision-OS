@@ -4,8 +4,13 @@
 //
 // Values are the study's per-surface recipe (GITHUB_LIQUID_GLASS_STUDY.md,
 // "Winning refraction recipe" table), translated from the browser lens to
-// compositor pixels. They are starting points for Pratik's eye on real
-// hardware, not measured truths.
+// compositor pixels, recalibrated by the Dec 19 video study (reports
+// 08/27/28 + cross-A R3): interior frost is HEAVY (hatch lines erased,
+// band edges soft over 40-80px; bend is rim-only), and the veil is
+// counted ONCE in QML at the per-class total, so the compositor tint
+// here is ~0.02-0.03 -- it must never stack a second veil into milk.
+// Blur classes: plates/CC 24, Dock 15, menu/capsule 12-14,
+// generic frost 20 (Kawase-equivalent px).
 #pragma once
 
 #include <algorithm>
@@ -34,7 +39,7 @@ enum class SurfaceKind {
 struct GlassParams {
     float bezelPx;
     float rimShiftPx;
-    float blurPx;        // Kawase-equivalent radius; LOW where displaced
+    float blurPx;        // Kawase-equivalent frost radius (heavy interior)
     float saturation;    // 1.0 = neutral
     float tintStrength;  // 0..1, light theme; host raises for dark
     float dispersionPx;  // <= 1, rim only
@@ -46,36 +51,40 @@ inline GlassParams presetFor(SurfaceKind kind)
 {
     switch (kind) {
     case SurfaceKind::Dock:
-        return {12.0f, 10.0f, 3.0f, 1.35f, 0.05f, 0.8f, true, 0.80f}; // Clear Dock: wallpaper colour, near-zero tint
+        return {12.0f, 10.0f, 15.0f, 1.35f, 0.02f, 0.8f, true, 0.55f}; // Dock veil 0.60 in QML; frost 12-18
     case SurfaceKind::ToolbarCapsule:
-        return {8.0f, 7.5f, 2.0f, 1.32f, 0.06f, 0.6f, true, 0.70f}; // Clear capsule
+        return {8.0f, 7.5f, 12.0f, 1.32f, 0.02f, 0.6f, true, 0.50f}; // capsule frost 10-14
     case SurfaceKind::Menu:
-        // Legibility beats lens at 13px: higher tint, gentler shift.
-        return {8.0f, 7.0f, 4.0f, 1.32f, 0.10f, 0.5f, true, 0.55f};
+        // Legibility beats lens at 13px: menu veil 0.85 lives
+        // in QML (menuGlass), gentler shift here.
+        return {8.0f, 7.0f, 12.0f, 1.32f, 0.03f, 0.5f, true, 0.40f};
     case SurfaceKind::Search:
     case SurfaceKind::ControlCentre:
         // Exclusive surfaces: never both displaced at once (perf budget).
-        return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true, 0.75f}; // Clear CC/Search pills
+        // Plate/CC frost 18-30: hatch erased, rim bend only.
+        return {12.0f, 8.0f, 24.0f, 1.38f, 0.025f, 0.6f, true, 0.55f};
     case SurfaceKind::LockCapsule:
-        return {12.0f, 10.0f, 2.0f, 1.32f, 0.06f, 0.8f, true, 0.90f}; // Clear lock capsule
+        return {12.0f, 10.0f, 14.0f, 1.32f, 0.02f, 0.8f, true, 0.65f}; // hero capsule
     case SurfaceKind::MenuBar:
         // Clear bar itself: NO glass at all (fully transparent strip,
         // text on wallpaper). Effect bails while height <= 40; when a
         // dropdown expands the surface these Menu-like values apply to
         // the published menu rects only.
-        return {8.0f, 7.0f, 4.0f, 1.32f, 0.10f, 0.5f, true, 0.55f};
+        return {8.0f, 7.0f, 12.0f, 1.32f, 0.03f, 0.5f, true, 0.40f};
     case SurfaceKind::Launcher:
     case SurfaceKind::Widgets:
     case SurfaceKind::Notifications:
     case SurfaceKind::Accessibility:
     case SurfaceKind::Banners:
-        return {12.0f, 8.0f, 5.0f, 1.38f, 0.07f, 0.6f, true, 0.75f}; // Clear overlay
+        return {12.0f, 8.0f, 24.0f, 1.38f, 0.025f, 0.6f, true, 0.55f}; // plate frost 18-30
     case SurfaceKind::GenericWindow:
         // ext-background-effect-v1 carries only an integer region — no
         // radius/SDF/light metadata — so third parties get honest plain
         // blur until/unless a private Glass protocol exists. Never fake
         // refraction we cannot shape correctly.
-        return {0.0f, 0.0f, 12.0f, 1.28f, 0.07f, 0.0f, false, 0.0f}; // Clear frost, wallpaper colour
+        // Plain frost + a fallback rim arc (~0.35): Tier A
+        // surfaces still need a top edge, not a flat slab.
+        return {0.0f, 0.0f, 20.0f, 1.28f, 0.03f, 0.0f, false, 0.35f};
     case SurfaceKind::Count:
         break; // sentinel, never a real surface
     }
@@ -121,7 +130,9 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
         p.displaced = false;
         p.rimShiftPx = 0.0f;
         p.dispersionPx = 0.0f;
-        p.specular = 0.0f;
+        // Tier A keeps a fallback rim arc (~0.35 max): frost
+        // with no edge light reads as a flat grey slab.
+        p.specular = std::min(p.specular * 0.6f, 0.35f);
         p.blurPx = std::clamp(p.blurPx, 6.0f, 10.0f);
         p.saturation = std::min(p.saturation, 1.25f); // frosted, not vivid
     }
@@ -138,6 +149,7 @@ inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
     p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
     p.tintStrength = std::clamp(p.tintStrength, 0.0f, 1.0f);
     p.specular = std::clamp(p.specular, 0.0f, 1.0f);
+    p.blurPx = std::clamp(p.blurPx, 0.0f, 30.0f); // frost ceiling
     return p;
 }
 
@@ -281,7 +293,12 @@ inline GlassParams frostFallback(GlassParams p)
     p.displaced = false;
     p.rimShiftPx = 0.0f;
     p.dispersionPx = 0.0f;
-    p.specular = 0.0f;
+    // Fallback rim arc ~0.35 (08-C8): Tier A had NO rim at
+    // all. Blur capped at 16 so degradation is not the most
+    // expensive frost on screen; still finished frost.
+    p.specular = std::min(std::max(p.specular, 0.0f) * 0.65f, 0.35f);
+    if (std::isfinite(p.blurPx))
+        p.blurPx = std::min(p.blurPx, 16.0f);
     return p;
 }
 
@@ -322,7 +339,7 @@ inline float kawaseOffsetPx(float blurPx, float scale)
     const float s = std::isfinite(scale)
         ? std::clamp(scale, 0.1f, 4.0f) : 1.0f;
     const float b = std::isfinite(blurPx)
-        ? std::clamp(blurPx, 0.0f, 12.0f) : 0.0f;
+        ? std::clamp(blurPx, 0.0f, 30.0f) : 0.0f;
     return 1.0f + b * s * 0.25f;
 }
 
@@ -346,10 +363,12 @@ inline float marginFor(const GlassParams &p)
     if (std::isfinite(p.tintStrength) && p.tintStrength >= 0.999f)
         return 0.0f;
     const float blur = std::isfinite(p.blurPx)
-        ? std::clamp(p.blurPx, 0.0f, 12.0f) : 0.0f;
+        ? std::clamp(p.blurPx, 0.0f, 30.0f) : 0.0f;
     const float rim = std::isfinite(p.rimShiftPx)
         ? std::clamp(p.rimShiftPx, 0.0f, 10.0f) : 0.0f;
-    return std::min(rim + blur * 3.0f + 8.0f, 64.0f);
+    // Cap 96: plate frost 24 needs rim + 72 + 8 of capture
+    // margin or clamp-to-edge streaks bias the border frost.
+    return std::min(rim + blur * 3.0f + 8.0f, 96.0f);
 }
 
 // A tint at (near) 1.0 hides the backdrop completely: the
@@ -402,12 +421,11 @@ inline float effectiveTint(const GlassParams &p, const GlassOverrides &o,
 {
     if (o.reduceTransparency)
         return 1.0f;
-    // The QML veil is firmer in light mode (glassBase alpha 0.20
-    // light vs 0.10 dark at Clear) because dark text must hold on
-    // bright wallpaper; the effect veil was appearance-blind, so
-    // light surfaces got the QML step but not the compositor one
-    // and read thinner than the tokens intend. Mirror the
-    // direction at a conservative 1.25x; dark is unchanged.
+    // The veil total lives in QML (plate 0.70 / menu 0.85 /
+    // Dock 0.60 at Clear, both appearances); this compositor
+    // tint is only the ~0.02-0.03 remainder, firmed 1.25x in
+    // light where the QML veil is white. It must never grow
+    // back into a second stacked veil (08-C2).
     const float veil = p.tintStrength * (darkAppearance ? 1.0f : 1.25f);
     const float scale = std::isfinite(tintScale) ? tintScale : 1.0f;
     const float scaled = std::clamp(veil * scale, 0.0f, 1.0f);
@@ -442,7 +460,7 @@ inline GlassParams applyTintScale(GlassParams p, float tintScale,
     if (s > 1.0f) { // toward Tinted (scale caps at 2.0)
         const float t = std::min(s - 1.0f, 1.0f);
         p.saturation = std::min(p.saturation, 1.38f - 0.23f * t);
-        p.blurPx = std::min(p.blurPx * (1.0f + 0.5f * t), 12.0f);
+        p.blurPx = std::min(p.blurPx * (1.0f + 0.5f * t), 30.0f);
         // Milky material scatters the rim arc too: a full-
         // strength specular over Tinted frost read as a hard
         // white outline on a soft surface. Soften toward
@@ -465,7 +483,7 @@ inline GlassParams applyTintScale(GlassParams p, float tintScale,
     if (o.increaseContrast)
         p.saturation = std::min(p.saturation, 1.15f);
     p.saturation = std::clamp(p.saturation, 1.0f, 1.40f);
-    p.blurPx = std::clamp(p.blurPx, 0.0f, 12.0f);
+    p.blurPx = std::clamp(p.blurPx, 0.0f, 30.0f);
     return p;
 }
 
@@ -514,32 +532,31 @@ inline TintColour tintColourFor(const GlassOverrides &o,
     return {1.0f, 1.0f, 1.0f};
 }
 
-// Edge light follows appearance, mirroring the QML tokens: shell /
-// glass-ui specular alpha is 0.85 in light vs 0.38 in dark (a white
-// arc needs more strength to read on bright wallpaper), rimBottom
-// shade 0.10 light vs 0.32 dark. The effect used one specular /
-// inner-shadow strength for both, so light-mode rims washed out
-// while dark-mode inner shade was comparatively faint. Dark keeps
-// the shipped preset values; light firms the arc, softens shade.
+// Edge light follows appearance, mirroring the QML tokens:
+// specular alpha 0.55 light vs 0.30 dark -- a top arc wrapping
+// the corners, never a uniform chalk outline (08-C4/C8).
+// Presets carry the LIGHT strength; dark scales to ~0.55x.
+// Non-displaced Tier A / generic surfaces keep their fallback
+// arc (preset/frostFallback already capped it ~0.35); solid
+// Reduce Transparency arrives with specular 0 and stays 0.
 inline float specularFor(const GlassParams &p, bool darkAppearance)
 {
-    if (!p.displaced || !std::isfinite(p.specular))
+    if (!std::isfinite(p.specular) || p.specular <= 0.0f)
         return 0.0f;
-    return darkAppearance ? p.specular
-                          : std::min(0.95f, p.specular * 1.15f);
+    const float s = darkAppearance ? p.specular * 0.55f : p.specular;
+    return std::min(s, p.displaced ? 0.75f : 0.35f);
 }
 
 inline float innerShadowFor(const GlassParams &p, bool darkAppearance)
 {
-    if (!p.displaced || !std::isfinite(p.specular)
-        || p.specular <= 0.0f)
-        return 0.0f; // Tier A / solid: no dark rim band
+    if (!std::isfinite(p.specular) || p.specular <= 0.0f)
+        return 0.0f; // solid: no dark rim band
     // Shade follows the surface's edge-light budget: Menu's
     // gentler specular (0.55, legibility at 13px) carried the
     // same inner shade as the Lock capsule (0.90), darkening
     // menu rims past what their arc balances. Full shade at
     // the CC/Dock specular level, proportionally less below.
-    const float budget = std::min(p.specular / 0.75f, 1.0f);
+    const float budget = std::min(p.specular / 0.55f, 1.0f);
     return (darkAppearance ? 0.06f : 0.045f) * budget;
 }
 

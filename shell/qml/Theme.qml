@@ -113,7 +113,8 @@ QtObject {
           ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
         : iconWidgetStyle === "Dark" ? Qt.rgba(0.09, 0.09, 0.09, 0.92)
         : iconWidgetStyle === "Clear"
-          ? Qt.rgba(1, 1, 1, light ? 0.24 + _ga30 : 0.10 + _ga20)
+          ? (light ? Qt.rgba(1, 1, 1, 0.50 + _ga40)
+                   : Qt.rgba(0.10, 0.10, 0.11, 0.54 + _ga40))
         : iconWidgetStyle === "Tinted"
           ? Qt.tint(chrome, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
           : chrome
@@ -125,52 +126,111 @@ QtObject {
     // previously only LockScreen honoured the flag and the Dock /
     // MenuBar / panels stayed translucent. Cards flip to a tint step
     // (a white card on opaque white glass would vanish).
-    // CLEAR material (Pratik macOS screenshot Dec 19, Clear not
-    // Tinted): fill is neutral white at low alpha, never own
-    // charcoal/blue tint -- the colour IS the wallpaper bleeding
-    // through (blue CC pills over blue art, green Dock over green
-    // art), saturated by the compositor effect. glassAlpha slider
-    // moves Clear (low) -> Tinted (high, firmer white veil).
+    // CLEAR material (video study Dec 19, reports 08/27/28 +
+    // cross-A R3): the veil is counted ONCE, at the per-class
+    // TOTAL, in QML -- the compositor tint is ~0.02-0.03 and
+    // the sheen is quartered, so nothing stacks into Tinted
+    // milk. Clear is a THICK FROST (heavy interior blur in the
+    // effect), not a thin film: hue bleeds through as saturated
+    // pastel under black ink (light) / white ink (dark).
+    // Per-class totals at Clear (glassAlpha 0.2):
+    //   text plates (glass/plateGlass) 0.70, Dock (chrome/
+    //   dockGlass) 0.60, menus/banners/tooltips (glassStrong/
+    //   menuGlass) 0.85, CC dark veil (ccGlass) 0.44 dark over
+    //   wallpaper with white ink even in light mode, inner
+    //   card step +0.09 over its plate. Dark mode veils are
+    //   neutral CHARCOAL at the same totals (white-alpha over
+    //   bright wallpaper left white ink illegible); colour
+    //   still bleeds through the remaining alpha + blur.
+    // glassAlpha slider moves Clear -> Tinted (firmer veil).
     readonly property color glassBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.11, 0.11, 0.11, 0.97))
-        : Qt.rgba(1, 1, 1, light ? 0.16 + _ga22 : 0.06 + _ga20)
+        : light ? Qt.rgba(1, 1, 1, 0.62 + _ga40)
+                : Qt.rgba(0.10, 0.10, 0.11, 0.64 + _ga30)
+    // Wallpaper-average tint capped at 0.06 (was 0.15): video
+    // colour is LOCAL (gradient across the plate), never a
+    // uniform average wash -- 0.15 turned Clear into
+    // Tinted-with-hue (report 08-C22).
     readonly property color glass: tintWithWallpaper
         ? Qt.tint(glassBase, Qt.rgba(tintColour.r, tintColour.g,
-                                     tintColour.b, 0.15))
+                                     tintColour.b, 0.06))
         : glassBase
     readonly property color glassStrong:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.11, 0.11, 0.11, 0.99))
-        : Qt.rgba(1, 1, 1, light ? 0.26 + _ga30 : 0.10 + _ga26)
+        : light ? Qt.rgba(0.97, 0.97, 0.98,
+                          Math.min(0.97, 0.79 + _ga30))
+                : Qt.rgba(0.13, 0.13, 0.14,
+                          Math.min(0.97, 0.79 + _ga30))
     readonly property color chromeBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
-        : Qt.rgba(1, 1, 1, light ? 0.14 + _ga20 : 0.05 + _ga18)
+        : light ? Qt.rgba(1, 1, 1, 0.52 + _ga40)
+                : Qt.rgba(0.10, 0.10, 0.11, 0.54 + _ga40)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
-                                      tintColour.b, 0.15))
+                                      tintColour.b, 0.06))
         : chromeBase
-    // Cards are one white step over the panel veil and follow the
-    // same Clear<->Tinted slider (fixed alphas made Tinted panels
-    // carry Clear cards). At Clear (0.2): dark 0.12 / light 0.22,
-    // unchanged; hover stays one step firmer.
+    // Cards are ONE small step over their plate (inner step
+    // +0.08-0.12 effective, cross-A R3), not a second full
+    // veil: light alpha 0.30 over the 0.70 plate lands at
+    // 0.79 effective; dark white 0.08 lifts the charcoal
+    // plate one step. Panel-less pieces (CC pills, banners)
+    // must NOT use card alone -- ccGlass/bannerGlass are
+    // their single-count totals.
     // Increase Contrast flattens cards like Reduce Transparency:
     // glass goes solid under it, so a translucent white card would
     // vanish on the solid light panel (was RT-only).
     readonly property color card: light
         ? (_solid ? Qt.rgba(0, 0, 0, 0.05)
-                  : Qt.rgba(1, 1, 1, 0.18 + _ga20))
-        : Qt.rgba(1, 1, 1, _solid ? 0.10 : 0.08 + _ga20)
+                  : Qt.rgba(1, 1, 1, 0.26 + _ga20))
+        : Qt.rgba(1, 1, 1, _solid ? 0.10 : 0.04 + _ga20)
     readonly property color cardHover: light
         ? (_solid ? Qt.rgba(0, 0, 0, 0.09)
                   : Qt.rgba(1, 1, 1, 0.40 + _ga40))
-        : Qt.rgba(1, 1, 1, _solid ? 0.16 : 0.14 + _ga30)
+        : Qt.rgba(1, 1, 1, _solid ? 0.16 : 0.10 + _ga30)
+    // ---- Per-class material totals (single-count veil) ----
+    // Consumers adopt these names; glass/glassStrong/chrome
+    // above already carry the same totals for legacy callers.
+    readonly property color plateGlass: glass
+    readonly property color dockGlass: chrome
+    readonly property color menuGlass: glassStrong
+    readonly property color bannerGlass: glassStrong
+    readonly property color tooltipGlass: glassStrong
+    readonly property color menuInk: text
+    // Control Centre is panel-less over arbitrary wallpaper, so
+    // it controls its own luminance: DARK veil + white ink in
+    // BOTH modes (video 01:30/26:43; cross-A R2). On-state is
+    // a white disc with dark glyph; blue is connectivity only
+    // (consumer grammar). Off discs stay translucent dark
+    // glass with a rim, never solid grey.
+    readonly property color ccGlass: _solid
+        ? Qt.rgba(0.16, 0.16, 0.17, 0.97)
+        : light ? Qt.rgba(0.13, 0.13, 0.15, 0.40 + _ga20)
+                : Qt.rgba(0.10, 0.10, 0.11, 0.66 + _ga30)
+    readonly property color ccGlassHover: _solid
+        ? Qt.rgba(0.20, 0.20, 0.21, 0.97)
+        : light ? Qt.rgba(0.13, 0.13, 0.15, 0.46 + _ga20)
+                : Qt.rgba(0.10, 0.10, 0.11, 0.74 + _ga30)
+    readonly property color ccInk: "white"
+    readonly property color ccMuted: Qt.rgba(1, 1, 1, 0.72)
+    readonly property color ccOffDisc: _solid
+        ? Qt.rgba(0.22, 0.22, 0.23, 0.97)
+        : light ? Qt.rgba(0.13, 0.13, 0.15, 0.32)
+                : Qt.rgba(1, 1, 1, 0.10)
+    readonly property color ccOnDisc: "white"
+    readonly property color ccOnInk: "#1c1c20"
+    readonly property color ccSliderFill: "white"
+    readonly property color ccSliderTrack: Qt.rgba(1, 1, 1, 0.28)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))
-        : light ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(1, 1, 1, 0.38)
-    readonly property color highlight: light ? Qt.rgba(1, 1, 1, 0.85)
-                                             : Qt.rgba(1, 1, 1, 0.28)
+        // Light 0.22: panel edge must survive lavender/yellow
+        // bands (28-11). Dark 0.16: 0.38 + innerGlow ring +
+        // specular stacked into a chalk outline (08-C4).
+        : light ? Qt.rgba(0, 0, 0, 0.22) : Qt.rgba(1, 1, 1, 0.16)
+    readonly property color highlight: light ? Qt.rgba(1, 1, 1, 0.55)
+                                             : Qt.rgba(1, 1, 1, 0.30)
     // Liquid Glass material edges (shared by every shell surface via
     // GlassPanel; MenuBar/NotificationCard read the same tokens).
     // Light enters at the top rim, the bottom rim carries a faint
@@ -180,26 +240,48 @@ QtObject {
     // firmer hairline); Increase Contrast strengthens the rims.
     readonly property color specular: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.95 : 0.85)
-                : Qt.rgba(1, 1, 1, increaseContrast ? 0.55 : 0.38)
+        // Specular is a top arc wrapping the corners, fading
+        // down the sides (rimSide/rimCorner), never a uniform
+        // ruled line: light 0.85 -> 0.55, dark 0.38 -> 0.30.
+        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.75 : 0.55)
+                : Qt.rgba(1, 1, 1, increaseContrast ? 0.45 : 0.30)
     readonly property color rimTop: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.75 : 0.55)
-                : Qt.rgba(1, 1, 1, increaseContrast ? 0.42 : 0.30)
+        : light ? Qt.rgba(1, 1, 1, increaseContrast ? 0.60 : 0.42)
+                : Qt.rgba(1, 1, 1, increaseContrast ? 0.32 : 0.22)
+    // Rim wrap falloff: corner keeps most of the top light,
+    // side fades to a colour-catching whisper, bottom shades
+    // (rimBottom). Directional, never a closed bright ring.
+    readonly property color rimCorner: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(1, 1, 1, 0.40) : Qt.rgba(1, 1, 1, 0.22)
+    readonly property color rimSide: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(1, 1, 1, 0.28) : Qt.rgba(1, 1, 1, 0.14)
     readonly property color rimBottom: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(0, 0, 0, 0.32)
     readonly property color innerGlow: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(1, 1, 1, 0.10)
-    readonly property color glassSheenTop: reduceTransparency
+        // Inner glow is top/side falloff, not a closed ring
+        // (the ring was half the dark chalk outline).
+        : light ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(1, 1, 1, 0.05)
+    readonly property color innerGlowTop: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(1, 1, 1, 0.22) : Qt.rgba(1, 1, 1, 0.08)
+    readonly property color innerGlowSide: reduceTransparency
+        ? "transparent"
+        : light ? Qt.rgba(1, 1, 1, 0.08) : Qt.rgba(1, 1, 1, 0.03)
+    readonly property color glassSheenTop: reduceTransparency
+        ? "transparent"
+        // Sheen quartered (0.22 -> 0.055): it was a second
+        // veil stacked on the plate top (08-C2).
+        : light ? Qt.rgba(1, 1, 1, 0.055) : Qt.rgba(1, 1, 1, 0.02)
     readonly property color glassShadeBottom: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(0, 0, 0, 0.04) : Qt.rgba(0, 0, 0, 0.12)
-    readonly property color shadow: light ? Qt.rgba(0, 0, 0, 0.20)
-                                          : Qt.rgba(0, 0, 0, 0.45)
+    readonly property color shadow: light ? Qt.rgba(0, 0, 0, 0.28)
+                                          : Qt.rgba(0, 0, 0, 0.50)
     readonly property color text: light ? "#1d1d1f" : "white"
     // Muted carries real text (subtitles, details) over glass on
     // arbitrary wallpaper: 0.56/0.64 fell under 4.5:1 on bright art.
@@ -219,7 +301,7 @@ QtObject {
     readonly property color off: light ? Qt.rgba(0, 0, 0, 0.10)
                                        : Qt.rgba(1, 1, 1, 0.20)
     readonly property string font: "Inter"
-    readonly property int radius: 24
+    readonly property int radius: 28
     readonly property int cardRadius: 18
     // Type ramp (mirror GlassUI; literals in shell are bugs).
     readonly property int largeTitle: 26
@@ -247,7 +329,7 @@ QtObject {
     readonly property int radiusButton: 15
     readonly property int radiusCapsule: 16
     readonly property int radiusPanel: 18
-    readonly property int windowRadius: 20
+    readonly property int windowRadius: 24
     readonly property color separator: increaseContrast
         ? (light ? Qt.rgba(0,0,0,0.40) : Qt.rgba(1,1,1,0.45))
         : light ? Qt.rgba(0,0,0,0.10) : Qt.rgba(1,1,1,0.14)
@@ -326,7 +408,7 @@ QtObject {
     readonly property color menuBarGlass:
         tintWithWallpaper && _solid
         ? Qt.tint(menuBarGlassBase, Qt.rgba(tintColour.r, tintColour.g,
-                                            tintColour.b, 0.15))
+                                            tintColour.b, 0.06))
         : menuBarGlassBase
     // Menu legibility on transparent bar: soft dark halo under
     // white text/icons (screenshot: no fill, text still reads).
@@ -334,13 +416,14 @@ QtObject {
         ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45)
     readonly property color controlSpecular: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(1, 1, 1, 0.22)
+        : light ? Qt.rgba(1, 1, 1, 0.42) : Qt.rgba(1, 1, 1, 0.18)
     readonly property color controlShade: reduceTransparency
         ? "transparent"
         : light ? Qt.rgba(0, 0, 0, 0.06) : Qt.rgba(0, 0, 0, 0.20)
     readonly property color cardSheen: reduceTransparency
         ? "transparent"
-        : light ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(1, 1, 1, 0.07)
+        // Card sheen quartered with the plate sheen.
+        : light ? Qt.rgba(1, 1, 1, 0.075) : Qt.rgba(1, 1, 1, 0.02)
     readonly property color pressedShade:
         light ? Qt.rgba(0, 0, 0, 0.08) : Qt.rgba(0, 0, 0, 0.22)
     readonly property color knobShadow:
@@ -365,9 +448,19 @@ QtObject {
     // white in both modes (was "#ffffff" literals in MenuBar /
     // NotificationCard).
     readonly property color accentInk: "#ffffff"
-    // GlassPanel soft-shadow stack: four layers, faintest widest.
-    // Tune the falloff here, never per panel.
-    readonly property var shadowOpacities: [0.04, 0.07, 0.10, 0.14]
+    // GlassPanel soft-shadow stack: four layers, faintest
+    // widest, down-offset by the panel. Effective alpha was
+    // ~0.008-0.028 (shadow colour x layer) -- nearly nothing
+    // (08-C7); raised ~3x so plates read as lifted, darkest
+    // directly under the plate, no shadow above the top rim.
+    readonly property var shadowOpacities: [0.10, 0.16, 0.22, 0.30]
+    // Per-piece shadow for panel-less glass (CC pills/circles,
+    // banners, widget cards): each piece casts its own small
+    // soft shadow (video CC 01:30), tighter than a plate's.
+    readonly property color pieceShadow: shadow
+    readonly property var pieceShadowOpacities: [0.14, 0.22, 0.32]
+    readonly property int pieceShadowOffsetY: 6
+    readonly property int pieceShadowSpread: 10
     // Secondary-ink opacities: ghost/completion text and the
     // scroll thumb share one step; the Dock running indicator
     // sits slightly firmer so it reads over bright wallpaper.

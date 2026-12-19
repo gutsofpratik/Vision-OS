@@ -46,6 +46,26 @@ int main() {
     GlassOverrides lp; lp.lowPower = true;
     auto tierA = applyOverrides(dock, lp);
     assert(!tierA.displaced && tierA.blurPx >= 6.0f && tierA.blurPx <= 10.0f);
+    // Material classes (video study 08/cross-A R3): heavy
+    // interior frost, veil counted once in QML so the
+    // compositor tint remainder stays ~0.02-0.03.
+    assert(dock.blurPx >= 12.0f && dock.blurPx <= 18.0f);
+    assert(presetFor(SurfaceKind::Search).blurPx >= 18.0f
+           && presetFor(SurfaceKind::Search).blurPx <= 30.0f);
+    assert(presetFor(SurfaceKind::ControlCentre).blurPx >= 18.0f);
+    assert(presetFor(SurfaceKind::Menu).blurPx >= 10.0f && presetFor(SurfaceKind::Menu).blurPx <= 14.0f);
+    for (int k = 0; k < int(SurfaceKind::Count); ++k) {
+        auto p = presetFor(SurfaceKind(k));
+        assert(p.tintStrength <= 0.03f + 1e-6f);
+        assert(p.blurPx >= 12.0f && p.blurPx <= 30.0f);
+        assert(p.specular <= 0.65f + 1e-6f);
+    }
+    // Tier A / generic fallback rim arc exists but stays ~0.35.
+    assert(specularFor(tierA, false) > 0.0f
+           && specularFor(tierA, false) <= 0.35f + 1e-6f);
+    assert(specularFor(generic, false) > 0.0f
+           && specularFor(generic, false) <= 0.35f + 1e-6f);
+    assert(specularFor(dock, true) < specularFor(dock, false));
     GlassParams wild = dock; wild.dispersionPx = 9.0f; wild.rimShiftPx = 99.0f;
     auto capped = applyOverrides(wild, GlassOverrides{});
     assert(capped.dispersionPx <= 1.0f && capped.rimShiftPx <= 10.0f);
@@ -106,7 +126,7 @@ int main() {
            > effectiveTint(dock, none, 1.0f, true));
     // Edge light follows appearance; Tier A/solid stay zero.
     assert(specularFor(dock, false) > specularFor(dock, true));
-    assert(specularFor(tierA, true) == 0.0f);
+    assert(specularFor(tierA, true) > 0.0f); // fallback rim
     assert(innerShadowFor(dock, true) > innerShadowFor(dock, false));
     assert(innerShadowFor(solid, true) == 0.0f);
     // Tint colour: solid/firmed follows appearance, Clear neutral.
@@ -129,7 +149,7 @@ int main() {
     assert(marginFor(dock) == dock.rimShiftPx + dock.blurPx * 3.0f + 8.0f);
     assert(marginFor(generic) > 28.0f); // was 28 at blur 12
     GlassParams wildBlur = dock; wildBlur.blurPx = 99.0f;
-    assert(marginFor(wildBlur) <= 64.0f);
+    assert(marginFor(wildBlur) <= 96.0f); // plate frost margin
     wildBlur.blurPx = NAN;
     assert(std::isfinite(marginFor(wildBlur)));
     // Kawase chain shape: one source for host + margin.
@@ -230,7 +250,7 @@ int main() {
     assert(std::isfinite(effectiveTint(dock, none, NAN, true)));
     auto frost = frostFallback(dock);
     assert(!frost.displaced && frost.blurPx == dock.blurPx
-           && frost.specular == 0.0f);
+           && frost.specular > 0.0f && frost.specular <= 0.35f);
     return 0;
 }
 EOF

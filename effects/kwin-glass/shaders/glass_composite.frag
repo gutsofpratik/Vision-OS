@@ -2,7 +2,7 @@
 //
 // Pipeline position (per GITHUB_LIQUID_GLASS_STUDY.md ISO direction):
 //   backdrop capture (expanded margin)
-//     -> dual Kawase blur (~3 levels, low radius)
+//     -> dual Kawase blur (heavy interior frost, 12-24px class)
 //     -> THIS PASS: SDF bezel displacement -> saturation/adaptive tint
 //        -> <=1px dispersion -> Fresnel-style specular + inner shadow
 //        -> ~1% dither -> AA SDF mask
@@ -13,8 +13,10 @@
 //    bezel (meniscus), normal from the rounded-rect SDF gradient.
 //  - No turbulence (wobble, not lens), no rainbow dispersion (<=1px, rim
 //    only), no glass-on-glass: one surface, one pass.
-//  - One specular silhouette from a global light direction; a faint
-//    counter-arc at 35%. No perpetual shimmer — the light is fixed
+//  - Specular is a TOP arc wrapping into the corners and fading
+//    down the sides (video rim), tinted by the local backdrop
+//    colour the side rims catch; counter-arc only 12% so the
+//    bottom never closes into a chalk ring. No shimmer — light fixed
 //    (config LightAngleDeg, top-left by default); this shader is
 //    stateless and the arc never moves under the pointer.
 //  - Dither kills banding in the tint gradient at ~1/255 amplitude.
@@ -347,25 +349,36 @@ void main()
                             * innerShadowAmp * shadeSide;
         col *= 1.0 - innerShadow;
 
-        // Specular: one arc where the rim normal faces the light,
-        // plus a 35% counter-arc opposite. Band sits on the rim
-        // (inset ~1.5px).
+        // Specular rim WRAP (video 00:49/03:27): bright along
+        // the full top edge, wrapping into the corners, fading
+        // down the sides; the bottom carries shade, not light.
+        // normal.y is -1 at the top, 0 at the sides, +1 at the
+        // bottom (y-down capture space), so topWrap is 1 across
+        // the top, ~0.6 at the corners, 0 at mid-side. A small
+        // directional term keeps the global light readable, and
+        // the counter-arc is 12% -- 35% closed the rim into a
+        // uniform outline, worst in dark mode (chalk ring).
         float rimBand = (1.0 - smoothstep(1.5 * dscale, 4.5 * dscale, inset))
                       * smoothstep(0.0, 1.0 * dscale, inset);
-        float facing = pow(max(dot(normal, light), 0.0), 3.0);
-        float counter = pow(max(dot(normal, -light), 0.0), 3.0) * 0.35;
+        float topWrap = pow(clamp(-normal.y, 0.0, 1.0), 1.5);
+        float facing = topWrap * 0.85
+                     + pow(max(dot(normal, light), 0.0), 3.0) * 0.30;
+        float counter = pow(max(dot(normal, -light), 0.0), 3.0) * 0.12;
         // Fresnel-ish boost at the very edge of the bezel.
-        float fresnel = pow(t, 3.0) * 0.20;
+        float fresnel = pow(t, 3.0) * 0.15;
         // Cap the combined arc so specular can never blow past
-        // white before the final clamp (facing+counter+fresnel
-        // peaks > 1).
+        // white before the final clamp.
         float specular = min(rimBand * (facing + counter + fresnel)
-                             * specStrength, 0.75);
-        // Screen-blend the arc instead of adding white: addition
-        // clipped the vivid channel first and shifted hue along
-        // the rim (same failure the saturation rescale fixed);
-        // (1-col)*s approaches white without ever passing it.
-        col += (vec3(1.0) - col) * specular;
+                             * specStrength, 0.65);
+        // Side rims catch the local band colour (yellow-ish
+        // left, blue-ish right in the video), the top reads
+        // near-white: blend the arc colour toward the saturated
+        // local backdrop away from the top, then screen-blend
+        // so no channel clips or shifts hue.
+        vec3 arcColour = mix(vec3(1.0),
+                             clamp(col * 1.7, 0.0, 1.0),
+                             (1.0 - topWrap) * 0.45);
+        col += (arcColour - col) * specular;
     }
 
     // Dither last, ~1/255, before masking. Host zeroes it for a

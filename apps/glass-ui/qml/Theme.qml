@@ -120,17 +120,29 @@ QtObject {
     readonly property color _solidPanel: dark ? "#232323" : "#f2f2f5"
     readonly property color _solidCard: dark ? Qt.rgba(0.16,0.16,0.16,1)
                                              : Qt.rgba(0.94,0.94,0.95,1)
-    // CLEAR material mirror of shell Theme: neutral white low
-    // alpha, colour comes from wallpaper behind, not own tint.
+    // CLEAR material mirror of shell Theme (video study
+    // 08/27/28 + cross-A R3): veil counted ONCE at the
+    // per-class total -- text plates 0.70, menus 0.85 at
+    // Clear; dark veils are neutral charcoal at the same
+    // totals so white ink survives bright wallpaper. Hue
+    // bleeds through the remaining alpha + effect blur.
     readonly property color glass: solidGlass ? _solidPanel
-        : Qt.rgba(1, 1, 1, dark ? 0.06 + _ga20
-                                 : 0.16 + _ga22)
+        : dark ? Qt.rgba(0.10, 0.10, 0.11, 0.64 + _ga30)
+               : Qt.rgba(1, 1, 1, 0.62 + _ga40)
     readonly property color glassStrong: solidGlass ? _solidPanel
-        : Qt.rgba(1, 1, 1, dark ? 0.10 + _ga26
-                                 : 0.26 + _ga30)
+        : dark ? Qt.rgba(0.13, 0.13, 0.14,
+                         Math.min(0.97, 0.79 + _ga30))
+               : Qt.rgba(0.97, 0.97, 0.98,
+                         Math.min(0.97, 0.79 + _ga30))
+    // Shared menu material (shell menuGlass twin): app menus,
+    // context menus, popovers and shell menus are ONE class.
+    readonly property color menuGlass: glassStrong
+    readonly property color plateGlass: glass
     readonly property color hairline: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.45))
-        : dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.16) // shell mirror
+        // Dark 0.16 kills the chalk outline; light 0.22 keeps
+        // the panel edge over pale bands. Shell mirror.
+        : dark ? Qt.rgba(1, 1, 1, 0.16) : Qt.rgba(0, 0, 0, 0.22)
     readonly property color text: dark ? "white" : "#1c1c20"
     readonly property color muted: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.95) : Qt.rgba(0, 0, 0, 0.88))
@@ -138,69 +150,94 @@ QtObject {
     readonly property color off: increaseContrast
         ? (dark ? Qt.rgba(1, 1, 1, 0.38) : Qt.rgba(0, 0, 0, 0.26))
         : dark ? Qt.rgba(1, 1, 1, 0.20) : Qt.rgba(0, 0, 0, 0.10) // shell mirror
-    // Liquid Glass material (Dec 18 overhaul): translucent body, clearer
-    // chrome, white-glass capsules, one specular hairline.
-    // V2 mac grammar: CONTENT is near-opaque (glass is chrome only);
-    // Clear/Tinted slider moves chrome, not the whole window slab.
+    // App-window opacity (08-C6, cross-A M5): CONTENT is
+    // opaque (0.97-1.0, wallpaper bleed ~0-3% at the edge
+    // only); the SIDEBAR is the only translucent part, a
+    // faint wash. This was inverted (body 0.856 ghosted
+    // wallpaper through content, sidebar rendered flat grey).
+    // Clear/Tinted slider moves chrome/sidebar, not content.
     readonly property real bodyAlpha: solidGlass ? 1
-        : Math.max(0.88, Math.min(0.97, 0.82 + _ga18))
+        : Math.min(1, 0.97 + _ga * 0.03)
     // Body greys: each token repeated the dark ternary 3x.
     readonly property real _bodyGrey: dark ? 0.13 : 1.0
     readonly property real _bodyTopGrey: dark ? 0.17 : 1.0
-    readonly property real _contentGrey: dark ? 0.11 : 0.98
+    readonly property real _contentGrey: dark ? 0.12 : 1.0
     readonly property color windowBody: solidGlass
         ? (dark ? "#1d1d1d" : "#f4f4f7")
         : Qt.rgba(_bodyGrey, _bodyGrey, _bodyGrey, bodyAlpha)
-    readonly property color windowBodyTop: solidGlass ? windowBody
-        : Qt.rgba(_bodyTopGrey, _bodyTopGrey, _bodyTopGrey,
-                  Math.max(0.4, bodyAlpha - 0.14))
+    // No sheen cap: the alpha step + lighter grey painted a
+    // horizontal band across every dark window (08-C13).
+    readonly property color windowBodyTop: windowBody
     readonly property color toolbarGlass: "transparent"
+    // Sidebar standalone veil: light white 0.82 at Clear
+    // (faint colour wash at its edges over wallpaper, near-
+    // white over the opaque body); dark charcoal DARKER than
+    // content (video dark Settings sidebar <= content, 27-C4)
+    // -- white-alpha here made dark sidebars lighter slabs.
     readonly property color sidebarGlass: solidGlass ? windowBody
-        : Qt.rgba(1, 1, 1, dark ? 0.10 + _ga22 : 0.24 + _ga28)
+        : dark ? Qt.rgba(0.07, 0.07, 0.08, 0.82 + _ga20)
+               : Qt.rgba(1, 1, 1, 0.78 + _ga20)
     readonly property color contentGlass: solidGlass ? windowBody
-        : Qt.rgba(_contentGrey, _contentGrey, _contentGrey,
-                  Math.min(0.92, bodyAlpha + 0.10))
-    // Capsules are the app-side card step: same slider coherence as
-    // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
-    // unchanged; Reduce Transparency / Increase Contrast go solid.
+        : Qt.rgba(_contentGrey, _contentGrey, _contentGrey, 0.99)
+    // Capsules float over OPAQUE content: a grey step, not
+    // white glass -- white 0.42 over white content was
+    // white-on-white with invisible glyphs (08-C5, the most
+    // broken light-mode read). Light black 0.06 / hover 0.10,
+    // dark white 0.10 / 0.16, hairline + shadow define them.
     readonly property color capsule: solidGlass ? _solidCard
-        : Qt.rgba(1,1,1, dark ? 0.12 + _ga20
-                              : 0.34 + _ga40)
+        : dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(0,0,0,0.06)
     readonly property color capsuleHover: solidGlass
         ? (dark ? Qt.rgba(0.22,0.22,0.22,1) : Qt.rgba(0.90,0.90,0.91,1))
-        : Qt.rgba(1,1,1, dark ? 0.18 + _ga40
-                              : 0.46 + _ga60)
+        : dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.10)
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
     // Reduce Transparency flattens all of them (opaque panel).
     readonly property color specular: !edgesOn
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.55 : 0.38)
-               : Qt.rgba(1,1,1,increaseContrast ? 0.95 : 0.85)
+        // Top-arc specular wrapping corners (rimSide/rimCorner
+        // falloff), never a uniform line: 0.85/0.38 -> 0.55/0.30.
+        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.45 : 0.30)
+               : Qt.rgba(1,1,1,increaseContrast ? 0.75 : 0.55)
     readonly property color rimTop: !edgesOn
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.42 : 0.30)
-               : Qt.rgba(1,1,1,increaseContrast ? 0.75 : 0.55)
+        : dark ? Qt.rgba(1,1,1,increaseContrast ? 0.32 : 0.22)
+               : Qt.rgba(1,1,1,increaseContrast ? 0.60 : 0.42)
+    readonly property color rimCorner: !edgesOn
+        ? "transparent"
+        : dark ? Qt.rgba(1,1,1,0.22) : Qt.rgba(1,1,1,0.40)
+    readonly property color rimSide: !edgesOn
+        ? "transparent"
+        : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(1,1,1,0.28)
     readonly property color rimBottom: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.32) : Qt.rgba(0,0,0,0.10)
     readonly property color innerGlow: !edgesOn
         ? "transparent"
-        : dark ? Qt.rgba(1,1,1,0.10) : Qt.rgba(1,1,1,0.35)
-    readonly property color glassSheenTop: !edgesOn
+        // Top/side falloff only; the closed ring was half the
+        // dark chalk outline (08-C4).
+        : dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(1,1,1,0.16)
+    readonly property color innerGlowTop: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(1,1,1,0.08) : Qt.rgba(1,1,1,0.22)
+    readonly property color innerGlowSide: !edgesOn
+        ? "transparent"
+        : dark ? Qt.rgba(1,1,1,0.03) : Qt.rgba(1,1,1,0.08)
+    readonly property color glassSheenTop: !edgesOn
+        ? "transparent"
+        // Sheen quartered: it stacked as a second veil.
+        : dark ? Qt.rgba(1,1,1,0.02) : Qt.rgba(1,1,1,0.055)
     readonly property color glassShadeBottom: !edgesOn
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
     readonly property color separator: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.45) : Qt.rgba(0,0,0,0.40))
         : dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10) // shell mirror
-    // Light grouped was 0.66 white at Clear -- a Tinted slab on a
-    // Clear window. 0.46 at Clear, firmer only as the slider moves.
+    // Grouped rows: borderless fill step over opaque content
+    // (video Appearance: flat white + hairline separators, no
+    // outlined boxes, 08-C14). Light black 0.035, dark white
+    // 0.05; separators carry the structure.
     readonly property color grouped: solidGlass ? _solidCard
-        : Qt.rgba(1,1,1, dark ? 0.04 + _ga10
-                              : 0.38 + _ga40)
+        : dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(0,0,0,0.035)
     readonly property color content: dark ? "#1e1e1e" : "#ffffff"
     readonly property color sidebarSelection: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.24) : Qt.rgba(0,0,0,0.16))
@@ -220,7 +257,7 @@ QtObject {
     // Grey fill replacing accent/danger on a disabled prominent button.
     readonly property color disabledFill: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(0,0,0,0.08)
     // Weaker capsule for a disabled secondary button / segmented track.
-    readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(1,1,1,0.35)
+    readonly property color disabledCapsule: dark ? Qt.rgba(1,1,1,0.05) : Qt.rgba(0,0,0,0.04)
     readonly property color hover: increaseContrast
         ? (dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10))
         : dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(0,0,0,0.045)
@@ -244,11 +281,12 @@ QtObject {
         increaseContrast ? 0.52 : 0.34)
     readonly property color segmentedPill: solidGlass
         ? (dark ? Qt.rgba(0.30,0.30,0.30,1) : "white")
-        : dark ? Qt.rgba(1,1,1,0.16 + _ga30) : "white"
+        : dark ? Qt.rgba(1,1,1,0.20 + _ga20) : "white"
     readonly property color segmentedPillDisabled: dark ? Qt.rgba(1,1,1,0.10)
                                                          : Qt.rgba(1,1,1,0.55)
     readonly property color windowSheen: !edgesOn ? "transparent"
-        : Qt.rgba(1,1,1,dark ? 0.05 : 0.10)
+        // Window sheen quartered with the plate sheen.
+        : Qt.rgba(1,1,1,dark ? 0.015 : 0.025)
     readonly property string font: "Inter"
     readonly property string monoFont: "JetBrains Mono"
     readonly property int fontSize: 13
@@ -269,9 +307,17 @@ QtObject {
     // Window chrome (GlassWindow): corner radius in normal state (0 when
     // maximised/fullscreen), soft shadow colour for menus/dialogs/sheets
     // and the window inner-edge shade. Dark/light both covered.
-    readonly property int windowRadius: 20
-    readonly property color shadowSoft: dark ? Qt.rgba(0, 0, 0, 0.38)
-                                              : Qt.rgba(0, 0, 0, 0.20)
+    readonly property int windowRadius: 24
+    readonly property color shadowSoft: dark ? Qt.rgba(0, 0, 0, 0.45)
+                                              : Qt.rgba(0, 0, 0, 0.28)
+    // Layered soft shadow (shell mirror): plate stack +
+    // per-piece stack for panel-less glass (CC/banner/widget
+    // pieces, popovers). Effective alpha raised ~3x (08-C7).
+    readonly property var shadowOpacities: [0.10, 0.16, 0.22, 0.30]
+    readonly property color pieceShadow: shadowSoft
+    readonly property var pieceShadowOpacities: [0.14, 0.22, 0.32]
+    readonly property int pieceShadowOffsetY: 6
+    readonly property int pieceShadowSpread: 10
     readonly property color windowShade: dark ? Qt.rgba(0, 0, 0, 0.28)
                                                : Qt.rgba(0, 0, 0, 0.12)
     // ---- Canonical pixel grid (POLISH8_DESIGN.md; base unit 4) ----
