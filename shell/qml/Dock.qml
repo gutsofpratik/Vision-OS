@@ -545,6 +545,20 @@ Window {
                 delegate: Item { id: cell; required property var modelData
                     required property int index
                     width: win.iconSize + 6; height: win.iconSize + 2
+                    // Screen-reader route to the icon click: the
+                    // Dock surface takes no keyboard while idle
+                    // (menu-bar grammar), so Accessible press --
+                    // not Tab -- is how assistive tech launches.
+                    Accessible.role: Accessible.Button
+                    Accessible.name: cell.modelData.name
+                        + (cell.modelData.recent === true
+                           ? qsTr(", recent") : "")
+                    Accessible.description: cell.modelData.running === true
+                        ? qsTr("Running. Press to open.")
+                        : qsTr("Not running. Press to open.")
+                    Accessible.onPressAction: win.activateEntry(
+                        cell.modelData.name, cell.modelData.exec,
+                        cell.modelData.running === true)
                     // Separator before the recent-apps group,
                     // across the plate at the group's first cell.
                     Rectangle {
@@ -738,6 +752,13 @@ Window {
                 delegate: Item { id: stackCell; required property string modelData
                     required property int index
                     width: win.iconSize + 6; height: win.iconSize + 2
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.stackLabel(stackCell.modelData)
+                    Accessible.description: stackCell.modelData === "Trash"
+                        ? qsTr("Press to open Trash in Files.")
+                        : qsTr("Press to open the Downloads folder.")
+                    Accessible.onPressAction:
+                        win.activateStack(stackCell.modelData)
                     z: Math.round(stackRect.scale * 100)
                     Rectangle { id: stackRect; anchors.centerIn: parent
                         width: win.iconSize; height: win.iconSize; radius: 12
@@ -925,6 +946,20 @@ Window {
                 Item { id: ctxItem; required property var modelData
                     required property int index
                     width: contextCol.width; height: 28
+                    // Menu rows for assistive tech: name + state,
+                    // press runs the same action as click/Return.
+                    // Disabled status rows stay readable, inert.
+                    Accessible.role: Accessible.MenuItem
+                    Accessible.name: ctxItem.modelData.label
+                    Accessible.description:
+                        ctxItem.modelData.enabled === false
+                        ? qsTr("Unavailable")
+                        : (win.contextHighlight === ctxItem.index
+                           ? qsTr("Highlighted") : "")
+                    Accessible.onPressAction: {
+                        if (ctxItem.modelData.enabled !== false)
+                            win.contextAction(ctxItem.modelData.action)
+                    }
                     Rectangle { anchors.fill: parent; radius: 6
                         color: (ctxHover.hovered
                                 || win.contextHighlight === ctxItem.index)
