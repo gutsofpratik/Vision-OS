@@ -299,3 +299,56 @@ HOUR, POLLEN and NEXT 24 HOURS cards, moon card with rise/set,
 polar state in the sun card, UV protection window, peak gust,
 fog/frost/rain-start in their cards. Copied summary gains Sky /
 Moon / Outlook lines with computed/derived labelling.
+
+Depth batch 2 (Dec 19, 2026): second derived/outlook layer in
+`src/derived.*` (harness now 224 checks; summary 101) plus real
+new Open-Meteo fields — current rain/showers/snowfall +
+surface_pressure; hourly rain/showers/snowfall, cloud cover
+(total + low/mid/high layers), pressure, freezing-level height,
+CAPE and shortwave radiation; daily apparent hi/lo, mean temp,
+daylight/sunshine duration, rain/showers sums, precipitation
+hours, dominant wind direction, ET0, and the previously
+fetched-but-unstored daily gust max + snowfall sum. Every new
+hourly/daily key is present only when the API reported it.
+Derived: Canadian humidex + ECCC category, vapour-pressure
+deficit, frost point, gust factor/gustiness, density altitude
+(surface pressure), diurnal range, sunshine fraction of
+daylight, European AQI band, CAPE instability category, cloud
+layer dominance, moon-distance word, ET0 demand word, dominant
+pollutant by ratio to WHO guideline values (labelled derived —
+averaging periods differ, not an official index), temperature
+trend (3 h/6 h), humidity/pressure/cloud 24 h ranges, precip
+type totals (rain/showers/snow + dominant type), CAPE peak,
+freezing-level range vs the place's elevation, solar radiation
+peak/total, best two-hour outdoor window and clothing guidance
+(both transparent heuristics, labelled derived), week
+windiest/sunniest day + snow total + mean diurnal range,
+tomorrow-vs-today high/low deltas. Air-quality call also
+fetches ozone/NO2/SO2/CO/dust and stamps the day's peak
+dominant pollen. New derived advisories (advisory severity,
+never notify): oppressive humidex (>= 40) and strong CAPE
+(>= 2500 J/kg) with thunderstorms forecast. UI: six new cards
+(BEST OUTDOOR WINDOW, WHAT TO WEAR, AIR POLLUTANTS, SUNSHINE &
+SOLAR, STORM ENERGY (CAPE), FREEZING LEVEL) and enriched
+feels/wind/humidity/precip/pressure/cloud/moon/twilight/
+golden-blue/pollen/next-24/averages/comfort/10-day cards
+(nautical twilight, blue-morning, moon distance + next full
+moon and pollen peak were computed/stored but unshown);
+hourly strip is keyboard-scrollable (Tab + Left/Right, focus
+ring) with per-hour Accessible text, daily rows announce
+sunshine/snow/gusts, comparison rows announce feels/humidity/
+UV; File > Refresh Place + Ctrl+R refreshes the selected place
+only. Copied summary gains humidex, VPD, frost point, diurnal
+swing, European AQI, main pollutant, precip type/snow,
+nautical twilight, sunshine fraction, moon distance/next
+full/new, pollen peak, trend, outdoor window, clothing, CAPE,
+radiation and cloud-layer lines. Verified: derived (224) +
+summary (101) + units (87) + astro (46) + maptiles (47) +
+placeorder (68) harnesses, backend.cpp syntax vs Qt 6 headers
+(-Wall -Wextra clean), qmllint parses with only the
+pre-existing unresolved GlassUI/GlassWeather module warnings
+(no import path in this worktree). Still missing: official
+alerts outside the US (no source); full app build, offscreen
+smoke and live-session checks of the new cards/fields (real
+Open-Meteo responses for CAPE/freezing/radiation/gases, CAMS
+pollen peak) still owed.

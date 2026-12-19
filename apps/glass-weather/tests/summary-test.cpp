@@ -423,6 +423,93 @@ int main(int argc, char** argv) {
                    "no invented pollen");
     }
 
+
+    // Second depth batch lines: humidex/VPD/pollutant/window/
+    // clothing/CAPE/trend — only when stamped, derived labelled.
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("humidex")] = 41.2;
+        p[QStringLiteral("humidexCategory")] =
+            QStringLiteral("Great discomfort");
+        p[QStringLiteral("vpdKpa")] = 1.58;
+        p[QStringLiteral("diurnalRange")] = 12.7;
+        p[QStringLiteral("aqiEu")] = 55;
+        p[QStringLiteral("europeanAqiCategory")] =
+            QStringLiteral("Moderate");
+        p[QStringLiteral("dominantPollutant")] =
+            QStringLiteral("PM2.5");
+        p[QStringLiteral("dominantPollutantValue")] = 60.0;
+        p[QStringLiteral("dominantPollutantRatio")] = 4.0;
+        p[QStringLiteral("precipDominantType")] =
+            QStringLiteral("Rain");
+        p[QStringLiteral("snowNext24Cm")] = 3.0;
+        p[QStringLiteral("nauticalDawn")] = QStringLiteral("06:10");
+        p[QStringLiteral("nauticalDusk")] = QStringLiteral("18:53");
+        p[QStringLiteral("sunshineFraction")] = 0.75;
+        p[QStringLiteral("moonName")] = QStringLiteral("Full Moon");
+        p[QStringLiteral("moonDistanceKm")] = 357000.0;
+        p[QStringLiteral("nextFullMoon")] =
+            QStringLiteral("2027-01-03");
+        p[QStringLiteral("tempTrendWord")] =
+            QStringLiteral("Warming");
+        p[QStringLiteral("tempDelta6h")] = 3.0;
+        p[QStringLiteral("bestWindowFrom")] =
+            QStringLiteral("09:00");
+        p[QStringLiteral("bestWindowUntil")] =
+            QStringLiteral("10:00");
+        p[QStringLiteral("bestWindowWord")] =
+            QStringLiteral("Excellent");
+        p[QStringLiteral("clothingAdvice")] =
+            QStringLiteral("Light clothing + hat and sunscreen");
+        p[QStringLiteral("capePeak")] = 2800.0;
+        p[QStringLiteral("capeCategory")] =
+            QStringLiteral("Strong instability");
+        p[QStringLiteral("radiationPeak")] = 812.0;
+        p[QStringLiteral("cloudLayerWord")] =
+            QStringLiteral("High cloud dominant");
+        p[QStringLiteral("pollenPeakType")] =
+            QStringLiteral("Grass");
+        p[QStringLiteral("pollenPeakValue")] = 88.0;
+        p[QStringLiteral("pollenPeakLabel")] =
+            QStringLiteral("14:00");
+        QString s = summaryText(p, false);
+        checkHas(s, QStringLiteral("Humidex 41 (great discomfort)"),
+                 "humidex line");
+        checkHas(s, QStringLiteral("Vapour-pressure deficit 1.58 kPa"),
+                 "vpd line");
+        checkHas(s, QStringLiteral("European AQI 55 (Moderate)"),
+                 "european aqi line");
+        checkHas(s, QStringLiteral("Main pollutant PM2.5 60 µg/m³"),
+                 "pollutant line");
+        checkHas(s, QStringLiteral("4.0× WHO guideline, derived"),
+                 "pollutant ratio derived label");
+        checkHas(s, QStringLiteral("mostly rain"), "precip type line");
+        checkHas(s, QStringLiteral("nautical twilight 06:10–18:53"),
+                 "nautical line");
+        checkHas(s, QStringLiteral("75% of daylight sunny"),
+                 "sunshine fraction line");
+        checkHas(s, QStringLiteral("357000 km away"), "moon distance");
+        checkHas(s, QStringLiteral("next full moon ~2027-01-03"),
+                 "next full moon line");
+        checkHas(s, QStringLiteral("best outdoor window 09:00–10:00"),
+                 "outdoor window line");
+        checkHas(s, QStringLiteral("wear: light clothing"),
+                 "clothing line");
+        checkHas(s, QStringLiteral("CAPE peaks at 2800 J/kg"),
+                 "cape line");
+        checkHas(s, QStringLiteral("solar radiation peaks at 812"),
+                 "radiation line");
+        checkHas(s, QStringLiteral("Grass pollen peaks at 88"),
+                 "pollen peak line");
+        QString bare = summaryText(pune(), false);
+        checkLacks(bare, QStringLiteral("Humidex"),
+                   "no invented humidex");
+        checkLacks(bare, QStringLiteral("best outdoor window"),
+                   "no invented outdoor window");
+        checkLacks(bare, QStringLiteral("Main pollutant"),
+                   "no invented pollutant");
+    }
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;

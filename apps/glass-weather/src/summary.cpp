@@ -123,6 +123,26 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
     if (hasNum(place, "wetBulb"))
         detail << QStringLiteral("Wet-bulb ")
             + temp(num(place, "wetBulb"), fahrenheit);
+    if (hasNum(place, "humidex")) {
+        QString h = QStringLiteral("Humidex ")
+            + QString::number(qRound(num(place, "humidex")));
+        QString cat = str(place, "humidexCategory");
+        if (!cat.isEmpty())
+            h += QStringLiteral(" (") + cat.toLower() + QLatin1Char(')');
+        detail << h;
+    }
+    if (hasNum(place, "frostPoint"))
+        detail << QStringLiteral("Frost point ")
+            + temp(num(place, "frostPoint"), fahrenheit);
+    if (hasNum(place, "vpdKpa"))
+        detail << QStringLiteral("Vapour-pressure deficit ")
+            + QString::number(num(place, "vpdKpa"), 'f', 2)
+            + QStringLiteral(" kPa");
+    if (hasNum(place, "diurnalRange"))
+        detail << QStringLiteral("Day–night swing ")
+            + weatherderived::formatTempDelta(
+                  num(place, "diurnalRange"), fahrenheit)
+                  .remove(QLatin1Char('+'));
     if (hasNum(place, "pressure") && num(place, "pressure") > 0) {
         QString pr = QStringLiteral("Pressure ")
             + weatherunits::formatPressure(num(place, "pressure"),
@@ -159,6 +179,30 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         QString cat = weatherderived::aqiCategory(num(place, "aqi"));
         if (!cat.isEmpty()) aqi += QStringLiteral(" (") + cat + QLatin1Char(')');
         detail << aqi;
+    }
+    if (hasNum(place, "aqiEu")) {
+        QString eu = QStringLiteral("European AQI ")
+            + QString::number(qRound(num(place, "aqiEu")));
+        QString cat = str(place, "europeanAqiCategory");
+        if (!cat.isEmpty())
+            eu += QStringLiteral(" (") + cat + QLatin1Char(')');
+        detail << eu;
+    }
+    {
+        QString dom = str(place, "dominantPollutant");
+        if (!dom.isEmpty() && hasNum(place, "dominantPollutantValue")) {
+            QString line = QStringLiteral("Main pollutant ") + dom
+                + QStringLiteral(" ")
+                + QString::number(
+                      num(place, "dominantPollutantValue"), 'f', 0)
+                + QStringLiteral(" µg/m³");
+            if (hasNum(place, "dominantPollutantRatio"))
+                line += QStringLiteral(" (")
+                    + QString::number(
+                          num(place, "dominantPollutantRatio"), 'f', 1)
+                    + QStringLiteral("× WHO guideline, derived)");
+            detail << line;
+        }
     }
     QString sunrise = str(place, "sunrise");
     QString sunset = str(place, "sunset");
@@ -217,6 +261,18 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         if (hasNum(d, "precipProb") && num(d, "precipProb") > 0)
             bits << QString::number(qRound(num(d, "precipProb")))
                 + QStringLiteral("% precip");
+        if (hasNum(place, "tomorrowHiDelta"))
+            bits << QStringLiteral("high ")
+                + weatherderived::formatTempDelta(
+                      num(place, "tomorrowHiDelta"), fahrenheit)
+                + QStringLiteral(" vs today");
+        if (hasNum(d, "sunshineHours"))
+            bits << QString::number(num(d, "sunshineHours"), 'f', 1)
+                + QStringLiteral(" h sunshine expected");
+        if (hasNum(d, "snowSum") && num(d, "snowSum") > 0)
+            bits << weatherunits::formatSnow(num(d, "snowSum"),
+                                             precipUnit)
+                + QStringLiteral(" snow expected");
         if (bits.size() > 1)
             lines << bits.join(QStringLiteral(" · "));
     }
@@ -242,6 +298,14 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         QString firstLikely = str(place, "precipFirstLikely");
         if (!firstLikely.isEmpty())
             bits << QStringLiteral("likely from ") + firstLikely;
+        QString domType = str(place, "precipDominantType");
+        if (!domType.isEmpty())
+            bits << QStringLiteral("mostly ") + domType.toLower();
+        if (hasNum(place, "snowNext24Cm")
+            && num(place, "snowNext24Cm") > 0)
+            bits << weatherunits::formatSnow(
+                        num(place, "snowNext24Cm"), precipUnit)
+                + QStringLiteral(" snow in 24 h");
         if (!bits.isEmpty())
             lines << QStringLiteral("Precipitation: ")
                 + bits.join(QStringLiteral(" · "));
@@ -266,6 +330,18 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         QString golden = str(place, "goldenEvening");
         if (!golden.isEmpty())
             bits << QStringLiteral("golden hour ") + golden;
+        QString nauticalDawn = str(place, "nauticalDawn");
+        QString nauticalDusk = str(place, "nauticalDusk");
+        if (!nauticalDawn.isEmpty() && !nauticalDusk.isEmpty())
+            bits << QStringLiteral("nautical twilight ")
+                + nauticalDawn + QStringLiteral("–") + nauticalDusk;
+        QString blueMorning = str(place, "blueMorning");
+        if (!blueMorning.isEmpty())
+            bits << QStringLiteral("blue hour ") + blueMorning;
+        if (hasNum(place, "sunshineFraction"))
+            bits << QString::number(
+                        qRound(num(place, "sunshineFraction") * 100))
+                + QStringLiteral("% of daylight sunny (forecast)");
         if (!bits.isEmpty())
             lines << QStringLiteral("Sky (computed, approx): ")
                 + bits.join(QStringLiteral(" · "));
@@ -289,6 +365,17 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
             bits << QStringLiteral("moonset ") + moonset;
         QString moonNote = str(place, "moonNote");
         if (!moonNote.isEmpty()) bits << moonNote.toLower();
+        if (hasNum(place, "moonDistanceKm"))
+            bits << QString::number(
+                        qRound(num(place, "moonDistanceKm") / 1000.0)
+                        * 1000)
+                + QStringLiteral(" km away (approx)");
+        QString nextFull = str(place, "nextFullMoon");
+        if (!nextFull.isEmpty())
+            bits << QStringLiteral("next full moon ~") + nextFull;
+        QString nextNew = str(place, "nextNewMoon");
+        if (!nextNew.isEmpty())
+            bits << QStringLiteral("next new moon ~") + nextNew;
         if (!bits.isEmpty())
             lines << QStringLiteral("Moon (computed, approx): ")
                 + bits.join(QStringLiteral(" · "));
@@ -319,6 +406,64 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
                 pollen += QStringLiteral(" (") + cat + QLatin1Char(')');
             bits << pollen;
         }
+        {
+            QString peakType = str(place, "pollenPeakType");
+            if (!peakType.isEmpty()
+                && hasNum(place, "pollenPeakValue")) {
+                QString peak = peakType
+                    + QStringLiteral(" pollen peaks at ")
+                    + QString::number(
+                          qRound(num(place, "pollenPeakValue")))
+                    + QStringLiteral(" grains/m³");
+                QString label = str(place, "pollenPeakLabel");
+                if (!label.isEmpty())
+                    peak += QStringLiteral(" around ") + label;
+                bits << peak;
+            }
+        }
+        QString trend = str(place, "tempTrendWord");
+        if (!trend.isEmpty() && hasNum(place, "tempDelta6h"))
+            bits << trend.toLower() + QStringLiteral(" (")
+                + weatherderived::formatTempDelta(
+                      num(place, "tempDelta6h"), fahrenheit)
+                + QStringLiteral(" in 6 h)");
+        QString windowFrom = str(place, "bestWindowFrom");
+        QString windowUntil = str(place, "bestWindowUntil");
+        if (!windowFrom.isEmpty() && !windowUntil.isEmpty()) {
+            QString w = QStringLiteral("best outdoor window ")
+                + windowFrom + QStringLiteral("–") + windowUntil;
+            QString word = str(place, "bestWindowWord");
+            if (!word.isEmpty())
+                w += QStringLiteral(" (") + word.toLower()
+                    + QStringLiteral(", derived)");
+            bits << w;
+        }
+        QString clothing = str(place, "clothingAdvice");
+        if (!clothing.isEmpty())
+            bits << QStringLiteral("wear: ") + clothing.toLower()
+                + QStringLiteral(" (derived)");
+        if (hasNum(place, "capePeak")
+            && num(place, "capePeak") >= 1000.0) {
+            QString cape = QStringLiteral("CAPE peaks at ")
+                + QString::number(qRound(num(place, "capePeak")))
+                + QStringLiteral(" J/kg");
+            QString cat = str(place, "capeCategory");
+            if (!cat.isEmpty())
+                cape += QStringLiteral(" (") + cat.toLower()
+                    + QLatin1Char(')');
+            bits << cape;
+        }
+        QString freezing = str(place, "freezingWord");
+        if (!freezing.isEmpty()
+            && freezing.contains(QStringLiteral("at/below")))
+            bits << freezing.toLower();
+        if (hasNum(place, "radiationPeak")
+            && num(place, "radiationPeak") > 0)
+            bits << QStringLiteral("solar radiation peaks at ")
+                + QString::number(qRound(num(place, "radiationPeak")))
+                + QStringLiteral(" W/m²");
+        QString cloudLayer = str(place, "cloudLayerWord");
+        if (!cloudLayer.isEmpty()) bits << cloudLayer.toLower();
         if (!bits.isEmpty())
             lines << QStringLiteral("Outlook: ")
                 + bits.join(QStringLiteral(" · "));

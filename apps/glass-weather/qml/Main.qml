@@ -18,6 +18,7 @@ GlassWindow {
     appMenus: [
         { title: qsTr("File"), items: [
             { label: qsTr("Use Current Location"), action: "app:locate" },
+            { label: qsTr("Refresh Place"), action: "app:refresh-place" },
             { label: qsTr("Refresh All"), action: "app:refresh" },
             { label: qsTr("Move Place Up"), action: "app:move-place-up" },
             { label: qsTr("Move Place Down"), action: "app:move-place-down" },
@@ -59,6 +60,8 @@ GlassWindow {
     onMenuAction: actionId => {
         if (actionId === "locate") Weather.useCurrentLocation()
         else if (actionId === "refresh") Weather.refreshAll()
+        else if (actionId === "refresh-place" && win.place)
+            Weather.refreshPlace(Weather.selectedIndex)
         else if (actionId === "move-place-up")
             Weather.movePlaceBy(Weather.selectedIndex, -1)
         else if (actionId === "move-place-down")
@@ -256,6 +259,11 @@ GlassWindow {
         if (km === undefined || km === null) return "—"
         var unit = Weather.distanceUnit
         return Weather.formatVisibility(km)
+    }
+    function snow(cm) {
+        if (cm === undefined || cm === null) return "—"
+        var unit = Weather.precipUnit
+        return Weather.formatSnow(cm)
     }
     function elevation(m) {
         if (m === undefined || m === null) return "—"
@@ -575,6 +583,9 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+Shift+P"
                enabled: win.place !== null
                onActivated: Weather.togglePin(Weather.selectedIndex) }
+    Shortcut { sequence: "Ctrl+R"
+               enabled: win.place !== null && !Weather.busy
+               onActivated: Weather.refreshPlace(Weather.selectedIndex) }
     Shortcut { sequence: "Ctrl+Shift+C"
                enabled: win.hasData
                onActivated: win.copySummary() }
@@ -1904,12 +1915,31 @@ GlassWindow {
                                                       win.place.precipNext24Mm))
                                             : "")
                                        : "" } }
-                        Flickable { width: parent.width; height: 116
+                        Flickable { id: hourFlick
+                                    width: parent.width; height: 116
                                     clip: true
                                     contentWidth: hourRow.width
                                     boundsBehavior: Flickable.StopAtBounds
                                     flickDeceleration: 2200
                                     maximumFlickVelocity: 4200
+                                    activeFocusOnTab: true
+                                    Accessible.role: Accessible.List
+                                    Accessible.name: qsTr(
+                                        "Hourly forecast, next 24 hours. "
+                                        + "Use Left and Right arrows to scroll.")
+                                    Keys.onLeftPressed:
+                                        hourFlick.contentX = Math.max(0,
+                                            hourFlick.contentX - 180)
+                                    Keys.onRightPressed:
+                                        hourFlick.contentX = Math.min(
+                                            Math.max(0, hourFlick.contentWidth
+                                                         - hourFlick.width),
+                                            hourFlick.contentX + 180)
+                                    Rectangle { anchors.fill: parent
+                                        radius: 8; color: "transparent"
+                                        border.width: 2
+                                        border.color: "white"
+                                        visible: hourFlick.activeFocus }
                             Row { id: hourRow; spacing: 4
                                 Repeater {
                                     model: win.hasData && win.place.hourly
@@ -1917,6 +1947,23 @@ GlassWindow {
                                     Column { required property var modelData
                                              required property int index
                                              width: 56; spacing: 4
+                                             Accessible.role:
+                                                 Accessible.StaticText
+                                             Accessible.name:
+                                                 modelData.label + ", "
+                                                 + modelData.condition
+                                                 + ", " + win.temp(modelData.temp)
+                                                 + qsTr(", feels like ")
+                                                 + win.temp(modelData.feels)
+                                                 + (modelData.precipProb > 0
+                                                    ? qsTr(", %1 percent precipitation")
+                                                          .arg(modelData.precipProb)
+                                                    : "")
+                                                 + (modelData.snowfall !== undefined
+                                                    && modelData.snowfall > 0
+                                                    ? qsTr(", snow %1")
+                                                          .arg(win.snow(modelData.snowfall))
+                                                    : "")
                                         Text { anchors.horizontalCenter: parent.horizontalCenter
                                                width: parent.width
                                                horizontalAlignment: Text.AlignHCenter
@@ -2111,6 +2158,17 @@ GlassWindow {
                                           ? qsTr(", %1 percent precipitation")
                                                 .arg(dayRow.modelData.precipProb)
                                           : "")
+                                       + (dayRow.modelData.sunshineHours !== undefined
+                                          ? qsTr(", %1 hours of sunshine expected")
+                                                .arg(Number(dayRow.modelData.sunshineHours).toFixed(1))
+                                          : "")
+                                       + (dayRow.modelData.snowSum !== undefined
+                                          && dayRow.modelData.snowSum > 0
+                                          ? qsTr(", snow %1").arg(win.snow(dayRow.modelData.snowSum))
+                                          : "")
+                                       + (dayRow.modelData.gustMax !== undefined
+                                          ? qsTr(", gusts to %1").arg(win.wind(dayRow.modelData.gustMax))
+                                          : "")
                                 Text { anchors.left: parent.left
                                        anchors.verticalCenter: parent.verticalCenter
                                        width: 58; elide: Text.ElideRight
@@ -2126,6 +2184,9 @@ GlassWindow {
                                 Text { x: 96; width: 150
                                        anchors.verticalCenter: parent.verticalCenter
                                        text: dayRow.modelData.condition
+                                           + (dayRow.modelData.sunshineHours !== undefined
+                                              ? qsTr(" · %1 h sun").arg(Number(dayRow.modelData.sunshineHours).toFixed(1))
+                                              : "")
                                        elide: Text.ElideRight
                                        color: Qt.rgba(1,1,1,0.75)
                                        font.family: Theme.font
@@ -2229,6 +2290,15 @@ GlassWindow {
                                                 .arg(Weather.tempDelta(
                                                     compRow.modelData.deltaC))
                                           : "")
+                                       + (compRow.modelData.feelsC !== undefined
+                                          ? qsTr(", feels like %1").arg(win.temp(compRow.modelData.feelsC))
+                                          : "")
+                                       + (compRow.modelData.humidity !== undefined
+                                          ? qsTr(", humidity %1 percent").arg(Math.round(compRow.modelData.humidity))
+                                          : "")
+                                       + (compRow.modelData.uvMax !== undefined
+                                          ? qsTr(", UV max %1").arg(Number(compRow.modelData.uvMax).toFixed(1))
+                                          : "")
                                 Text { anchors.left: parent.left
                                        anchors.verticalCenter: parent.verticalCenter
                                        width: 150; elide: Text.ElideRight
@@ -2287,6 +2357,12 @@ GlassWindow {
                               + (win.place.feelsDriver
                                  ? qsTr(" · driven by ")
                                    + win.place.feelsDriver : "")
+                              + (win.place.humidex !== undefined
+                                 ? qsTr(" · humidex ")
+                                   + Math.round(win.place.humidex)
+                                   + (win.place.humidexCategory
+                                      ? " (" + win.place.humidexCategory
+                                        + ")" : "") : "")
                             : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("WIND")
@@ -2298,7 +2374,10 @@ GlassWindow {
                               + (win.place.beaufortLabel
                                  ? qsTr(" · Beaufort ")
                                    + win.place.beaufort + " "
-                                   + win.place.beaufortLabel : "") : "" }
+                                   + win.place.beaufortLabel : "")
+                              + (win.place.gustiness
+                                 ? " · " + win.place.gustiness : "")
+                            : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("UV INDEX (TODAY MAX)")
                         value: win.hasData && win.place.uvMax !== undefined
@@ -2324,6 +2403,10 @@ GlassWindow {
                                  ? qsTr(" · ")
                                    + Number(win.place.absHumidity).toFixed(1)
                                    + qsTr(" g/m³") : "")
+                              + (win.place.vpdKpa !== undefined
+                                 ? qsTr(" · VPD ")
+                                   + Number(win.place.vpdKpa).toFixed(2)
+                                   + qsTr(" kPa") : "")
                             : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("PRECIPITATION")
@@ -2343,6 +2426,15 @@ GlassWindow {
                                  : win.place.precipFirstLikely
                                    ? qsTr(" · likely from ")
                                      + win.place.precipFirstLikely : "")
+                              + (win.place.precipDominantType
+                                 ? qsTr(" · mostly ")
+                                   + win.place.precipDominantType
+                                         .toLowerCase() : "")
+                              + (win.place.snowNext24Cm !== undefined
+                                 && win.place.snowNext24Cm > 0
+                                 ? qsTr(" · snow ")
+                                   + win.snow(win.place.snowNext24Cm)
+                                   + qsTr(" in 24 h") : "")
                               : "" }
                     GlassPanel { width: parent.cardW; height: 104; radius: Theme.radiusCard
                         color: Theme.reduceTransparency ? Theme.glass
@@ -2416,12 +2508,29 @@ GlassWindow {
                                    text: win.hasData
                                        && win.place.pressureTrendWord
                                        ? win.place.pressureTrendWord
-                                         + qsTr(" (3 h)") : "" } } }
+                                         + qsTr(" (3 h)")
+                                         + (win.place.pressureMin24 !== undefined
+                                            ? qsTr(" · 24 h ")
+                                              + win.pressure(win.place.pressureMin24)
+                                              + "–"
+                                              + win.pressure(win.place.pressureMax24)
+                                            : "")
+                                       : "" } } }
                     DetailCard { width: parent.cardW
                         label: qsTr("CLOUD COVER")
                         value: win.hasData ? win.place.cloudCover + "%" : "—"
                         sub: win.hasData
                             ? (win.place.cloudWord || win.place.condition)
+                              + (win.place.cloudLayerWord
+                                 ? " · " + win.place.cloudLayerWord : "")
+                              + (win.place.cloudMean24 !== undefined
+                                 ? qsTr(" · 24 h mean ")
+                                   + Math.round(win.place.cloudMean24)
+                                   + "%"
+                                   + (win.place.cloudClearestLabel
+                                      ? qsTr(", clearest ")
+                                        + win.place.cloudClearestLabel
+                                      : "") : "")
                             : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("VISIBILITY")
@@ -2553,6 +2662,16 @@ GlassWindow {
                                    + win.place.moonset : "")
                               + (win.place.moonNote
                                  ? qsTr(" · ") + win.place.moonNote : "")
+                              + (win.place.moonDistanceKm !== undefined
+                                 ? qsTr(" · ")
+                                   + Math.round(win.place.moonDistanceKm / 1000)
+                                   + qsTr("k km")
+                                   + (win.place.moonDistanceWord
+                                      ? " (" + win.place.moonDistanceWord
+                                        + ")" : "") : "")
+                              + (win.place.nextFullMoon
+                                 ? qsTr(" · full ~")
+                                   + win.place.nextFullMoon : "")
                               + qsTr(" · computed, approx")
                             : qsTr("%1% illuminated · phase computed from date")
                                   .arg(win.moonPhase().illum) }
@@ -2569,6 +2688,10 @@ GlassWindow {
                                  ? qsTr(" · dark ")
                                    + win.place.astroDusk + "–"
                                    + win.place.astroDawn : "")
+                              + (win.place.nauticalDawn
+                                 ? qsTr(" · nautical ")
+                                   + win.place.nauticalDawn + "–"
+                                   + win.place.nauticalDusk : "")
                               + (win.place.nightKind
                                  ? qsTr(" · ") + win.place.nightKind : "")
                               + qsTr(" · computed, approx")
@@ -2583,9 +2706,11 @@ GlassWindow {
                             ? (win.place.goldenMorning
                                ? qsTr("Golden ") + win.place.goldenMorning
                                  + qsTr(" / ") : qsTr("Golden evening "))
-                              + (win.place.blueEvening
+                              + (win.place.blueMorning
                                  ? qsTr("· blue ")
-                                   + win.place.blueEvening : "")
+                                   + win.place.blueMorning + " / " : "")
+                              + (win.place.blueEvening
+                                 ? win.place.blueEvening : "")
                               + qsTr(" · computed, approx")
                             : "" }
                     DetailCard { width: parent.cardW
@@ -2598,6 +2723,13 @@ GlassWindow {
                                && win.place.pollenValue !== undefined
                             ? win.place.pollenType + qsTr(" · ")
                               + win.place.pollenCategory
+                              + (win.place.pollenPeakValue !== undefined
+                                 ? qsTr(" · peaks ")
+                                   + Math.round(win.place.pollenPeakValue)
+                                   + (win.place.pollenPeakLabel
+                                      ? qsTr(" around ")
+                                        + win.place.pollenPeakLabel
+                                      : "") : "")
                               + qsTr(" · CAMS via Open-Meteo")
                             : qsTr("Not reported here (CAMS covers Europe)") }
                     DetailCard { width: parent.cardW
@@ -2614,6 +2746,19 @@ GlassWindow {
                               + (win.place.frostRisk
                                  ? qsTr(" · ") + win.place.frostRisk
                                    + qsTr(" (derived)") : "")
+                              + (win.place.tempTrendWord
+                                 ? " · " + win.place.tempTrendWord
+                                   + (win.place.tempDelta6h !== undefined
+                                      ? " (" + Weather.tempDelta(
+                                            win.place.tempDelta6h)
+                                        + qsTr(" in 6 h)") : "")
+                                 : "")
+                              + (win.place.humidityMin24 !== undefined
+                                 ? qsTr(" · humidity ")
+                                   + Math.round(win.place.humidityMin24)
+                                   + "–"
+                                   + Math.round(win.place.humidityMax24)
+                                   + "%" : "")
                             : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("AVERAGES")
@@ -2624,7 +2769,22 @@ GlassWindow {
                                ? qsTr(" · warmest ")
                                  + win.place.weekWarmestDay
                                  + qsTr(", coldest ")
-                                 + win.place.weekColdestDay : "") }
+                                 + win.place.weekColdestDay : "")
+                            + (win.hasData
+                               && win.place.tomorrowHiDelta !== undefined
+                               ? qsTr(" · tomorrow high ")
+                                 + Weather.tempDelta(
+                                       win.place.tomorrowHiDelta)
+                                 + qsTr(" vs today") : "")
+                            + (win.hasData
+                               && win.place.diurnalRange !== undefined
+                               ? qsTr(" · swing ")
+                                 + Weather.tempDelta(
+                                       win.place.diurnalRange)
+                                       .replace("+", "")
+                                 + (win.place.diurnalRangeWord
+                                    ? " (" + win.place.diurnalRangeWord
+                                      + ")" : "") : "") }
                     DetailCard { width: parent.cardW
                         label: qsTr("WIND GUSTS")
                         value: win.hasData ? win.wind(win.place.gusts) : "—"
@@ -2662,6 +2822,12 @@ GlassWindow {
                                  && win.place.heatIndex !== undefined
                                  ? qsTr(" · wet-bulb ")
                                    + win.temp(win.place.wetBulb) : "")
+                              + (win.place.frostPoint !== undefined
+                                 ? qsTr(" · frost point ")
+                                   + win.temp(win.place.frostPoint)
+                                 : "")
+                              + (win.place.vpdWord
+                                 ? " · " + win.place.vpdWord : "")
                             : "" }
                     DetailCard { width: parent.cardW
                         label: qsTr("10-DAY OUTLOOK")
@@ -2678,7 +2844,109 @@ GlassWindow {
                               + (win.place.weekWettestDay
                                  ? qsTr(" · wettest ")
                                    + win.place.weekWettestDay : "")
-                            : "" } }
+                              + (win.place.weekWindiestDay
+                                 ? qsTr(" · windiest ")
+                                   + win.place.weekWindiestDay : "")
+                              + (win.place.weekSunniestDay
+                                 ? qsTr(" · sunniest ")
+                                   + win.place.weekSunniestDay : "")
+                              + (win.place.weekSnowCm !== undefined
+                                 && win.place.weekSnowCm > 0
+                                 ? qsTr(" · snow ")
+                                   + win.snow(win.place.weekSnowCm)
+                                 : "")
+                            : "" }
+                    // Second depth batch cards. Heuristics
+                    // (outdoor window, clothing) are labelled
+                    // derived; the rest are fetched/derived
+                    // measurements, absent when unreported.
+                    DetailCard { width: parent.cardW
+                        label: qsTr("BEST OUTDOOR WINDOW")
+                        value: win.hasData && win.place.bestWindowFrom
+                            ? win.place.bestWindowFrom + "–"
+                              + win.place.bestWindowUntil : "—"
+                        sub: win.hasData && win.place.bestWindowFrom
+                            ? win.place.bestWindowWord + qsTr(" · score ")
+                              + win.place.bestWindowScore
+                              + qsTr("/100 · derived from the forecast")
+                            : qsTr("Not enough hourly forecast") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("WHAT TO WEAR")
+                        value: win.hasData
+                            ? win.temp(win.place.feels)
+                              + win.tempUnit().charAt(1) : "—"
+                        sub: win.hasData && win.place.clothingAdvice
+                            ? win.place.clothingAdvice
+                              + qsTr(" · derived guidance")
+                            : "" }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("AIR POLLUTANTS")
+                        value: win.hasData
+                               && win.place.dominantPollutant
+                            ? win.place.dominantPollutant : "—"
+                        sub: win.hasData
+                               && win.place.dominantPollutant
+                            ? Math.round(
+                                  win.place.dominantPollutantValue)
+                              + qsTr(" µg/m³ · ")
+                              + Number(win.place
+                                           .dominantPollutantRatio)
+                                    .toFixed(1)
+                              + qsTr("× WHO guideline (derived)")
+                              + (win.place.aqiEu !== undefined
+                                 ? qsTr(" · European AQI ")
+                                   + win.place.aqiEu
+                                   + (win.place.europeanAqiCategory
+                                      ? " (" + win.place
+                                            .europeanAqiCategory
+                                        + ")" : "") : "")
+                            : qsTr("Not reported here") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("SUNSHINE & SOLAR")
+                        value: win.hasData
+                               && win.place.sunshineFraction !== undefined
+                            ? Math.round(win.place.sunshineFraction
+                                         * 100) + "%" : "—"
+                        sub: qsTr("Of daylight sunny today (forecast)")
+                            + (win.hasData
+                               && win.place.radiationPeak !== undefined
+                               ? qsTr(" · radiation peaks ")
+                                 + Math.round(win.place.radiationPeak)
+                                 + qsTr(" W/m²")
+                                 + (win.place.radiationPeakLabel
+                                    ? qsTr(" at ")
+                                      + win.place.radiationPeakLabel
+                                    : "") : "")
+                            + (win.hasData && win.place.et0Word
+                               ? " · " + win.place.et0Word : "") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("STORM ENERGY (CAPE)")
+                        value: win.hasData
+                               && win.place.capePeak !== undefined
+                            ? Math.round(win.place.capePeak)
+                              + qsTr(" J/kg") : "—"
+                        sub: win.hasData
+                               && win.place.capePeak !== undefined
+                            ? (win.place.capeCategory || "")
+                              + (win.place.capePeakLabel
+                                 ? qsTr(" · peaks ")
+                                   + win.place.capePeakLabel : "")
+                              + qsTr(" · forecast instability")
+                            : qsTr("Not reported here") }
+                    DetailCard { width: parent.cardW
+                        label: qsTr("FREEZING LEVEL")
+                        value: win.hasData
+                               && win.place.freezingMinM !== undefined
+                            ? win.elevation(win.place.freezingMinM)
+                            : "—"
+                        sub: win.hasData && win.place.freezingWord
+                            ? win.place.freezingWord
+                              + (win.place.freezingMaxM !== undefined
+                                 ? qsTr(" · up to ")
+                                   + win.elevation(
+                                         win.place.freezingMaxM)
+                                 : "")
+                            : qsTr("Not reported here") } }
 
                 // Footer
                 Row { id: footerRow; width: parent.width

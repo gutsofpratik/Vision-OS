@@ -130,7 +130,9 @@ QString alertSummaryText(const QVariantList& alerts);
 // absent fields stay absent (empty label / nullopt).
 struct WeekInsights {
     QString warmestDay, coldestDay, wettestDay;
+    QString windiestDay, sunniestDay;
     std::optional<double> avgHiC, avgLoC, totalPrecipMm;
+    std::optional<double> totalSnowCm, avgDiurnalC;
 };
 WeekInsights weekInsights(const QVariantList& daily);
 
@@ -210,6 +212,129 @@ PollenReading dominantPollen(const QVariantMap& byType);
 // each present only when the place actually carries it.
 QVariantList placeComparison(const QVariantList& places,
                              int selectedIndex);
+
+
+// --- Comfort / air (second batch) ------------------------------------
+// Canadian humidex from temperature + humidity (via dew point).
+// Only reported at/above 20 °C, where ECCC publishes it; category
+// bands are ECCC's (<30 comfortable, 30s some discomfort, 40-45
+// great discomfort, above 45 dangerous).
+std::optional<double> humidexC(double tempC, double humidityPct);
+QString humidexCategory(double humidex);
+// Vapour-pressure deficit (kPa): how much moisture the air can
+// still take up — the drying demand on skin, laundry and plants.
+std::optional<double> vapourPressureDeficitKpa(double tempC,
+                                               double humidityPct);
+QString vpdWord(double kpa);
+// Frost point (Magnus over ice) from a sub-zero dew point; the
+// temperature at which frost forms. Absent at/above 0 °C dew point.
+std::optional<double> frostPointC(double dewPointC);
+// Gust factor (gust / sustained) and its word; absent when the
+// sustained wind is under 5 km/h (the ratio is meaningless calm).
+std::optional<double> gustFactor(double windKmh, double gustKmh);
+QString gustinessWord(double factor);
+// Density altitude (m) from surface pressure + temperature
+// (pressure altitude + 36.6 m per °C above ISA). Aviation-relevant
+// at elevated places; absent for implausible pressure.
+std::optional<double> densityAltitudeM(double surfacePressureHpa,
+                                       double tempC);
+// Diurnal range (hi-lo) and its word; absent when hi < lo.
+std::optional<double> diurnalRangeC(double hiC, double loC);
+QString diurnalRangeWord(double rangeC);
+// Sunshine as a fraction of daylight (daily sunshine_duration /
+// daylight_duration, seconds); absent when either is unusable.
+std::optional<double> sunshineFraction(double sunshineSecs,
+                                       double daylightSecs);
+// EEA European AQI band; "" for missing/negative.
+QString europeanAqiCategory(double aqi);
+// CAPE (J/kg) instability band (SPC-style thresholds).
+QString capeCategory(double capeJkg);
+// Which cloud layer dominates (low/mid/high %); "" when a layer
+// is outside 0..100, "Mostly clear aloft" when all are thin.
+QString cloudLayerWord(double lowPct, double midPct, double highPct);
+// Moon distance word vs mean perigee/apogee distances.
+QString moonDistanceWord(double distanceKm);
+// Reference evapotranspiration (mm/day) demand word.
+QString et0Word(double mmPerDay);
+
+// Dominant pollutant by ratio to its WHO guideline value
+// (PM2.5 15, PM10 45, NO2 25, SO2 40, O3 100, CO 4000 µg/m³ —
+// differing averaging periods, so this is a labelled derived
+// comparison, not an official index). Keys are display names
+// ("PM2.5", "Ozone", ...); absent/negative entries are skipped.
+struct PollutantReading {
+    QString name;
+    std::optional<double> valueUgM3;
+    std::optional<double> ratioToWho; // 1.0 = at the guideline
+};
+PollutantReading dominantPollutant(const QVariantMap& byNameUgM3);
+
+// --- Next-24 h outlooks (second batch) -------------------------------
+// Same honesty rule: omitted fields are skipped, never zero-filled.
+struct TrendOutlook {
+    std::optional<double> delta3hC, delta6hC; // vs the first hour
+    QString word; // "Warming" / "Cooling rapidly" / "Steady" ...
+};
+TrendOutlook tempTrendOutlook(const QVariantList& hourly);
+
+struct RangeOutlook { // generic min/max over one hourly key
+    std::optional<double> min, max;
+    QString minLabel, maxLabel;
+    std::optional<double> mean;
+};
+RangeOutlook humidityOutlook(const QVariantList& hourly); // %
+RangeOutlook pressureOutlook(const QVariantList& hourly); // hPa msl
+RangeOutlook cloudOutlook(const QVariantList& hourly);    // % cover
+
+// Rain vs showers vs snow over the next 24 h (hourly rain/showers
+// mm, snowfall cm). dominant is "Rain"/"Showers"/"Snow"/"" (dry or
+// unreported); totals absent when no hour carried the field.
+struct PrecipTypeOutlook {
+    std::optional<double> rainMm, showersMm, snowCm;
+    int snowHours = 0;
+    QString dominant;
+};
+PrecipTypeOutlook precipTypeOutlook(const QVariantList& hourly);
+
+struct CapeOutlook {
+    std::optional<double> peakJkg;
+    QString peakLabel, category;
+};
+CapeOutlook capeOutlook(const QVariantList& hourly); // reads "cape"
+
+// Freezing-level height (m) range + relation to the place's own
+// elevation ("below this place — snow can reach the ground here").
+struct FreezingOutlook {
+    std::optional<double> minM, maxM;
+    QString word;
+};
+FreezingOutlook freezingOutlook(const QVariantList& hourly,
+                                double elevationM);
+
+// Shortwave radiation: peak W/m² + label and the 24 h total
+// (sum of hourly W/m² = Wh/m²).
+struct RadiationOutlook {
+    std::optional<double> peakWm2, totalWhM2;
+    QString peakLabel;
+};
+RadiationOutlook radiationOutlook(const QVariantList& hourly);
+
+// Best two-hour outdoor window in the next 24 h: a transparent
+// derived score (comfort temperature, precip chance/amount, wind,
+// UV, visibility, thunder codes) — a heuristic, labelled derived
+// in the UI, never a forecast of its own. Empty when fewer than
+// two hours carry a temperature.
+struct OutdoorWindow {
+    QString fromLabel, untilLabel;
+    int score = -1; // 0..100 mean of the two hours
+    QString word;   // Excellent / Good / Fair / Poor
+};
+OutdoorWindow bestOutdoorWindow(const QVariantList& hourly);
+
+// Clothing guidance from feels-like + wind + precip chance + UV.
+// A derived heuristic (labelled as such), "" without a feels-like.
+QString clothingAdvice(double feelsC, double windKmh,
+                       double precipProbPeak, double uvPeak);
 
 // --- Cache staleness -------------------------------------------------
 // Age of a persisted snapshot from its real fetch time (epoch

@@ -394,6 +394,253 @@ int main(int argc, char** argv) {
     check(!rows.at(2).toMap().contains(QStringLiteral("tempC")),
           "comparison no-data row has no temp");
 
+
+    // --- Second depth batch ---------------------------------------
+    // Humidex: 30 °C / 70 % RH, dew ~23.9 -> humidex ~41.
+    checkNear(humidexC(30.0, 70.0), 41.0, 1.5, "humidex 30/70");
+    check(!humidexC(15.0, 90.0), "humidex below 20C domain");
+    check(!humidexC(30.0, 0.0), "humidex zero humidity");
+    checkEq(humidexCategory(25), QStringLiteral("Comfortable"),
+            "humidex cat comfortable");
+    checkEq(humidexCategory(35), QStringLiteral("Some discomfort"),
+            "humidex cat some");
+    checkEq(humidexCategory(42), QStringLiteral("Great discomfort"),
+            "humidex cat great");
+    checkEq(humidexCategory(50), QStringLiteral("Dangerous"),
+            "humidex cat dangerous");
+    check(humidexCategory(nan).isEmpty(), "humidex cat NaN");
+
+    // VPD: 25 °C / 50 % -> es 3.17 kPa, deficit ~1.58 kPa.
+    checkNear(vapourPressureDeficitKpa(25.0, 50.0), 1.58, 0.05,
+              "vpd 25/50");
+    checkNear(vapourPressureDeficitKpa(25.0, 100.0), 0.0, 1e-9,
+              "vpd saturated zero");
+    check(!vapourPressureDeficitKpa(25.0, 0.0), "vpd zero RH invalid");
+    checkEq(vpdWord(0.2), QStringLiteral("Low drying demand"),
+            "vpd word low");
+    checkEq(vpdWord(2.5),
+            QStringLiteral("Very high drying demand"), "vpd word vhigh");
+    check(vpdWord(-1).isEmpty(), "vpd word negative");
+
+    // Frost point above dew point below freezing, absent above.
+    auto fp = frostPointC(-10.0);
+    check(fp && *fp > -10.0 && *fp < -8.0, "frost point -10 dew");
+    check(!frostPointC(2.0), "frost point warm dew absent");
+    check(!frostPointC(nan), "frost point NaN");
+
+    // Gust factor / gustiness.
+    checkNear(gustFactor(20.0, 36.0), 1.8, 1e-9, "gust factor");
+    check(!gustFactor(3.0, 30.0), "gust factor calm absent");
+    checkEq(gustinessWord(1.1), QStringLiteral("Steady wind"),
+            "gustiness steady");
+    checkEq(gustinessWord(1.8), QStringLiteral("Very gusty"),
+            "gustiness very");
+    check(gustinessWord(-1).isEmpty(), "gustiness invalid");
+
+    // Density altitude: sea-level standard day ~0; hot/high higher.
+    checkNear(densityAltitudeM(1013.25, 15.0), 0.0, 1.0,
+              "density altitude standard");
+    check(densityAltitudeM(850.0, 30.0).value_or(0) > 1800.0,
+          "density altitude hot and high");
+    check(!densityAltitudeM(100.0, 20.0), "density altitude bad press");
+
+    // Diurnal range.
+    checkNear(diurnalRangeC(34.0, 21.0), 13.0, 1e-9, "diurnal range");
+    check(!diurnalRangeC(20.0, 25.0), "diurnal hi<lo absent");
+    checkEq(diurnalRangeWord(13.0),
+            QStringLiteral("Large day–night swing"), "diurnal word");
+
+    // Sunshine fraction.
+    checkNear(sunshineFraction(6 * 3600.0, 12 * 3600.0), 0.5, 1e-9,
+              "sunshine fraction half");
+    checkNear(sunshineFraction(13 * 3600.0, 12 * 3600.0), 1.0, 1e-9,
+              "sunshine fraction clamped");
+    check(!sunshineFraction(100.0, 0.0), "sunshine no daylight");
+
+    // European AQI / CAPE / cloud layers / moon distance / ET0.
+    checkEq(europeanAqiCategory(15), QStringLiteral("Good"), "eaqi good");
+    checkEq(europeanAqiCategory(55), QStringLiteral("Moderate"),
+            "eaqi moderate");
+    checkEq(europeanAqiCategory(120),
+            QStringLiteral("Extremely poor"), "eaqi extreme");
+    check(europeanAqiCategory(-1).isEmpty(), "eaqi missing");
+    checkEq(capeCategory(100), QStringLiteral("Little instability"),
+            "cape little");
+    checkEq(capeCategory(3000), QStringLiteral("Strong instability"),
+            "cape strong");
+    check(capeCategory(-5).isEmpty(), "cape negative");
+    checkEq(cloudLayerWord(80, 20, 10),
+            QStringLiteral("Low cloud dominant"), "cloud low");
+    checkEq(cloudLayerWord(5, 5, 5),
+            QStringLiteral("Mostly clear aloft"), "cloud clear aloft");
+    check(cloudLayerWord(101, 0, 0).isEmpty(), "cloud invalid layer");
+    checkEq(moonDistanceWord(357000.0),
+            QStringLiteral("Near perigee — closer than usual"),
+            "moon perigee");
+    checkEq(moonDistanceWord(406000.0),
+            QStringLiteral("Near apogee — farther than usual"),
+            "moon apogee");
+    check(moonDistanceWord(0).isEmpty(), "moon distance invalid");
+    checkEq(et0Word(7.0),
+            QStringLiteral("Very high evaporation demand"), "et0 word");
+
+    // Dominant pollutant by WHO ratio: PM2.5 60 = 4x guideline
+    // beats ozone 150 = 1.5x.
+    PollutantReading pol = dominantPollutant(QVariantMap{
+        {QStringLiteral("PM2.5"), 60.0},
+        {QStringLiteral("Ozone"), 150.0},
+        {QStringLiteral("Dust"), 999.0}});
+    check(pol.name == QStringLiteral("PM2.5")
+              && pol.ratioToWho && *pol.ratioToWho > 3.9,
+          "dominant pollutant by ratio");
+    check(!dominantPollutant(QVariantMap{}).valueUgM3,
+          "pollutant absent stays absent");
+    check(!dominantPollutant(QVariantMap{
+               {QStringLiteral("PM2.5"), -3.0}}).valueUgM3,
+          "pollutant negative skipped");
+
+    // Hourly outlooks (second batch) on a synthetic day.
+    QVariantList day;
+    for (int i = 0; i < 8; ++i) {
+        QVariantMap h{
+            {QStringLiteral("label"),
+             QStringLiteral("%1:00").arg(10 + i, 2, 10,
+                                         QLatin1Char('0'))},
+            {QStringLiteral("temp"), 20.0 + i},       // warming
+            {QStringLiteral("feels"), 20.0 + i},
+            {QStringLiteral("humidity"), 40 + i * 5},
+            {QStringLiteral("pressure"), 1010.0 + i},
+            {QStringLiteral("cloud"), 90 - i * 10},
+            {QStringLiteral("rain"), i == 2 ? 1.5 : 0.0},
+            {QStringLiteral("showers"), 0.0},
+            {QStringLiteral("snowfall"), 0.0},
+            {QStringLiteral("cape"), i * 400.0},
+            {QStringLiteral("freezingLevel"), 3000.0 - i * 100},
+            {QStringLiteral("radiation"), i * 100.0},
+            {QStringLiteral("precipProb"), 10},
+            {QStringLiteral("wind"), 10.0},
+            {QStringLiteral("uv"), 2.0},
+            {QStringLiteral("code"), 1}};
+        day << h;
+    }
+    TrendOutlook trend = tempTrendOutlook(day);
+    checkNear(trend.delta3hC, 3.0, 1e-9, "trend delta3");
+    checkNear(trend.delta6hC, 6.0, 1e-9, "trend delta6");
+    checkEq(trend.word, QStringLiteral("Warming rapidly"),
+            "trend word");
+    check(tempTrendOutlook(QVariantList{}).word.isEmpty(),
+          "trend empty no word");
+    RangeOutlook hum = humidityOutlook(day);
+    checkNear(hum.min, 40.0, 1e-9, "humidity outlook min");
+    checkNear(hum.max, 75.0, 1e-9, "humidity outlook max");
+    RangeOutlook pres = pressureOutlook(day);
+    checkNear(pres.max, 1017.0, 1e-9, "pressure outlook max");
+    check(!pressureOutlook(QVariantList{
+               QVariantMap{{QStringLiteral("pressure"), 500.0}}}).max,
+          "pressure outlook implausible skipped");
+    RangeOutlook cloud = cloudOutlook(day);
+    checkEq(cloud.minLabel, QStringLiteral("17:00"),
+            "cloud clearest label");
+    PrecipTypeOutlook pt = precipTypeOutlook(day);
+    checkNear(pt.rainMm, 1.5, 1e-9, "precip type rain total");
+    checkEq(pt.dominant, QStringLiteral("Rain"),
+            "precip type dominant rain");
+    check(pt.snowHours == 0, "precip type no snow hours");
+    PrecipTypeOutlook snowPt = precipTypeOutlook(QVariantList{
+        QVariantMap{{QStringLiteral("snowfall"), 4.0},
+                    {QStringLiteral("rain"), 0.5}}});
+    checkEq(snowPt.dominant, QStringLiteral("Snow"),
+            "precip type dominant snow");
+    check(!precipTypeOutlook(QVariantList{}).rainMm,
+          "precip type absent stays absent");
+    CapeOutlook cape = capeOutlook(day);
+    checkNear(cape.peakJkg, 2800.0, 1e-9, "cape peak");
+    checkEq(cape.category, QStringLiteral("Strong instability"),
+            "cape outlook category");
+    FreezingOutlook frz = freezingOutlook(day, 560.0);
+    checkNear(frz.minM, 2300.0, 1e-9, "freezing min");
+    check(frz.word.contains(QStringLiteral("well above")),
+          "freezing well above place");
+    check(freezingOutlook(day, 3200.0)
+              .word.contains(QStringLiteral("at/below")),
+          "freezing at/below high place");
+    RadiationOutlook rad = radiationOutlook(day);
+    checkNear(rad.peakWm2, 700.0, 1e-9, "radiation peak");
+    checkNear(rad.totalWhM2, 2800.0, 1e-9, "radiation total");
+
+    // Best outdoor window prefers the mild dry hours.
+    QVariantList mixed{
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("09:00")},
+                    {QStringLiteral("temp"), 21.0},
+                    {QStringLiteral("feels"), 21.0},
+                    {QStringLiteral("precipProb"), 0},
+                    {QStringLiteral("wind"), 8.0}},
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("10:00")},
+                    {QStringLiteral("temp"), 22.0},
+                    {QStringLiteral("feels"), 22.0},
+                    {QStringLiteral("precipProb"), 0},
+                    {QStringLiteral("wind"), 8.0}},
+        QVariantMap{{QStringLiteral("label"), QStringLiteral("11:00")},
+                    {QStringLiteral("temp"), 35.0},
+                    {QStringLiteral("feels"), 38.0},
+                    {QStringLiteral("precipProb"), 90},
+                    {QStringLiteral("code"), 95}}};
+    OutdoorWindow win = bestOutdoorWindow(mixed);
+    checkEq(win.fromLabel, QStringLiteral("09:00"),
+            "outdoor window picks mild hours");
+    check(win.score >= 85
+              && win.word == QStringLiteral("Excellent"),
+          "outdoor window excellent score");
+    check(bestOutdoorWindow(QVariantList{}).score == -1,
+          "outdoor window empty absent");
+
+    // Clothing advice layers + extras.
+    check(clothingAdvice(-15.0, 10.0, 0, 0)
+              .contains(QStringLiteral("Heavy insulated")),
+          "clothing arctic");
+    check(clothingAdvice(18.0, 50.0, 80, 8)
+              .contains(QStringLiteral("waterproof")),
+          "clothing rain extra");
+    check(clothingAdvice(18.0, 50.0, 80, 8)
+              .contains(QStringLiteral("windproof")),
+          "clothing wind extra");
+    check(clothingAdvice(30.0, 5.0, 0, 9)
+              .contains(QStringLiteral("sunscreen")),
+          "clothing sun extra");
+    check(clothingAdvice(nan, 0, 0, 0).isEmpty(),
+          "clothing no feels no advice");
+
+    // Week insights extension + comparison extension.
+    WeekInsights wk = weekInsights(QVariantList{
+        QVariantMap{{QStringLiteral("day"), QStringLiteral("Mon")},
+                    {QStringLiteral("hi"), 30.0},
+                    {QStringLiteral("lo"), 20.0},
+                    {QStringLiteral("gustMax"), 70.0},
+                    {QStringLiteral("sunshineHours"), 2.0},
+                    {QStringLiteral("snowSum"), 1.5}},
+        QVariantMap{{QStringLiteral("day"), QStringLiteral("Tue")},
+                    {QStringLiteral("hi"), 28.0},
+                    {QStringLiteral("lo"), 18.0},
+                    {QStringLiteral("gustMax"), 30.0},
+                    {QStringLiteral("sunshineHours"), 9.0},
+                    {QStringLiteral("snowSum"), 0.5}}});
+    checkEq(wk.windiestDay, QStringLiteral("Mon"), "week windiest");
+    checkEq(wk.sunniestDay, QStringLiteral("Tue"), "week sunniest");
+    checkNear(wk.totalSnowCm, 2.0, 1e-9, "week snow total");
+    checkNear(wk.avgDiurnalC, 10.0, 1e-9, "week avg diurnal");
+    QVariantList cmp = placeComparison(QVariantList{
+        QVariantMap{{QStringLiteral("name"), QStringLiteral("A")},
+                    {QStringLiteral("hasData"), true},
+                    {QStringLiteral("temp"), 30.0},
+                    {QStringLiteral("feels"), 33.0},
+                    {QStringLiteral("humidity"), 55},
+                    {QStringLiteral("uvMax"), 7.0}}}, 0);
+    check(cmp.first().toMap().contains(QStringLiteral("feelsC"))
+              && cmp.first().toMap().contains(
+                     QStringLiteral("humidity"))
+              && cmp.first().toMap().contains(QStringLiteral("uvMax")),
+          "comparison feels/humidity/uv rows");
+
     std::printf("derived: %d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;
 }

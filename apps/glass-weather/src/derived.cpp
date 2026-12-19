@@ -1,4 +1,6 @@
 #include "derived.h"
+#include <QHash>
+#include <QStringList>
 #include <QVariantMap>
 #include <algorithm>
 #include <cmath>
@@ -349,9 +351,11 @@ QString alertSummaryText(const QVariantList& alerts) {
 WeekInsights weekInsights(const QVariantList& daily) {
     WeekInsights out;
     double sumHi = 0.0, sumLo = 0.0, totalPrecip = 0.0;
-    int nHi = 0, nLo = 0;
-    bool anyPrecip = false;
+    double totalSnow = 0.0, sumDiurnal = 0.0;
+    int nHi = 0, nLo = 0, nDiurnal = 0;
+    bool anyPrecip = false, anySnow = false;
     double bestHi = 0.0, bestLo = 0.0, bestPrecip = -1.0;
+    double bestGust = -1.0, bestSunshine = -1.0;
     for (const QVariant& v : daily) {
         QVariantMap d = v.toMap();
         const QString day =
@@ -372,6 +376,25 @@ WeekInsights weekInsights(const QVariantList& daily) {
                 out.coldestDay = day;
             }
         }
+        if (hasNum(d, "hi") && hasNum(d, "lo")
+            && num(d, "hi") >= num(d, "lo")) {
+            sumDiurnal += num(d, "hi") - num(d, "lo");
+            ++nDiurnal;
+        }
+        // Windiest by gust max when reported, else sustained max.
+        const double gust = hasNum(d, "gustMax") ? num(d, "gustMax")
+                            : hasNum(d, "windMax") ? num(d, "windMax")
+                                                   : -1.0;
+        if (gust > bestGust) { bestGust = gust; out.windiestDay = day; }
+        if (hasNum(d, "sunshineHours")
+            && num(d, "sunshineHours") > bestSunshine) {
+            bestSunshine = num(d, "sunshineHours");
+            out.sunniestDay = day;
+        }
+        if (hasNum(d, "snowSum") && num(d, "snowSum") >= 0.0) {
+            anySnow = true;
+            totalSnow += num(d, "snowSum");
+        }
         if (hasNum(d, "precipSum") && num(d, "precipSum") >= 0.0) {
             anyPrecip = true;
             totalPrecip += num(d, "precipSum");
@@ -384,6 +407,10 @@ WeekInsights weekInsights(const QVariantList& daily) {
     if (nHi > 0) out.avgHiC = sumHi / nHi;
     if (nLo > 0) out.avgLoC = sumLo / nLo;
     if (anyPrecip) out.totalPrecipMm = totalPrecip;
+    if (anySnow) out.totalSnowCm = totalSnow;
+    if (nDiurnal > 0) out.avgDiurnalC = sumDiurnal / nDiurnal;
+    if (bestGust < 0.0) out.windiestDay.clear();
+    if (bestSunshine < 0.0) out.sunniestDay.clear();
     return out;
 }
 
@@ -597,10 +624,420 @@ QVariantList placeComparison(const QVariantList& places,
                 && num(p, "precipPeakProb") >= 0.0)
                 row[QStringLiteral("precipPeakProb")] =
                     num(p, "precipPeakProb");
+            if (hasNum(p, "feels"))
+                row[QStringLiteral("feelsC")] = num(p, "feels");
+            if (hasNum(p, "humidity"))
+                row[QStringLiteral("humidity")] = num(p, "humidity");
+            if (hasNum(p, "uvMax") && num(p, "uvMax") >= 0.0)
+                row[QStringLiteral("uvMax")] = num(p, "uvMax");
         }
         rows << row;
     }
     return rows;
+}
+
+
+// --- Comfort / air (second batch) ------------------------------------
+
+std::optional<double> humidexC(double tempC, double humidityPct) {
+    if (!finite(tempC) || tempC < 20.0) return std::nullopt;
+    auto dew = dewPointC(tempC, humidityPct);
+    if (!dew) return std::nullopt;
+    const double e = 6.11 * std::exp(5417.7530
+        * (1.0 / 273.16 - 1.0 / (*dew + 273.15))); // vapour press. hPa
+    return tempC + 0.5555 * (e - 10.0);
+}
+
+QString humidexCategory(double humidex) {
+    if (!finite(humidex)) return QString();
+    if (humidex < 30.0) return QStringLiteral("Comfortable");
+    if (humidex < 40.0) return QStringLiteral("Some discomfort");
+    if (humidex <= 45.0) return QStringLiteral("Great discomfort");
+    return QStringLiteral("Dangerous");
+}
+
+std::optional<double> vapourPressureDeficitKpa(double tempC,
+                                               double humidityPct) {
+    if (!finite(tempC) || !validHumidity(humidityPct))
+        return std::nullopt;
+    const double es = 0.6108
+        * std::exp(17.27 * tempC / (tempC + 237.3)); // kPa (FAO-56)
+    return es * (1.0 - humidityPct / 100.0);
+}
+
+QString vpdWord(double kpa) {
+    if (!finite(kpa) || kpa < 0.0) return QString();
+    if (kpa < 0.45) return QStringLiteral("Low drying demand");
+    if (kpa < 1.25) return QStringLiteral("Moderate drying demand");
+    if (kpa < 2.0) return QStringLiteral("High drying demand");
+    return QStringLiteral("Very high drying demand");
+}
+
+std::optional<double> frostPointC(double dewPointC) {
+    if (!finite(dewPointC) || dewPointC >= 0.0) return std::nullopt;
+    // Vapour pressure from the dew point (Magnus over water), then
+    // inverted over ice (a=21.875, b=265.5): frost forms a little
+    // above the dew point.
+    const double e = 6.112 * std::exp(17.67 * dewPointC
+                                      / (dewPointC + 243.5));
+    const double alpha = std::log(e / 6.112);
+    return 265.5 * alpha / (21.875 - alpha);
+}
+
+std::optional<double> gustFactor(double windKmh, double gustKmh) {
+    if (!finite(windKmh) || !finite(gustKmh) || windKmh < 5.0
+        || gustKmh < 0.0)
+        return std::nullopt;
+    return gustKmh / windKmh;
+}
+
+QString gustinessWord(double factor) {
+    if (!finite(factor) || factor < 0.0) return QString();
+    if (factor < 1.3) return QStringLiteral("Steady wind");
+    if (factor < 1.6) return QStringLiteral("Gusty");
+    if (factor < 2.0) return QStringLiteral("Very gusty");
+    return QStringLiteral("Extremely gusty");
+}
+
+std::optional<double> densityAltitudeM(double surfacePressureHpa,
+                                       double tempC) {
+    if (!finite(surfacePressureHpa) || !finite(tempC)
+        || surfacePressureHpa < 300.0 || surfacePressureHpa > 1100.0)
+        return std::nullopt;
+    const double pressureAlt = 44330.0
+        * (1.0 - std::pow(surfacePressureHpa / 1013.25, 0.1903));
+    const double isaTemp = 15.0 - 0.0065 * pressureAlt;
+    return pressureAlt + 36.6 * (tempC - isaTemp);
+}
+
+std::optional<double> diurnalRangeC(double hiC, double loC) {
+    if (!finite(hiC) || !finite(loC) || hiC < loC) return std::nullopt;
+    return hiC - loC;
+}
+
+QString diurnalRangeWord(double rangeC) {
+    if (!finite(rangeC) || rangeC < 0.0) return QString();
+    if (rangeC < 5.0) return QStringLiteral("Small day–night swing");
+    if (rangeC < 10.0) return QStringLiteral("Moderate day–night swing");
+    if (rangeC < 15.0) return QStringLiteral("Large day–night swing");
+    return QStringLiteral("Very large day–night swing");
+}
+
+std::optional<double> sunshineFraction(double sunshineSecs,
+                                       double daylightSecs) {
+    if (!finite(sunshineSecs) || !finite(daylightSecs)
+        || daylightSecs <= 0.0 || sunshineSecs < 0.0)
+        return std::nullopt;
+    return std::clamp(sunshineSecs / daylightSecs, 0.0, 1.0);
+}
+
+QString europeanAqiCategory(double aqi) {
+    if (!finite(aqi) || aqi < 0.0) return QString();
+    if (aqi <= 20.0) return QStringLiteral("Good");
+    if (aqi <= 40.0) return QStringLiteral("Fair");
+    if (aqi <= 60.0) return QStringLiteral("Moderate");
+    if (aqi <= 80.0) return QStringLiteral("Poor");
+    if (aqi <= 100.0) return QStringLiteral("Very poor");
+    return QStringLiteral("Extremely poor");
+}
+
+QString capeCategory(double capeJkg) {
+    if (!finite(capeJkg) || capeJkg < 0.0) return QString();
+    if (capeJkg < 300.0) return QStringLiteral("Little instability");
+    if (capeJkg < 1000.0) return QStringLiteral("Weak instability");
+    if (capeJkg < 2500.0) return QStringLiteral("Moderate instability");
+    if (capeJkg < 4000.0) return QStringLiteral("Strong instability");
+    return QStringLiteral("Extreme instability");
+}
+
+QString cloudLayerWord(double lowPct, double midPct, double highPct) {
+    for (double v : {lowPct, midPct, highPct})
+        if (!finite(v) || v < 0.0 || v > 100.0) return QString();
+    const double top = std::max({lowPct, midPct, highPct});
+    if (top < 10.0) return QStringLiteral("Mostly clear aloft");
+    if (top == lowPct) return QStringLiteral("Low cloud dominant");
+    if (top == midPct) return QStringLiteral("Mid-level cloud dominant");
+    return QStringLiteral("High cloud dominant");
+}
+
+QString moonDistanceWord(double distanceKm) {
+    if (!finite(distanceKm) || distanceKm <= 0.0) return QString();
+    if (distanceKm < 363300.0)
+        return QStringLiteral("Near perigee — closer than usual");
+    if (distanceKm > 405500.0)
+        return QStringLiteral("Near apogee — farther than usual");
+    return QStringLiteral("Average distance");
+}
+
+QString et0Word(double mmPerDay) {
+    if (!finite(mmPerDay) || mmPerDay < 0.0) return QString();
+    if (mmPerDay < 2.0) return QStringLiteral("Low evaporation demand");
+    if (mmPerDay < 4.0)
+        return QStringLiteral("Moderate evaporation demand");
+    if (mmPerDay < 6.0) return QStringLiteral("High evaporation demand");
+    return QStringLiteral("Very high evaporation demand");
+}
+
+PollutantReading dominantPollutant(const QVariantMap& byNameUgM3) {
+    // WHO guideline values (µg/m³); averaging periods differ per
+    // pollutant, hence "ratio to guideline", not an index.
+    static const QHash<QString, double> guideline{
+        {QStringLiteral("PM2.5"), 15.0}, {QStringLiteral("PM10"), 45.0},
+        {QStringLiteral("Nitrogen dioxide"), 25.0},
+        {QStringLiteral("Sulphur dioxide"), 40.0},
+        {QStringLiteral("Ozone"), 100.0},
+        {QStringLiteral("Carbon monoxide"), 4000.0}};
+    PollutantReading out;
+    for (auto it = byNameUgM3.begin(); it != byNameUgM3.end(); ++it) {
+        auto g = guideline.find(it.key());
+        if (g == guideline.end()) continue;
+        bool ok = false;
+        const double v = it.value().toDouble(&ok);
+        if (!ok || !finite(v) || v < 0.0) continue;
+        const double ratio = v / *g;
+        if (!out.ratioToWho || ratio > *out.ratioToWho) {
+            out.name = it.key();
+            out.valueUgM3 = v;
+            out.ratioToWho = ratio;
+        }
+    }
+    return out;
+}
+
+// --- Next-24 h outlooks (second batch) -------------------------------
+
+TrendOutlook tempTrendOutlook(const QVariantList& hourly) {
+    TrendOutlook out;
+    if (hourly.isEmpty()) return out;
+    QVariantMap first = hourly.first().toMap();
+    if (!hasNum(first, "temp")) return out;
+    const double base = num(first, "temp");
+    auto deltaAt = [&](int i) -> std::optional<double> {
+        if (i >= hourly.size()) return std::nullopt;
+        QVariantMap h = hourly.at(i).toMap();
+        if (!hasNum(h, "temp")) return std::nullopt;
+        return num(h, "temp") - base;
+    };
+    out.delta3hC = deltaAt(3);
+    out.delta6hC = deltaAt(6);
+    const std::optional<double> d =
+        out.delta6hC ? out.delta6hC : out.delta3hC;
+    if (!d) return out;
+    if (*d >= 4.0) out.word = QStringLiteral("Warming rapidly");
+    else if (*d >= 1.5) out.word = QStringLiteral("Warming");
+    else if (*d <= -4.0) out.word = QStringLiteral("Cooling rapidly");
+    else if (*d <= -1.5) out.word = QStringLiteral("Cooling");
+    else out.word = QStringLiteral("Steady");
+    return out;
+}
+
+namespace {
+RangeOutlook rangeOutlook(const QVariantList& hourly, const char* key,
+                          double minValid, double maxValid) {
+    RangeOutlook out;
+    double sum = 0.0;
+    int n = 0;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        if (!hasNum(h, key)) continue;
+        const double x = num(h, key);
+        if (x < minValid || x > maxValid) continue;
+        const QString label =
+            h.value(QStringLiteral("label")).toString().trimmed();
+        if (!out.min || x < *out.min) { out.min = x; out.minLabel = label; }
+        if (!out.max || x > *out.max) { out.max = x; out.maxLabel = label; }
+        sum += x;
+        ++n;
+    }
+    if (n > 0) out.mean = sum / n;
+    return out;
+}
+} // namespace
+
+RangeOutlook humidityOutlook(const QVariantList& hourly) {
+    return rangeOutlook(hourly, "humidity", 0.0, 100.0);
+}
+RangeOutlook pressureOutlook(const QVariantList& hourly) {
+    return rangeOutlook(hourly, "pressure", 800.0, 1100.0);
+}
+RangeOutlook cloudOutlook(const QVariantList& hourly) {
+    return rangeOutlook(hourly, "cloud", 0.0, 100.0);
+}
+
+PrecipTypeOutlook precipTypeOutlook(const QVariantList& hourly) {
+    PrecipTypeOutlook out;
+    double rain = 0.0, showers = 0.0, snow = 0.0;
+    bool anyRain = false, anyShowers = false, anySnow = false;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        if (hasNum(h, "rain") && num(h, "rain") >= 0.0) {
+            anyRain = true; rain += num(h, "rain");
+        }
+        if (hasNum(h, "showers") && num(h, "showers") >= 0.0) {
+            anyShowers = true; showers += num(h, "showers");
+        }
+        if (hasNum(h, "snowfall") && num(h, "snowfall") >= 0.0) {
+            anySnow = true; snow += num(h, "snowfall");
+            if (num(h, "snowfall") > 0.0) ++out.snowHours;
+        }
+    }
+    if (anyRain) out.rainMm = rain;
+    if (anyShowers) out.showersMm = showers;
+    if (anySnow) out.snowCm = snow;
+    // Compare like with like: snow cm counts as ~1 mm water each
+    // (the usual 10:1 rule) only for naming the dominant type.
+    const double snowWaterMm = anySnow ? snow : 0.0;
+    const double best = std::max({anyRain ? rain : 0.0,
+                                  anyShowers ? showers : 0.0,
+                                  snowWaterMm});
+    if (best > 0.0) {
+        if (best == snowWaterMm && snow > 0.0)
+            out.dominant = QStringLiteral("Snow");
+        else if (best == (anyShowers ? showers : 0.0) && showers > 0.0)
+            out.dominant = QStringLiteral("Showers");
+        else
+            out.dominant = QStringLiteral("Rain");
+    }
+    return out;
+}
+
+CapeOutlook capeOutlook(const QVariantList& hourly) {
+    CapeOutlook out;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        if (!hasNum(h, "cape") || num(h, "cape") < 0.0) continue;
+        if (!out.peakJkg || num(h, "cape") > *out.peakJkg) {
+            out.peakJkg = num(h, "cape");
+            out.peakLabel =
+                h.value(QStringLiteral("label")).toString().trimmed();
+        }
+    }
+    if (out.peakJkg) out.category = capeCategory(*out.peakJkg);
+    return out;
+}
+
+FreezingOutlook freezingOutlook(const QVariantList& hourly,
+                                double elevationM) {
+    FreezingOutlook out;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        if (!hasNum(h, "freezingLevel")) continue;
+        const double x = num(h, "freezingLevel");
+        if (!out.minM || x < *out.minM) out.minM = x;
+        if (!out.maxM || x > *out.maxM) out.maxM = x;
+    }
+    if (out.minM && finite(elevationM)) {
+        if (*out.minM <= elevationM)
+            out.word = QStringLiteral(
+                "Freezing level at/below this place — snow can "
+                "reach the ground here");
+        else if (*out.minM <= elevationM + 300.0)
+            out.word = QStringLiteral(
+                "Freezing level just above this place — wintry "
+                "mix possible");
+        else
+            out.word = QStringLiteral(
+                "Freezing level well above this place");
+    }
+    return out;
+}
+
+RadiationOutlook radiationOutlook(const QVariantList& hourly) {
+    RadiationOutlook out;
+    double total = 0.0;
+    bool any = false;
+    for (const QVariant& v : hourly) {
+        QVariantMap h = v.toMap();
+        if (!hasNum(h, "radiation") || num(h, "radiation") < 0.0)
+            continue;
+        any = true;
+        total += num(h, "radiation"); // W/m² for an hour = Wh/m²
+        if (!out.peakWm2 || num(h, "radiation") > *out.peakWm2) {
+            out.peakWm2 = num(h, "radiation");
+            out.peakLabel =
+                h.value(QStringLiteral("label")).toString().trimmed();
+        }
+    }
+    if (any) out.totalWhM2 = total;
+    return out;
+}
+
+OutdoorWindow bestOutdoorWindow(const QVariantList& hourly) {
+    OutdoorWindow out;
+    auto hourScore = [](const QVariantMap& h) -> std::optional<double> {
+        const double feels = hasNum(h, "feels") ? num(h, "feels")
+                             : hasNum(h, "temp") ? num(h, "temp")
+                                                 : 0.0;
+        if (!hasNum(h, "feels") && !hasNum(h, "temp"))
+            return std::nullopt;
+        double score = 100.0;
+        score -= std::min(45.0, std::abs(feels - 21.0) * 3.0);
+        if (hasNum(h, "precipProb"))
+            score -= std::clamp(num(h, "precipProb"), 0.0, 100.0) * 0.4;
+        if (hasNum(h, "precip") && num(h, "precip") > 0.0)
+            score -= std::min(30.0, num(h, "precip") * 20.0);
+        if (hasNum(h, "wind") && num(h, "wind") > 20.0)
+            score -= std::min(25.0, num(h, "wind") - 20.0);
+        if (hasNum(h, "uv") && num(h, "uv") >= 6.0)
+            score -= std::min(20.0, (num(h, "uv") - 5.0) * 4.0);
+        if (hasNum(h, "visibilityKm") && num(h, "visibilityKm") >= 0.0
+            && num(h, "visibilityKm") < 2.0)
+            score -= 20.0;
+        if (hasNum(h, "code") && num(h, "code") >= 95.0)
+            score -= 40.0;
+        return std::clamp(score, 0.0, 100.0);
+    };
+    double best = -1.0;
+    for (int i = 0; i + 1 < hourly.size(); ++i) {
+        auto a = hourScore(hourly.at(i).toMap());
+        auto b = hourScore(hourly.at(i + 1).toMap());
+        if (!a || !b) continue;
+        const double mean = (*a + *b) / 2.0;
+        if (mean > best) {
+            best = mean;
+            out.fromLabel = hourly.at(i).toMap()
+                .value(QStringLiteral("label")).toString().trimmed();
+            out.untilLabel = hourly.at(i + 1).toMap()
+                .value(QStringLiteral("label")).toString().trimmed();
+        }
+    }
+    if (best < 0.0) return OutdoorWindow{};
+    out.score = qRound(best);
+    out.word = best >= 85.0 ? QStringLiteral("Excellent")
+               : best >= 70.0 ? QStringLiteral("Good")
+               : best >= 50.0 ? QStringLiteral("Fair")
+                              : QStringLiteral("Poor");
+    return out;
+}
+
+QString clothingAdvice(double feelsC, double windKmh,
+                       double precipProbPeak, double uvPeak) {
+    if (!finite(feelsC)) return QString();
+    QString base;
+    if (feelsC <= -10.0)
+        base = QStringLiteral("Heavy insulated layers, hat and gloves");
+    else if (feelsC <= 0.0)
+        base = QStringLiteral("Warm coat, hat and gloves");
+    else if (feelsC <= 8.0)
+        base = QStringLiteral("Coat or heavy jacket");
+    else if (feelsC <= 14.0)
+        base = QStringLiteral("Jacket or warm layers");
+    else if (feelsC <= 20.0)
+        base = QStringLiteral("Light layers");
+    else if (feelsC <= 27.0)
+        base = QStringLiteral("Light clothing");
+    else
+        base = QStringLiteral("Light, breathable clothing; carry water");
+    QStringList extras;
+    if (finite(precipProbPeak) && precipProbPeak >= 50.0)
+        extras << QStringLiteral("waterproof layer / umbrella");
+    if (finite(windKmh) && windKmh >= 40.0)
+        extras << QStringLiteral("windproof outer layer");
+    if (finite(uvPeak) && uvPeak >= 6.0)
+        extras << QStringLiteral("hat and sunscreen");
+    if (!extras.isEmpty())
+        base += QStringLiteral(" + ") + extras.join(QStringLiteral(", "));
+    return base;
 }
 
 Staleness stalenessTier(qint64 fetchedAtEpoch, qint64 nowEpoch) {

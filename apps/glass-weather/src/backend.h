@@ -118,6 +118,9 @@ public:
     Q_INVOKABLE QString formatElevation(double metres) const {
         return weatherunits::formatElevation(metres, m_distanceUnit);
     }
+    Q_INVOKABLE QString formatSnow(double cm) const {
+        return weatherunits::formatSnow(cm, m_precipUnit);
+    }
     int selectedIndex() const { return m_selected; }
     void setSelectedIndex(int v);
     bool locating() const { return m_locating; }
