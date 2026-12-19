@@ -2,7 +2,9 @@
 # Build + run the offline-dictionary harness (contractions,
 # derived stems, sentence capitals, Listen speech core + process
 # handling against a fake spd-say, image OCR core + process
-# handling against a fake tesseract). Needs Qt6 Core/Gui/Qml dev
+# handling against a fake tesseract, dictation core + process
+# handling against fake pw-record/whisper-cli and a fake ggml
+# model under the throwaway HOME). Needs Qt6 Core/Gui/Qml dev
 # files and moc; honours TMPDIR for the build dir. Runs against
 # a throwaway HOME so history/favourites QSettings stay clean.
 set -eu
@@ -15,7 +17,7 @@ moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 # shellcheck disable=SC2046
 g++ -std=c++20 -fPIC -Wall -Wextra -I"$app/src" \
     "$here/translate-test.cpp" "$app/src/backend.cpp" "$app/src/speech.cpp" \
-    "$app/src/ocr.cpp" \
+    "$app/src/ocr.cpp" "$app/src/dictation.cpp" \
     "$work/moc_backend.cpp" \
     $(pkg-config --cflags --libs Qt6Core Qt6Gui Qt6Qml) \
     -o "$work/translate-test"
