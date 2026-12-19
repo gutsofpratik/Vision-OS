@@ -1,12 +1,11 @@
 # Vision OS glass-files package. Monorepo PKGBUILD: builds ../../apps/glass-files in place.
 # Build on Arch:  cd packaging/glass-files && makepkg -f
-# Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-files
 pkgver=0.1.0
-pkgrel=9
+pkgrel=10
 pkgdesc="Vision OS Files: Finder-like file manager"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 # bsdtar (libarchive) extract + unzip/tar fallback, udisksctl eject
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'libarchive' 'unzip' 'tar' 'udisks2'
@@ -14,7 +13,7 @@ depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'libarchive' 'unzip' 'tar' 'udi
 optdepends=('xdg-terminal-exec: launch terminal apps from Files'
             'qt6-imageformats: WebP/TIFF thumbnails'
             'kimageformats: AVIF/HEIC/JXL thumbnails')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
 
