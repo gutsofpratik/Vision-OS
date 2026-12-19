@@ -165,3 +165,19 @@ legacy update, shrink-to-single, reload, search). Still missing:
 alert notifications (daemon), time-zone support; a "following"
 split's last old occurrence can still span past the split date
 (real iCalendar semantics, shown as-is).
+
+iCalendar export/import (Dec 19, 2026, app-depth pass): Calendar
+Accounts gains an .ics section (path field + Export…/Import…).
+Export writes every event through the same VEVENT/VTODO
+conversion CalDAV uses — recurrence, EXDATEs, overrides,
+multi-day spans, attendees and unmodelled properties round-trip,
+the local colour rides in X-VISION-COLOR — and never overwrites
+(a taken name takes "name 2.ics"). Import adds local copies only
+(no server resource, never pushed), attaches overrides to their
+series (in-file or already here; an orphan override stays a
+standalone event), skips duplicates by UID + RECURRENCE-ID, and
+counts broken/unexpandable components in the status line instead
+of dropping them silently. Verified: tests/run-ics-test.sh 14/14
+PASS (round-trip incl. EXDATE/span/colour, suffix naming,
+re-import all-duplicates, foreign master+override+broken).
+Still missing: alert notifications (daemon), time-zone support.
