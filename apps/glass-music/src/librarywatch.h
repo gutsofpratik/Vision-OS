@@ -10,12 +10,15 @@
 // burst of change events becomes one rescan, so the decisions are
 // testable and cannot drift from the scan's own file-type list.
 //
-// Honest scope: QFileSystemWatcher reports directory changes
-// (files added, removed, renamed) -- it does not report a file
-// edited in place under the same name. Auto-rescan therefore
-// catches arrivals/departures/renames; retagging a file in place
-// still needs the manual Rescan button, and the UI copy says the
-// folder is watched, never that every edit is seen.
+// Honest scope: directory watches catch files added, removed or
+// renamed; per-file watches (fileWatchSet below, capped) catch a
+// track retagged/rewritten in place under the same name. Beyond
+// the file cap an in-place edit still needs the manual Rescan
+// button, and `truncated` says so instead of pretending the whole
+// library is covered. An editor that saves by atomic replace
+// drops the file watch (Qt removes it); the backend re-adds it on
+// the change event and at every watch refresh, and the directory
+// watch sees the replace itself either way.
 namespace LibraryWatch {
 
 // The audio types the library scan lists (src/libraryscan.cpp builds
@@ -59,6 +62,39 @@ inline WatchSet watchSet(const QString& root, QStringList subdirs,
             break;
         }
         out.dirs << dir;
+    }
+    return out;
+}
+
+// Per-file watches for in-place edits (retagging under the same
+// name is invisible to directory watches). Each watched file is
+// one inotify watch, on top of the directory set, so the cap is
+// conservative; selection is sorted, so which files are covered
+// is stable across rescans, and overflow sets `truncated` (the
+// UI then says only part of the folder is watched). Only audio
+// paths are watched -- sidecar .lrc edits are re-read when the
+// lyrics panel opens, and cover art is never read at all.
+inline constexpr int kMaxWatchedFiles = 2048;
+
+struct FileWatchSet {
+    QStringList files;     // sorted audio paths, capped
+    bool truncated = false;
+};
+inline FileWatchSet fileWatchSet(QStringList paths,
+                                 int cap = kMaxWatchedFiles) {
+    FileWatchSet out;
+    cap = qMax(0, cap);
+    QStringList audio;
+    for (const QString& path : paths)
+        if (isAudioFile(path)) audio << path;
+    audio.removeDuplicates();
+    std::sort(audio.begin(), audio.end());
+    for (const QString& path : audio) {
+        if (out.files.size() >= cap) {
+            out.truncated = true;
+            break;
+        }
+        out.files << path;
     }
     return out;
 }

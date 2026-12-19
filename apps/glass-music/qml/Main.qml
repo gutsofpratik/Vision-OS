@@ -387,7 +387,7 @@ GlassWindow {
             } else if (k === "disc") {
                 c.beginPath(); c.arc(9, 9, 6.8, 0, Math.PI * 2); c.stroke()
                 c.beginPath(); c.arc(9, 9, 2, 0, Math.PI * 2); c.stroke()
-            } else if (k === "mic") {
+            } else if (k === "artist") { // person in a circle
                 c.beginPath(); c.arc(9, 9, 6.8, 0, Math.PI * 2); c.stroke()
                 c.beginPath(); c.arc(9, 7.4, 2.2, 0, Math.PI * 2); c.stroke()
                 c.beginPath(); c.moveTo(4.6, 14.6)
@@ -759,7 +759,7 @@ GlassWindow {
                     SideRow { label: qsTr("Recently Added"); iconKind: "clock"
                               active: win.view === "recent"
                               onClicked: win.setView("recent") }
-                    SideRow { label: qsTr("Artists"); iconKind: "mic"
+                    SideRow { label: qsTr("Artists"); iconKind: "artist"
                               count: win.artistsCache.length
                               active: win.view === "artists"
                               onClicked: win.setView("artists") }
@@ -1019,7 +1019,7 @@ GlassWindow {
                                         font.pixelSize: 12 } } } } } }
                 EmptyState { anchors.centerIn: parent
                     visible: win.view === "radio" || win.view === "store"
-                    icon: win.view === "radio" ? "clock" : "star"
+                    icon: win.view === "radio" ? "radio" : "store"
                     title: win.view === "radio" ? qsTr("Radio isn't available yet")
                                                 : qsTr("Glass Store")
                     detail: win.view === "radio"
@@ -1089,7 +1089,7 @@ GlassWindow {
                                   .arg(Music.scanCount)
                             : Music.libraryLoaded
                             ? Music.watchingLibrary
-                              ? qsTr("Put audio files in your Music folder — Music notices new files and rescans by itself.")
+                              ? qsTr("Put audio files in your Music folder — Music notices new and retagged files and rescans by itself.")
                               : qsTr("Put audio files in your Music folder, then rescan.")
                             : qsTr("The scan was cancelled, so Music doesn't know what's in your Music folder yet.") }
                     GlassButton { anchors.horizontalCenter: parent.horizontalCenter

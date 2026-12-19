@@ -55,7 +55,12 @@ class QVideoSink;
 //    and honestly video-only when none does. It needs the live
 //    Qt camera -- the V4L2 fallback captures stills only, and
 //    the UI/status say so instead of faking a recording. Mirror
-//    and photo effects do not apply to video.
+//    and photo effects do not apply to video. Pause/resume rides
+//    QMediaRecorder::pause()/record() (recordingPaused mirrors
+//    the recorder's real state -- a platform that cannot pause
+//    leaves it false and says so), and the quality choice
+//    (low/normal/high/very-high, persisted, videorec.h ladder)
+//    applies to the next recording when changed mid-recording.
 class CameraBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Camera)
@@ -83,6 +88,10 @@ class CameraBackend : public QObject {
                READ recordingDurationText NOTIFY changed)
     Q_PROPERTY(bool recordingWithAudio READ recordingWithAudio
                NOTIFY changed)
+    Q_PROPERTY(bool recordingPaused READ recordingPaused
+               NOTIFY changed)
+    Q_PROPERTY(QString recordingQuality READ recordingQuality
+               NOTIFY changed)
     Q_PROPERTY(QString lastVideo READ lastVideo NOTIFY changed)
 public:
     explicit CameraBackend(QObject* parent = nullptr);
@@ -106,6 +115,8 @@ public:
     qint64 recordingDurationMs() const { return m_recordingMs; }
     QString recordingDurationText() const;
     bool recordingWithAudio() const { return m_recordingWithAudio; }
+    bool recordingPaused() const { return m_recordingPaused; }
+    QString recordingQuality() const { return m_recordingQuality; }
     QString lastVideo() const { return m_lastVideo; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPictures();
@@ -158,6 +169,15 @@ public:
     Q_INVOKABLE void startRecording();
     Q_INVOKABLE void stopRecording();
     Q_INVOKABLE void toggleRecording();
+    // Pause/resume the running recording (same file). Idle calls
+    // are no-ops; resume is record() from the paused state.
+    Q_INVOKABLE void pauseRecording();
+    Q_INVOKABLE void resumeRecording();
+    Q_INVOKABLE void togglePauseRecording();
+    // Quality for recordings (videorec.h ladder, persisted).
+    // Changed mid-recording it applies to the next recording;
+    // the saved summary names the quality that actually ran.
+    Q_INVOKABLE void setRecordingQuality(const QString& quality);
     // Move a recent photo to the system trash. True only if it moved.
     Q_INVOKABLE bool moveToTrash(const QString& path);
 signals: void changed();
@@ -199,6 +219,9 @@ private:
     QMediaRecorder* m_recorder = nullptr;
     QAudioInput* m_audioInput = nullptr;
     bool m_recording = false;
+    bool m_recordingPaused = false;
+    QString m_recordingQuality = QStringLiteral("very-high");
+    QString m_activeQuality; // quality the running recording uses
     bool m_recordingWithAudio = false;
     bool m_recordingFailed = false; // error text already in status
     qint64 m_recordingMs = 0;

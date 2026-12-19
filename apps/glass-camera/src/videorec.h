@@ -39,15 +39,41 @@ inline QString durationText(qint64 ms) {
     return QString::number(m) + QLatin1Char(':') + ss;
 }
 
+// Recording quality ladder (QMediaRecorder::Quality in the
+// backend). The stored/requested value snaps onto these names;
+// anything unknown -- a stale setting, a typo -- falls back to
+// very-high, which is what recordings used before the choice
+// existed, so the default never silently degrades.
+inline QString snapQuality(const QString& quality) {
+    const QString q = quality.trimmed().toLower();
+    if (q == QStringLiteral("low") || q == QStringLiteral("normal")
+            || q == QStringLiteral("high")
+            || q == QStringLiteral("very-high"))
+        return q;
+    return QStringLiteral("very-high");
+}
+inline QString qualityLabel(const QString& quality) {
+    const QString q = snapQuality(quality);
+    if (q == QStringLiteral("low")) return QStringLiteral("Low");
+    if (q == QStringLiteral("normal")) return QStringLiteral("Normal");
+    if (q == QStringLiteral("high")) return QStringLiteral("High");
+    return QStringLiteral("Very High");
+}
+
 // Status line when a recording lands: real file, real duration,
-// and whether a microphone actually fed it (video-only is
-// stated, never dressed up as sound).
+// the quality that recording actually ran at, and whether a
+// microphone actually fed it (video-only is stated, never
+// dressed up as sound).
 inline QString summaryText(const QString& fileName, qint64 durationMs,
-                           bool withAudio) {
-    return QStringLiteral("Saved %1 (%2%3).")
-        .arg(fileName, durationText(durationMs),
-             withAudio ? QString()
-                       : QStringLiteral(", no microphone — video only"));
+                           bool withAudio,
+                           const QString& quality = QString()) {
+    QString detail = durationText(durationMs);
+    if (!quality.isEmpty())
+        detail += QStringLiteral(", ") + qualityLabel(quality)
+            + QStringLiteral(" quality");
+    if (!withAudio)
+        detail += QStringLiteral(", no microphone — video only");
+    return QStringLiteral("Saved %1 (%2).").arg(fileName, detail);
 }
 
 // Recent-strip membership: the containers this build records or

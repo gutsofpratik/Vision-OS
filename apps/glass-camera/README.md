@@ -141,3 +141,27 @@ recording on real hardware remains unproven here (no
 to prove start/stop/file/mic. Still missing: in-app video
 playback in the viewer, pause/resume, quality/format choice
 (MPEG4/VeryHigh fixed), burst interval control.
+
+Recording pause/resume + quality (Dec 19, 2026, app-depth
+chunk): two of the labelled video gaps are closed. Pause rides
+QMediaRecorder::pause() and resume is record() from the paused
+state (same file, recorder-frozen duration): recording pill
+Pause/Resume, P key, capsule reads "Paused 0:07", shutter still
+stops from paused, and recordingPaused mirrors the recorder's
+real state -- a platform that cannot pause leaves it false and
+the status says recording continues instead of faking a pause.
+Quality is a real choice (panel Video Quality
+Low/Normal/High/Very High, persisted in QSettings, ladder in
+src/videorec.h; unknown/stale values snap to Very High, the old
+fixed behaviour): applied at record start, a mid-recording
+change is stored for the next recording and says so, and the
+saved summary names the quality that actually ran ("Saved …
+(1:05, High quality)"). Verified: tests/videorec-test.cpp
+17/17 rules (quality snap/label/summary) run against a minimal
+QString shim in /tmp -- this sandbox currently has no Qt6 dev
+files at all (pkg-config Qt6Core missing, no /dev/video), so
+the official runner's backend cases (idle pause/resume/quality
+added), backend compile and qmllint are owed on the Arch build,
+and live pause/resume/quality on a real camera remains
+unproven here. Still missing: in-app video playback in the
+viewer, container/format choice (MPEG4 fixed).

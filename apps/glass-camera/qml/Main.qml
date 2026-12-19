@@ -328,15 +328,28 @@ GlassWindow {
                     border.color: Theme.hairline; border.width: 1
             Row { id: recRow; anchors.centerIn: parent; spacing: 8
                 Rectangle { width: 10; height: 10; radius: 5
-                            color: Theme.danger
+                            color: Camera.recordingPaused
+                                   ? Theme.muted : Theme.danger
                             anchors.verticalCenter: parent.verticalCenter }
-                Text { text: Camera.recordingDurationText
+                Text { text: (Camera.recordingPaused
+                              ? qsTr("Paused · ") : "")
+                             + Camera.recordingDurationText
                              + (Camera.recordingWithAudio
                                 ? "" : qsTr(" · video only"))
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: Theme.callout
                        font.weight: Font.DemiBold
-                       anchors.verticalCenter: parent.verticalCenter } } }
+                       anchors.verticalCenter: parent.verticalCenter }
+                Text { text: Camera.recordingPaused
+                             ? qsTr("Resume") : qsTr("Pause")
+                       color: Theme.accent
+                       font.family: Theme.font
+                       font.pixelSize: Theme.callout
+                       font.weight: Font.DemiBold
+                       anchors.verticalCenter: parent.verticalCenter
+                       MouseArea { anchors.fill: parent
+                                   anchors.margins: -6
+                                   onClicked: Camera.togglePauseRecording() } } } }
         Rectangle { visible: opacity > 0.01
                opacity: Camera.status.length > 0 && !win.panelOpen
                         && !Camera.capturing && !Camera.recording ? 1 : 0
@@ -596,7 +609,10 @@ GlassWindow {
             Row { anchors.right: parent.right; anchors.rightMargin: 14
                   anchors.verticalCenter: parent.verticalCenter; spacing: 12
                 Text { text: Camera.recording
-                           ? Camera.recordingDurationText
+                           ? (Camera.recordingPaused
+                              ? qsTr("Paused %1")
+                                    .arg(Camera.recordingDurationText)
+                              : Camera.recordingDurationText)
                            : win.mode === "video" ? qsTr("Video")
                            : win.burstCount > 1
                              ? qsTr("Burst ×%1").arg(win.burstCount)
@@ -741,7 +757,30 @@ GlassWindow {
                                         hoverEnabled: true
                                         onClicked: win.setMode("video") } } }
                     Text { width: parent.width; wrapMode: Text.Wrap
-                           text: qsTr("Video records to Pictures with the microphone when one is present (video only otherwise). It needs the live preview; mirror and effects apply to photos only. Press V to switch mode.")
+                           text: qsTr("Video records to Pictures with the microphone when one is present (video only otherwise). It needs the live preview; mirror and effects apply to photos only. Press V to switch mode, P to pause or resume a recording.")
+                           color: Theme.muted; font.family: Theme.font
+                           font.pixelSize: Theme.subhead; lineHeight: 1.35 }
+                    Column { width: parent.width; spacing: 6
+                        Text { text: qsTr("Video Quality")
+                               color: Theme.text
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout }
+                        GlassSegmented { id: qualitySeg; equalWidths: false
+                            options: [{ label: qsTr("Low"), value: "low" },
+                                      { label: qsTr("Normal"), value: "normal" },
+                                      { label: qsTr("High"), value: "high" },
+                                      { label: qsTr("Very High"), value: "very-high" }]
+                            value: Camera.recordingQuality
+                            onChanged: function(v) {
+                                Camera.setRecordingQuality(v)
+                                qualitySeg.value = Qt.binding(
+                                    function() {
+                                        return Camera.recordingQuality })
+                            } } }
+                    Text { width: parent.width; wrapMode: Text.Wrap
+                           text: Camera.recording
+                               ? qsTr("A quality change applies to the next recording.")
+                               : qsTr("Higher quality makes larger files.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead; lineHeight: 1.35 }
                 }
@@ -1013,6 +1052,9 @@ GlassWindow {
     Shortcut { sequence: "V"; enabled: win.viewing === null
                onActivated: win.setMode(win.mode === "video"
                                         ? "photo" : "video") }
+    Shortcut { sequence: "P"
+               enabled: win.viewing === null && Camera.recording
+               onActivated: Camera.togglePauseRecording() }
     Shortcut { sequence: "I"; enabled: win.viewing === null
                onActivated: win.panelOpen = !win.panelOpen }
     Shortcut { sequence: "Ctrl+R"

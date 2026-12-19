@@ -1,6 +1,7 @@
 // Harness: video recording rules (src/videorec.h) -- naming
 // that sorts with stills and never overwrites, elapsed-time
-// formatting, honest saved summary, recent-strip membership.
+// formatting, quality ladder, honest saved summary, recent-
+// strip membership.
 // The recorder itself needs QtMultimedia + a real camera; the
 // backend integration cases run only where those dev files
 // exist (see run-videorec-test.sh), like the burst harness.
@@ -40,6 +41,30 @@ int main(int argc, char** argv) {
     check(summaryText("Glass Camera x.mp4", 65000, false)
               .contains(QStringLiteral("video only")),
           "summary states video-only honestly");
+    check(snapQuality("low") == QStringLiteral("low")
+              && snapQuality("NORMAL") == QStringLiteral("normal")
+              && snapQuality(" High ") == QStringLiteral("high")
+              && snapQuality("very-high")
+                     == QStringLiteral("very-high"),
+          "quality ladder snaps case/space-insensitively");
+    check(snapQuality("") == QStringLiteral("very-high")
+              && snapQuality("ultra") == QStringLiteral("very-high")
+              && snapQuality("veryhigh")
+                     == QStringLiteral("very-high"),
+          "unknown quality falls back to very-high, never degrades");
+    check(qualityLabel("low") == QStringLiteral("Low")
+              && qualityLabel("very-high")
+                     == QStringLiteral("Very High")
+              && qualityLabel("bogus") == QStringLiteral("Very High"),
+          "quality labels");
+    check(summaryText("Glass Camera x.mp4", 65000, true, "high")
+              == QStringLiteral(
+                     "Saved Glass Camera x.mp4 (1:05, High quality)."),
+          "summary names the quality that ran");
+    check(summaryText("Glass Camera x.mp4", 65000, false, "low")
+              .contains(QStringLiteral(
+                  "Low quality, no microphone")),
+          "summary combines quality and video-only honestly");
     check(isVideoFile("a.MP4") && isVideoFile("b.mov")
               && isVideoFile("c.mkv") && isVideoFile("d.webm")
               && isVideoFile("e.m4v"),
@@ -57,6 +82,18 @@ int main(int argc, char** argv) {
     backend.stopRecording();
     check(!backend.recording() && backend.lastVideo().isEmpty(),
           "stop while idle invents nothing");
+    backend.pauseRecording();
+    backend.resumeRecording();
+    backend.togglePauseRecording();
+    check(!backend.recording() && !backend.recordingPaused(),
+          "pause/resume while idle are no-ops");
+    backend.setRecordingQuality(QStringLiteral("high"));
+    check(backend.recordingQuality() == QStringLiteral("high"),
+          "quality choice sticks");
+    backend.setRecordingQuality(QStringLiteral("bogus"));
+    check(backend.recordingQuality()
+              == QStringLiteral("very-high"),
+          "bogus quality snaps to very-high");
     backend.startRecording();
     if (!backend.previewActive()) {
         check(!backend.recording()

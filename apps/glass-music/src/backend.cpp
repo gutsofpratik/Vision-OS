@@ -126,11 +126,23 @@ MusicBackend::MusicBackend(QObject* parent) : QObject(parent) {
         GlassA11y::readBool(GlassA11y::preferCaptionsKey(), false);
     watchCaptionsPref();
     // Watch the Music tree for arrivals/departures/renames and
-    // rescan (debounced) when it changes; the first scan below
-    // also refreshes the watch set when it lands.
+    // the scanned track files for in-place retags, rescanning
+    // (debounced) when either changes; the first scan below also
+    // refreshes the watch sets when it lands.
     m_libraryWatcher = new QFileSystemWatcher(this);
     connect(m_libraryWatcher, &QFileSystemWatcher::directoryChanged,
             this, [this](const QString&) { noteLibraryChange(); });
+    connect(m_libraryWatcher, &QFileSystemWatcher::fileChanged,
+            this, [this](const QString& path) {
+        // An atomic-replace save (most tag editors) drops the
+        // file watch; re-add it so the next retag is seen too.
+        // A deleted file simply fails to re-add and the rescan
+        // below drops its row and its watch.
+        if (!m_libraryWatcher->files().contains(path)
+                && QFileInfo::exists(path))
+            m_libraryWatcher->addPath(path);
+        noteLibraryChange();
+    });
     m_watchTimer = new QTimer(this);
     m_watchTimer->setSingleShot(true);
     connect(m_watchTimer, &QTimer::timeout, this,
@@ -280,18 +292,45 @@ void MusicBackend::refreshLibraryWatch() {
         if (!have.contains(dir)) add << dir;
     if (!remove.isEmpty()) m_libraryWatcher->removePaths(remove);
     if (!add.isEmpty()) m_libraryWatcher->addPaths(add);
+    // Per-file watches on the scanned tracks catch retagging in
+    // place (invisible to directory watches). No rows yet (first
+    // scan still running) or no Music folder: watch no files.
+    // The tag cache is keyed by size+mtime, so the rescan this
+    // schedules re-reads only the file that actually changed.
+    QStringList trackPaths;
+    if (rootExists) {
+        for (const QVariant& v : m_tracks)
+            trackPaths << v.toMap()
+                              .value(QStringLiteral("path")).toString();
+    }
+    const LibraryWatch::FileWatchSet fileSet =
+        LibraryWatch::fileWatchSet(trackPaths);
+    const QStringList watchedFiles = m_libraryWatcher->files();
+    const QSet<QString> wantFiles(fileSet.files.begin(),
+                                  fileSet.files.end());
+    const QSet<QString> haveFiles(watchedFiles.begin(),
+                                  watchedFiles.end());
+    QStringList removeFiles, addFiles;
+    for (const QString& file : watchedFiles)
+        if (!wantFiles.contains(file)) removeFiles << file;
+    for (const QString& file : fileSet.files)
+        if (!haveFiles.contains(file)) addFiles << file;
+    if (!removeFiles.isEmpty())
+        m_libraryWatcher->removePaths(removeFiles);
+    if (!addFiles.isEmpty()) m_libraryWatcher->addPaths(addFiles);
     const bool watching = rootExists
         && m_libraryWatcher->directories().contains(root);
+    const bool truncated = set.truncated || fileSet.truncated;
     if (watching != m_watchingLibrary
-            || set.truncated != m_watchTruncated) {
+            || truncated != m_watchTruncated) {
         m_watchingLibrary = watching;
-        m_watchTruncated = set.truncated;
+        m_watchTruncated = truncated;
         emit scanChanged();
     }
 }
 void MusicBackend::noteLibraryChange() {
-    // Directory changed somewhere in the tree (or the Music folder
-    // itself just appeared): coalesce the storm into one rescan.
+    // A directory or a watched track file changed (or the Music
+    // folder itself just appeared): coalesce into one rescan.
     if (!m_watchingLibrary) {
         refreshLibraryWatch();
         // Still no Music folder: the change was something else in

@@ -1,8 +1,10 @@
 // Harness for the filesystem-watch rules (src/librarywatch.h):
-// audio-extension agreement with the scan, watch-set construction
-// (root first, sorted, capped honestly), and the debounce clock
-// (quiet period, max wait, re-arm delay). QtCore only -- the real
-// QFileSystemWatcher wiring lives in the backend.
+// audio-extension agreement with the scan, directory watch-set
+// construction (root first, sorted, capped honestly), per-file
+// watch set for in-place retags (audio only, sorted, capped
+// honestly), and the debounce clock (quiet period, max wait,
+// re-arm delay). QtCore only -- the real QFileSystemWatcher
+// wiring lives in the backend.
 #include "librarywatch.h"
 #include <QCoreApplication>
 #include <cstdio>
@@ -53,6 +55,44 @@ int main(int argc, char** argv) {
     const WatchSet exact = watchSet(QStringLiteral("/Music"), many, 11);
     expect(exact.dirs.size() == 11 && !exact.truncated,
            "watch set exact cap is not truncated");
+
+    // File watch set: audio only, sorted, deduped, so an in-place
+    // retag of a covered track is seen without a manual Rescan.
+    const FileWatchSet files = fileWatchSet(
+        {QStringLiteral("/Music/B/b.flac"),
+         QStringLiteral("/Music/A/a.mp3"),
+         QStringLiteral("/Music/A/a.mp3"),
+         QStringLiteral("/Music/A/cover.jpg"),
+         QStringLiteral("/Music/A/a.lrc"),
+         QStringLiteral("/Music/C/c.OPUS")});
+    expect(files.files == QStringList({QStringLiteral("/Music/A/a.mp3"),
+                                       QStringLiteral("/Music/B/b.flac"),
+                                       QStringLiteral("/Music/C/c.OPUS")})
+               && !files.truncated,
+           "file watch set audio-only sorted deduped");
+    expect(fileWatchSet({}).files.isEmpty()
+               && !fileWatchSet({}).truncated,
+           "file watch set empty library watches nothing");
+
+    // File cap: stable sorted prefix kept, overflow reported --
+    // beyond the cap an in-place retag still needs Rescan, and
+    // the UI is told via truncated instead of guessing.
+    QStringList manyFiles;
+    for (int i = 0; i < 10; ++i)
+        manyFiles << QStringLiteral("/Music/t%1.mp3").arg(i);
+    const FileWatchSet cappedFiles = fileWatchSet(manyFiles, 4);
+    expect(cappedFiles.files.size() == 4 && cappedFiles.truncated
+               && cappedFiles.files.first()
+                      == QStringLiteral("/Music/t0.mp3"),
+           "file watch set caps with truncated flag");
+    const FileWatchSet exactFiles = fileWatchSet(manyFiles, 10);
+    expect(exactFiles.files.size() == 10 && !exactFiles.truncated,
+           "file watch set exact cap is not truncated");
+    const FileWatchSet zeroFiles = fileWatchSet(manyFiles, 0);
+    expect(zeroFiles.files.isEmpty() && zeroFiles.truncated,
+           "file watch set zero cap truncates honestly");
+    expect(fileWatchSet(manyFiles, -3).files.isEmpty(),
+           "file watch set negative cap watches nothing");
 
     // Debounce: quiet period after the last change.
     Debouncer d;

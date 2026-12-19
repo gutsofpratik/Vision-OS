@@ -24,6 +24,7 @@
 #include <QFile>
 #include <QMetaObject>
 #include <QPointer>
+#include <QSettings>
 #include <QTimer>
 #include <thread>
 
@@ -301,6 +302,9 @@ CameraBackend::CameraBackend(QObject* parent) : QObject(parent) {
     // Video: QMediaRecorder on the same session; the microphone
     // is attached per recording (default input may come and go).
     m_recorder = new QMediaRecorder(this);
+    m_recordingQuality = VideoRec::snapQuality(
+        QSettings().value(QStringLiteral("camera/videoQuality"),
+                          QStringLiteral("very-high")).toString());
     m_recorder->setQuality(QMediaRecorder::VeryHighQuality);
     QMediaFormat videoFormat;
     videoFormat.setFileFormat(QMediaFormat::MPEG4);
@@ -315,6 +319,15 @@ CameraBackend::CameraBackend(QObject* parent) : QObject(parent) {
             [this](QMediaRecorder::RecorderState state) {
         if (state == QMediaRecorder::RecordingState) {
             m_recording = true;
+            m_recordingPaused = false;
+            emit changed();
+        } else if (state == QMediaRecorder::PausedState) {
+            // Pause landed: same file, duration frozen by the
+            // recorder. m_recording stays true, so the shutter
+            // still stops and mode/device switches still refuse.
+            m_recording = true;
+            m_recordingPaused = true;
+            m_status = QStringLiteral("Recording paused.");
             emit changed();
         } else if (state == QMediaRecorder::StoppedState
                    && m_recording) {
@@ -902,7 +915,20 @@ void CameraBackend::startRecording() {
     }
     m_recordingPath = dest;
     m_recordingMs = 0;
+    m_recordingPaused = false;
     m_recordingFailed = false;
+    // Apply the chosen quality now (a mid-recording change is
+    // stored for the next recording, never applied under a
+    // running file) and remember what this recording runs at.
+    m_activeQuality = m_recordingQuality;
+    m_recorder->setQuality(
+        m_activeQuality == QStringLiteral("low")
+            ? QMediaRecorder::LowQuality
+        : m_activeQuality == QStringLiteral("normal")
+            ? QMediaRecorder::NormalQuality
+        : m_activeQuality == QStringLiteral("high")
+            ? QMediaRecorder::HighQuality
+            : QMediaRecorder::VeryHighQuality);
     m_recorder->setOutputLocation(QUrl::fromLocalFile(dest));
     m_status = m_recordingWithAudio
         ? QStringLiteral("Recording video…")
@@ -926,8 +952,48 @@ void CameraBackend::toggleRecording() {
     if (m_recording) stopRecording();
     else startRecording();
 }
+void CameraBackend::pauseRecording() {
+    if (!m_recording || m_recordingPaused || !m_recorder) return;
+    m_recorder->pause(); // PausedState lands in the ctor connect
+    if (m_recorder->recorderState()
+            != QMediaRecorder::PausedState) {
+        // Qt: on a platform without pause support the state is
+        // unchanged. Say so; recordingPaused stays honestly
+        // false and the recording keeps running.
+        m_status = QStringLiteral(
+            "Pausing isn't supported for this camera — "
+            "recording continues.");
+        emit changed();
+    }
+}
+void CameraBackend::resumeRecording() {
+    if (!m_recording || !m_recordingPaused || !m_recorder) return;
+    m_status = m_recordingWithAudio
+        ? QStringLiteral("Recording video…")
+        : QStringLiteral("Recording video (no microphone — "
+                         "video only)…");
+    emit changed();
+    m_recorder->record(); // resumes the same file from PausedState
+}
+void CameraBackend::togglePauseRecording() {
+    if (m_recordingPaused) resumeRecording();
+    else pauseRecording();
+}
+void CameraBackend::setRecordingQuality(const QString& quality) {
+    const QString snapped = VideoRec::snapQuality(quality);
+    if (snapped == m_recordingQuality) return;
+    m_recordingQuality = snapped;
+    QSettings().setValue(QStringLiteral("camera/videoQuality"),
+                         snapped);
+    if (m_recording)
+        m_status = QStringLiteral(
+            "%1 quality applies to the next recording.")
+            .arg(VideoRec::qualityLabel(snapped));
+    emit changed();
+}
 void CameraBackend::finishRecording() {
     m_recording = false;
+    m_recordingPaused = false;
     // The recorder may have chosen a sibling name/extension;
     // actualLocation is the file that really landed.
     QString landed = m_recorder
@@ -937,7 +1003,8 @@ void CameraBackend::finishRecording() {
     if (!m_recordingFailed && fi.exists() && fi.size() > 0) {
         m_lastVideo = landed;
         m_status = VideoRec::summaryText(
-            fi.fileName(), m_recordingMs, m_recordingWithAudio);
+            fi.fileName(), m_recordingMs, m_recordingWithAudio,
+            m_activeQuality);
     } else if (!m_recordingFailed) {
         m_status = QStringLiteral(
             "Recording stopped, but no video file was written.");

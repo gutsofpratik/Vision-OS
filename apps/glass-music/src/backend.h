@@ -27,11 +27,11 @@ class MprisPublisher;
 // come from the filesystem; untagged tracks carry no genre/composer.
 // The Music folder tree is watched (src/librarywatch.h owns the
 // rules): files added, removed or renamed schedule one debounced
-// rescan, so the library follows the folder without a manual
-// Rescan. A change during a scan rescans once it finishes instead
-// of cancelling it; a file retagged in place under the same name
-// is not a directory change and still needs Rescan -- watching
-// never claims otherwise.
+// rescan, and per-file watches on the scanned tracks (capped,
+// watchTruncated says when the cap bites) catch a file retagged
+// in place under the same name the same way, so the library
+// follows the folder without a manual Rescan. A change during a
+// scan rescans once it finishes instead of cancelling it.
 // The scan (src/libraryscan.*) runs on a worker thread: the window
 // is usable immediately, scanning/scanCount report honest progress
 // (a running count -- the total is unknowable until the walk ends,
@@ -74,8 +74,10 @@ class MusicBackend : public QObject {
     Q_PROPERTY(int scanCount READ scanCount NOTIFY scanChanged)
     Q_PROPERTY(bool libraryLoaded READ libraryLoaded NOTIFY scanChanged)
     // Filesystem watch state: watchingLibrary while the Music tree
-    // is watched for arrivals/departures, watchTruncated when the
-    // tree has more subdirectories than the watch cap covers.
+    // is watched for arrivals/departures and in-place retags,
+    // watchTruncated when the tree or the track list exceeds the
+    // directory/file watch caps (part of the library then still
+    // needs a manual Rescan to notice an in-place edit).
     Q_PROPERTY(bool watchingLibrary READ watchingLibrary NOTIFY scanChanged)
     Q_PROPERTY(bool watchTruncated READ watchTruncated NOTIFY scanChanged)
     // Transport. playbackState: "playing" | "paused" | "stopped".
@@ -221,10 +223,11 @@ signals:
 private:
     void startScan();
     void finishScan(quint64 generation, LibraryScan::Result result);
-    // (Re)build the watched directory set from the Music tree;
-    // called at startup and after every scan (new subfolders).
+    // (Re)build the watched directory + track-file sets from the
+    // Music tree and the scanned rows; called at startup and
+    // after every scan (new subfolders, new/retagged tracks).
     void refreshLibraryWatch();
-    void noteLibraryChange(); // a watched directory changed
+    void noteLibraryChange(); // a watched directory/file changed
     void runWatchRescan();    // debounce timer fired
     bool savePlaylists();
     void startPlayback(const QString& path, bool fromHistory);

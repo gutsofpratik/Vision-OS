@@ -312,3 +312,30 @@ above), results are not published row-by-row during the scan,
 tag reads stay serial on the one worker thread, there is still
 no filesystem watcher/auto-rescan when files change on disk,
 and tag editing is still missing.
+
+In-place retag auto-rescan + icon semantics (Dec 19, 2026,
+app-depth chunk): the labelled "retagging a file in place still
+needs the manual Rescan" gap is closed for covered tracks.
+Directory watches already caught arrivals/departures/renames;
+now per-file QFileSystemWatcher watches on the scanned tracks
+(src/librarywatch.h fileWatchSet: audio only, sorted/deduped,
+capped at 2,048 files on top of the 1,024-directory cap) catch
+a same-name rewrite, debounced into the same rescan -- and the
+size+mtime tag cache means only the changed file is re-read.
+Atomic-replace saves drop the file watch, so the backend
+re-adds it on the change event and at every watch refresh (the
+directory watch sees the replace either way). Beyond either cap
+watchTruncated flips and the sidebar already reads "Watching
+part of Music folder" -- those tracks still need Rescan for an
+in-place edit, stated rather than hidden. Icon audit fixes in
+the same pass: Radio/Store empty states used clock/star and now
+use the real radio/store glyphs; the Artists sidebar kind was
+named "mic" while drawing a person, renamed "artist". Verified:
+tests/librarywatch-test.cpp 29/29 (file-set audio-only/sorted/
+deduped, cap/exact/zero/negative) run against a minimal QString
+shim in /tmp -- this sandbox currently has no Qt6 dev files at
+all (pkg-config Qt6Core missing), so the official runner,
+backend compile and qmllint could not run here and are owed on
+the Arch build, along with a live retag-while-open check.
+Still missing: tag editing itself (this only notices edits made
+elsewhere).
