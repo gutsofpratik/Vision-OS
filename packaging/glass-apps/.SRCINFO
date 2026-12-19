@@ -1,8 +1,8 @@
 pkgbase = glass-apps
 	pkgdesc = Vision OS first-party apps (metapackage)
 	pkgver = 0.1.0
-	pkgrel = 7
-	url = https://trykrafto.xyz
+	pkgrel = 8
+	url = https://openhorizonlab.org
 	arch = any
 	license = GPL-3.0-or-later
 	depends = glass-shell
