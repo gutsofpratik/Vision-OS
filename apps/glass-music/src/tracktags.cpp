@@ -4,9 +4,11 @@
 #include <QStringDecoder>
 
 namespace {
-// Caps: a genre/composer value is a name, not a document. Anything
-// past these is a corrupt tag; reads stay bounded whatever a header
-// claims, and the scan never loads audio or cover art.
+// Caps: a title/artist/album/genre/composer value is a name, not a
+// document. Anything past these is a corrupt tag; reads stay bounded
+// whatever a header claims, and the scan never loads audio or cover
+// art — title/artist/album ride the same single seek-walk the genre/
+// composer scan already paid for, so rows cost no second file pass.
 constexpr qint64 kMaxValueBytes = 64 * 1024;   // one frame/box body
 constexpr qint64 kMaxTagBytes = 16 * 1024 * 1024; // unsync ID3 / FLAC
 constexpr int kMaxValues = 16;                 // per field, per track
@@ -73,6 +75,28 @@ void addGenre(TrackTags::Tags& tags, const QString& raw) {
         addValue(tags.genres, genre);
 }
 
+enum class Field { Title, Artist, AlbumArtist, Album, Genre, Composer };
+
+// One raw value into its field. Title/album keep the first non-empty
+// value (a second TIT2/©nam is a tagger duplicate, not a longer
+// title); artist/album-artist/genre/composer accumulate deduped.
+// Whitespace-only values clean to empty and count as absent, so the
+// filename/folder fallback still applies to that field.
+void addField(TrackTags::Tags& tags, Field field, const QString& raw) {
+    switch (field) {
+    case Field::Title:
+        if (tags.title.isEmpty()) tags.title = cleanValue(raw);
+        break;
+    case Field::Artist: addValue(tags.artists, raw); break;
+    case Field::AlbumArtist: addValue(tags.albumArtists, raw); break;
+    case Field::Album:
+        if (tags.album.isEmpty()) tags.album = cleanValue(raw);
+        break;
+    case Field::Genre: addGenre(tags, raw); break;
+    case Field::Composer: addValue(tags.composers, raw); break;
+    }
+}
+
 quint32 be32(const QByteArray& b, int at) {
     return (quint32(quint8(b[at])) << 24) | (quint32(quint8(b[at + 1])) << 16)
          | (quint32(quint8(b[at + 2])) << 8) | quint32(quint8(b[at + 3]));
@@ -130,18 +154,17 @@ QString decodeTextBytes(const QByteArray& bytes) {
 
 // One text-frame body: encoding byte + value(s). Multiple values are
 // NUL-separated (v2.4; harmless to split for earlier versions too).
-void addTextFrame(TrackTags::Tags& tags, bool genre,
+void addTextFrame(TrackTags::Tags& tags, Field field,
                   const QByteArray& body) {
     if (body.isEmpty() || body.size() > kMaxValueBytes) return;
     const QString text = decodeId3Text(body.mid(1), quint8(body[0]));
-    for (const QString& value : text.split(QChar('\0'))) {
-        if (genre) addGenre(tags, value);
-        else addValue(tags.composers, value);
-    }
+    for (const QString& value : text.split(QChar('\0')))
+        addField(tags, field, value);
 }
 
 // ---- ID3v2 -------------------------------------------------------------
-// Seek-walk the frames: only TCON/TCOM bodies are read, everything
+// Seek-walk the frames: only the wanted text bodies (TIT2/TPE1/TPE2/
+// TALB/TCON/TCOM, v2.2 TT2/TP1/TP2/TAL/TCO/TCM) are read, everything
 // else (cover art included) is skipped by seeking. A tag with the
 // unsynchronisation flag cannot be seek-walked (stuffed zero bytes
 // shift every offset), so that rare case reads + de-stuffs the tag
@@ -225,12 +248,30 @@ TrackTags::Tags fromId3(QFile& file, qint64 base = 0) {
         if (id.trimmed().isEmpty()) break; // padding
         const qint64 bodyAt = at + headerSize;
         if (bodyAt + frameSize > limit) break; // truncated frame
-        const bool genre = id == QStringLiteral("TCON")
-                        || id == QStringLiteral("TCO");
-        const bool composer = id == QStringLiteral("TCOM")
-                           || id == QStringLiteral("TCM");
-        if ((genre || composer) && frameSize > 0
-                && frameSize <= kMaxValueBytes) {
+        // v2.2 ids are the 3-letter forms; matching both spellings
+        // in any version is harmless (a v2.3 tag never carries TT2).
+        Field field = Field::Genre;
+        bool wanted = true;
+        if (id == QStringLiteral("TIT2") || id == QStringLiteral("TT2"))
+            field = Field::Title;
+        else if (id == QStringLiteral("TPE1")
+                 || id == QStringLiteral("TP1"))
+            field = Field::Artist;
+        else if (id == QStringLiteral("TPE2")
+                 || id == QStringLiteral("TP2"))
+            field = Field::AlbumArtist;
+        else if (id == QStringLiteral("TALB")
+                 || id == QStringLiteral("TAL"))
+            field = Field::Album;
+        else if (id == QStringLiteral("TCON")
+                 || id == QStringLiteral("TCO"))
+            field = Field::Genre;
+        else if (id == QStringLiteral("TCOM")
+                 || id == QStringLiteral("TCM"))
+            field = Field::Composer;
+        else
+            wanted = false;
+        if (wanted && frameSize > 0 && frameSize <= kMaxValueBytes) {
             // Compressed/encrypted frames cannot be read honestly;
             // grouping / data-length prefixes are skipped over.
             qint64 skip = 0;
@@ -258,7 +299,7 @@ TrackTags::Tags fromId3(QFile& file, qint64 base = 0) {
                     }
                     body = clean;
                 }
-                addTextFrame(tags, genre, body);
+                addTextFrame(tags, field, body);
             }
         }
         at = bodyAt + frameSize;
@@ -266,16 +307,31 @@ TrackTags::Tags fromId3(QFile& file, qint64 base = 0) {
     return tags;
 }
 
-// ID3v1 trailer: 128 bytes, "TAG" + ... + genre byte (255 = none).
-// Fallback only, when no ID3v2 genre was found; no composer exists.
-void addId3v1Genre(QFile& file, TrackTags::Tags& tags) {
-    if (!tags.genres.isEmpty() || file.size() < 128) return;
+// ID3v1 trailer: 128 bytes, "TAG" + title/artist/album (30 bytes
+// each, space/NUL padded, Latin-1) + year/comment/track + genre byte
+// (255 = none). Fills whichever of those fields ID3v2 left empty —
+// a v2 title still wins over the trailer's — and is the only source
+// on old MP3s with no v2 tag. No composer/album-artist exists here.
+void addId3v1(QFile& file, TrackTags::Tags& tags) {
+    if (file.size() < 128) return;
+    if (!tags.title.isEmpty() && !tags.artists.isEmpty()
+            && !tags.album.isEmpty() && !tags.genres.isEmpty())
+        return; // nothing the trailer could fill; skip the read
     if (!file.seek(file.size() - 128)) return;
     const QByteArray trailer = file.read(128);
     if (trailer.size() < 128 || !trailer.startsWith("TAG")) return;
-    const int id = quint8(trailer[127]);
-    if (id != 255) addValue(tags.genres,
-                            TrackTags::genreNameForId(id));
+    auto field = [&trailer](int at) {
+        return QString::fromLatin1(trailer.mid(at, 30));
+    };
+    addField(tags, Field::Title, field(3));
+    if (tags.artists.isEmpty())
+        addField(tags, Field::Artist, field(33));
+    addField(tags, Field::Album, field(63));
+    if (tags.genres.isEmpty()) {
+        const int id = quint8(trailer[127]);
+        if (id != 255)
+            addValue(tags.genres, TrackTags::genreNameForId(id));
+    }
 }
 
 // ---- Vorbis comments (FLAC block / Ogg packet) ------------------------
@@ -298,10 +354,21 @@ TrackTags::Tags fromVorbisComment(const QByteArray& body) {
             const int eq = entry.indexOf(QLatin1Char('='));
             if (eq > 0) {
                 const QString key = entry.left(eq).toUpper();
-                if (key == QStringLiteral("GENRE"))
-                    addGenre(tags, entry.mid(eq + 1));
+                const QString value = entry.mid(eq + 1);
+                if (key == QStringLiteral("TITLE"))
+                    addField(tags, Field::Title, value);
+                else if (key == QStringLiteral("ARTIST"))
+                    addField(tags, Field::Artist, value);
+                else if (key == QStringLiteral("ALBUMARTIST")
+                         || key == QStringLiteral("ALBUM ARTIST")
+                         || key == QStringLiteral("ALBUM_ARTIST"))
+                    addField(tags, Field::AlbumArtist, value);
+                else if (key == QStringLiteral("ALBUM"))
+                    addField(tags, Field::Album, value);
+                else if (key == QStringLiteral("GENRE"))
+                    addField(tags, Field::Genre, value);
                 else if (key == QStringLiteral("COMPOSER"))
-                    addValue(tags.composers, entry.mid(eq + 1));
+                    addField(tags, Field::Composer, value);
             }
         }
         pos += int(entryLen);
@@ -392,11 +459,13 @@ TrackTags::Tags fromOgg(QFile& file) {
 }
 
 // ---- WAV (RIFF/RIFX/RF64) ---------------------------------------------
-// Genre/composer from an embedded ID3v2 "id3 " chunk (what taggers
-// write), with LIST INFO IGNR (genre) and ICOM/IMUS (composer,
-// non-standard extensions) filling whichever field the ID3 chunk
-// lacks. Chunks are seek-walked (data is skipped, incl. RF64 ds64
-// sizes), so tags after the audio are found without reading it.
+// Tags from an embedded ID3v2 "id3 " chunk (what taggers write),
+// with LIST INFO filling whichever field the ID3 chunk lacks:
+// INAM title, IART artist, IPRD album (the standard product field;
+// non-standard IALB accepted only when IPRD is absent), IGNR genre,
+// ICOM/IMUS composer (non-standard extensions). Chunks are
+// seek-walked (data is skipped, incl. RF64 ds64 sizes), so tags
+// after the audio are found without reading it.
 TrackTags::Tags fromWav(QFile& file) {
     TrackTags::Tags tags;
     file.seek(0);
@@ -410,7 +479,8 @@ TrackTags::Tags fromWav(QFile& file) {
     };
     qint64 dataSize64 = -1;
     qint64 id3At = -1;
-    QString infoGenre, infoComposer;
+    TrackTags::Tags info; // LIST INFO values, gap-fill only
+    bool infoAlbumFromIprd = false;
     qint64 at = 12;
     for (int chunk = 0; chunk < 1024 && at + 8 <= file.size(); ++chunk) {
         if (!file.seek(at)) break;
@@ -440,18 +510,35 @@ TrackTags::Tags fromWav(QFile& file) {
                     if (subSize < 0 || sub + 8 + subSize > list.size())
                         break;
                     const QByteArray code = list.mid(int(sub), 4);
-                    if (subSize <= kMaxValueBytes
-                            && (code == "IGNR" || code == "ICOM"
-                                || code == "IMUS")) {
+                    const bool wanted = code == "INAM"
+                        || code == "IART" || code == "IPRD"
+                        || code == "IALB" || code == "IGNR"
+                        || code == "ICOM" || code == "IMUS";
+                    if (subSize <= kMaxValueBytes && wanted) {
                         QString value = decodeTextBytes(
                             list.mid(int(sub) + 8, int(subSize)));
                         const int nul = value.indexOf(QChar('\0'));
                         if (nul >= 0) value.truncate(nul);
-                        if (code == "IGNR" && infoGenre.isEmpty())
-                            infoGenre = value;
-                        else if (code != "IGNR"
-                                 && infoComposer.isEmpty())
-                            infoComposer = value;
+                        if (code == "INAM")
+                            addField(info, Field::Title, value);
+                        else if (code == "IART")
+                            addField(info, Field::Artist, value);
+                        else if (code == "IPRD") {
+                            // Standard album field beats an IALB
+                            // seen earlier in the list.
+                            if (!infoAlbumFromIprd) {
+                                info.album.clear();
+                                addField(info, Field::Album, value);
+                                infoAlbumFromIprd =
+                                    !info.album.isEmpty();
+                            }
+                        } else if (code == "IALB") {
+                            if (!infoAlbumFromIprd)
+                                addField(info, Field::Album, value);
+                        } else if (code == "IGNR")
+                            addField(info, Field::Genre, value);
+                        else if (info.composers.isEmpty())
+                            addField(info, Field::Composer, value);
                     }
                     sub += 8 + subSize + (subSize & 1);
                 }
@@ -460,16 +547,19 @@ TrackTags::Tags fromWav(QFile& file) {
         at = bodyAt + size + (size & 1);
     }
     if (id3At >= 0) tags = fromId3(file, id3At);
-    if (tags.genres.isEmpty() && !infoGenre.isEmpty())
-        addGenre(tags, infoGenre);
-    if (tags.composers.isEmpty() && !infoComposer.isEmpty())
-        addValue(tags.composers, infoComposer);
+    // INFO fills gaps only; an ID3 field always wins its own field.
+    if (tags.title.isEmpty()) tags.title = info.title;
+    if (tags.artists.isEmpty()) tags.artists = info.artists;
+    if (tags.album.isEmpty()) tags.album = info.album;
+    if (tags.genres.isEmpty()) tags.genres = info.genres;
+    if (tags.composers.isEmpty()) tags.composers = info.composers;
     return tags;
 }
 
-// ---- MP4/M4A ©gen / gnre / ©wrt ---------------------------------------
+// ---- MP4/M4A ©nam/©ART/aART/©alb/©gen/gnre/©wrt ----------------------
 // Seek-walk boxes to moov/udta/meta/ilst; mdat is skipped by seeking.
-// © is 0xA9 in the box type. A custom ©gen beats the gnre index.
+// © is 0xA9 in the box type. A custom ©gen beats the gnre index;
+// ©ART beats aART at display time (resolveDisplay), any box order.
 struct Mp4Tags {
     TrackTags::Tags tags;
     QStringList indexedGenres;
@@ -501,7 +591,11 @@ void walkMp4(QFile& file, qint64 start, qint64 end, int depth,
             walkMp4(file, bodyAt, bodyEnd, depth + 1, out);
         } else if (depth < 8 && type == "meta") {
             walkMp4(file, bodyAt + 4, bodyEnd, depth + 1, out);
-        } else if (type == QByteArray("\xA9gen", 4)
+        } else if (type == QByteArray("\xA9nam", 4)
+                   || type == QByteArray("\xA9" "ART", 4)
+                   || type == "aART"
+                   || type == QByteArray("\xA9" "alb", 4)
+                   || type == QByteArray("\xA9gen", 4)
                    || type == QByteArray("\xA9wrt", 4)
                    || type == "gnre") {
             // Children: "data" boxes (type flags + locale + value);
@@ -532,13 +626,20 @@ void walkMp4(QFile& file, qint64 start, qint64 end, int depth,
                         QString text = dataType == 2
                             ? decodeUtf16(value, true)
                             : decodeTextBytes(value);
+                        Field field = Field::Composer;
+                        if (type == QByteArray("\xA9nam", 4))
+                            field = Field::Title;
+                        else if (type == QByteArray("\xA9" "ART", 4))
+                            field = Field::Artist;
+                        else if (type == "aART")
+                            field = Field::AlbumArtist;
+                        else if (type == QByteArray("\xA9" "alb", 4))
+                            field = Field::Album;
+                        else if (type == QByteArray("\xA9gen", 4))
+                            field = Field::Genre;
                         for (const QString& part
-                                 : text.split(QChar('\0'))) {
-                            if (type == QByteArray("\xA9gen", 4))
-                                addGenre(out.tags, part);
-                            else
-                                addValue(out.tags.composers, part);
-                        }
+                                 : text.split(QChar('\0')))
+                            addField(out.tags, field, part);
                     }
                 }
                 child += csize;
@@ -613,6 +714,21 @@ QStringList parseGenreValue(const QString& raw) {
     return {value};
 }
 
+Display resolveDisplay(const Tags& tags, const QString& fallbackTitle,
+                       const QString& fallbackArtist,
+                       const QString& fallbackAlbum) {
+    Display out;
+    out.title = tags.title.isEmpty() ? fallbackTitle : tags.title;
+    if (!tags.artists.isEmpty())
+        out.artist = tags.artists.join(QStringLiteral(", "));
+    else if (!tags.albumArtists.isEmpty())
+        out.artist = tags.albumArtists.join(QStringLiteral(", "));
+    else
+        out.artist = fallbackArtist;
+    out.album = tags.album.isEmpty() ? fallbackAlbum : tags.album;
+    return out;
+}
+
 Tags fromEmbedded(const QString& trackPath) {
     QFile file(trackPath);
     if (!file.open(QIODevice::ReadOnly)) return {};
@@ -624,7 +740,7 @@ Tags fromEmbedded(const QString& trackPath) {
         return fromWav(file);
     if (magic.startsWith("ID3")) {
         Tags tags = fromId3(file);
-        addId3v1Genre(file, tags);
+        addId3v1(file, tags);
         return tags;
     }
     if (magic.startsWith("fLaC")) return fromFlac(file);
@@ -635,10 +751,11 @@ Tags fromEmbedded(const QString& trackPath) {
                 || magic.mid(4, 4) == "free" || magic.mid(4, 4) == "skip"
                 || magic.mid(4, 4) == "mdat"))
         return fromMp4(file);
-    // No ID3v2/FLAC/MP4 header: an ID3v1 trailer may still carry a
-    // genre (old MP3s). Anything else is honestly untagged here.
+    // No ID3v2/FLAC/MP4 header: an ID3v1 trailer may still carry
+    // title/artist/album/genre (old MP3s). Anything else is
+    // honestly untagged here and the caller uses filename/folder.
     Tags tags;
-    addId3v1Genre(file, tags);
+    addId3v1(file, tags);
     return tags;
 }
 
