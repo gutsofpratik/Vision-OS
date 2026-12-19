@@ -69,6 +69,7 @@ GlassWindow {
     property int total: 0
     property int derived: 0 // matched via root word (books -> book)
     property var suggestions: []
+    property var unknownFixes: [] // [{source, word, gloss}] did-you-mean
     property string sideTab: "history"
     property bool copied: false
     property real swapRot: 0 // swap disc spins a half-turn per swap
@@ -98,6 +99,22 @@ GlassWindow {
                 : win.esc(w.target))
         }
         win.resultRich = parts.join(" ")
+        // Did-you-mean fixes for unknown words (dictionary entries
+        // only, offered as chips — never applied automatically).
+        var fixes = [], seenFix = {}
+        for (var j = 0; j < r.words.length && fixes.length < 6; ++j) {
+            var uw = r.words[j]
+            if (uw.known || !uw.suggestions) continue
+            var core = win.stripCore(uw.source).toLowerCase()
+            if (seenFix[core]) continue
+            seenFix[core] = true
+            for (var k = 0; k < uw.suggestions.length
+                 && fixes.length < 6; ++k)
+                fixes.push({ source: uw.source,
+                             word: uw.suggestions[k].word,
+                             gloss: uw.suggestions[k].gloss })
+        }
+        win.unknownFixes = fixes
         var words = input.text.trim().split(/\s+/)
         var last = words.length ? words[words.length - 1] : ""
         var sug = last.length >= 2 && !input.text.endsWith(" ")
@@ -105,6 +122,29 @@ GlassWindow {
         win.suggestions = sug.filter(function(x) {
             return x.word.toLowerCase() !== last.toLowerCase() })
         if (input.text.trim().length > 0 && win.known > 0) historyTimer.restart()
+    }
+    function stripCore(t) {
+        return String(t).replace(/^["'(]+/, "").replace(/[.,!?;:"']+$/, "")
+    }
+    // Replace the first token whose core matches the mistyped word,
+    // keeping its edge punctuation and initial capital.
+    function applyFix(source, word) {
+        var core = win.stripCore(source).toLowerCase()
+        var parts = input.text.split(/(\s+)/)
+        for (var i = 0; i < parts.length; ++i) {
+            if (win.stripCore(parts[i]).toLowerCase() !== core) continue
+            var at = parts[i].toLowerCase().indexOf(core)
+            var replacement = word
+            if (at >= 0 && parts[i].charAt(at) !== parts[i].charAt(at).toLowerCase())
+                replacement = word.charAt(0).toUpperCase() + word.slice(1)
+            parts[i] = at >= 0
+                ? parts[i].slice(0, at) + replacement
+                  + parts[i].slice(at + core.length)
+                : replacement
+            break
+        }
+        input.text = parts.join("")
+        win.run(); input.forceActiveFocus()
     }
     function fadeResult() {
         if (Theme.reduceMotion) return
@@ -465,6 +505,29 @@ GlassWindow {
                                    onTapped: {
                                        var t = input.text.replace(/\S+$/, modelData.word + " ")
                                        input.text = t; win.run(); input.forceActiveFocus() } } } }
+                    // did-you-mean fixes for unknown words
+                    Flow { width: parent.width; spacing: 8
+                          visible: height > 1; clip: true
+                          height: win.unknownFixes.length > 0
+                                  ? implicitHeight : 0
+                          opacity: win.unknownFixes.length > 0 ? 1 : 0
+                          Behavior on height { NumberAnimation {
+                              duration: Theme.springMs
+                              easing.type: Easing.OutCubic } }
+                          Behavior on opacity { NumberAnimation {
+                              duration: Theme.fadeMs } }
+                        Text { text: qsTr("Unknown — did you mean")
+                               color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: Theme.callout
+                               height: 30
+                               verticalAlignment: Text.AlignVCenter }
+                        Repeater { model: win.unknownFixes
+                            Chip { required property var modelData
+                                   label: win.stripCore(modelData.source)
+                                          + " → " + modelData.word
+                                   sub: modelData.gloss
+                                   onTapped: win.applyFix(modelData.source,
+                                                          modelData.word) } } }
                     // phrasebook
                     Column { width: parent.width; spacing: 8
                         SectionLabel { text: qsTr("Phrasebook") }
@@ -483,7 +546,7 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
-                           text: qsTr("Phrases match whole, contractions expand (don't → do not), and derived forms match via their root word, underlined (books → book). Unknown words are marked, never guessed. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).")
+                           text: qsTr("Phrases match whole, contractions expand (don't → do not), and derived forms match via their root word, underlined (books → book). Unknown words are marked, never guessed; a mistyped word offers did-you-mean fixes from the dictionary, applied only when you tap one. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).")
                                  + " " + (Translator.speechAvailable
                                      ? qsTr("Listen speaks with the system voice; Hindi and Marathi need a matching voice installed in the speech tool.")
                                      : qsTr("Listen needs a system speech tool (speech-dispatcher or espeak), which is not installed.")) }
