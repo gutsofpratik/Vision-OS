@@ -2,7 +2,8 @@
 // Pure logic, no GUI: name normalisation/validation, JSON
 // round-trip + tolerant parse (duplicate id/name merge, invalid
 // entries dropped, non-JSON refused), add/rename/remove rules,
-// tag/untag exact counts, per-photo lookup, and the card summary
+// tag/untag exact counts, merge-two-people + cover choice, per-
+// photo lookup, and the card summary
 // against a live-library set (missing tags kept, cover, order).
 // No face recognition exists to test -- people are user-named.
 #include "people.h"
@@ -161,6 +162,87 @@ int main() {
     check(!removePerson(people, "id-cat"), "remove twice refused");
     check(peopleForPath(people, "/p/a.jpg").size() == 1,
           "removed person's tags are gone");
+
+    // Cover choice: only a tagged photo, persisted, falls back
+    // honestly when the chosen file leaves the library, and the
+    // choice dies with its tag.
+    QList<Person> fam;
+    addPerson(fam, "id-mum", "Mum");
+    addPerson(fam, "id-mom2", "Mom (2)");
+    tagPaths(fam, "id-mum", {"/p/1.jpg", "/p/2.jpg", "/p/3.jpg"});
+    tagPaths(fam, "id-mom2", {"/p/2.jpg", "/p/4.jpg"});
+    check(!setCover(fam, "id-mum", "/p/4.jpg"),
+          "cover must be tagged with that person");
+    check(!setCover(fam, "id-nope", "/p/1.jpg"),
+          "cover for unknown person refused");
+    check(setCover(fam, "id-mum", "/p/3.jpg"), "choose cover");
+    const QSet<QString> famLive{"/p/1.jpg", "/p/2.jpg", "/p/3.jpg",
+                                "/p/4.jpg"};
+    QVariantMap mumCard = summarize(fam, famLive)[0].toMap();
+    check(mumCard.value("cover").toString()
+                  == QStringLiteral("/p/3.jpg")
+              && mumCard.value("coverChosen").toBool(),
+          "chosen cover shown, marked chosen");
+    mumCard = summarize(fam, {"/p/1.jpg", "/p/2.jpg"})[0].toMap();
+    check(mumCard.value("cover").toString()
+                  == QStringLiteral("/p/1.jpg")
+              && !mumCard.value("coverChosen").toBool(),
+          "chosen cover missing: first live, not claimed chosen");
+    check(fam[0].coverPath == QStringLiteral("/p/3.jpg"),
+          "missing chosen cover kept for restore");
+    const QList<Person> famBack =
+        parsePeople(serializePeople(fam), &ok);
+    check(ok && famBack[0].coverPath == QStringLiteral("/p/3.jpg")
+              && famBack[1].coverPath.isEmpty(),
+          "cover round-trips through JSON");
+    check(setCover(fam, "id-mum", ""), "clear cover choice");
+    check(fam[0].coverPath.isEmpty()
+              && !serializePeople(fam).contains("\"cover\""),
+          "cleared cover writes no cover key");
+    setCover(fam, "id-mum", "/p/2.jpg");
+    untagPaths(fam, "id-mum", {"/p/2.jpg"});
+    check(fam[0].coverPath.isEmpty(),
+          "untagging the cover clears the choice");
+    tagPaths(fam, "id-mum", {"/p/2.jpg"});
+
+    // Merge: keeper id/name/order win, tags union with exact
+    // counts, merged record gone, cover adoption rules.
+    setCover(fam, "id-mom2", "/p/4.jpg");
+    MergeOutcome mo = mergePeople(fam, "id-mum", "id-mum");
+    check(!mo.found && fam.size() == 2, "merge into self refused");
+    mo = mergePeople(fam, "id-mum", "id-nope");
+    check(!mo.found && fam.size() == 2, "merge unknown refused");
+    mo = mergePeople(fam, "id-mum", "id-mom2");
+    check(mo.found && mo.movedTags == 1 && mo.alreadyTagged == 1,
+          "merge counts moved vs already-tagged");
+    check(fam.size() == 1 && fam[0].id == QStringLiteral("id-mum")
+              && fam[0].paths
+                     == QStringList({"/p/1.jpg", "/p/3.jpg",
+                                     "/p/2.jpg", "/p/4.jpg"}),
+          "merge unions tags, keeper order first");
+    check(fam[0].coverPath == QStringLiteral("/p/4.jpg"),
+          "keeper without cover adopts merged cover");
+    addPerson(fam, "id-dad", "Dad");
+    tagPaths(fam, "id-dad", {"/p/9.jpg"});
+    setCover(fam, "id-dad", "/p/9.jpg");
+    mo = mergePeople(fam, "id-mum", "id-dad");
+    check(mo.found && mo.movedTags == 1
+              && fam[0].coverPath == QStringLiteral("/p/4.jpg"),
+          "keeper's chosen cover beats merged cover");
+
+    // Hand-edited cover naming an untagged photo is dropped on
+    // parse; a duplicate entry's cover survives the parse merge.
+    const QList<Person> coverParse = parsePeople(
+        R"({"version":1,"people":[
+            {"id":"1","name":"Mom","paths":["/p/a.jpg"],
+             "cover":"/p/zzz.jpg"},
+            {"id":"1","name":"Mother","paths":["/p/b.jpg"],
+             "cover":"/p/b.jpg"}]})",
+        &ok);
+    check(ok && coverParse.size() == 1
+              && coverParse[0].coverPath
+                     == QStringLiteral("/p/b.jpg"),
+          "untagged cover dropped, duplicate cover adopted");
 
     std::printf("%s\n", failures == 0 ? "ALL PASS" : "FAILURES PRESENT");
     return failures == 0 ? 0 : 1;
