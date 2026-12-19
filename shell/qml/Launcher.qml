@@ -23,20 +23,28 @@ Window {
     // delegate even when the result set is unchanged. Same
     // query + same entries = same array identity; a query
     // that extends the previous one filters only its subset.
-    property var filterEntries: null
-    property string filterQuery: "\u0000"
-    property var filterOut: []
+    // The cache lives in a plain JS object, NOT notified
+    // properties: filtered() runs inside the grid model
+    // binding, and writing filterEntries/filterQuery/filterOut
+    // there wrote properties the binding itself read --
+    // "Binding loop detected for property model" twice per
+    // shell start (MenuBar titles lesson). JS-object fields
+    // emit no notify and are not binding-tracked, so the
+    // binding re-runs only on appEntries/field/category/sort.
+    property var filterCache: ({ entries: null,
+                                 query: "\u0000", out: [] })
     function filtered(t) {
         var q = t.trim().toLowerCase()
-        if (win.filterEntries === win.appEntries
-                && q === win.filterQuery)
-            return win.filterOut
+        var cache = win.filterCache
+        if (cache.entries === win.appEntries
+                && q === cache.query)
+            return cache.out
         var source = win.appEntries
-        if (win.filterEntries === win.appEntries
-                && win.filterQuery.length > 0
-                && q.length > win.filterQuery.length
-                && q.indexOf(win.filterQuery) === 0)
-            source = win.filterOut
+        if (cache.entries === win.appEntries
+                && cache.query.length > 0
+                && q.length > cache.query.length
+                && q.indexOf(cache.query) === 0)
+            source = cache.out
         var out = []
         if (q === "") {
             out = win.appEntries
@@ -50,9 +58,9 @@ Window {
                     out.push(a)
             }
         }
-        win.filterEntries = win.appEntries
-        win.filterQuery = q
-        win.filterOut = out
+        cache.entries = win.appEntries
+        cache.query = q
+        cache.out = out
         return out
     }
     readonly property string queryTrim: field.text.trim()

@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap, glass-ui bdc695f): on Qt 6.4 a Loader cannot instantiate
+// ANY bound sourceComponent -- "Cannot instantiate bound
+// component outside its creation context", item stays null.
+// Under Bound the CircleBtn/Capsule hold-progress ring
+// Canvases silently never existed. Unbound, Loader captures of id.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint
+// calls unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import QtQml
 import QtQuick.Window
@@ -157,10 +166,11 @@ Window {
     // (nearby/stage/mirror/music/transport): thin wrapper keeping the
     // kind/tint API; rendering is MacTahoe symbolic via GlassUI.GlassIcon.
     component Glyph: GlassUI.GlassIcon {
+        id: glyphItem
         property string kind: "music"
         property color tint: Theme.ccInk
-        name: kind
-        color: tint
+        name: glyphItem.kind
+        color: glyphItem.tint
         width: 24; height: 24
     }
 
@@ -295,9 +305,10 @@ Window {
     // Edit-mode minus badge overlapping a control's top-left
     // corner (video 01:59); tap removes that control.
     component MinusBadge: Rectangle {
+        id: minusBadge
         property string editKey: ""
         property string editName: ""
-        visible: win.editing && editKey !== ""
+        visible: win.editing && minusBadge.editKey !== ""
         z: 5; width: 21; height: 21; radius: 11
         x: -6; y: -6
         color: Theme.ccGlass
@@ -305,11 +316,11 @@ Window {
         border.width: activeFocus ? 1 : 1
         activeFocusOnTab: Theme.keyboardNavigation && visible
         Accessible.role: Accessible.Button
-        Accessible.name: "Remove " + editName
-        Accessible.onPressAction: win.setShown(editKey, false)
-        Keys.onSpacePressed: win.setShown(editKey, false)
-        Keys.onReturnPressed: win.setShown(editKey, false)
-        Keys.onEnterPressed: win.setShown(editKey, false)
+        Accessible.name: "Remove " + minusBadge.editName
+        Accessible.onPressAction: win.setShown(minusBadge.editKey, false)
+        Keys.onSpacePressed: win.setShown(minusBadge.editKey, false)
+        Keys.onReturnPressed: win.setShown(minusBadge.editKey, false)
+        Keys.onEnterPressed: win.setShown(minusBadge.editKey, false)
         CcGlass { anchors.fill: parent; radius: 11; strength: 0.7 }
         GlassUI.GlassIcon { anchors.centerIn: parent; name: "minus"
             width: 12; height: 12; color: Theme.ccInk }

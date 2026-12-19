@@ -1,4 +1,14 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap, glass-ui bdc695f): on Qt 6.4 a Loader cannot instantiate
+// ANY bound sourceComponent -- "Cannot instantiate bound
+// component outside its creation context", item stays null.
+// Under Bound the card material overlays (sheen/shade
+// gradients, inner glow, specular/rim lines) silently
+// never existed. Unbound, Loader captures of id.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint
+// calls unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import GlassShell
 import GlassUI as GlassUI
@@ -258,12 +268,14 @@ Rectangle {
             Flow { width: parent.width; spacing: 6; topPadding: 4
                 visible: cardHover.hovered || root.activeFocus
                 Repeater { model: root.item.actions || []
-                    PillButton { required property var modelData
-                        label: modelData.label
-                        accessibleName: modelData.label + ": "
+                    PillButton { id: actionPill
+                        required property var modelData
+                        label: actionPill.modelData.label
+                        accessibleName: actionPill.modelData.label + ": "
                             + (root.item.summary || "notification")
-                        visible: modelData.key !== "default"
-                        onClicked: root.actionClicked(modelData.key) } }
+                        visible: actionPill.modelData.key !== "default"
+                        onClicked: root.actionClicked(
+                            actionPill.modelData.key) } }
                 PillButton { label: "Snooze 15m"; visible: !root.bannerMode
                              accessibleName: "Snooze 15 minutes: "
                                  + (root.item.summary

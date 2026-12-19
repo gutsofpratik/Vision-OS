@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap, glass-ui bdc695f): on Qt 6.4 a Loader cannot instantiate
+// ANY bound sourceComponent -- "Cannot instantiate bound
+// component outside its creation context", item stays null.
+// Under Bound the procedural fallback-art Canvas behind
+// a not-ready/fit/centre picture silently never existed. Unbound, Loader captures of id.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint
+// calls unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import QtQml
 import QtQuick.Window
@@ -717,10 +726,11 @@ Window {
                     { label: "Open", action: "open", glyph: "folder-open" },
                     { label: "Move to Trash", action: "trash",
                       glyph: "trash" } ]
-                    Item { required property var modelData
+                    Item { id: deskCtxItem
+                        required property var modelData
                         width: deskMenuCol.width; height: 28
                         Accessible.role: Accessible.MenuItem
-                        Accessible.name: modelData.label + " "
+                        Accessible.name: deskCtxItem.modelData.label + " "
                                          + win.deskMenuName
                         Accessible.onPressAction: deskRow.activate()
                         Rectangle { id: deskRowBg; anchors.fill: parent
@@ -731,12 +741,12 @@ Window {
                         GlassUI.GlassIcon { anchors.left: parent.left
                             anchors.leftMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            name: modelData.glyph; width: 15; height: 15
+                            name: deskCtxItem.modelData.glyph; width: 15; height: 15
                             color: deskHover.hovered ? "white" : Theme.text }
                         Text { anchors.left: parent.left
                                anchors.leftMargin: 31
                                anchors.verticalCenter: parent.verticalCenter
-                               text: modelData.label
+                               text: deskCtxItem.modelData.label
                                color: deskHover.hovered
                                       ? "white" : Theme.text
                                font.family: Theme.font
@@ -746,7 +756,7 @@ Window {
                                 var p = win.deskMenuPath
                                 win.deskMenuPath = ""
                                 if (p === "" || ShellState.locked) return
-                                if (modelData.action === "open")
+                                if (deskCtxItem.modelData.action === "open")
                                     Apps.openPath(p)
                                 else if (Apps.moveToTrash(p))
                                     win.selectedDesktopItem = "" }
@@ -757,51 +767,52 @@ Window {
     // hover pill inverts glyph+text, separators, submenus
     // overlap the parent slightly and top-align to their row.
     component DeskMenuRow: Item {
+        id: deskMenuRow
         required property var modelData
         width: parent ? parent.width : 220
-        height: modelData.sep ? 9 : 27
-        Accessible.role: modelData.sep ? Accessible.NoRole
+        height: deskMenuRow.modelData.sep ? 9 : 27
+        Accessible.role: deskMenuRow.modelData.sep ? Accessible.NoRole
                                        : Accessible.MenuItem
-        Accessible.name: modelData.label || ""
-        Accessible.checked: modelData.checked === true
+        Accessible.name: deskMenuRow.modelData.label || ""
+        Accessible.checked: deskMenuRow.modelData.checked === true
         Accessible.onPressAction: rowArea.activate()
         Rectangle { anchors.centerIn: parent
             width: parent.width - 16; height: 1
-            color: Theme.hairline; visible: modelData.sep === true }
+            color: Theme.hairline; visible: deskMenuRow.modelData.sep === true }
         Rectangle { anchors.fill: parent; radius: 7
-            color: rowHover.hovered && !modelData.sep
+            color: rowHover.hovered && !deskMenuRow.modelData.sep
                    ? Theme.accent : "transparent" }
         HoverHandler { id: rowHover
-            onHoveredChanged: if (hovered && !modelData.sep)
-                win.deskSubMenu = modelData.submenu || "" }
-        GlassUI.GlassIcon { visible: !modelData.sep
+            onHoveredChanged: if (hovered && !deskMenuRow.modelData.sep)
+                win.deskSubMenu = deskMenuRow.modelData.submenu || "" }
+        GlassUI.GlassIcon { visible: !deskMenuRow.modelData.sep
             anchors.left: parent.left; anchors.leftMargin: 8
             anchors.verticalCenter: parent.verticalCenter
-            name: modelData.glyph || "more"; width: 15; height: 15
+            name: deskMenuRow.modelData.glyph || "more"; width: 15; height: 15
             color: rowHover.hovered ? "white" : Theme.text }
-        GlassUI.GlassIcon { visible: modelData.checked === true
+        GlassUI.GlassIcon { visible: deskMenuRow.modelData.checked === true
             anchors.left: parent.left; anchors.leftMargin: 24
             anchors.verticalCenter: parent.verticalCenter
             name: "check"; width: 11; height: 11
             color: rowHover.hovered ? "white" : Theme.accent }
-        Text { visible: !modelData.sep
+        Text { visible: !deskMenuRow.modelData.sep
             anchors.left: parent.left; anchors.leftMargin: 40
             anchors.right: parent.right; anchors.rightMargin: 24
             anchors.verticalCenter: parent.verticalCenter
-            elide: Text.ElideRight; text: modelData.label || ""
+            elide: Text.ElideRight; text: deskMenuRow.modelData.label || ""
             color: rowHover.hovered ? "white" : Theme.text
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
-        GlassUI.GlassIcon { visible: !!modelData.submenu
+        GlassUI.GlassIcon { visible: !!deskMenuRow.modelData.submenu
             anchors.right: parent.right; anchors.rightMargin: 8
             anchors.verticalCenter: parent.verticalCenter
             name: "chevron-right"; width: 12; height: 12
             color: rowHover.hovered ? "white" : Theme.muted }
         MouseArea { id: rowArea; anchors.fill: parent
-            enabled: !modelData.sep
+            enabled: !deskMenuRow.modelData.sep
             function activate() {
-                if (modelData.submenu) {
-                    win.deskSubMenu = modelData.submenu; return }
-                win.deskAction(modelData.action) }
+                if (deskMenuRow.modelData.submenu) {
+                    win.deskSubMenu = deskMenuRow.modelData.submenu; return }
+                win.deskAction(deskMenuRow.modelData.action) }
             onClicked: activate() } }
     MouseArea { anchors.fill: parent; z: 42
         visible: win.deskCtxOpen
@@ -841,34 +852,35 @@ Window {
     // fields / sliders / stepper / radios / checkboxes, all
     // live on the desktop icons and persisted.
     component DeskSlider: Item {
+        id: deskSlider
         property string label: ""
         property int value: 0
         property int minValue: 0
         property int maxValue: 100
         signal moved(int v)
         width: parent ? parent.width : 220; height: 34
-        Text { text: label; color: Theme.text
+        Text { text: deskSlider.label; color: Theme.text
                font.family: Theme.font; font.pixelSize: Theme.callout }
         Rectangle { id: track; anchors.bottom: parent.bottom
             width: parent.width; height: 4; radius: 2
             color: Theme.off
             Rectangle { height: parent.height; radius: 2
                 color: Theme.accent
-                width: parent.width * (value - minValue)
-                       / Math.max(1, maxValue - minValue) }
+                width: parent.width * (deskSlider.value - deskSlider.minValue)
+                       / Math.max(1, deskSlider.maxValue - deskSlider.minValue) }
             Rectangle { width: 16; height: 16; radius: 8
                 color: "white"; border.color: Theme.hairline
                 border.width: 1; anchors.verticalCenter: parent.verticalCenter
-                x: parent.width * (value - minValue)
-                   / Math.max(1, maxValue - minValue) - 8 }
+                x: parent.width * (deskSlider.value - deskSlider.minValue)
+                   / Math.max(1, deskSlider.maxValue - deskSlider.minValue) - 8 }
             MouseArea { anchors.fill: parent; anchors.margins: -8
                 onPressed: mouse => dragTo(mouse.x)
                 onPositionChanged: mouse => { if (pressed) dragTo(mouse.x) }
                 function dragTo(mx) {
                     var f = Math.max(0, Math.min(1,
                         (mx - 8) / Math.max(1, track.width)))
-                    moved(Math.round(minValue
-                          + f * (maxValue - minValue))) } } } }
+                    deskSlider.moved(Math.round(deskSlider.minValue
+                          + f * (deskSlider.maxValue - deskSlider.minValue))) } } } }
     GlassPanel { id: viewOpts; z: 45; visible: win.viewOptionsOpen
         width: 252; height: 356
         radius: 12; color: Theme.glassStrong
@@ -990,7 +1002,8 @@ Window {
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             Row { spacing: 16
                 Repeater { model: ["Bottom", "Right"]
-                    Item { required property string modelData
+                    Item { id: radioItem
+                        required property string modelData
                         width: radioRow.implicitWidth; height: 20
                     Row { id: radioRow; spacing: 6
                         Rectangle { width: 16; height: 16; radius: 8
@@ -1000,54 +1013,66 @@ Window {
                             Rectangle { anchors.centerIn: parent
                                 width: 8; height: 8; radius: 4
                                 color: Theme.accent
-                                visible: (modelData === "Right")
+                                visible: (radioItem.modelData === "Right")
                                          === win.deskLabelRight } }
-                        Text { text: modelData; color: Theme.text
+                        Text { text: radioItem.modelData
+                               color: Theme.text
                                anchors.verticalCenter: parent.verticalCenter
                                font.family: Theme.font
-                               font.pixelSize: Theme.callout }
-                        MouseArea { anchors.fill: parent
-                            Accessible.role: Accessible.RadioButton
-                            Accessible.name: "Label position " + modelData
-                            Accessible.checked: (modelData === "Right")
-                                                === win.deskLabelRight
-                            onClicked: {
-                                win.deskLabelRight = modelData === "Right"
-                                win.saveDeskPref("label-position",
-                                                 modelData) } } } } } }
+                               font.pixelSize: Theme.callout } }
+                    // Sibling of the Row, not a Row child: a fill
+                    // anchor inside Row is illegal ("Row will not
+                    // function", 4 warnings per delegate pair).
+                    MouseArea { anchors.fill: parent
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: "Label position "
+                                         + radioItem.modelData
+                        Accessible.checked:
+                            (radioItem.modelData === "Right")
+                            === win.deskLabelRight
+                        onClicked: {
+                            win.deskLabelRight =
+                                radioItem.modelData === "Right"
+                            win.saveDeskPref("label-position",
+                                             radioItem.modelData) } } } } }
             Repeater { model: [
                     { label: "Show item info", key: "show-info" },
                     { label: "Show icon preview", key: "show-preview" } ]
-                Item { required property var modelData
+                Item { id: checkItem
+                    required property var modelData
                     width: checkRow.implicitWidth; height: 20
-                    readonly property bool on: modelData.key === "show-info"
+                    readonly property bool on:
+                        checkItem.modelData.key === "show-info"
                         ? win.deskShowInfo : win.deskShowPreview
                 Row { id: checkRow; spacing: 8
                     Rectangle { width: 16; height: 16; radius: 4
                         anchors.verticalCenter: parent.verticalCenter
-                        color: checkRow.parent.on ? Theme.accent : "transparent"
+                        color: checkItem.on ? Theme.accent : "transparent"
                         border.color: Theme.muted; border.width: 1
                         GlassUI.GlassIcon { anchors.centerIn: parent
-                            visible: checkRow.parent.on
+                            visible: checkItem.on
                             name: "check"; width: 11; height: 11
                             color: "white" } }
-                    Text { text: modelData.label; color: Theme.text
+                    Text { text: checkItem.modelData.label
+                           color: Theme.text
                            anchors.verticalCenter: parent.verticalCenter
                            font.family: Theme.font
-                           font.pixelSize: Theme.callout }
-                    MouseArea { anchors.fill: parent
-                        Accessible.role: Accessible.CheckBox
-                        Accessible.name: modelData.label
-                        Accessible.checked: checkRow.parent.on
-                        onClicked: {
-                            if (modelData.key === "show-info") {
-                                win.deskShowInfo = !win.deskShowInfo
-                                win.saveDeskPref("show-info",
-                                                 win.deskShowInfo)
-                            } else {
-                                win.deskShowPreview = !win.deskShowPreview
-                                win.saveDeskPref("show-preview",
-                                                 win.deskShowPreview) } } } } } }
+                           font.pixelSize: Theme.callout } }
+                // Sibling of the Row (fill anchor inside Row is
+                // illegal, as the radio rows above).
+                MouseArea { anchors.fill: parent
+                    Accessible.role: Accessible.CheckBox
+                    Accessible.name: checkItem.modelData.label
+                    Accessible.checked: checkItem.on
+                    onClicked: {
+                        if (checkItem.modelData.key === "show-info") {
+                            win.deskShowInfo = !win.deskShowInfo
+                            win.saveDeskPref("show-info",
+                                             win.deskShowInfo)
+                        } else {
+                            win.deskShowPreview = !win.deskShowPreview
+                            win.saveDeskPref("show-preview",
+                                             win.deskShowPreview) } } } } }
         } }
 
 }

@@ -1,4 +1,13 @@
-pragma ComponentBehavior: Bound
+// NO pragma ComponentBehavior: Bound here (GlassWindow/GlassIcon
+// trap, glass-ui bdc695f): on Qt 6.4 a Loader cannot instantiate
+// ANY bound sourceComponent -- "Cannot instantiate bound
+// component outside its creation context", item stays null.
+// Under Bound the hero glass-ribbon Canvas
+// silently never existed. Unbound, Loader captures of id.*
+// work and delegates' required modelData/index still bind.
+// Accesses stay id-qualified; the captures are what qmllint
+// calls unqualified without Bound, so silence only that check.
+// qmllint disable unqualified
 import QtQuick
 import QtQml
 import QtQuick.Window
