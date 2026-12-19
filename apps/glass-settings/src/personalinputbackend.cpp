@@ -13,7 +13,9 @@
 #include <QSaveFile>
 #include <QSettings>
 #include <QStandardPaths>
+#include <QSysInfo>
 #include <QVector>
+#include <unistd.h>
 
 // See personalinputbackend.h for the store each row writes. The ini
 // helpers mirror SettingsBackend's (same files, same format) but are
@@ -570,6 +572,39 @@ static QFileInfo newestProof() {
         {QStringLiteral("proof-of-purchase*")}, QDir::Files,
         QDir::Time);
     return files.isEmpty() ? QFileInfo() : files.first();
+}
+// Shared personalisation store (QSettings GlassOS/glass-ui, the
+// file Backend.sharedGet/sharedSet and the shell watch).
+// customize/<key> is where the Personal/Input pref rows write.
+static QVariant sharedCustomize(const QString& key,
+                                const QVariant& fallback) {
+    return QSettings(QStringLiteral("GlassOS"),
+                     QStringLiteral("glass-ui"))
+        .value(QStringLiteral("customize/") + key, fallback);
+}
+// Password-manager picker value; the row's first option is the
+// default until the user picks otherwise.
+static QString autofillManager() {
+    return sharedCustomize(QStringLiteral("autofill-manager"),
+                           QStringLiteral("Glass Passwords"))
+        .toString();
+}
+// DMI serial, same source and placeholder filtering as
+// SettingsBackend::serialNumber (the warranty page's row).
+static QString deviceSerial() {
+    QFile f(sysRoot()
+            + QStringLiteral("/class/dmi/id/product_serial"));
+    const QString v = f.open(QIODevice::ReadOnly)
+        ? QString::fromUtf8(f.readAll()).trimmed() : QString();
+    if (v.isEmpty())
+        return QObject::tr("serial not readable");
+    const QString lower = v.toLower();
+    if (lower.contains(QStringLiteral("to be filled"))
+        || lower == QStringLiteral("none")
+        || lower == QStringLiteral("not specified")
+        || lower.contains(QStringLiteral("default string")))
+        return QObject::tr("serial not reported by firmware");
+    return QObject::tr("serial %1").arg(v);
 }
 static QString airplayUnitPath() {
     return configDir()
@@ -1505,6 +1540,28 @@ void PersonalInputBackend::readAll() {
                  "Care cover record")
                   .arg(proof.fileName())
             : tr("No proof of purchase on file");
+        // Check coverage / Repair: there is no Vision Care
+        // backend or service network to query, so these rows
+        // report exactly what is on this computer -- proof
+        // file, hostname, DMI serial -- and say so.
+        const QString device = tr("%1 · %2")
+            .arg(QSysInfo::machineHostName(), deviceSerial());
+        m_warrantyCheck = proof.exists()
+            ? tr("No Vision Care backend to check with · %1 · "
+                 "proof of purchase on file (%2); cover itself "
+                 "is not verified")
+                  .arg(device, proof.fileName())
+            : tr("No Vision Care backend to check with · %1 · "
+                 "no proof of purchase on file")
+                  .arg(device);
+        m_warrantyRepair = proof.exists()
+            ? tr("No Vision Care service network · for repair, "
+                 "give the seller or manufacturer %1 and the "
+                 "proof of purchase on file (%2)")
+                  .arg(device, proof.fileName())
+            : tr("No Vision Care service network · add a proof "
+                 "of purchase first; a repairer will ask for "
+                 "%1").arg(device);
         m_warrantyRemind = false;
         if (QFile::exists(warrantyUnit(QStringLiteral("timer")))) {
             QString out, err;
@@ -1568,6 +1625,107 @@ void PersonalInputBackend::readAll() {
                 out, err, 3000)
                 && out == QStringLiteral("enabled");
         }
+    }
+
+    // Target disk mode: USB device-mode (gadget) controllers
+    // the kernel exposes. Presence is named; no gadget is
+    // configured here, so a present controller is never
+    // claimed as a working target-disk mode.
+    {
+        const QDir udc(sysRoot() + QStringLiteral("/class/udc"));
+        const QStringList controllers = udc.exists()
+            ? udc.entryList(QDir::Dirs | QDir::NoDotAndDotDot,
+                            QDir::Name)
+            : QStringList();
+        m_targetDiskMode = controllers.isEmpty()
+            ? tr("No USB gadget controller found "
+                 "(/sys/class/udc) — this computer cannot be "
+                 "shared as an external disk")
+            : tr("USB gadget controller %1 present · target "
+                 "disk mode is not configured, so this disk is "
+                 "not shared")
+                  .arg(controllers.join(QStringLiteral(", ")));
+    }
+
+    // Set up AutoFill: summary of the choices above it, read
+    // back from the shared store (defaults are the rows' own:
+    // passkeys on, cards/contact off, codes deleted after use,
+    // Glass Passwords manager). Passwords itself is the real
+    // kwalletrc toggle read earlier.
+    {
+        auto onOff = [](bool on) {
+            return on ? QObject::tr("on") : QObject::tr("off");
+        };
+        m_autofillSummary =
+            tr("Manager: %1 · passwords %2 · passkeys %3 · "
+               "credit cards %4 · contact %5 · verification "
+               "codes: %6")
+                .arg(autofillManager(), onOff(m_walletFill),
+                     onOff(sharedCustomize(
+                               QStringLiteral("autofill-passkeys"),
+                               true).toBool()),
+                     onOff(sharedCustomize(
+                               QStringLiteral("autofill-cards"),
+                               false).toBool()),
+                     onOff(sharedCustomize(
+                               QStringLiteral("autofill-contact"),
+                               false).toBool()),
+                     sharedCustomize(
+                         QStringLiteral("autofill-codes"),
+                         QStringLiteral("Delete after use"))
+                         .toString());
+    }
+
+    // Share passwords: the vault is per-user; nothing is
+    // shared with family or groups. Other local accounts are
+    // counted from /etc/passwd so the row can say who else
+    // has an account here (uid >= 1000, nobody excluded).
+    {
+        QFile passwd(etcRoot() + QStringLiteral("/passwd"));
+        if (!passwd.open(QIODevice::ReadOnly)) {
+            m_passwordSharing =
+                tr("Per-user vault · passwords are not shared "
+                   "· local accounts could not be read "
+                   "(/etc/passwd)");
+        } else {
+            const uint me = static_cast<uint>(::getuid());
+            int others = 0;
+            for (const QString& line :
+                 QString::fromUtf8(passwd.readAll())
+                     .split(QLatin1Char('\n'),
+                            Qt::SkipEmptyParts)) {
+                const QStringList f = line.split(QLatin1Char(':'));
+                bool numeric = false;
+                const uint uid = f.size() > 2
+                    ? f.at(2).toUInt(&numeric) : 0;
+                if (numeric && uid >= 1000 && uid != 65534
+                    && uid != me)
+                    ++others;
+            }
+            m_passwordSharing = others == 0
+                ? tr("Per-user vault · passwords are not "
+                     "shared · no other local user accounts")
+                : tr("Per-user vault · passwords are not "
+                     "shared · %1 other local user account(s) "
+                     "have their own vault")
+                      .arg(others);
+        }
+    }
+
+    // Accessibility Shortcut: the shell panel is opened from
+    // Search ("Open Accessibility Shortcuts") or the menu-bar
+    // Accessibility icon when that Menu Bar row is on. There
+    // is no triple-press power key or Option-Command-F5
+    // binding in the shell, and the row detail says so.
+    {
+        const bool menuBarIcon = sharedCustomize(
+            QStringLiteral("menu-bar-accessibility-shortcuts"),
+            false).toBool();
+        m_accessibilityShortcut = menuBarIcon
+            ? tr("Menu-bar Accessibility icon, or Search › "
+                 "Open Accessibility Shortcuts")
+            : tr("Search › Open Accessibility Shortcuts · "
+                 "menu-bar icon is off (Menu Bar settings)");
     }
 }
 
@@ -2316,8 +2474,37 @@ void PersonalInputBackend::openPrinterAdmin() {
 
 void PersonalInputBackend::openPasswordManager() {
     m_error.clear(); m_status.clear();
-    // Encrypted import/export lives in the vault manager itself;
-    // Settings never reads or writes secret material.
+    // The Password manager picker (shared customize/
+    // autofill-manager) decides what opens here. Settings
+    // never reads or writes secret material; encrypted
+    // import/export lives in the manager itself.
+    const QString manager = autofillManager();
+    if (manager == QStringLiteral("Glass Passwords")) {
+        const QString path = QStandardPaths::findExecutable(
+            QStringLiteral("glass-passwords"));
+        if (path.isEmpty()) {
+            fail(tr("Password manager is set to Glass "
+                    "Passwords, but glass-passwords is not "
+                    "installed — install it or choose System "
+                    "keyring above."));
+            return;
+        }
+        if (!QProcess::startDetached(path, {})) {
+            fail(tr("Could not start glass-passwords."));
+            return;
+        }
+        m_status = tr("Opened Glass Passwords — your chosen "
+                      "password manager.");
+        emit changed();
+        return;
+    }
+    if (manager != QStringLiteral("System keyring")) {
+        fail(tr("Password manager is set to \"%1\", which is "
+                "not a choice Settings knows — pick Glass "
+                "Passwords or System keyring above.")
+                 .arg(manager));
+        return;
+    }
     for (const QString& exe : {QStringLiteral("kwalletmanager6"),
                                QStringLiteral("kwalletmanager5"),
                                QStringLiteral("seahorse"),
@@ -2328,14 +2515,16 @@ void PersonalInputBackend::openPasswordManager() {
             fail(tr("Could not start %1.").arg(exe));
             return;
         }
-        m_status = tr("Opened %1 — import and encrypted export "
-                      "are in its menus.").arg(exe);
+        m_status = tr("Opened %1 (system keyring) — import "
+                      "and encrypted export are in its menus.")
+                       .arg(exe);
         emit changed();
         return;
     }
-    fail(tr("No password vault manager is installed "
-            "(kwalletmanager, seahorse or gnome-secrets), so "
-            "there is nothing to import or export with."));
+    fail(tr("Password manager is set to System keyring, but "
+            "no keyring manager is installed (kwalletmanager, "
+            "seahorse or gnome-secrets), so there is nothing "
+            "to import or export with."));
 }
 
 // Shortcut categories -> kglobalshortcutsrc sections. A single-key
