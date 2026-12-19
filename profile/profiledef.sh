@@ -22,4 +22,5 @@ file_permissions=(
   ["/root"]="0:0:750"
   ["/root/customize_airootfs.sh"]="0:0:755"
   ["/usr/local/bin/glass-session"]="0:0:755"
+  ["/usr/local/bin/glass-session-shell"]="0:0:755"
 )
