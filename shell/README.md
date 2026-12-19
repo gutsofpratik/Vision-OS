@@ -442,3 +442,27 @@ locked. Verified: structural lint 22 files 0 errors; qmllint
 only the pre-existing unresolved-GlassShell-import warning
 class. Not compositor-proven: real pointer dwell on Arch still
 owed, as for the rest of the shell.
+
+Shell polishing next (Dec 19, 2026): every-corner audit of
+shadow/button/layout/broken icons. Broken-icon fixes: MenuBar
+custom Back/Undo/Redo and menu checkmarks were unicode glyphs
+(‹/↶/↷/✓, font-dependent, could render as tofu) -- now drawn
+SystemIcon glyphs (new undo/redo; chevron-left/check existed)
+with fixed 24x22 hit areas; Dock/Stack icon cells showed an
+empty hole while loading (plate now shows until Image.Ready);
+Wallpaper Stage recents had no broken-icon fallback at all
+(initial plate, Launcher/Dock parity). Shadow/button/layout:
+GlassPanel shadow layers now shrink their corner radius by
+their side inset so shadow corners share the panel corner
+centre; GlassEdge and NotificationCard gain the missing
+bottom rim shade (GlassPanel parity); PillButton press uses
+Theme.pressScale + pressedShade colour feedback; ToggleTile
+glyph circle gains GlassEdge; radius literals that exactly
+match tokens now read them (Dock radiusMedia, Search
+radiusCard, Launcher windowRadius, ControlCentre radius/
+radiusButton, Widgets radiusDock, NotificationCard
+radiusCapsule/radiusMedia). Verified: structural lint 23
+QML files 0 errors, no unicode glyphs left in shell/qml.
+Not verified here: qmllint/CMake/consumer harness (no Qt6
+moc/qmllint in sandbox) and compositor/VM look -- owed on
+Arch/VM, as for the rest of the shell.
