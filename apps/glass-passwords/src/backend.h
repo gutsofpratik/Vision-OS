@@ -36,7 +36,18 @@ public:
     Q_INVOKABLE bool unlock(const QString& pass);
     Q_INVOKABLE void lock();
     Q_INVOKABLE void addEntry(const QString& title, const QString& username,
-                              const QString& secret, const QString& notes);
+                              const QString& secret, const QString& notes,
+                              const QString& totpSecret = QString());
+    // Verification code for an entry: {code, secondsRemaining}
+    // or an empty map when the entry has no (valid) TOTP secret
+    // or the vault is locked. The secret itself never leaves
+    // through this call.
+    Q_INVOKABLE QVariantMap totpCode(const QString& id) const;
+    // Set/replace an entry's TOTP secret (base32 or otpauth://
+    // URL; empty clears it). Invalid input sets error and
+    // changes nothing. Returns success.
+    Q_INVOKABLE bool setEntryTotp(const QString& id,
+                                  const QString& totpSecret);
     Q_INVOKABLE void removeEntry(const QString& id);
     Q_INVOKABLE void restoreEntry(const QString& id);
     Q_INVOKABLE void purgeDeleted(const QString& id);
