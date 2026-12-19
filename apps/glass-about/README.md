@@ -40,3 +40,12 @@ Team 3 audit (2026-12-18): signed-in user falls back to passwd when
 USER/LOGNAME are unset (was blank/(unknown)); GPU scan matches
 card10+; Copy report only shows the check when the clipboard write
 actually happened; minimum window 860x560.
+
+Save report (Dec 19, 2026, app-depth pass): File > Save Report…,
+the toolbar save glyph, or Ctrl+S writes the same timestamped
+report Copy uses to Documents as "Vision OS System Report.txt"
+(next saves take "… 2.txt", … — an existing report is never
+overwritten, and a failed write removes its partial file). The
+toolbar status names the real path written, or the real error.
+Verified: tests/run-save-test.sh 6/6 PASS (plain name, same body
+as Copy, second save suffixed, first untouched).
