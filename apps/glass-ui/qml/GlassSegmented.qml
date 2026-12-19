@@ -111,32 +111,48 @@ Rectangle {
         if (label) {
             if (label.text !== seg.options[i].label)
                 label.text = seg.options[i].label
-            label.font.weight = item.selected
-                ? Font.DemiBold : Font.Normal
+            // Guarded assignments: _syncCells runs in bursts (resize,
+            // theme flip) and rewriting font.weight/opacity/width
+            // with the same value still invalidates text layout.
+            var weight = item.selected ? Font.DemiBold : Font.Normal
+            if (label.font.weight !== weight)
+                label.font.weight = weight
             // Measure after the weight is set: DemiBold is wider,
             // measuring first sized the selected cell too narrow.
             item.implicitCellWidth = label.implicitWidth + 22
             // Disabled labels stay legible (>= ~4.3:1 unselected,
             // >= ~5.6:1 selected) instead of a blanket 0.45 fade.
-            label.opacity = seg.enabled
+            var labelOpacity = seg.enabled
                 ? (item.selected ? 1 : 0.65)
                 : item.selected ? (Theme.dark ? 0.72 : 0.62)
                                 : (Theme.dark ? 0.58 : 0.55)
+            if (label.opacity !== labelOpacity)
+                label.opacity = labelOpacity
         }
         if (item.Accessible.name !== seg.options[i].label)
             item.Accessible.name = seg.options[i].label
-        item.Accessible.selected = item.selected
-        item.width = seg.equalWidths ? seg._cellWidth
-                                     : item.implicitCellWidth
-        if (label)
-            label.width = Math.max(0, item.width - 16)
+        if (item.Accessible.selected !== item.selected)
+            item.Accessible.selected = item.selected
+        var cellW = seg.equalWidths ? seg._cellWidth
+                                    : item.implicitCellWidth
+        if (item.width !== cellW)
+            item.width = cellW
+        if (label) {
+            var labelW = Math.max(0, item.width - 16)
+            if (label.width !== labelW)
+                label.width = labelW
+        }
         // Separator on the cell's left edge, hidden next to the
         // selected pill (mac segmented grammar).
         var divider = item.children[1]
         if (divider) {
-            divider.visible = i > 0 && !item.selected
-                              && i - 1 !== seg._index
-            divider.opacity = seg.enabled ? 1 : 0.5
+            var dividerVisible = i > 0 && !item.selected
+                                 && i - 1 !== seg._index
+            if (divider.visible !== dividerVisible)
+                divider.visible = dividerVisible
+            var dividerOpacity = seg.enabled ? 1 : 0.5
+            if (divider.opacity !== dividerOpacity)
+                divider.opacity = dividerOpacity
         }
         return item.implicitCellWidth
     }
@@ -181,11 +197,15 @@ Rectangle {
     function _syncHover() {
         var item = seg._hoverIndex >= 0
                  ? segRepeater.itemAt(seg._hoverIndex) : null
-        hoverWash.visible = !!item && seg.enabled && !seg._dragging
-                            && seg._hoverIndex !== seg._index
+        var washVisible = !!item && seg.enabled && !seg._dragging
+                          && seg._hoverIndex !== seg._index
+        if (hoverWash.visible !== washVisible)
+            hoverWash.visible = washVisible
         if (item) {
-            hoverWash.x = 4 + item.x
-            hoverWash.width = item.width
+            if (hoverWash.x !== 4 + item.x)
+                hoverWash.x = 4 + item.x
+            if (hoverWash.width !== item.width)
+                hoverWash.width = item.width
         }
     }
     function _indexAt(mx) {
@@ -235,7 +255,9 @@ Rectangle {
         border.width: 1
         border.color: Theme.hairline
         visible: seg._index >= 0
-        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
+        // No color Behavior: pill colour only flips on enabled/theme
+        // (rare, instant on mac like the track); the animation object
+        // sat idle in every segmented for its whole life.
     }
     Row {
         id: segRow

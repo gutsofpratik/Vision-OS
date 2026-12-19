@@ -47,7 +47,6 @@ Item {
            font.pixelSize: Theme.fontSize; elide: Text.ElideRight }
     Loader { // detail line built only when present (most rows have none)
         active: root.detail.length > 0
-        visible: active
         anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
         anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
         anchors.verticalCenter: parent.verticalCenter

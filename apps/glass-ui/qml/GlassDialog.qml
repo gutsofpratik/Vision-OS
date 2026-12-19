@@ -107,30 +107,29 @@ Item {
                             : root._shown ? Theme.dialogInMs : Theme.dialogOutMs
                     easing.type: Easing.OutCubic } }
                 Column { id: col; anchors.fill: parent; anchors.margins: 22; spacing: 10
-                    Loader {
-                        active: root.glyph.length > 0
-                        visible: active
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        sourceComponent: Rectangle {
+                    // Direct parts (visible toggles; Column ignores
+                    // invisible children): the dialog tree is already
+                    // built on first open, so inner Loaders for the
+                    // almost-always-present glyph/title/message were
+                    // three extra objects per dialog.
+                    Rectangle { visible: root.glyph.length > 0
+                            anchors.horizontalCenter: parent.horizontalCenter
                             width: 52; height: 52; radius: Theme.radiusCard
                             color: root.destructive ? Theme.danger : Theme.accent
                             border.color: Theme.hairline; border.width: 1
                             Text { anchors.centerIn: parent; text: root.glyph
                                    color: "white"; font.family: Theme.font
                                    font.pixelSize: 24; font.bold: true } }
-                    }
-                    Loader { active: root.title.length > 0; visible: active
-                           width: parent.width
-                           sourceComponent: Text { width: parent.width; wrapMode: Text.Wrap; text: root.title
+                    Text { visible: root.title.length > 0
+                           width: parent.width; wrapMode: Text.Wrap; text: root.title
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.title3; font.bold: true
-                           horizontalAlignment: Text.AlignHCenter } }
-                    Loader { active: root.message.length > 0; visible: active
-                           width: parent.width
-                           sourceComponent: Text { width: parent.width; wrapMode: Text.Wrap; text: root.message
+                           horizontalAlignment: Text.AlignHCenter }
+                    Text { visible: root.message.length > 0
+                           width: parent.width; wrapMode: Text.Wrap; text: root.message
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.25
-                           horizontalAlignment: Text.AlignHCenter } }
+                           horizontalAlignment: Text.AlignHCenter }
                     Item { width: 1; height: 4 }
                     // Equal-width buttons, centred as one group (mac alert grammar).
                     Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 10

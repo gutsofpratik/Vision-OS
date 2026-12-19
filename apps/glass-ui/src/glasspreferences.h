@@ -14,12 +14,16 @@ class GlassPreferences : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Prefs)
     QML_SINGLETON
-    Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY changed)
-    Q_PROPERTY(QString accent READ accent WRITE setAccent NOTIFY changed)
-    Q_PROPERTY(double glassAlpha READ glassAlpha WRITE setGlassAlpha NOTIFY changed)
-    Q_PROPERTY(bool reduceTransparency READ reduceTransparency WRITE setReduceTransparency NOTIFY changed)
-    Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY changed)
-    Q_PROPERTY(bool increaseContrast READ increaseContrast WRITE setIncreaseContrast NOTIFY changed)
+    // Per-property NOTIFY: one shared changed() made every Prefs
+    // binding re-evaluate on any single change (a glassAlpha drag
+    // repainted dark/accent/a11y readers per tick). changed() is
+    // still emitted for coarse listeners.
+    Q_PROPERTY(bool dark READ dark WRITE setDark NOTIFY darkChanged)
+    Q_PROPERTY(QString accent READ accent WRITE setAccent NOTIFY accentChanged)
+    Q_PROPERTY(double glassAlpha READ glassAlpha WRITE setGlassAlpha NOTIFY glassAlphaChanged)
+    Q_PROPERTY(bool reduceTransparency READ reduceTransparency WRITE setReduceTransparency NOTIFY reduceTransparencyChanged)
+    Q_PROPERTY(bool reduceMotion READ reduceMotion WRITE setReduceMotion NOTIFY reduceMotionChanged)
+    Q_PROPERTY(bool increaseContrast READ increaseContrast WRITE setIncreaseContrast NOTIFY increaseContrastChanged)
 public:
     explicit GlassPreferences(QObject* parent = nullptr);
     ~GlassPreferences() override;
@@ -32,7 +36,14 @@ public:
     void setDark(bool v); void setAccent(const QString& v);
     void setGlassAlpha(double v); void setReduceTransparency(bool v);
     void setReduceMotion(bool v); void setIncreaseContrast(bool v);
-signals: void changed();
+signals:
+    void changed();
+    void darkChanged();
+    void accentChanged();
+    void glassAlphaChanged();
+    void reduceTransparencyChanged();
+    void reduceMotionChanged();
+    void increaseContrastChanged();
 private:
     void save(quint32 keyBit); // coalesced: schedules writeNow()
     void writeNow();

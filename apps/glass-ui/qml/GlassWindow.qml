@@ -69,6 +69,10 @@ Window {
     readonly property bool isMaximised: win.visibility === Window.Maximized
     readonly property bool isFullScreen: win.visibility === Window.FullScreen
     readonly property bool chromeActive: !win.isMaximised && !win.isFullScreen
+    // One radius binding shared by body/sheen/frame (was three
+    // identical chromeActive ternaries re-evaluating per toggle).
+    readonly property int _chromeRadius: win.chromeActive
+                                        ? Theme.windowRadius : 0
     // Menu-bar compatibility layer: this window publishes itself to the
     // shell menu bar on activation (app name + menus + back/undo), no
     // per-app wiring. Set appId/appName/appMenus to customise; standard
@@ -99,15 +103,28 @@ Window {
     property bool _publishQueued: false
     property var _menusRef: null
     property string _menusJson: ""
+    // Derived id/name cached by their inputs: canUndo flips while
+    // typing republish per frame, and the slug regex + lowercase
+    // ran on every one of those publishes for an unchanged title.
+    property string _idCacheKey: "\0"
+    property string _idCache: ""
+    property string _nameCache: ""
     function _publishMenu() {
         if (win._publishQueued) return
         win._publishQueued = true
         Qt.callLater(function() {
             win._publishQueued = false
             if (!win.active) return
-            var id = win.appId !== "" ? win.appId
-                   : "org.glassos." + (win.title || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
-            var name = win.appName !== "" ? win.appName : (win.title || "App")
+            var key = win.appId + "\n" + win.appName + "\n" + win.title
+            if (win._idCacheKey !== key) {
+                win._idCacheKey = key
+                win._idCache = win.appId !== "" ? win.appId
+                    : "org.glassos." + (win.title || "app").toLowerCase().replace(/[^a-z0-9]+/g, "-")
+                win._nameCache = win.appName !== "" ? win.appName
+                                                    : (win.title || "App")
+            }
+            var id = win._idCache
+            var name = win._nameCache
             if (win._menusRef !== win.appMenus) {
                 win._menusRef = win.appMenus
                 win._menusJson = win.appMenus ? JSON.stringify(win.appMenus) : ""
@@ -389,7 +406,7 @@ Window {
 
     // --- Liquid Glass body: translucent, wallpaper through -------------
     Rectangle { anchors.fill: parent; z: -10
-        radius: win.chromeActive ? Theme.windowRadius : 0
+        radius: win._chromeRadius
         gradient: Gradient { GradientStop { position: 0; color: Theme.windowBodyTop }
             GradientStop { position: 0.18; color: Theme.windowBody }
             GradientStop { position: 1; color: Theme.windowBody } } }
@@ -398,14 +415,14 @@ Window {
     Loader { anchors.fill: parent; z: -9
         active: !Theme.reduceTransparency
         sourceComponent: Rectangle {
-            radius: win.chromeActive ? Theme.windowRadius : 0
+            radius: win._chromeRadius
             gradient: Gradient { orientation: Gradient.Horizontal
                 GradientStop { position: 0; color: Theme.windowSheen }
                 GradientStop { position: 0.45; color: "transparent" } } } }
     // --- Rounded corners + hairline + inner shade (normal state) -------
     Rectangle {
         anchors.fill: parent; z: 99990; color: "transparent"
-        radius: win.chromeActive ? Theme.windowRadius : 0
+        radius: win._chromeRadius
         border.color: win.active ? Theme.hairline : Theme.separator
         border.width: win.chromeActive ? 1 : 0
         // No radius Behavior: border width already snaps with
@@ -496,14 +513,14 @@ Window {
         sourceComponent: Rectangle {
         width: controlsRow.implicitWidth + 12; height: 32; radius: 16
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
-        Loader { active: !Theme.reduceTransparency
+        // Specular strip: direct rect (Loader+rect was two objects
+        // for one strip; invisible under Reduce Transparency).
+        Rectangle { visible: !Theme.reduceTransparency
                     anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
                     anchors.leftMargin: Theme.specularInset
                     anchors.rightMargin: Theme.specularInset
-                    height: 1
-                    sourceComponent: Rectangle { anchors.fill: parent
-                    radius: 0.5; color: Theme.specular } }
+                    height: 1; radius: 0.5; color: Theme.specular }
         Row { id: controlsRow; anchors.centerIn: parent; spacing: 2
             Repeater {
                 // Static model: embedding win.canBack/canUndo/canRedo

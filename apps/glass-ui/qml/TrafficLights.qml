@@ -115,7 +115,7 @@ Row {
                    sourceComponent: Text { text: dot.modelData.g
                    color: Qt.rgba(0, 0, 0, 0.55)
                    font.family: Theme.font; font.pixelSize: 9; font.bold: true } }
-            MouseArea { id: area; anchors.fill: parent; hoverEnabled: true
+            MouseArea { id: area; anchors.fill: parent // no hoverEnabled: containsMouse unused, cluster HoverHandler owns hover
                 enabled: dot.dotEnabled
                 property bool menuOpened: false
                 onPressed: menuOpened = false
@@ -180,7 +180,7 @@ Row {
             sourceComponent: GlassIcon {
                 anchors.fill: parent; name: "expand"; color: "white" }
         }
-        MouseArea { id: fsArea; anchors.fill: parent; hoverEnabled: true
+        MouseArea { id: fsArea; anchors.fill: parent // no hoverEnabled (see dot MouseArea)
             enabled: root.fullScreenEnabled
             onClicked: {
                 root.fullScreenClicked()

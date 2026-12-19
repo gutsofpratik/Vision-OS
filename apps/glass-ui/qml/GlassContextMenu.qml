@@ -219,14 +219,15 @@ Item {
                         sourceComponent: Rectangle {
                             anchors.fill: parent; color: Theme.hairline }
                     }
-                    Rectangle { // hover / keyboard highlight
-                        visible: !row.modelData.separator
+                    Rectangle { // hover / keyboard highlight: only the
+                        // current row's rect is visible at all (every
+                        // row used to render a transparent rect).
+                        visible: row.enabledRow
+                                 && root.currentIndex === row.index
                         anchors.fill: parent
                         anchors.leftMargin: 5; anchors.rightMargin: 5
-                        anchors.topMargin: 0; anchors.bottomMargin: 0
                         radius: 6
-                        color: (row.enabledRow && root.currentIndex === row.index)
-                               ? Theme.accent : "transparent"
+                        color: Theme.accent
                     }
                     Loader { // checkmark, drawn never unicode
                         active: !!row.modelData.checked

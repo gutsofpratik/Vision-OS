@@ -10,6 +10,11 @@ Rectangle {
     // content surfaces, and Settings carries dozens -- each paid
     // four overlay rects + two gradients for an invisible sheen.
     property bool edgeOverlays: true
+    // Rim geometry cached once: four margin bindings + two radius
+    // bindings each recomputed the same Math.max per radius change.
+    readonly property real _rimInset:
+        Math.max(Theme.specularInset, root.radius) - 1
+    readonly property real _innerRadius: Math.max(0, root.radius - 1)
     color: Theme.glass; radius: Theme.radius
     border.color: Theme.hairline; border.width: 1
     // Edge overlays exist only when transparency is on: under Reduce
@@ -22,7 +27,7 @@ Rectangle {
         // panel); rim strips anchor to it, 1px inside the panel.
         sourceComponent: Rectangle {
             anchors.fill: parent; anchors.margins: 1
-            radius: Math.max(0, root.radius - 1)
+            radius: root._innerRadius
             gradient: Gradient {
                 GradientStop { position: 0.0
                     color: Theme.glassSheenTop }
@@ -31,13 +36,13 @@ Rectangle {
                     color: Theme.glassShadeBottom }
             }
             Rectangle { anchors.fill: parent
-                                radius: Math.max(0, root.radius - 1)
+                                radius: root._innerRadius
                 color: "transparent"
                 border.width: 1; border.color: Theme.innerGlow }
             Rectangle { anchors.top: parent.top
                 anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: Math.max(Theme.specularInset, root.radius) - 1
-                anchors.rightMargin: Math.max(Theme.specularInset, root.radius) - 1
+                anchors.leftMargin: root._rimInset
+                anchors.rightMargin: root._rimInset
                 height: Theme.hairlineWidth
                 z: 999
                 gradient: Gradient {
@@ -49,8 +54,8 @@ Rectangle {
                 } }
             Rectangle { anchors.bottom: parent.bottom
                 anchors.left: parent.left; anchors.right: parent.right
-                anchors.leftMargin: Math.max(Theme.specularInset, root.radius) - 1
-                anchors.rightMargin: Math.max(Theme.specularInset, root.radius) - 1
+                anchors.leftMargin: root._rimInset
+                anchors.rightMargin: root._rimInset
                 height: Theme.hairlineWidth
                 z: 999
                 gradient: Gradient {

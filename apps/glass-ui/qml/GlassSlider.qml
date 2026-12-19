@@ -94,6 +94,10 @@ Item {
             slider._spring.setTarget(v)
         }
     }
+    // Suffix/decimals are part of the cached string: refresh it
+    // when they change, not only when the value moves.
+    onSuffixChanged: slider._a11yText = slider._format(slider.value)
+    onDecimalsChanged: slider._a11yText = slider._format(slider.value)
     onValueChanged: {
         var t = slider._format(slider.value)
         if (t !== slider._a11yText) slider._a11yText = t
@@ -201,7 +205,9 @@ Item {
             Text {
                 id: bubbleText
                 anchors.centerIn: parent
-                text: slider._format(slider.value)
+                // Cached string (same text): _format ran a second
+                // time per drag tick here on top of onValueChanged.
+                text: slider._a11yText
                 color: Theme.text
                 font.family: Theme.font
                 font.pixelSize: Theme.subhead
@@ -264,6 +270,12 @@ Item {
         var v = slider.from + frac * slider._range
         // Magnetic detents: snap within 3 px, break free past 6 px
         // (hysteresis so hovering on a detent never flickers).
+        // Detent math only when detents exist: most sliders have
+        // none and paid pxPerUnit + isNaN checks per drag tick.
+        if (slider.detents.length === 0) {
+            slider._setValue(v, true)
+            return
+        }
         var pxPerUnit = (slider.width - 20) / Math.max(1e-9, slider._range)
         if (!isNaN(slider._detentHeld)) {
             if (Math.abs(v - slider._detentHeld) * pxPerUnit > 6)

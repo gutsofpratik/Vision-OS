@@ -4,12 +4,10 @@
 #include <QGuiApplication>
 
 GlassAppMenu::GlassAppMenu(QObject* parent) : QObject(parent) {
-    QDBusConnection::sessionBus().connect(
-        QStringLiteral("org.glassos.ShellMenu"),
-        QStringLiteral("/org/glassos/ShellMenu"),
-        QStringLiteral("org.glassos.ShellMenu"),
-        QStringLiteral("ActionInvoked"), this,
-        SLOT(onShellAction(QString,QString)));
+    // No D-Bus hookup here: the singleton is created when QML first
+    // references it, but shell actions can only arrive after this
+    // app publishes itself -- connect lazily in publishFocused so
+    // a never-publishing process pays no session-bus match rule.
 }
 GlassAppMenu::~GlassAppMenu() = default;
 
@@ -31,6 +29,15 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
             && canBack == m_lastBack && canUndo == m_lastUndo
             && canRedo == m_lastRedo)
         return; // identical payload: no D-Bus, no signal storm
+    if (!m_connected) {
+        m_connected = true;
+        QDBusConnection::sessionBus().connect(
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("/org/glassos/ShellMenu"),
+            QStringLiteral("org.glassos.ShellMenu"),
+            QStringLiteral("ActionInvoked"), this,
+            SLOT(onShellAction(QString,QString)));
+    }
     const bool identityChanged = appId != m_appId || appName != m_appName;
     m_appId = appId; m_appName = appName;
     m_lastTitle = title; m_lastMenus = menusJson;

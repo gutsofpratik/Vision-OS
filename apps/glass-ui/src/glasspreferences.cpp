@@ -34,6 +34,15 @@ GlassPreferences::~GlassPreferences() { if (m_dirtyKeys) writeNow(); }
 // the last change; changed() still emits immediately for live repaint.
 void GlassPreferences::save(quint32 keyBit) {
     m_dirtyKeys |= keyBit;
+    switch (keyBit) {
+    case 1: emit darkChanged(); break;
+    case 2: emit accentChanged(); break;
+    case 4: emit glassAlphaChanged(); break;
+    case 8: emit reduceTransparencyChanged(); break;
+    case 16: emit reduceMotionChanged(); break;
+    case 32: emit increaseContrastChanged(); break;
+    default: break;
+    }
     emit changed();
     if (!m_saveTimer) {
         m_saveTimer = new QTimer(this);

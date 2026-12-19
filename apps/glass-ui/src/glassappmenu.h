@@ -47,5 +47,7 @@ private:
     QString m_lastTitle, m_lastMenus;
     bool m_lastBack = false, m_lastUndo = false, m_lastRedo = false;
     bool m_published = false;
+    bool m_connected = false; // ActionInvoked hookup deferred to
+                              // first publish (see .cpp)
     QDBusInterface* shell();
 };
