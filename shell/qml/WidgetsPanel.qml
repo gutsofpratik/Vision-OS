@@ -523,6 +523,7 @@ Window {
                                                     width: parent.width
                                                            * Math.max(0, System.battery) / 100
                                                     Behavior on width {
+                                                        enabled: !Theme.reduceMotion
                                                         SpringAnimation {
                                                             spring: Theme.springPanel
                                                             damping: Theme.springDamping
