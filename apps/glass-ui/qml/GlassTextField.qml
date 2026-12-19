@@ -19,13 +19,17 @@ Rectangle {
     TextInput { id: input; anchors.fill: parent; anchors.leftMargin: Theme.space10; anchors.rightMargin: Theme.space10
                 verticalAlignment: TextInput.AlignVCenter; clip: true
                 color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
+                selectionColor: Theme.selection
+                selectedTextColor: Theme.text
                 onAccepted: root.accepted() }
     // Placeholder is a plain Text toggled by visible: the Loader
     // version destroyed/recreated it on every empty<->typed flip
     // (search fields hit that per clear), for one Text object.
     Text { visible: input.text.length === 0 && root.placeholder.length > 0
            anchors.left: parent.left; anchors.leftMargin: Theme.space10
+           anchors.right: parent.right; anchors.rightMargin: Theme.space10
            anchors.verticalCenter: parent.verticalCenter
+           elide: Text.ElideRight
            text: root.placeholder
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.fontSize }
 }

@@ -10,6 +10,8 @@ Rectangle {
     property bool selected: false; property string badge: ""
     signal clicked()
     readonly property bool isSidebarItem: true
+    readonly property bool _hasIcon: root.icon.length > 0
+    readonly property bool _hasBadge: root.badge.length > 0
     // Right-click for GlassContextMenu call sites; x/y are window
     // coordinates, ready for menu.openAt(x, y). Left click unchanged.
     signal rightClicked(real x, real y)
@@ -52,16 +54,15 @@ Rectangle {
     }
     Keys.onReturnPressed: root.clicked()
     Keys.onEnterPressed: root.clicked()
-    Loader { // focus ring, built only while focused
-        anchors.fill: parent
-        active: root.activeFocus
-        sourceComponent: Rectangle { radius: root.radius; color: "transparent"
+    // Focus ring direct rect: Loader creation on focus added a
+    // frame of latency to keyboard navigation for one rectangle.
+    Rectangle { anchors.fill: parent; visible: root.activeFocus
+                radius: root.radius; color: "transparent"
                 border.width: 2; border.color: Theme.accent }
-    }
     // Icon Loader-gated: icon-less rows (section-like entries,
     // plain lists) carried the whole GlassIcon tree (Image + two
     // Loaders) invisible. Loader only exists when an icon does.
-    Loader { active: root.icon.length > 0
+    Loader { active: root._hasIcon
         anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
         anchors.verticalCenter: parent.verticalCenter
         width: Theme.sidebarGlyph; height: Theme.sidebarGlyph
@@ -70,12 +71,12 @@ Rectangle {
             weight: root.selected ? "fill" : "bold"
             color: root.selected ? Theme.text : Theme.muted } }
     Text { anchors.left: parent.left
-           anchors.leftMargin: root.icon.length > 0 ? Theme.sidebarLabelX : Theme.space10
+           anchors.leftMargin: root._hasIcon ? Theme.sidebarLabelX : Theme.space10
            anchors.right: parent.right
            // Reserve exactly the badge's width (+gap) when present;
            // the old fixed 28px elided labels early with no badge
            // and let a long badge overlap the label.
-           anchors.rightMargin: root.badge.length > 0
+           anchors.rightMargin: root._hasBadge
                                 ? badgeLoader.width
                                   + Theme.space10 + Theme.space8
                                 : Theme.space10
@@ -86,7 +87,7 @@ Rectangle {
            font.weight: root.selected ? Font.DemiBold : Font.Normal }
     // Badge Loader-gated likewise: most sidebar rows have no badge
     // and carried an invisible Text (font/layout) for nothing.
-    Loader { id: badgeLoader; active: root.badge.length > 0
+    Loader { id: badgeLoader; active: root._hasBadge
         anchors.right: parent.right
         anchors.rightMargin: Theme.space10; anchors.verticalCenter: parent.verticalCenter
         width: active ? Math.min(implicitWidth, 64) : 0

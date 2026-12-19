@@ -54,7 +54,8 @@ int main(int argc, char* argv[]) {
     // Same-folder sources: bare names for every format.
     for (const QString& ext : {QStringLiteral("zip"),
                                QStringLiteral("7z"),
-                               QStringLiteral("tar.gz")}) {
+                               QStringLiteral("tar.gz"),
+                               QStringLiteral("tar.zst")}) {
         QStringList entries = createAndList(
             arc, root + "/same." + ext,
             {root + "/docs/report.txt", root + "/docs/sub"});
@@ -130,6 +131,10 @@ int main(int argc, char* argv[]) {
               "zip: duplicate source deduplicated ("
                   + entries.join(",") + ")");
     }
+
+    check(arc.isArchivePath(root + "/x.tar.zst")
+              && arc.isArchivePath(root + "/x.tzst"),
+          "tar.zst/tzst recognised as archives");
 
     std::printf("%s (%d failure(s))\n",
                 failures == 0 ? "ALL PASS" : "FAILURES", failures);

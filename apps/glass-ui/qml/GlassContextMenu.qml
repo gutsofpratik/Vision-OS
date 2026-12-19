@@ -192,7 +192,8 @@ Item {
                 transformOrigin: root._panelOrigin
                 Behavior on opacity { NumberAnimation { duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs : root._shown ? Theme.menuInMs : Theme.menuOutMs
                                                        easing.type: Easing.OutCubic } }
-                Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : root._shown ? Theme.menuInMs : Theme.menuOutMs
+                Behavior on scale { enabled: !Theme.reduceMotion
+                                                     NumberAnimation { duration: root._shown ? Theme.menuInMs : Theme.menuOutMs
                                                      easing.type: Easing.OutCubic } }
                 Column {
             anchors.fill: parent; anchors.topMargin: 6; anchors.bottomMargin: 6
@@ -245,7 +246,7 @@ Item {
                             anchors.fill: parent
                             name: "check"
                             color: root.currentIndex === row.index
-                                   ? "white" : Theme.text
+                                   ? Theme.accentInk : Theme.text
                         }
                     }
                     Loader { // glyph column (optional, muted, fixed width)
@@ -259,7 +260,7 @@ Item {
                             font.pixelSize: Theme.subhead
                             opacity: row.enabledRow ? 1 : 0.6
                             color: root.currentIndex === row.index
-                                   && row.enabledRow ? "white" : Theme.muted
+                                   && row.enabledRow ? Theme.accentInk : Theme.muted
                         }
                     }
                     Text {
@@ -274,7 +275,7 @@ Item {
                         font.family: Theme.font; font.pixelSize: Theme.fontSize
                         opacity: row.enabledRow ? 1 : 0.6
                         color: root.currentIndex === row.index && row.enabledRow
-                               ? "white"
+                               ? Theme.accentInk
                                : (row.modelData.danger ? Theme.danger : Theme.text)
                     }
                     Loader { id: tailLoader // shortcut / why-disabled
@@ -287,7 +288,7 @@ Item {
                             font.pixelSize: Theme.callout
                             opacity: row.enabledRow ? 1 : 0.85
                             color: root.currentIndex === row.index
-                                   && row.enabledRow ? "white" : Theme.muted
+                                   && row.enabledRow ? Theme.accentInk : Theme.muted
                         }
                     }
                     MouseArea {

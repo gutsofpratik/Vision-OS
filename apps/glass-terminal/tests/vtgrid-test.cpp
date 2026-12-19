@@ -1101,9 +1101,10 @@ int main(int argc, char** argv) {
         check(g.cursorCol() == 2, "soft hyphen keeps its cell");
     }
 
-    // DCS/APC/SOS/PM strings are consumed whole: sixel/kitty
-    // placements reserve a labelled placeholder area, queries
-    // are answered honestly, payloads never spew as text.
+    // DCS/APC/SOS/PM strings are consumed whole: sixel and
+    // kitty raw placements render as half-block cells, kitty
+    // PNG keeps the labelled placeholder, queries are answered
+    // honestly, payloads never spew as text.
     {
         VtGrid g(40, 10);
         g.setCellPixelSize(8, 16);
@@ -1111,40 +1112,64 @@ int main(int argc, char** argv) {
         g.feed("\x1bP0;0;0q\"1;1;80;32#0;2;100;0;0~~~~\x1b\\");
         g.feed("after");
         const QStringList ls = g.plainText().split(QLatin1Char('\n'));
-        check(ls.size() > 3 && ls[1].startsWith(
-                  QStringLiteral("[sixel 80x32]"))
+        check(ls.size() > 3
+                  && ls[1].contains(QStringLiteral("\u2580"))
                   && ls[3] == QStringLiteral("after")
-                  && !g.plainText().contains(QStringLiteral("~~~~")),
-              "sixel reserves placeholder rows, cursor below");
+                  && !g.plainText().contains(QStringLiteral("~~~~"))
+                  && g.richText("#fff", "#000")
+                         .contains(QStringLiteral("#ff0000")),
+              "sixel renders half-blocks in palette colour, "
+              "cursor below");
         VtGrid e(40, 10);
         e.setCellPixelSize(8, 16);
         e.feed(QByteArray("\x1bPq") + QByteArray(80, '~')
                + "-" + QByteArray(80, '~') + "\x1b\\");
-        check(e.plainText().startsWith(
-                  QStringLiteral("[sixel 80x12]")),
-              "sixel size estimated without raster attributes");
+        check(e.plainText().contains(QStringLiteral("\u2580")),
+              "sixel without raster attributes still renders");
         VtGrid k(40, 10);
         k.feed("\x1b_Gi=31,a=q,t=d,f=24;AAAA\x1b\\");
         auto ev = k.takeEvents();
         check(ev.responses.size() == 1
-                  && ev.responses[0].contains("i=31")
-                  && ev.responses[0].contains("ENOTSUPPORTED")
+                  && ev.responses[0].contains("i=31;OK")
                   && k.plainText().isEmpty(),
-              "kitty query answered ENOTSUPPORTED, nothing drawn");
-        k.feed("\x1b_Ga=T,c=5,r=2,s=40,v=32;payload\x1b\\x");
+              "kitty raw query answered OK, nothing drawn");
+        // 2x2 RGB: red green / blue white, in 2x1 cells.
+        const QByteArray rgb = QByteArray(
+            "\xff\x00\x00\x00\xff\x00"
+            "\x00\x00\xff\xff\xff\xff", 12);
+        k.feed("\x1b_Ga=T,c=2,r=1,s=2,v=2,f=24;"
+               + rgb.toBase64() + "\x1b\\x");
         const QStringList kl = k.plainText().split(QLatin1Char('\n'));
-        check(kl.size() > 2
-                  && kl[0].startsWith(QStringLiteral("[image 40x32]"))
-                  && kl[2] == QStringLiteral("x"),
-              "kitty placement reserves its cell area");
+        check(kl.size() > 1
+                  && kl[0].startsWith(QStringLiteral("\u2580\u2580"))
+                  && kl[1] == QStringLiteral("x")
+                  && k.richText("#fff", "#000")
+                         .contains(QStringLiteral("#ff0000"))
+                  && k.richText("#fff", "#000")
+                         .contains(QStringLiteral("#0000ff")),
+              "kitty raw RGB renders half-blocks with fg/bg");
+        // PNG payload: labelled placeholder + honest reply.
+        VtGrid png(40, 10);
+        png.feed("\x1b_Gi=7,a=T,c=5,r=2,s=40,v=32,f=100;"
+                 "iVBORw0KGgo=\x1b\\");
+        ev = png.takeEvents();
+        check(png.plainText().startsWith(
+                  QStringLiteral("[image 40x32]"))
+                  && ev.responses.size() == 1
+                  && ev.responses[0].contains("ENOTSUPPORTED"),
+              "kitty PNG keeps placeholder, ENOTSUPPORTED");
         VtGrid ch(40, 10);
-        ch.feed("\x1b_Ga=T,c=4,r=1,s=32,v=16,m=1;AAAA\x1b\\");
+        const QByteArray chunkRgb(32 * 16 * 3, '\x7f');
+        const QByteArray chunkB64 = chunkRgb.toBase64();
+        ch.feed("\x1b_Ga=T,c=4,r=1,s=32,v=16,f=24,m=1;"
+                + chunkB64.left(100) + "\x1b\\");
         check(ch.plainText().isEmpty(),
               "kitty first chunk places nothing yet");
-        ch.feed("\x1b_Gm=0;BBBB\x1b\\");
-        check(ch.plainText().startsWith(
-                  QStringLiteral("[image 32x16]")),
-              "kitty final chunk places with first-chunk size");
+        ch.feed("\x1b_Gm=0;" + chunkB64.mid(100) + "\x1b\\");
+        check(ch.plainText().contains(QStringLiteral("\u2580"))
+                  && ch.richText("#fff", "#000")
+                         .contains(QStringLiteral("#7f7f7f")),
+              "kitty chunked raw renders on the final chunk");
         VtGrid s(40, 6);
         s.feed("\x1bXgarbage\x1b\\" "ok");
         s.feed("\x1b^more\x1b\\");
@@ -1156,16 +1181,16 @@ int main(int argc, char** argv) {
         sp.feed("\x1bPq\"1;1;16;16");
         sp.feed("~~~~\x1b");
         sp.feed("\\done");
-        check(sp.plainText().contains(QStringLiteral("[sixel 16x16]"))
+        check(sp.plainText().contains(QStringLiteral("\u2580"))
                   && sp.plainText().contains(QStringLiteral("done")),
-              "sixel split across feeds still places");
+              "sixel split across feeds still renders");
         VtGrid ab(40, 6);
         ab.feed("\x1bPq~~~~\x18ok"); // CAN aborts the string
         check(ab.plainText() == QStringLiteral("ok"),
               "CAN aborts a DCS string without placing");
     }
 
-    // Device reports: DA (no sixel attribute), DSR cursor
+    // Device reports: DA (sixel attribute), DSR cursor
     // position, window size in chars and pixels.
     {
         VtGrid g(40, 6);
@@ -1173,8 +1198,8 @@ int main(int argc, char** argv) {
         g.feed("ab\x1b[c");
         auto ev = g.takeEvents();
         check(ev.responses.size() == 1
-                  && ev.responses[0] == QByteArray("\x1b[?62;22c"),
-              "DA1 answers VT220+colour, no sixel claim");
+                  && ev.responses[0] == QByteArray("\x1b[?62;4;22c"),
+              "DA1 answers VT220+colour+sixel");
         g.feed("\x1b[6n\x1b[18t\x1b[16t\x1b[14t");
         ev = g.takeEvents();
         check(ev.responses.size() == 4

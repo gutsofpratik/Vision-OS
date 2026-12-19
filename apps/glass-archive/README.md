@@ -277,3 +277,11 @@ parent is stripped; prior setuid/world-writable/skip cases
 unchanged). Still missing: nothing from the permission-strip
 line — group-writable, sticky and exec bits are still restored
 as recorded, by design.
+
+tar.zst (Dec 19, 2026, app-depth chunk): .tar.zst/.tzst are
+recognised archives; list/extract/verify ride tar's
+auto-detection, create uses the --zstd filter (a tar built
+without zstd fails the job with tar's own error). The format
+picker in QML does not offer it yet — typing the extension
+works. Verified: tests/run-create-test.sh (tar.zst in the
+same-folder format matrix + isArchivePath checks).

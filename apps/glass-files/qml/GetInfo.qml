@@ -58,7 +58,7 @@ GlassPanel {
                    text: root.info["perm" + permRow.cap + "Label"] || "—"
                    color: Theme.text; font.family: Theme.font
                    font.pixelSize: Theme.subhead; elide: Text.ElideRight } }
-        Row { x: 82; spacing: 6
+        Flow { x: 82; width: parent.width - 82; spacing: 6
             Repeater { model: [["read", qsTr("Read")],
                                ["write", qsTr("Write")],
                                ["execute", qsTr("Execute")]]
@@ -116,6 +116,9 @@ GlassPanel {
     component AclRow: Column {
         id: aclRow
         property var entry: ({})
+        // "access" edits this item; "default" edits what new
+        // items in this folder inherit.
+        property string scope: "access"
         width: parent ? parent.width : 232; spacing: 4
         Row { width: parent.width; spacing: 8
             Text { width: 74; text: aclRow.entry.label || ""
@@ -128,7 +131,7 @@ GlassPanel {
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.caption
                    elide: Text.ElideRight } }
-        Row { x: 82; spacing: 6
+        Flow { x: 82; width: parent.width - 82; spacing: 6
             Repeater { model: [["read", qsTr("Read"), 4],
                                ["write", qsTr("Write"), 2],
                                ["execute", qsTr("Execute"), 1]]
@@ -141,15 +144,21 @@ GlassPanel {
                     Keys.onSpacePressed: aclChip.toggle()
                     Keys.onReturnPressed: aclChip.toggle()
                     function toggle() {
-                        if (root.info.canEditPermissions === true)
+                        if (root.info.canEditPermissions !== true)
+                            return
+                        var perms = aclChip.on
+                            ? aclRow.entry.perms
+                                  & ~aclChip.modelData[2]
+                            : aclRow.entry.perms
+                                  | aclChip.modelData[2]
+                        if (aclRow.scope === "default")
+                            root.model.setDefaultAclEntryForRow(
+                                root.row, aclRow.entry.tag,
+                                aclRow.entry.id, perms)
+                        else
                             root.model.setAclEntryForRow(
                                 root.row, aclRow.entry.tag,
-                                aclRow.entry.id,
-                                aclChip.on
-                                    ? aclRow.entry.perms
-                                          & ~aclChip.modelData[2]
-                                    : aclRow.entry.perms
-                                          | aclChip.modelData[2]) }
+                                aclRow.entry.id, perms) }
                     width: aclText.implicitWidth + 18; height: 22
                     radius: 11
                     opacity: root.info.canEditPermissions === true ? 1 : 0.45
@@ -176,9 +185,15 @@ GlassPanel {
             GlassButton { visible: aclRow.entry.removable === true
                           label: qsTr("Remove"); danger: true
                           enabled: root.info.canEditPermissions === true
-                          onClicked: root.model.removeAclEntryForRow(
-                              root.row, aclRow.entry.tag,
-                              aclRow.entry.id) } }
+                          onClicked: aclRow.scope === "default"
+                              ? root.model
+                                    .removeDefaultAclEntryForRow(
+                                        root.row,
+                                        aclRow.entry.tag,
+                                        aclRow.entry.id)
+                              : root.model.removeAclEntryForRow(
+                                    root.row, aclRow.entry.tag,
+                                    aclRow.entry.id) } }
     }
     Flickable { anchors.fill: parent; clip: true
         contentHeight: col.implicitHeight + 28
@@ -250,8 +265,8 @@ GlassPanel {
                    font.pixelSize: Theme.caption }
             // POSIX ACL beyond the mode classes: named users/
             // groups, owning group and mask are editable here
-            // (real setxattr, verified by the backend); folder
-            // default ACLs below stay read-only, labelled so.
+            // (real setxattr, verified by the backend); the
+            // folder default ACL below is editable the same way.
             Text { visible: root.info.hasAcl === true
                    text: qsTr("Access control list")
                    color: Theme.muted; font.family: Theme.font
@@ -283,10 +298,16 @@ GlassPanel {
                                 === kindChip.modelData[0]
                         width: kindText.implicitWidth + 18
                         height: 22; radius: 11
+                        activeFocusOnTab: true
+                        Keys.onSpacePressed:
+                            root.aclPrincipalKind = kindChip.modelData[0]
+                        Keys.onReturnPressed:
+                            root.aclPrincipalKind = kindChip.modelData[0]
                         color: kindChip.on ? Theme.selection
                                            : Theme.capsule
-                        border.width: 1
-                        border.color: kindChip.on ? Theme.accent
+                        border.width: kindChip.activeFocus ? 2 : 1
+                        border.color: kindChip.activeFocus ? Theme.accent
+                                      : kindChip.on ? Theme.accent
                                                   : Theme.hairline
                         Text { id: kindText; anchors.centerIn: parent
                                text: kindChip.modelData[1]
@@ -319,19 +340,44 @@ GlassPanel {
                                 aclName.text,
                                 root.info.isDir === true ? 5 : 4))
                             aclName.text = "" } } }
-            Repeater { model: root.info.aclDefaultRows || []
-                delegate: Text { required property string modelData
-                    width: col.width; wrapMode: Text.Wrap
-                    text: modelData; color: Theme.text
-                    font.family: Theme.font
-                    font.pixelSize: Theme.subhead } }
-            Text { visible: (root.info.aclDefaultRows || []).length > 0
+            // Folder default ACL: inherited by new items,
+            // editable like the access ACL above (owner and
+            // everyone included — no mode row owns them here).
+            Text { visible: root.info.isDir === true
+                            && root.info.hasDefaultAcl === true
+                   text: qsTr("Default access control list")
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.subhead
+                   font.weight: Font.DemiBold }
+            Text { visible: root.info.isDir === true
+                            && root.info.hasDefaultAcl === true
                    width: parent.width; wrapMode: Text.Wrap
-                   text: qsTr("Default ACL entries (inherited by "
-                              + "new items in this folder) are "
-                              + "shown read-only.")
+                   text: qsTr("New items created in this folder "
+                              + "inherit these entries.")
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.caption }
+            Repeater { model: root.info.aclDefaultEntries || []
+                delegate: AclRow { required property var modelData
+                                   entry: modelData
+                                   scope: "default" } }
+            Row { visible: root.info.isDir === true
+                           && root.info.canEditPermissions === true
+                           && (root.info.aclNote || "").length === 0
+                  spacing: 8
+                GlassTextField { id: aclDefaultName; width: 140
+                    placeholder: root.aclPrincipalKind === "user"
+                        ? qsTr("Default user name or id")
+                        : qsTr("Default group name or id")
+                    onAccepted: aclDefaultAdd.clicked() }
+                GlassButton { id: aclDefaultAdd
+                    label: qsTr("Add default")
+                    onClicked: {
+                        if (aclDefaultName.text.trim().length === 0)
+                            return
+                        if (root.model.addDefaultAclEntryForRow(
+                                root.row, root.aclPrincipalKind,
+                                aclDefaultName.text, 5))
+                            aclDefaultName.text = "" } } }
             Text { visible: (root.info.aclNote || "").length > 0
                    width: parent.width; wrapMode: Text.Wrap
                    text: root.info.aclNote || ""

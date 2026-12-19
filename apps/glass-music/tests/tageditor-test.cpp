@@ -2,7 +2,8 @@
 // rewrites preserving non-edited frames, new tags on untagged
 // MPEG audio, FLAC Vorbis-comment rewrites preserving unknown
 // entries and blocks, clearing, ID3v1 trailer sync, atomic
-// refusal paths (MP4/Ogg/WAV/corrupt/changed-on-disk).
+// WAV id3-chunk rewrites, refusal paths
+// (MP4/Ogg/RIFX/corrupt/changed-on-disk).
 // Fixtures are crafted bytes; the audio payload is a marker the
 // tests prove survives untouched.
 #include "tageditor.h"
@@ -440,6 +441,71 @@ int main(int argc, char** argv) {
               "FLAC clear-all reads back empty");
     }
 
+    // ---- WAV: id3 chunk rewrite + LIST INFO sync ----
+    {
+        auto chunk = [](const char* id, const QByteArray& body) {
+            QByteArray out = QByteArray(id, 4);
+            out += le32(quint32(body.size()));
+            out += body;
+            if (body.size() & 1) out += char(0);
+            return out;
+        };
+        auto riff = [&chunk](const QByteArray& chunks) {
+            QByteArray out = QByteArrayLiteral("RIFF");
+            out += le32(quint32(4 + chunks.size()));
+            out += QByteArrayLiteral("WAVE");
+            out += chunks;
+            return out;
+        };
+        const QByteArray fmt = chunk("fmt ", QByteArray(16, '\x01'));
+        const QByteArray data = chunk("data", QByteArray(100, '\x2a'));
+        // Existing id3 chunk + INFO with a stale title and an
+        // unknown INFO entry that must survive.
+        QByteArray infoBody = QByteArrayLiteral("INFO");
+        infoBody += chunk("INAM", QByteArrayLiteral("Stale\0"));
+        infoBody += chunk("ICMT", QByteArrayLiteral("keep me\0"));
+        const QByteArray wav = riff(
+            fmt
+            + chunk("id3 ", id3Tag(3, textFrame(
+                        3, "TIT2", {QStringLiteral("Old")})))
+            + chunk("LIST", infoBody) + data);
+        const QString path = root + QStringLiteral("song.wav");
+        writeFile(path, wav);
+        TagEditor::Info info = TagEditor::inspect(path);
+        check(info.supported
+                  && info.format == QStringLiteral("WAV ID3v2.3")
+                  && info.fields.title == QStringLiteral("Old"),
+              "WAV inspect reads id3 chunk");
+        check(TagEditor::write(path, sampleFields()).ok,
+              "WAV write succeeds");
+        const QByteArray after = readFile(path);
+        check(after.contains(QByteArray(100, '\x2a'))
+                  && after.contains("keep me")
+                  && !after.contains("Stale")
+                  && TrackTags::fromEmbedded(path).title
+                         == QStringLiteral("Blue Suede Shoes"),
+              "WAV data + unknown INFO preserved, INFO synced");
+        // Clearing the title does not refill from INFO.
+        TagEditor::Fields cleared = sampleFields();
+        cleared.title.clear();
+        check(TagEditor::write(path, cleared).ok
+                  && TrackTags::fromEmbedded(path).title.isEmpty(),
+              "WAV cleared title stays cleared");
+        // Untagged WAV gains an id3 chunk before data.
+        const QString bare = root + QStringLiteral("bare.wav");
+        writeFile(bare, riff(fmt + data));
+        info = TagEditor::inspect(bare);
+        check(info.supported
+                  && info.format.contains(QStringLiteral("new")),
+              "untagged WAV inspect offers new ID3 chunk");
+        check(TagEditor::write(bare, sampleFields()).ok
+                  && TrackTags::fromEmbedded(bare).title
+                         == QStringLiteral("Blue Suede Shoes")
+                  && readFile(bare).indexOf("id3 ")
+                         < readFile(bare).indexOf("data"),
+              "untagged WAV gains id3 chunk before data");
+    }
+
     // ---- Refusals: read-only formats state the reason ----
     {
         struct Case { const char* name; QByteArray bytes;
@@ -449,8 +515,8 @@ int main(int argc, char** argv) {
                           + QByteArray(64, '\0'), "MP4/M4A"},
             {"a.ogg", QByteArrayLiteral("OggS") + QByteArray(64, '\0'),
              "Ogg"},
-            {"a.wav", QByteArrayLiteral("RIFF\x24\0\0\0WAVE")
-                          + QByteArray(64, '\0'), "WAV"},
+            {"a.wav", QByteArrayLiteral("RIFX\x24\0\0\0WAVE")
+                          + QByteArray(64, '\0'), "RIFX"},
             {"a.bin", QByteArray(64, '\x01'), "does not recognise"},
             {"empty.mp3", QByteArray(), "empty"},
         };

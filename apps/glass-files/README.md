@@ -373,3 +373,16 @@ resolver covers mimes), grouped-grid virtualisation; folder
 default ACLs are still shown read-only (editing inheritance
 is not offered), and there is no recursive apply-to-enclosed
 yet.
+
+Default ACL editing (Dec 19, 2026, app-depth chunk): a folder's
+default ACL (system.posix_acl_default, inherited by new items)
+is editable in Get Info like the access ACL — structured rows
+for every entry including owner/everyone (no mode row owns
+them there), add/remove named principals, mask rules shared
+with the access ACL, and removing the last named entry removes
+the xattr instead of storing mode-implied defaults. Default
+ACL on a plain file is refused. Verified:
+tests/run-permissions-test.sh 61/61,
+tests/run-acl-model-test.sh 30/30 (real xattrs on tmpfs).
+Still missing: sharing, icon-theme mimetype artwork,
+grouped-grid virtualisation.

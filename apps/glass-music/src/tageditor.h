@@ -37,8 +37,15 @@
 //     ALBUM_ARTIST / "ALBUM ARTIST" variants are normalised to
 //     ALBUMARTIST.
 //
+//   - WAV (plain RIFF/WAVE): the "id3 " chunk is rewritten
+//     (inserted before "data" when absent) with the same ID3
+//     rules as above, LIST INFO INAM/IART/IPRD are synced so a
+//     cleared field is not refilled from INFO, and every other
+//     chunk is preserved byte-for-byte with the RIFF size
+//     recomputed. RIFX/RF64 are refused.
+//
 // Not writable, refused with the reason stated (never a silent
-// no-op): MP4/M4A, Ogg/Opus/Speex/FLAC-in-Ogg and WAV tags are
+// no-op): MP4/M4A and Ogg/Opus/Speex/FLAC-in-Ogg tags are
 // read-only here; a corrupt/truncated tag, an unrecognised frame
 // or a compressed/encrypted edited frame refuses rather than
 // dropping data it cannot account for.

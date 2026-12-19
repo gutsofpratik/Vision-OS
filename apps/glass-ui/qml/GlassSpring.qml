@@ -27,6 +27,8 @@ QtObject {
     // frame per spring and recomputed epsilon*8 / |zeta-1| each time.
     readonly property real _epsVel: spring.epsilon * 8
     readonly property bool _critical: Math.abs(_zeta - 1) < 1e-6
+    readonly property real _zw: _zeta * _omega
+    readonly property real _wd: _omega * Math.sqrt(Math.max(0, 1 - _zeta * _zeta))
 
     function setTarget(newTarget, initialVelocity) {
         if (spring.reduceMotion) {
@@ -89,13 +91,13 @@ QtObject {
             x = c1 * e1 + c2 * e2
             vel = c1 * r1 * e1 + c2 * r2 * e2
         } else {
-            var wd = omega * Math.sqrt(1 - zeta * zeta)
-            var decay = Math.exp(-zeta * omega * t)
+            var wd = spring._wd
+            var decay = Math.exp(-spring._zw * t)
             var cos = Math.cos(wd * t), sin = Math.sin(wd * t)
-            var k = (v0 + zeta * omega * x0) / wd
+            var k = (v0 + spring._zw * x0) / wd
             x = decay * (x0 * cos + k * sin)
-            vel = decay * ((k * wd - zeta * omega * x0) * cos
-                           - (x0 * wd + zeta * omega * k) * sin)
+            vel = decay * ((k * wd - spring._zw * x0) * cos
+                           - (x0 * wd + spring._zw * k) * sin)
         }
         if (Math.abs(x) <= spring.epsilon
                 && Math.abs(vel) <= spring._epsVel) {

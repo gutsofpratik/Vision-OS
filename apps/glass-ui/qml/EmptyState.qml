@@ -6,13 +6,14 @@ Column {
     spacing: 8; width: 340
     Rectangle { anchors.horizontalCenter: parent.horizontalCenter
         width: 64; height: 64; radius: 32; color: Theme.grouped
-Loader { active: root.glyph.length === 0; anchors.centerIn: parent
-            sourceComponent: GlassIcon {
+// Direct parts, visible-toggled: two Loaders for one icon OR
+        // one glyph was pure object overhead in every empty state.
+        GlassIcon { visible: root.glyph.length === 0
+            anchors.centerIn: parent
             name: root.icon.length > 0 ? root.icon : "info"; weight: "regular"
-            width: 28; height: 28; color: Theme.muted } }
-        Loader { active: root.glyph.length > 0; anchors.centerIn: parent
-            sourceComponent: Text {
-            text: root.glyph; color: Theme.muted; font.pixelSize: Theme.largeTitle } } }
+            width: 28; height: 28; color: Theme.muted }
+        Text { visible: root.glyph.length > 0; anchors.centerIn: parent
+            text: root.glyph; color: Theme.muted; font.pixelSize: Theme.largeTitle } }
     Text { visible: root.title.length > 0
            width: parent.width; elide: Text.ElideRight
            horizontalAlignment: Text.AlignHCenter; text: root.title

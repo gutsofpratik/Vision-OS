@@ -42,10 +42,13 @@
 // state, RIS (ESC c) resets it, and ESC # 8 (DECALN) fills the
 // screen with E. DCS/APC/SOS/PM strings are consumed whole (a
 // sixel or kitty-graphics payload never spews into the grid);
-// sixel and kitty placements reserve their cell area with an
-// honest placeholder (the rich-text renderer cannot draw the
-// image yet) and kitty queries are answered ENOTSUPPORTED so
-// applications fall back instead of waiting. A column resize
+// sixel and kitty raw RGB/RGBA placements are decoded and
+// rendered into their cell area as half-block cells (▀/▄ with
+// fg/bg colours sampled from the raster — the rich-text
+// renderer has no image items, so resolution is one pixel per
+// cell horizontally and two vertically, stated honestly).
+// Kitty PNG/compressed payloads keep the labelled placeholder
+// and an ENOTSUPPORTED reply so applications fall back. A column resize
 // reflows the main screen + scrollback: soft-wrapped lines are
 // rejoined and re-wrapped at the new width, hard lines stay
 // separate, excess lines move into scrollback instead of being
@@ -215,8 +218,13 @@ private:
     // DCS/APC string finished: sixel / kitty-graphics handling.
     void stringDispatch();
     // Reserve a cols x rows cell area at the cursor for a
-    // graphics placeholder and move the cursor below it.
-    void placeGraphics(int cols, int rows, const QString& label);
+    // graphics placement and move the cursor below it. With a
+    // raster (w*h pixels, -1 = transparent, else 0xRRGGBB) the
+    // area is filled with half-block cells sampled from it;
+    // without one it carries the label as a placeholder.
+    void placeGraphics(int cols, int rows, const QString& label,
+                       const QVector<int>& raster = {},
+                       int rasterW = 0, int rasterH = 0);
     void setAlternate(bool on);
     // Marks are stored in "ever" line coordinates (every line that
     // ever entered scrollback counts); subtracting the trimmed
@@ -251,6 +259,7 @@ private:
     QString m_osc; // decoded text: titles/cwds may be non-Latin-1
     QByteArray m_str; // DCS/APC payload (capped, see feed())
     QByteArray m_kittyControl; // first chunk of a chunked image
+    QByteArray m_kittyData; // base64 payload across chunks
     char m_strKind = 0; // 'P' DCS, '_' APC, 'X' SOS, '^' PM
     Events m_events;
     // Last cell written by putChar: combining marks / ZWJ / skin

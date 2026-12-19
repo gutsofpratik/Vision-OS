@@ -56,6 +56,13 @@ GlassWindow {
     property bool panelOpen: false
     property var viewing: null         // recent photo map or null
     property bool viewerMuted: false
+    // Viewer volume 0..1 (level slider + Up/Down keys; mute is
+    // separate, so unmuting returns to the chosen level).
+    property real viewerVolume: 0.9
+    function setViewerVolume(v) {
+        win.viewerVolume = Math.max(0, Math.min(1, v))
+        if (win.viewerVolume > 0) win.viewerMuted = false
+    }
     property bool viewerLoop: false
     property real viewerRate: 1
     property string viewerError: ""
@@ -1080,7 +1087,7 @@ GlassWindow {
     MediaPlayer {
         id: viewerPlayer
         audioOutput: AudioOutput { muted: win.viewerMuted
-                                   volume: 0.9 }
+                                   volume: win.viewerVolume }
         videoOutput: viewerVideo
         loops: win.viewerLoop ? MediaPlayer.Infinite : 1
         playbackRate: win.viewerRate
@@ -1257,8 +1264,9 @@ GlassWindow {
                               width: Math.max(80, parent.width - playBtn.width
                                   - backBtn.width - fwdBtn.width
                                   - elapsedText.width - remainText.width
-                                  - muteBtn.width - loopBtn.width
-                                  - rateBtn.width - 64)
+                                  - muteBtn.width - volumeSlider.width
+                                  - loopBtn.width
+                                  - rateBtn.width - 72)
                               anchors.verticalCenter:
                                   parent.verticalCenter
                               from: 0
@@ -1284,6 +1292,7 @@ GlassWindow {
                        font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
                 GlassIconButton { id: muteBtn; icon: win.viewerMuted
+                                        || win.viewerVolume === 0
                                         ? "mute" : "sound"
                                   label: win.viewerMuted
                                          ? qsTr("Unmute")
@@ -1292,6 +1301,17 @@ GlassWindow {
                                       parent.verticalCenter
                                   onClicked: win.viewerMuted
                                              = !win.viewerMuted }
+                GlassSlider { id: volumeSlider; width: 72
+                              anchors.verticalCenter:
+                                  parent.verticalCenter
+                              from: 0; to: 100
+                              value: Math.round(
+                                  win.viewerVolume * 100)
+                              showBubble: false; suffix: "%"
+                              label: qsTr("Volume")
+                              onMoved: function(v) {
+                                  win.setViewerVolume(v / 100)
+                              } }
                 GlassIconButton { id: loopBtn; icon: "repeat"
                                   label: qsTr("Loop")
                                   selected: win.viewerLoop
@@ -1345,6 +1365,12 @@ GlassWindow {
                onActivated: win.skipViewer(10000) }
     Shortcut { sequence: "M"; enabled: win.viewingVideo
                onActivated: win.viewerMuted = !win.viewerMuted }
+    Shortcut { sequence: "Up"; enabled: win.viewingVideo
+               onActivated: win.setViewerVolume(
+                   win.viewerVolume + 0.1) }
+    Shortcut { sequence: "Down"; enabled: win.viewingVideo
+               onActivated: win.setViewerVolume(
+                   win.viewerVolume - 0.1) }
     Shortcut { sequence: "Left"; enabled: win.viewing !== null
                onActivated: win.stepViewing(-1) }
     Shortcut { sequence: "Right"; enabled: win.viewing !== null

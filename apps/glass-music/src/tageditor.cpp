@@ -284,13 +284,13 @@ void addDecodedValue(TagEditor::Fields& fields, int fieldIndex,
     }
 }
 
-ParsedId3 parseId3(QFile& file) {
+ParsedId3 parseId3(QFile& file, qint64 base = 0) {
     ParsedId3 out;
-    file.seek(0);
+    file.seek(base);
     const QByteArray head = file.read(10);
     if (head.size() < 10 || !head.startsWith("ID3")) {
-        out.error = QStringLiteral("No ID3v2 tag at the start of "
-                                   "the file.");
+        out.error = QStringLiteral("No ID3v2 tag where one was "
+                                   "expected in the file.");
         return out;
     }
     out.major = quint8(head[3]);
@@ -313,7 +313,7 @@ ParsedId3 parseId3(QFile& file) {
     }
     const bool footer = out.major == 4 && (flags & 0x10);
     out.tagBodySize = tagSize;
-    out.audioStart = 10 + tagSize + (footer ? 10 : 0);
+    out.audioStart = base + 10 + tagSize + (footer ? 10 : 0);
     if (out.audioStart > file.size()) {
         out.error = QStringLiteral(
             "The ID3 tag claims more bytes than the file has, "
@@ -322,8 +322,8 @@ ParsedId3 parseId3(QFile& file) {
     }
 
     const bool unsync = flags & 0x80;
-    qint64 at = 10;             // file offset, or memory offset
-    qint64 limit = 10 + tagSize;
+    qint64 at = base + 10;      // file offset, or memory offset
+    qint64 limit = base + 10 + tagSize;
     if (unsync) {
         if (tagSize > kMaxTagBytes) {
             out.error = QStringLiteral(
@@ -697,8 +697,195 @@ QByteArray flacCommentBody(const ParsedFlac& parsed,
     return body;
 }
 
+// ---- WAV (RIFF) ------------------------------------------------
+// Tags live in an "id3 " chunk (what taggers write; the reader
+// walks the same chunks and LIST INFO gap-fills title/artist/
+// album). Editing rewrites that chunk in place in the chunk
+// list — inserted before "data" when absent — and syncs the
+// LIST INFO INAM/IART/IPRD entries so a cleared field is not
+// refilled from INFO on the next scan. Every other chunk
+// (fmt, data, fact, bext, unknown) is copied byte-for-byte and
+// the RIFF size is recomputed. RIFX (big-endian) and RF64 are
+// refused: their size fields are not the plain RIFF ones.
+struct WavChunk {
+    QByteArray id;      // 4 bytes
+    qint64 offset = 0;  // chunk header offset
+    qint64 size = 0;    // body size, pad byte excluded
+};
+struct ParsedWav {
+    bool ok = false;
+    QString error;
+    QVector<WavChunk> chunks;
+    int id3Index = -1;
+    int listIndex = -1; // LIST INFO chunk
+    int dataIndex = -1;
+    ParsedId3 id3;      // valid when id3Index >= 0
+    TagEditor::Fields infoFields; // LIST INFO gap-fill values
+};
+ParsedWav parseWav(QFile& file) {
+    ParsedWav out;
+    file.seek(0);
+    const QByteArray head = file.read(12);
+    if (head.size() < 12 || !head.startsWith("RIFF")
+            || head.mid(8, 4) != "WAVE") {
+        out.error = QStringLiteral(
+            "That WAV file's RIFF header could not be "
+            "understood, so it will not be rewritten.");
+        return out;
+    }
+    qint64 at = 12;
+    while (at + 8 <= file.size()) {
+        file.seek(at);
+        const QByteArray ch = file.read(8);
+        if (ch.size() < 8) break;
+        WavChunk chunk;
+        chunk.id = ch.left(4);
+        chunk.offset = at;
+        chunk.size = le32(ch, 4);
+        if (at + 8 + chunk.size > file.size()) {
+            out.error = QStringLiteral(
+                "A WAV chunk claims more bytes than the file "
+                "has, so it will not be rewritten.");
+            return out;
+        }
+        const int index = int(out.chunks.size());
+        if ((chunk.id == "id3 " || chunk.id == "ID3 ")
+                && out.id3Index < 0)
+            out.id3Index = index;
+        if (chunk.id == "data" && out.dataIndex < 0)
+            out.dataIndex = index;
+        if (chunk.id == "LIST" && chunk.size >= 4
+                && out.listIndex < 0) {
+            file.seek(at + 8);
+            if (file.read(4) == "INFO") out.listIndex = index;
+        }
+        out.chunks.append(chunk);
+        at += 8 + chunk.size + (chunk.size & 1);
+        if (out.chunks.size() > 4096) {
+            out.error = QStringLiteral(
+                "That WAV file has too many chunks to rewrite "
+                "safely.");
+            return out;
+        }
+    }
+    if (out.dataIndex < 0) {
+        out.error = QStringLiteral(
+            "That WAV file has no audio data chunk, so it "
+            "will not be rewritten.");
+        return out;
+    }
+    if (out.id3Index >= 0) {
+        const WavChunk& chunk = out.chunks[out.id3Index];
+        out.id3 = parseId3(file, chunk.offset + 8);
+        if (!out.id3.ok) { out.error = out.id3.error; return out; }
+        if (out.id3.audioStart > chunk.offset + 8 + chunk.size) {
+            out.error = QStringLiteral(
+                "The ID3 tag inside that WAV file claims more "
+                "bytes than its chunk has, so it will not be "
+                "rewritten.");
+            return out;
+        }
+    }
+    if (out.listIndex >= 0) {
+        const WavChunk& chunk = out.chunks[out.listIndex];
+        file.seek(chunk.offset + 12);
+        const QByteArray body = file.read(
+            qMin<qint64>(chunk.size - 4, kMaxTagBytes));
+        qint64 sub = 0;
+        while (sub + 8 <= body.size()) {
+            const QByteArray code = body.mid(int(sub), 4);
+            const qint64 size = le32(body, int(sub) + 4);
+            if (sub + 8 + size > body.size()) break;
+            const QString value = cleanValue(QString::fromLatin1(
+                body.mid(int(sub) + 8, int(size))));
+            if (code == "INAM" && out.infoFields.title.isEmpty())
+                out.infoFields.title = value;
+            else if (code == "IART"
+                     && out.infoFields.artists.isEmpty()
+                     && !value.isEmpty())
+                out.infoFields.artists = {value};
+            else if (code == "IPRD"
+                     && out.infoFields.album.isEmpty())
+                out.infoFields.album = value;
+            sub += 8 + size + (size & 1);
+        }
+    }
+    out.ok = true;
+    return out;
+}
+// The edited ID3 tag as standalone bytes (header + edited
+// frames + preserved frames + padding), shared by the plain
+// ID3 rewrite and the WAV id3-chunk rewrite. Preserved frames
+// are read from `file` (or the de-stuffed memory) here, so the
+// caller only streams the result.
+QByteArray buildId3Tag(QFile& file, const ParsedId3& parsed,
+                       const TagEditor::Fields& fields) {
+    const QByteArray edited =
+        editedId3Frames(parsed.major, fields);
+    qint64 preservedSize = 0;
+    for (const PreservedFrame& frame : parsed.preserved)
+        preservedSize += frame.size;
+    const qint64 bodySize = edited.size() + preservedSize;
+    const qint64 paddedSize = bodySize <= parsed.tagBodySize
+        ? parsed.tagBodySize
+        : bodySize + kPaddingHeadroom;
+    QByteArray out = QByteArrayLiteral("ID3");
+    out += char(parsed.major);
+    out += char(parsed.revision);
+    out += char(0); // no unsync / extended header / footer
+    appendSyncsafe(out, quint32(paddedSize));
+    out += edited;
+    for (const PreservedFrame& frame : parsed.preserved) {
+        if (!parsed.memory.isEmpty()) {
+            QByteArray bytes = parsed.memory.mid(
+                int(frame.offset), int(frame.size));
+            if (parsed.major == 4 && frame.headerSize == 10
+                    && bytes.size() >= 10)
+                bytes[9] = char(quint8(bytes[9]) & ~0x02);
+            out += bytes;
+        } else {
+            file.seek(frame.offset);
+            out += file.read(frame.size);
+        }
+    }
+    out += QByteArray(int(paddedSize - bodySize), '\0');
+    return out;
+}
+// LIST INFO body with INAM/IART/IPRD synced to the fields
+// (other INFO entries preserved byte-for-byte).
+QByteArray syncedInfoBody(QFile& file, const WavChunk& chunk,
+                          const TagEditor::Fields& fields) {
+    QByteArray out = QByteArrayLiteral("INFO");
+    file.seek(chunk.offset + 12);
+    const QByteArray body = file.read(
+        qMin<qint64>(chunk.size - 4, kMaxTagBytes));
+    qint64 sub = 0;
+    while (sub + 8 <= body.size()) {
+        const QByteArray code = body.mid(int(sub), 4);
+        const qint64 size = le32(body, int(sub) + 4);
+        if (sub + 8 + size > body.size()) break;
+        if (code != "INAM" && code != "IART" && code != "IPRD")
+            out += body.mid(int(sub),
+                            int(8 + size + (size & 1)));
+        sub += 8 + size + (size & 1);
+    }
+    auto addInfo = [&out](const char* code, const QString& value) {
+        if (value.isEmpty()) return;
+        QByteArray bytes = value.toLatin1();
+        bytes += '\0';
+        out += QByteArray(code, 4);
+        appendLe32(out, quint32(bytes.size()));
+        out += bytes;
+        if (bytes.size() & 1) out += '\0';
+    };
+    addInfo("INAM", fields.title);
+    addInfo("IART", fields.artists.join(QStringLiteral("; ")));
+    addInfo("IPRD", fields.album);
+    return out;
+}
+
 // ---- sniffing --------------------------------------------------------
-enum class Kind { Id3, NewId3, Flac, Unsupported };
+enum class Kind { Id3, NewId3, Flac, Wav, Unsupported };
 
 bool isMpegAudioHeader(const QByteArray& h) {
     if (h.size() < 4) return false;
@@ -724,11 +911,12 @@ Kind sniff(QFile& file, QString& reason) {
             "here.");
         return Kind::Unsupported;
     }
-    if (head.startsWith("RIFF") || head.startsWith("RIFX")
-            || head.startsWith("RF64")) {
+    if (head.startsWith("RIFF")) return Kind::Wav;
+    if (head.startsWith("RIFX") || head.startsWith("RF64")) {
         reason = QStringLiteral(
-            "WAV tags are read-only in Music for now, so this "
-            "file cannot be retagged here.");
+            "Big-endian (RIFX) and RF64 WAV tags are read-only "
+            "in Music for now, so this file cannot be "
+            "retagged here.");
         return Kind::Unsupported;
     }
     if (head.size() >= 8 && head.mid(4, 4) == "ftyp") {
@@ -831,6 +1019,25 @@ Info inspect(const QString& path) {
         info.fields = normalize(parsed.fields);
         return info;
     }
+    case Kind::Wav: {
+        const ParsedWav parsed = parseWav(file);
+        if (!parsed.ok) { info.reason = parsed.error; return info; }
+        info.supported = true;
+        info.format = parsed.id3Index >= 0
+            ? QStringLiteral("WAV ID3v2.%1").arg(parsed.id3.major)
+            : QStringLiteral("WAV (new ID3 chunk)");
+        info.fields = parsed.id3Index >= 0 ? parsed.id3.fields
+                                           : TagEditor::Fields();
+        // LIST INFO gap-fills, exactly as the reader does.
+        if (info.fields.title.isEmpty())
+            info.fields.title = parsed.infoFields.title;
+        if (info.fields.artists.isEmpty())
+            info.fields.artists = parsed.infoFields.artists;
+        if (info.fields.album.isEmpty())
+            info.fields.album = parsed.infoFields.album;
+        info.fields = normalize(info.fields);
+        return info;
+    }
     }
     return info;
 }
@@ -928,6 +1135,75 @@ Result write(const QString& path, const Fields& rawFields,
                 "Could not copy the audio while saving tags; the "
                 "original is unchanged."));
         result.format = QStringLiteral("FLAC Vorbis comment");
+    } else if (kind == Kind::Wav) {
+        const ParsedWav parsed = parseWav(file);
+        if (!parsed.ok) return fail(parsed.error);
+        ParsedId3 id3 = parsed.id3;
+        if (parsed.id3Index < 0) {
+            id3.ok = true;
+            id3.major = 4;
+        }
+        const QByteArray tag = buildId3Tag(file, id3, fields);
+        // Assemble the chunk list: id3 chunk replaced (or
+        // inserted before data), LIST INFO synced, everything
+        // else copied byte-for-byte. RIFF size recomputed.
+        struct OutChunk { QByteArray id; qint64 offset;
+                          qint64 size; QByteArray body; };
+        QVector<OutChunk> chunks;
+        for (int i = 0; i < parsed.chunks.size(); ++i) {
+            const WavChunk& chunk = parsed.chunks[i];
+            if (parsed.id3Index < 0 && i == parsed.dataIndex)
+                chunks.append({QByteArrayLiteral("id3 "), -1,
+                               tag.size(), tag});
+            if (i == parsed.id3Index) {
+                chunks.append({chunk.id, -1, tag.size(), tag});
+            } else if (i == parsed.listIndex) {
+                const QByteArray body =
+                    syncedInfoBody(file, chunk, fields);
+                chunks.append({chunk.id, -1, body.size(), body});
+            } else {
+                chunks.append({chunk.id, chunk.offset + 8,
+                               chunk.size, {}});
+            }
+        }
+        qint64 riffSize = 4;
+        for (const OutChunk& chunk : chunks)
+            riffSize += 8 + chunk.size + (chunk.size & 1);
+        if (riffSize > 0xFFFFFFFFLL)
+            return fail(QStringLiteral(
+                "That WAV file is too large for a plain RIFF "
+                "rewrite, so nothing was changed."));
+        QByteArray head = QByteArrayLiteral("RIFF");
+        appendLe32(head, quint32(riffSize));
+        head += QByteArrayLiteral("WAVE");
+        if (!writeAll(out, head))
+            return fail(QStringLiteral(
+                "Could not save the tags: %1")
+                .arg(out.errorString()));
+        for (const OutChunk& chunk : chunks) {
+            QByteArray chunkHead = chunk.id;
+            appendLe32(chunkHead, quint32(chunk.size));
+            if (!writeAll(out, chunkHead))
+                return fail(QStringLiteral(
+                    "Could not save the tags: %1")
+                    .arg(out.errorString()));
+            const bool copied = chunk.offset < 0
+                ? writeAll(out, chunk.body)
+                : copyRange(file, out, chunk.offset,
+                            chunk.offset + chunk.size);
+            if (!copied)
+                return fail(QStringLiteral(
+                    "Could not copy the file while saving tags; "
+                    "the original is unchanged."));
+            if ((chunk.size & 1)
+                    && !writeAll(out, QByteArray(1, '\0')))
+                return fail(QStringLiteral(
+                    "Could not save the tags: %1")
+                    .arg(out.errorString()));
+        }
+        result.format = parsed.id3Index >= 0
+            ? QStringLiteral("WAV ID3v2.%1").arg(id3.major)
+            : QStringLiteral("WAV (new ID3 chunk)");
     } else {
         // ID3v2 rewrite, or a new v2.4 tag on untagged audio.
         ParsedId3 parsed;

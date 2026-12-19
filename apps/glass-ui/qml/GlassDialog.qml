@@ -106,9 +106,9 @@ Item {
                     duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
                             : root._shown ? Theme.dialogInMs : Theme.dialogOutMs
                     easing.type: Easing.OutCubic } }
-                Behavior on scale { NumberAnimation {
-                    duration: Theme.reduceMotion ? 0
-                            : root._shown ? Theme.dialogInMs : Theme.dialogOutMs
+                Behavior on scale { enabled: !Theme.reduceMotion
+            NumberAnimation {
+                    duration: root._shown ? Theme.dialogInMs : Theme.dialogOutMs
                     easing.type: Easing.OutCubic } }
                 Column { id: col; anchors.fill: parent; anchors.margins: 22; spacing: 10
                     // Direct parts (visible toggles; Column ignores

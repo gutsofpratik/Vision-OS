@@ -6,6 +6,7 @@ Item {
     property string label: ""; property string detail: ""; property bool last: false
     default property alias control: controlSlot.children
     readonly property bool isSettingsRow: true
+    readonly property bool _hasDetail: root.detail.length > 0
     // Arrow nav: Up/Down from a focused control (keys the control
     // does not consume propagate here) moves to the same control
     // slot of the neighbouring row. Rows are not Tab stops.
@@ -34,7 +35,7 @@ Item {
     Keys.onUpPressed: root._moveRow(-1)
     Keys.onDownPressed: root._moveRow(1)
     width: parent ? parent.width : 520
-    implicitHeight: root.detail.length > 0 ? Theme.rowHeightDetail : Theme.rowHeight
+    implicitHeight: root._hasDetail ? Theme.rowHeightDetail : Theme.rowHeight
     // Label/detail anchored directly (no Column layout object per
     // row -- Settings lists carry hundreds of these). With detail,
     // the pair centres as a block: label sits 8px above centre,
@@ -42,11 +43,11 @@ Item {
     Text { anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
            anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
            anchors.verticalCenter: parent.verticalCenter
-           anchors.verticalCenterOffset: root.detail.length > 0 ? -8 : 0
+           anchors.verticalCenterOffset: root._hasDetail ? -8 : 0
            text: root.label; color: Theme.text; font.family: Theme.font
            font.pixelSize: Theme.fontSize; elide: Text.ElideRight }
     Loader { // detail line built only when present (most rows have none)
-        active: root.detail.length > 0
+        active: root._hasDetail
         anchors.left: parent.left; anchors.leftMargin: Theme.rowInset
         anchors.right: controlSlot.left; anchors.rightMargin: Theme.space12
         anchors.verticalCenter: parent.verticalCenter

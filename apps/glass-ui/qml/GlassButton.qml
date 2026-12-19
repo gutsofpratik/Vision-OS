@@ -27,7 +27,8 @@ Rectangle {
     border.color: root.activeFocus && root.enabled ? Theme.accent : Theme.hairline
     border.width: root.activeFocus && root.enabled ? 2 : 1
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-    Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.pressMs
+    Behavior on scale { enabled: !Theme.reduceMotion
+                        NumberAnimation { duration: Theme.pressMs
                                           easing.type: Easing.OutCubic } }
     activeFocusOnTab: root.enabled
     Keys.onSpacePressed: if (root.enabled) root.clicked()
@@ -36,14 +37,15 @@ Rectangle {
     // Rim pair exists only when it can show (enabled + transparency
     // on); disabled / Reduce Transparency buttons carry neither rect.
     // Rim pair as direct rects (was Loader+Item+2 rects per button).
+    readonly property bool _rims: root.enabled && Theme.edgesOn
     Rectangle { // specular top rim, fades at corners via inset
-                visible: root.enabled && Theme.edgesOn
+                visible: root._rims
                 anchors.top: parent.top; anchors.topMargin: 1
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
                 height: 1; radius: 0.5; color: Theme.specular }
     Rectangle { // bottom rim shade
-                visible: root.enabled && Theme.edgesOn
+                visible: root._rims
                 anchors.bottom: parent.bottom; anchors.bottomMargin: 1
                 anchors.left: parent.left; anchors.right: parent.right
                 anchors.leftMargin: Theme.specularInset; anchors.rightMargin: Theme.specularInset
@@ -52,7 +54,8 @@ Rectangle {
            width: Math.max(0, Math.min(implicitWidth, root.width - 16))
            elide: Text.ElideRight; horizontalAlignment: Text.AlignHCenter
            color: !root.enabled ? Theme.disabledText
-                : (root.primary || root.danger) ? "white" : Theme.text
+                : root.primary ? Theme.accentInk
+                : root.danger ? "white" : Theme.text
            font.family: Theme.font; font.pixelSize: Theme.fontSize
            font.weight: Font.DemiBold }
     MouseArea { id: area; anchors.fill: parent

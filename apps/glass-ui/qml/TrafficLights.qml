@@ -96,8 +96,8 @@ Row {
             color: root.windowActive && dot.dotEnabled ? dot.modelData.c : Theme.off
             border.color: Theme.hairline; border.width: 1
             scale: area.pressed && dot.dotEnabled && !Theme.reduceMotion ? 0.88 : 1
-            Behavior on scale { NumberAnimation {
-                duration: Theme.reduceMotion ? 0 : 80
+            Behavior on scale { enabled: !Theme.reduceMotion
+                NumberAnimation { duration: 80
                 easing.type: Easing.OutCubic } }
             activeFocusOnTab: dot.dotEnabled
             Keys.onSpacePressed: if (dot.dotEnabled) root.activate(dot.index)
@@ -154,8 +154,8 @@ Row {
         border.color: Theme.hairline; border.width: 1
         scale: fsArea.pressed && root.fullScreenEnabled
                && !Theme.reduceMotion ? 0.88 : 1
-        Behavior on scale { NumberAnimation {
-            duration: Theme.reduceMotion ? 0 : 80
+        Behavior on scale { enabled: !Theme.reduceMotion
+            NumberAnimation { duration: 80
             easing.type: Easing.OutCubic } }
         activeFocusOnTab: root.showFullScreenDisc && root.fullScreenEnabled
         Keys.onSpacePressed: if (root.fullScreenEnabled) {

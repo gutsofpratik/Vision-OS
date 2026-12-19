@@ -142,6 +142,93 @@ Window {
     property bool clock24h: true
     property string clockDateFormat: "d MMM yyyy"
     property bool colonOn: true
+    // Clock menu-bar presence (reader side of glass-clock's
+    // clock/menuBar* publish, apps/glass-clock/src/menubarstate.h):
+    // a running/paused/finished timer or a stopwatch with time on
+    // it shows beside the clock, ticking locally from the anchor
+    // (timer end / stopwatch start) instead of the app rewriting
+    // the shared store every second. The store watcher re-reads
+    // on publish; the 1 s tick below only recomputes the text.
+    property bool clockItemVisible: false
+    property string clockItemKind: ""
+    property string clockItemText: ""
+    property string clockItemLabel: ""
+    property string clockItemAccessible: ""
+    property bool clockItemRunning: false
+    property bool clockItemFinished: false
+    property real clockItemAnchorMs: 0
+    property real clockItemBaseMs: 0
+    function clockNum(key) {
+        var v = Number(ShellPrefs.sharedGet("clock/" + key, 0))
+        return isFinite(v) ? v : 0
+    }
+    function formatClockDuration(ms, ceilSecond) {
+        if (ms < 0) ms = 0
+        var secs = ceilSecond ? Math.ceil(ms / 1000)
+                              : Math.floor(ms / 1000)
+        var h = Math.floor(secs / 3600)
+        var m = Math.floor(secs % 3600 / 60)
+        var sec = secs % 60
+        function pad(n) { return (n < 10 ? "0" : "") + n }
+        return h > 0 ? h + ":" + pad(m) + ":" + pad(sec)
+                     : m + ":" + pad(sec)
+    }
+    // Recompute the shown text from the anchor at now (the
+    // textAt() contract): a running timer past its end reads
+    // finished even if Clock and the daemon are both dead.
+    function tickClockItem() {
+        if (!win.clockItemVisible) return
+        var now = Date.now()
+        if (win.clockItemKind === "timer") {
+            if (win.clockItemRunning
+                    && win.clockItemAnchorMs > 0) {
+                var left = win.clockItemAnchorMs - now
+                if (left <= 0) {
+                    win.clockItemFinished = true
+                    win.clockItemRunning = false
+                    win.clockItemText = "0:00"
+                    return
+                }
+                win.clockItemText =
+                    win.formatClockDuration(left, true)
+            } else {
+                win.clockItemText = win.formatClockDuration(
+                    win.clockItemFinished ? 0
+                                          : win.clockItemBaseMs,
+                    true)
+            }
+        } else if (win.clockItemKind === "stopwatch") {
+            var elapsed = win.clockItemRunning
+                    && win.clockItemAnchorMs > 0
+                ? now - win.clockItemAnchorMs
+                : win.clockItemBaseMs
+            win.clockItemText =
+                win.formatClockDuration(elapsed, false)
+        }
+    }
+    function refreshClockItem() {
+        win.clockItemVisible = win.asBool(
+            ShellPrefs.sharedGet("clock/menuBarVisible", ""),
+            false)
+        win.clockItemKind = String(ShellPrefs.sharedGet(
+            "clock/menuBarKind", "") || "")
+        if (win.clockItemKind !== "timer"
+                && win.clockItemKind !== "stopwatch")
+            win.clockItemVisible = false
+        win.clockItemLabel = String(ShellPrefs.sharedGet(
+            "clock/menuBarLabel", "") || "")
+        win.clockItemAccessible = String(ShellPrefs.sharedGet(
+            "clock/menuBarAccessibleText", "") || "")
+        win.clockItemRunning = win.asBool(
+            ShellPrefs.sharedGet("clock/menuBarRunning", ""),
+            false)
+        win.clockItemFinished = win.asBool(
+            ShellPrefs.sharedGet("clock/menuBarFinished", ""),
+            false)
+        win.clockItemAnchorMs = win.clockNum("menuBarAnchorMs")
+        win.clockItemBaseMs = win.clockNum("menuBarBaseMs")
+        win.tickClockItem()
+    }
     function prefStr(key, fallback) {
         var v = ShellPrefs.sharedGet("customize/" + key, "")
         return v === undefined || v === null || v === "" ? fallback
@@ -220,8 +307,11 @@ Window {
         win.clock24h = win.pref("datetime-24-hour-time", true)
         win.clockDateFormat = win.prefStr("datetime-date-format",
                                           "d MMM yyyy")
+        win.refreshClockItem()
         clock.tick()
-        clockTimer.interval = (win.clockSeconds || win.clockFlash)
+        clockTimer.interval = (win.clockSeconds || win.clockFlash
+                               || (win.clockItemVisible
+                                   && win.clockItemRunning))
                               ? 1000 : 60050 - (Date.now() % 60000)
         clockTimer.restart()
     }
@@ -1291,6 +1381,59 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                        onDwellActivated:
                            ShellState.toggleNotifications()
                        onClicked: ShellState.toggleNotifications() } }
+            // Timer/stopwatch item (Clock's clock/menuBar*
+            // publish): icon + ticking text, finished in accent;
+            // click opens Clock. Hidden when nothing is running.
+            Rectangle { width: clockItemRow.implicitWidth + 12
+                        height: 22; radius: Theme.radiusChip
+                anchors.verticalCenter: parent.verticalCenter
+                visible: win.clockItemVisible
+                color: hoverClockItem.hovered ? Theme.off
+                                              : "transparent"
+                Behavior on color {
+                    ColorAnimation { duration: Theme.hoverMs } }
+                HoverHandler { id: hoverClockItem }
+                Accessible.role: Accessible.Button
+                Accessible.name: (win.clockItemAccessible !== ""
+                        ? win.clockItemAccessible
+                        : win.clockItemText)
+                    + qsTr(". Open Clock")
+                Accessible.onPressAction:
+                    Apps.launchExec("glass-clock")
+                DwellArea { anchors.fill: parent
+                    onDwellActivated:
+                        Apps.launchExec("glass-clock")
+                    onClicked: Apps.launchExec("glass-clock") }
+                Row { id: clockItemRow; spacing: 5
+                      anchors.centerIn: parent
+                    GlassUI.GlassIcon {
+                        name: win.clockItemKind === "stopwatch"
+                              ? "clock" : "hourglass"
+                        width: 15; height: 15
+                        anchors.verticalCenter:
+                            parent.verticalCenter
+                        color: win.clockItemFinished
+                               ? Theme.accent : Theme.text }
+                    Text { text: win.clockItemText
+                           color: win.clockItemFinished
+                                  ? Theme.accent : Theme.text
+                           style: Text.Raised
+                           styleColor: Theme.menuTextHalo
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           font.bold: win.clockItemFinished
+                           anchors.verticalCenter:
+                               parent.verticalCenter }
+                    Text { text: win.clockItemLabel
+                           visible: win.clockItemLabel !== ""
+                           color: Theme.muted
+                           style: Text.Raised
+                           styleColor: Theme.menuTextHalo
+                           font.family: Theme.font
+                           font.pixelSize: Theme.fontSize
+                           elide: Text.ElideRight
+                           anchors.verticalCenter:
+                               parent.verticalCenter } } }
             // Clock click opens Notification Centre (macOS-first). The
             // badge counts centre items; referencing Notifications here
             // also instantiates the singleton (and its D-Bus server)
@@ -1369,11 +1512,18 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                onTriggered: {
                                    win.colonOn = !win.colonOn
                                    clock.tick()
+                                   win.tickClockItem()
                                    // Re-phase every fire: a fixed
                                    // interval drifts off the boundary.
-                                   if (!win.clockSeconds && !win.clockFlash)
+                                   // A running timer/stopwatch keeps
+                                   // the 1 s tick until it stops.
+                                   if (!win.clockSeconds && !win.clockFlash
+                                           && !(win.clockItemVisible
+                                                && win.clockItemRunning))
                                        clockTimer.interval =
-                                           60050 - (Date.now() % 60000) } }
+                                           60050 - (Date.now() % 60000)
+                                   else
+                                       clockTimer.interval = 1000 } }
                        } } }
         }
     } // barContent

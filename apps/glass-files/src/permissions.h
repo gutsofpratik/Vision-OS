@@ -30,9 +30,10 @@ QString octal(int mode);
 // three mode classes. Pure parsing/serialising of the kernel
 // xattr format (little-endian header + 8-byte entries) plus the
 // edit transforms; filesmodel does the getxattr/setxattr and
-// resolves uid/gid names. The access ACL is editable (named
-// users/groups, the owning group and the mask); folder default
-// ACLs are still display-only, and the UI says so.
+// resolves uid/gid names. Both the access ACL and a folder's
+// default ACL (inherited by new items) are editable; in the
+// default ACL the owner/everyone entries are editable too,
+// because no mode row owns them there.
 struct AclEntry {
     // "owner" | "named-user" | "group" | "named-group" |
     // "mask" | "everyone"
@@ -85,8 +86,12 @@ int aclEntryPerms(const Acl& acl, const QString& tag, quint32 id);
 // the xattr and the group mode bits are the owning group's).
 Acl withAddedAclEntry(const Acl& acl, const QString& tag,
                       quint32 id, int perms);
+// baseEntries=true (folder default ACL) also allows changing
+// the owner/everyone entries; the access ACL refuses them
+// because the mode rows own those bits.
 Acl withAclEntryPerms(const Acl& acl, const QString& tag,
-                      quint32 id, int perms);
+                      quint32 id, int perms,
+                      bool baseEntries = false);
 Acl withoutAclEntry(const Acl& acl, const QString& tag,
                     quint32 id);
 

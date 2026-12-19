@@ -217,8 +217,13 @@ flips the published state to finished with no app running.
 publish() suppresses no-change writes, so the daemon's 30 s
 tick never rewrites the store. Rules + reader-side textAt()
 recompute live in src/menubarstate.*; harness:
-tests/run-menubar-state-test.sh (21 checks). Still missing:
-the shell menu-bar reader itself (shell scope — MenuBar.qml
-must render clock/menuBar* and tick from the anchor; until it
-lands nothing is visible in the bar, and this README does not
-claim otherwise).
+tests/run-menubar-state-test.sh (21 checks).
+Shell reader (Dec 19, 2026, app-depth chunk): MenuBar.qml now
+renders clock/menuBar* beside the clock — hourglass/clock glyph,
+ticking text recomputed from the anchor every second while
+running (a timer past its end reads finished in accent even
+with Clock and the daemon dead), timer label when set, click
+opens Clock, accessible name from the published spoken form.
+The shared-store watcher re-reads on publish; no per-second
+store writes. Still missing: live compositor proof of the item
+in the bar (dark/light, bright wallpaper) on the VM.

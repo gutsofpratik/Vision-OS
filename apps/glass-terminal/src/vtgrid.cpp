@@ -2,6 +2,7 @@
 #include <QHash>
 #include <QUrl>
 #include <algorithm>
+#include <cmath>
 
 static const int kAnsi[16] = {
     0x000000, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd,
@@ -192,6 +193,7 @@ VtGrid& VtGrid::operator=(const VtGrid& o) {
     m_linkerJoin = o.m_linkerJoin;
     m_prependJoin = o.m_prependJoin;
     m_str = o.m_str; m_strKind = o.m_strKind;
+    m_kittyData = o.m_kittyData;
     m_kittyControl = o.m_kittyControl;
     m_cellPxW = o.m_cellPxW; m_cellPxH = o.m_cellPxH;
     m_scrolledTotal = o.m_scrolledTotal;
@@ -1045,12 +1047,12 @@ void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
     case 'S': scrollUp(arg(0, 1), m_scrollTop, m_scrollBottom); break;
     case 'T': scrollDown(arg(0, 1), m_scrollTop, m_scrollBottom); break;
     case 'm': applySgr(p); break;
-    case 'c': // DA1/DA2: VT220 + colour, honestly no sixel (4)
+    case 'c': // DA1/DA2: VT220 + colour + sixel (4, half-block render)
         if (!raw.startsWith('='))
             m_events.responses.append(
                 raw.startsWith('>')
                     ? QByteArray("\x1b[>0;0;0c")
-                    : QByteArray("\x1b[?62;22c"));
+                    : QByteArray("\x1b[?62;4;22c"));
         break;
     case 'n': // DSR: cursor position report
         if (!priv && arg(0, 0) == 6)
@@ -1222,14 +1224,159 @@ void VtGrid::shellMark(const QString& payload) {
     }
     // B (input start) needs no record: the prompt line is the mark.
 }
-// Graphics placeholders: the rich-text renderer cannot draw
-// images yet, so a sixel/kitty placement reserves its real cell
-// area with a labelled placeholder instead of spewing payload
-// text or collapsing the layout the application budgeted for.
-// The label carries the pixel size so the user can see what was
-// placed; rendering the image itself remains the labelled gap.
+// ---- Graphics raster decode (sixel / kitty raw) ----------------
+// The rich-text renderer has no image items, so a decoded
+// raster is sampled into half-block cells: one pixel per cell
+// horizontally, two vertically (▀ fg=top bg=bottom, ▄ for a
+// bottom-only pixel). That is a real rendering at cell
+// resolution, not a placeholder; fine detail is lost, layout
+// and colour are not.
+namespace {
+struct Raster {
+    int w = 0, h = 0;
+    QVector<int> px; // -1 transparent, else 0xRRGGBB
+    bool valid() const {
+        return w > 0 && h > 0 && px.size() == w * h;
+    }
+};
+int sixelDefaultColour(int n) {
+    static const int k16[16] = {
+        0x000000, 0x3333cc, 0xcc3333, 0x33cc33,
+        0xcc33cc, 0x33cccc, 0xcccc33, 0x777777,
+        0x424242, 0x5454ff, 0xff5454, 0x54ff54,
+        0xff54ff, 0x54ffff, 0xffff54, 0xffffff};
+    if (n < 16) return k16[n];
+    if (n < 232) { // 6x6x6 cube
+        const int v = n - 16;
+        auto step = [](int i) { return i == 0 ? 0 : 55 + i * 40; };
+        return (step(v / 36) << 16) | (step(v / 6 % 6) << 8)
+               | step(v % 6);
+    }
+    const int grey = 8 + (n - 232) * 10;
+    return (grey << 16) | (grey << 8) | grey;
+}
+int hlsColour(int hDeg, int lPct, int sPct) {
+    const double h = ((hDeg % 360) + 360) % 360 / 60.0;
+    const double l = qBound(0, lPct, 100) / 100.0;
+    const double sat = qBound(0, sPct, 100) / 100.0;
+    const double c = (1 - qAbs(2 * l - 1)) * sat;
+    const double x = c * (1 - qAbs(std::fmod(h, 2.0) - 1));
+    double r = 0, g = 0, b = 0;
+    if (h < 1) { r = c; g = x; }
+    else if (h < 2) { r = x; g = c; }
+    else if (h < 3) { g = c; b = x; }
+    else if (h < 4) { g = x; b = c; }
+    else if (h < 5) { r = x; b = c; }
+    else { r = c; b = x; }
+    const double m = l - c / 2;
+    auto ch = [m](double v) {
+        return qBound(0, int(std::lround((v + m) * 255)), 255);
+    };
+    return (ch(r) << 16) | (ch(g) << 8) | ch(b);
+}
+// Decode sixel data (after the DCS ... q). transparentBg is
+// DCS parameter 2 == 1. Returns an invalid raster on overflow
+// caps; the caller then keeps the labelled placeholder.
+Raster decodeSixel(const QByteArray& data, bool transparentBg) {
+    Raster out;
+    QHash<int, int> palette;
+    auto colour = [&](int n) {
+        const auto it = palette.constFind(n);
+        return it != palette.constEnd()
+            ? it.value() : sixelDefaultColour(n & 0xFF);
+    };
+    int current = 0;
+    int x = 0, y = 0; // y = top of the current 6px band
+    auto ensure = [&](int px, int py) {
+        if (px < out.w && py < out.h) return true;
+        const int nw = qMax(out.w, px + 1);
+        const int nh = qMax(out.h, py + 1);
+        if (nw > 8192 || nh > 8192
+                || qint64(nw) * nh > 16 * 1024 * 1024)
+            return false;
+        QVector<int> next(nw * nh, -1);
+        for (int row = 0; row < out.h; ++row)
+            for (int col = 0; col < out.w; ++col)
+                next[row * nw + col] = out.px[row * out.w + col];
+        out.w = nw; out.h = nh; out.px = next;
+        return true;
+    };
+    auto params = [&](int& i) {
+        QList<int> vals;
+        int v = 0; bool any = false;
+        while (i + 1 < data.size()
+               && ((data[i + 1] >= '0' && data[i + 1] <= '9')
+                   || data[i + 1] == ';')) {
+            ++i;
+            if (data[i] == ';') {
+                vals << (any ? v : 0); v = 0; any = false;
+            } else {
+                v = v * 10 + (data[i] - '0'); any = true;
+                if (v > 100000) v = 100000;
+            }
+        }
+        vals << (any ? v : 0);
+        return vals;
+    };
+    int repeat = 1;
+    for (int i = 0; i < data.size(); ++i) {
+        const char c = data[i];
+        if (c == '"') { params(i); continue; } // raster attrs
+        if (c == '#') {
+            const QList<int> vals = params(i);
+            if (vals.size() >= 5 && vals[1] == 2) {
+                auto pct = [](int v) {
+                    return qBound(0, v, 100) * 255 / 100;
+                };
+                palette[vals[0]] = (pct(vals[2]) << 16)
+                    | (pct(vals[3]) << 8) | pct(vals[4]);
+            } else if (vals.size() >= 5 && vals[1] == 1) {
+                palette[vals[0]] =
+                    hlsColour(vals[2], vals[3], vals[4]);
+            }
+            current = vals.isEmpty() ? 0 : vals[0];
+            continue;
+        }
+        if (c == '!') {
+            const QList<int> vals = params(i);
+            repeat = vals.isEmpty() ? 1
+                                    : qBound(1, vals[0], 8192);
+            continue;
+        }
+        if (c == '$') { x = 0; continue; }
+        if (c == '-') { x = 0; y += 6; continue; }
+        if (c < '?' || c > '~') continue;
+        const int bits = c - '?';
+        for (int r = 0; r < repeat; ++r, ++x) {
+            if (!bits) continue;
+            if (!ensure(x, y + 5)) return Raster();
+            for (int bit = 0; bit < 6; ++bit)
+                if (bits & (1 << bit))
+                    out.px[(y + bit) * out.w + x] =
+                        colour(current);
+        }
+        repeat = 1;
+    }
+    if (!out.valid()) return out;
+    if (!transparentBg) {
+        const int bg = colour(0);
+        for (int& px : out.px) if (px < 0) px = bg;
+    }
+    return out;
+}
+} // namespace
+// Graphics placement: reserves its real cell area (never
+// spewing payload text or collapsing the layout the
+// application budgeted for). A decoded raster fills the area
+// with half-block cells sampled nearest-neighbour; without
+// one (kitty PNG/compressed, oversized sixel) the area carries
+// the label as an honest placeholder.
 void VtGrid::placeGraphics(int cols, int rows,
-                           const QString& label) {
+                           const QString& label,
+                           const QVector<int>& raster,
+                           int rasterW, int rasterH) {
+    const bool haveRaster = rasterW > 0 && rasterH > 0
+        && raster.size() == rasterW * rasterH;
     cols = qBound(1, cols, m_cols);
     rows = qBound(1, rows, m_rows);
     if (m_cx + cols > m_cols && m_cx > 0) {
@@ -1250,9 +1397,35 @@ void VtGrid::placeGraphics(int cols, int rows,
         for (int x = startX; x < startX + cols && x < m_cols; ++x) {
             blankPartner(x, top + r);
             Cell c;
-            c.dim = true;
-            if (r == 0 && x - startX < label.size())
-                c.ch = label.mid(x - startX, 1);
+            if (haveRaster) {
+                const int cx = x - startX;
+                auto sample = [&](int half) {
+                    const int sx = qBound(0,
+                        (2 * cx + 1) * rasterW / (2 * cols),
+                        rasterW - 1);
+                    const int sy = qBound(0,
+                        (2 * (2 * r + half) + 1) * rasterH
+                            / (4 * rows),
+                        rasterH - 1);
+                    return raster[sy * rasterW + sx];
+                };
+                const int topPx = sample(0);
+                const int botPx = sample(1);
+                if (topPx >= 0 && botPx >= 0) {
+                    c.ch = QStringLiteral("\u2580");
+                    c.fg = topPx; c.bg = botPx;
+                } else if (topPx >= 0) {
+                    c.ch = QStringLiteral("\u2580");
+                    c.fg = topPx;
+                } else if (botPx >= 0) {
+                    c.ch = QStringLiteral("\u2584");
+                    c.fg = botPx;
+                }
+            } else {
+                c.dim = true;
+                if (r == 0 && x - startX < label.size())
+                    c.ch = label.mid(x - startX, 1);
+            }
             line[x] = c;
         }
     }
@@ -1260,7 +1433,7 @@ void VtGrid::placeGraphics(int cols, int rows,
     // image: extend it over blank cells to the right rather
     // than truncating the dimensions away. Occupied cells stop
     // the extension — never clobber real text for a label.
-    if (label.size() > cols) {
+    if (!haveRaster && label.size() > cols) {
         Line& line = m_screen[top];
         for (int x = startX + cols;
              x < m_cols && x - startX < label.size(); ++x) {
@@ -1301,18 +1474,29 @@ void VtGrid::stringDispatch() {
                     + ';' + msg + "\x1b\\");
         };
         if (action == "q") {
-            // Honest answer: no image rendering yet, so the app
-            // falls back to text instead of sending the image.
-            reply("ENOTSUPPORTED:graphics rendering not supported");
+            // Raw RGB/RGBA renders (half-block); PNG/compressed
+            // does not, and the query answer says which.
+            const int fmt = kv.value("f", "32").toInt();
+            if ((fmt == 24 || fmt == 32)
+                    && kv.value("o") != "z")
+                reply("OK");
+            else
+                reply("ENOTSUPPORTED:only raw RGB/RGBA "
+                      "kitty graphics render here");
             return;
         }
         if (action == "d") return; // delete: placeholders are text
         if (action != "T" && action != "t" && action != "p")
             return;
+        const QByteArray data = semi < 0 ? QByteArray()
+                                         : payload.mid(semi + 1);
         if (kv.value("m") == "1") {
             // Chunked transfer: keep the first chunk's control
-            // (dimensions live there) for the final chunk.
+            // (dimensions live there) and accumulate the base64
+            // payload for the final chunk.
             if (m_kittyControl.isEmpty()) m_kittyControl = control;
+            if (m_kittyData.size() < 8 * 1024 * 1024)
+                m_kittyData += data;
             return;
         }
         if (!m_kittyControl.isEmpty()) {
@@ -1337,8 +1521,42 @@ void VtGrid::stringDispatch() {
         const QString label = pxW > 0 && pxH > 0
             ? QStringLiteral("[image %1x%2]").arg(pxW).arg(pxH)
             : QStringLiteral("[image]");
-        placeGraphics(cols, rows, label);
-        reply("ENOTSUPPORTED:graphics rendering not supported");
+        // Decode raw RGB/RGBA (f=24/32, uncompressed) into a
+        // raster; PNG/compressed/oversized keeps the labelled
+        // placeholder with an honest reply.
+        Raster raster;
+        const int fmt = kv.value("f", "32").toInt();
+        const QByteArray b64 = m_kittyData + data;
+        m_kittyData.clear();
+        if ((fmt == 24 || fmt == 32) && kv.value("o") != "z"
+                && pxW > 0 && pxH > 0 && pxW <= 8192
+                && pxH <= 8192
+                && qint64(pxW) * pxH <= 16 * 1024 * 1024) {
+            const QByteArray raw =
+                QByteArray::fromBase64(b64);
+            const int bpp = fmt == 24 ? 3 : 4;
+            if (raw.size() >= qint64(pxW) * pxH * bpp) {
+                raster.w = pxW; raster.h = pxH;
+                raster.px.resize(pxW * pxH);
+                for (int i = 0; i < pxW * pxH; ++i) {
+                    const auto* px = reinterpret_cast<
+                        const unsigned char*>(
+                            raw.constData() + qint64(i) * bpp);
+                    raster.px[i] = bpp == 4 && px[3] < 128
+                        ? -1
+                        : (px[0] << 16) | (px[1] << 8) | px[2];
+                }
+            }
+        }
+        if (raster.valid()) {
+            placeGraphics(cols, rows, label, raster.px,
+                          raster.w, raster.h);
+            if (quiet < 1) reply("OK");
+        } else {
+            placeGraphics(cols, rows, label);
+            reply("ENOTSUPPORTED:only raw RGB/RGBA "
+                  "kitty graphics render here");
+        }
         return;
     }
     if (m_strKind != 'P') return; // SOS/PM: consumed, no meaning
@@ -1352,6 +1570,12 @@ void VtGrid::stringDispatch() {
     }
     if (q < 0) return;
     const QByteArray data = payload.mid(q + 1);
+    // DCS Ps;Ps;Ps q: parameter 2 == 1 means transparent
+    // background (unset pixels stay unset).
+    const QList<QByteArray> dcsParams =
+        payload.left(q).split(';');
+    const bool transparentBg = dcsParams.size() >= 2
+        && dcsParams[1].toInt() == 1;
     int pxW = 0, pxH = 0;
     // Raster attributes "Pan;Pad;Ph;Pv give the pixel size.
     const int quote = data.indexOf('"');
@@ -1409,9 +1633,18 @@ void VtGrid::stringDispatch() {
     }
     if (pxW <= 0) pxW = m_cellPxW;
     if (pxH <= 0) pxH = m_cellPxH;
-    placeGraphics((pxW + m_cellPxW - 1) / m_cellPxW,
-                  (pxH + m_cellPxH - 1) / m_cellPxH,
-                  QStringLiteral("[sixel %1x%2]").arg(pxW).arg(pxH));
+    const Raster raster = decodeSixel(data, transparentBg);
+    if (raster.valid())
+        placeGraphics((pxW + m_cellPxW - 1) / m_cellPxW,
+                      (pxH + m_cellPxH - 1) / m_cellPxH,
+                      QStringLiteral("[sixel %1x%2]")
+                          .arg(pxW).arg(pxH),
+                      raster.px, raster.w, raster.h);
+    else
+        placeGraphics((pxW + m_cellPxW - 1) / m_cellPxW,
+                      (pxH + m_cellPxH - 1) / m_cellPxH,
+                      QStringLiteral("[sixel %1x%2]")
+                          .arg(pxW).arg(pxH));
 }
 void VtGrid::feed(const QByteArray& bytes) {
     const QString text = m_decoder.decode(bytes);

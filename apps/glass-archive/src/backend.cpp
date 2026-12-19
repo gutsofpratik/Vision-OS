@@ -332,6 +332,7 @@ bool ArchiveBackend::isArchivePath(const QString& path) const {
         QStringLiteral(".zip"), QStringLiteral(".tar"),
         QStringLiteral(".tar.gz"), QStringLiteral(".tgz"),
         QStringLiteral(".tar.xz"), QStringLiteral(".tar.bz2"),
+        QStringLiteral(".tar.zst"), QStringLiteral(".tzst"),
         QStringLiteral(".7z"), QStringLiteral(".rar")};
     for (const QString& e : exts) if (lower.endsWith(e)) return true;
     return false;
@@ -1489,18 +1490,28 @@ void ArchiveBackend::create(const QString& archivePath,
         args += relative;
     } else if (lower.endsWith(QStringLiteral(".tar")) || lower.endsWith(QStringLiteral(".tar.gz"))
                || lower.endsWith(QStringLiteral(".tgz")) || lower.endsWith(QStringLiteral(".tar.xz"))
-               || lower.endsWith(QStringLiteral(".tar.bz2"))) {
+               || lower.endsWith(QStringLiteral(".tar.bz2"))
+               || lower.endsWith(QStringLiteral(".tar.zst"))
+               || lower.endsWith(QStringLiteral(".tzst"))) {
         if (encrypt) {
             setStatus(QStringLiteral("Refused: tar archives cannot be password-protected here — choose Zip or 7z, or clear the password. Nothing created."), true);
             emit changed(); return;
         }
         toolName = QStringLiteral("tar");
         exe = QStandardPaths::findExecutable(toolName);
+        // zstd has no single-letter tar flag: --zstd filter.
+        // Reading (list/extract/verify) auto-detects it; a tar
+        // built without zstd fails the create job with tar's
+        // own error in the status, nothing half-written kept.
+        const bool zstd = lower.endsWith(QStringLiteral(".tar.zst"))
+            || lower.endsWith(QStringLiteral(".tzst"));
         QString flag = lower.endsWith(QStringLiteral(".tar")) ? QStringLiteral("-cvf")
             : lower.endsWith(QStringLiteral(".tar.xz")) ? QStringLiteral("-cvJf")
             : lower.endsWith(QStringLiteral(".tar.bz2")) ? QStringLiteral("-cvjf")
+            : zstd ? QStringLiteral("-cvf")
             : QStringLiteral("-cvzf");
-        args = {flag, dest};
+        args = zstd ? QStringList{QStringLiteral("--zstd"), flag, dest}
+                    : QStringList{flag, dest};
         // Store each source relative to its own parent so archives don't
         // embed absolute home paths. A leading "./" keeps a source
         // named "-notes.txt" from parsing as a tar option ("--" would
@@ -1512,7 +1523,7 @@ void ArchiveBackend::create(const QString& archivePath,
             args += {QStringLiteral("-C"), QFileInfo(p).absolutePath(), name};
         }
     } else {
-        setStatus(QStringLiteral("Unknown extension — use .zip, .tar, .tar.gz, .tar.xz, .tar.bz2 or .7z. Nothing created."), true);
+        setStatus(QStringLiteral("Unknown extension — use .zip, .tar, .tar.gz, .tar.xz, .tar.bz2, .tar.zst or .7z. Nothing created."), true);
         emit changed(); return;
     }
     if (exe.isEmpty()) {

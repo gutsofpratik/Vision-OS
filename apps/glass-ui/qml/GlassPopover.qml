@@ -83,9 +83,9 @@ Item {
             duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
                     : root._shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
-        Behavior on scale { NumberAnimation {
-            duration: Theme.reduceMotion ? 0
-                    : root._shown ? Theme.popoverInMs : Theme.popoverOutMs
+        Behavior on scale { enabled: !Theme.reduceMotion
+            NumberAnimation {
+            duration: root._shown ? Theme.popoverInMs : Theme.popoverOutMs
             easing.type: Easing.OutCubic } }
         Item { id: contentHolder; anchors.fill: parent; anchors.margins: 14 }
         Loader { anchors.fill: parent; z: -1; active: root._shown

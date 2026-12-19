@@ -218,6 +218,18 @@ int main(int argc, char** argv) {
                    && aclEntryPerms(noneLeft, "mask", 0) == -1
                    && aclEntryPerms(noneLeft, "group", 0) == 4,
                "last named removal drops the mask, base remains");
+        // Default-ACL scope: owner/everyone entries editable
+        // (no mode row owns them there), access scope unchanged.
+        const Acl defOwner = withAclEntryPerms(
+            two, "owner", 0, 5, true);
+        const Acl defEvery = withAclEntryPerms(
+            two, "everyone", 0, 0, true);
+        expect(defOwner.valid
+                   && aclEntryPerms(defOwner, "owner", 0) == 5
+                   && defEvery.valid
+                   && aclEntryPerms(defEvery, "everyone", 0) == 0
+                   && aclEntryPerms(defOwner, "mask", 0) == 7,
+               "default ACL owner/everyone editable, mask kept");
         expect(!withoutAclEntry(two, "named-user", 4242).valid
                    && !withoutAclEntry(two, "mask", 0).valid
                    && !withAddedAclEntry(base, "named-user",

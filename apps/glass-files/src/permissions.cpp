@@ -302,11 +302,14 @@ Acl withAddedAclEntry(const Acl& acl, const QString& tag,
 }
 
 Acl withAclEntryPerms(const Acl& acl, const QString& tag,
-                      quint32 id, int perms) {
+                      quint32 id, int perms, bool baseEntries) {
     if (!structureValid(acl) || (perms & ~7)) return Acl();
     const bool mask = tag == QStringLiteral("mask");
     if (!mask && !isNamed(tag)
-            && tag != QStringLiteral("group"))
+            && tag != QStringLiteral("group")
+            && !(baseEntries
+                 && (tag == QStringLiteral("owner")
+                     || tag == QStringLiteral("everyone"))))
         return Acl(); // owner/everyone belong to the mode rows
     Acl out = acl;
     AclEntry* e = findEntry(out, tag, id);

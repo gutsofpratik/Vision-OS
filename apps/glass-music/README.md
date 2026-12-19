@@ -394,3 +394,15 @@ MP4/Ogg/WAV writing, lyrics/cover-art/date/track-number
 editing (preserved, not editable), batch editing, and APE
 tags are neither read nor written (an APE-tagged MP3 may show
 the APE values in other players).
+
+WAV tag writing (Dec 19, 2026, app-depth chunk): plain
+RIFF/WAVE files are writable — the "id3 " chunk is rewritten
+with the same ID3 rules (inserted before "data" when absent),
+LIST INFO INAM/IART/IPRD sync so cleared fields do not refill
+from INFO, unknown INFO entries and every other chunk are
+preserved byte-for-byte, RIFF size recomputed. RIFX/RF64
+refuse with the reason. Verified:
+tests/run-tageditor-test.sh ALL PASS (WAV inspect/write/clear/
+untagged-insert + RIFX refusal). Honest gaps: MP4/Ogg
+writing, lyrics/cover-art/date/track-number editing, batch
+editing, APE tags.

@@ -327,7 +327,7 @@ Rectangle {
         id: segArea
         anchors.fill: parent
         enabled: seg.enabled
-        hoverEnabled: true
+        hoverEnabled: seg.enabled // no hover delivery while disabled
         property real pressX: 0
         onEntered: {
             seg._hoverIndex = seg._indexAt(segArea.mouseX)

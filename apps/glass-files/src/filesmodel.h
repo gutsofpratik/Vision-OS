@@ -175,15 +175,17 @@ public:
     // infoMap carries owner/group/mode/symbolic + per-class bits.
     Q_INVOKABLE bool setPermissionForRow(int row, const QString& who,
                                          const QString& kind, bool on);
-    // ACL editing (access ACL only; folder default ACLs stay
-    // read-only in Get Info): add/update a named user/group by
-    // name or numeric id, change one entry's perms (named,
-    // owning group or mask), or remove a named entry. Real
+    // ACL editing: add/update a named user/group by name or
+    // numeric id, change one entry's perms (named, owning
+    // group or mask), or remove a named entry. Real
     // system.posix_acl_access setxattr, verified by re-reading;
     // refused for symlinks, non-owners, the owner/owning group
     // as a named principal, and unknown names — exact error
-    // emitted. infoMap carries aclEntries (structured, editable
-    // rows) + aclDefaultRows (read-only text).
+    // emitted. The Default variants edit a folder's default
+    // ACL (system.posix_acl_default, inherited by new items),
+    // where owner/everyone entries are editable too; removing
+    // its last named entry removes the xattr. infoMap carries
+    // aclEntries + aclDefaultEntries (structured, editable).
     Q_INVOKABLE bool addAclEntryForRow(int row,
                                        const QString& principalKind,
                                        const QString& name, int perms);
@@ -191,6 +193,13 @@ public:
                                        int id, int perms);
     Q_INVOKABLE bool removeAclEntryForRow(int row,
                                           const QString& tag, int id);
+    Q_INVOKABLE bool addDefaultAclEntryForRow(
+        int row, const QString& principalKind,
+        const QString& name, int perms);
+    Q_INVOKABLE bool setDefaultAclEntryForRow(
+        int row, const QString& tag, int id, int perms);
+    Q_INVOKABLE bool removeDefaultAclEntryForRow(
+        int row, const QString& tag, int id);
     Q_INVOKABLE QString previewText(const QString& path) const;
     Q_INVOKABLE QString selectionSummary(const QVariantList& rows) const;
     Q_INVOKABLE QStringList pathParts() const; // alternating label,path
@@ -272,10 +281,15 @@ signals:
     void entriesReordered();
 private:
     // Shared ACL edit path: op "add"/"set"/"remove" over the
-    // access ACL, verified by re-reading the xattr.
+    // access ACL (defaultAcl=false) or a folder's default ACL,
+    // verified by re-reading the xattr.
     bool applyAclEdit(int row, const QString& op,
                       const QString& tag, quint32 id, int perms,
-                      const QString& description);
+                      const QString& description,
+                      bool defaultAcl = false);
+    bool addAclEntry(int row, const QString& principalKind,
+                     const QString& name, int perms,
+                     bool defaultAcl);
     void reload();
     void rebuildTagIndex(); // verify index vs xattrs, prune, recompute allTags
     static QStringList readTags(const QString& path);

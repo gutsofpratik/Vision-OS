@@ -248,3 +248,18 @@ rich-text renderer cannot draw images yet), kitty delete by
 id, a VS16 symbol with an occupied next cell stays one cell,
 and clustering beyond the cases above (e.g. Thai preposed
 vowels advance per wcwidth) is not modelled.
+
+Graphics rendering (Dec 19, 2026, app-depth chunk): sixel and
+kitty raw RGB/RGBA placements now decode and render into
+their cell area as half-block cells (▀/▄, fg/bg sampled
+nearest-neighbour: one pixel per cell across, two down) —
+sixel palette definitions (RGB percent + HLS), repeat, band
+and transparent-background (DCS param 2 = 1) handling; kitty
+chunked base64 accumulation, alpha < 128 transparent, OK
+replies for raw formats. DA1 now claims sixel (62;4;22).
+Kitty PNG/compressed payloads keep the labelled placeholder
+with an ENOTSUPPORTED reply. Verified:
+tests/run-vtgrid-test.sh 209 checks. Still missing: true
+pixel-resolution rendering (needs an image item in the
+renderer), kitty PNG decode and delete-by-id, sixel
+scrolling-region interaction beyond cell placement.

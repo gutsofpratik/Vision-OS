@@ -183,7 +183,7 @@ int main(int argc, char** argv) {
     check(!present && errors.size() == 4,
           "refusals wrote nothing, four exact errors");
 
-    // Folder default ACL: read-only rows, not editable entries.
+    // Folder default ACL: structured editable entries.
     const QString folder = root.filePath(
         QStringLiteral("scope/folder"));
     const FilePermissions::Acl def =
@@ -198,11 +198,60 @@ int main(int argc, char** argv) {
                      size_t(defBytes.size()), 0) == 0,
           "default ACL fixture set");
     info = model.infoMap(model.rowForPath(folder));
-    check(!info.value(QStringLiteral("aclDefaultRows"))
-               .toStringList().isEmpty()
+    check(info.value(QStringLiteral("hasDefaultAcl")).toBool()
+              && info.value(QStringLiteral("aclDefaultEntries"))
+                     .toList().size() == 5
               && info.value(QStringLiteral("aclEntries"))
                      .toList().isEmpty(),
-          "default ACL is read-only rows only");
+          "default ACL is structured entries incl. base");
+    check(model.setDefaultAclEntryForRow(
+              model.rowForPath(folder),
+              QStringLiteral("owner"), 0, 5),
+          "default owner entry edited");
+    check(model.addDefaultAclEntryForRow(
+              model.rowForPath(folder),
+              QStringLiteral("group"),
+              QStringLiteral("2002"), 4),
+          "default named group added");
+    {
+        ssize_t sz = ::getxattr(
+            QFile::encodeName(folder).constData(),
+            "system.posix_acl_default", nullptr, 0);
+        QByteArray buf(int(qMax<ssize_t>(sz, 0)),
+                       Qt::Uninitialized);
+        if (sz > 0)
+            sz = ::getxattr(QFile::encodeName(folder).constData(),
+                            "system.posix_acl_default",
+                            buf.data(), size_t(buf.size()));
+        buf.resize(int(qMax<ssize_t>(sz, 0)));
+        const FilePermissions::Acl after =
+            FilePermissions::parsePosixAcl(buf);
+        check(sz > 0 && after.valid
+                  && FilePermissions::aclEntryPerms(
+                         after, QStringLiteral("owner"), 0) == 5
+                  && FilePermissions::aclEntryPerms(
+                         after, QStringLiteral("named-group"),
+                         2002) == 4,
+              "default ACL edits landed in the xattr");
+    }
+    check(model.removeDefaultAclEntryForRow(
+              model.rowForPath(folder),
+              QStringLiteral("named-user"), 1001)
+              && model.removeDefaultAclEntryForRow(
+                     model.rowForPath(folder),
+                     QStringLiteral("named-group"), 2002),
+          "default named entries removed");
+    check(::getxattr(QFile::encodeName(folder).constData(),
+                     "system.posix_acl_default", nullptr, 0) < 0
+              && errno == ENODATA,
+          "base default ACL removes the xattr");
+    info = model.infoMap(model.rowForPath(folder));
+    check(!info.value(QStringLiteral("hasDefaultAcl")).toBool(),
+          "infoMap back to no default ACL");
+    check(!model.addDefaultAclEntryForRow(
+              model.rowForPath(doc), QStringLiteral("user"),
+              QStringLiteral("1001"), 4),
+          "default ACL on a file refused");
 
     std::printf("%d checks, %d failures\n", checks, failures);
     return failures ? 1 : 0;

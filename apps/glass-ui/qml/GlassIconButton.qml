@@ -22,7 +22,8 @@ Rectangle {
     border.color: root.activeFocus && root.enabled ? Theme.accent : "transparent"
     border.width: root.activeFocus && root.enabled ? 2 : 0
     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-    Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0 : Theme.pressMs
+    Behavior on scale { enabled: !Theme.reduceMotion
+                        NumberAnimation { duration: Theme.pressMs
                                           easing.type: Easing.OutCubic } }
     activeFocusOnTab: root.enabled
     Keys.onSpacePressed: if (root.enabled) root.clicked()
@@ -32,7 +33,7 @@ Rectangle {
                 weight: root.selected ? "fill" : "bold"
                 width: Theme.iconGlyph; height: Theme.iconGlyph
                 color: !root.enabled ? Theme.disabledText
-                     : root.selected ? Theme.accent : Theme.text }
+                     : root.selected ? Theme.accentText : Theme.text }
     MouseArea { id: area; anchors.fill: parent
                 hoverEnabled: root.enabled // no hover delivery while disabled
                 enabled: root.enabled

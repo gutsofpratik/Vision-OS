@@ -9,6 +9,58 @@ import QtQuick
 QtObject {
     property bool dark: true
     property color accent: "#0a84ff" // blue ON, per Pratik Dec 16
+    // Accent AS TEXT (labels/links) on windowBody: the raw accent is
+    // a fill colour -- pale yellow vanishes on the light body, navy
+    // on the dark body. Keep hue+saturation, walk HSL lightness
+    // toward white (dark) / black (light) until the WCAG contrast
+    // against the nominal windowBody clears 4.6:1 (7:1 under
+    // Increase Contrast). Lightness alone cannot be clamped by a
+    // fixed range: saturated blue needs a far higher lightness than
+    // yellow for the same luminance, so iterate on real contrast.
+    // Already-readable accents pass through unchanged. Fills,
+    // borders, selection and toggles keep the raw accent.
+    readonly property color accentText: {
+        function lin(v) {
+            return v <= 0.03928 ? v / 12.92
+                                : Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        function lum(c) {
+            return 0.2126 * lin(c.r) + 0.7152 * lin(c.g)
+                 + 0.0722 * lin(c.b)
+        }
+        var bg = lum(windowBody)
+        var target = increaseContrast ? 7.0 : 4.6
+        var h = accent.hslHue
+        if (h < 0) h = 0 // achromatic: hue undefined, saturation is 0
+        var s = accent.hslSaturation
+        var l = accent.hslLightness
+        var step = dark ? 0.02 : -0.02
+        var c = Qt.hsla(h, s, l, 1)
+        for (var i = 0; i < 60; ++i) {
+            var y = lum(c)
+            var ratio = (Math.max(y, bg) + 0.05)
+                      / (Math.min(y, bg) + 0.05)
+            if (ratio >= target) break
+            l = Math.max(0, Math.min(1, l + step))
+            c = Qt.hsla(h, s, l, 1)
+            if (l === 0 || l === 1) break
+        }
+        return c
+    }
+    // Foreground ON an accent fill (primary-button label, check on a
+    // selected row): dark ink once the accent's relative luminance
+    // is high enough that white washes out (yellow/orange/green/
+    // cyan); saturated mid accents (blue/purple/pink/red) keep
+    // white, matching the existing on-accent convention.
+    readonly property color accentInk: {
+        function lin(v) {
+            return v <= 0.03928 ? v / 12.92
+                                : Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        var y = 0.2126 * lin(accent.r) + 0.7152 * lin(accent.g)
+              + 0.0722 * lin(accent.b)
+        return y > 0.30 ? "#1c1c20" : "white"
+    }
     property real glassAlpha: 0.2    // Clear default; Tinted preset is 0.78
     property bool reduceTransparency: false
     // Settings > Accessibility > Increase contrast (shared store,
@@ -24,6 +76,22 @@ QtObject {
     // transparency on: one gate instead of every token + component
     // re-checking reduceTransparency on each appearance flip.
     readonly property bool edgesOn: !reduceTransparency
+    // Accent luminance once: pale user accents (yellow) made
+    // white-on-accent labels and accent-as-text illegible.
+    // accentInk = text ON an accent fill; accentText = accent
+    // used AS text/glyph on the window body (darkened in light
+    // mode when too pale to read, untouched in dark).
+    readonly property real _accentLum:
+        0.2126 * accent.r + 0.7152 * accent.g + 0.0722 * accent.b
+    readonly property color accentInk: _accentLum > 0.6
+        ? "#1c1c20" : "white"
+    readonly property color accentText: !dark && _accentLum > 0.55
+        ? Qt.darker(accent, 1.9) : accent
+    // Shared glassAlpha products: a slider drag re-evaluates every
+    // token below; the common factors compute once here.
+    readonly property real _ga10: glassAlpha * 0.10
+    readonly property real _ga20: glassAlpha * 0.20
+    readonly property real _ga40: glassAlpha * 0.40
     // Shared solid fills: glass/glassStrong and capsule/grouped
     // each recomputed the identical solid colour per flip.
     readonly property color _solidPanel: dark ? "#232323" : "#f2f2f5"
@@ -32,7 +100,7 @@ QtObject {
     // CLEAR material mirror of shell Theme: neutral white low
     // alpha, colour comes from wallpaper behind, not own tint.
     readonly property color glass: solidGlass ? _solidPanel
-        : Qt.rgba(1, 1, 1, dark ? 0.06 + glassAlpha * 0.20
+        : Qt.rgba(1, 1, 1, dark ? 0.06 + _ga20
                                  : 0.16 + glassAlpha * 0.22)
     readonly property color glassStrong: solidGlass ? _solidPanel
         : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.26
@@ -65,11 +133,11 @@ QtObject {
     // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
     // unchanged; Reduce Transparency / Increase Contrast go solid.
     readonly property color capsule: solidGlass ? _solidCard
-        : Qt.rgba(1,1,1, dark ? 0.12 + glassAlpha * 0.20
-                              : 0.34 + glassAlpha * 0.40)
+        : Qt.rgba(1,1,1, dark ? 0.12 + _ga20
+                              : 0.34 + _ga40)
     readonly property color capsuleHover: solidGlass
         ? (dark ? Qt.rgba(0.22,0.22,0.22,1) : Qt.rgba(0.90,0.90,0.91,1))
-        : Qt.rgba(1,1,1, dark ? 0.18 + glassAlpha * 0.40
+        : Qt.rgba(1,1,1, dark ? 0.18 + _ga40
                               : 0.46 + glassAlpha * 0.60)
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
@@ -96,8 +164,8 @@ QtObject {
         : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
     readonly property color separator: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10)
     readonly property color grouped: solidGlass ? _solidCard
-        : Qt.rgba(1,1,1, dark ? 0.04 + glassAlpha * 0.10
-                              : 0.58 + glassAlpha * 0.40)
+        : Qt.rgba(1,1,1, dark ? 0.04 + _ga10
+                              : 0.58 + _ga40)
     readonly property color content: dark ? "#1e1e1e" : "#ffffff"
     readonly property color sidebarSelection: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
     readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)

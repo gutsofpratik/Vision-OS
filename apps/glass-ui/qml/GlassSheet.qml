@@ -72,9 +72,8 @@ Item {
         color: root.panelColor
         border.color: Theme.hairline; border.width: 1
         opacity: root._shown ? 1 : 0
-        Behavior on y { NumberAnimation {
-            duration: Theme.reduceMotion ? 0
-                    : root._shown ? Theme.sheetInMs : Theme.sheetOutMs
+        Behavior on y { enabled: !Theme.reduceMotion
+            NumberAnimation { duration: root._shown ? Theme.sheetInMs : Theme.sheetOutMs
             easing.type: Easing.OutCubic } }
         Behavior on opacity { NumberAnimation {
             duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs

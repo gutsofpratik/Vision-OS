@@ -14,12 +14,13 @@ Column {
     property string subtitle: ""
     property int size: Theme.title1
     spacing: 2
-    Text { width: root.width > 0 ? root.width : implicitWidth
+    readonly property real _textWidth: root.width > 0 ? root.width : -1
+    Text { width: root._textWidth > 0 ? root._textWidth : implicitWidth
            elide: Text.ElideRight
            text: root.title; color: Theme.text; font.family: Theme.font
            font.pixelSize: root.size; font.weight: Font.DemiBold }
     Text { visible: root.subtitle.length > 0
-           width: root.width > 0 ? root.width : implicitWidth
+           width: root._textWidth > 0 ? root._textWidth : implicitWidth
            elide: Text.ElideRight
            text: root.subtitle
            color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.callout }

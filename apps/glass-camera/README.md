@@ -207,3 +207,10 @@ burst interval is capped at the existing ladder, no trim/
 export of recordings, playback volume is mute-only (no level
 slider), and the filmstrip still shows a "Video" badge instead
 of a poster frame.
+
+Viewer volume (Dec 19, 2026, app-depth chunk): playback
+volume is a real level slider in the viewer controls (plus
+Up/Down keys), separate from mute so unmuting returns to the
+chosen level; the mute glyph also shows at zero volume.
+Still missing: burst interval ladder cap, trim/export of
+recordings, filmstrip poster frames.
