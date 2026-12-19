@@ -1,4 +1,5 @@
 #include "focusedapp.h"
+#include <QCoreApplication>
 #include <QDBusArgument>
 #include <QDBusConnection>
 #include <QDBusMessage>
@@ -7,6 +8,7 @@
 #include <QDateTime>
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -40,8 +42,77 @@ static QString cleanLabel(const QString& s) {
     return out;
 }
 
+// Origin classification. resourceClass/resourceName are the strong
+// signals (compositor-reported identity); caption is only trusted
+// when identity is weak (empty/unknown) or the caption itself is a
+// host marker ("Wine Desktop") -- a browser tab titled "Waydroid"
+// or "foo.exe" must not reclassify Firefox.
+QString FocusedApp::classifyOrigin(const QString& resourceClass,
+                                   const QString& resourceName,
+                                   const QString& caption) {
+    const QString cls = resourceClass.trimmed().toLower();
+    const QString name = resourceName.trimmed().toLower();
+    const QString cap = caption.trimmed().toLower();
+    const QString id = cls + QLatin1Char('\n') + name;
+    const bool weakId = cls.isEmpty() || cls == QLatin1String("unknown");
+
+    if (cls == QLatin1String("org.glassos.desktop")
+        || cls == QLatin1String("org.glassos.shell")
+        || cls == QLatin1String("glass-shell")
+        || cls == QLatin1String("org.kde.plasmashell")
+        || cls == QLatin1String("plasmashell"))
+        return QStringLiteral("desktop");
+    if (cls.startsWith(QStringLiteral("org.glassos."))
+        || cls.startsWith(QStringLiteral("glass-"))
+        || name.startsWith(QStringLiteral("glass-")))
+        return QStringLiteral("glass");
+    // Waydroid windows carry waydroid.<android-package> app ids;
+    // a bare com.android.* / android.* class is an Android package
+    // name, which only arrives here through the Waydroid host.
+    if (id.contains(QStringLiteral("waydroid"))
+        || cls.contains(QStringLiteral("com.android."))
+        || cls.startsWith(QStringLiteral("android."))
+        || (weakId && cap.contains(QStringLiteral("waydroid"))))
+        return QStringLiteral("android-waydroid");
+    if (id.contains(QStringLiteral("darling"))
+        || (weakId && cap.contains(QStringLiteral(".app"))))
+        return QStringLiteral("macos-darling");
+    // Wine/Proton: the exe is the window class; Steam Proton games
+    // report steam_app_<id>; gamescope hosts the game surface.
+    if (cls.endsWith(QStringLiteral(".exe"))
+        || cls.endsWith(QStringLiteral(".msi"))
+        || name.endsWith(QStringLiteral(".exe"))
+        || id.contains(QStringLiteral("wine"))
+        || id.contains(QStringLiteral("proton"))
+        || cls.startsWith(QStringLiteral("steam_app_"))
+        || cls == QLatin1String("gamescope")
+        || cap.contains(QStringLiteral("wine desktop"))
+        || (weakId && cap.contains(QStringLiteral(".exe"))))
+        return QStringLiteral("windows-wine");
+    return QStringLiteral("linux");
+}
+
+static QString displayNameFor(const QString& cls, const QString& caption,
+                              const QString& origin) {
+    // Steam Proton classes are opaque ids; the caption is the game.
+    if (cls.startsWith(QStringLiteral("steam_app_"))
+        && !caption.trimmed().isEmpty())
+        return caption.trimmed();
+    QString base = cls;
+    // notepad.exe -> Notepad, not "Exe" (last dot segment).
+    if (base.endsWith(QStringLiteral(".exe"), Qt::CaseInsensitive)
+        || base.endsWith(QStringLiteral(".msi"), Qt::CaseInsensitive))
+        base.chop(4);
+    QString name = base.section(QLatin1Char('.'), -1);
+    if (origin == QLatin1String("android-waydroid")
+        && name.isEmpty())
+        name = QStringLiteral("Android");
+    if (!name.isEmpty()) name[0] = name[0].toUpper();
+    return name.isEmpty() ? QStringLiteral("App") : name;
+}
+
 FocusedApp::FocusedApp(QObject* parent) : QObject(parent) {
-    m_menus = genericMenus(m_appId, m_appName);
+    m_menus = genericMenus(m_appId, m_appName, m_origin);
     QDBusConnection bus = QDBusConnection::sessionBus();
     if (bus.isConnected()) {
         bus.registerObject(QStringLiteral("/org/glassos/ShellMenu"), this,
@@ -59,19 +130,31 @@ FocusedApp::FocusedApp(QObject* parent) : QObject(parent) {
     if (!qa.isEmpty()) applyQaFixture(qa);
 }
 
-void FocusedApp::setAppId(const QString& appId) {
+void FocusedApp::setIdentity(const QString& appId,
+                             const QString& origin) {
     m_appId = appId;
-    m_isGlass = appId.startsWith(QStringLiteral("org.glassos."));
+    m_origin = origin;
+    m_isGlass = origin == QLatin1String("glass");
 }
 
-QVariantList FocusedApp::genericMenus(const QString& appId, const QString& name) {
+QVariantList FocusedApp::genericMenus(const QString& appId,
+                                      const QString& name,
+                                      const QString& origin) {
     // Rebuilt on every focus/caption change before; the result
-    // only depends on (appId, name), so cache it. QVariantList
-    // copies are refcounted, handing the cached list out is cheap.
-    const QString cacheKey = appId + QLatin1Char('\x01') + name;
+    // only depends on (appId, name, origin), so cache it.
+    // QVariantList copies are refcounted, handing the cached
+    // list out is cheap.
+    const QString cacheKey = appId + QLatin1Char('\x01') + name
+                             + QLatin1Char('\x01') + origin;
     const auto cached = m_genericCache.constFind(cacheKey);
     if (cached != m_genericCache.constEnd()) return cached.value();
-    const bool glass = appId.startsWith(QStringLiteral("org.glassos."));
+    const bool glass = origin == QLatin1String("glass");
+    const bool desktop = origin == QLatin1String("desktop");
+    // Foreign window verbs are real (one-shot KWin script on the
+    // active window, see invokeAction); desktop has no window.
+    const bool windowReal = !desktop;
+    const QString noWindow = QStringLiteral("No window");
+    const QString inApp = QStringLiteral("In the app");
     QVariantList file, edit, view, go, window, help;
     if (appId == QStringLiteral("org.glassos.files")) {
         // Finder grammar, mirroring Files' own published appMenus
@@ -119,30 +202,45 @@ QVariantList FocusedApp::genericMenus(const QString& appId, const QString& name)
         view = {item("Split Right", "app:split-right"),
                 item("Split Below", "app:split-below")};
     } else {
-        // Foreign app (Linux/Wine/Waydroid/Darling host window): the shell
-        // cannot inject commands into it on Wayland. Real shell actions
-        // only; in-app commands stay in the app, honestly disabled here.
+        // Foreign app (Linux/Wine/Waydroid/Darling host window) or
+        // desktop: the shell cannot inject in-app commands on
+        // Wayland, so Edit/About stay honestly disabled ("In the
+        // app"); shell actions and (foreign) window verbs are real.
         file = {item("Open Files", "files"), item("Open Terminal", "terminal"),
-                sep(), item("Close Window", "app:close", glass,
-                            glass ? QString() : QStringLiteral("In the app"))};
-        edit = {item("Undo", "app:undo", glass, glass ? QString() : QStringLiteral("In the app")),
-                item("Copy", "app:copy", glass, glass ? QString() : QStringLiteral("In the app")),
-                item("Paste", "app:paste", glass, glass ? QString() : QStringLiteral("In the app")),
+                sep(), item("Close Window", "app:close", windowReal,
+                            windowReal ? QString() : noWindow)};
+        edit = {item("Undo", "app:undo", glass,
+                     glass ? QString() : (desktop ? noWindow : inApp)),
+                item("Redo", "app:redo", glass,
+                     glass ? QString() : (desktop ? noWindow : inApp)),
+                sep(),
+                item("Cut", "app:cut", glass,
+                     glass ? QString() : (desktop ? noWindow : inApp)),
+                item("Copy", "app:copy", glass,
+                     glass ? QString() : (desktop ? noWindow : inApp)),
+                item("Paste", "app:paste", glass,
+                     glass ? QString() : (desktop ? noWindow : inApp)),
+                sep(),
+                item("Select All", "app:select-all", glass,
+                     glass ? QString() : (desktop ? noWindow : inApp)),
                 sep(), item("Search…", "search")};
         view = {item("Search", "search"), item("Control Centre", "controls"),
                 item("Widgets", "widgets"), sep(),
                 item("Light Appearance", "appearance")};
     }
     if (window.isEmpty())
-        window = {item("Minimise", "app:minimise", glass,
-                       glass ? QString() : QStringLiteral("Traffic lights")),
-                  item("Zoom", "app:zoom", glass,
-                       glass ? QString() : QStringLiteral("Traffic lights")),
-                  item("Full Screen", "app:fullscreen", glass,
-                       glass ? QString() : QStringLiteral("Traffic lights")),
+        window = {item("Minimise", "app:minimise", windowReal,
+                       windowReal ? QString() : noWindow),
+                  item("Zoom", "app:zoom", windowReal,
+                       windowReal ? QString() : noWindow),
+                  item("Full Screen", "app:fullscreen", windowReal,
+                       windowReal ? QString() : noWindow),
+                  sep(),
+                  item("Close Window", "app:close", windowReal,
+                       windowReal ? QString() : noWindow),
                   sep(), item("Close Shell Panels", "close-panels")};
     help = {item("About " + name, "app:about", glass,
-                 glass ? QString() : QStringLiteral("In the app")),
+                 glass ? QString() : (desktop ? QString() : inApp)),
             item("Search Actions…", "search")};
     QVariantList menus = {menu("File", file), menu("Edit", edit),
                           menu("View", view)};
@@ -153,8 +251,10 @@ QVariantList FocusedApp::genericMenus(const QString& appId, const QString& name)
     return menus;
 }
 
-void FocusedApp::writeFirstRunProfile(const QString& appId, const QString& name,
-                                      const QString& source) {
+void FocusedApp::writeFirstRunProfile(const QString& appId,
+                                      const QString& name,
+                                      const QString& source,
+                                      const QString& origin) {
     // Called on every focus publish: once an id is known to have
     // its profile, skip the mkpath + stat entirely.
     if (m_profileKnown.contains(appId)) return;
@@ -169,17 +269,59 @@ void FocusedApp::writeFirstRunProfile(const QString& appId, const QString& name,
                         + QStringLiteral("/glassos/app-profiles");
     QDir().mkpath(dir);
     QFile f(dir + QLatin1Char('/') + appId + QStringLiteral(".json"));
-    if (f.exists()) { m_profileKnown.insert(appId); return; }
-    if (!f.open(QIODevice::WriteOnly)) return; // retry next publish
-    const QJsonObject profile{
-        {"appId", appId}, {"name", name}, {"menuSource", source},
-        {"decoration", "glass"},          // KWin rule: buttons-left, glass frame
+    // Compat policy per origin (Pratik: every app in the layer --
+    // top bar, 3 traffic lights, shadow -- glass NOT forced).
+    // Glass apps own their chrome; foreign windows get the KWin
+    // server decoration (buttons-left traffic lights) + KWin
+    // shadow and keep their own material (glassKind "none").
+    const bool glass = origin == QLatin1String("glass");
+    const bool desktop = origin == QLatin1String("desktop");
+    const QJsonObject policy{
+        {"origin", origin},
+        {"decoration", glass ? QStringLiteral("glass")
+                             : desktop ? QStringLiteral("none")
+                                       : QStringLiteral("kwin-traffic-lights")},
+        {"shadow", glass ? QStringLiteral("soft")
+                         : desktop ? QStringLiteral("none")
+                                   : QStringLiteral("kwin")},
+        {"glassKind", glass || desktop ? QStringLiteral("clear")
+                                       : QStringLiteral("none")},
         // 3 traffic discs only (Dec 19 verdict; the 4th blue
-        // fullscreen disc was reverted) and no menu-bar
-        // undo/redo controls -- back only.
-        {"trafficLights", true}, {"fullscreenDisc", false},
-        {"customControls", QJsonArray{"back"}},
-        {"created", QDateTime::currentDateTimeUtc().toString(Qt::ISODate)}};
+        // fullscreen disc was reverted).
+        {"trafficLights", !desktop}, {"fullscreenDisc", false},
+        // Back capsule is injected by GlassWindow only; the shell
+        // cannot overlay controls inside a foreign window.
+        {"customControls", glass ? QJsonArray{"back"} : QJsonArray{}},
+        {"windowActions", glass ? QStringLiteral("app")
+                                : desktop ? QStringLiteral("none")
+                                          : QStringLiteral("kwin-script")}};
+    if (f.exists()) {
+        // Migrate a pre-origin profile (machine-written, no
+        // "origin" key -- its decoration:"glass" was the old
+        // forced-glass default, not a user choice) to the policy
+        // above. A profile that already carries origin is left
+        // exactly as-is, user edits included.
+        if (!f.open(QIODevice::ReadOnly)) return; // retry next publish
+        QJsonObject existing =
+            QJsonDocument::fromJson(f.readAll()).object();
+        f.close();
+        if (!existing.contains(QStringLiteral("origin"))) {
+            for (auto it = policy.begin(); it != policy.end(); ++it)
+                existing[it.key()] = it.value();
+            if (!f.open(QIODevice::WriteOnly | QIODevice::Truncate))
+                return; // retry next publish
+            f.write(QJsonDocument(existing).toJson(QJsonDocument::Indented));
+        }
+        m_profileKnown.insert(appId);
+        return;
+    }
+    if (!f.open(QIODevice::WriteOnly)) return; // retry next publish
+    QJsonObject profile{{"appId", appId}, {"name", name},
+                        {"menuSource", source},
+                        {"created", QDateTime::currentDateTimeUtc()
+                                        .toString(Qt::ISODate)}};
+    for (auto it = policy.begin(); it != policy.end(); ++it)
+        profile[it.key()] = it.value();
     f.write(QJsonDocument(profile).toJson(QJsonDocument::Indented));
     m_profileKnown.insert(appId);
 }
@@ -205,7 +347,10 @@ void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
         return;
     const bool sameMenus = m_haveMenusJson && m_appId == appId
         && m_lastMenusJson == menusJson;
-    setAppId(appId); m_appName = appName; m_title = title;
+    // Self-reported: glass-ui senders are org.glassos.*, but
+    // classify anyway so a foreign sender gets its real origin.
+    setIdentity(appId, classifyOrigin(appId, appName, title));
+    m_appName = appName; m_title = title;
     m_canBack = canBack; m_canUndo = canUndo; m_canRedo = canRedo;
     m_source = QStringLiteral("glass");
     if (!sameMenus) {
@@ -213,10 +358,10 @@ void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
         // the same JSON on the typing path bought nothing.
         const QJsonDocument doc = QJsonDocument::fromJson(menusJson.toUtf8());
         m_menus = doc.isArray() ? doc.array().toVariantList()
-                                : genericMenus(appId, appName);
+                                : genericMenus(appId, appName, m_origin);
         m_lastMenusJson = menusJson;
         m_haveMenusJson = true;
-        writeFirstRunProfile(appId, appName, m_source);
+        writeFirstRunProfile(appId, appName, m_source, m_origin);
     }
     emit changed();
 }
@@ -227,11 +372,12 @@ void FocusedApp::ClearFocusedApp(const QString& appId) {
         && m_source == QLatin1String("profile")
         && !m_canBack && !m_canUndo && !m_canRedo)
         return; // already the desktop state; no binding storm
-    setAppId(QStringLiteral("org.glassos.desktop"));
+    setIdentity(QStringLiteral("org.glassos.desktop"),
+                QStringLiteral("desktop"));
     m_haveMenusJson = false; m_lastMenusJson.clear();
     m_appName = QStringLiteral("Desktop"); m_title.clear();
     m_source = QStringLiteral("profile");
-    m_menus = genericMenus(m_appId, m_appName);
+    m_menus = genericMenus(m_appId, m_appName, m_origin);
     m_canBack = m_canUndo = m_canRedo = false;
     emit changed();
 }
@@ -247,6 +393,8 @@ void FocusedApp::SetFocusedWindow(const QString& caption,
                                   const QString& resourceName, int /*pid*/) {
     QString cls = resourceClass.isEmpty() ? resourceName : resourceClass;
     if (cls.isEmpty()) cls = QStringLiteral("unknown");
+    const QString origin = classifyOrigin(resourceClass, resourceName,
+                                          caption);
     // Glass app already self-reported richer menus: keep them, just
     // refresh the title. Otherwise build the first-run profile menus.
     if (isGlass() && cls.contains(m_appId.section(QLatin1Char('.'), -1),
@@ -256,19 +404,29 @@ void FocusedApp::SetFocusedWindow(const QString& caption,
     }
     // Same foreign window, new caption (browser tab titles flip
     // constantly): menus/name/source cannot change, so skip the
-    // generic-menu rebuild and the profile stat.
+    // generic-menu rebuild and the profile stat -- unless the new
+    // caption reclassifies the window (weak identity), in which
+    // case origin/profile/window dispatch must follow.
     if (cls == m_appId && m_source != QLatin1String("glass")) {
-        if (m_title != caption || m_canBack || m_canUndo || m_canRedo) {
+        const bool reclassified = origin != m_origin;
+        if (reclassified) {
+            setIdentity(cls, origin);
+            m_appName = displayNameFor(cls, caption, origin);
+            if (m_source == QLatin1String("profile"))
+                m_menus = genericMenus(cls, m_appName, origin);
+            writeFirstRunProfile(cls, m_appName, m_source, origin);
+        }
+        if (m_title != caption || m_canBack || m_canUndo || m_canRedo
+            || reclassified) {
             m_title = caption;
             m_canBack = m_canUndo = m_canRedo = false;
             emit changed();
         }
         return;
     }
-    setAppId(cls);
+    setIdentity(cls, origin);
     m_haveMenusJson = false; m_lastMenusJson.clear();
-    m_appName = cls.section(QLatin1Char('.'), -1);
-    if (!m_appName.isEmpty()) m_appName[0] = m_appName[0].toUpper();
+    m_appName = displayNameFor(cls, caption, origin);
     m_title = caption;
     m_canBack = m_canUndo = m_canRedo = false;
     if (!m_dbusMenus.isEmpty()
@@ -277,10 +435,89 @@ void FocusedApp::SetFocusedWindow(const QString& caption,
         m_source = QStringLiteral("dbusmenu"); m_menus = m_dbusMenus;
     } else {
         m_source = QStringLiteral("profile");
-        m_menus = genericMenus(cls, m_appName);
+        m_menus = genericMenus(cls, m_appName, origin);
     }
-    writeFirstRunProfile(cls, m_appName, m_source);
+    writeFirstRunProfile(cls, m_appName, m_source, origin);
     emit changed();
+}
+
+bool FocusedApp::runKwinWindowAction(const QString& verb) {
+    // One-shot KWin script on the compositor's active window:
+    // loadScript(path, name) -> id, run() on /Scripting/Script<id>,
+    // unloadScript(name). This is the real route for foreign
+    // Window-menu verbs -- a Wayland client cannot move, minimise
+    // or close another app's window itself.
+    QString file = verb;
+    if (file == QLatin1String("minimize")) file = QStringLiteral("minimise");
+    if (file == QLatin1String("maximize")) file = QStringLiteral("zoom");
+    file += QStringLiteral(".js");
+    const QString rel = QStringLiteral("glassos/kwin/glass-window-action/")
+                        + file;
+    QString path;
+    const QString envDir =
+        QString::fromLocal8Bit(qgetenv("GLASS_KWIN_ACTION_DIR"));
+    const QStringList candidates = {
+        envDir.isEmpty() ? QString() : envDir + QLatin1Char('/') + file,
+        QStandardPaths::locate(QStandardPaths::GenericDataLocation, rel),
+        QCoreApplication::applicationDirPath()
+            + QStringLiteral("/../share/") + rel,
+        // Dev tree: build dir / repo root next to shell/data.
+        QCoreApplication::applicationDirPath()
+            + QStringLiteral("/../../shell/data/kwin/glass-window-action/")
+            + file,
+        QDir::currentPath()
+            + QStringLiteral("/shell/data/kwin/glass-window-action/")
+            + file};
+    for (const QString& c : candidates) {
+        if (!c.isEmpty() && QFile::exists(c)) {
+            path = QFileInfo(c).absoluteFilePath();
+            break;
+        }
+    }
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (path.isEmpty() || !bus.isConnected()) return false;
+    // Unique plugin name per shot: reloading a still-loaded name
+    // fails in KWin, and rapid menu clicks must not collide.
+    const QString scriptName =
+        QStringLiteral("glass-window-action-") + verb
+        + QLatin1Char('-')
+        + QString::number(QCoreApplication::applicationPid())
+        + QLatin1Char('-') + QString::number(++m_kwinActionCounter);
+    QDBusMessage load = QDBusMessage::createMethodCall(
+        QStringLiteral("org.kde.KWin"), QStringLiteral("/Scripting"),
+        QStringLiteral("org.kde.kwin.Scripting"),
+        QStringLiteral("loadScript"));
+    load << path << scriptName;
+    auto* watcher = new QDBusPendingCallWatcher(bus.asyncCall(load), this);
+    connect(watcher, &QDBusPendingCallWatcher::finished, this,
+            [this, watcher, scriptName] {
+        watcher->deleteLater();
+        if (watcher->isError()) return;
+        const QVariantList args = watcher->reply().arguments();
+        const int scriptId = args.isEmpty() ? -1 : args.at(0).toInt();
+        if (scriptId < 0) return;
+        QDBusConnection bus = QDBusConnection::sessionBus();
+        QDBusMessage run = QDBusMessage::createMethodCall(
+            QStringLiteral("org.kde.KWin"),
+            QStringLiteral("/Scripting/Script")
+                + QString::number(scriptId),
+            QStringLiteral("org.kde.kwin.Script"),
+            QStringLiteral("run"));
+        auto* runWatcher =
+            new QDBusPendingCallWatcher(bus.asyncCall(run), this);
+        connect(runWatcher, &QDBusPendingCallWatcher::finished, this,
+                [runWatcher, scriptName] {
+            runWatcher->deleteLater();
+            QDBusMessage unload = QDBusMessage::createMethodCall(
+                QStringLiteral("org.kde.KWin"),
+                QStringLiteral("/Scripting"),
+                QStringLiteral("org.kde.kwin.Scripting"),
+                QStringLiteral("unloadScript"));
+            unload << scriptName;
+            QDBusConnection::sessionBus().asyncCall(unload);
+        });
+    });
+    return true;
 }
 
 bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
@@ -299,6 +536,15 @@ bool FocusedApp::invokeAction(const QString& actionId, int dbusMenuId) {
     }
     if (!actionId.startsWith(QStringLiteral("app:"))) return false;
     const QString verb = actionId.mid(4);
+    const bool windowVerb =
+        verb == QLatin1String("minimise") || verb == QLatin1String("minimize")
+        || verb == QLatin1String("zoom") || verb == QLatin1String("maximize")
+        || verb == QLatin1String("fullscreen")
+        || verb == QLatin1String("close");
+    if (windowVerb && isForeign())
+        return runKwinWindowAction(verb);
+    if (windowVerb && m_origin == QLatin1String("desktop"))
+        return false; // no window to act on; never broadcast to nobody
     QDBusMessage signal = QDBusMessage::createSignal(
         QStringLiteral("/org/glassos/ShellMenu"),
         QStringLiteral("org.glassos.ShellMenu"),
@@ -330,7 +576,7 @@ void FocusedApp::unregisterAppMenu(uint windowId) {
         m_dbusMenus.clear();
         if (m_source == QLatin1String("dbusmenu")) {
             m_source = QStringLiteral("profile");
-            m_menus = genericMenus(m_appId, m_appName);
+            m_menus = genericMenus(m_appId, m_appName, m_origin);
             emit changed();
         }
     }
@@ -418,7 +664,8 @@ void FocusedApp::fetchDbusMenu(const QString& service, const QString& path) {
 }
 
 void FocusedApp::applyQaFixture(const QString& which) {
-    // Screenshot QA only (GLASS_QA_FOCUSED=files|settings|terminal|foreign):
+    // Screenshot QA only (GLASS_QA_FOCUSED=files|settings|terminal|
+    // foreign|wine|waydroid|darling):
     // same code paths as live focus, labelled fixture data.
     if (which == QStringLiteral("files"))
         SetFocusedApp(QStringLiteral("org.glassos.files"), QStringLiteral("Files"),
@@ -435,6 +682,18 @@ void FocusedApp::applyQaFixture(const QString& which) {
         SetFocusedWindow(QStringLiteral("GitHub — Mozilla Firefox"),
                          QStringLiteral("org.mozilla.firefox"),
                          QStringLiteral("firefox"), 0);
+    else if (which == QStringLiteral("wine"))
+        SetFocusedWindow(QStringLiteral("Untitled - Notepad"),
+                         QStringLiteral("notepad.exe"),
+                         QStringLiteral("notepad.exe"), 0);
+    else if (which == QStringLiteral("waydroid"))
+        SetFocusedWindow(QStringLiteral("Settings"),
+                         QStringLiteral("waydroid.com.android.settings"),
+                         QStringLiteral("waydroid"), 0);
+    else if (which == QStringLiteral("darling"))
+        SetFocusedWindow(QStringLiteral("Untitled"),
+                         QStringLiteral("darling"),
+                         QStringLiteral("darling"), 0);
 }
 
 void AppMenuRegistrar::RegisterWindow(uint windowId,

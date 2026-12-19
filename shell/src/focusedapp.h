@@ -24,6 +24,18 @@
 //                (Linux, Wine/Windows, Waydroid/Android, Darling/macOS
 //                host windows): generic menus with real shell actions,
 //                honest disabled items where the shell cannot inject.
+// Every focused window also gets an ORIGIN classification
+// (glass / linux / windows-wine / android-waydroid / macos-darling /
+// desktop) from resourceClass/resourceName/caption, exposed to QML
+// (origin/isForeign) and written into the first-run profile with the
+// decoration/shadow/glass policy for that origin. Pratik's rule:
+// every app rides the compat layer (top bar changes, 3 traffic
+// lights, shadow) but glass is NOT forced onto foreign apps.
+// Foreign Window-menu verbs (minimise/zoom/fullscreen/close) are
+// REAL: invokeAction runs a one-shot KWin script
+// (data/kwin/glass-window-action/*.js) via org.kde.kwin.Scripting
+// on the compositor's active window -- the one place a Wayland
+// shell can legitimately move another app's window.
 // Focus itself comes from the KWin script in data/kwin/glass-focus-
 // reporter (Wayland clients cannot see other windows; the compositor
 // can). Glass apps also self-report on activation, so menus work even
@@ -42,6 +54,8 @@ class FocusedApp : public QObject {
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
     Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
     Q_PROPERTY(bool isGlass READ isGlass NOTIFY changed)
+    Q_PROPERTY(QString origin READ origin NOTIFY changed)
+    Q_PROPERTY(bool isForeign READ isForeign NOTIFY changed)
 public:
     explicit FocusedApp(QObject* parent = nullptr);
     QString appId() const { return m_appId; }
@@ -53,6 +67,18 @@ public:
     bool canUndo() const { return m_canUndo; }
     bool canRedo() const { return m_canRedo; }
     bool isGlass() const { return m_isGlass; }
+    QString origin() const { return m_origin; }
+    // Foreign = a real app window that is not first-party Glass
+    // (Linux/Wine/Waydroid/Darling). Desktop is neither.
+    bool isForeign() const {
+        return m_origin != QLatin1String("glass")
+            && m_origin != QLatin1String("desktop");
+    }
+    // Origin classification from the KWin reporter's identity
+    // triple. Static + public so QA/tests can pin the table.
+    static QString classifyOrigin(const QString& resourceClass,
+                                  const QString& resourceName,
+                                  const QString& caption);
 
     // org.glassos.ShellMenu (also QML-callable for QA)
 public slots:
@@ -89,10 +115,16 @@ signals:
     void ActionInvoked(const QString& appId, const QString& actionId);
 private:
     void applyQaFixture(const QString& which);
-    QVariantList genericMenus(const QString& appId, const QString& name);
+    QVariantList genericMenus(const QString& appId, const QString& name,
+                              const QString& origin);
     void writeFirstRunProfile(const QString& appId, const QString& name,
-                              const QString& source);
-    void setAppId(const QString& appId);
+                              const QString& source,
+                              const QString& origin);
+    void setIdentity(const QString& appId, const QString& origin);
+    // One-shot KWin script for a foreign window verb
+    // (minimise/zoom/fullscreen/close). False when the script
+    // file or the session bus is unavailable -- never faked.
+    bool runKwinWindowAction(const QString& verb);
     void fetchDbusMenu(const QString& service, const QString& path);
     QString m_appId = QStringLiteral("org.glassos.desktop");
     QString m_appName = QStringLiteral("Desktop");
@@ -106,7 +138,9 @@ private:
     // GetMenuForWindow answers for the window asked about,
     // not whichever app registered last.
     QHash<uint, QString> m_registeredMenus;
-    bool m_isGlass = true; // org.glassos.desktop, cached for bindings
+    bool m_isGlass = false; // cached for bindings; desktop is not glass
+    QString m_origin = QStringLiteral("desktop");
+    int m_kwinActionCounter = 0; // unique one-shot script names
     // Last published menusJson: Glass apps republish on title /
     // canUndo flips while typing, and re-parsing identical JSON
     // (plus a profile stat) per publish was pure hot-path waste.

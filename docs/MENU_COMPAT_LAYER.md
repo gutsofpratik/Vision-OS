@@ -38,8 +38,27 @@ Menu click ──ActionInvoked / dbusmenu Event──────┘
      generic File/Edit/View/Window/Help with real shell actions and
      honest disabled items ("In the app") where the shell cannot
      inject commands. Profile written once to
-     `~/.config/glassos/app-profiles/<appId>.json` (decoration,
-     traffic lights, fullscreen disc, custom controls).
+     `~/.config/glassos/app-profiles/<appId>.json` (origin,
+     decoration, shadow, glassKind, traffic lights, fullscreen
+     disc, custom controls, windowActions). Pre-origin profiles are
+     migrated once; a profile already carrying `origin` is never
+     rewritten.
+   - **Origin classification** (`FocusedApp::classifyOrigin`, QML
+     `FocusedApp.origin` / `isForeign`): `glass` / `linux` /
+     `windows-wine` (.exe class, Wine/Proton, `steam_app_*`,
+     gamescope) / `android-waydroid` (`waydroid.<package>`,
+     `com.android.*`) / `macos-darling` / `desktop`, from
+     resourceClass/resourceName, caption only for weak identity (a
+     browser tab titled "foo.exe" must not reclassify Firefox).
+     Policy per origin: glass = glass decoration + soft shadow +
+     Clear glass; foreign = KWin server decoration with 3 traffic
+     lights + KWin shadow + `glassKind:"none"` (glass not forced);
+     desktop = none. Foreign Window-menu verbs (Minimise / Zoom /
+     Full Screen / Close Window) are REAL via one-shot KWin scripts
+     (`shell/data/kwin/glass-window-action/*.js`, installed to
+     `share/glassos/kwin/glass-window-action/`) loaded/run/unloaded
+     per click through `org.kde.kwin.Scripting`; Edit items stay
+     honestly disabled ("In the app").
 3. **Menu bar** (`shell/qml/MenuBar.qml`) — tri-colour discs, Vision OS
    system menu, **focused app name menu** (About <app>, <app>
    Settings…, Hide, Quit <app>), then the app's own menus, then the
@@ -73,7 +92,7 @@ Menu click ──ActionInvoked / dbusmenu Event──────┘
 - Shell claims `org.glassos.ShellMenu` and, if free,
   `com.canonical.AppMenu.Registrar` (KDE's own registrar wins if
   already running; profile menus still apply).
-- QA fixtures: `GLASS_QA_FOCUSED=files|settings|terminal|foreign`
+- QA fixtures: `GLASS_QA_FOCUSED=files|settings|terminal|foreign|wine|waydroid|darling`
   drives the same code paths for screenshots.
 
 ## Team7 polish8 update (Dec 18, 2026)
