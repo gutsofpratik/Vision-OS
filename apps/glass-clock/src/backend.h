@@ -39,6 +39,12 @@ class ClockBackend : public QObject {
     // started. A running stopwatch keeps counting while Clock is
     // closed, anchored to wall-clock epoch ms.
     Q_PROPERTY(QVariantMap stopwatch READ stopwatch NOTIFY changed)
+    // Persisted timer {running, finished, totalSeconds,
+    // remainingMs, endAtMs, label} (src/timerstate.* owns the
+    // rules); {} = no timer. A running timer keeps counting
+    // while Clock is closed; one that expired meanwhile comes
+    // back finished (reported on relaunch, not rung late).
+    Q_PROPERTY(QVariantMap timer READ timer NOTIFY changed)
     // True when org.glassos.AlarmDaemon is present on the session bus
     // (checked via ListNames, which does not D-Bus-activate it).
     Q_PROPERTY(bool daemonRunning READ daemonRunning NOTIFY changed)
@@ -77,6 +83,7 @@ public:
     QString timerSound() const { return m_timerSound; }
     QVariantList timerRecents() const { return m_timerRecents; }
     QVariantMap stopwatch() const { return m_stopwatch; }
+    QVariantMap timer() const { return m_timer; }
     bool daemonRunning() const { return m_daemonRunning; }
     QString alarmSound() const { return m_alarmSound; }
     int alarmVolume() const { return m_alarmVolume; }
@@ -139,6 +146,11 @@ public:
     Q_INVOKABLE void saveStopwatch(bool running, double elapsedMs,
                                    double anchorMs, double lapStartMs,
                                    const QVariantList& laps);
+    // Timer changed (start/pause/cancel/finish/edit): persist
+    // it. totalSeconds <= 0 clears the stored state.
+    Q_INVOKABLE void saveTimer(bool running, bool finished,
+                               int totalSeconds, double remainingMs,
+                               double endAtMs, const QString& label);
     Q_INVOKABLE void saveTimerSound(const QString& sound);
     // Timer finished: ring the selected tone, repeating until
     // stopTimerSound() or a 60 s cap (banner stays either way).
@@ -178,6 +190,7 @@ private:
     int m_lastTimerSeconds = 0;
     QVariantList m_timerRecents;
     QVariantMap m_stopwatch;
+    QVariantMap m_timer;
     QString m_timerSound = QStringLiteral("glass-dawn");
     QString m_alarmSound = QStringLiteral("glass-dawn");
     int m_alarmVolume = 80;
