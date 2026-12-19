@@ -4,6 +4,7 @@
 #include <QStringList>
 #include <QTimer>
 #include <QVariantList>
+#include <QVariantMap>
 #include <QVector>
 class QProcess;
 // Honest system hooks: shell out to NetworkManager/BlueZ/PipeWire CLIs that
@@ -205,6 +206,13 @@ public:
     // Missing/corrupt file = no rows, never invented events.
     Q_INVOKABLE QVariantList calendarEvents(const QString& term,
                                             int limit) const;
+    // Weather widget data: read-only view of glass-weather's
+    // saved places.json snapshot (selected place, nickname-aware,
+    // its fahrenheit pref, last forecast + updated stamp). The
+    // shell never fetches weather itself and never invents a
+    // temperature: no saved place / no forecast yet returns
+    // available=false with hasPlace saying which.
+    Q_INVOKABLE QVariantMap weatherWidget() const;
     // More Search sources (Settings > Search > Results From),
     // same read-only local-data pattern: glass-contacts
     // contacts.json (name/email/phone/org), glass-dictionary
