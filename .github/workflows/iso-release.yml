@@ -40,6 +40,11 @@ jobs:
     container:
       image: archlinux:latest
       options: --privileged
+    env:
+      # Shipped set (20 apps + shell/ui/effect/icon/apps/installer).
+      # Keep in sync with packages.yml's SHIPPED; the guard step below
+      # fails on drift vs the ISO profile list at the built commit.
+      SHIPPED: "glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -97,6 +102,23 @@ jobs:
             echo "::warning::tag $INPUT_TAG does not exist yet; building dispatched ref $GITHUB_SHA, tag will be created there"
           fi
 
+      - name: Guard shipped set matches ISO profile
+        # Runs after the dispatch-tag checkout so it checks the profile
+        # at the exact commit being built. Drift = ISO installs a
+        # package nobody publishes, discovered by mkarchiso hours in.
+        shell: bash
+        run: |
+          dupes=$(echo $SHIPPED | tr ' ' '\n' | sort | uniq -d)
+          [ -z "$dupes" ] || { echo "::error::duplicate SHIPPED entries:$dupes"; exit 1; }
+          diff <(echo $SHIPPED | tr ' ' '\n' | sort) \
+               <(grep -E '^(glass-|kwin-effect-glass$)' profile/packages.x86_64 | sort) \
+            || { echo "::error::SHIPPED != glass-* list in profile/packages.x86_64"; exit 1; }
+          for name in $SHIPPED; do
+            [ -f "packaging/$name/PKGBUILD" ] \
+              || { echo "::error::missing packaging/$name/PKGBUILD"; exit 1; }
+          done
+          echo "shipped set ok: $(echo $SHIPPED | wc -w) packages"
+
       - name: Install build deps
         shell: bash
         run: |
@@ -122,10 +144,8 @@ jobs:
           mkdir -p repo/glassos
           sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
           built=0; failed=""; seen=""
-          # glass-ui first + install it: every app find_package(GlassUI)
-          # Shipped set only: 20 apps + shell/ui/effect/icon/apps/installer.
-          # Eliminated apps stay archived in tree, never published.
-          SHIPPED="glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
+          # glass-ui first + install it: every app find_package(GlassUI).
+          # SHIPPED comes from job env (guarded against the ISO profile).
           for name in $SHIPPED; do d="packaging/$name/";
             # A missing PKGBUILD is a failure, not a skip: silently skipping
             # it let the fallback below fetch a stale package for a release.
@@ -220,9 +240,13 @@ jobs:
           [ "$listed" -gt 0 ] || { echo "::error::no glass-* packages listed in profile"; exit 1; }
           missing=""
           for p in $(grep -E '^(glass-|kwin-effect-glass$)' profile/packages.x86_64); do
-            ls repo/glassos/${p}-*.pkg.tar.* >/dev/null 2>&1 || missing="$missing $p"
+            ls repo/glassos/${p}-[0-9]*.pkg.tar.* >/dev/null 2>&1 || missing="$missing $p"
           done
           [ -z "$missing" ] || { echo "::error::ISO packages missing from local repo:$missing"; exit 1; }
+          # Exactly the shipped set: a split/renamed pkgname would add a
+          # stray artifact the per-name check above cannot see.
+          count=$(ls repo/glassos/*.pkg.tar.* | wc -l)
+          [ "$count" -eq "$expected" ] || { echo "::error::local repo has $count packages, expected $expected"; exit 1; }
           repo-add repo/glassos/glassos.db.tar.gz repo/glassos/*.pkg.tar.*
           ls -la repo/glassos/
 
