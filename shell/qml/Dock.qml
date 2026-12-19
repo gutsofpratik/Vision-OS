@@ -170,6 +170,8 @@ Window {
     }
     function activateEntry(name, exec, running) {
         win.closeContext()
+        if (exec === "glass-launcher") {
+            ShellState.toggleLauncher(); return }
         if (!exec) return
         if (win.minimiseIntoIcon && running === true
                 && FocusedApp.appName === name
@@ -267,6 +269,10 @@ Window {
             win.contextItems = [
                 { label: "Open", action: "open" },
                 { label: "Downloads folder", action: "", enabled: false } ]
+        } else if (win.contextExec === "glass-launcher") {
+            win.contextItems = [
+                { label: "Open", action: "open" },
+                { label: "App menu", action: "", enabled: false } ]
         } else {
             win.contextItems = [
                 { label: "Open", action: "open" },
@@ -306,6 +312,7 @@ Window {
         win.closeContext()
         if (kind === "trash") Apps.openTrash()
         else if (kind === "downloads") Apps.openDownloads()
+        else if (exec === "glass-launcher") ShellState.toggleLauncher()
         else if (exec) Apps.launchExec(exec)
     }
     property string hoverStack: ""
@@ -322,7 +329,7 @@ Window {
     // real session, where Apps.dock resolves installed apps + theme.
     readonly property string qaIconDir: ShellPrefs.getString("qa/icon-dir", "")
     readonly property var qaPinned: [
-        { name: "Files", icon: "places/scalable/folder-blue.svg" },
+        { name: "Files", icon: "apps/scalable/file-manager.svg" },
         { name: "Settings", icon: "apps/scalable/preferences-system.svg" },
         { name: "Terminal", icon: "apps/scalable/utilities-terminal.svg" },
         { name: "Text Editor", icon: "apps/scalable/accessories-text-editor.svg" },
@@ -330,10 +337,28 @@ Window {
         { name: "Photos", icon: "apps/scalable/org.gnome.Loupe.svg" },
         { name: "Store", icon: "apps/scalable/synaptic.svg" },
         { name: "Activity Monitor", icon: "apps/scalable/utilities-system-monitor.svg" } ]
-    readonly property var entries: Apps.dock.length > 0 ? Apps.dock
-        : (win.qaIconDir !== "" ? win.qaPinned.map(function(p) {
-               return { name: p.name, exec: "", running: p.name === "Files",
-                        icon: win.qaIconDir + "/" + p.icon } }) : [])
+    // App-menu (Launchpad) entry, mac Dock order: right after
+    // Finder/Files. Synthetic shell entry, not an installed app:
+    // MacTahoe app icon (view-app-grid via org.glassos.Launchpad
+    // alias), click/dwell/Accessible toggles the Launcher.
+    readonly property var launchpadEntry: ({
+        name: "Launchpad", exec: "glass-launcher",
+        running: ShellState.launcherOpen, recent: false,
+        icon: win.qaIconDir !== "" && Apps.dock.length === 0
+            ? win.qaIconDir + "/apps/scalable/view-app-grid.svg"
+            : "/usr/share/icons/MacTahoe/apps/scalable/"
+              + "org.glassos.Launchpad.svg" })
+    readonly property var entries: {
+        var base = Apps.dock.length > 0 ? Apps.dock
+            : (win.qaIconDir !== "" ? win.qaPinned.map(function(p) {
+                   return { name: p.name, exec: "",
+                            running: p.name === "Files",
+                            icon: win.qaIconDir + "/" + p.icon } })
+               : [])
+        var out = base.slice()
+        out.splice(Math.min(1, out.length), 0, win.launchpadEntry)
+        return out
+    }
     function scaleFor(centreX) {
         if (!win.magnify || Theme.reduceMotion) return 1
         var d = centreX - win.pointerX
