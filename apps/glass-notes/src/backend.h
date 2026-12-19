@@ -91,7 +91,15 @@
 // attachment names are ciphertext, so it never matches a body query
 // or has-attachments until unlocked in this session. Smart folders
 // travel with folder sync (smartfolders.json, union by id, newer
-// `updated` wins; deletion is not propagated, like folders).
+// `updated` wins). Deletion propagates too: deleting one (or a
+// folder/tag deletion leaving it rule-less) records a tombstone
+// {id, deleted:true, updated} kept in sync-state.json and written
+// into the synced smartfolders.json alongside the live entries, so
+// another device removes its copy instead of resurrecting it in
+// the union. An edit made after the deletion elsewhere wins (its
+// `updated` is newer than the tombstone) and clears the tombstone,
+// like a note edited after a purge. Tombstones are kept
+// indefinitely, like note purge tombstones.
 //
 // Locked notes: the stored map has NO body/attachments. Instead it
 // carries lock{v,kdf,iter,salt,iv,tag,cipher} (base64): AES-256-GCM
@@ -249,7 +257,8 @@ public:
     // ---- folder sync ------------------------------------------------------
     // set/clear return success, with the reason in syncError on
     // failure. syncNow returns {ok, error, pushed, pulled,
-    // conflicts, deleted, unchanged, foldersAdded, problems:[...]}.
+    // conflicts, deleted, smartDeleted, unchanged, foldersAdded,
+    // problems:[...]}.
     // Setting a different folder resets the merge base, so the first
     // sync merges (conflict copies on divergence) instead of
     // overwriting. Turning sync off deletes nothing, here or in
@@ -310,11 +319,17 @@ private:
     void loadSyncState();
     bool saveSyncState();
     void recordTombstone(const QString& id);
+    // Smart-folder deletion marker (see the header comment):
+    // m_smartTombstones is id -> deletion time, persisted in
+    // sync-state.json and merged through the synced
+    // smartfolders.json as {id, deleted:true, updated} entries.
+    void recordSmartFolderTombstone(const QString& id);
     QVariantList m_notes; QStringList m_folders; QString m_error;
     QVariantList m_smartFolders;
     QVariantList m_tagColors; // [{tag, color, updated}]
     QHash<QString, SessionUnlock> m_session;
     QString m_syncFolder, m_syncError, m_lastSync, m_lastSummary;
     QHash<QString, QString> m_syncBase, m_tombstones;
+    QHash<QString, QString> m_smartTombstones;
     bool m_syncing = false;
 };
