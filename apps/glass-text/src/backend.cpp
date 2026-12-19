@@ -1221,9 +1221,17 @@ QVariant TextBackend::spellCheck(const QString& text) const {
         const QString word = line.trimmed();
         if (!word.isEmpty()) misspelled.insert(word.toCaseFolded());
     }
+    // Words the user chose to ignore (remembered in settings)
+    // never come back as misspellings.
+    QSet<QString> ignored;
+    for (const QString& w :
+         QSettings().value(QStringLiteral("ignoredSpellWords"))
+             .toString().split(QLatin1Char('\n'), Qt::SkipEmptyParts))
+        ignored.insert(w.toCaseFolded());
     QVariantList words;
     for (const textdepth::WordUse& w : textdepth::extractWords(checked))
-        if (misspelled.contains(w.word.toCaseFolded()))
+        if (misspelled.contains(w.word.toCaseFolded())
+            && !ignored.contains(w.word.toCaseFolded()))
             words.append(QVariantMap{
                 {QStringLiteral("word"), w.word},
                 {QStringLiteral("count"), w.count},
@@ -1320,4 +1328,189 @@ QVariantList TextBackend::readSession() const {
 void TextBackend::clearSession() {
     const QString path = sessionFilePath();
     if (!path.isEmpty()) QFile::remove(path);
+}
+
+// ---- Depth batch 3: depth2 ops, navigation, extraction,
+// spell suggestions, print -------------------------------------
+#include <QPrintDialog>
+#include <QPrinter>
+#include <QSettings>
+#include <QUuid>
+
+QVariant TextBackend::depth2Op(const QString& text, int selectionStart,
+                               int selectionEnd, const QString& op,
+                               int arg, const QString& argText) const {
+    return depthResult(textdepth2::applyDepth2(
+        text, selectionStart, selectionEnd, op, arg, argText));
+}
+
+QVariant TextBackend::expandSelection(const QString& text, int start,
+                                      int end) const {
+    const textdepth2::Range r =
+        textdepth2::expandSelection(text, start, end);
+    return QVariant(QVariantMap{{QStringLiteral("start"), r.start},
+                                {QStringLiteral("end"), r.end}});
+}
+
+int TextBackend::matchingBracket(const QString& text, int pos) const {
+    return textdepth2::matchingBracket(text, pos);
+}
+
+QVariant TextBackend::bracketCheck(const QString& text) const {
+    const textdepth2::BracketReport r =
+        textdepth2::bracketBalance(text);
+    return QVariant(QVariantMap{
+        {QStringLiteral("balanced"), r.balanced},
+        {QStringLiteral("error"), r.error},
+        {QStringLiteral("offset"), r.offset},
+        {QStringLiteral("line"), r.line},
+        {QStringLiteral("pairs"), r.pairs}});
+}
+
+QVariantList TextBackend::extractItems(const QString& text) const {
+    QVariantList out;
+    for (const textdepth2::ExtractItem& item :
+         textdepth2::extractItems(text))
+        out.append(QVariantMap{
+            {QStringLiteral("kind"), item.kind},
+            {QStringLiteral("label"), item.label},
+            {QStringLiteral("offset"), item.offset},
+            {QStringLiteral("line"), item.line}});
+    return out;
+}
+
+QVariant TextBackend::detectIndentation(const QString& text) const {
+    const textdepth2::IndentReport r =
+        textdepth2::detectIndentation(text);
+    return QVariant(QVariantMap{
+        {QStringLiteral("kind"), r.kind},
+        {QStringLiteral("width"), r.width},
+        {QStringLiteral("tabLines"), r.tabLines},
+        {QStringLiteral("spaceLines"), r.spaceLines}});
+}
+
+QVariant TextBackend::readability(const QString& text) const {
+    const textdepth2::Readability r = textdepth2::readability(text);
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), r.ok},
+        {QStringLiteral("flesch"), r.flesch},
+        {QStringLiteral("grade"), r.grade},
+        {QStringLiteral("words"), r.words},
+        {QStringLiteral("sentences"), r.sentences}});
+}
+
+QString TextBackend::commentToken(const QString& path) const {
+    return textdepth2::commentTokenForPath(path);
+}
+
+QVariant TextBackend::spellSuggest(const QString& word) const {
+    auto unavailable = [](const QString& error) {
+        return QVariant(QVariantMap{
+            {QStringLiteral("available"), false},
+            {QStringLiteral("checker"), QString()},
+            {QStringLiteral("error"), error},
+            {QStringLiteral("suggestions"), QVariantList()}});
+    };
+    // Same checker choice as spellCheck; pipe mode ("-a") is the
+    // ispell protocol both hunspell and aspell speak.
+    QString checker =
+        QStandardPaths::findExecutable(QStringLiteral("hunspell"));
+    QString name = QStringLiteral("hunspell");
+    if (checker.isEmpty()) {
+        checker =
+            QStandardPaths::findExecutable(QStringLiteral("aspell"));
+        name = QStringLiteral("aspell");
+    }
+    if (checker.isEmpty())
+        return unavailable(QStringLiteral(
+            "no spell checker installed — install hunspell "
+            "(plus a dictionary) for suggestions"));
+    QProcess process;
+    process.start(checker, {QStringLiteral("-a")});
+    if (!process.waitForStarted(3000))
+        return unavailable(
+            QStringLiteral("could not start %1").arg(name));
+    process.write(word.toUtf8() + "\n");
+    process.closeWriteChannel();
+    if (!process.waitForFinished(10000)) {
+        process.kill();
+        return unavailable(QStringLiteral("%1 timed out").arg(name));
+    }
+    if (process.exitStatus() != QProcess::NormalExit
+        || process.exitCode() != 0)
+        return unavailable(QStringLiteral("%1 failed: %2")
+                               .arg(name,
+                                    QString::fromUtf8(
+                                        process.readAllStandardError())
+                                        .trimmed()));
+    QVariantList suggestions;
+    for (const QString& s : textdepth2::parseSpellSuggestions(
+             QString::fromUtf8(process.readAllStandardOutput())))
+        suggestions.append(s);
+    return QVariant(QVariantMap{
+        {QStringLiteral("available"), true},
+        {QStringLiteral("checker"), name},
+        {QStringLiteral("error"), QString()},
+        {QStringLiteral("suggestions"), suggestions}});
+}
+
+void TextBackend::ignoreSpellWord(const QString& word) {
+    QSettings settings;
+    QStringList ignored =
+        settings.value(QStringLiteral("ignoredSpellWords"))
+            .toString().split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+    if (!ignored.contains(word, Qt::CaseInsensitive)) {
+        ignored.append(word);
+        settings.setValue(QStringLiteral("ignoredSpellWords"),
+                          ignored.join(QLatin1Char('\n')));
+        settings.sync();
+    }
+}
+
+int TextBackend::ignoredSpellCount() const {
+    return int(QSettings()
+                   .value(QStringLiteral("ignoredSpellWords"))
+                   .toString()
+                   .split(QLatin1Char('\n'), Qt::SkipEmptyParts)
+                   .size());
+}
+
+void TextBackend::clearIgnoredSpellWords() {
+    QSettings settings;
+    settings.remove(QStringLiteral("ignoredSpellWords"));
+    settings.sync();
+}
+
+QVariant TextBackend::printDocument(const QString& text,
+                                    const QString& title,
+                                    bool markdown) const {
+    // Real platform print dialog (CUPS queues, print-to-file);
+    // cancelling is reported as cancelled, never as an error.
+    QPrinter printer(QPrinter::HighResolution);
+    printer.setDocName(title);
+    printer.setCreator(QStringLiteral("Vision OS Text Editor"));
+    QPrintDialog dialog(&printer);
+    dialog.setWindowTitle(QStringLiteral("Print"));
+    if (dialog.exec() != QDialog::Accepted)
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("cancelled"), true},
+            {QStringLiteral("error"), QString()}});
+    QTextDocument doc;
+    if (markdown) doc.setMarkdown(text);
+    else doc.setPlainText(text);
+    doc.setPageSize(printer.pageRect(QPrinter::DevicePixel).size());
+    doc.print(&printer);
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("cancelled"), false},
+        {QStringLiteral("error"), QString()}});
+}
+
+QString TextBackend::newUuid() const {
+    return QUuid::createUuid().toString(QUuid::WithoutBraces);
+}
+
+QString TextBackend::loremIpsum() const {
+    return textdepth2::loremIpsum();
 }

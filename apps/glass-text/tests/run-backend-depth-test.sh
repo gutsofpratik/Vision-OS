@@ -1,6 +1,7 @@
 #!/bin/sh
 # Build + run the depth-batch backend harness.
-# Needs Qt6 Core/Qml/Gui/Quick dev files (pkg-config) and moc;
+# Needs Qt6 Core/Qml/Gui/Quick/Widgets/PrintSupport dev
+# files (pkg-config) and moc;
 # backend.cpp carries the syntax highlighter, hence Gui/Quick.
 set -eu
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
@@ -12,6 +13,6 @@ moc=$(command -v moc || echo /usr/lib/qt6/libexec/moc)
 # shellcheck disable=SC2046
 g++ -std=c++20 -fPIC -I"$app/src" \
     "$here/backend-depth-test.cpp" "$app/src/backend.cpp" "$work/moc_backend.cpp" \
-    $(pkg-config --cflags --libs Qt6Core Qt6Qml Qt6Gui Qt6Quick) \
+    $(pkg-config --cflags --libs Qt6Core Qt6Qml Qt6Gui Qt6Quick Qt6Widgets Qt6PrintSupport) \
     -o "$work/backend-depth-test"
 QT_QPA_PLATFORM=offscreen "$work/backend-depth-test"

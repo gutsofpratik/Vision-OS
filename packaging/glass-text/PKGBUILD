@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-text && makepkg -f   (glass-ui first)
 pkgname=glass-text
 pkgver=0.1.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Vision OS Text Editor: Write plain text and Markdown, quietly"
 arch=('x86_64')
 url="https://openhorizonlab.org"

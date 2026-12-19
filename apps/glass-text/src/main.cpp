@@ -1,12 +1,12 @@
 // Glass Text Editor: first-party skeleton on glass-ui (macOS-first, original).
-#include <QGuiApplication>
+#include <QApplication> // Widgets app: QPrintDialog needs it
 #include <QQmlApplicationEngine>
 #include <QUrl>
 #include "glassscreenshot.h"
 #include "backend.h"
 #include <glasspreferences.h>
 int main(int argc, char* argv[]) {
-    QGuiApplication app(argc, argv);
+    QApplication app(argc, argv);
     app.setOrganizationName(QStringLiteral("GlassOS"));
     app.setApplicationName(QStringLiteral("glass-text"));
     app.setDesktopFileName(QStringLiteral("org.glassos.TextEditor"));

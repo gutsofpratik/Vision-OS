@@ -8,7 +8,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
-#include <QGuiApplication>
+#include <QApplication>
 #include <QTemporaryDir>
 #include <cstdio>
 
@@ -22,7 +22,8 @@ static QVariantMap map(const QVariant& v) { return v.toMap(); }
 int main(int argc, char** argv) {
     QTemporaryDir dataDir;
     qputenv("XDG_DATA_HOME", dataDir.path().toUtf8());
-    QGuiApplication app(argc, argv);
+    qputenv("XDG_CONFIG_HOME", dataDir.path().toUtf8());
+    QApplication app(argc, argv);
     QCoreApplication::setOrganizationName(QStringLiteral("GlassOS"));
     QCoreApplication::setApplicationName(QStringLiteral("TextEditorTest"));
     TextBackend doc;
@@ -131,6 +132,68 @@ int main(int argc, char** argv) {
           "session write/read round trip");
     doc.clearSession();
     check(doc.readSession().isEmpty(), "session clear");
+
+    // Depth batch 3 backend surface.
+    r = map(doc.depth2Op(QStringLiteral("int a;"), 0, 0,
+                         QStringLiteral("comment-toggle"), 0,
+                         QStringLiteral("//")));
+    check(r.value(QStringLiteral("replacement")).toString()
+              == QStringLiteral("// int a;"),
+          "depth2Op comment-toggle dispatch");
+    check(doc.commentToken(QStringLiteral("x.py"))
+                  == QStringLiteral("#")
+              && doc.commentToken(QStringLiteral("x.md")).isEmpty(),
+          "commentToken by extension");
+    r = map(doc.expandSelection(QStringLiteral("hello world"), 2, 2));
+    check(r.value(QStringLiteral("start")).toInt() == 0
+              && r.value(QStringLiteral("end")).toInt() == 5,
+          "expandSelection to word");
+    check(doc.matchingBracket(QStringLiteral("a(b)c"), 1) == 3,
+          "matchingBracket");
+    r = map(doc.bracketCheck(QStringLiteral("(a]")));
+    check(!r.value(QStringLiteral("balanced")).toBool(),
+          "bracketCheck mismatch");
+    check(doc.extractItems(QStringLiteral(
+                  "see https://example.com and a@b.co"))
+                  .size()
+              == 2,
+          "extractItems url+email");
+    r = map(doc.detectIndentation(QStringLiteral("    a\n        b")));
+    check(r.value(QStringLiteral("kind")).toString()
+                  == QStringLiteral("spaces")
+              && r.value(QStringLiteral("width")).toInt() == 4,
+          "detectIndentation spaces 4");
+    r = map(doc.readability(QStringLiteral("The cat sat. It ran.")));
+    check(r.value(QStringLiteral("ok")).toBool()
+              && r.value(QStringLiteral("words")).toInt() == 5,
+          "readability counts");
+    check(doc.newUuid().size() == 36 && !doc.loremIpsum().isEmpty(),
+          "uuid + lorem");
+
+    // Spell suggestions + remembered ignores (aspell here;
+    // honest absence elsewhere, like spellCheck above).
+    r = map(doc.spellSuggest(QStringLiteral("teh")));
+    if (r.value(QStringLiteral("available")).toBool()) {
+        check(r.value(QStringLiteral("suggestions"))
+                  .toList()
+                  .contains(QVariant(QStringLiteral("the"))),
+              "spellSuggest offers 'the' for 'teh'");
+        doc.ignoreSpellWord(QStringLiteral("quikc"));
+        check(doc.ignoredSpellCount() == 1, "ignore remembered");
+        r = map(doc.spellCheck(QStringLiteral("The quikc fox")));
+        bool stillFlagged = false;
+        for (const QVariant& v :
+             r.value(QStringLiteral("words")).toList())
+            if (v.toMap().value(QStringLiteral("word")).toString()
+                == QStringLiteral("quikc"))
+                stillFlagged = true;
+        check(!stillFlagged, "ignored word no longer flagged");
+        doc.clearIgnoredSpellWords();
+        check(doc.ignoredSpellCount() == 0, "ignores cleared");
+    } else {
+        check(!r.value(QStringLiteral("error")).toString().isEmpty(),
+              "spellSuggest absence is honest");
+    }
 
     std::printf("backend-depth-test: %d/%d PASS\n",
                 checks - failures, checks);

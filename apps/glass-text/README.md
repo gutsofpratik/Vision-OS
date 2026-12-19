@@ -255,3 +255,58 @@ sandbox. Still missing: multi-cursor/column selection (the
 TextEdit surface has one cursor), spell suggestions/replace
 (check + jump only), print dialog (PDF export only); VM session
 still owed for the portal chooser and runtime smoke.
+
+Depth batch 3 (Dec 19, 2026): closes the two labelled gaps —
+spell suggestions/replace and print — plus editor depth.
+Spelling sheet: pick a misspelling for hunspell/aspell pipe-mode
+suggestions, Replace that occurrence (offset verified against
+the live text first), Replace All whole-word occurrences, or
+Ignore the word permanently (remembered in settings, filtered
+from future checks, clearable in Preferences). Print (Ctrl+P,
+Tools menu) uses the real platform print dialog (QPrintDialog/
+CUPS, print-to-file included; Markdown renders formatted like
+PDF export; cancelling reports as cancelled) — the app is now a
+QApplication linking Qt Widgets/PrintSupport (both in Arch
+qt6-base, no new package dependency). New Convert menu in the
+format capsule takes over JSON/XML/Base64/URL from Tools and
+adds camelCase/snake_case/kebab-case (selection else word at
+cursor), Slugify (accents folded), HTML/JSON-string/Unicode-\u/
+Hex escape toggles (direction auto-detected; a pure even-length
+hex string decodes, anything else encodes), ROT13, TSV/CSV ⇄
+Markdown table (simple comma split — quoted CSV commas are not
+parsed), Epoch ⇄ ISO date (seconds or milliseconds, naive
+input read as UTC), #hex ⇄ rgb()/rgba() colour, and Evaluate
+Maths (hand-written parser: + - * / % ^, parentheses,
+pi/e/tau, sqrt/abs/floor/ceil/round/sin/cos/tan/log/ln/exp/
+min/max/pow; division by zero and unknown names refused).
+Transform gains Toggle Comment (Ctrl+/, token by file extension
+— unknown types say so instead of guessing), Toggle Quote,
+Surround with ( ) / " " / ** ** / ` ` (again unwraps), Insert
+UUID and Insert Lorem Ipsum. Lines gains Sort by Last Word
+(stable), Shuffle Lines, Number Lines / Remove Line Numbers,
+Align Equals Signs (== untouched), Expand Selection
+(Alt+Shift+Right: word → sentence → paragraph → bracket
+contents → bracket pair → line → document) and Go to Matching
+Bracket (Ctrl+Shift+\). Cleanup gains Collapse Repeated Spaces
+(indent kept). Tools gains Extract Links, Emails & TODOs sheet
+(deduped, click-to-jump, Copy All), Check Brackets (first
+mismatch/unclosed named with line, cursor lands on it; brackets
+inside strings/comments are counted — no lexer), Detect
+Indentation (tabs/spaces/mixed; a 2/4/8 space width also sets
+the tab-width preference), Copy File Path, Move Tab Left/Right
+(Ctrl+Shift+PageUp/PageDown), and Close Other Tabs / Close
+Tabs to the Right (refuses while any target tab is dirty;
+closed tabs land on the reopen stack). Statistics gains Flesch
+reading ease, grade level and the detected indentation. Pure
+logic in src/depth2.h; every edit op is one Undo step with no
+phantom step when unchanged. Verified:
+tests/run-depth2-test.sh 85/85, run-backend-depth-test.sh 28/28
+(real aspell suggestions, ignore filtering, depth2 dispatch),
+all prior suites pass, cmake build of glass-ui + glass-text
+(qmlcachegen, print linking) passes, qmllint clean apart from
+unresolved GlassUI imports in this sandbox. Offscreen runtime
+smoke is blocked here by the sandbox's Qt 6.4 (TextEdit
+lineHeight needs newer Qt; pre-existing, untouched file). Still missing: multi-cursor/column selection (the
+TextEdit surface has one cursor); VM session still owed for the
+portal chooser, runtime smoke and the print dialog against a
+real CUPS queue.

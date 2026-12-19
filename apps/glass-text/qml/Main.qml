@@ -62,6 +62,7 @@ GlassWindow {
             ? parseInt(Doc.setting("tabWidth", "4")) : 4
         win.recoverUnsaved = Doc.setting("recoverUnsaved", "1") === "1"
         win.restoreSession = Doc.setting("restoreSession", "1") === "1"
+        win.ignoredCount = Doc.ignoredSpellCount()
         win.autosaveSec = [0, 30, 60, 300].indexOf(
             parseInt(Doc.setting("autosaveSec", "0"))) >= 0
             ? parseInt(Doc.setting("autosaveSec", "0")) : 0
@@ -115,6 +116,14 @@ GlassWindow {
     property bool restoreSession: true
     property int autosaveSec: 0
     property var spellData: null
+    property var spellSel: null // word picked in the spell sheet
+    property var spellSuggestions: []
+    property string spellChoice: ""
+    property string spellSuggestError: ""
+    property int ignoredCount: 0
+    property var extractData: []
+    property var readabilityData: null
+    property var indentData: null
     property var diffData: null
     property var hashData: null
     property var topWords: []
@@ -677,6 +686,8 @@ GlassWindow {
         win.topWords = Doc.wordFrequency(editor.text, 5)
         win.selStatsData = editor.selectionEnd > editor.selectionStart
             ? Doc.textStats(editor.selectedText) : null
+        win.readabilityData = Doc.readability(editor.text)
+        win.indentData = Doc.detectIndentation(editor.text)
         statsSheet.open() }
     function cursorLineCol() {
         var before = editor.text.substring(0, editor.cursorPosition)
@@ -714,6 +725,238 @@ GlassWindow {
         editor.selectAndShow(r.selectionStart, r.selectionEnd)
         win.setStatus(win.current,
             qsTr("%1 — undo to revert").arg(doneLabel)) }
+    // Depth batch 3 (src/depth2.h): same one-Undo contract.
+    function applyDepth2(op, doneLabel, arg, argText) {
+        if (!win.doc) return
+        var r = Doc.depth2Op(editor.text, editor.selectionStart,
+                             editor.selectionEnd, op, arg || 0,
+                             argText || "")
+        if (!r.ok) {
+            win.setStatus(win.current, r.error)
+            return }
+        if (!r.changed) {
+            win.setStatus(win.current,
+                          qsTr("already in that form — nothing changed"))
+            return }
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var applied = Doc.replaceRange(editor.textDocument,
+                                       r.rangeStart, r.rangeEnd,
+                                       r.replacement)
+        if (!applied.ok) {
+            win.setStatus(win.current,
+                qsTr("could not apply: %1").arg(applied.error))
+            return }
+        editor.selectAndShow(r.selectionStart, r.selectionEnd)
+        win.setStatus(win.current,
+            qsTr("%1 — undo to revert").arg(doneLabel)) }
+    function toggleComment() {
+        if (!win.doc) return
+        var token = Doc.commentToken(win.doc.path)
+        if (!token) {
+            win.setStatus(win.current, qsTr(
+                "no line-comment syntax known for this file type"))
+            return }
+        win.applyDepth2("comment-toggle",
+                        qsTr("toggled comments"), 0, token) }
+    function insertText(stamp, doneLabel) {
+        if (!win.doc) return
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var at = editor.selectionStart
+        var r = Doc.replaceRange(editor.textDocument, at,
+                                 editor.selectionEnd, stamp)
+        if (!r.ok) {
+            win.setStatus(win.current,
+                qsTr("could not insert: %1").arg(r.error))
+            return }
+        editor.selectAndShow(at + stamp.length, at + stamp.length)
+        win.setStatus(win.current,
+                      qsTr("%1 — undo to revert").arg(doneLabel)) }
+    function expandSelectionStep() {
+        var r = Doc.expandSelection(editor.text,
+                                    editor.selectionStart,
+                                    editor.selectionEnd)
+        if (r.start === editor.selectionStart
+                && r.end === editor.selectionEnd) {
+            win.setStatus(win.current,
+                          qsTr("whole document selected"))
+            return }
+        editor.selectAndShow(r.start, r.end) }
+    function gotoMatchingBracket() {
+        var at = Doc.matchingBracket(editor.text,
+                                     editor.cursorPosition)
+        if (at < 0) {
+            win.setStatus(win.current, qsTr(
+                "no matching bracket — put the cursor on ( [ { ) ] }"))
+            return }
+        editor.selectAndShow(at, at + 1) }
+    function openExtract() {
+        win.extractData = Doc.extractItems(editor.text)
+        extractSheet.open() }
+    function checkBrackets() {
+        var r = Doc.bracketCheck(editor.text)
+        if (r.balanced) {
+            win.setStatus(win.current, r.pairs === 1
+                ? qsTr("brackets balanced — 1 pair")
+                : qsTr("brackets balanced — %1 pairs").arg(r.pairs))
+            return }
+        editor.selectAndShow(r.offset, r.offset + 1)
+        win.setStatus(win.current, r.error) }
+    function detectIndent() {
+        var r = Doc.detectIndentation(editor.text)
+        if (r.kind === "spaces" && [2, 4, 8].indexOf(r.width) >= 0) {
+            win.tabWidth = r.width
+            Doc.setSetting("tabWidth", String(r.width))
+            win.setStatus(win.current,
+                qsTr("indentation: %1 spaces — tab width set to %1")
+                    .arg(r.width))
+        } else if (r.kind === "spaces")
+            win.setStatus(win.current,
+                qsTr("indentation: %1 spaces").arg(r.width))
+        else if (r.kind === "tabs")
+            win.setStatus(win.current, qsTr("indentation: tabs"))
+        else if (r.kind === "mixed")
+            win.setStatus(win.current, qsTr(
+                "indentation: mixed — %1 tab lines, %2 space lines")
+                .arg(r.tabLines).arg(r.spaceLines))
+        else
+            win.setStatus(win.current,
+                          qsTr("no indentation in this document")) }
+    function moveTab(dir) {
+        var to = win.current + dir
+        if (to < 0 || to >= win.docs.length) {
+            win.setStatus(win.current, dir < 0
+                ? qsTr("already the first tab")
+                : qsTr("already the last tab"))
+            return }
+        win.stash()
+        var copy = win.docs.slice()
+        var held = copy[win.current]
+        copy[win.current] = copy[to]
+        copy[to] = held
+        win.docs = copy
+        win.current = to
+        win.syncEditor() }
+    // Close every tab except the current one, or those to its
+    // right. Refuses outright while any of them is dirty —
+    // bulk-close must never silently discard work; closed tabs
+    // still land on the reopen stack.
+    function closeTabs(rightOnly) {
+        win.stash()
+        var keep = [], closing = []
+        for (var i = 0; i < win.docs.length; i++) {
+            if (i === win.current || (rightOnly && i < win.current))
+                keep.push(win.docs[i])
+            else closing.push(win.docs[i]) }
+        if (closing.length === 0) {
+            win.setStatus(win.current, rightOnly
+                ? qsTr("no tabs to the right")
+                : qsTr("no other tabs"))
+            return }
+        var dirty = 0
+        for (var j = 0; j < closing.length; j++)
+            if (closing[j].dirty) dirty++
+        if (dirty > 0) {
+            win.setStatus(win.current, qsTr(
+                "%1 of those tabs have unsaved changes — not closing")
+                .arg(dirty))
+            return }
+        var stack = win.closedStack.slice()
+        for (var k = 0; k < closing.length; k++) {
+            Doc.historyForget(closing[k].id)
+            stack.push({ path: closing[k].path,
+                         text: closing[k].text,
+                         savedText: closing[k].savedText,
+                         format: closing[k].format,
+                         savedFormat: closing[k].savedFormat,
+                         formatDirty: closing[k].formatDirty,
+                         cursor: closing[k].cursor,
+                         bookmarks: closing[k].bookmarks }) }
+        win.closedStack = stack.slice(-10)
+        win.docs = keep
+        win.current = rightOnly ? win.current : 0
+        win.pendingClose = -1
+        win.syncEditor()
+        win.snapshotRecovery()
+        win.setStatus(win.current, closing.length === 1
+            ? qsTr("closed 1 tab — Ctrl+Shift+T reopens")
+            : qsTr("closed %1 tabs — Ctrl+Shift+T reopens")
+                  .arg(closing.length)) }
+    function copyPath() {
+        if (!win.doc) return
+        Doc.copyText(win.doc.path)
+        win.setStatus(win.current,
+                      qsTr("copied %1").arg(win.doc.path)) }
+    function printDoc() {
+        if (!win.doc) return
+        var lower = win.doc.path.toLowerCase()
+        var markdown = lower.slice(-3) === ".md"
+            || lower.slice(-9) === ".markdown"
+        var r = Doc.printDocument(editor.text,
+                                  win.baseName(win.doc.path),
+                                  markdown)
+        win.setStatus(win.current, r.ok
+            ? qsTr("sent to printer")
+            : r.cancelled ? qsTr("printing cancelled")
+                          : qsTr("could not print: %1").arg(r.error)) }
+    function spellPick(wordData) {
+        win.spellSel = wordData
+        var r = Doc.spellSuggest(wordData.word)
+        win.spellSuggestions = r.available ? r.suggestions : []
+        win.spellChoice = win.spellSuggestions.length > 0
+            ? win.spellSuggestions[0] : ""
+        win.spellSuggestError = r.available ? "" : r.error }
+    function spellReplace(all) {
+        if (!win.spellSel || !win.spellChoice) return
+        var word = win.spellSel.word
+        // The sheet's offsets go stale if the text changed
+        // behind it; verify before touching anything.
+        if (!all && editor.text.substring(win.spellSel.offset,
+                win.spellSel.offset + word.length) !== word) {
+            win.setStatus(win.current, qsTr(
+                "text changed since the check — run Check Spelling again"))
+            spellSheet.close()
+            return }
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var count = 1
+        if (all) {
+            var r = Doc.replaceAllEx(editor.textDocument, word,
+                                     win.spellChoice, false, false,
+                                     true, 0, -1)
+            if (!r.ok) {
+                win.setStatus(win.current,
+                    qsTr("could not replace: %1").arg(r.error))
+                return }
+            count = r.count
+        } else {
+            var applied = Doc.replaceRange(
+                editor.textDocument, win.spellSel.offset,
+                win.spellSel.offset + word.length, win.spellChoice)
+            if (!applied.ok) {
+                win.setStatus(win.current,
+                    qsTr("could not replace: %1").arg(applied.error))
+                return } }
+        win.setStatus(win.current, count === 1
+            ? qsTr("replaced “%1” with “%2” — undo to revert")
+                  .arg(word).arg(win.spellChoice)
+            : qsTr("replaced %1 × “%2” with “%3” — undo to revert")
+                  .arg(count).arg(word).arg(win.spellChoice))
+        win.spellSel = null
+        win.spellSuggestions = []
+        win.spellChoice = ""
+        win.spellData = Doc.spellCheck(editor.text) }
+    function spellIgnore() {
+        if (!win.spellSel) return
+        Doc.ignoreSpellWord(win.spellSel.word)
+        win.ignoredCount = Doc.ignoredSpellCount()
+        win.setStatus(win.current, qsTr(
+            "“%1” ignored from now on").arg(win.spellSel.word))
+        win.spellSel = null
+        win.spellSuggestions = []
+        win.spellChoice = ""
+        win.spellData = Doc.spellCheck(editor.text) }
     function currentLine() {
         return editor.text.substring(0, editor.cursorPosition)
                    .split("\n").length }
@@ -1681,6 +1924,13 @@ GlassWindow {
                                 var p = encodingButton.mapToItem(null, 0, 0)
                                 encodingMenu.openAt(p.x,
                                     p.y - encodingMenu.menuHeight - 6) } }
+                        GlassIconButton { id: convertButton
+                                          icon: "repeat"
+                                          label: qsTr("Convert")
+                            onClicked: {
+                                var p = convertButton.mapToItem(null, 0, 0)
+                                convertMenu.openAt(p.x,
+                                    p.y - convertMenu.menuHeight - 6) } }
                         GlassIconButton { icon: "note"
                                           label: qsTr("Statistics")
                             onClicked: win.openStats() }
@@ -1769,6 +2019,16 @@ GlassWindow {
     Shortcut { sequence: "Alt+-"
                onActivated: win.applyDepth("decrement",
                    qsTr("decremented number"), 1) }
+    Shortcut { sequence: "Ctrl+P"; onActivated: win.printDoc() }
+    Shortcut { sequence: "Ctrl+/"; onActivated: win.toggleComment() }
+    Shortcut { sequence: "Alt+Shift+Right"
+               onActivated: win.expandSelectionStep() }
+    Shortcut { sequence: "Ctrl+Shift+\\"
+               onActivated: win.gotoMatchingBracket() }
+    Shortcut { sequence: "Ctrl+Shift+PageDown"
+               onActivated: win.moveTab(1) }
+    Shortcut { sequence: "Ctrl+Shift+PageUp"
+               onActivated: win.moveTab(-1) }
 
     // Platform file dialogs (portal chooser where the session
     // provides one; Qt's own dialog otherwise — never a typed
@@ -1819,6 +2079,18 @@ GlassWindow {
             { label: qsTr("Sort and Remove Duplicates"),
               id: "sort-unique" },
             { label: qsTr("Sort by Line Length"), id: "sort-length" },
+            { label: qsTr("Sort by Last Word"), id: "sort-last-word" },
+            { label: qsTr("Shuffle Lines"), id: "shuffle-lines" },
+            { separator: true },
+            { label: qsTr("Number Lines"), id: "number-lines" },
+            { label: qsTr("Remove Line Numbers"),
+              id: "strip-line-numbers" },
+            { label: qsTr("Align Equals Signs"), id: "align-equals" },
+            { separator: true },
+            { label: qsTr("Expand Selection"), id: "expand-selection",
+              shortcut: "Alt+Shift+Right" },
+            { label: qsTr("Go to Matching Bracket"),
+              id: "matching-bracket", shortcut: "Ctrl+Shift+\\" },
             { separator: true },
             { label: qsTr("Toggle Bookmark"), id: "bookmark",
               shortcut: "Ctrl+F2" },
@@ -1833,6 +2105,24 @@ GlassWindow {
                 win.applyDepth(id, id === "sort-unique"
                     ? qsTr("sorted, duplicates removed")
                     : qsTr("sorted by line length"), 0)
+            else if (id === "expand-selection")
+                win.expandSelectionStep()
+            else if (id === "matching-bracket")
+                win.gotoMatchingBracket()
+            else if (id === "sort-last-word"
+                    || id === "shuffle-lines"
+                    || id === "number-lines"
+                    || id === "strip-line-numbers"
+                    || id === "align-equals")
+                win.applyDepth2(id,
+                    { "sort-last-word": qsTr("sorted by last word"),
+                      "shuffle-lines": qsTr("shuffled lines"),
+                      "number-lines": qsTr("numbered lines"),
+                      "strip-line-numbers":
+                          qsTr("removed line numbers"),
+                      "align-equals": qsTr("aligned equals signs") }[id],
+                    id === "shuffle-lines"
+                        ? Math.floor(Math.random() * 1000000000) : 0, "")
             else if (id === "bookmark") win.toggleBookmark()
             else if (id === "bookmark-next") win.gotoBookmark(false)
             else if (id === "bookmark-prev") win.gotoBookmark(true)
@@ -1869,7 +2159,17 @@ GlassWindow {
               shortcut: "Alt+-" },
             { label: qsTr("Reverse Selection"), id: "reverse-selection" },
             { separator: true },
-            { label: qsTr("Insert Date & Time"), id: "datetime" } ]
+            { label: qsTr("Toggle Comment"), id: "comment",
+              shortcut: "Ctrl+/" },
+            { label: qsTr("Toggle Quote (>)"), id: "quote-toggle" },
+            { label: qsTr("Surround with ( )"), id: "surround-parens" },
+            { label: qsTr("Surround with \" \""), id: "surround-quotes" },
+            { label: qsTr("Surround with ** **"), id: "surround-bold" },
+            { label: qsTr("Surround with ` `"), id: "surround-code" },
+            { separator: true },
+            { label: qsTr("Insert Date & Time"), id: "datetime" },
+            { label: qsTr("Insert UUID"), id: "uuid" },
+            { label: qsTr("Insert Lorem Ipsum"), id: "lorem" } ]
         onTriggered: function(index, id) {
             if (id === "increment" || id === "decrement"
                     || id === "reverse-selection")
@@ -1878,6 +2178,20 @@ GlassWindow {
                     "decrement": qsTr("decremented number"),
                     "reverse-selection":
                         qsTr("reversed selection") }[id], 1)
+            else if (id === "comment") win.toggleComment()
+            else if (id === "quote-toggle")
+                win.applyDepth2(id, qsTr("toggled quote"), 0, "")
+            else if (id.indexOf("surround-") === 0)
+                win.applyDepth2("surround", qsTr("surrounded"), 0,
+                    { "surround-parens": "(|)",
+                      "surround-quotes": "\"|\"",
+                      "surround-bold": "**|**",
+                      "surround-code": "`|`" }[id])
+            else if (id === "uuid")
+                win.insertText(Doc.newUuid(), qsTr("inserted UUID"))
+            else if (id === "lorem")
+                win.insertText(Doc.loremIpsum(),
+                               qsTr("inserted lorem ipsum"))
             else if (id === "duplicate") win.duplicateSelection()
             else if (id === "select-line") win.selectLine()
             else if (id === "datetime") win.insertDateTime()
@@ -1921,8 +2235,13 @@ GlassWindow {
             { label: editor.selectionStart !== editor.selectionEnd
                   ? qsTr("Unwrap Selected Lines")
                   : qsTr("Unwrap Paragraph"),
-              id: "unwrap-paragraph" } ]
+              id: "unwrap-paragraph" },
+            { label: qsTr("Collapse Repeated Spaces"),
+              id: "collapse-spaces" } ]
         onTriggered: function(index, id) {
+            if (id === "collapse-spaces") {
+                win.applyDepth2(id, qsTr("collapsed spaces"), 0, "")
+                return }
             if (id === "wrap-paragraph" || id === "unwrap-paragraph") {
                 win.applyDepth(id, id === "wrap-paragraph"
                     ? qsTr("wrapped at 72 columns")
@@ -1942,9 +2261,63 @@ GlassWindow {
                     || qsTr("cleaned up"),
                 qsTr("already clean — nothing changed")) } }
 
-    // Tools menu: format/validate, codecs, hash, spell, diff,
-    // preview, PDF. Scope is selection else whole document.
+    // Tools menu: hash, spell, diff, extraction, checks,
+    // preview, PDF, print, tab/document actions. Format and
+    // codec conversions live in the Convert menu.
     GlassContextMenu { id: toolsMenu
+        model: [
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Copy SHA-256 of Selection")
+                  : qsTr("Copy SHA-256 of Document"),
+              id: "hash" },
+            { label: qsTr("Check Spelling…"), id: "spell" },
+            { label: qsTr("Compare with File on Disk…"), id: "diff" },
+            { label: qsTr("Extract Links, Emails & TODOs…"),
+              id: "extract" },
+            { label: qsTr("Check Brackets"), id: "brackets" },
+            { label: qsTr("Detect Indentation"), id: "indent" },
+            { separator: true },
+            { label: win.previewOpen ? qsTr("Hide Markdown Preview")
+                                     : qsTr("Show Markdown Preview"),
+              id: "preview", shortcut: "Ctrl+Shift+M" },
+            { label: qsTr("Export as PDF…"), id: "pdf" },
+            { label: qsTr("Print…"), id: "print",
+              shortcut: "Ctrl+P" },
+            { separator: true },
+            { label: qsTr("Copy File Path"), id: "copy-path" },
+            { label: qsTr("Move Tab Left"), id: "tab-left",
+              shortcut: "Ctrl+Shift+PageUp" },
+            { label: qsTr("Move Tab Right"), id: "tab-right",
+              shortcut: "Ctrl+Shift+PageDown" },
+            { label: qsTr("Close Other Tabs"), id: "close-others" },
+            { label: qsTr("Close Tabs to the Right"),
+              id: "close-right" } ]
+        onTriggered: function(index, id) {
+            if (id === "hash") win.hashSelection()
+            else if (id === "spell") win.openSpell()
+            else if (id === "diff") win.openDiff()
+            else if (id === "extract") win.openExtract()
+            else if (id === "brackets") win.checkBrackets()
+            else if (id === "indent") win.detectIndent()
+            else if (id === "preview")
+                win.previewOpen = !win.previewOpen
+            else if (id === "print") win.printDoc()
+            else if (id === "copy-path") win.copyPath()
+            else if (id === "tab-left") win.moveTab(-1)
+            else if (id === "tab-right") win.moveTab(1)
+            else if (id === "close-others") win.closeTabs(false)
+            else if (id === "close-right") win.closeTabs(true)
+            else if (id === "pdf") {
+                var seed = Doc.dialogSeed(win.doc ? win.doc.path : "")
+                if (seed.folderUrl)
+                    pdfDialog.currentFolder = seed.folderUrl
+                pdfDialog.open() } } }
+
+    // Convert menu: format/validate, codecs, identifier cases,
+    // escapes (direction auto-detected from the content) and
+    // value converters. Scope is selection else whole document,
+    // except identifier cases (selection else word at cursor).
+    GlassContextMenu { id: convertMenu
         model: [
             { label: qsTr("Format JSON"), id: "json-format" },
             { label: qsTr("Minify JSON"), id: "json-minify" },
@@ -1955,37 +2328,55 @@ GlassWindow {
             { label: qsTr("URL Encode"), id: "url-encode" },
             { label: qsTr("URL Decode"), id: "url-decode" },
             { separator: true },
-            { label: editor.selectionStart !== editor.selectionEnd
-                  ? qsTr("Copy SHA-256 of Selection")
-                  : qsTr("Copy SHA-256 of Document"),
-              id: "hash" },
-            { label: qsTr("Check Spelling…"), id: "spell" },
-            { label: qsTr("Compare with File on Disk…"), id: "diff" },
+            { label: qsTr("camelCase"), id: "identifier-camel" },
+            { label: qsTr("snake_case"), id: "identifier-snake" },
+            { label: qsTr("kebab-case"), id: "identifier-kebab" },
+            { label: qsTr("Slugify"), id: "slugify" },
             { separator: true },
-            { label: win.previewOpen ? qsTr("Hide Markdown Preview")
-                                     : qsTr("Show Markdown Preview"),
-              id: "preview", shortcut: "Ctrl+Shift+M" },
-            { label: qsTr("Export as PDF…"), id: "pdf" } ]
+            { label: qsTr("HTML Escape / Unescape"), id: "html-escape" },
+            { label: qsTr("JSON String Escape / Unescape"),
+              id: "json-string" },
+            { label: qsTr("Unicode \\u Escape / Unescape"),
+              id: "unicode-escape" },
+            { label: qsTr("Hex Encode / Decode"), id: "hex-toggle" },
+            { label: qsTr("ROT13"), id: "rot13" },
+            { separator: true },
+            { label: qsTr("Table ⇄ Markdown Table"),
+              id: "table-convert" },
+            { label: qsTr("Epoch ⇄ ISO Date"), id: "epoch-convert" },
+            { label: qsTr("Colour #hex ⇄ rgb()"),
+              id: "color-convert" },
+            { label: qsTr("Evaluate Maths"), id: "math-eval" } ]
         onTriggered: function(index, id) {
-            if (id === "hash") win.hashSelection()
-            else if (id === "spell") win.openSpell()
-            else if (id === "diff") win.openDiff()
-            else if (id === "preview")
-                win.previewOpen = !win.previewOpen
-            else if (id === "pdf") {
-                var seed = Doc.dialogSeed(win.doc ? win.doc.path : "")
-                if (seed.folderUrl)
-                    pdfDialog.currentFolder = seed.folderUrl
-                pdfDialog.open() }
-            else win.applyDepth(id,
-                { "json-format": qsTr("formatted JSON"),
-                  "json-minify": qsTr("minified JSON"),
-                  "xml-format": qsTr("formatted XML"),
-                  "base64-encode": qsTr("Base64 encoded"),
-                  "base64-decode": qsTr("Base64 decoded"),
-                  "url-encode": qsTr("URL encoded"),
-                  "url-decode": qsTr("URL decoded") }[id]
-                    || qsTr("applied"), 0) } }
+            if (id === "json-format" || id === "json-minify"
+                    || id === "xml-format"
+                    || id.indexOf("base64-") === 0
+                    || id.indexOf("url-") === 0)
+                win.applyDepth(id,
+                    { "json-format": qsTr("formatted JSON"),
+                      "json-minify": qsTr("minified JSON"),
+                      "xml-format": qsTr("formatted XML"),
+                      "base64-encode": qsTr("Base64 encoded"),
+                      "base64-decode": qsTr("Base64 decoded"),
+                      "url-encode": qsTr("URL encoded"),
+                      "url-decode": qsTr("URL decoded") }[id], 0)
+            else
+                win.applyDepth2(id,
+                    { "identifier-camel": qsTr("camelCase applied"),
+                      "identifier-snake": qsTr("snake_case applied"),
+                      "identifier-kebab": qsTr("kebab-case applied"),
+                      "slugify": qsTr("slugified"),
+                      "html-escape": qsTr("HTML escape toggled"),
+                      "json-string": qsTr("JSON string escape toggled"),
+                      "unicode-escape":
+                          qsTr("unicode escape toggled"),
+                      "hex-toggle": qsTr("hex conversion applied"),
+                      "rot13": qsTr("ROT13 applied"),
+                      "table-convert": qsTr("table converted"),
+                      "epoch-convert": qsTr("date converted"),
+                      "color-convert": qsTr("colour converted"),
+                      "math-eval": qsTr("evaluated") }[id]
+                        || qsTr("converted"), 0, "") } }
 
     // Encoding / line-ending conversion: checked rows are the
     // format the next save will write; picking another marks
@@ -2024,7 +2415,7 @@ GlassWindow {
     // Settings); every control writes the same saved settings the
     // format capsule uses, so the two never disagree.
     GlassSheet { id: prefsSheet; title: qsTr("Preferences")
-                 sheetWidth: 480; sheetHeight: 580
+                 sheetWidth: 480; sheetHeight: 624
         Column { anchors.fill: parent; spacing: 16
             GroupedSection { width: parent.width
                 SettingsRow { label: qsTr("Wrap lines")
@@ -2079,6 +2470,15 @@ GlassWindow {
                             win.tabWidth = parseInt(v)
                             Doc.setSetting("tabWidth", v) } } } }
             GroupedSection { width: parent.width
+                SettingsRow { label: qsTr("Ignored spellings")
+                    Text { text: String(win.ignoredCount)
+                           color: Theme.muted; font.family: Theme.monoFont
+                           font.pixelSize: Theme.callout
+                           anchors.verticalCenter: parent.verticalCenter }
+                    GlassButton { label: qsTr("Clear")
+                                  anchors.verticalCenter: parent.verticalCenter
+                        onClicked: { Doc.clearIgnoredSpellWords()
+                                     win.ignoredCount = 0 } } }
                 SettingsRow { label: qsTr("Text size"); last: true
                     Text { text: win.fontSize + " px"; color: Theme.muted
                            font.family: Theme.monoFont
@@ -2099,7 +2499,7 @@ GlassWindow {
     // (src/transform.h), plus the selection when there is one.
     GlassSheet { id: statsSheet; title: qsTr("Statistics")
                  sheetWidth: 440
-                 sheetHeight: win.selStatsData ? 610 : 520
+                 sheetHeight: win.selStatsData ? 654 : 564
         Column { anchors.fill: parent; spacing: 16
             GroupedSection { width: parent.width
                 SettingsRow { label: qsTr("Words")
@@ -2165,6 +2565,27 @@ GlassWindow {
                        win.topWords.map(function(w) {
                            return w.word + " (" + w.count + ")"
                        }).join(", ")) }
+            Text { visible: win.readabilityData
+                                && win.readabilityData.ok
+                   width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: win.readabilityData
+                       ? qsTr("Reading ease %1 · grade level %2%3")
+                             .arg(Math.round(win.readabilityData.flesch))
+                             .arg(Math.max(0, win.readabilityData.grade)
+                                      .toFixed(1))
+                             .arg(win.indentData
+                                  && win.indentData.kind !== "none"
+                                  ? qsTr(" · indentation: %1%2")
+                                        .arg(win.indentData.kind)
+                                        .arg(win.indentData.kind
+                                                 === "spaces"
+                                             ? " (" + win.indentData.width
+                                                   + ")"
+                                             : "")
+                                  : "")
+                       : "" }
             Row { width: parent.width; spacing: 8
                 Text { width: parent.width - 92; elide: Text.ElideMiddle
                        color: Theme.muted; font.family: Theme.monoFont
@@ -2190,10 +2611,11 @@ GlassWindow {
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: statsSheet.close() } } } }
     // Spell check sheet: misspellings from hunspell/aspell when
-    // installed (honest absence otherwise); click jumps to the
-    // first occurrence.
+    // installed (honest absence otherwise). Pick a word for
+    // suggestions; Replace fixes that occurrence, Replace All
+    // every whole-word occurrence, Ignore remembers the word.
     GlassSheet { id: spellSheet; title: qsTr("Spelling")
-                 sheetWidth: 440; sheetHeight: 480
+                 sheetWidth: 460; sheetHeight: 560
         Column { anchors.fill: parent; spacing: 12
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
@@ -2204,13 +2626,13 @@ GlassWindow {
                            : win.spellData.words.length === 0
                                ? qsTr("No misspellings found (%1).")
                                      .arg(win.spellData.checker)
-                               : qsTr("%1 possibly misspelled (%2)%3 — click to jump")
+                               : qsTr("%1 possibly misspelled (%2)%3 — pick one for suggestions")
                                      .arg(win.spellData.words.length)
                                      .arg(win.spellData.checker)
                                      .arg(win.spellData.truncated
                                          ? qsTr(", first 200k characters")
                                          : "") }
-            Flickable { width: parent.width; height: 330; clip: true
+            Flickable { width: parent.width; height: 236; clip: true
                         contentWidth: width
                         contentHeight: spellCol.implicitHeight
                 Column { id: spellCol; width: parent.width; spacing: 2
@@ -2219,7 +2641,15 @@ GlassWindow {
                         delegate: Item {
                             required property var modelData
                             width: spellCol.width; height: 28
+                            Rectangle { anchors.fill: parent
+                                        radius: Theme.radiusCard
+                                        color: win.spellSel
+                                               && win.spellSel.word
+                                                  === modelData.word
+                                            ? Theme.selection
+                                            : "transparent" }
                             Text { anchors.left: parent.left
+                                   anchors.leftMargin: 8
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: modelData.word
                                        + (modelData.count > 1
@@ -2229,15 +2659,48 @@ GlassWindow {
                                    font.pixelSize: Theme.callout }
                             MouseArea { anchors.fill: parent
                                         cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    spellSheet.close()
-                                    editor.selectAndShow(
-                                        modelData.offset,
-                                        modelData.offset
-                                            + modelData.word.length) } }
+                                onClicked: win.spellPick(modelData) }
                             Accessible.role: Accessible.Button
-                            Accessible.name: modelData.word
-                            Accessible.focusable: true } } } }
+                            Accessible.name: qsTr("Suggestions for %1")
+                                                 .arg(modelData.word)
+                            Accessible.focusable: true
+                            Accessible.onPressAction:
+                                win.spellPick(modelData) } } } }
+            Text { visible: win.spellSel !== null
+                   width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: !win.spellSel ? ""
+                       : win.spellSuggestError
+                           ? win.spellSuggestError
+                           : win.spellSuggestions.length === 0
+                               ? qsTr("No suggestions for “%1”.")
+                                     .arg(win.spellSel.word)
+                               : qsTr("Replace “%1” with:")
+                                     .arg(win.spellSel.word) }
+            Flow { visible: win.spellSel !== null
+                   width: parent.width; spacing: 8
+                Repeater { model: win.spellSuggestions
+                    delegate: GlassButton {
+                        required property var modelData
+                        label: modelData
+                        primary: win.spellChoice === modelData
+                        onClicked: win.spellChoice = modelData } } }
+            Row { visible: win.spellSel !== null; spacing: 8
+                GlassButton { label: qsTr("Replace")
+                              primary: win.spellChoice !== ""
+                              onClicked: win.spellReplace(false) }
+                GlassButton { label: qsTr("Replace All")
+                              onClicked: win.spellReplace(true) }
+                GlassButton { label: qsTr("Ignore")
+                              onClicked: win.spellIgnore() }
+                GlassButton { label: qsTr("Jump to Word")
+                    onClicked: {
+                        spellSheet.close()
+                        editor.selectAndShow(
+                            win.spellSel.offset,
+                            win.spellSel.offset
+                                + win.spellSel.word.length) } } }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: spellSheet.close() } } } }
@@ -2267,6 +2730,72 @@ GlassWindow {
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: diffSheet.close() } } } }
+    // Extract sheet: links, emails and TODO/FIXME lines with
+    // click-to-jump and copy-all.
+    GlassSheet { id: extractSheet; title: qsTr("Links, Emails & TODOs")
+                 sheetWidth: 520; sheetHeight: 520
+        Column { anchors.fill: parent; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: win.extractData.length === 0
+                       ? qsTr("No links, emails or TODOs in this document.")
+                       : qsTr("%1 found — click to jump")
+                             .arg(win.extractData.length) }
+            Flickable { width: parent.width; height: 360; clip: true
+                        contentWidth: width
+                        contentHeight: extractCol.implicitHeight
+                Column { id: extractCol; width: parent.width; spacing: 2
+                    Repeater { model: win.extractData
+                        delegate: Item {
+                            required property var modelData
+                            width: extractCol.width; height: 28
+                            Text { anchors.left: parent.left
+                                   anchors.right: extractLine.left
+                                   anchors.rightMargin: 12
+                                   elide: Text.ElideRight
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: modelData.label
+                                   color: Theme.text
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.callout }
+                            Text { id: extractLine
+                                   anchors.right: parent.right
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: qsTr("line %1")
+                                             .arg(modelData.line)
+                                   color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            MouseArea { anchors.fill: parent
+                                        cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    extractSheet.close()
+                                    editor.selectAndShow(
+                                        modelData.offset,
+                                        modelData.offset
+                                            + modelData.label.length) } }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: modelData.label
+                            Accessible.focusable: true
+                            Accessible.onPressAction: {
+                                extractSheet.close()
+                                editor.selectAndShow(
+                                    modelData.offset,
+                                    modelData.offset
+                                        + modelData.label.length) } } } } }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Copy All")
+                              visible: win.extractData.length > 0
+                    onClicked: {
+                        Doc.copyText(win.extractData.map(
+                            function(item) { return item.label })
+                            .join("\n"))
+                        win.setStatus(win.current, qsTr(
+                            "copied %1 items")
+                            .arg(win.extractData.length)) } }
+                GlassButton { label: qsTr("Done"); primary: true
+                              onClicked: extractSheet.close() } } } }
     Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
 }

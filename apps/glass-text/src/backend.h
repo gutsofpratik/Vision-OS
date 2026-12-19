@@ -7,6 +7,7 @@
 #include "recovery.h"
 #include "transform.h"
 #include "depth.h"
+#include "depth2.h"
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -259,6 +260,47 @@ public:
     Q_INVOKABLE void writeSession(const QVariantList& tabs);
     Q_INVOKABLE QVariantList readSession() const;
     Q_INVOKABLE void clearSession();
+    // Depth batch 3 (src/depth2.h): comment/quote toggles,
+    // numbering, align-equals, identifier cases, slugify,
+    // surround, escape suite, table/epoch/colour/maths
+    // converters, shuffle, collapse-spaces, sort-by-last-word.
+    // argText carries the comment token / surround pair.
+    Q_INVOKABLE QVariant depth2Op(const QString& text,
+                                  int selectionStart,
+                                  int selectionEnd,
+                                  const QString& op, int arg,
+                                  const QString& argText) const;
+    // Expand selection one step (word/sentence/paragraph/
+    // brackets/line/document): {start,end}.
+    Q_INVOKABLE QVariant expandSelection(const QString& text,
+                                         int start, int end) const;
+    // Matching bracket offset for the bracket at/before pos, -1.
+    Q_INVOKABLE int matchingBracket(const QString& text, int pos) const;
+    // {balanced,error,offset,line,pairs} for () [] {}.
+    Q_INVOKABLE QVariant bracketCheck(const QString& text) const;
+    // URLs, emails and TODO/FIXME lines: [{kind,label,offset,line}].
+    Q_INVOKABLE QVariantList extractItems(const QString& text) const;
+    // {kind,width,tabLines,spaceLines} indentation detection.
+    Q_INVOKABLE QVariant detectIndentation(const QString& text) const;
+    // {ok,flesch,grade,words,sentences} for the Statistics sheet.
+    Q_INVOKABLE QVariant readability(const QString& text) const;
+    // Line-comment token for a path ("//", "#", …), "" if none known.
+    Q_INVOKABLE QString commentToken(const QString& path) const;
+    // Spell suggestions via hunspell/aspell pipe mode:
+    // {available,checker,error,suggestions}. Ignored words
+    // (remembered via ignoreSpellWord) are filtered out of
+    // spellCheck results.
+    Q_INVOKABLE QVariant spellSuggest(const QString& word) const;
+    Q_INVOKABLE void ignoreSpellWord(const QString& word);
+    Q_INVOKABLE int ignoredSpellCount() const;
+    Q_INVOKABLE void clearIgnoredSpellWords();
+    // Print through the platform print dialog (markdown files
+    // render formatted, like PDF export): {ok,cancelled,error}.
+    Q_INVOKABLE QVariant printDocument(const QString& text,
+                                       const QString& title,
+                                       bool markdown) const;
+    Q_INVOKABLE QString newUuid() const;
+    Q_INVOKABLE QString loremIpsum() const;
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();
