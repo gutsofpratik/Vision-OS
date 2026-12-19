@@ -228,4 +228,5 @@ private:
     QElapsedTimer m_burstFrameClock; // since the last frame started
     bool m_burstWaiting = false; // Qt route: spacing wait, no frame
                                  // in flight (cancel closes at once)
+    quint64 m_burstGeneration = 0; // stale spacing timers drop out
 };
