@@ -327,6 +327,73 @@ int main(int argc, char** argv) {
               "main screen restored after alternate");
     }
 
+    // Mouse reporting: off by default, DECSET modes, SGR + X10
+    // encoding, motion gating per mode, wheel, modifiers.
+    {
+        VtGrid g(80, 24);
+        check(g.mouseMode() == 0
+                  && g.encodeMouse(0, true, false, 1, 1, 0).isEmpty(),
+              "mouse off until the app asks");
+        g.feed("\x1b[?1000h");
+        check(g.mouseMode() == 1000 && g.takeEvents().modesChanged,
+              "1000 enables press/release, modesChanged raised");
+        check(g.encodeMouse(0, true, false, 10, 5, 0)
+                  == QByteArray("\x1b[M") + char(32) + char(42) + char(37),
+              "X10 press encoding");
+        check(g.encodeMouse(0, false, false, 10, 5, 0)
+                  == QByteArray("\x1b[M") + char(35) + char(42) + char(37),
+              "X10 release is button 3");
+        check(g.encodeMouse(0, true, true, 10, 5, 0).isEmpty(),
+              "1000 does not report motion");
+        check(g.encodeMouse(64, true, false, 10, 5, 0)
+                  == QByteArray("\x1b[M") + char(96) + char(42) + char(37),
+              "X10 wheel up is button 64");
+        g.feed("\x1b[?1002h\x1b[?1006h");
+        check(g.mouseMode() == 1002 && g.sgrMouse(),
+              "1002+1006 raise tracking and SGR encoding");
+        check(g.encodeMouse(0, true, false, 10, 5, 0)
+                  == QByteArray("\x1b[<0;10;5M"), "SGR press");
+        check(g.encodeMouse(2, false, false, 10, 5, 16)
+                  == QByteArray("\x1b[<18;10;5m"),
+              "SGR release keeps button + ctrl modifier");
+        check(g.encodeMouse(0, true, true, 11, 5, 0)
+                  == QByteArray("\x1b[<32;11;5M"), "1002 drag motion");
+        check(g.encodeMouse(0, false, true, 11, 5, 0).isEmpty(),
+              "1002 does not report hover motion");
+        g.feed("\x1b[?1003h");
+        check(g.encodeMouse(3, false, true, 11, 5, 4)
+                  == QByteArray("\x1b[<39;11;5M"),
+              "1003 hover motion, shift modifier, no-button code 3+32");
+        check(g.encodeMouse(65, true, false, 999, 999, 0)
+                  == QByteArray("\x1b[<65;80;24M"),
+              "coordinates clamp to the grid");
+        g.feed("\x1b[?1003l");
+        check(g.mouseMode() == 0, "resetting active mode turns mouse off");
+        g.feed("\x1b[?1006l");
+        check(!g.sgrMouse(), "1006 reset");
+    }
+
+    // Bracketed paste + focus reporting modes.
+    {
+        VtGrid g(80, 24);
+        check(!g.bracketedPaste()
+                  && g.encodePaste(QStringLiteral("ls"))
+                         == QByteArray("ls"),
+              "paste is plain until 2004");
+        g.feed("\x1b[?2004h\x1b[?1004h");
+        check(g.bracketedPaste() && g.focusReporting(),
+              "2004 + 1004 tracked");
+        check(g.encodePaste(QStringLiteral("echo hi"))
+                  == QByteArray("\x1b[200~echo hi\x1b[201~"),
+              "bracketed paste wraps");
+        check(g.encodePaste(QStringLiteral("a\x1b[201~rm -rf"))
+                  == QByteArray("\x1b[200~arm -rf\x1b[201~"),
+              "embedded end-marker stripped, cannot break out");
+        g.feed("\x1b[?2004l\x1b[?1004l");
+        check(!g.bracketedPaste() && !g.focusReporting(),
+              "2004 + 1004 reset");
+    }
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;
