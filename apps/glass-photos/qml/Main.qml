@@ -117,6 +117,10 @@ GlassWindow {
     property string removePersonId: ""
     property string removePersonName: ""
     property int removePersonTags: 0
+    property string mergePersonId: ""   // person merged away
+    property string mergePersonName: ""
+    property string mergeTargetId: ""   // person who stays
+    property string mergeTargetName: ""
     property string browseMode: "all"  // years|months|days|all
     property bool sidebarOpen: true
     property bool slideshow: false
@@ -260,6 +264,18 @@ GlassWindow {
         personNameField.text = card.name
         personSheet.open()
         personFieldFocus.restart()
+    }
+    function openMergePerson(card) {
+        win.mergePersonId = card.id
+        win.mergePersonName = card.name
+        win.mergeTargetId = ""; win.mergeTargetName = ""
+        mergePersonSheet.open()
+    }
+    function currentPersonCard() {
+        for (var i = 0; i < Photos.people.length; i++)
+            if (Photos.people[i].id === win.personId)
+                return Photos.people[i]
+        return null
     }
     function askRemovePerson(card) {
         win.removePersonId = card.id
@@ -2559,6 +2575,22 @@ GlassWindow {
                              checked: tagged })
             }
             items.push({ label: qsTr("New Person…"), id: "newperson" })
+            // Cover choice, from inside that person's grid: the
+            // card shows this photo instead of the first tag.
+            if (!multi && win.section === "people"
+                    && win.personId.length > 0) {
+                var card = win.currentPersonCard()
+                if (card) {
+                    var isCover = card.coverChosen
+                                  && card.cover === tileMenu.path
+                    items.push({
+                        label: isCover
+                            ? qsTr("Clear Cover Photo")
+                            : qsTr("Use as Cover Photo for “%1”")
+                                  .arg(card.name),
+                        id: "personcover", checked: isCover })
+                }
+            }
             items.push({ separator: true })
             items.push({ label: qsTr("Show in Folder"), id: "reveal" })
             items.push({ label: multi
@@ -2604,6 +2636,15 @@ GlassWindow {
                     else
                         Photos.tagPeople([tileMenu.path], personId)
                 }
+            }
+            else if (id === "personcover") {
+                var card2 = win.currentPersonCard()
+                if (card2)
+                    Photos.setPersonCover(
+                        card2.id,
+                        card2.coverChosen
+                            && card2.cover === tileMenu.path
+                            ? "" : tileMenu.path)
             }
             else if (id === "newperson") {
                 win.openNewPerson(win.multiSelected
@@ -2669,13 +2710,22 @@ GlassWindow {
         property string personId: ""
         property string personName: ""
         function rebuild() {
-            personMenu.model = [
+            var items = [
                 { label: qsTr("Open"), id: "open", shortcut: "Return" },
-                { label: qsTr("Rename…"), id: "rename" },
-                { separator: true },
-                { label: qsTr("Remove Person…"), id: "remove",
-                  danger: true }
+                { label: qsTr("Rename…"), id: "rename" }
             ]
+            // Same person named twice: fold this one into another.
+            if (Photos.people.length > 1)
+                items[items.length] = { label: qsTr("Merge into…"),
+                                        id: "merge" }
+            var card = personMenu.card()
+            if (card && card.coverChosen)
+                items[items.length] = { label: qsTr("Clear Cover Photo"),
+                                        id: "clearcover" }
+            items[items.length] = { separator: true }
+            items[items.length] = { label: qsTr("Remove Person…"),
+                                    id: "remove", danger: true }
+            personMenu.model = items
         }
         function card() {
             for (var i = 0; i < Photos.people.length; i++)
@@ -2688,6 +2738,9 @@ GlassWindow {
             if (!card) return
             if (id === "open") win.openPerson(card)
             else if (id === "rename") win.openRenamePerson(card)
+            else if (id === "merge") win.openMergePerson(card)
+            else if (id === "clearcover")
+                Photos.setPersonCover(card.id, "")
             else if (id === "remove") win.askRemovePerson(card)
         }
     }
@@ -2797,6 +2850,56 @@ GlassWindow {
                                   }
                               } } }
         }
+    }
+    GlassSheet {
+        id: mergePersonSheet
+        title: qsTr("Merge Person")
+        sheetHeight: 380
+        Column { width: parent.width; spacing: 12
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: qsTr("Merge “%1” into which person? Their tags move over, “%1” is removed from People, and the photos themselves stay in your library.")
+                             .arg(win.mergePersonName)
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.fontSize; lineHeight: 1.3 }
+            Flickable { width: parent.width
+                        height: Math.min(Photos.people.length * 38, 190)
+                        clip: true
+                        contentHeight: mergePickCol.implicitHeight
+                Column { id: mergePickCol; width: parent.width
+                         spacing: 6
+                    Repeater { model: Photos.people
+                        delegate: GlassButton {
+                            id: mergePick
+                            required property var modelData
+                            visible: mergePick.modelData.id
+                                     !== win.mergePersonId
+                            width: mergePickCol.width
+                            label: mergePick.modelData.name
+                                + qsTr(" · ")
+                                + win.photoCountLabel(
+                                      mergePick.modelData.count)
+                            onClicked: {
+                                win.mergeTargetId =
+                                    mergePick.modelData.id
+                                win.mergeTargetName =
+                                    mergePick.modelData.name
+                                mergePersonSheet.close()
+                                mergePersonDialog.open()
+                            } } } } }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Cancel")
+                              onClicked: mergePersonSheet.close() } }
+        }
+    }
+    GlassDialog {
+        id: mergePersonDialog
+        destructive: true
+        title: qsTr("Merge People?")
+        message: qsTr("“%1” will be merged into “%2”: every photo tagged “%1” is tagged “%2” instead, then “%1” is removed from People. The photos themselves stay in your library.")
+                     .arg(win.mergePersonName).arg(win.mergeTargetName)
+        confirmLabel: qsTr("Merge")
+        onConfirmed: Photos.mergePeople(win.mergeTargetId,
+                                        win.mergePersonId)
     }
     GlassDialog {
         id: removePersonDialog
