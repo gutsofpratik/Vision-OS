@@ -380,7 +380,12 @@ jobs:
         shell: bash
         run: |
           export WORK="$GITHUB_WORKSPACE/work" OUT="$GITHUB_WORKSPACE/out"
-          ./build.sh
+          if ! ./build.sh > /tmp/iso-build.log 2>&1; then
+            tail -40 /tmp/iso-build.log
+            echo "::error::ISO build failed: $(grep -iE 'error|failed|not found|conflict' /tmp/iso-build.log | tail -3 | tr '\n' ' ')"
+            exit 1
+          fi
+          tail -5 /tmp/iso-build.log
           iso="$(ls -t out/visionos-*.iso out/glassos-*.iso 2>/dev/null | head -1 || true)"
           [ -n "$iso" ] && [ -f "$iso" ] || { echo "::error::build.sh produced no out/visionos-*.iso (or legacy glassos-*.iso)"; ls -la out/ || true; exit 1; }
           final="out/Vision-OS-$VERSION-x86_64.iso"
