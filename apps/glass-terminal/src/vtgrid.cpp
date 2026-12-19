@@ -91,6 +91,8 @@ VtGrid& VtGrid::operator=(const VtGrid& o) {
     m_bracketedPaste = o.m_bracketedPaste;
     m_focusReporting = o.m_focusReporting;
     m_pen = o.m_pen; m_savedPen = o.m_savedPen;
+    m_charsets = o.m_charsets; m_savedCharsets = o.m_savedCharsets;
+    m_charsetTarget = o.m_charsetTarget;
     m_state = o.m_state; m_csi = o.m_csi; m_osc = o.m_osc;
     m_events = o.m_events; m_marks = o.m_marks;
     m_lastX = o.m_lastX; m_lastY = o.m_lastY;
@@ -132,6 +134,63 @@ QVector<VtGrid::PromptMark> VtGrid::promptMarks() const {
         out.append(m);
     }
     return out;
+}
+// DEC special graphics (ESC ( 0): the line-drawing set ncurses
+// and friends draw borders with. Indexed by char - 0x5f for
+// 0x5f–0x7e; below that the set is plain ASCII.
+QChar VtGrid::mapCharset(QChar c) const {
+    const int which = m_charsets.singleShift >= 0
+        ? m_charsets.singleShift : m_charsets.gl;
+    const Charset set = m_charsets.g[which];
+    if (set == Charset::Uk)
+        return c == QLatin1Char('#') ? QChar(0x00a3) : c; // £
+    if (set != Charset::DecSpecial) return c;
+    static const char16_t kDec[] = {
+        0x00a0, // _ blank
+        0x25c6, // ` diamond
+        0x2592, // a checkerboard
+        0x2409, // b HT symbol
+        0x240c, // c FF symbol
+        0x240d, // d CR symbol
+        0x240a, // e LF symbol
+        0x00b0, // f degree
+        0x00b1, // g plus/minus
+        0x2424, // h NL symbol
+        0x240b, // i VT symbol
+        0x2518, // j lower-right corner
+        0x2510, // k upper-right corner
+        0x250c, // l upper-left corner
+        0x2514, // m lower-left corner
+        0x253c, // n crossing lines
+        0x23ba, // o scan line 1
+        0x23bb, // p scan line 3
+        0x2500, // q horizontal line
+        0x23bc, // r scan line 7
+        0x23bd, // s scan line 9
+        0x251c, // t left tee
+        0x2524, // u right tee
+        0x2534, // v bottom tee
+        0x252c, // w top tee
+        0x2502, // x vertical line
+        0x2264, // y less/equal
+        0x2265, // z greater/equal
+        0x03c0, // { pi
+        0x2260, // | not equal
+        0x00a3, // } pound
+        0x00b7, // ~ centred dot
+    };
+    const ushort u = c.unicode();
+    if (u < 0x5f || u > 0x7e) return c;
+    return QChar(kDec[u - 0x5f]);
+}
+void VtGrid::saveCursor() {
+    m_savedCx = m_cx; m_savedCy = m_cy; m_savedPen = m_pen;
+    m_savedCharsets = m_charsets;
+}
+void VtGrid::restoreCursor() {
+    m_cx = m_savedCx; m_cy = m_savedCy; m_pen = m_savedPen;
+    m_charsets = m_savedCharsets;
+    invalidateLast();
 }
 void VtGrid::resize(int cols, int rows) {
     cols = qBound(20, cols, 500); rows = qBound(5, rows, 200);
@@ -529,8 +588,8 @@ void VtGrid::csiDispatch(const QByteArray& raw, char finalByte) {
         m_scrollTop = qBound(0, arg(0, 1) - 1, m_rows - 1);
         m_scrollBottom = qBound(m_scrollTop, arg(1, m_rows) - 1, m_rows - 1);
         m_cx = m_cy = 0; break;
-    case 's': m_savedCx = m_cx; m_savedCy = m_cy; m_savedPen = m_pen; break;
-    case 'u': m_cx = m_savedCx; m_cy = m_savedCy; m_pen = m_savedPen; break;
+    case 's': saveCursor(); break;
+    case 'u': restoreCursor(); break;
     case 'h': case 'l': {
         const bool on = finalByte == 'h';
         for (int v : p) {
@@ -691,24 +750,36 @@ void VtGrid::feed(const QByteArray& bytes) {
                 m_cx = qMin(m_cols - 1, (m_cx / 8 + 1) * 8);
                 m_wrapPending = false; invalidateLast(); }
             else if (c == QLatin1Char('\a')) m_events.bells++;
+            else if (c.unicode() == 0x0f) m_charsets.gl = 0; // SI: G0
+            else if (c.unicode() == 0x0e) m_charsets.gl = 1; // SO: G1
             else if (c.unicode() >= 0x20 && c.unicode() != 0x7f) {
-                // Keep surrogate pairs in one cell.
+                // Keep surrogate pairs in one cell. A pending
+                // single shift applies to this character (ASCII
+                // through the shifted set) and is then consumed,
+                // whatever the character turns out to be.
                 if (c.isHighSurrogate() && i + 1 < text.size()
                     && text[i + 1].isLowSurrogate())
                     putChar(text.mid(i++, 2));
+                else if (c.unicode() < 0x7f)
+                    putChar(QString(mapCharset(c)));
                 else putChar(QString(c));
+                m_charsets.singleShift = -1;
             }
             break;
         case State::Esc:
             m_state = State::Ground;
             if (c == QLatin1Char('[')) { m_csi.clear(); m_state = State::Csi; }
             else if (c == QLatin1Char(']')) { m_osc.clear(); m_state = State::Osc; }
-            else if (c == QLatin1Char('7')) {
-                m_savedCx = m_cx; m_savedCy = m_cy; m_savedPen = m_pen; }
-            else if (c == QLatin1Char('8')) {
-                m_cx = m_savedCx; m_cy = m_savedCy; m_pen = m_savedPen;
-                invalidateLast(); }
-            else if (c == QLatin1Char('c')) { clear(); m_pen = Cell(); }
+            else if (c == QLatin1Char('7')) saveCursor();
+            else if (c == QLatin1Char('8')) restoreCursor();
+            else if (c == QLatin1Char('n')) m_charsets.gl = 2; // LS2
+            else if (c == QLatin1Char('o')) m_charsets.gl = 3; // LS3
+            else if (c == QLatin1Char('N')) m_charsets.singleShift = 2;
+            else if (c == QLatin1Char('O')) m_charsets.singleShift = 3;
+            else if (c == QLatin1Char('c')) { // RIS
+                clear(); m_pen = Cell();
+                m_charsets = CharsetState();
+                m_savedCharsets = CharsetState(); }
             else if (c == QLatin1Char('D')) {
                 lineFeed(); invalidateLast(); }
             else if (c == QLatin1Char('E')) {
@@ -720,10 +791,40 @@ void VtGrid::feed(const QByteArray& bytes) {
                 invalidateLast(); }
             else if (c == QLatin1Char('(') || c == QLatin1Char(')')
                      || c == QLatin1Char('*') || c == QLatin1Char('+')
-                     || c == QLatin1Char('#'))
-                m_state = State::Charset; // consume designator
+                     || c == QLatin1Char('#')) {
+                m_charsetTarget = c == QLatin1Char('(') ? 0
+                    : c == QLatin1Char(')') ? 1
+                    : c == QLatin1Char('*') ? 2
+                    : c == QLatin1Char('+') ? 3 : -1;
+                m_state = State::Charset;
+            }
             break;
-        case State::Charset: m_state = State::Ground; break;
+        case State::Charset:
+            // Intermediate bytes (0x20–0x2f, e.g. ESC ( % G) are
+            // part of the designator; the final byte decides.
+            if (c.unicode() >= 0x20 && c.unicode() <= 0x2f) break;
+            m_state = State::Ground;
+            if (m_charsetTarget < 0) { // ESC # …
+                if (c == QLatin1Char('8')) { // DECALN
+                    for (Line& line : m_screen)
+                        for (Cell& cell : line) {
+                            cell = m_pen;
+                            cell.ch = QStringLiteral("E");
+                            cell.width = 1;
+                        }
+                    m_cx = m_cy = 0; m_wrapPending = false;
+                    invalidateLast();
+                }
+            } else {
+                // '0' DEC special graphics, 'A' UK, 'B' ASCII.
+                // Other national/ROM sets designate as ASCII —
+                // named in the README, never half-mapped.
+                m_charsets.g[m_charsetTarget] =
+                    c == QLatin1Char('0') ? Charset::DecSpecial
+                    : c == QLatin1Char('A') ? Charset::Uk
+                                            : Charset::Ascii;
+            }
+            break;
         case State::Csi:
             if (c.unicode() >= 0x40 && c.unicode() <= 0x7e) {
                 csiDispatch(m_csi, char(c.unicode()));
