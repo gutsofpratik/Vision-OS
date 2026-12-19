@@ -9,6 +9,7 @@
 #include "depth.h"
 #include "depth2.h"
 #include "depth3.h"
+#include "depth4.h"
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -333,6 +334,30 @@ public:
     Q_INVOKABLE QString loremParagraphs(int count) const;
     Q_INVOKABLE QString newUuid() const;
     Q_INVOKABLE QString loremIpsum() const;
+    // Depth batch 5 (src/depth4.h): paragraph join/sort/move,
+    // quote/checklist/list-marker lines, trim-lines, dedupe
+    // keep-last, key=value sort, repeated-word collapse,
+    // punctuation normalise/smarten, PascalCase/CONSTANT_CASE,
+    // reverse words, URL query parse/build, JSON flatten,
+    // NDJSON <-> array. Same one-Undo result shape.
+    Q_INVOKABLE QVariant depth4Op(const QString& text,
+                                  int selectionStart,
+                                  int selectionEnd,
+                                  const QString& op, int arg,
+                                  const QString& argText) const;
+    // Next/previous paragraph start offset, -1 when none.
+    Q_INVOKABLE int paragraphJump(const QString& text, int pos,
+                                  bool forward) const;
+    // Top words as TSV for the clipboard; "" when no words.
+    Q_INVOKABLE QString wordFrequencyReport(const QString& text,
+                                            int limit) const;
+    // {totalWords,uniqueWords,averageWordLength,longestWord,
+    // speakingMinutes} for the Statistics sheet.
+    Q_INVOKABLE QVariant textInsights(const QString& text) const;
+    // Unified diff of the given text against the clipboard
+    // (clipboard is the old side): same shape as
+    // diffAgainstDisk; ok=false when the clipboard has no text.
+    Q_INVOKABLE QVariant compareWithClipboard(const QString& text) const;
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();

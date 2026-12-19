@@ -137,6 +137,26 @@ int main(int argc, char** argv) {
           "split sentences");
     check(!op(QStringLiteral(""), QStringLiteral("split-sentences")).ok,
           "split sentences empty refused");
+    // Abbreviations, initials, dotted forms and decimals do
+    // not split; a real boundary after them still does.
+    t = QStringLiteral(
+        "Mr. Smith met Dr. Jones at 3.30 p.m. They talked. "
+        "J. R. R. Tolkien wrote it, e.g. in a letter. Done!");
+    check(applied(t, op(t, QStringLiteral("split-sentences")))
+              == QStringLiteral(
+                     "Mr. Smith met Dr. Jones at 3.30 p.m. They "
+                     "talked.\nJ. R. R. Tolkien wrote it, e.g. in "
+                     "a letter.\nDone!"),
+          "split sentences abbreviations kept");
+    t = QStringLiteral("See Fig. 3 and No. 5. Next one.");
+    check(applied(t, op(t, QStringLiteral("split-sentences")))
+              == QStringLiteral("See Fig. 3 and No. 5.\nNext one."),
+          "split sentences fig/no kept");
+    t = QStringLiteral("\"Hello.\" She left. Really? yes. End");
+    check(applied(t, op(t, QStringLiteral("split-sentences")))
+              == QStringLiteral(
+                     "\"Hello.\"\nShe left.\nReally? yes.\nEnd"),
+          "split sentences quotes and lowercase next");
 
     // Fold accents.
     t = QString::fromUtf8("Café Æsop ßtraße Łódź þing");

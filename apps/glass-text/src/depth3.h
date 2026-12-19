@@ -313,9 +313,108 @@ inline EditResult numberParagraphs(const QString& text, int selStart,
     return d::finish(r, text, out);
 }
 
-// One sentence per line. Paragraph breaks are kept; abbreviations
-// ("Mr. Smith") split like any full stop — no sentence lexer,
-// and the README says so.
+// Split one flattened paragraph into sentences. A terminator
+// run (. ! ? …) plus closing quotes/brackets ends a sentence
+// only when what follows looks like a new sentence (capital,
+// digit, opening quote/bracket) or the paragraph ends — and
+// never after a known abbreviation ("Mr.", "Dr.", "Fig."),
+// an initial ("J. R. R. Tolkien") or a dotted abbreviation
+// with short segments ("e.g.", "U.S.", "Ph.D."). Decimals
+// ("3.14") never split (no space follows the dot). Known
+// limits, stated in the README: a sentence starting lowercase
+// is not split, and a one-letter word ending a sentence
+// ("...grade A. Next") reads as an initial and merges.
+inline QStringList sentencesOf(const QString& flat) {
+    static const QSet<QString> abbreviations = {
+        QStringLiteral("mr"), QStringLiteral("mrs"),
+        QStringLiteral("ms"), QStringLiteral("dr"),
+        QStringLiteral("prof"), QStringLiteral("hon"),
+        QStringLiteral("rev"), QStringLiteral("sen"),
+        QStringLiteral("gov"), QStringLiteral("gen"),
+        QStringLiteral("col"), QStringLiteral("maj"),
+        QStringLiteral("sgt"), QStringLiteral("capt"),
+        QStringLiteral("lt"), QStringLiteral("sr"),
+        QStringLiteral("jr"), QStringLiteral("st"),
+        QStringLiteral("vs"), QStringLiteral("fig"),
+        QStringLiteral("figs"), QStringLiteral("no"),
+        QStringLiteral("nos"), QStringLiteral("vol"),
+        QStringLiteral("pp"), QStringLiteral("ed"),
+        QStringLiteral("eds"), QStringLiteral("al"),
+        QStringLiteral("approx"), QStringLiteral("appt"),
+        QStringLiteral("dept"), QStringLiteral("est"),
+        QStringLiteral("inc"), QStringLiteral("ltd"),
+        QStringLiteral("co"), QStringLiteral("corp"),
+        QStringLiteral("jan"), QStringLiteral("feb"),
+        QStringLiteral("mar"), QStringLiteral("apr"),
+        QStringLiteral("jun"), QStringLiteral("jul"),
+        QStringLiteral("aug"), QStringLiteral("sep"),
+        QStringLiteral("sept"), QStringLiteral("oct"),
+        QStringLiteral("nov"), QStringLiteral("dec")};
+    auto isTerminator = [](QChar c) {
+        return c == QLatin1Char('.') || c == QLatin1Char('!')
+            || c == QLatin1Char('?') || c == QChar(0x2026);
+    };
+    auto isCloser = [](QChar c) {
+        return c == QLatin1Char('"') || c == QLatin1Char('\'')
+            || c == QChar(0x201D) || c == QChar(0x2019)
+            || c == QLatin1Char(')') || c == QLatin1Char(']');
+    };
+    QStringList lines;
+    int start = 0;
+    for (int i = 0; i < flat.size(); i++) {
+        if (!isTerminator(flat[i])) continue;
+        int end = i;
+        while (end < flat.size() && isTerminator(flat[end])) end++;
+        const bool singleDot = end - i == 1
+            && flat[i] == QLatin1Char('.');
+        while (end < flat.size() && isCloser(flat[end])) end++;
+        // What follows must look like a new sentence.
+        int next = end;
+        while (next < flat.size() && flat[next].isSpace()) next++;
+        if (next < flat.size()) {
+            const QChar c = flat[next];
+            if (!(c.isUpper() || c.isDigit()
+                  || c == QLatin1Char('"') || c == QChar(0x201C)
+                  || c == QLatin1Char('(') || c == QLatin1Char('[')))
+                continue;
+            if (next == end) continue; // no gap: "word.Next" glued
+        }
+        if (singleDot) {
+            // The token before the dot: letters and inner dots.
+            int t = i;
+            while (t > 0 && (flat[t - 1].isLetter()
+                             || flat[t - 1] == QLatin1Char('.')))
+                t--;
+            const QString token = flat.mid(t, i - t);
+            const QString lower = token.toLower();
+            if (abbreviations.contains(lower)) continue;
+            if (token.size() == 1 && token[0].isUpper())
+                continue; // an initial
+            if (token.contains(QLatin1Char('.'))) {
+                // Dotted abbreviation when every segment is
+                // short ("e.g", "U.S", "Ph.D"); a domain-like
+                // token ("example.com") still ends a sentence.
+                bool shortSegments = true;
+                for (const QString& seg :
+                     token.split(QLatin1Char('.')))
+                    if (seg.isEmpty() || seg.size() > 2)
+                        shortSegments = false;
+                if (shortSegments) continue;
+            }
+        }
+        const QString sentence = flat.mid(start, end - start).trimmed();
+        if (!sentence.isEmpty()) lines.append(sentence);
+        start = next;
+        i = next - 1;
+    }
+    const QString rest = flat.mid(start).trimmed();
+    if (!rest.isEmpty()) lines.append(rest);
+    return lines;
+}
+
+// One sentence per line. Paragraph breaks are kept;
+// abbreviations and initials no longer split (see sentencesOf
+// for the exact rules and their limits).
 inline EditResult splitSentences(const QString& text, int selStart,
                                  int selEnd) {
     EditResult r;
@@ -328,20 +427,13 @@ inline EditResult splitSentences(const QString& text, int selStart,
     }
     bool trailing = false;
     const QStringList paras = paragraphsOf(in, trailing);
-    static const QRegularExpression sentenceRe(QStringLiteral(
-        "[^.!?]+(?:[.!?]+[\"'\\x{201d}\\x{2019})]?|$)"));
     QStringList outParas;
     int sentences = 0;
     for (const QString& para : paras) {
         const QString flat =
             QString(para).replace(QLatin1Char('\n'), QLatin1Char(' '))
                 .simplified();
-        QStringList lines;
-        auto it = sentenceRe.globalMatch(flat);
-        while (it.hasNext()) {
-            const QString s = it.next().captured().trimmed();
-            if (!s.isEmpty()) lines.append(s);
-        }
+        const QStringList lines = sentencesOf(flat);
         sentences += int(lines.size());
         outParas.append(lines.join(QLatin1Char('\n')));
     }

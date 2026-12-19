@@ -1597,3 +1597,57 @@ QString TextBackend::generatePassword(int length) const {
 QString TextBackend::loremParagraphs(int count) const {
     return textdepth3::loremParagraphs(count);
 }
+
+// ---- Depth batch 5: depth4 ops, paragraph jump, reports,
+// clipboard comparison ----------------------------------------
+QVariant TextBackend::depth4Op(const QString& text, int selectionStart,
+                               int selectionEnd, const QString& op,
+                               int arg, const QString& argText) const {
+    return depthResult(textdepth4::applyDepth4(
+        text, selectionStart, selectionEnd, op, arg, argText));
+}
+
+int TextBackend::paragraphJump(const QString& text, int pos,
+                               bool forward) const {
+    return textdepth4::paragraphJumpOffset(text, pos, forward);
+}
+
+QString TextBackend::wordFrequencyReport(const QString& text,
+                                         int limit) const {
+    return textdepth4::wordFrequencyReport(text, limit);
+}
+
+QVariant TextBackend::textInsights(const QString& text) const {
+    const textdepth4::Insights r = textdepth4::textInsights(text);
+    return QVariant(QVariantMap{
+        {QStringLiteral("totalWords"), r.totalWords},
+        {QStringLiteral("uniqueWords"), r.uniqueWords},
+        {QStringLiteral("averageWordLength"), r.averageWordLength},
+        {QStringLiteral("longestWord"), r.longestWord},
+        {QStringLiteral("speakingMinutes"), r.speakingMinutes}});
+}
+
+QVariant TextBackend::compareWithClipboard(const QString& text) const {
+    const QString clip = QGuiApplication::clipboard()
+        ? QGuiApplication::clipboard()->text() : QString();
+    if (clip.isEmpty())
+        return QVariant(QVariantMap{
+            {QStringLiteral("ok"), false},
+            {QStringLiteral("error"),
+             QStringLiteral("the clipboard has no text to compare")},
+            {QStringLiteral("identical"), false},
+            {QStringLiteral("added"), 0},
+            {QStringLiteral("removed"), 0},
+            {QStringLiteral("text"), QString()}});
+    QString old = clip;
+    old.replace(QStringLiteral("\r\n"), QStringLiteral("\n"));
+    old.replace(QLatin1Char('\r'), QLatin1Char('\n'));
+    const textdepth::DiffResult d = textdepth::diffLines(old, text);
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), true},
+        {QStringLiteral("error"), QString()},
+        {QStringLiteral("identical"), d.identical},
+        {QStringLiteral("added"), d.added},
+        {QStringLiteral("removed"), d.removed},
+        {QStringLiteral("text"), d.text}});
+}

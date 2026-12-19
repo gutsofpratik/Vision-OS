@@ -125,6 +125,8 @@ GlassWindow {
     property var readabilityData: null
     property var indentData: null
     property var diffData: null
+    property string diffMode: "disk" // or "clipboard"
+    property var insightsData: null
     property var hashData: null
     property var topWords: []
     property string sessionJson: ""
@@ -596,13 +598,14 @@ GlassWindow {
             ? qsTr("%1 1 line — undo to revert").arg(what)
             : qsTr("%1 %2 lines — undo to revert")
                   .arg(what).arg(r.lineCount)) }
-    function applyTransform(op, doneLabel, unchangedLabel) {
+    function applyTransform(op, doneLabel, unchangedLabel, width) {
         if (!win.doc) return
         // Pure backend transform (src/transform.h), applied
         // via replaceRange under one forced snapshot: one
         // Undo reverts it; unchanged records no phantom undo.
         var r = Doc.transformText(editor.text, editor.selectionStart,
-                                  editor.selectionEnd, op, win.tabWidth)
+                                  editor.selectionEnd, op,
+                                  width || win.tabWidth)
         if (!r.changed) {
             win.setStatus(win.current, unchangedLabel)
             return }
@@ -688,6 +691,7 @@ GlassWindow {
             ? Doc.textStats(editor.selectedText) : null
         win.readabilityData = Doc.readability(editor.text)
         win.indentData = Doc.detectIndentation(editor.text)
+        win.insightsData = Doc.textInsights(editor.text)
         statsSheet.open() }
     function cursorLineCol() {
         var before = editor.text.substring(0, editor.cursorPosition)
@@ -775,6 +779,64 @@ GlassWindow {
         editor.selectAndShow(r.selectionStart, r.selectionEnd)
         win.setStatus(win.current,
             qsTr("%1 — undo to revert").arg(doneLabel)) }
+    // Depth batch 5 (src/depth4.h): same one-Undo contract;
+    // unchangedLabel names the no-op case honestly (paragraph
+    // moves at the document edge, already-sorted blocks…).
+    function applyDepth4(op, doneLabel, unchangedLabel) {
+        if (!win.doc) return
+        var r = Doc.depth4Op(editor.text, editor.selectionStart,
+                             editor.selectionEnd, op, 0, "")
+        if (!r.ok) {
+            win.setStatus(win.current, r.error)
+            return }
+        if (!r.changed) {
+            win.setStatus(win.current, unchangedLabel
+                || qsTr("already in that form — nothing changed"))
+            return }
+        Doc.historyRecord(win.doc.id, editor.text,
+                          editor.cursorPosition, true)
+        var applied = Doc.replaceRange(editor.textDocument,
+                                       r.rangeStart, r.rangeEnd,
+                                       r.replacement)
+        if (!applied.ok) {
+            win.setStatus(win.current,
+                qsTr("could not apply: %1").arg(applied.error))
+            return }
+        editor.selectAndShow(r.selectionStart, r.selectionEnd)
+        win.setStatus(win.current,
+            qsTr("%1 — undo to revert").arg(doneLabel)) }
+    function jumpParagraph(forward) {
+        if (!win.doc) return
+        var at = Doc.paragraphJump(editor.text,
+                                   editor.cursorPosition, forward)
+        if (at < 0) {
+            win.setStatus(win.current, forward
+                ? qsTr("no next paragraph")
+                : qsTr("no previous paragraph"))
+            return }
+        editor.selectAndShow(at, at) }
+    function copyWordFrequency() {
+        if (!win.doc) return
+        var report = Doc.wordFrequencyReport(editor.text, 50)
+        if (!report) {
+            win.setStatus(win.current,
+                          qsTr("no words to count in this document"))
+            return }
+        Doc.copyText(report)
+        win.setStatus(win.current,
+            qsTr("copied word counts (top %1, tab-separated)")
+                .arg(report.split("\n").length)) }
+    function compareClipboard() {
+        if (!win.doc) return
+        var scope = editor.selectionEnd > editor.selectionStart
+            ? editor.selectedText : editor.text
+        var r = Doc.compareWithClipboard(scope)
+        if (!r.ok) {
+            win.setStatus(win.current, r.error)
+            return }
+        win.diffMode = "clipboard"
+        win.diffData = r
+        diffSheet.open() }
     function countSelectionOccurrences() {
         if (!win.doc) return
         if (editor.selectionEnd <= editor.selectionStart) {
@@ -1178,6 +1240,7 @@ GlassWindow {
         spellSheet.open() }
     function openDiff() {
         if (!win.doc) return
+        win.diffMode = "disk"
         win.diffData = Doc.diffAgainstDisk(pathField.text, editor.text)
         diffSheet.open() }
     function hashSelection() {
@@ -2249,6 +2312,10 @@ GlassWindow {
                onActivated: win.moveTab(1) }
     Shortcut { sequence: "Ctrl+Shift+PageUp"
                onActivated: win.moveTab(-1) }
+    Shortcut { sequence: "Ctrl+Down"
+               onActivated: win.jumpParagraph(true) }
+    Shortcut { sequence: "Ctrl+Up"
+               onActivated: win.jumpParagraph(false) }
 
     // Platform file dialogs (portal chooser where the session
     // provides one; Qt's own dialog otherwise — never a typed
@@ -2306,6 +2373,19 @@ GlassWindow {
               id: "sort-numeric-desc" },
             { label: qsTr("Shuffle Lines"), id: "shuffle-lines" },
             { separator: true },
+            { label: qsTr("Sort Paragraphs Ascending"),
+              id: "sort-paragraphs" },
+            { label: qsTr("Sort Paragraphs Descending"),
+              id: "sort-paragraphs-desc" },
+            { label: qsTr("Move Paragraph Up"),
+              id: "move-paragraph-up" },
+            { label: qsTr("Move Paragraph Down"),
+              id: "move-paragraph-down" },
+            { label: qsTr("Next Paragraph"), id: "paragraph-next",
+              shortcut: "Ctrl+Down" },
+            { label: qsTr("Previous Paragraph"),
+              id: "paragraph-prev", shortcut: "Ctrl+Up" },
+            { separator: true },
             { label: qsTr("Number Lines"), id: "number-lines" },
             { label: qsTr("Remove Line Numbers"),
               id: "strip-line-numbers" },
@@ -2338,6 +2418,22 @@ GlassWindow {
                     ? qsTr("sorted by first number")
                     : qsTr("sorted by first number, descending"),
                     0, "")
+            else if (id === "sort-paragraphs"
+                    || id === "sort-paragraphs-desc"
+                    || id === "move-paragraph-up"
+                    || id === "move-paragraph-down")
+                win.applyDepth4(id,
+                    { "sort-paragraphs": qsTr("sorted paragraphs"),
+                      "sort-paragraphs-desc":
+                          qsTr("sorted paragraphs descending"),
+                      "move-paragraph-up": qsTr("moved paragraph up"),
+                      "move-paragraph-down":
+                          qsTr("moved paragraph down") }[id],
+                    id.indexOf("move-") === 0
+                        ? qsTr("no paragraph that way — nothing moved")
+                        : qsTr("paragraphs already in that order"))
+            else if (id === "paragraph-next") win.jumpParagraph(true)
+            else if (id === "paragraph-prev") win.jumpParagraph(false)
             else if (id.indexOf("goto-") === 0)
                 win.goToPercent(parseInt(id.substring(5)))
             else if (id === "expand-selection")
@@ -2403,6 +2499,9 @@ GlassWindow {
             { label: qsTr("Toggle Comment"), id: "comment",
               shortcut: "Ctrl+/" },
             { label: qsTr("Toggle Quote (>)"), id: "quote-toggle" },
+            { label: qsTr("Quote / Unquote Lines"),
+              id: "quote-lines" },
+            { label: qsTr("Reverse Word Order"), id: "reverse-words" },
             { label: qsTr("Surround with ( )"), id: "surround-parens" },
             { label: qsTr("Surround with \" \""), id: "surround-quotes" },
             { label: qsTr("Surround with ** **"), id: "surround-bold" },
@@ -2416,7 +2515,13 @@ GlassWindow {
             { label: qsTr("Insert 3 Lorem Paragraphs"),
               id: "lorem-3" },
             { label: qsTr("Insert Password (16 Characters)"),
-              id: "password" } ]
+              id: "password" },
+            { separator: true },
+            { label: qsTr("Insert File Name"), id: "insert-name" },
+            { label: qsTr("Insert File Path"), id: "insert-path" },
+            { label: qsTr("Insert Time"), id: "insert-time" },
+            { label: qsTr("Insert Long Date"),
+              id: "insert-long-date" } ]
         onTriggered: function(index, id) {
             if (id === "increment" || id === "decrement"
                     || id === "reverse-selection")
@@ -2425,6 +2530,25 @@ GlassWindow {
                     "decrement": qsTr("decremented number"),
                     "reverse-selection":
                         qsTr("reversed selection") }[id], 1)
+            else if (id === "quote-lines" || id === "reverse-words")
+                win.applyDepth4(id, id === "quote-lines"
+                    ? qsTr("toggled line quotes")
+                    : qsTr("reversed word order"),
+                    qsTr("nothing to change"))
+            else if (id === "insert-name")
+                win.insertText(win.doc ? win.baseName(win.doc.path) : "",
+                               qsTr("inserted file name"))
+            else if (id === "insert-path")
+                win.insertText(win.doc ? win.doc.path : "",
+                               qsTr("inserted file path"))
+            else if (id === "insert-time")
+                win.insertText(Qt.formatDateTime(new Date(),
+                                                 "HH:mm:ss"),
+                               qsTr("inserted time"))
+            else if (id === "insert-long-date")
+                win.insertText(Qt.formatDateTime(new Date(),
+                                                 "dddd, d MMMM yyyy"),
+                               qsTr("inserted long date"))
             else if (id === "comment") win.toggleComment()
             else if (id === "quote-toggle")
                 win.applyDepth2(id, qsTr("toggled quote"), 0, "")
@@ -2483,8 +2607,12 @@ GlassWindow {
                   ? qsTr("Trim Trailing Whitespace in Selection")
                   : qsTr("Trim Trailing Whitespace"),
               id: "trim-trailing" },
-            { label: qsTr("Tabs to Spaces (%1)").arg(win.tabWidth),
-              id: "tabs-to-spaces" },
+            { label: qsTr("Tabs to Spaces (2)"),
+              id: "tabs-to-spaces-2" },
+            { label: qsTr("Tabs to Spaces (4)"),
+              id: "tabs-to-spaces-4" },
+            { label: qsTr("Tabs to Spaces (8)"),
+              id: "tabs-to-spaces-8" },
             { label: qsTr("Leading Spaces to Tabs (%1)").arg(win.tabWidth),
               id: "spaces-to-tabs" },
             { separator: true },
@@ -2522,8 +2650,47 @@ GlassWindow {
               id: "trim-blank-edges" },
             { separator: true },
             { label: qsTr("Wrap at 80 Columns"), id: "wrap-80" },
-            { label: qsTr("Wrap at 100 Columns"), id: "wrap-100" } ]
+            { label: qsTr("Wrap at 100 Columns"), id: "wrap-100" },
+            { separator: true },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Join Paragraphs in Selection")
+                  : qsTr("Join Paragraphs"),
+              id: "join-paragraphs" },
+            { label: qsTr("Make Checklist (- [ ] )"),
+              id: "checklist-lines" },
+            { label: qsTr("Strip List Markers"),
+              id: "strip-list-markers" },
+            { label: qsTr("Trim Lines (Both Ends)"),
+              id: "trim-lines" },
+            { label: qsTr("Remove Duplicates, Keep Last"),
+              id: "dedupe-keep-last" },
+            { label: qsTr("Collapse Repeated Words"),
+              id: "collapse-repeated-words" } ]
         onTriggered: function(index, id) {
+            if (id.indexOf("tabs-to-spaces-") === 0) {
+                var w = parseInt(id.substring(15))
+                win.applyTransform("tabs-to-spaces",
+                    qsTr("converted tabs to %1 spaces").arg(w),
+                    qsTr("no tabs to convert"), w)
+                return }
+            if (id === "join-paragraphs"
+                    || id === "checklist-lines"
+                    || id === "strip-list-markers"
+                    || id === "trim-lines"
+                    || id === "dedupe-keep-last"
+                    || id === "collapse-repeated-words") {
+                win.applyDepth4(id,
+                    { "join-paragraphs": qsTr("joined paragraphs"),
+                      "checklist-lines": qsTr("made checklist"),
+                      "strip-list-markers":
+                          qsTr("stripped list markers"),
+                      "trim-lines": qsTr("trimmed lines"),
+                      "dedupe-keep-last":
+                          qsTr("removed duplicates, kept last"),
+                      "collapse-repeated-words":
+                          qsTr("collapsed repeated words") }[id],
+                    qsTr("already clean — nothing changed"))
+                return }
             if (id === "dedupe-paragraphs"
                     || id === "number-paragraphs"
                     || id === "strip-leading"
@@ -2595,6 +2762,12 @@ GlassWindow {
             { label: qsTr("Copy Dates Found"), id: "copy-dates" },
             { label: qsTr("Copy Character Codes"),
               id: "char-codes" },
+            { label: qsTr("Copy Word Counts (Top 50)"),
+              id: "word-frequency" },
+            { label: editor.selectionStart !== editor.selectionEnd
+                  ? qsTr("Compare Selection with Clipboard…")
+                  : qsTr("Compare Document with Clipboard…"),
+              id: "compare-clipboard" },
             { separator: true },
             { label: editor.selectionStart !== editor.selectionEnd
                   ? qsTr("Copy MD5 of Selection")
@@ -2638,6 +2811,9 @@ GlassWindow {
                 win.copyExtracted("numbers")
             else if (id === "copy-dates") win.copyExtracted("dates")
             else if (id === "char-codes") win.copyCharCodes()
+            else if (id === "word-frequency") win.copyWordFrequency()
+            else if (id === "compare-clipboard")
+                win.compareClipboard()
             else if (id === "md5") win.copyChecksum("md5", "MD5")
             else if (id === "sha1") win.copyChecksum("sha1", "SHA-1")
             else if (id === "copy-path") win.copyPath()
@@ -2672,6 +2848,9 @@ GlassWindow {
             { label: qsTr("camelCase"), id: "identifier-camel" },
             { label: qsTr("snake_case"), id: "identifier-snake" },
             { label: qsTr("kebab-case"), id: "identifier-kebab" },
+            { label: qsTr("PascalCase"), id: "identifier-pascal" },
+            { label: qsTr("CONSTANT_CASE"),
+              id: "identifier-constant" },
             { label: qsTr("Slugify"), id: "slugify" },
             { label: qsTr("Fold Accents to ASCII"),
               id: "fold-accents" },
@@ -2689,9 +2868,54 @@ GlassWindow {
             { label: qsTr("Epoch ⇄ ISO Date"), id: "epoch-convert" },
             { label: qsTr("Colour #hex ⇄ rgb()"),
               id: "color-convert" },
-            { label: qsTr("Evaluate Maths"), id: "math-eval" } ]
+            { label: qsTr("Evaluate Maths"), id: "math-eval" },
+            { separator: true },
+            { label: qsTr("Normalise Punctuation to ASCII"),
+              id: "normalize-punctuation" },
+            { label: qsTr("Smarten Quotes & Dashes"),
+              id: "smarten-quotes" },
+            { label: qsTr("Sort Key = Value Lines"),
+              id: "sort-key-value" },
+            { separator: true },
+            { label: qsTr("URL Query to Key = Value Lines"),
+              id: "url-query-parse" },
+            { label: qsTr("Key = Value Lines to URL Query"),
+              id: "url-query-build" },
+            { label: qsTr("Flatten JSON to Path = Value"),
+              id: "flatten-json" },
+            { label: qsTr("JSON Lines to JSON Array"),
+              id: "ndjson-to-array" },
+            { label: qsTr("JSON Array to JSON Lines"),
+              id: "array-to-ndjson" } ]
         onTriggered: function(index, id) {
-            if (id === "fold-accents")
+            if (id === "identifier-pascal"
+                    || id === "identifier-constant"
+                    || id === "normalize-punctuation"
+                    || id === "smarten-quotes"
+                    || id === "sort-key-value"
+                    || id === "url-query-parse"
+                    || id === "url-query-build"
+                    || id === "flatten-json"
+                    || id === "ndjson-to-array"
+                    || id === "array-to-ndjson")
+                win.applyDepth4(id,
+                    { "identifier-pascal": qsTr("PascalCase applied"),
+                      "identifier-constant":
+                          qsTr("CONSTANT_CASE applied"),
+                      "normalize-punctuation":
+                          qsTr("punctuation normalised to ASCII"),
+                      "smarten-quotes": qsTr("quotes smartened"),
+                      "sort-key-value":
+                          qsTr("sorted key = value lines"),
+                      "url-query-parse": qsTr("query parsed"),
+                      "url-query-build": qsTr("query built"),
+                      "flatten-json": qsTr("JSON flattened"),
+                      "ndjson-to-array":
+                          qsTr("converted to a JSON array"),
+                      "array-to-ndjson":
+                          qsTr("converted to JSON lines") }[id],
+                    qsTr("already in that form — nothing changed"))
+            else if (id === "fold-accents")
                 win.applyDepth3(id, qsTr("accents folded to ASCII"),
                                 0, "")
             else if (id === "json-format" || id === "json-minify"
@@ -2850,7 +3074,7 @@ GlassWindow {
     // (src/transform.h), plus the selection when there is one.
     GlassSheet { id: statsSheet; title: qsTr("Statistics")
                  sheetWidth: 440
-                 sheetHeight: Math.min(win.selStatsData ? 654 : 564,
+                 sheetHeight: Math.min(win.selStatsData ? 698 : 608,
                                        win.height - 96)
         Flickable { anchors.fill: parent; clip: true
                     contentWidth: width
@@ -2940,6 +3164,24 @@ GlassWindow {
                                                    + ")"
                                              : "")
                                   : "")
+                       : "" }
+            Text { visible: win.insightsData
+                                && win.insightsData.totalWords > 0
+                   width: parent.width; wrapMode: Text.Wrap
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.callout
+                   text: win.insightsData
+                       ? qsTr("%1 unique words · average %2 letters"
+                              + " · longest %3 · speaking time %4")
+                             .arg(win.insightsData.uniqueWords)
+                             .arg(win.insightsData
+                                      .averageWordLength.toFixed(1))
+                             .arg(win.insightsData.longestWord)
+                             .arg(win.insightsData.speakingMinutes < 1
+                                  ? qsTr("under a minute")
+                                  : qsTr("%1 min").arg(Math.round(
+                                        win.insightsData
+                                            .speakingMinutes)))
                        : "" }
             Row { width: parent.width; spacing: 8
                 Text { width: parent.width - 92; elide: Text.ElideMiddle
@@ -3097,9 +3339,12 @@ GlassWindow {
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: spellSheet.close() } } } }
     // Diff sheet: editor vs the file on disk (unified, context 3).
-    GlassSheet { id: diffSheet; title: qsTr("Compare with Disk")
+    GlassSheet { id: diffSheet
+                 title: win.diffMode === "clipboard"
+                     ? qsTr("Compare with Clipboard")
+                     : qsTr("Compare with Disk")
                  sheetWidth: 640
-        sheetHeight: Math.min(560, win.height - 96)
+                 sheetHeight: Math.min(560, win.height - 96)
         Column { anchors.fill: parent; spacing: 12
             Text { width: parent.width; wrapMode: Text.Wrap
                    color: Theme.muted; font.family: Theme.font
@@ -3107,8 +3352,14 @@ GlassWindow {
                    text: !win.diffData ? ""
                        : !win.diffData.ok ? win.diffData.error
                        : win.diffData.identical
-                           ? qsTr("Identical to the file on disk.")
-                           : qsTr("%1 lines added, %2 removed vs disk")
+                           ? (win.diffMode === "clipboard"
+                                  ? qsTr("Identical to the clipboard.")
+                                  : qsTr("Identical to the file on disk."))
+                           : (win.diffMode === "clipboard"
+                                  ? qsTr("%1 lines added, %2 removed "
+                                         + "vs clipboard")
+                                  : qsTr("%1 lines added, %2 removed "
+                                         + "vs disk"))
                                  .arg(win.diffData.added)
                                  .arg(win.diffData.removed) }
             Flickable { width: parent.width; clip: true

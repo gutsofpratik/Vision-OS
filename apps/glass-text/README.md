@@ -349,3 +349,49 @@ Still missing: multi-cursor/column selection (the TextEdit
 surface has one cursor); VM session still owed for the portal
 chooser, runtime smoke and the print dialog against a real
 CUPS queue.
+
+Depth batch 5 (Dec 19, 2026): closes the documented
+split-sentences gap — abbreviations ("Mr.", "Dr.", "Fig.",
+"No."), initials ("J. R. R. Tolkien"), dotted forms ("e.g.",
+"U.S.", "Ph.D.") and decimals no longer split; a boundary
+needs a following capital/digit/opening quote, so a sentence
+starting lowercase or glued to the previous full stop
+("word.Next") still does not split, and a one-letter word
+ending a sentence reads as an initial. Lines menu gains Sort
+Paragraphs Ascending/Descending (stable, case-folded), Move
+Paragraph Up/Down (separator blank lines stay put, the moved
+paragraph ends selected, document edge is a no-op with no
+phantom undo) and Next/Previous Paragraph (Ctrl+Down/Ctrl+Up;
+backwards lands on the current paragraph's start first).
+Transform gains Quote/Unquote Lines (toggle), Reverse Word
+Order (spacing normalises, line breaks lost) and Insert File
+Name / File Path / Time / Long Date. Cleanup gains Join
+Paragraphs (every paragraph in scope, unlike cursor-paragraph
+Unwrap), Make Checklist, Strip List Markers (bullets,
+checkboxes, numbering), Trim Lines (both ends), Remove
+Duplicates Keep Last (blank lines always kept), Collapse
+Repeated Words ("the the" → "the", punctuation between copies
+left alone), and Tabs to Spaces at an explicit 2/4/8 width
+instead of only the Preferences width. Convert gains
+PascalCase and CONSTANT_CASE, Normalise Punctuation to ASCII
+(curly quotes/dashes/ellipsis/NBSP) and its reverse Smarten
+Quotes & Dashes (context heuristic — quotes in code curl too,
+scope with a selection), Sort Key = Value Lines (contiguous
+.env/INI blocks only; comments and blank lines break blocks
+and stay put), URL Query ⇄ Key = Value Lines (percent/+
+decoding, duplicates kept; a build line without "=" is
+refused by number), Flatten JSON to path = value lines
+(multi-line strings shown JSON-quoted), and JSON Lines ⇄
+JSON Array (invalid line refused by number). Tools gains Copy
+Word Counts (top 50 as TSV) and Compare Selection/Document
+with Clipboard (same unified-diff sheet, source named in the
+title; empty clipboard refused honestly). Statistics gains
+unique words, average word length, longest word and speaking
+time (130 wpm). Pure logic in src/depth4.h; every edit op is
+one Undo step with no phantom step when unchanged. Verified:
+tests/run-depth4-test.sh and the extended run-depth3-test.sh
+(abbreviation cases) — counts in the batch report. Still
+missing: multi-cursor/column selection (the TextEdit surface
+has one cursor); VM session still owed for the portal
+chooser, runtime smoke and the print dialog against a real
+CUPS queue.
