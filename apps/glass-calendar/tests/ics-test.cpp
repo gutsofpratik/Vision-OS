@@ -53,7 +53,7 @@ int main(int argc, char* argv[]) {
                .isEmpty(),
           "multi-day event created");
 
-    const QVariantMap exp = b.exportIcs(dir + "/cal.ics");
+    const QVariantMap exp = b.exportIcs(dir + "/cal.ics").toMap();
     check(exp.value(QStringLiteral("ok")).toBool()
               && exp.value(QStringLiteral("count")).toInt() == 2
               && exp.value(QStringLiteral("path")).toString()
@@ -66,7 +66,7 @@ int main(int argc, char* argv[]) {
               && body.contains(QStringLiteral("EXDATE"))
               && body.contains(QStringLiteral("X-VISION-COLOR:green")),
           "export carries RRULE, EXDATE and colour");
-    const QVariantMap exp2 = b.exportIcs(dir + "/cal.ics");
+    const QVariantMap exp2 = b.exportIcs(dir + "/cal.ics").toMap();
     check(exp2.value(QStringLiteral("ok")).toBool()
               && exp2.value(QStringLiteral("path")).toString()
                      == dir + "/cal 2.ics"
@@ -79,7 +79,7 @@ int main(int argc, char* argv[]) {
         ids << v.toMap().value(QStringLiteral("id")).toString();
     for (const QString& id : ids) b.removeEvent(id);
     check(b.events().isEmpty(), "all events deleted before import");
-    const QVariantMap imp = b.importIcs(dir + "/cal.ics");
+    const QVariantMap imp = b.importIcs(dir + "/cal.ics").toMap();
     check(imp.value(QStringLiteral("ok")).toBool()
               && imp.value(QStringLiteral("added")).toInt() == 2
               && imp.value(QStringLiteral("duplicates")).toInt() == 0,
@@ -99,7 +99,7 @@ int main(int argc, char* argv[]) {
                          == QStringLiteral("green");
     check(colourKept, "calendar colour survives the round-trip");
 
-    const QVariantMap again = b.importIcs(dir + "/cal.ics");
+    const QVariantMap again = b.importIcs(dir + "/cal.ics").toMap();
     check(again.value(QStringLiteral("added")).toInt() == 0
               && again.value(QStringLiteral("duplicates")).toInt() == 2,
           "re-import is all duplicates, nothing doubled");
@@ -123,7 +123,7 @@ int main(int argc, char* argv[]) {
         "SUMMARY:No date at all\r\nEND:VEVENT\r\n"
         "END:VCALENDAR\r\n");
     foreign.close();
-    const QVariantMap fimp = b.importIcs(dir + "/foreign.ics");
+    const QVariantMap fimp = b.importIcs(dir + "/foreign.ics").toMap();
     check(fimp.value(QStringLiteral("ok")).toBool()
               && fimp.value(QStringLiteral("added")).toInt() == 2
               && fimp.value(QStringLiteral("skipped")).toInt() >= 1,
@@ -134,7 +134,7 @@ int main(int argc, char* argv[]) {
               && countOn(b, "2027-01-19", "Gym") == 1,
           "imported override replaces its occurrence only");
 
-    const QVariantMap missing = b.importIcs(dir + "/nope.ics");
+    const QVariantMap missing = b.importIcs(dir + "/nope.ics").toMap();
     check(!missing.value(QStringLiteral("ok")).toBool()
               && !missing.value(QStringLiteral("error")).toString().isEmpty(),
           "missing import file is a named error");
