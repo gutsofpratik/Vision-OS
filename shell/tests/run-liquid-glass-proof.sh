@@ -57,6 +57,7 @@ module GlassShell
 singleton Theme 1.0 Theme.qml
 singleton ShellState 1.0 ShellState.qml
 GlassPanel 1.0 GlassPanel.qml
+GlassEdge 1.0 GlassEdge.qml
 NotificationCard 1.0 NotificationCard.qml
 PillButton 1.0 PillButton.qml
 SystemIcon 1.0 SystemIcon.qml
