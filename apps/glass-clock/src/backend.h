@@ -31,6 +31,9 @@ class ClockBackend : public QObject {
     // Bundled tone name ("glass-dawn"/"glass-chime"/"glass-pulse") or
     // "none"; legacy display strings are normalised on load.
     Q_PROPERTY(QString timerSound READ timerSound NOTIFY changed)
+    // Timer Recents: [{seconds, label}] newest first, capped
+    // (src/timerrecents.* owns the rules; settings.json persists).
+    Q_PROPERTY(QVariantList timerRecents READ timerRecents NOTIFY changed)
     // True when org.glassos.AlarmDaemon is present on the session bus
     // (checked via ListNames, which does not D-Bus-activate it).
     Q_PROPERTY(bool daemonRunning READ daemonRunning NOTIFY changed)
@@ -67,6 +70,7 @@ public:
     QString error() const { return m_error; }
     int lastTimerSeconds() const { return m_lastTimerSeconds; }
     QString timerSound() const { return m_timerSound; }
+    QVariantList timerRecents() const { return m_timerRecents; }
     bool daemonRunning() const { return m_daemonRunning; }
     QString alarmSound() const { return m_alarmSound; }
     int alarmVolume() const { return m_alarmVolume; }
@@ -119,6 +123,11 @@ public:
     Q_INVOKABLE QString dueAlarm();
     Q_INVOKABLE void snoozeLastAlarm();   // re-fire the last alarm in 9 min
     Q_INVOKABLE void saveTimerSeconds(int seconds);
+    // A timer was started: remember duration + label as a recent
+    // (also updates lastTimerSeconds). Remove/clear are explicit.
+    Q_INVOKABLE void recordTimerUse(int seconds, const QString& label);
+    Q_INVOKABLE void removeTimerRecent(int seconds, const QString& label);
+    Q_INVOKABLE void clearTimerRecents();
     Q_INVOKABLE void saveTimerSound(const QString& sound);
     // Timer finished: ring the selected tone, repeating until
     // stopTimerSound() or a 60 s cap (banner stays either way).
@@ -156,6 +165,7 @@ private:
     bool m_daemonRunning = false;
     QString m_snoozeLabel;
     int m_lastTimerSeconds = 0;
+    QVariantList m_timerRecents;
     QString m_timerSound = QStringLiteral("glass-dawn");
     QString m_alarmSound = QStringLiteral("glass-dawn");
     int m_alarmVolume = 80;
