@@ -3,7 +3,7 @@
 #include <QtQml/qqmlregistration.h>
 #include <QString>
 #include <QVariantList>
-#include <QVariantMap>
+#include <QVariant>
 
 // Real system information for support reports, read live from this
 // device: /etc/os-release (Vision OS identity when running Vision OS,
@@ -59,7 +59,7 @@ public:
     // in Documents (macOS System Information "Save" grammar). Never
     // overwrites: "Vision OS System Report.txt", then "… 2.txt", …
     // Returns {ok, path, error} — path is the real file written.
-    Q_INVOKABLE QVariantMap saveSummary();
+    Q_INVOKABLE QVariant saveSummary();
 signals:
     void changed();
 private:
