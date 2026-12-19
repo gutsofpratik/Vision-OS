@@ -64,7 +64,12 @@ jobs:
           enablement: true
       - name: Install build deps
         shell: bash
-        run: pacman -Syu --noconfirm base-devel git cmake ninja qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python openssl qtkeychain-qt6 libepoxy
+        run: |
+          # archlinux:latest can lag key rotations; refresh the keyring
+          # first or -Syu dies on signature verification. --needed skips
+          # reinstalling deps the image already carries.
+          pacman -Sy --noconfirm archlinux-keyring
+          pacman -Syu --needed --noconfirm base-devel git cmake ninja qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python openssl qtkeychain-qt6 libepoxy
       - name: Build packages
         shell: bash
         run: |
