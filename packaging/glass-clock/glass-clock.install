@@ -1,0 +1,8 @@
+# Apply the shipped user preset on install so glass-alarmd starts at login;
+# deliberately no post_upgrade (would undo an admin's global disable).
+post_install() {
+  systemctl --global preset glass-alarmd.service >/dev/null 2>&1 || true
+}
+pre_remove() {
+  systemctl --global disable glass-alarmd.service >/dev/null 2>&1 || true
+}
