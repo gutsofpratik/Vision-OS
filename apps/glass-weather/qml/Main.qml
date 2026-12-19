@@ -415,7 +415,7 @@ GlassWindow {
         // text lands on light grey and vanishes.
         // No data = no condition: neutral slate sky, never the
         // clear-day blue (it read as "sunny" before any fetch).
-        if (!win.hasData) return Theme.dark ? "#3d4c63" : "#54687f"
+        if (!win.hasData) return Theme.dark ? "#3d4c63" : "#2e7cc2"
         if (!win.place.isDay) return "#1d2440"
         switch (win.place.kind) {
         case "clear": return "#1f8fd0"
@@ -427,7 +427,7 @@ GlassWindow {
         }
     }
     function heroBottom() {
-        if (!win.hasData) return Theme.dark ? "#5a6d88" : "#7d92ac"
+        if (!win.hasData) return Theme.dark ? "#5a6d88" : "#6db1e2"
         if (!win.place.isDay) return "#11162a"
         switch (win.place.kind) {
         case "clear": return "#57b6e8"
@@ -632,10 +632,15 @@ GlassWindow {
     Rectangle { anchors.fill: parent; z: -1
                 radius: win.chromeActive ? Theme.windowRadius : 0
                 gradient: Gradient {
+                    // Empty state has no cards to protect:
+                    // keep the sky bright, scrim only enough
+                    // for the white empty-state ink.
                     GradientStop { position: 0
-                                   color: Qt.rgba(0, 0, 0, 0.38) }
+                                   color: Qt.rgba(0, 0, 0,
+                                       win.hasData ? 0.38 : 0.16) }
                     GradientStop { position: 1
-                                   color: Qt.rgba(0, 0, 0, 0.60) } } }
+                                   color: Qt.rgba(0, 0, 0,
+                                       win.hasData ? 0.60 : 0.30) } } }
 
     // ---- Toolbar: transparent, grouped icon capsules ----------------
     GlassToolbar {
@@ -645,7 +650,7 @@ GlassWindow {
             duration: Theme.springMs; easing.type: Easing.OutCubic } }
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 20
         Row { anchors.left: parent.left
-              anchors.leftMargin: win.sidebarOpen ? -54 : 14
+              anchors.leftMargin: win.sidebarOpen ? -68 : 14
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
             TrafficLights { visible: !win.sidebarOpen
                 anchors.verticalCenter: parent.verticalCenter

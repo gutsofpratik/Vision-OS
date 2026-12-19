@@ -725,6 +725,7 @@ GlassWindow {
                                               .arg(win.selected().availText)
                                         : qsTr("Volume usage")
                             Rectangle { height: parent.height; color: Theme.accent
+                                radius: height / 2
                                 width: win.selected()
                                        && win.selected().usedFraction > 0
                                        ? Math.max(3, parent.width

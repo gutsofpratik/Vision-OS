@@ -557,7 +557,7 @@ GlassWindow {
         Item {
             width: parent.width - (win.sideOpen ? 296 : 0); height: parent.height
             Behavior on width { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } }
-            Flickable { anchors.fill: parent; clip: true
+            Flickable { id: mainFlick; anchors.fill: parent; clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         contentHeight: mainCol.implicitHeight + 34
                 Column { id: mainCol
@@ -661,7 +661,12 @@ GlassWindow {
                                        input.forceActiveFocus() } } } }
                     // panes as grouped inset cards
                     Row { id: paneRow; width: parent.width; spacing: 12
-                          height: Math.max(258, sourceCol.implicitHeight + 32,
+                          // Fill the window: fixed 258 left the
+                          // bottom half dead at default height.
+                          readonly property real fillH:
+                              Math.max(258, mainFlick.height - 148)
+                          height: Math.max(fillH,
+                                           sourceCol.implicitHeight + 32,
                                            targetCol.implicitHeight + 32)
                         GlassPanel { width: (parent.width - 12) / 2; height: paneRow.height
                                      radius: Theme.radiusCard
@@ -717,7 +722,8 @@ GlassWindow {
                                             onClicked: win.clearInput() } } }
                                 // Same height as the result pane so
                                 // the two cards' text baselines align.
-                                Item { width: parent.width; height: 124
+                                Item { width: parent.width
+                                           height: Math.max(124, paneRow.fillH - 112)
                                     Flickable { id: inputFlick
                                         anchors.fill: parent; clip: true
                                         boundsBehavior: Flickable.StopAtBounds
@@ -904,7 +910,8 @@ GlassWindow {
                                             enabled: win.result.length > 0
                                             onClicked: win.copyBoth() } } }
                                 Item { id: resultPane
-                                       width: parent.width; height: 124
+                                       width: parent.width
+                                       height: Math.max(124, paneRow.fillH - 112)
                                     NumberAnimation { id: resultFade
                                         target: resultPane
                                         property: "opacity"; to: 1

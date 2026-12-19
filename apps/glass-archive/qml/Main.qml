@@ -306,8 +306,8 @@ GlassWindow {
         // Quiet centred drop zone until an archive is open
         Rectangle { visible: Arc.rows.length === 0
                     anchors.centerIn: parent
-                    width: Math.min(640, parent.width)
-                    height: Math.min(300, parent.height)
+                    width: Math.min(560, parent.width)
+                    height: Math.min(280, parent.height)
                     radius: Theme.radiusPanel
                     color: Theme.dark ? Theme.grouped
                                       : Qt.rgba(0, 0, 0, 0.035)
@@ -333,7 +333,7 @@ GlassWindow {
                              onHeightChanged: requestPaint() } }
         Column { id: dropCol; visible: Arc.rows.length === 0
                  anchors.centerIn: parent
-                 width: Math.min(560, parent.width - 40); spacing: Theme.space16
+                 width: Math.min(500, parent.width - 80); spacing: Theme.space16
             EmptyState { anchors.horizontalCenter: parent.horizontalCenter
                          icon: "archive"; title: qsTr("Drop an archive")
                          detail: qsTr("ZIP, tar, 7z and more — contents are listed before anything is extracted.") }

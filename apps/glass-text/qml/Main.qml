@@ -185,7 +185,7 @@ GlassWindow {
                                        formatDirty:
                                            extra.formatDirty === true,
                                        status: status
-                                           || qsTr("new document"),
+                                           || qsTr("New document"),
                                        format: fmt,
                                        savedFormat: extra.savedFormat
                                            || fmt,

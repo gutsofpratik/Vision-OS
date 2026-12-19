@@ -820,7 +820,7 @@ GlassWindow {
             : key.active && (key.kind === "op" || key.kind === "eq")
             ? "#b25e00"
             : key.kind === "func" ? "#111113"
-            : (key.kind === "op" || key.kind === "eq") ? "#1c1c20"
+            : (key.kind === "op" || key.kind === "eq") ? "white"
             : Theme.dark ? "white" : "#1c1c20"
         color: !key.keyEnabled ? Theme.disabledFill
              : key.active && (key.kind === "op" || key.kind === "eq") ? "white"
@@ -1018,9 +1018,14 @@ GlassWindow {
             Behavior on scale { NumberAnimation {
                 duration: Theme.reduceMotion ? 0 : Theme.pressMs
                 easing.type: Easing.OutCubic } }
+            // Bare glyph at rest like the reference; capsule
+            // only on hover / menu-open.
             color: modeMenu.shown ? Theme.selection
-                 : modeArea.containsMouse ? Theme.capsuleHover : Theme.capsule
-            border.color: modeBtn.activeFocus ? Theme.focusRing : Theme.hairline
+                 : modeArea.containsMouse ? Theme.capsuleHover
+                 : "transparent"
+            border.color: modeBtn.activeFocus ? Theme.focusRing
+                        : modeMenu.shown || modeArea.containsMouse
+                          ? Theme.hairline : "transparent"
             border.width: modeBtn.activeFocus ? 1 : 1
             activeFocusOnTab: true
             Keys.onSpacePressed: modeMenu.shown ? modeMenu.close()

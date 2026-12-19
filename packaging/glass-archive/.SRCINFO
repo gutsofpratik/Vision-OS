@@ -1,7 +1,7 @@
 pkgbase = glass-archive
 	pkgdesc = Vision OS Archive: Open, extract and create archives
 	pkgver = 0.1.0
-	pkgrel = 25
+	pkgrel = 26
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later

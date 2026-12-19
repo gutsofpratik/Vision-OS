@@ -494,11 +494,14 @@ GlassWindow {
                 { label: qsTr("Timers"), value: "timer" } ]
             value: win.mode
             onChanged: function(v) { win.mode = v; win.addCityOpen = false } }
-        GlassGroup { anchors.right: parent.right; anchors.rightMargin: 16
+        // Bare + at rest (reference), no capsule group.
+        Item { anchors.right: parent.right; anchors.rightMargin: 16
                      anchors.verticalCenter: parent.verticalCenter
+                     width: plusBtn.implicitWidth
+                     height: plusBtn.implicitHeight
                      visible: win.mode !== "stopwatch"
                      opacity: visible ? 1 : 0
-            GlassIconButton {
+            GlassIconButton { id: plusBtn
                 icon: "plus"
                 label: win.mode === "world" ? qsTr("Add city")
                      : win.mode === "alarms" ? qsTr("Add alarm")
@@ -592,7 +595,7 @@ GlassWindow {
                     ctx.fillStyle = Theme.dark ? "#000000" : "#eef3f8"
                     ctx.fillRect(0, 0, width, height)
                     function X(lon) { return (lon + 180) / 360 * width }
-                    function Y(lat) { return (78 - lat) / 140 * height }
+                    function Y(lat) { return (82 - lat) / 152 * height }
                     // longitude graticule
                     ctx.strokeStyle = Theme.dark ? "rgba(255,255,255,0.05)"
                                                  : "rgba(0,0,0,0.07)"
@@ -612,7 +615,7 @@ GlassWindow {
                       [[130,31],[133,34],[137,35],[140,36],[141,40],[142,44],[140,45],[138,38],[135,34],[131,33]],
                       [[-5,50],[-3,53],[-5,55],[-3,58],[-1,57],[0,53],[1,51]],
                       [[-180,-63],[-120,-66],[-60,-64],[0,-68],[60,-66],[120,-65],[180,-63],[180,-78],[-180,-78]]]
-                    ctx.fillStyle = Theme.dark ? "rgba(255,255,255,0.16)"
+                    ctx.fillStyle = Theme.dark ? "rgba(255,255,255,0.21)"
                                                : "rgba(0,0,0,0.30)"
                     for (var i = 0; i < land.length; ++i) {
                         ctx.beginPath()

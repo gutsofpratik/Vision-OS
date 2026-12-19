@@ -587,7 +587,28 @@ GlassWindow {
                             // read the live pane object by index.
                             var live = win.tab ? win.tab.panes[paneItem.index] : null
                             if (live) { out.text = live.log
-                                        out.richText = live.rich || "" } } }
+                                        out.richText = live.rich || ""
+                                        paneItem.placeInput(live) } } }
+                    // cmd x/y bindings read the modelData snapshot
+                    // (cursorCol frozen at 0: block cursor sat on
+                    // the prompt's first glyph). Push from the
+                    // live pane like out.text above.
+                    function placeInput(live) {
+                        cmd.x = Math.min(9 + (out.richText.length > 0
+                                ? (live.cursorCol || 0) * out.charWidth
+                                : out.endRect.x),
+                                    Math.max(9, paneItem.width - 92))
+                        cmd.y = Math.max(6, Math.min(6 + (out.richText.length > 0
+                                ? (live.cursorLine || 0) * out.lineHeight
+                                  - out.contentY
+                                : out.endRect.y),
+                                Math.max(6, paneItem.height - cmd.height - 6))) }
+                    onWidthChanged: { var l = win.tab
+                        ? win.tab.panes[paneItem.index] : null
+                        if (l) placeInput(l) }
+                    onHeightChanged: { var l = win.tab
+                        ? win.tab.panes[paneItem.index] : null
+                        if (l) placeInput(l) }
                     // Split dividers + active-pane hairline (no cards).
                     Rectangle { visible: paneItem.split && win.gridCols() > 1
                                    && paneItem.index < win.tab.panes.length - 1

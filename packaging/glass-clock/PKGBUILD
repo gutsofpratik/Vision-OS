@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-clock && makepkg -f   (glass-ui first)
 pkgname=glass-clock
 pkgver=0.1.0
-pkgrel=23
+pkgrel=24
 pkgdesc="Vision OS Clock: World clock, alarms, stopwatch and timer"
 arch=('x86_64')
 url="https://openhorizonlab.org"
