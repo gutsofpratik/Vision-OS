@@ -30,6 +30,9 @@ GlassWindow {
         else if (st === "deleted") win.folder = "Recently Deleted"
         else if (st === "tags" && Notes.tags.length > 0)
             win.folder = "tag:" + Notes.tags[0].name
+        else if (st === "tagcolors" && Notes.tags.length > 0) {
+            win.folder = "tag:" + Notes.tags[0].name
+            win.colorTag = Notes.tags[0].name }
         else if ((st === "smart" || st === "smart-edit")
                  && Notes.smartFolders.length > 0)
             win.folder = "smart:" + Notes.smartFolders[0].id
@@ -73,6 +76,7 @@ GlassWindow {
     property string pendingFolderDelete: ""
     property string renamingTag: ""
     property string pendingTagDelete: ""
+    property string colorTag: ""   // tag whose colour palette is open
     // Smart-folder editor state (sheet below).
     property string editingSmartId: ""
     property string pendingSmartDelete: ""
@@ -497,22 +501,35 @@ GlassWindow {
         Flow { width: parent.width; spacing: 6
             Repeater { model: win.selectedNote(win.rev).tags || []
                 Rectangle { id: tChip; required property string modelData
+                    readonly property string tagHex: {
+                        var t = win.rev; return Notes.tagColor(tChip.modelData) }
                     height: 26; radius: 13
-                    width: Math.min(tChipText.implicitWidth + 42,
+                    width: Math.min(tChipText.implicitWidth
+                                    + (tChip.tagHex.length > 0 ? 56 : 42),
                                     tagChips.width)
                     color: tChipArea.containsMouse ? Theme.capsuleHover
                                                    : Theme.hover
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } }
+                    Rectangle { visible: tChip.tagHex.length > 0
+                        anchors.left: parent.left; anchors.leftMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 9; height: 9; radius: 4.5
+                        color: tChip.tagHex }
                     Text { id: tChipText; anchors.left: parent.left
-                           anchors.leftMargin: 11
+                           anchors.leftMargin: tChip.tagHex.length > 0
+                                               ? 25 : 11
                            anchors.verticalCenter: parent.verticalCenter
-                           text: "#" + tChip.modelData; color: Theme.accent
+                           text: "#" + tChip.modelData
+                           color: tChip.tagHex.length > 0
+                                  ? tChip.tagHex : Theme.accent
                            font.family: Theme.font
                            font.pixelSize: Theme.callout
                            font.weight: Font.DemiBold
                            width: Math.min(implicitWidth,
-                                           tagChips.width - 42)
+                                           tagChips.width
+                                           - (tChip.tagHex.length > 0
+                                              ? 56 : 42))
                            elide: Text.ElideRight }
                     MouseArea { id: tChipArea; anchors.fill: parent
                         hoverEnabled: true
@@ -566,7 +583,9 @@ GlassWindow {
                     width: sChipText.implicitWidth + 22
                     Text { id: sChipText; anchors.centerIn: parent
                            text: "#" + sChip.modelData.name
-                           color: Theme.muted; font.family: Theme.font
+                           color: sChip.modelData.color
+                                  ? sChip.modelData.color : Theme.muted
+                           font.family: Theme.font
                            font.pixelSize: Theme.callout }
                     MouseArea { anchors.fill: parent
                         onClicked: if (win.addTagFromField(
@@ -1186,8 +1205,10 @@ GlassWindow {
                                    lineHeight: Theme.lineHeightBody }
                             Column { width: parent.width; spacing: 2
                                 Repeater { model: Notes.tags
-                                    Rectangle { id: tagRow
+                                    Column { id: tagRow
                                         required property var modelData
+                                        width: parent.width; spacing: 2
+                                    Rectangle {
                                         width: parent.width
                                         height: Theme.sidebarRow; radius: 8
                                         color: win.folder === "tag:" + tagRow.modelData.name
@@ -1201,11 +1222,13 @@ GlassWindow {
                                             anchors.leftMargin: 8
                                             anchors.verticalCenter: parent.verticalCenter
                                             width: 16; height: 16
-                                            color: Theme.accent }
+                                            color: tagRow.modelData.color
+                                                   ? tagRow.modelData.color
+                                                   : Theme.accent }
                                         Text { anchors.left: parent.left
                                                anchors.leftMargin: 32
                                                anchors.right: parent.right
-                                               anchors.rightMargin: 52
+                                               anchors.rightMargin: 80
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: "#" + tagRow.modelData.name
                                                color: Theme.text
@@ -1220,6 +1243,29 @@ GlassWindow {
                                               anchors.verticalCenter: parent.verticalCenter
                                               spacing: 0
                                               visible: tagArea.containsMouse
+                                            Rectangle {
+                                                width: 26; height: 26
+                                                color: "transparent"
+                                                Rectangle {
+                                                    anchors.centerIn: parent
+                                                    width: 13; height: 13
+                                                    radius: 6.5
+                                                    color: tagRow.modelData.color
+                                                           ? tagRow.modelData.color
+                                                           : "transparent"
+                                                    border.width: 1.5
+                                                    border.color: tagRow.modelData.color
+                                                                  ? tagRow.modelData.color
+                                                                  : Theme.muted }
+                                                MouseArea {
+                                                    anchors.fill: parent
+                                                    onClicked:
+                                                        win.colorTag =
+                                                            win.colorTag === tagRow.modelData.name
+                                                            ? "" : tagRow.modelData.name }
+                                                Accessible.role: Accessible.Button
+                                                Accessible.name: qsTr("Colour for tag %1")
+                                                    .arg(tagRow.modelData.name) }
                                             GlassIconButton {
                                                 icon: "edit"
                                                 label: qsTr("Rename tag")
@@ -1246,7 +1292,66 @@ GlassWindow {
                                         MouseArea { id: tagArea
                                                     anchors.fill: parent; z: -1
                                                     hoverEnabled: true
-                                                    onClicked: win.folder = "tag:" + tagRow.modelData.name } } } }
+                                                    acceptedButtons: Qt.LeftButton
+                                                                     | Qt.RightButton
+                                                    onClicked: function(mouse) {
+                                                        if (mouse.button === Qt.RightButton)
+                                                            win.colorTag =
+                                                                win.colorTag === tagRow.modelData.name
+                                                                ? "" : tagRow.modelData.name
+                                                        else
+                                                            win.folder = "tag:" + tagRow.modelData.name } } }
+                                    // Colour palette for this tag: fixed
+                                    // Finder-grammar colours + None. The
+                                    // ring marks the current colour.
+                                    Row { width: parent.width
+                                          leftPadding: 10; spacing: 4
+                                          visible: win.colorTag === tagRow.modelData.name
+                                          Repeater { model: Notes.tagPalette
+                                              Rectangle { id: swatch
+                                                  required property var modelData
+                                                  width: 16; height: 16
+                                                  radius: 8
+                                                  color: swatch.modelData.hex
+                                                  border.width:
+                                                      tagRow.modelData.colorName === swatch.modelData.name
+                                                      ? 2 : 1
+                                                  border.color:
+                                                      tagRow.modelData.colorName === swatch.modelData.name
+                                                      ? Theme.text : Theme.hairline
+                                                  MouseArea { anchors.fill: parent
+                                                      onClicked: {
+                                                          var r = Notes.setTagColor(
+                                                              tagRow.modelData.name,
+                                                              swatch.modelData.name)
+                                                          if (r.ok) {
+                                                              win.showToast(qsTr("Tag #%1 is now %2")
+                                                                  .arg(tagRow.modelData.name)
+                                                                  .arg(swatch.modelData.name))
+                                                              win.colorTag = "" }
+                                                          else win.showToast(r.error) } }
+                                                  Accessible.role: Accessible.Button
+                                                  Accessible.name: qsTr("Colour %1")
+                                                      .arg(swatch.modelData.name) } }
+                                          Rectangle { width: 16; height: 16
+                                              radius: 8; color: "transparent"
+                                              border.width: tagRow.modelData.colorName ? 1 : 2
+                                              border.color: tagRow.modelData.colorName
+                                                            ? Theme.hairline : Theme.text
+                                              Text { anchors.centerIn: parent
+                                                     text: "×"; color: Theme.muted
+                                                     font.pixelSize: 14 }
+                                              MouseArea { anchors.fill: parent
+                                                  onClicked: {
+                                                      var r = Notes.setTagColor(
+                                                          tagRow.modelData.name, "none")
+                                                      if (r.ok) {
+                                                          win.showToast(qsTr("Colour cleared for #%1")
+                                                              .arg(tagRow.modelData.name))
+                                                          win.colorTag = "" }
+                                                      else win.showToast(r.error) } }
+                                              Accessible.role: Accessible.Button
+                                              Accessible.name: qsTr("No colour") } } } } }
                             Row { width: parent.width; spacing: 6
                                   visible: win.renamingTag.length > 0
                                 Field { id: tagField
@@ -1482,9 +1587,16 @@ GlassWindow {
                                            font.pixelSize: Theme.caption
                                            font.weight: Font.DemiBold }
                                     Text { visible: (card.modelData.tags || []).length > 0
-                                           text: (card.modelData.tags || [])
-                                               .map(function(t) { return "#" + t })
-                                               .join("  ")
+                                           textFormat: Text.RichText
+                                           text: { var t = win.rev
+                                               return (card.modelData.tags || [])
+                                               .map(function(tag) {
+                                                   var hex = Notes.tagColor(tag)
+                                                   return hex.length > 0
+                                                       ? "<font color=\"" + hex
+                                                         + "\">#" + tag + "</font>"
+                                                       : "#" + tag })
+                                               .join("  ") }
                                            color: Theme.accent; font.family: Theme.font
                                            width: parent.width
                                            elide: Text.ElideRight
