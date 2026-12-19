@@ -7,6 +7,7 @@
 #include <QVector>
 
 class QAudioOutput;
+class QFileSystemWatcher;
 class QMediaPlayer;
 class MprisPublisher;
 
@@ -66,6 +67,13 @@ class MusicBackend : public QObject {
     Q_PROPERTY(bool lyricsSynced READ lyricsSynced NOTIFY lyricsChanged)
     Q_PROPERTY(QString lyricsSource READ lyricsSource NOTIFY lyricsChanged)
     Q_PROPERTY(QString lyricsSourceName READ lyricsSourceName NOTIFY lyricsChanged)
+    // Settings > Accessibility > Captions > Prefer closed captions
+    // and subtitles (shared a11y/*, common/glassa11y.h): ON means
+    // the lyrics panel opens by itself when a track with lyrics
+    // starts. Watched live, so toggling in Settings applies to the
+    // playing track without a restart.
+    Q_PROPERTY(bool captionsPreferred READ captionsPreferred
+               NOTIFY captionsPreferredChanged)
 public:
     explicit MusicBackend(QObject* parent = nullptr);
     QVariantList tracks() const { return m_tracks; }
@@ -115,6 +123,10 @@ public:
     // Re-read sidecar/embedded lyrics for the current track (the
     // panel calls this on open, so a .lrc added mid-playback shows).
     Q_INVOKABLE void reloadLyrics();
+    bool captionsPreferred() const { return m_captionsPreferred; }
+    // Re-read the shared pref now (the config files are also
+    // watched; this is the belt-and-braces read on track change).
+    Q_INVOKABLE void refreshCaptionsPreferred();
     // Filename-derived facts for a library path (title/artist/album),
     // for the MPRIS metadata when the file carries no tags.
     QVariantMap trackFacts(const QString& path) const;
@@ -143,6 +155,7 @@ signals:
     void volumeChanged();
     void currentPathChanged();
     void lyricsChanged();
+    void captionsPreferredChanged();
     // MPRIS Raise: the window lives in QML, so it listens for this.
     void raiseRequested();
 private:
@@ -152,6 +165,7 @@ private:
     void setPlaybackError(const QString& error);
     void publishMpris(); // PropertiesChanged for the player interface
     void loadLyrics(const QString& path); // sidecar/embedded, on track change
+    void watchCaptionsPref();
     QVariantList m_tracks, m_playlists;
     QStringList m_favourites;
     QString m_error;
@@ -173,4 +187,6 @@ private:
     bool m_shuffle = false;
     bool m_repeatOne = false;
     bool m_advancing = false; // end-of-track re-entrancy guard
+    bool m_captionsPreferred = false;
+    QFileSystemWatcher* m_prefWatcher = nullptr;
 };
