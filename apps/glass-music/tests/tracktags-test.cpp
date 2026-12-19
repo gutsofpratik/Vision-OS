@@ -2,7 +2,8 @@
 // TCON/TCOM (encodings, numeric refs, refinements, multi-value,
 // unsynchronisation, big cover-art frame skipped), ID3v1 trailer
 // fallback, FLAC Vorbis GENRE/COMPOSER (repeated entries), MP4
-// ©gen/gnre/©wrt (precedence, moov after mdat), dedupe/casing, and
+// ©gen/gnre/©wrt (precedence, moov after mdat), Ogg Vorbis/Opus
+// comments (multi-page packets), WAV id3/INFO/RF64, dedupe/casing, and
 // corrupt/truncated fixtures. Temp dir only; no real library touched.
 #include "tracktags.h"
 #include <QCoreApplication>
@@ -94,6 +95,96 @@ static QByteArray box(const QByteArray& type, const QByteArray& body) {
 }
 static QByteArray dataBox(const QByteArray& value, quint32 dataType = 1) {
     return box("data", be32(dataType) + be32(0) + value);
+}
+
+// Vorbis comment body (vendor + counted KEY=value), as in FLAC/Ogg.
+static QByteArray vorbisBody(const QList<QByteArray>& comments) {
+    QByteArray b;
+    b += le32(6); b += "vendor";
+    b += le32(quint32(comments.size()));
+    for (const QByteArray& c : comments) {
+        b += le32(quint32(c.size()));
+        b += c;
+    }
+    return b;
+}
+// One Ogg page carrying the given segment sizes of payload.
+static QByteArray oggPage(quint32 serial, quint32 seq, quint8 flags,
+                          const QList<int>& segments,
+                          const QByteArray& payload) {
+    QByteArray b = "OggS";
+    b += char(0); b += char(flags);
+    b += QByteArray(8, '\0'); // granule
+    b += le32(serial); b += le32(seq); b += le32(0); // CRC unchecked
+    b += char(segments.size());
+    for (int s : segments) b += char(s);
+    b += payload;
+    return b;
+}
+// Pages for one packet, at most maxSegments segments per page, so a
+// long comment packet genuinely spans pages (continued flag set).
+static QByteArray oggPacketPages(quint32 serial, quint32& seq,
+                                 const QByteArray& packet,
+                                 int maxSegments = 255) {
+    QList<int> segments;
+    int left = packet.size();
+    while (left >= 255) { segments += 255; left -= 255; }
+    segments += left; // final segment (< 255, may be 0)
+    QByteArray out;
+    int at = 0;
+    for (int i = 0; i < segments.size(); i += maxSegments) {
+        const QList<int> pageSegs = segments.mid(i, maxSegments);
+        int bytes = 0;
+        for (int s : pageSegs) bytes += s;
+        out += oggPage(serial, seq++, i == 0 ? 0 : 0x01, pageSegs,
+                       packet.mid(at, bytes));
+        at += bytes;
+    }
+    return out;
+}
+static QByteArray oggVorbis(const QList<QByteArray>& comments,
+                            bool spanPages = false) {
+    quint32 seq = 0;
+    QByteArray id = QByteArray("\x01vorbis", 7) + QByteArray(23, '\0');
+    QByteArray comment = QByteArray("\x03vorbis", 7)
+        + vorbisBody(comments) + char(1); // framing bit
+    QByteArray setup = QByteArray("\x05vorbis", 7) + "setup";
+    return oggPacketPages(42, seq, id)
+        + oggPacketPages(42, seq, comment, spanPages ? 1 : 255)
+        + oggPacketPages(42, seq, setup);
+}
+static QByteArray oggOpus(const QList<QByteArray>& comments) {
+    quint32 seq = 0;
+    QByteArray head = QByteArray("OpusHead") + QByteArray(11, '\0');
+    QByteArray tags = QByteArray("OpusTags") + vorbisBody(comments);
+    return oggPacketPages(7, seq, head)
+        + oggPacketPages(7, seq, tags, 1)
+        + oggPacketPages(7, seq, QByteArray("audio-packet"));
+}
+// WAV chunk (pad byte for odd sizes), RIFF/RIFX/RF64 wrapper, INFO list.
+static QByteArray wavChunk(const QByteArray& type,
+                           const QByteArray& body, bool be = false) {
+    QByteArray b = type;
+    b += be ? be32(quint32(body.size())) : le32(quint32(body.size()));
+    b += body;
+    if (body.size() & 1) b += char(0);
+    return b;
+}
+static QByteArray wavFile(const QByteArray& chunks,
+                          const QByteArray& form = "RIFF") {
+    QByteArray b = form;
+    b += le32(quint32(4 + chunks.size()));
+    b += "WAVE";
+    b += chunks;
+    return b;
+}
+static QByteArray wavInfo(
+        const QList<QPair<QByteArray, QByteArray>>& entries,
+        bool be = false) {
+    QByteArray body = "INFO";
+    for (const auto& e : entries)
+        body += wavChunk(e.first, e.second + char(0), be);
+    return wavChunk("LIST", body, be);
 }
 
 int main(int argc, char** argv) {
@@ -311,7 +402,7 @@ int main(int argc, char** argv) {
     {
         const QString p = writeFile(dir, "plain.ogg",
                                     QByteArray("OggS....audio"));
-        expectTags("ogg not read yet", TrackTags::fromEmbedded(p), "", "");
+        expectTags("corrupt ogg header", TrackTags::fromEmbedded(p), "", "");
         expectTags("missing file",
                    TrackTags::fromEmbedded(dir.filePath("nope.mp3")),
                    "", "");
@@ -325,6 +416,79 @@ int main(int argc, char** argv) {
             id3Tag(textFrame("TCOM", "  A\n  B\t C  ", 3), 3) + "audio");
         expectTags("whitespace collapse", TrackTags::fromEmbedded(p), "",
                    "A B C");
+    }
+
+
+    // ---- Ogg Vorbis / Opus --------------------------------------------
+    // Repeated GENRE entries; comment packet padded past 255 bytes
+    // and split one segment per page (reassembly before parsing).
+    {
+        const QString p = writeFile(dir, "song.ogg", oggVorbis({
+            "TITLE=Song",
+            QByteArray("DESCRIPTION=") + QByteArray(300, 'x'),
+            "GENRE=Jazz", "genre=Fusion", "COMPOSER=Alice Coltrane"},
+            true));
+        expectTags("ogg vorbis", TrackTags::fromEmbedded(p),
+                   "Jazz|Fusion", "Alice Coltrane");
+    }
+    {
+        const QString p = writeFile(dir, "song.opus", oggOpus({
+            "GENRE=Ambient", "COMPOSER=Brian Eno"}));
+        expectTags("opus tags", TrackTags::fromEmbedded(p),
+                   "Ambient", "Brian Eno");
+    }
+    {
+        const QString p = writeFile(dir, "bare.ogg",
+                                    oggVorbis({"TITLE=Only"}));
+        expectTags("ogg untagged", TrackTags::fromEmbedded(p), "", "");
+        const QString p2 = writeFile(
+            dir, "corrupt2.ogg", oggPage(1, 0, 0, {255, 255}, "short"));
+        expectTags("corrupt ogg page", TrackTags::fromEmbedded(p2),
+                   "", "");
+    }
+
+    // ---- WAV ------------------------------------------------------------
+    // LIST INFO only (after an odd-sized data chunk: pad byte).
+    {
+        const QString p = writeFile(dir, "info.wav", wavFile(
+            wavChunk("data", QByteArray(101, '\x55'))
+            + wavInfo({{"IGNR", "Soul"}, {"ICOM", "Curtis Mayfield"}})));
+        expectTags("wav info", TrackTags::fromEmbedded(p), "Soul",
+                   "Curtis Mayfield");
+    }
+    // ID3 chunk wins the genre; INFO fills the missing composer.
+    {
+        const QByteArray tag = id3Tag(textFrame("TCON", "Funk", 3), 3);
+        const QString p = writeFile(dir, "both.wav", wavFile(
+            wavChunk("id3 ", tag)
+            + wavInfo({{"IGNR", "Soul"}, {"IMUS", "George Clinton"}})));
+        expectTags("wav id3 over info", TrackTags::fromEmbedded(p),
+                   "Funk", "George Clinton");
+    }
+    // RF64: ds64 carries the real data size; INFO sits after data.
+    {
+        QByteArray ds64 = le32(0) + le32(0)
+                        + le32(4) + le32(0)
+                        + le32(0) + le32(0) + le32(0);
+        QByteArray dataHead = "data" + le32(0xFFFFFFFF)
+                            + QByteArray(4, '\x55');
+        const QString p = writeFile(dir, "rf64.wav", wavFile(
+            wavChunk("ds64", ds64) + dataHead
+            + wavInfo({{"IGNR", "Blues"}}), "RF64"));
+        expectTags("rf64 info", TrackTags::fromEmbedded(p), "Blues",
+                   "");
+    }
+    // RIFX big-endian sizes; truncated chunk invents nothing.
+    {
+        const QString p = writeFile(dir, "rifx.wav", wavFile(
+            wavInfo({{"IGNR", "Gospel"}}, true), "RIFX"));
+        expectTags("rifx info", TrackTags::fromEmbedded(p), "Gospel",
+                   "");
+        const QString p2 = writeFile(
+            dir, "trunc.wav",
+            wavFile(QByteArray("LIST") + le32(0x7FFFFFFF) + "INFO"));
+        expectTags("truncated wav", TrackTags::fromEmbedded(p2),
+                   "", "");
     }
 
     std::printf("%s: %d/%d checks passed\n",
