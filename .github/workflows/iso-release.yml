@@ -48,6 +48,7 @@ jobs:
           # whole run when the tag does not exist yet -- exactly the
           # dispatch-creates-a-new-release case this workflow promises.
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Resolve version
         id: ver
@@ -67,12 +68,17 @@ jobs:
           # packages-latest is the rolling package release: attaching an ISO
           # there would see it deleted by packages.yml's prune. Slashes,
           # dotdot, whitespace and a leading dash break filenames/checkout.
-          case "$TAG" in
-            packages-latest)
-              echo "::error::tag packages-latest is reserved for the package repo"; exit 1 ;;
-            -*|*/*|*..*|*[[:space:]]*)
-              echo "::error::invalid release tag: $TAG"; exit 1 ;;
-          esac
+          # Stable releases are v<digit>... only (see header). Reject
+          # anything else here, not after a 180-minute build: colons,
+          # HEAD, bare names break refs/artifact names/filenames late.
+          if [ -n "$TAG" ]; then
+            case "$TAG" in
+              packages-latest)
+                echo "::error::tag packages-latest is reserved for the package repo"; exit 1 ;;
+            esac
+            printf '%s' "$TAG" | grep -Eq '^v[0-9][A-Za-z0-9._-]*$' \
+              || { echo "::error::invalid release tag: $TAG (want v<digit>...)"; exit 1; }
+          fi
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "version=${TAG:-$(date +%Y.%m.%d)-${GITHUB_SHA::7}}" >> "$GITHUB_OUTPUT"
 
@@ -97,8 +103,10 @@ jobs:
             vulkan-headers pam zlib openssl qtkeychain-qt6 python libepoxy
 
       - name: Build packages into local [glassos] repo
+        # No GH_TOKEN here: this step runs PKGBUILD code as builder and
+        # su preserves the environment. The fallback fetch below is
+        # unauthenticated (public repo) by design.
         env:
-          GH_TOKEN: ${{ github.token }}
           EVENT_NAME: ${{ github.event_name }}
           RELEASE_TAG: ${{ steps.ver.outputs.tag }}
         run: |
@@ -117,7 +125,7 @@ jobs:
             if [ ! -f "$d/PKGBUILD" ]; then echo "::warning::missing PKGBUILD: $d"; failed="$failed $name(missing)"; continue; fi
             case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
             echo "== $d"
-            if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
+            if (cd "$d" && su builder -c 'exec makepkg -f --noconfirm --nodeps'); then
               rm -f "$d"/*-debug-*.pkg.tar.*
               if cp "$d"/*.pkg.tar.* repo/glassos/; then built=$((built+1)); else failed="$failed $d(copy)"; fi
               case "$d" in *glass-ui*) pacman -U --noconfirm "$d"/*.pkg.tar.* || failed="$failed glass-ui(install)";; esac
@@ -163,7 +171,7 @@ jobs:
                       except (urllib.error.URLError,TimeoutError):
                           if attempt==3: raise
                           time.sleep(2**attempt)
-              rel=get('https://api.github.com/repos/gutsofpratik/Vision-OS/releases/tags/packages-latest')
+              rel=get(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/releases/tags/packages-latest")
               assets=[]; page=1
               while True:
                   batch=get(f"{rel['assets_url']}?per_page=100&page={page}")
@@ -212,6 +220,7 @@ jobs:
           ls -la repo/glassos/
 
       - name: Build ISO (mkarchiso via build.sh)
+        id: iso
         env:
           VERSION: ${{ steps.ver.outputs.version }}
         run: |
@@ -223,6 +232,9 @@ jobs:
           mv "$iso" "$final"
           rm -f out/*.sha256
           ( cd out && sha256sum "$(basename "$final")" > "$(basename "$final").sha256" )
+          ( cd out && sha256sum -c "$(basename "$final").sha256" )
+          echo "iso=$final" >> "$GITHUB_OUTPUT"
+          echo "sha=$final.sha256" >> "$GITHUB_OUTPUT"
           ls -lh out/
 
       - name: Upload ISO artifact
@@ -230,10 +242,41 @@ jobs:
         with:
           name: Vision-OS-${{ steps.ver.outputs.version }}-iso
           path: |
-            out/*.iso
-            out/*.iso.sha256
+            ${{ steps.iso.outputs.iso }}
+            ${{ steps.iso.outputs.sha }}
           if-no-files-found: error
           compression-level: 0
+
+      - name: Check release has no ISO yet
+        id: existing
+        if: steps.ver.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.ver.outputs.tag }}
+        run: |
+          # Tag-push + release-published double-trigger (and re-dispatch
+          # of an existing tag) must not silently replace the ISO a
+          # published version already shipped.
+          python3 - <<'PYEOF'
+          import json, os, sys, urllib.request, urllib.error
+          repo, tag = os.environ['GITHUB_REPOSITORY'], os.environ['TAG']
+          req = urllib.request.Request(
+              f'https://api.github.com/repos/{repo}/releases/tags/{tag}',
+              headers={'Authorization': 'Bearer ' + os.environ['GH_TOKEN'],
+                       'Accept': 'application/vnd.github+json',
+                       'User-Agent': 'vision-iso'})
+          try:
+              rel = json.load(urllib.request.urlopen(req, timeout=30))
+          except urllib.error.HTTPError as e:
+              if e.code == 404:
+                  print('no release yet; attach will create it'); sys.exit(0)
+              raise
+          want = f'Vision-OS-{tag}-x86_64.iso'
+          if any(a['name'] == want for a in rel.get('assets', [])):
+              print(f'::error::release {tag} already has an ISO asset ({want}); refusing to overwrite a published version')
+              sys.exit(1)
+          print('release exists without ISO asset; attaching')
+          PYEOF
 
       - name: Attach ISO to GitHub Release
         if: steps.ver.outputs.tag != ''
@@ -248,5 +291,5 @@ jobs:
           generate_release_notes: ${{ github.event_name != 'release' }}
           fail_on_unmatched_files: true
           files: |
-            out/*.iso
-            out/*.iso.sha256
+            ${{ steps.iso.outputs.iso }}
+            ${{ steps.iso.outputs.sha }}
