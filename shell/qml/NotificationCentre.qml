@@ -149,8 +149,32 @@ Window {
                        anchors.verticalCenter: parent.verticalCenter } }
         }
     }
+    // Keyboard scrolling: the panel takes keyboard focus on
+    // open (surfaces.h OnDemand) but only Escape did anything,
+    // so a long notification list was mouse-only.
+    function scrollBy(dy) {
+        var maxY = Math.max(0, flick.contentHeight - flick.height)
+        flick.contentY = Math.max(0, Math.min(maxY,
+                                              flick.contentY + dy))
+    }
     Shortcut { sequence: "Escape"; enabled: win.open
                onActivated: ShellState.notificationsOpen = false }
+    Shortcut { sequence: "Down"; enabled: win.open
+               onActivated: win.scrollBy(56) }
+    Shortcut { sequence: "Up"; enabled: win.open
+               onActivated: win.scrollBy(-56) }
+    Shortcut { sequence: "PgDown"; enabled: win.open
+               onActivated: win.scrollBy(flick.height * 0.9) }
+    Shortcut { sequence: "PgUp"; enabled: win.open
+               onActivated: win.scrollBy(-flick.height * 0.9) }
+    Shortcut { sequence: "Home"; enabled: win.open
+               onActivated: flick.contentY = 0 }
+    Shortcut { sequence: "End"; enabled: win.open
+               onActivated: win.scrollBy(flick.contentHeight) }
+    // The date line ticked only on open; left open across
+    // midnight it showed yesterday. Refresh while open.
+    Timer { interval: 20000; repeat: true; running: win.open
+            onTriggered: dateLine.tick() }
     onVisibleChanged: if (visible) {
         win.primed = false; primeTimer.restart()
         win.rebuild(); dateLine.tick()
