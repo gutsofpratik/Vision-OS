@@ -91,6 +91,20 @@ compile clean, qmllint no new warnings (one pre-existing `pts.push`
 warning on HEAD too), offscreen dark renders with defaults and with
 seeded Desktop+pointer+copy settings (check/toggles/recents label
 follow). Still missing: portal capture (spectacle backend), OCR,
-custom save folder (the four standard folders only); spectacle
-absent in sandbox so live capture (incl. the pointer flag against a
-real spectacle) remains unexercised.
+spectacle absent in sandbox so live capture (incl. the pointer
+flag against a real spectacle) remains unexercised.
+
+Custom save folder (Dec 19, 2026, app-depth pass): Options gains
+"Other Folder…" (macOS grammar) -- a FolderDialog picks any folder,
+which is validated (absolute, cleaned, never the root), created if
+missing, and checked writable before it becomes the save location;
+a file/uncreatable/unwritable pick is refused with the previous
+location still in force. The custom folder appears as its own
+checked row in Save to, persists as capture/customDir, and a
+stored custom location whose folder no longer validates heals to
+Pictures on load. Captures, Recent Captures and the folder button
+follow it; annotated/cropped copies still land beside their
+source. The Other Folder row is Tab-focusable. Verified:
+tests/run-captureoptions-test.sh 43 checks 0 failures. Still
+missing: portal capture (spectacle backend), OCR; spectacle
+absent in sandbox so live capture remains unexercised.
