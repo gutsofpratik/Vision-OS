@@ -66,6 +66,46 @@ int main(int argc, char** argv) {
         "[{\"name\":\"Mum\",\"messages\":[{\"text\":"
         "\"dinner on Sunday?\"}]}]");
     SystemController sys;
+    // Weather widget: no places.json yet = honest empty state.
+    {
+        auto w = sys.weatherWidget();
+        expect(!w.value("available").toBool()
+                   && !w.value("hasPlace").toBool(),
+               "weather widget empty without places.json");
+    }
+    writeFile(data + "/GlassOS/glass-weather/places.json",
+        "{\"fahrenheit\":true,\"selected\":1,\"places\":["
+        "{\"name\":\"Mumbai\",\"hasData\":true,\"temp\":31,"
+        "\"hi\":33,\"lo\":27,\"condition\":\"Sunny\","
+        "\"updated\":\"2026-12-19 06:00\"},"
+        "{\"name\":\"Pune\",\"nickname\":\"Home\","
+        "\"hasData\":true,\"temp\":24.5,\"hi\":29,\"lo\":18,"
+        "\"condition\":\"Partly cloudy\","
+        "\"updated\":\"2026-12-19 06:30\"}]}");
+    {
+        auto w = sys.weatherWidget();
+        expect(w.value("available").toBool()
+                   && w.value("hasPlace").toBool(),
+               "weather widget reads saved snapshot");
+        expect(w.value("name").toString() == "Home",
+               "weather widget uses nickname of selected place");
+        expect(w.value("temp").toDouble() == 24.5
+                   && w.value("fahrenheit").toBool()
+                   && w.value("stale").toBool()
+                   && w.value("updated").toString()
+                          == "2026-12-19 06:30",
+               "weather widget temp/unit/as-of stamp");
+    }
+    writeFile(data + "/GlassOS/glass-weather/places.json",
+        "{\"selected\":9,\"places\":[{\"name\":\"Goa\","
+        "\"hasData\":false}]}");
+    {
+        auto w = sys.weatherWidget();
+        expect(w.value("hasPlace").toBool()
+                   && !w.value("available").toBool()
+                   && w.value("name").toString() == "Goa",
+               "weather widget: place without forecast, index clamped");
+    }
     expect(sys.contactResults("ada", 3).size() == 1, "contact hit");
     expect(sys.contactResults("zzz", 3).isEmpty(), "contact miss");
     expect(sys.contactResults("a", 3).isEmpty(), "contact short term");
