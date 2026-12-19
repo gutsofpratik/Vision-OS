@@ -73,6 +73,17 @@ int main(int argc, char* argv[]) {
     expectConv(calc, "72 F in C", 22.22222222222222, "°C");
     expectConv(calc, "2 kg in lb", 4.409245243697551, "lb");
     expectConv(calc, "1 GiB in MiB", 1024, "MiB");
+    // Lowercase temperature letters, exactly as typed in the task.
+    expectConv(calc, "72 f in c", 22.22222222222222, "°C");
+    expectConv(calc, "0 c to f", 32, "°F");
+    // Volume / time / SI data rungs not covered above.
+    expectConv(calc, "2.5 l in ml", 2500, "mL");
+    expectConv(calc, "500 ml to l", 0.5, "L");
+    expectConv(calc, "1 day in h", 24, "h");
+    expectConv(calc, "45 s in min", 0.75, "min");
+    expectConv(calc, "2 GB in KB", 2000000, "KB");
+    expectConv(calc, "1 MB in KB", 1000, "KB");
+    expectConv(calc, "1500 g in kg", 1.5, "kg");
 
     // Temperature is affine, not a ratio.
     expectConv(calc, "100 °C in °F", 212, "°F");
@@ -194,6 +205,14 @@ int main(int argc, char* argv[]) {
           "pi still pi after reserved assignment attempt");
 
     // Honest errors, never guessed; failed assignment assigns nothing.
+    a = notes(calc, "converted = 72 f in c\nconverted in k\nconverted");
+    check(a.size() == 3 && valueIs(a.at(0), 22.22222222222222, "°C")
+              && valueIs(a.at(1), 295.3722222222222, "K")
+              && valueIs(a.at(2), 22.22222222222222, "°C"),
+          "variable holds converted temperature with unit: "
+              + a.join(" | "));
+    expectError(calc, "1 l in kg", 0, "incompatible: L/kg");
+    expectError(calc, "3 h in km", 0, "incompatible: h/km");
     expectError(calc, "5 km in kg", 0, "incompatible: km/kg");
     expectError(calc, "5 furlong in m", 0, "unknown unit: furlong");
     expectError(calc, "5 km in furlongs", 0, "unknown unit: furlongs");
