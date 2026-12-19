@@ -138,6 +138,50 @@ GlassWindow {
         }
     }
 
+    // Per-day sleep overrides: select a day to give it its own
+    // bedtime/wake pair, switch it off, or return it to the base
+    // schedule above. 0 = no day selected (editor collapsed).
+    property int sleepEditDay: 0   // 1=Mon .. 7=Sun
+    function sleepDayEntry(day) {
+        var list = Clock.sleepPerDay
+        for (var i = 0; i < list.length; ++i)
+            if (list[i].day === day) return list[i]
+        return null
+    }
+    function sleepDayMode(day) {
+        var e = win.sleepDayEntry(day)
+        return e ? e.mode : "default"
+    }
+    function selectSleepDay(day) {
+        win.sleepEditDay = win.sleepEditDay === day ? 0 : day
+        if (win.sleepEditDay > 0) {
+            var e = win.sleepDayEntry(day)
+            if (e) {
+                sleepDayBedField.text = e.bedtime
+                sleepDayWakeField.text = e.wakeTime
+            }
+        }
+    }
+    function saveSleepDayMode(mode) {
+        if (win.sleepEditDay < 1) return
+        Clock.saveSleepDay(win.sleepEditDay, mode,
+                           sleepDayBedField.text,
+                           sleepDayWakeField.text)
+    }
+    // Live commit like the base fields: once both hold a complete
+    // HH:mm and the day is custom, the pair saves as typed.
+    function saveSleepDayLive() {
+        if (win.sleepEditDay < 1
+                || win.sleepDayMode(win.sleepEditDay) !== "custom")
+            return
+        var hhmm = /^([01][0-9]|2[0-3]):[0-5][0-9]$/
+        if (hhmm.test(sleepDayBedField.text)
+                && hhmm.test(sleepDayWakeField.text))
+            Clock.saveSleepDay(win.sleepEditDay, "custom",
+                               sleepDayBedField.text,
+                               sleepDayWakeField.text)
+    }
+
     // Stopwatch state, persisted via the backend on every change:
     // a running stopwatch keeps counting while Clock is closed
     // (wall-clock anchor), laps survive relaunch, Reset clears it.
@@ -737,18 +781,141 @@ GlassWindow {
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize
                                        font.bold: win.sleepDayOn(parent.index) }
+                                Rectangle { width: 4; height: 4; radius: 2
+                                    anchors.horizontalCenter: parent.horizontalCenter
+                                    anchors.bottom: parent.bottom
+                                    anchors.bottomMargin: 2
+                                    visible: win.sleepDayMode(parent.index + 1)
+                                                 !== "default"
+                                    color: win.sleepDayOn(parent.index)
+                                               ? "white" : Theme.accent }
                                 MouseArea { id: sleepDayArea
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: win.toggleSleepDay(parent.index) }
                                 Accessible.role: Accessible.CheckBox
-                                Accessible.name: qsTr("Wake up on %1")
+                                Accessible.name: qsTr("Wake up on %1%2")
                                     .arg(win.dayNames[index])
+                                    .arg(win.sleepDayMode(index + 1) === "custom"
+                                             ? qsTr(", custom times")
+                                             : win.sleepDayMode(index + 1) === "off"
+                                                   ? qsTr(", off per-day")
+                                                   : "")
                                 Accessible.checked: win.sleepDayOn(index)
                             } } }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            text: qsTr("Days are wake-up days — a 23:00 bedtime for Monday starts Sunday night. Wake Up rings like an alarm, in the background when the daemon is running.")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: 11 }
+                    Row { spacing: 8
+                        Text { text: qsTr("Per-day times")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               anchors.verticalCenter: parent.verticalCenter }
+                        Repeater { model: 7
+                            Rectangle {
+                                required property int index
+                                readonly property int day: index + 1
+                                readonly property string dayMode:
+                                    win.sleepDayMode(day)
+                                width: 44; height: 28; radius: 14
+                                anchors.verticalCenter: parent.verticalCenter
+                                color: win.sleepEditDay === day
+                                           ? Theme.accent
+                                           : sleepEditArea.containsMouse
+                                                 ? Theme.selection
+                                                 : Theme.off
+                                Behavior on color { ColorAnimation {
+                                    duration: Theme.fadeMs } }
+                                border.color: Theme.hairline; border.width: 1
+                                Text { anchors.centerIn: parent
+                                       text: win.dayNames[parent.index]
+                                           + (parent.dayMode === "custom"
+                                                  ? " •"
+                                                  : parent.dayMode === "off"
+                                                        ? " ×" : "")
+                                       color: win.sleepEditDay === parent.day
+                                                  ? "white"
+                                                  : parent.dayMode === "off"
+                                                        ? Theme.muted
+                                                        : Theme.text
+                                       font.family: Theme.font
+                                       font.pixelSize: Theme.fontSize }
+                                MouseArea { id: sleepEditArea
+                                    anchors.fill: parent; hoverEnabled: true
+                                    onClicked: win.selectSleepDay(parent.day) }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Edit %1 sleep times, %2")
+                                    .arg(win.dayNames[index])
+                                    .arg(dayMode === "custom"
+                                             ? qsTr("custom")
+                                             : dayMode === "off"
+                                                   ? qsTr("off")
+                                                   : qsTr("same as schedule"))
+                            } } }
+                    Item { width: parent.width; height: 34
+                           visible: win.sleepEditDay > 0
+                        Row { spacing: 8
+                              anchors.verticalCenter: parent.verticalCenter
+                            Text { text: win.sleepEditDay > 0
+                                             ? win.dayNames[win.sleepEditDay - 1]
+                                             : ""
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   font.weight: Font.DemiBold
+                                   anchors.verticalCenter: parent.verticalCenter }
+                            GlassSegmented { equalWidths: false
+                                anchors.verticalCenter: parent.verticalCenter
+                                options: [
+                                    { label: qsTr("Schedule"), value: "default" },
+                                    { label: qsTr("Custom"), value: "custom" },
+                                    { label: qsTr("Off"), value: "off" } ]
+                                value: win.sleepEditDay > 0
+                                           ? win.sleepDayMode(win.sleepEditDay)
+                                           : "default"
+                                onChanged: v => win.saveSleepDayMode(v) }
+                            Text { text: qsTr("Bedtime"); color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   visible: win.sleepEditDay > 0
+                                       && win.sleepDayMode(win.sleepEditDay)
+                                              === "custom" }
+                            GlassTextField { id: sleepDayBedField; width: 76
+                                placeholder: qsTr("23:00")
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: win.sleepEditDay > 0
+                                    && win.sleepDayMode(win.sleepEditDay)
+                                           === "custom"
+                                onAccepted: win.saveSleepDayMode("custom")
+                                onTextChanged: win.saveSleepDayLive() }
+                            Text { text: qsTr("Wake Up"); color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.fontSize
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   visible: win.sleepEditDay > 0
+                                       && win.sleepDayMode(win.sleepEditDay)
+                                              === "custom" }
+                            GlassTextField { id: sleepDayWakeField; width: 76
+                                placeholder: qsTr("07:00")
+                                anchors.verticalCenter: parent.verticalCenter
+                                visible: win.sleepEditDay > 0
+                                    && win.sleepDayMode(win.sleepEditDay)
+                                           === "custom"
+                                onAccepted: win.saveSleepDayMode("custom")
+                                onTextChanged: win.saveSleepDayLive() }
+                            Text { color: Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: 11
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: win.sleepEditDay < 1 ? ""
+                                       : win.sleepDayMode(win.sleepEditDay)
+                                                 === "off"
+                                             ? qsTr("No wake-up this day.")
+                                             : win.sleepDayMode(win.sleepEditDay)
+                                                       === "custom"
+                                                   ? qsTr("This day only.")
+                                                   : qsTr("Uses the schedule above.") }
+                        } }
                     Item { width: parent.width; height: 26
                         Text { text: qsTr("Bedtime reminder")
                                color: Theme.text; font.family: Theme.font
@@ -945,7 +1112,7 @@ GlassWindow {
                                            font.weight: Font.DemiBold
                                            width: parent.width
                                            elide: Text.ElideRight }
-                                    Text { text: alarmRow.modelData.id === "sleep-wake"
+                                    Text { text: alarmRow.modelData.id.indexOf("sleep-wake") === 0
                                                ? qsTr("Sleep Schedule · %1")
                                                      .arg(win.repeatLabel(alarmRow.modelData.days))
                                                : win.repeatLabel(alarmRow.modelData.days)
