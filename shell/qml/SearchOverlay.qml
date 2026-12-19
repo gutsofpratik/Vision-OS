@@ -802,6 +802,10 @@ Window {
             // and activation hands focus back to the field so
             // typing continues with the term kept. Escape
             // returns to the field; Escape there closes.
+            // Dwell control rests here too (same 1.2 s pause,
+            // move-restart, leave-cancel, once-per-entry as
+            // PillButton/ToggleTile/Dock): the chips were the
+            // one Search control a dwell user could not reach.
             Row { id: chipRow; spacing: 6
                 Repeater { id: chipRepeater; model: [
                         { label: "All", prefix: "", mode: "",
@@ -848,6 +852,41 @@ Window {
                             // Keep the typed term across modes.
                             field.text = chip.modelData.prefix + win.term
                             field.forceActiveFocus() }
+                        // Dwell control (Theme, live): resting the
+                        // pointer here activates after a pause;
+                        // moving restarts it, leaving cancels,
+                        // once per entry. Same pattern as
+                        // PillButton. The win.open guard keeps a
+                        // pause that outlives the overlay (Escape
+                        // with a stationary pointer) from firing
+                        // into a closed Search.
+                        property real dwellProgress: 0
+                        property bool dwellDone: false
+                        property real dwellX: 0
+                        property real dwellY: 0
+                        NumberAnimation { id: chipDwellAnim
+                            target: chip; property: "dwellProgress"
+                            from: 0; to: 1; duration: 1200
+                            onFinished: { chip.dwellDone = true
+                                if (Theme.dwellControl && win.open)
+                                    chip.activate() } }
+                        function dwellStart(x, y) {
+                            chip.dwellX = x; chip.dwellY = y
+                            if (Theme.dwellControl && !chip.dwellDone)
+                                chipDwellAnim.restart()
+                        }
+                        function dwellCancel() {
+                            chipDwellAnim.stop()
+                            chip.dwellProgress = 0
+                            chip.dwellDone = false
+                        }
+                        // A dwell pause must not survive the
+                        // overlay: hiding the surface may not
+                        // deliver onExited.
+                        Connections { target: win
+                            function onVisibleChanged() {
+                                if (!win.visible) chip.dwellCancel()
+                            } }
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: chip.modelData.name
                         Accessible.description: chip.modelData.desc
@@ -900,8 +939,30 @@ Window {
                                // Always bold: toggling weight resized
                                // the chip and shifted the whole row.
                                font.bold: true }
+                        // Dwell pause filling along the chip foot
+                        // (white on the accent-filled active chip,
+                        // like the focus ring).
+                        Rectangle { height: 2; radius: 1
+                            color: chip.active ? "white"
+                                               : Theme.accent
+                            anchors.left: parent.left
+                            anchors.leftMargin: 10
+                            anchors.bottom: parent.bottom
+                            anchors.bottomMargin: 2
+                            width: (parent.width - 20)
+                                   * chip.dwellProgress
+                            visible: chip.dwellProgress > 0
+                                     && !chip.dwellDone }
                         HoverHandler { id: chipHover }
                         MouseArea { id: chipArea; anchors.fill: parent
+                            hoverEnabled: true
+                            onEntered: chip.dwellStart(mouseX, mouseY)
+                            onExited: chip.dwellCancel()
+                            onPositionChanged: mouse => {
+                                if (Math.abs(mouse.x - chip.dwellX) > 8
+                                        || Math.abs(mouse.y
+                                                    - chip.dwellY) > 8)
+                                    chip.dwellStart(mouse.x, mouse.y) }
                             onClicked: chip.activate() } } }
             }
             Item { width: parent.width
