@@ -1,5 +1,6 @@
 #include "backend.h"
 #include <QClipboard>
+#include <QDateTime>
 #include <QRegularExpression>
 #include <QGuiApplication>
 #include <QHash>
@@ -672,8 +673,10 @@ double fromCelsius(double c, const QString& to) {
 // quantities ("5 km + 500 m in m"), or a chained conversion
 // ("5 km in mi in ft"). Bare quantities ("trip = 5 km") assign the
 // value with its unit. Unknown or cross-category units are honest
-// errors, never guessed; currency is refused outright (no rates
-// source, never faked). Answers always carry the canonical symbol,
+// errors, never guessed; currency converts only at manual rates
+// the user saved (per 1 USD, see below) and is refused outright
+// without one — rates are never fetched or faked. Answers always
+// carry the canonical symbol,
 // so an alias interpretation ("gal" -> US gal, "mb" -> MB) is
 // visible, and SI data (GB = 1000 MB) stays distinct from binary
 // (GiB = 1024 MiB). Case matters where it changes meaning: "Mb"
@@ -681,9 +684,104 @@ double fromCelsius(double c, const QString& to) {
 struct UnitRef {
     QString category;
     const Unit* unit = nullptr;
+    // Currency refs point at one shared placeholder Unit and carry
+    // their code + factor (USD value of one unit, from the saved
+    // manual rate) here, since rates change at runtime and the
+    // static table cannot.
+    QString symbolOverride;
+    double factorOverride = std::numeric_limits<double>::quiet_NaN();
     bool valid() const { return unit != nullptr; }
-    QString symbol() const { return unit ? unit->symbol : QString(); }
+    QString symbol() const {
+        return !symbolOverride.isEmpty() ? symbolOverride
+               : unit ? unit->symbol : QString();
+    }
+    double factor() const {
+        return std::isfinite(factorOverride) ? factorOverride
+               : unit ? unit->factor : 0.0;
+    }
 };
+const QHash<QString, QString>& unitAliases(); // defined below
+// ---- manual currency rates ----
+// The only rates source there is: values the user typed in
+// Convert > Currency, stored in QSettings as units per 1 USD
+// with the date of the last change. Nothing is fetched, seeded
+// or defaulted; a code with no saved rate (and USD itself while
+// no rate at all is saved) does not resolve as a unit, so the
+// existing "no currency rates" errors fire exactly as before.
+struct Currency { QString code; QString name; };
+const QVector<Currency>& currencies() {
+    static const QVector<Currency> c{
+        {"USD", "US dollars"}, {"EUR", "euros"},
+        {"GBP", "pounds sterling"}, {"INR", "Indian rupees"},
+        {"JPY", "Japanese yen"}, {"AUD", "Australian dollars"},
+        {"CAD", "Canadian dollars"}, {"CHF", "Swiss francs"},
+        {"CNY", "Chinese yuan"}, {"KRW", "South Korean won"},
+        {"AED", "UAE dirhams"}, {"SAR", "Saudi riyals"},
+        {"MXN", "Mexican pesos"}, {"BRL", "Brazilian reais"},
+        {"ZAR", "South African rand"}, {"TRY", "Turkish lira"}};
+    return c;
+}
+bool isCurrencyCode(const QString& code) {
+    for (const Currency& c : currencies())
+        if (c.code == code) return true;
+    return false;
+}
+// ISO code for a code/word/symbol ("dollars", "₹", "inr"), or "".
+QString currencyCodeFor(const QString& rawIn) {
+    const QString raw = rawIn.simplified();
+    if (isCurrencyCode(raw.toUpper()) && raw.size() == 3)
+        return raw.toUpper();
+    const QString canon = unitAliases().value(raw.toLower());
+    return isCurrencyCode(canon) ? canon : QString();
+}
+// Saved rates, re-read from QSettings on every call: the store
+// is one small JSON object, and no cached copy can go stale
+// against another window or a hand edit. Invalid entries (unknown
+// code, non-finite, <= 0, a USD "rate") are dropped, never used.
+QHash<QString, double> manualRates() {
+    QHash<QString, double> out;
+    QSettings st;
+    const QJsonObject obj = QJsonDocument::fromJson(
+        st.value(QStringLiteral("currency/rates")).toString().toUtf8())
+        .object();
+    for (auto it = obj.begin(); it != obj.end(); ++it) {
+        const double rate = it.value().toDouble();
+        if (it.key() != QStringLiteral("USD")
+                && isCurrencyCode(it.key())
+                && std::isfinite(rate) && rate > 0)
+            out.insert(it.key(), rate);
+    }
+    return out;
+}
+bool saveManualRates(const QHash<QString, double>& rates) {
+    QSettings st;
+    if (rates.isEmpty()) {
+        st.remove(QStringLiteral("currency/rates"));
+        st.remove(QStringLiteral("currency/ratesUpdated"));
+    } else {
+        QJsonObject obj;
+        for (auto it = rates.cbegin(); it != rates.cend(); ++it)
+            obj.insert(it.key(), it.value());
+        st.setValue(QStringLiteral("currency/rates"),
+                    QString::fromUtf8(QJsonDocument(obj)
+                        .toJson(QJsonDocument::Compact)));
+        st.setValue(QStringLiteral("currency/ratesUpdated"),
+                    QDateTime::currentDateTime().toString(Qt::ISODate));
+    }
+    st.sync();
+    return st.status() == QSettings::NoError;
+}
+// A code converts only with a saved rate; USD (the base, rate 1)
+// joins in once any rate exists, so a fresh profile keeps the
+// old refusal behaviour byte for byte.
+bool currencyActive(const QString& code, double& ratePerUsd) {
+    const QHash<QString, double> rates = manualRates();
+    if (rates.isEmpty()) return false;
+    if (code == QStringLiteral("USD")) { ratePerUsd = 1.0; return true; }
+    if (!rates.contains(code)) return false;
+    ratePerUsd = rates.value(code);
+    return true;
+}
 const QHash<QString, QString>& unitAliases() {
     static const QHash<QString, QString> a{
         // length
@@ -812,6 +910,25 @@ const QHash<QString, QString>& unitAliases() {
         {"f", "°F"}, {"°f", "°F"}, {"fahrenheit", "°F"}, {"degf", "°F"},
         {"degree fahrenheit", "°F"}, {"degrees fahrenheit", "°F"},
         {"k", "K"}, {"kelvin", "K"}, {"kelvins", "K"},
+        // currency (canon = ISO code; lookupUnit resolves these
+        // only while a manual rate makes the code active)
+        {"usd", "USD"}, {"dollar", "USD"}, {"dollars", "USD"},
+        {"$", "USD"},
+        {"eur", "EUR"}, {"euro", "EUR"}, {"euros", "EUR"},
+        {"€", "EUR"},
+        {"gbp", "GBP"}, {"pound sterling", "GBP"}, {"£", "GBP"},
+        {"inr", "INR"}, {"rupee", "INR"}, {"rupees", "INR"},
+        {"₹", "INR"},
+        {"jpy", "JPY"}, {"yen", "JPY"}, {"¥", "JPY"},
+        {"aud", "AUD"}, {"cad", "CAD"},
+        {"chf", "CHF"}, {"franc", "CHF"}, {"francs", "CHF"},
+        {"cny", "CNY"}, {"yuan", "CNY"},
+        {"krw", "KRW"}, {"won", "KRW"},
+        {"aed", "AED"}, {"dirham", "AED"}, {"dirhams", "AED"},
+        {"sar", "SAR"}, {"riyal", "SAR"}, {"riyals", "SAR"},
+        {"mxn", "MXN"}, {"peso", "MXN"}, {"pesos", "MXN"},
+        {"brl", "BRL"}, {"zar", "ZAR"}, {"rand", "ZAR"},
+        {"try", "TRY"}, {"lira", "TRY"},
     };
     return a;
 }
@@ -833,6 +950,13 @@ const QHash<QString, bool>& strictAliases() {
 bool lookupUnit(const QString& rawIn, UnitRef& out) {
     const QString raw = rawIn.simplified();
     if (raw.isEmpty()) return false;
+    if (const QString code = currencyCodeFor(raw); !code.isEmpty()) {
+        double rate = 0;
+        if (!currencyActive(code, rate)) return false;
+        static const Unit placeholder{QString(), QStringLiteral("currency"), 1};
+        out = {QStringLiteral("Currency"), &placeholder, code, 1.0 / rate};
+        return true;
+    }
     for (auto it = table().cbegin(); it != table().cend(); ++it)
         for (const Unit& u : it.value())
             if (u.symbol == raw) { out = {it.key(), &u}; return true; }
@@ -862,21 +986,7 @@ bool lookupUnit(const QString& rawIn, UnitRef& out) {
     return false;
 }
 bool isCurrencyWord(const QString& rawIn) {
-    static const QHash<QString, bool> cur{
-        {"usd", true}, {"eur", true}, {"gbp", true}, {"inr", true},
-        {"jpy", true}, {"aud", true}, {"cad", true}, {"chf", true},
-        {"cny", true}, {"krw", true}, {"aed", true}, {"sar", true},
-        {"mxn", true}, {"brl", true}, {"zar", true},
-        {"dollar", true}, {"dollars", true}, {"euro", true},
-        {"euros", true}, {"rupee", true}, {"rupees", true},
-        {"yen", true}, {"yuan", true}, {"won", true},
-        {"franc", true}, {"francs", true}, {"dirham", true},
-        {"dirhams", true}, {"riyal", true}, {"riyals", true},
-        {"peso", true}, {"pesos", true}, {"rand", true},
-        {"lira", true}, {"pound sterling", true},
-        {"$", true}, {"€", true}, {"£", true}, {"₹", true},
-        {"¥", true}};
-    return cur.contains(rawIn.simplified().toLower());
+    return !currencyCodeFor(rawIn).isEmpty();
 }
 bool belowAbsoluteZero(double v, const UnitRef& ref) {
     return ref.category == QStringLiteral("Temperature")
@@ -895,7 +1005,7 @@ bool convertValue(double v, const UnitRef& from, const UnitRef& to,
     }
     result = from.category == QStringLiteral("Temperature")
         ? fromCelsius(toCelsius(v, from.symbol()), to.symbol())
-        : v * from.unit->factor / to.unit->factor;
+        : v * from.factor() / to.factor();
     if (!std::isfinite(result)) {
         error = QStringLiteral("result is out of range");
         return false;
@@ -1358,7 +1468,7 @@ Conversion parseConversion(const QString& rawIn, const EvalCtx& ctx,
                 score = 95;
             }
         } else if (lhsQ.ok && rhsCurrency) {
-            cand.error = QStringLiteral("no currency rates");
+            cand.error = QStringLiteral("no currency rates — set a manual rate in Convert");
             cand.kind = QStringLiteral("currency");
             score = 90;
         } else if (lhsQ.ok && rhsWord) {
@@ -1379,7 +1489,7 @@ Conversion parseConversion(const QString& rawIn, const EvalCtx& ctx,
             cand.kind = QStringLiteral("nounit");
             score = 80;
         } else if (plainVar && rhsCurrency) {
-            cand.error = QStringLiteral("no currency rates");
+            cand.error = QStringLiteral("no currency rates — set a manual rate in Convert");
             cand.kind = QStringLiteral("currency");
             score = 80;
         } else if (plainVar && rhsWord) {
@@ -1389,7 +1499,7 @@ Conversion parseConversion(const QString& rawIn, const EvalCtx& ctx,
         } else if (!unknownWord.isEmpty()
                    && (rhsKnown || rhsCurrency || rhsWord)) {
             if (isCurrencyWord(unknownWord) || rhsCurrency) {
-                cand.error = QStringLiteral("no currency rates");
+                cand.error = QStringLiteral("no currency rates — set a manual rate in Convert");
                 cand.kind = QStringLiteral("currency");
             } else {
                 cand.error =
@@ -1402,7 +1512,7 @@ Conversion parseConversion(const QString& rawIn, const EvalCtx& ctx,
             cand.kind = QStringLiteral("nounit");
             score = 70;
         } else if (plainOk && rhsCurrency) {
-            cand.error = QStringLiteral("no currency rates");
+            cand.error = QStringLiteral("no currency rates — set a manual rate in Convert");
             cand.kind = QStringLiteral("currency");
             score = 70;
         } else if (explicitContext && rhsKnown
@@ -1451,7 +1561,7 @@ int graphQuantityRewrite(const QString& exprIn, QString& rewritten,
         if (hasUnit && mentionsGraphX(prefix)) {
             if (!rhsKnown) {
                 error = isCurrencyWord(rhs)
-                    ? QStringLiteral("no currency rates")
+                    ? QStringLiteral("no currency rates — set a manual rate in Convert")
                     : QStringLiteral("unknown unit: %1").arg(rhs);
                 return -1;
             }
@@ -1787,7 +1897,7 @@ QVariantMap CalcBackend::processNotes(const QString& text, bool degrees,
                     // "72 F in C", "trip = 5 km" then "trip in mi",
                     // "5 km + 500 m in m". Same exact factor table as
                     // Convert mode. Unknown / cross-category units
-                    // and currency (no rates source) answer with an
+                    // and currency without a manual rate answer with an
                     // honest error and assign nothing; a line that is
                     // not shaped like a conversion stays a note.
                     const Conversion conv = parseConversion(
@@ -1918,17 +2028,63 @@ QStringList CalcBackend::categories() const {
             QStringLiteral("Temperature"), QStringLiteral("Volume"),
             QStringLiteral("Area"), QStringLiteral("Speed"), QStringLiteral("Time"),
             QStringLiteral("Data"), QStringLiteral("Pressure"),
-            QStringLiteral("Energy"), QStringLiteral("Power"), QStringLiteral("Angle")};
+            QStringLiteral("Energy"), QStringLiteral("Power"), QStringLiteral("Angle"),
+            QStringLiteral("Currency")};
 }
 QStringList CalcBackend::units(const QString& category) const {
     QStringList out;
+    if (category == QStringLiteral("Currency")) {
+        for (const Currency& c : currencies()) out << c.code;
+        return out;
+    }
     for (const Unit& u : table().value(category)) out << u.symbol;
     return out;
 }
 QString CalcBackend::unitName(const QString& category, const QString& unit) const {
+    if (category == QStringLiteral("Currency"))
+        for (const Currency& c : currencies())
+            if (c.code == unit) return c.name;
     for (const Unit& u : table().value(category))
         if (u.symbol == unit) return u.name;
     return unit;
+}
+QStringList CalcBackend::currencyCodes() const {
+    return units(QStringLiteral("Currency"));
+}
+QVariantMap CalcBackend::currencyRates() const {
+    QVariantMap out;
+    const QHash<QString, double> rates = manualRates();
+    for (auto it = rates.cbegin(); it != rates.cend(); ++it)
+        out.insert(it.key(), it.value());
+    return out;
+}
+bool CalcBackend::setCurrencyRate(const QString& codeIn, double rate) {
+    const QString code = codeIn.trimmed().toUpper();
+    if (code == QStringLiteral("USD") || !isCurrencyCode(code)
+            || !std::isfinite(rate) || rate <= 0)
+        return false; // USD is the base; nothing saved on refusal
+    QHash<QString, double> rates = manualRates();
+    rates.insert(code, rate);
+    if (!saveManualRates(rates)) return false;
+    emit changed();
+    return true;
+}
+bool CalcBackend::clearCurrencyRate(const QString& codeIn) {
+    const QString code = codeIn.trimmed().toUpper();
+    QHash<QString, double> rates = manualRates();
+    if (!rates.remove(code)) return false;
+    if (!saveManualRates(rates)) return false;
+    emit changed();
+    return true;
+}
+QString CalcBackend::currencyRatesUpdated() const {
+    if (manualRates().isEmpty()) return QString();
+    QSettings st;
+    const QDateTime when = QDateTime::fromString(
+        st.value(QStringLiteral("currency/ratesUpdated")).toString(),
+        Qt::ISODate);
+    return when.isValid()
+        ? when.toString(QStringLiteral("d MMM yyyy")) : QString();
 }
 QVariant CalcBackend::convertEx(double value, const QString& category,
                                 const QString& from, const QString& to, bool record) {
@@ -1937,6 +2093,27 @@ QVariant CalcBackend::convertEx(double value, const QString& category,
         return QVariant(QVariantMap{{QStringLiteral("ok"), false},
             {QStringLiteral("error"), w}}); };
     QVector<Unit> us = table().value(category);
+    if (category == QStringLiteral("Currency")) {
+        // Same-code is identity even before any rate is saved;
+        // anything else needs a manual rate for each non-USD side,
+        // refused by name rather than converted at a guessed rate.
+        if (from != to) {
+            for (const QString& code : {from, to}) {
+                double rate = 0;
+                if (isCurrencyCode(code)
+                        && !currencyActive(code, rate))
+                    return bad(QStringLiteral(
+                        "no manual rate for %1 — save one below "
+                        "(1 USD = ? %1); rates are never fetched")
+                        .arg(code));
+            }
+        }
+        for (const Currency& c : currencies()) {
+            double rate = 1.0;
+            currencyActive(c.code, rate);
+            us.append({c.code, c.name, 1.0 / rate});
+        }
+    }
     const Unit *fu = nullptr, *tu = nullptr;
     for (const Unit& u : us) {
         if (u.symbol == from) fu = &u;
@@ -1955,6 +2132,8 @@ QVariant CalcBackend::convertEx(double value, const QString& category,
     QString formula = category == QStringLiteral("Temperature")
         ? QStringLiteral("affine scale — offset and ratio both apply")
         : QStringLiteral("1 %1 = %2 %3").arg(from, format(one), to);
+    if (category == QStringLiteral("Currency") && from != to)
+        formula += QStringLiteral(" · your manual rate");
     if (record) {
         m_error.clear();
         pushTape(QStringLiteral("%1 %2 → %3").arg(format(value), from, to),
