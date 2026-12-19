@@ -172,6 +172,32 @@ int main() {
     assert(rectFitsSurface(-4.0, 0.0, 904.0, 648.0, 896.0, 648.0));
     assert(!rectFitsSurface(NAN, 0.0, 100.0, 40.0, 356.0, 600.0));
     assert(!rectFitsSurface(0.0, 0.0, 4.0, 40.0, 356.0, 600.0));
+    // Nested pills: capsule edge wins inside the capsule, plate
+    // wins in plate-only area, nearest pill wins outside both.
+    const float nested[2] = {-30.0f, -5.0f}; // plate, capsule
+    assert(pillWinnerIndex(nested, 2) == 1);
+    const float plateOnly[2] = {-5.0f, 20.0f};
+    assert(pillWinnerIndex(plateOnly, 2) == 0);
+    const float outsideBoth[2] = {30.0f, 5.0f};
+    assert(pillWinnerIndex(outsideBoth, 2) == 1);
+    const float overlap[2] = {-20.0f, 3.0f}; // inside A, near B
+    assert(pillWinnerIndex(overlap, 2) == 0);
+    const float junk[2] = {NAN, -2.0f};
+    assert(pillWinnerIndex(junk, 2) == 1);
+    assert(pillWinnerIndex(nested, 0) == -1);
+    // Non-finite preset fields sanitise, never reach a uniform.
+    GlassParams nanP = dock;
+    nanP.bezelPx = NAN; nanP.saturation = NAN; nanP.specular = NAN;
+    auto sane = applyOverrides(nanP, GlassOverrides{});
+    assert(std::isfinite(sane.bezelPx)
+           && std::isfinite(sane.saturation)
+           && std::isfinite(sane.specular));
+    assert(specularFor(nanP, true) == 0.0f);
+    assert(innerShadowFor(nanP, true) == 0.0f);
+    // Veil return is a mix factor: IC floor + NaN scale clamp.
+    GlassParams firm = dock; firm.tintStrength = 1.0f;
+    assert(effectiveTint(firm, ic, 1.0f, false) == 1.0f);
+    assert(std::isfinite(effectiveTint(dock, none, NAN, true)));
     auto frost = frostFallback(dock);
     assert(!frost.displaced && frost.blurPx == dock.blurPx
            && frost.specular == 0.0f);

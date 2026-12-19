@@ -15,7 +15,13 @@ out vec4 fragColor;
 
 void main()
 {
-    vec2 d = texelSize * kawaseOffset;
+    // Finite guards: a NaN offset/texel would smear NaN over
+    // the whole backdrop texture and every surface sampling it.
+    vec2 ts = mix(texelSize, vec2(0.0),
+                  vec2(isnan(texelSize.x), isnan(texelSize.y)));
+    float off = isnan(kawaseOffset) ? 0.0
+                : clamp(kawaseOffset, 0.0, 8.0);
+    vec2 d = ts * off;
     vec4 sum = texture(sourceTexture, texcoord0) * 4.0;
     sum += texture(sourceTexture, texcoord0 + vec2(-d.x, -d.y));
     sum += texture(sourceTexture, texcoord0 + vec2( d.x, -d.y));

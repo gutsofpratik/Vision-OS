@@ -92,6 +92,21 @@ struct GlassOverrides {
 
 inline GlassParams applyOverrides(GlassParams p, const GlassOverrides &o)
 {
+    // Non-finite preset fields (a future preset typo, a config-fed
+    // value) must never reach a uniform: std::clamp(NaN, lo, hi)
+    // propagates NaN, and a NaN bezel/saturation blanks or
+    // un-masks the whole surface in the shader. Sanitise first,
+    // to neutral values, then apply overrides/caps as usual.
+    auto finiteOr = [](float v, float fallback) {
+        return std::isfinite(v) ? v : fallback;
+    };
+    p.bezelPx = finiteOr(p.bezelPx, 0.0f);
+    p.rimShiftPx = finiteOr(p.rimShiftPx, 0.0f);
+    p.blurPx = finiteOr(p.blurPx, 0.0f);
+    p.saturation = finiteOr(p.saturation, 1.0f);
+    p.tintStrength = finiteOr(p.tintStrength, 0.0f);
+    p.dispersionPx = finiteOr(p.dispersionPx, 0.0f);
+    p.specular = finiteOr(p.specular, 0.0f);
     if (o.reduceTransparency) {
         p.displaced = false;
         p.rimShiftPx = 0.0f;
@@ -336,8 +351,14 @@ inline float effectiveTint(const GlassParams &p, const GlassOverrides &o,
     // and read thinner than the tokens intend. Mirror the
     // direction at a conservative 1.25x; dark is unchanged.
     const float veil = p.tintStrength * (darkAppearance ? 1.0f : 1.25f);
-    const float scaled = std::clamp(veil * tintScale, 0.0f, 1.0f);
-    return o.increaseContrast ? std::max(scaled, veil) : scaled;
+    const float scale = std::isfinite(tintScale) ? tintScale : 1.0f;
+    const float scaled = std::clamp(veil * scale, 0.0f, 1.0f);
+    // The IC floor is the firmed veil itself, which in light
+    // mode is tintStrength * 1.25 and can exceed 1 for a wild
+    // preset: the return is a mix factor, clamp it like one.
+    return std::clamp(o.increaseContrast ? std::max(scaled, veil)
+                                         : scaled,
+                      0.0f, 1.0f);
 }
 
 // The Clear<->Tinted slider drives the whole material, not just
@@ -432,7 +453,7 @@ inline TintColour tintColourFor(const GlassOverrides &o,
 // the shipped preset values; light firms the arc, softens shade.
 inline float specularFor(const GlassParams &p, bool darkAppearance)
 {
-    if (!p.displaced)
+    if (!p.displaced || !std::isfinite(p.specular))
         return 0.0f;
     return darkAppearance ? p.specular
                           : std::min(0.95f, p.specular * 1.15f);
@@ -440,7 +461,8 @@ inline float specularFor(const GlassParams &p, bool darkAppearance)
 
 inline float innerShadowFor(const GlassParams &p, bool darkAppearance)
 {
-    if (!p.displaced || p.specular <= 0.0f)
+    if (!p.displaced || !std::isfinite(p.specular)
+        || p.specular <= 0.0f)
         return 0.0f; // Tier A / solid: no dark rim band
     return darkAppearance ? 0.06f : 0.045f;
 }
@@ -473,6 +495,36 @@ inline float clampTintScale(double v)
     if (!std::isfinite(v))
         return 1.0f;
     return float(std::clamp(v, 0.0, 2.0));
+}
+
+// Which published pill owns a pixel, from per-pill SDF values
+// (negative inside). Rects NEST: Search/Launcher publish the
+// plate AND the search capsule inside it, MenuBar a dropdown
+// and its submenu. The shader used to take the SMALLEST SDF
+// (deepest inside), so inside the capsule the plate always won
+// and the capsule edge -- the visible pill -- got no bend, no
+// specular, no inner shadow; its rim was plate-interior flat.
+// The owner is the pill whose EDGE is nearest: among pills
+// containing the pixel, the largest SDF (closest to its edge);
+// outside all of them, the smallest (closest pill, mask
+// feather). Pure so the rule is logic-tested; the shader
+// mirrors it. Returns -1 for no pills / all non-finite.
+inline int pillWinnerIndex(const float *distances, int count)
+{
+    int inside = -1;
+    int outside = -1;
+    for (int i = 0; i < count; ++i) {
+        const float d = distances[i];
+        if (!std::isfinite(d))
+            continue;
+        if (d < 0.0f) {
+            if (inside < 0 || d > distances[inside])
+                inside = i;
+        } else if (outside < 0 || d < distances[outside]) {
+            outside = i;
+        }
+    }
+    return inside >= 0 ? inside : outside;
 }
 
 // Kinds whose glass shape is defined by shell-published rects

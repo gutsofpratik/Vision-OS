@@ -183,12 +183,19 @@ bool GlassEffect::Target::ensure(const QSize &wanted)
     }
     auto tex = KWin::GLTexture::allocate(GL_RGBA8, wanted);
     if (!tex || tex->isNull()) {
+        // Forget the old size: acquireTarget picks an exact-size
+        // slot first, so a dead slot (context reset) keeping its
+        // size was retried -- and failed -- on every frame
+        // before the fallback loop ran. Size-less, it is just
+        // an LRU reallocation candidate like any other.
+        size = QSize();
         return false;
     }
     tex->setFilter(GL_LINEAR);
     tex->setWrapMode(GL_CLAMP_TO_EDGE);
     auto fb = std::make_unique<KWin::GLFramebuffer>(tex.get());
     if (!fb->valid()) {
+        size = QSize();
         return false;
     }
     texture = std::move(tex);
@@ -1364,7 +1371,10 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                               : captureSize);
     Target *blurred = solidTint ? nullptr
                                 : acquireTarget(captureSize);
-    if (!capture || (!solidTint && !blurred)) {
+    // blurred may be null under pool pressure: the chain then
+    // composites the raw capture (usedLevels path below)
+    // instead of dropping the surface's glass entirely.
+    if (!capture) {
         if (!m_loggedBail) { m_loggedBail = true; qCInfo(lcGlass) << "render bail: FBO ensure failed" << captureSize; }
         return false;
     }
@@ -1415,6 +1425,18 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     const GLboolean cullWasEnabled = glIsEnabled(GL_CULL_FACE);
     GLboolean colorMaskWas[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
     glGetBooleanv(GL_COLOR_WRITEMASK, colorMaskWas);
+    // Framebuffer + texture bindings: push/popFramebuffer only
+    // restores KWin's own push stack, and KWin binds its scanout
+    // FBO directly (not via push) -- after our composite pop the
+    // bound FBO could be the default framebuffer, and the window
+    // content the chain draws next would land nowhere. Same for
+    // the unit-0 texture binding our bind/unbind clobbers.
+    // Save both, restore exactly at the end.
+    GLint drawFboWas = 0, readFboWas = 0, textureWas = 0;
+    glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING, &drawFboWas);
+    glGetIntegerv(GL_READ_FRAMEBUFFER_BINDING, &readFboWas);
+    glActiveTexture(GL_TEXTURE0);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &textureWas);
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
     glDisable(GL_DEPTH_TEST);
@@ -1497,10 +1519,15 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         srcTex = levelTargets[i]->texture.get();
     }
     KWin::GLTexture *compositeTex = capture->texture.get();
-    if (!solidTint) {
+    if (!solidTint && usedLevels > 0 && blurred) {
         runPass(m_kawaseUp.get(), srcTex, *blurred, offset);
         compositeTex = blurred->texture.get();
     }
+    // usedLevels == 0 (every level target failed): composite
+    // the raw capture. The old code still ran the up pass
+    // capture->blurred at full resolution -- an extra full-size
+    // pass that blurred a backdrop the chain had already
+    // failed to process, for a worse result than the capture.
 
     // 3. Composite over the surface rect, clipped to the repaint region
     // so we never paint over windows above that aren't repainting.
@@ -1517,6 +1544,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                viewportWas[3]);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    bool drewAny = false;
     {
         KWin::ShaderBinder binder(m_composite.get());
         KWin::GLShader *shader = m_composite.get();
@@ -1728,6 +1756,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                 << "debugSolid=" << m_debugSolid;
             }
             vbo->render(GL_TRIANGLE_STRIP);
+            drewAny = true;
         }
         glDisable(GL_SCISSOR_TEST);
         compositeTex->unbind();
@@ -1751,7 +1780,6 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     } else {
         glDisable(GL_SCISSOR_TEST);
     }
-    glActiveTexture(GLenum(activeTextureWas));
     glViewport(viewportWas[0], viewportWas[1], viewportWas[2],
                viewportWas[3]);
     if (depthWasEnabled) glEnable(GL_DEPTH_TEST);
@@ -1759,7 +1787,20 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     if (cullWasEnabled) glEnable(GL_CULL_FACE);
     glColorMask(colorMaskWas[0], colorMaskWas[1], colorMaskWas[2],
                 colorMaskWas[3]);
+    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, GLuint(drawFboWas));
+    glBindFramebuffer(GL_READ_FRAMEBUFFER, GLuint(readFboWas));
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, GLuint(textureWas));
+    glActiveTexture(GLenum(activeTextureWas));
 
+    if (!drewAny) {
+        // Repaint region disjoint from the surface (solid tint
+        // skips the coverage gate): nothing composited, so do
+        // not count a render or spend displaced budget on a
+        // surface that painted no glass this frame. GL state
+        // above is already restored on this path too.
+        return false;
+    }
     if (params.displaced && !budgetExemptKind(kind)) {
         ++m_displacedThisFrame;
     }

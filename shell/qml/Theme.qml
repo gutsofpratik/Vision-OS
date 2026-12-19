@@ -23,13 +23,18 @@ QtObject {
         reduceTransparency || increaseContrast
     // glassAlpha products shared by the veil tokens: the
     // Clear<->Tinted slider drag re-multiplied the same factors
-    // in every token per tick.
-    readonly property real _ga18: glassAlpha * 0.18
-    readonly property real _ga20: glassAlpha * 0.20
-    readonly property real _ga22: glassAlpha * 0.22
-    readonly property real _ga26: glassAlpha * 0.26
-    readonly property real _ga30: glassAlpha * 0.30
-    readonly property real _ga40: glassAlpha * 0.40
+    // in every token per tick. Clamped once, mirroring glass-ui
+    // Theme._ga: a corrupt/hand-edited shared glassAlpha (NaN,
+    // >1) poisoned every veil alpha here while app windows
+    // stayed sane -- shell and apps disagreed on the material.
+    readonly property real _ga: isFinite(glassAlpha)
+        ? Math.max(0, Math.min(1, glassAlpha)) : 0.2
+    readonly property real _ga18: _ga * 0.18
+    readonly property real _ga20: _ga * 0.20
+    readonly property real _ga22: _ga * 0.22
+    readonly property real _ga26: _ga * 0.26
+    readonly property real _ga30: _ga * 0.30
+    readonly property real _ga40: _ga * 0.40
     property bool differentiateWithoutColour: false
     property bool reduceFlashing: false
     // Settings > Appearance (shared customize/*): icon/widget
@@ -79,7 +84,9 @@ QtObject {
     // real 0..1 mix, not an on/off in disguise.
     function filtered(c) {
         var i = colourFilterIntensity
-        if (i <= 0) return c
+        // NaN intensity: i <= 0 is false and Math.min(1, NaN)
+        // is NaN, so every filtered colour came out NaN.
+        if (!isFinite(i) || i <= 0) return c
         i = Math.min(1, i)
         var m
         if (colourFilterType === "Red/Green")

@@ -348,3 +348,23 @@ saved+restored, registration/bail logs one-shot (spring-frame
 journal spam), prePaint margin reuses the cached value,
 wallpaper-only surface set no longer blocks direct scanout.
 VM/video verdict owed.
+Batch Dec 19 (next): nested-pill winner. Search/Launcher
+publish plate + capsule-inside-plate (dropdown + submenu
+likewise), but the shader took the smallest SDF -- deepest
+inside -- so the plate won everywhere inside the capsule and
+the capsule rim got no bend/specular/inner shadow. Winner is
+now nearest edge (largest containing SDF, else smallest
+outside; pure pillWinnerIndex, logic-tested), bbox skip and
+the deep-inside break reworked to match. Finite guards on
+every composite/Kawase uniform (clamp(NaN) propagates) and
+on preset fields in applyOverrides; effectiveTint clamps its
+IC floor and NaN scale. Host: dead FBO pool slot forgets its
+size (was retried first every frame), draw/read FBO + unit-0
+texture binding saved/restored (popFramebuffer only restores
+KWin's push stack, its scanout FBO is bound directly), raw
+capture composites when every Kawase level/blurred target
+fails instead of a full-res up pass or no glass, and a
+scissor-disjoint frame counts no render/budget. Shell Theme
+glassAlpha clamped like glass-ui (corrupt value poisoned
+shell veils only) + NaN colour-filter intensity guard.
+VM/video verdict owed, capsule rim bend especially.

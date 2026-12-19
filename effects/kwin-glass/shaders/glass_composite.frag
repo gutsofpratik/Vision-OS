@@ -91,15 +91,32 @@ void main()
     vec2 halfSize = surfSize * 0.5;
     vec2 p = px - centre;
     float minHalf = min(halfSize.x, halfSize.y);
-    float radius = clamp(cornerRadiusPx, 0.0, minHalf);
-    float bezel = clamp(bezelPx, 1.0, max(minHalf, 1.0));
-    float rimShift = clamp(rimShiftPx, 0.0, bezel);
-    float saturation = clamp(glassSaturation, 1.0, 1.40); // study cap; never desaturate
-    float tintA = clamp(tintColor.a, 0.0, 1.0);
-    float specStrength = clamp(specularStrength, 0.0, 1.0);
-    float innerShadowAmp = clamp(innerShadowStrength, 0.0, 0.15);
-    float dither = clamp(ditherAmount, 0.0, 4.0);
-    float alpha = clamp(opacity, 0.0, 1.0);
+    // isnan guards before every clamp: clamp(NaN, lo, hi) is
+    // undefined in GLSL and in practice propagates, so one
+    // non-finite uniform (host bug, config typo) could blank
+    // or un-mask the whole surface instead of degrading to
+    // neutral glass. Host sanitises too (glassparams); this
+    // is the last line, per uniform, to its neutral value.
+    float radius = clamp(isnan(cornerRadiusPx) ? 0.0 : cornerRadiusPx,
+                         0.0, minHalf);
+    float bezel = clamp(isnan(bezelPx) ? 1.0 : bezelPx,
+                        1.0, max(minHalf, 1.0));
+    float rimShift = clamp(isnan(rimShiftPx) ? 0.0 : rimShiftPx,
+                           0.0, bezel);
+    float saturation = clamp(isnan(glassSaturation) ? 1.0
+                                                     : glassSaturation,
+                             1.0, 1.40); // study cap; never desaturate
+    float tintA = clamp(isnan(tintColor.a) ? 0.0 : tintColor.a,
+                        0.0, 1.0);
+    float specStrength = clamp(isnan(specularStrength) ? 0.0
+                                                       : specularStrength,
+                               0.0, 1.0);
+    float innerShadowAmp = clamp(isnan(innerShadowStrength)
+                                     ? 0.0 : innerShadowStrength,
+                                 0.0, 0.15);
+    float dither = clamp(isnan(ditherAmount) ? 0.0 : ditherAmount,
+                         0.0, 4.0);
+    float alpha = clamp(isnan(opacity) ? 0.0 : opacity, 0.0, 1.0);
     // Fully faded: host bails before capture, but a stale uniform
     // must never composite a ghost over the wallpaper.
     if (alpha <= 0.0) {
@@ -112,11 +129,21 @@ void main()
     // Floor matches the host's downscale truth: an over-cap
     // capture at geoScale ~0.4 clamped to 0.5 here widened the
     // mask feather / rim bands past their logical width.
-    float dscale = clamp(deviceScale, 0.1, 4.0);
+    float dscale = clamp(isnan(deviceScale) ? 1.0 : deviceScale,
+                         0.1, 4.0);
     // Dispersion arrives host-scaled to device px (<=1 logical);
     // clamping to a flat 1.0 here halved the fringe on 2x displays
     // -- the one band the scale-true pass missed.
-    float dispersion = clamp(dispersionPx, 0.0, dscale);
+    float dispersion = clamp(isnan(dispersionPx) ? 0.0 : dispersionPx,
+                             0.0, dscale);
+
+    // Host sends cos/sin (unit), but a zero/NaN direction would
+    // kill the arc and shade-side together; fall back to the
+    // shipped top-left light instead of a flat rim.
+    vec2 light = lightDir;
+    float lightLen = length(light);
+    light = (lightLen > 1e-4 && !isnan(lightLen))
+        ? light / lightLen : normalize(vec2(-0.7071, -0.7071));
 
     float d = sdRoundRect(p, halfSize, radius);
     // Per-pill refraction: nearest pill SDF wins, so displacement,
@@ -135,27 +162,50 @@ void main()
             fragColor = vec4(0.0);
             return;
         }
-        d = 1e6;
+        // Rects NEST (Search/Launcher plate + capsule inside it,
+        // dropdown + submenu): the owner is the pill whose EDGE
+        // is nearest -- among pills containing the pixel the
+        // largest SDF, outside all of them the smallest. Taking
+        // the smallest SDF (deepest) let the plate win everywhere
+        // inside the capsule, so the capsule rim got no bend /
+        // specular / inner shadow at all. Mirror of the pure
+        // glassparams pillWinnerIndex, logic-tested there.
+        float dIn = -1e6;  // best (largest) containing SDF
+        float dOut = 1e6;  // best (smallest) outside SDF
+        vec2 inP = p; vec2 inHalf = halfSize; float inR = radius;
+        vec2 outP = p; vec2 outHalf = halfSize; float outR = radius;
+        int pills = clamp(pillCount, 0, 24);
         for (int i = 0; i < 24; ++i) {
-            if (i >= pillCount) break;
+            if (i >= pills) break;
             vec2 hs = max(pillRects[i].zw * 0.5, vec2(1.0));
             vec2 pp = px - (pillRects[i].xy + hs);
-            // Bbox lower bound: a pill whose axis-aligned box is
-            // already farther than the current winner cannot win
-            // (rounded-rect SDF >= box distance), skip its SDF.
+            // Bbox lower bound: dd >= lower always. A pill with
+            // lower >= 0 cannot contain the pixel, and if lower
+            // also cannot beat the current outside winner its
+            // SDF decides nothing -- skip it. (The old skip,
+            // lower >= d, assumed smallest-SDF-wins and would
+            // skip the nested capsule whose edge is nearer.)
             vec2 boxD = abs(pp) - hs;
             float lower = length(max(boxD, vec2(0.0)))
                         + min(max(boxD.x, boxD.y), 0.0);
-            if (lower >= d) continue;
+            if (lower >= 0.0 && lower >= dOut) continue;
             float rr = clamp(pillRadii[i], 0.0, min(hs.x, hs.y));
             float dd = sdRoundRect(pp, hs, rr);
-            if (dd < d) { d = dd; gradP = pp; gradHalf = hs; gradR = rr; }
-            // Deep inside a pill (past bezel + rim bands) the
-            // output is already decided: mask 1, t 0, no edge
-            // work -- remaining pills cannot change any term
-            // the shader reads, so stop paying their SDFs for
-            // the interior pixels of large cards.
-            if (d <= -max(bezel, 6.0 * dscale)) break;
+            if (dd < 0.0) {
+                if (dd > dIn) {
+                    dIn = dd; inP = pp; inHalf = hs; inR = rr;
+                }
+            } else if (dd < dOut) {
+                dOut = dd; outP = pp; outHalf = hs; outR = rr;
+            }
+            // No deep-inside early break any more: deep inside
+            // the plate can still be at the capsule's edge, and
+            // only the remaining pills can say so.
+        }
+        if (dIn > -1e5) {
+            d = dIn; gradP = inP; gradHalf = inHalf; gradR = inR;
+        } else {
+            d = dOut; gradP = outP; gradHalf = outHalf; gradR = outR;
         }
     }
     // AA mask from the SDF itself: 1px feather, no hard clip edge.
@@ -247,8 +297,14 @@ void main()
     }
 
     // Adaptive tint (host picks light/dark + Clear/Tinted strength).
-    if (tintA > 0.001)
-        col = mix(col, clamp(tintColor.rgb, 0.0, 1.0), tintA);
+    if (tintA > 0.001) {
+        vec3 tintRgb = clamp(tintColor.rgb, 0.0, 1.0);
+        // clamp() does not rescue NaN channels (see above).
+        tintRgb = mix(tintRgb, vec3(1.0),
+                      vec3(isnan(tintColor.r), isnan(tintColor.g),
+                           isnan(tintColor.b)));
+        col = mix(col, tintRgb, tintA);
+    }
 
     // Inner shadow: soft darkening just inside the rim sells
     // thickness, stronger on the side away from the light (the
@@ -265,7 +321,7 @@ void main()
     // pow/dot arc math entirely, not just its result.
     if ((specStrength > 0.0 || innerShadowAmp > 0.0)
         && inset < 6.0 * dscale) {
-        float shadeSide = 0.45 + 0.55 * max(dot(normal, -lightDir), 0.0);
+        float shadeSide = 0.45 + 0.55 * max(dot(normal, -light), 0.0);
         float innerShadow = (1.0 - smoothstep(0.0, 6.0 * dscale, inset))
                             * innerShadowAmp * shadeSide;
         col *= 1.0 - innerShadow;
@@ -275,8 +331,8 @@ void main()
         // (inset ~1.5px).
         float rimBand = (1.0 - smoothstep(1.5 * dscale, 4.5 * dscale, inset))
                       * smoothstep(0.0, 1.0 * dscale, inset);
-        float facing = pow(max(dot(normal, lightDir), 0.0), 3.0);
-        float counter = pow(max(dot(normal, -lightDir), 0.0), 3.0) * 0.35;
+        float facing = pow(max(dot(normal, light), 0.0), 3.0);
+        float counter = pow(max(dot(normal, -light), 0.0), 3.0) * 0.35;
         // Fresnel-ish boost at the very edge of the bezel.
         float fresnel = pow(t, 3.0) * 0.20;
         // Cap the combined arc so specular can never blow past
