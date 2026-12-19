@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-store && makepkg -f   (glass-ui first)
 pkgname=glass-store
 pkgver=0.1.0
-pkgrel=13
+pkgrel=14
 pkgdesc="Vision OS Store: Install apps with a pre-install dry run"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -12,7 +12,9 @@ depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'flatpak' 'zlib' 'networkmanage
 optdepends=('yay: AUR installs' 'paru: AUR installs'
             'wine: Windows compatibility lane' 'waydroid: Android lane'
             'timeshift: snapshot alternative to snapper'
-            'archlinux-appstream-data: catalog enrichment')
+            'archlinux-appstream-data: catalog enrichment'
+            'fuse3: AppImage lane (fusermount3)'
+            'darling: macOS lane (experimental, AUR)')
 makedepends=('cmake' 'ninja' 'zlib' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
@@ -24,4 +26,8 @@ build() {
 }
 package() {
   DESTDIR="$pkgdir" cmake --install "$srcdir/build"
+  # ZLIB is a non-REQUIRED find: without it the AppStream gzip
+  # catalog silently dies at the same pkgrel.
+  ldd "$pkgdir/usr/bin/glass-store" | grep -q 'libz\.' \
+    || { echo "glass-store built without zlib"; return 1; }
 }
