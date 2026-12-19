@@ -28,7 +28,8 @@
 #include <QUrlQuery>
 #include <QVariantMap>
 
-// Place map keys (numeric values are metric; QML converts for °F/mph):
+// Place map keys (numeric values are metric; display converts for
+// °F and the chosen wind/pressure units, src/units.*):
 //   name, nickname (optional, user rename), region, lat, lon,
 //   hasData, stale
 //   temp, feels, hi, lo            (°C, doubles)
@@ -188,7 +189,8 @@ QString displayIso(const QString& iso) {
 // NOT official warnings, and every alert says so via its source.
 // Window: current conditions + next 24 h + today/tomorrow daily.
 QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
-                            const QJsonObject& daily, int start) {
+                            const QJsonObject& daily, int start,
+                            weatherunits::WindUnit windUnit) {
     const QString source = QStringLiteral(
         "Open-Meteo forecast · derived from thresholds, not an official warning");
     const QString day = p.value(QStringLiteral("updated")).toString().left(10);
@@ -265,9 +267,9 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
                 : maxGust >= 75.0 ? QStringLiteral("severe")
                                   : QStringLiteral("warning"),
             QStringLiteral("Damaging wind gusts"),
-            QStringLiteral("Forecast gusts reach %1 km/h. Secure loose "
+            QStringLiteral("Forecast gusts reach %1. Secure loose "
                            "outdoor items and take care travelling.")
-                .arg(qRound(maxGust)),
+                .arg(weatherunits::formatWind(maxGust, windUnit)),
             maxGustWhen, source, false);
     }
     if (maxPrecip >= 15.0 || dayPrecip >= 50.0) {
@@ -372,6 +374,17 @@ void WeatherBackend::load() {
         QJsonObject root = doc.object();
         arr = root.value(QStringLiteral("places")).toArray();
         m_fahrenheit = root.value(QStringLiteral("fahrenheit")).toBool();
+        // Units: a store from before they existed (or a corrupt
+        // value) starts from the old °F-chained behaviour; a stored
+        // choice is then independent of the temperature toggle.
+        m_windUnit = weatherunits::parseWindUnit(
+                         root.value(QStringLiteral("windUnit")).toString())
+                         .value_or(weatherunits::defaultWindUnit(
+                             m_fahrenheit));
+        m_pressureUnit = weatherunits::parsePressureUnit(
+                             root.value(QStringLiteral("pressureUnit"))
+                                 .toString())
+                             .value_or(weatherunits::PressureUnit::Hpa);
         m_selected = root.value(QStringLiteral("selected")).toInt();
         m_mapZoom = weathermap::clampZoom(
             root.value(QStringLiteral("mapZoom"))
@@ -410,6 +423,8 @@ void WeatherBackend::save() const {
         notified[it.key()] = double(it.value());
     QJsonObject root{
         {QStringLiteral("fahrenheit"), m_fahrenheit},
+        {QStringLiteral("windUnit"), windUnit()},
+        {QStringLiteral("pressureUnit"), pressureUnit()},
         {QStringLiteral("selected"), m_selected},
         {QStringLiteral("mapZoom"), m_mapZoom},
         {QStringLiteral("notifiedAlerts"), notified},
@@ -424,6 +439,22 @@ void WeatherBackend::save() const {
 void WeatherBackend::setFahrenheit(bool v) {
     if (m_fahrenheit == v) return;
     m_fahrenheit = v;
+    save();
+    emit changed();
+}
+
+void WeatherBackend::setWindUnit(const QString& v) {
+    auto unit = weatherunits::parseWindUnit(v);
+    if (!unit || *unit == m_windUnit) return; // never guess a unit
+    m_windUnit = *unit;
+    save();
+    emit changed();
+}
+
+void WeatherBackend::setPressureUnit(const QString& v) {
+    auto unit = weatherunits::parsePressureUnit(v);
+    if (!unit || *unit == m_pressureUnit) return;
+    m_pressureUnit = *unit;
     save();
     emit changed();
 }
@@ -611,7 +642,8 @@ bool WeatherBackend::renamePlace(int index, const QString& nickname) {
 QString WeatherBackend::summaryText(int index) const {
     if (index < 0 || index >= m_places.size()) return QString();
     return weathersummary::summaryText(m_places.at(index).toMap(),
-                                       m_fahrenheit);
+                                       m_fahrenheit, m_windUnit,
+                                       m_pressureUnit);
 }
 
 bool WeatherBackend::copySummary(int index) {
@@ -836,7 +868,8 @@ void WeatherBackend::fetchForecastNow(int index) {
             p[QStringLiteral("sunrise")] = today.value(QStringLiteral("sunrise"));
             p[QStringLiteral("sunset")] = today.value(QStringLiteral("sunset"));
         }
-        QVariantList merged = derivedAlerts(p, hourly, daily, start);
+        QVariantList merged =
+            derivedAlerts(p, hourly, daily, start, m_windUnit);
         for (const QVariant& v :
              p.value(QStringLiteral("alerts")).toList())
             if (v.toMap().value(QStringLiteral("official")).toBool())
