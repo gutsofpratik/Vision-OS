@@ -9,6 +9,7 @@
 #include <QRegularExpression>
 #include <QScreen>
 #include <QSet>
+#include <QStandardPaths>
 #include <QStorageInfo>
 #include <QStringList>
 #include <QSysInfo>
@@ -502,4 +503,53 @@ bool AboutBackend::copySummary() {
     if (!clip) return false;
     clip->setText(m_summary);
     return true;
+}
+
+QVariantMap AboutBackend::saveSummary() {
+    QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::DocumentsLocation);
+    if (dir.isEmpty()) dir = QDir::homePath() + QStringLiteral("/Documents");
+    if (!QDir().mkpath(dir))
+        return {{QStringLiteral("ok"), false},
+                {QStringLiteral("path"), QString()},
+                {QStringLiteral("error"),
+                 QStringLiteral("Could not create folder %1.").arg(dir)}};
+    // NewOnly + suffix walk: an existing report is never overwritten,
+    // even if another save lands between the check and the write.
+    for (int n = 1; n < 1000; ++n) {
+        const QString name = n == 1
+            ? QStringLiteral("Vision OS System Report.txt")
+            : QStringLiteral("Vision OS System Report %1.txt").arg(n);
+        const QString path = QDir(dir).filePath(name);
+        QFile f(path);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly
+                    | QIODevice::Text)) {
+            if (QFileInfo::exists(path)) continue; // taken; try next
+            return {{QStringLiteral("ok"), false},
+                    {QStringLiteral("path"), QString()},
+                    {QStringLiteral("error"),
+                     QStringLiteral("Could not write %1: %2")
+                         .arg(path, f.errorString())}};
+        }
+        const QByteArray bytes =
+            (m_summary + QLatin1Char('\n')).toUtf8();
+        if (f.write(bytes) != bytes.size() || !f.flush()) {
+            const QString why = f.errorString();
+            f.close();
+            QFile::remove(path); // no partial report left behind
+            return {{QStringLiteral("ok"), false},
+                    {QStringLiteral("path"), QString()},
+                    {QStringLiteral("error"),
+                     QStringLiteral("Could not write %1: %2")
+                         .arg(path, why)}};
+        }
+        return {{QStringLiteral("ok"), true},
+                {QStringLiteral("path"), path},
+                {QStringLiteral("error"), QString()}};
+    }
+    return {{QStringLiteral("ok"), false},
+            {QStringLiteral("path"), QString()},
+            {QStringLiteral("error"),
+             QStringLiteral("Too many saved reports in %1 — "
+                            "move some aside first.").arg(dir)}};
 }
