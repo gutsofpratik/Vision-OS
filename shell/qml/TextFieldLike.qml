@@ -277,7 +277,7 @@ Rectangle {
                 root.tabNavigate(-1); event.accepted = true } } }
     Text { x: input.x + input.contentWidth + 1
         anchors.verticalCenter: parent.verticalCenter
-        text: root.ghost; color: Theme.muted; opacity: 0.75
+        text: root.ghost; color: Theme.muted; opacity: Theme.ghostOpacity
         font.family: Theme.font; font.pixelSize: 16
         visible: root.ghost.length > 0 }
     Text { anchors.left: input.left; anchors.right: parent.right
