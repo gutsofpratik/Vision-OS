@@ -44,6 +44,16 @@ class NotificationAdaptor;
 // "when the display is sleeping" row allows them.
 // Login items: a new ~/.config/autostart entry posts a banner
 // when Settings > Login Items > Notify is on (default).
+// Verification-code AutoFill (Settings > AutoFill & Passwords >
+// Verification codes + Passwords & Keys > AutoFill verification
+// codes, shared customize/*): a notification whose text carries
+// a code (keyword + 4-8 digits, e.g. an SMS relayed by KDE
+// Connect) has the code copied to the clipboard for pasting,
+// while the AutoFill toggle is on. The picker decides the rest:
+// "Delete after use" clears the clipboard 30s later if it still
+// holds the code, "Keep" leaves it, "Ask" copies nothing until
+// the item's Copy code action is tapped (then the same 30s
+// clear applies). No code is ever typed into another app.
 // Screen sharing / mirroring (Settings > Notifications): while a
 // screencast (PipeWire Stream/Output/Video node from KWin/the
 // portal), a mirrored output pair (kscreen-doctor: two enabled
@@ -111,6 +121,10 @@ public:
     // Explicitly labelled self-test so the banner path can be verified
     // without another app; never seeded silently.
     Q_INVOKABLE void sendTestNotification();
+    // Verification-code extraction (see header note); empty when
+    // the text carries no keyword+digits code. Invokable so the
+    // harness and QA can probe the exact matcher notify() uses.
+    Q_INVOKABLE QString verificationCodeIn(const QString& text) const;
 signals:
     void itemsChanged();
     void bannersChanged();
@@ -140,6 +154,7 @@ private:
         bool sound = true;            // banner plays the alert earcon
         QString previews;          // "" = inherit the global policy
         QString grouping = QStringLiteral("Automatic");
+        QString code;              // detected verification code, if any
         bool summaryHeld = false;  // waiting for the hourly summary
         bool sleepHeld = false;    // waiting for the display to wake
         bool sharingHeld = false;  // waiting for sharing to end
@@ -174,6 +189,10 @@ private:
     void checkLoginItems();
     bool breakthrough(const Item& it) const;
     void speakAnnouncement(const Item& it) const;
+    // AutoFill verification codes: apply the shared-store policy
+    // to a freshly stored item (copy now / offer Copy code).
+    void autofillCode(Item& item);
+    void copyCode(const QString& code, bool clearAfterUse);
     QVector<Item> m_items;      // newest first
     QVector<uint> m_bannerIds;  // newest first
     uint m_nextId = 1;
@@ -201,6 +220,10 @@ private:
     QFileSystemWatcher m_focusWatcher;
     bool m_registered = false;
     QString m_serviceError;
+    // Code currently on the clipboard by AutoFill, cleared by
+    // m_codeClearTimer when the policy says delete after use.
+    QString m_copiedCode;
+    QTimer m_codeClearTimer;
     QTimer m_tick;
     NotificationAdaptor* m_adaptor = nullptr;
 };
