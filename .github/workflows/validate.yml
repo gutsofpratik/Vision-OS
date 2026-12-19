@@ -1,16 +1,18 @@
-name: Validate workflows
+name: Validate workflows, packaging and profile
 
 # Workflow edits used to be first exercised by the full 26-package
 # build (packages.yml) or a release ISO build (iso-release.yml): a
 # YAML typo or broken run block surfaced only there. This checks
-# every workflow file in seconds whenever one changes.
+# every workflow file in seconds whenever one changes. Packaging and
+# profile edits get the same fast gate: a PKGBUILD/.SRCINFO drift or a
+# profile duplicate used to surface only in the full build/ISO.
 
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**']
   pull_request:
-    paths: ['.github/workflows/**']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**']
   workflow_dispatch:
 
 permissions:
@@ -25,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
       - name: Install PyYAML if missing
@@ -66,6 +68,9 @@ jobs:
                           errors.append(f'{path}: {where} concurrency has unknown keys {sorted(extra)}')
               for job_name, job in doc['jobs'].items():
                   for step in (job or {}).get('steps') or []:
+                      uses = step.get('uses')
+                      if uses and not re.search(r'@[0-9a-f]{40}$', uses):
+                          errors.append(f'{path}: unpinned action {uses} (pin full SHA)')
                       run = step.get('run')
                       if not run:
                           continue
@@ -98,4 +103,59 @@ jobs:
                   print(f'::error::{e}')
               sys.exit(1)
           print(f'validated {len(files)} workflow files: {", ".join(files)}')
+          PYEOF
+      - name: Validate packaging and profile
+        shell: bash
+        run: |
+          python3 - <<'PYEOF'
+          import glob, os, re, subprocess, sys
+          errors = []
+          # Every PKGBUILD parses; .SRCINFO pkgver/pkgrel/url agree with
+          # it (drift ships stale metadata to the pacman repo).
+          for d in sorted(glob.glob('packaging/*')):
+              pb = os.path.join(d, 'PKGBUILD')
+              if not os.path.isfile(pb):
+                  errors.append(f'{d}: missing PKGBUILD'); continue
+              r = subprocess.run(['bash', '-n', pb], capture_output=True, text=True)
+              if r.returncode:
+                  errors.append(f'{pb}: bash -n failed: {r.stderr.strip()}'); continue
+              src = open(pb).read()
+              if 'trykrafto' in src:
+                  errors.append(f'{pb}: stale trykrafto url (openhorizonlab.org)')
+              si_path = os.path.join(d, '.SRCINFO')
+              if not os.path.isfile(si_path):
+                  errors.append(f'{d}: missing .SRCINFO'); continue
+              si = open(si_path).read()
+              for field in ('pkgver', 'pkgrel'):
+                  m = re.search(rf'^{field}=([^\s]+)', src, re.M)
+                  s = re.search(rf'^\t{field} = (.+)$', si, re.M)
+                  if not m or not s or m.group(1) != s.group(1):
+                      errors.append(f'{d}: {field} PKGBUILD/.SRCINFO drift')
+          # Profile: no duplicate packages; glass-* list is the shipped
+          # set the build workflows guard against.
+          pkgs = [l.strip() for l in open('profile/packages.x86_64')
+                  if l.strip() and not l.strip().startswith('#')]
+          dupes = sorted({p for p in pkgs if pkgs.count(p) > 1})
+          if dupes:
+              errors.append(f'profile/packages.x86_64 duplicates: {dupes}')
+          for f in ('profile/profiledef.sh',
+                    'profile/airootfs/root/customize_airootfs.sh'):
+              r = subprocess.run(['bash', '-n', f], capture_output=True, text=True)
+              if r.returncode:
+                  errors.append(f'{f}: bash -n failed: {r.stderr.strip()}')
+          # Unsigned [visionos] must stay the LAST repo in both
+          # pacman.confs so it can never shadow official repos.
+          for f in ('profile/pacman.conf',
+                    'profile/airootfs/etc/pacman.conf'):
+              if not os.path.isfile(f):
+                  continue
+              repos = re.findall(r'^\[([^\]]+)\]', open(f).read(), re.M)
+              repos = [r for r in repos if r != 'options']
+              if 'visionos' in repos and repos[-1] != 'visionos':
+                  errors.append(f'{f}: [visionos] is not the last repo {repos}')
+          if errors:
+              for e in errors:
+                  print(f'::error::{e}')
+              sys.exit(1)
+          print(f'packaging/profile ok: {len(pkgs)} profile packages')
           PYEOF
