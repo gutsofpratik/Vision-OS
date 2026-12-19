@@ -227,8 +227,7 @@ GlassWindow {
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
-        TrafficLights { showFullScreenDisc: false // 3 dots, no blue (frame)
- anchors.left: parent.left; anchors.leftMargin: 20
+        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 20
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()

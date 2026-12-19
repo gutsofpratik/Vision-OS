@@ -413,7 +413,9 @@ GlassWindow {
         // The sky gradient is opaque content, not glass: it stays
         // saturated under Reduce Transparency, or the white hero
         // text lands on light grey and vanishes.
-        if (!win.hasData) return Theme.dark ? "#1b6fa8" : "#1f8fd0"
+        // No data = no condition: neutral slate sky, never the
+        // clear-day blue (it read as "sunny" before any fetch).
+        if (!win.hasData) return Theme.dark ? "#3d4c63" : "#54687f"
         if (!win.place.isDay) return "#1d2440"
         switch (win.place.kind) {
         case "clear": return "#1f8fd0"
@@ -425,7 +427,7 @@ GlassWindow {
         }
     }
     function heroBottom() {
-        if (!win.hasData) return Theme.dark ? "#3d96c9" : "#57b6e8"
+        if (!win.hasData) return Theme.dark ? "#5a6d88" : "#7d92ac"
         if (!win.place.isDay) return "#11162a"
         switch (win.place.kind) {
         case "clear": return "#57b6e8"
@@ -480,17 +482,21 @@ GlassWindow {
                         Math.PI * 1.5, Math.PI * 0.5, true)
                 ctx.closePath(); ctx.fill()
             }
+            // One flat-bottom cloud silhouette (three full
+            // circles + ellipse read as separate bubbles with a
+            // scalloped underside at card size).
             function cloudShape(cx, cy, w, fill) {
+                var base = cy + w * 0.24
                 ctx.fillStyle = fill
                 ctx.beginPath()
-                ctx.arc(cx - w * 0.28, cy + w * 0.06, w * 0.24, 0, Math.PI * 2)
-                ctx.arc(cx, cy - w * 0.10, w * 0.32, 0, Math.PI * 2)
-                ctx.arc(cx + w * 0.30, cy + w * 0.08, w * 0.22, 0, Math.PI * 2)
-                ctx.fill()
-                ctx.beginPath()
-                ctx.ellipse(cx, cy + w * 0.14, w * 0.48, w * 0.17,
-                            0, 0, Math.PI * 2)
-                ctx.fill()
+                ctx.moveTo(cx - w * 0.42, base)
+                ctx.arc(cx - w * 0.27, base - w * 0.13, w * 0.15,
+                        Math.PI, Math.PI * 1.55)
+                ctx.arc(cx - w * 0.02, base - w * 0.27, w * 0.24,
+                        Math.PI * 0.95, Math.PI * 1.95)
+                ctx.arc(cx + w * 0.29, base - w * 0.12, w * 0.15,
+                        Math.PI * 1.35, 0)
+                ctx.closePath(); ctx.fill()
             }
             function drops(isLong) {
                 ctx.strokeStyle = "#4da3ff"; ctx.lineWidth = 2
@@ -637,8 +643,7 @@ GlassWindow {
         Row { anchors.left: parent.left
               anchors.leftMargin: win.sidebarOpen ? -54 : 14
               anchors.verticalCenter: parent.verticalCenter; spacing: 10
-            TrafficLights { showFullScreenDisc: false // 3 dots, no blue (frame)
- visible: !win.sidebarOpen
+            TrafficLights { visible: !win.sidebarOpen
                 anchors.verticalCenter: parent.verticalCenter
                 onCloseClicked: win.close()
                 onMinimiseClicked: win.showMinimized()
@@ -882,26 +887,61 @@ GlassWindow {
                     Column { id: sideCol; x: 12; y: 12
                              width: parent.width - 24; spacing: 8
                         Item { width: parent.width; height: 28
-                            TrafficLights { showFullScreenDisc: false // 3 dots, no blue (frame)
- anchors.left: parent.left
+                            TrafficLights { anchors.left: parent.left
                                             anchors.leftMargin: 2
                                             anchors.verticalCenter: parent.verticalCenter
                                             onCloseClicked: win.close()
                                             onMinimiseClicked: win.showMinimized()
                                             onZoomClicked: win.toggleMaximised() } }
-                        Item { width: parent.width; height: Theme.searchHeight
-                            GlassTextField { id: sideSearchField
-                                anchors.fill: parent
-                                color: Qt.rgba(0, 0, 0, 0.28)
-                                border.color: Qt.rgba(1, 1, 1, 0.25)
-                                placeholder: qsTr("Search")
-                                onTextChanged: { searchField.text = text }
-                                onAccepted: searchField.accepted() }
+                        // On-sky search capsule (r1 t=720s):
+                        // the sidebar is dark teal over sky in
+                        // BOTH themes, so ink/placeholder are
+                        // fixed white-alpha -- GlassTextField's
+                        // Theme.muted placeholder went near-black
+                        // in light theme, and its text started
+                        // under the overlaid magnifier.
+                        Rectangle { id: sideSearchField
+                            width: parent.width; height: Theme.searchHeight
+                            radius: height / 2
+                            color: Qt.rgba(0, 0, 0, 0.28)
+                            border.width: 1
+                            border.color: sideInput.activeFocus
+                                          ? Qt.rgba(1, 1, 1, 0.55)
+                                          : Qt.rgba(1, 1, 1, 0.25)
+                            Behavior on border.color { ColorAnimation {
+                                duration: Theme.fadeMs } }
+                            property alias text: sideInput.text
+                            signal accepted()
                             GlassIcon { name: "search"; width: 14; height: 14
                                 color: Qt.rgba(1, 1, 1, 0.85)
                                 anchors.left: parent.left
                                 anchors.leftMargin: 12
-                                anchors.verticalCenter: parent.verticalCenter } }
+                                anchors.verticalCenter: parent.verticalCenter }
+                            TextInput { id: sideInput
+                                anchors.fill: parent
+                                anchors.leftMargin: 32
+                                anchors.rightMargin: 12
+                                verticalAlignment: TextInput.AlignVCenter
+                                clip: true; color: "white"
+                                font.family: Theme.font
+                                font.pixelSize: Theme.fontSize
+                                selectionColor: Qt.rgba(1, 1, 1, 0.35)
+                                selectedTextColor: "white"
+                                Accessible.role: Accessible.EditableText
+                                Accessible.name: qsTr("Search")
+                                onTextChanged: searchField.text = text
+                                onAccepted: sideSearchField.accepted() }
+                            Text { visible: sideInput.text.length === 0
+                                anchors.fill: parent
+                                anchors.leftMargin: 32
+                                anchors.rightMargin: 12
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                                text: qsTr("Search")
+                                color: Qt.rgba(1, 1, 1, 0.78)
+                                font.family: Theme.font
+                                font.pixelSize: Theme.fontSize }
+                            onAccepted: searchField.accepted() }
                         Rectangle { id: locRow
                                     // Frame sidebar is search +
                                     // place cards only (r1
@@ -1617,8 +1657,10 @@ GlassWindow {
                        visible: win.place === null
                     Column { anchors.centerIn: parent; spacing: 14
                              width: Math.min(420, parent.width - 40)
+                        // Neutral cloud, not a sun: no place
+                        // means no condition to imply.
                         WeatherGlyph { anchors.horizontalCenter: parent.horizontalCenter
-                                       kind: "clear"; isDay: true
+                                       kind: "cloud"; isDay: true
                                        width: 84; height: 84 }
                         Text { anchors.horizontalCenter: parent.horizontalCenter
                                text: qsTr("No places yet"); color: "white"

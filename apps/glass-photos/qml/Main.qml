@@ -882,7 +882,9 @@ GlassWindow {
         Behavior on border.color { ColorAnimation { duration: Theme.fadeMs } }
         GlassIcon { anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
-            name: "search"; width: 14; height: 14; color: Theme.muted }
+            name: "search"; width: 14; height: 14
+            color: Theme.dark ? Qt.rgba(1, 1, 1, 0.78)
+                              : Qt.rgba(0, 0, 0, 0.62) }
         TextInput { id: pillInput; anchors.fill: parent
             anchors.leftMargin: 30
             anchors.rightMargin: pillInput.text.length > 0 ? 30 : 12
@@ -892,12 +894,18 @@ GlassWindow {
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Search")
             }
+        // Placeholder shares the input's exact box + vertical
+        // alignment (centring its implicit height sat it a
+        // pixel off the typed-text baseline) and a step
+        // stronger than Theme.muted on the capsule.
         Text { visible: pillInput.text.length === 0
-            anchors.left: parent.left; anchors.leftMargin: 30
-            anchors.right: parent.right; anchors.rightMargin: 12
+            anchors.fill: parent
+            anchors.leftMargin: 30; anchors.rightMargin: 12
             elide: Text.ElideRight
-            anchors.verticalCenter: parent.verticalCenter
-            text: qsTr("Search"); color: Theme.muted
+            verticalAlignment: Text.AlignVCenter
+            text: qsTr("Search")
+            color: Theme.dark ? Qt.rgba(1, 1, 1, 0.78)
+                              : Qt.rgba(0, 0, 0, 0.62)
             font.family: Theme.font; font.pixelSize: Theme.fontSize }
         Rectangle { id: clearBtn; visible: pillInput.text.length > 0
             anchors.right: parent.right; anchors.rightMargin: 7
@@ -950,8 +958,7 @@ GlassWindow {
         Behavior on x { NumberAnimation { duration: Theme.springMs
                                           easing.type: Easing.OutCubic } }
         onClicked: win.sidebarOpen = !win.sidebarOpen }
-    TrafficLights { showFullScreenDisc: false // 3 dots, no blue (frame)
- anchors.left: sidebar.left; anchors.leftMargin: 14
+    TrafficLights { anchors.left: sidebar.left; anchors.leftMargin: 14
                     anchors.top: sidebar.top; anchors.topMargin: 14; z: 6
                     onCloseClicked: win.close()
                     onMinimiseClicked: win.showMinimized()
