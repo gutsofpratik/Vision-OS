@@ -20,9 +20,13 @@
 // selectors, emoji skin tones, ZWJ sequences and regional-
 // indicator flag pairs join the previous cell instead of taking
 // their own. Ambiguous-width characters are one cell (non-CJK
-// locale, as in macOS Terminal's default). Deliberately basic:
-// no mouse reporting, no sixel/kitty graphics, charset
-// switches are consumed and ignored. Scrollback (main screen only)
+// locale, as in macOS Terminal's default). Mouse reporting
+// (DECSET 1000/1002/1003 + SGR 1006 encoding, X10 fallback),
+// bracketed paste (2004) and focus reporting (1004) are tracked
+// here and encoded by encodeMouse()/encodePaste() so the backend
+// and harness share one implementation. Deliberately basic:
+// no sixel/kitty graphics, no urxvt (1015) mouse encoding,
+// charset switches are consumed and ignored. Scrollback (main screen only)
 // is capped; the alternate screen never enters it. Marks inside a
 // scroll region that later shifts (IL/DL) are not adjusted.
 class VtGrid {
@@ -38,6 +42,7 @@ public:
         QStringList titles, cwds;
         int bells = 0;
         bool marksChanged = false; // OSC 133 mark added/updated/cleared
+        bool modesChanged = false; // mouse/paste/focus DECSET changed
     };
     // One shell prompt (OSC 133). line/commandLine index into
     // plainText() lines; commandLine is -1 until C arrives,
@@ -62,6 +67,26 @@ public:
     int cursorCol() const { return m_cx; }
     bool cursorVisible() const { return m_cursorVisible; }
     bool alternate() const { return m_alt; }
+    // DECSET input modes the application asked for. mouseMode is
+    // 0 (off), 1000 (press/release), 1002 (+ drag motion while a
+    // button is held) or 1003 (any motion); the highest requested
+    // tracking mode wins, as in xterm.
+    int mouseMode() const { return m_mouseMode; }
+    bool sgrMouse() const { return m_sgrMouse; }
+    bool bracketedPaste() const { return m_bracketedPaste; }
+    bool focusReporting() const { return m_focusReporting; }
+    // Encode one mouse event for the PTY, or empty when the
+    // application has not asked for this class of event (motion
+    // under 1000, hover motion under 1002, anything while off).
+    // button: 0 left, 1 middle, 2 right, 64/65 wheel up/down,
+    // 66/67 wheel left/right; col/row are 1-based cells;
+    // modifiers: 4 shift, 8 alt, 16 control (xterm bit values).
+    QByteArray encodeMouse(int button, bool pressed, bool motion,
+                           int col, int row, int modifiers) const;
+    // Paste payload: bracketed (ESC[200~ … ESC[201~) only when
+    // the application enabled 2004; embedded end-markers are
+    // stripped so pasted text cannot break out of the bracket.
+    QByteArray encodePaste(const QString& text) const;
     int scrollbackLines() const { return int(m_scrollback.size()); }
     Events takeEvents();
     // Prompt marks oldest-first, in current plainText() line
@@ -108,6 +133,9 @@ private:
     int m_scrollTop = 0, m_scrollBottom = 0;
     bool m_alt = false, m_wrapPending = false, m_wrapMode = true;
     bool m_cursorVisible = true;
+    int m_mouseMode = 0;
+    bool m_sgrMouse = false, m_bracketedPaste = false;
+    bool m_focusReporting = false;
     Cell m_pen;
     Cell m_savedPen;
     QStringDecoder m_decoder{QStringDecoder::Utf8};
