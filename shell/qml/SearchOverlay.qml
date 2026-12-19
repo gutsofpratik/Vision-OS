@@ -1066,7 +1066,7 @@ Window {
                                 name: row.modelData.kind === "settings"
                                       ? "gear"
                                       : row.modelData.kind === "calc"
-                                        ? "info"
+                                        ? "calculator"
                                         : row.modelData.kind === "file"
                                           ? "folder"
                                           : row.modelData.kind === "action"
