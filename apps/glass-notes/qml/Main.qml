@@ -84,6 +84,7 @@ GlassWindow {
     // Danger as small text/glyph: Theme.dangerText (>=5:1 both
     // bodies; the old local copy duplicated it at weaker steps).
     property string selectedId: ""
+    property bool listFocused: true // yellow sel; grey in editor (frames)
     property string query: ""
     property var rev: Notes.notes            // binding dependency token
     property bool loading: false
@@ -302,6 +303,18 @@ GlassWindow {
         win.openNote(Notes.noteById(id))
         noteTitle.forceActiveFocus()
     }
+    function dateBucket(iso) {
+        if (!iso) return ""
+        var d = new Date(iso), now = new Date()
+        var day = 86400000
+        var start = new Date(now.getFullYear(), now.getMonth(), now.getDate())
+        var diff = Math.floor((start - new Date(d.getFullYear(),
+            d.getMonth(), d.getDate())) / day)
+        if (diff <= 0) return qsTr("Today")
+        if (diff === 1) return qsTr("Yesterday")
+        if (diff < 7) return qsTr("Previous 7 Days")
+        if (diff < 30) return qsTr("Previous 30 Days")
+        return "" + d.getFullYear() }
     function dateLabel(iso) {
         if (!iso) return ""
         var d = new Date(iso), now = new Date()
@@ -1328,7 +1341,8 @@ GlassWindow {
                                                anchors.rightMargin: 52
                                                anchors.verticalCenter: parent.verticalCenter
                                                text: fRow.modelData
-                                               color: Theme.text
+                                               color: win.folder === fRow.modelData
+                                                      ? win.notesAccent : Theme.text
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize
                                                font.weight: win.folder === fRow.modelData
@@ -1381,6 +1395,7 @@ GlassWindow {
                                         Accessible.onPressAction:
                                             win.folder = fRow.modelData } } } }
                         Column { width: parent.width; spacing: 4
+                            visible: Notes.smartFolders.length > 0
                             SectionLabel { text: qsTr("Smart Folders")
                                            leftPadding: 8 }
                             Text { visible: Notes.smartFolders.length === 0
@@ -1484,6 +1499,7 @@ GlassWindow {
                                       icon: "plus"
                                       onPicked: win.openSmartEditor(null, "") } }
                         Column { width: parent.width; spacing: 4
+                            visible: Notes.tags.length > 0
                             SectionLabel { text: qsTr("Tags")
                                            leftPadding: 8 }
                             Text { visible: Notes.tags.length === 0
@@ -1893,9 +1909,26 @@ GlassWindow {
                                               ? qsTr("Deleted notes wait here until restored or erased.")
                                               : qsTr("Compose a note and it appears here.") } }
                         Repeater { model: win.listFor(win.rev)
-                            Rectangle { id: card; required property var modelData
+                            Column { id: cardWrap; required property var modelData
+                                required property int index
                                 width: win.viewMode === "gallery"
                                        ? (listCol.width - 10) / 2 : listCol.width
+                                spacing: 6
+                                Text { width: parent.width
+                                    visible: win.viewMode === "list"
+                                        && (cardWrap.index === 0
+                                            || win.dateBucket(cardWrap.modelData.updated)
+                                               !== win.dateBucket(
+                                                   win.listFor(win.rev)[cardWrap.index - 1].updated))
+                                    text: win.dateBucket(cardWrap.modelData.updated)
+                                    color: Theme.text; font.family: Theme.font
+                                    font.pixelSize: Theme.fontSize
+                                    font.weight: Font.DemiBold
+                                    topPadding: cardWrap.index === 0 ? 2 : 10
+                                    bottomPadding: 2 }
+                                Rectangle { id: card
+                                property var modelData: cardWrap.modelData
+                                width: parent.width
                                 radius: Theme.radiusMedia
                                 height: win.viewMode === "gallery" ? 150
                                         : cardCol.implicitHeight + 20
@@ -1905,15 +1938,21 @@ GlassWindow {
                                               ? Theme.hairline : "transparent"
                                 border.width: card.activeFocus ? 1 : 1
                                 activeFocusOnTab: true
-                                onActiveFocusChanged: if (activeFocus)
-                                    win.revealFocus(card)
+                                onActiveFocusChanged: if (activeFocus) {
+                                    win.listFocused = true
+                                    win.revealFocus(card) }
                                 Keys.onSpacePressed: win.openNote(card.modelData)
                                 Keys.onReturnPressed: win.openNote(card.modelData)
                                 Keys.onEnterPressed: win.openNote(card.modelData)
+                                readonly property bool isSel:
+                                    win.selectedId === card.modelData.id
+                                readonly property bool isHot:
+                                    card.isSel && win.listFocused
                                 color: cardArea.pressed
                                        ? Theme.sidebarSelectionHover
-                                       : win.selectedId === card.modelData.id
-                                       ? Theme.selection
+                                       : card.isHot
+                                       ? (Theme.dark ? "#a68f2e" : "#e8c33c")
+                                       : card.isSel ? Theme.sidebarSelection
                                        : (cardArea.containsMouse ? Theme.hover
                                           : "transparent")
                                 Accessible.role: Accessible.ListItem
@@ -1942,7 +1981,8 @@ GlassWindow {
                                         Text { text: card.modelData.title.length > 0
                                                      ? card.modelData.title
                                                      : qsTr("Untitled")
-                                               color: Theme.text
+                                               color: card.isHot ? "#1c1c20"
+                                                      : Theme.text
                                                font.family: Theme.font
                                                font.pixelSize: Theme.fontSize
                                                font.weight: Font.DemiBold
@@ -1957,7 +1997,10 @@ GlassWindow {
                                                   ? "   " + qsTr("Locked")
                                                   : card.modelData.preview.length > 0
                                                     ? "   " + card.modelData.preview : "")
-                                           color: Theme.muted; font.family: Theme.font
+                                           color: card.isHot
+                                                  ? Qt.rgba(0.11,0.11,0.13,0.72)
+                                                  : Theme.muted
+                                           font.family: Theme.font
                                            font.pixelSize: Theme.callout
                                            wrapMode: Text.Wrap
                                            maximumLineCount: 2; elide: Text.ElideRight
@@ -1998,7 +2041,9 @@ GlassWindow {
                                     height: 1; color: Theme.separator }
                                 MouseArea { id: cardArea; anchors.fill: parent
                                             hoverEnabled: true
-                                            onClicked: win.openNote(card.modelData) } } }
+                                            onClicked: { win.listFocused = true
+                                                 win.openNote(card.modelData) } } }
+                            } }
                     } }
             }
             Rectangle { anchors.right: parent.right; width: 1
@@ -2061,6 +2106,7 @@ GlassWindow {
                              width: Math.min(680, editScroll.width - 8)
                              anchors.horizontalCenter: parent.horizontalCenter
                         TextInput { id: noteTitle; width: parent.width
+                            onActiveFocusChanged: if (activeFocus) win.listFocused = false
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.largeTitle
                             font.weight: Font.DemiBold; clip: true
@@ -2163,6 +2209,7 @@ GlassWindow {
                         Item { width: parent.width
                                height: Math.max(noteBody.implicitHeight, 320)
                             TextEdit { id: noteBody; anchors.fill: parent
+                                onActiveFocusChanged: if (activeFocus) win.listFocused = false
                                 color: Theme.text; font.family: Theme.font
                                 font.pixelSize: 14
                                 textFormat: TextEdit.RichText

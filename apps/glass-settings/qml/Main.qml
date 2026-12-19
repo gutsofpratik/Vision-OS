@@ -10,7 +10,7 @@ GlassWindow {
     id: win
     // Tall, narrow pane column like the reference, not a wide
     // landscape slab: label and value stay neighbours.
-    width: 880; height: 680; minimumWidth: 800; minimumHeight: 560; visible: true; title: qsTr("Settings")
+    width: 800; height: 660; minimumWidth: 760; minimumHeight: 560; visible: true; title: qsTr("Settings")
     appId: "org.glassos.Settings"; appName: qsTr("Settings")
     // Sheets/dialogs already exist where grammar needs them (Add
     // User, Change Password, Join Network, Forget Network); no new
@@ -88,7 +88,7 @@ GlassWindow {
         win.forwardStack = win.forwardStack.slice(0, -1)
     }
     Component.onCompleted: {
-        Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
+        Theme.dark = Prefs.dark; Theme.accent = "#0a84ff" // Settings blue (frame)
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
@@ -128,6 +128,7 @@ GlassWindow {
                      anchors.leftMargin: Theme.sidebarPad
                      anchors.rightMargin: Theme.sidebarPad
                      y: 46; spacing: 1
+                Item { width: 1; height: 2 }
                 Rectangle { id: search; width: parent.width
                                  height: Theme.searchHeight; radius: height / 2
                                  color: Theme.capsule
@@ -193,6 +194,56 @@ GlassWindow {
                                     anchors.margins: -6
                                     hoverEnabled: true
                                     onClicked: clearSearchBtn.clear() } } }
+                Item { id: profileRow; width: parent.width; height: 48
+                Rectangle { anchors.fill: parent; radius: Theme.radiusRow
+                    color: profileArea.pressed
+                           ? Theme.sidebarSelectionHover
+                           : profileArea.containsMouse ? Theme.hover
+                                                     : "transparent"
+                    border.width: profileRow.activeFocus ? 1 : 0
+                    border.color: Theme.focusRing
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } } }
+                activeFocusOnTab: true
+                Keys.onSpacePressed: win.goPane("Users")
+                Keys.onReturnPressed: win.goPane("Users")
+                Keys.onEnterPressed: win.goPane("Users")
+                Accessible.role: Accessible.Button
+                Accessible.name: Backend.userName.length > 0
+                    ? qsTr("%1, local account").arg(Backend.userName)
+                    : qsTr("Local account")
+                Accessible.onPressAction: win.goPane("Users")
+                Row { spacing: 10; height: 48; leftPadding: 8
+                    Rectangle { width: 40; height: 40; radius: 20
+                        anchors.verticalCenter: parent.verticalCenter
+                        gradient: Gradient {
+                            GradientStop { position: 0; color: Theme.dark ? "#636366" : "#aeaeb2" }
+                            GradientStop { position: 1; color: Theme.dark ? "#48484a" : "#8e8e93" } }
+                        border.color: Qt.rgba(1, 1, 1, 0.25); border.width: 1
+                        Text { anchors.centerIn: parent
+                               text: Backend.userName.length > 0
+                                     ? Backend.userName.charAt(0).toUpperCase() : "?"
+                               color: win.onAccent
+                               font.family: Theme.font; font.pixelSize: Theme.title2
+                               font.weight: Font.DemiBold } }
+                    Column { anchors.verticalCenter: parent.verticalCenter; spacing: 1
+                             width: 132
+                        Text { text: Backend.userName.length > 0
+                                     ? Backend.userName
+                                     : qsTr("Local account")
+                               color: Theme.text
+                               width: parent.width; elide: Text.ElideRight
+                               font.family: Theme.font; font.pixelSize: Theme.fontSize
+                               font.weight: Font.DemiBold }
+                        Text { visible: Backend.userName.length > 0
+                               text: qsTr("Local account"); color: Theme.muted
+                               width: parent.width; elide: Text.ElideRight
+                               font.family: Theme.font; font.pixelSize: Theme.subhead } }
+                }
+                MouseArea { id: profileArea; anchors.fill: parent
+                            hoverEnabled: true
+                            cursorShape: Qt.PointingHandCursor
+                            onClicked: win.goPane("Users") } }
                 Item { width: 1; height: 10 }
                 Item { id: profileRow; width: parent.width; height: 48
                 Rectangle { anchors.fill: parent; radius: Theme.radiusRow
@@ -284,11 +335,6 @@ GlassWindow {
                                width: parent.width; elide: Text.ElideRight
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead } }
-                    GlassIcon { anchors.right: parent.right
-                                anchors.rightMargin: 10
-                                anchors.verticalCenter: parent.verticalCenter
-                                name: "chevron-right"; width: 13; height: 13
-                                color: Theme.muted }
                     MouseArea { id: updateArea; anchors.fill: parent
                                 hoverEnabled: true
                                 cursorShape: Qt.PointingHandCursor
@@ -301,10 +347,6 @@ GlassWindow {
                         width: parent ? parent.width : 208; spacing: 2
                         Item { visible: grp.index > 0
                                width: 1; height: 7 }
-                        Rectangle { visible: grp.index > 0
-                            width: parent.width - 16; height: 1
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            color: Theme.separator }
                         Item { visible: grp.index > 0
                                width: 1; height: 7 }
                         Text { visible: grp.modelData.title.length > 0
@@ -375,13 +417,14 @@ GlassWindow {
               anchors.top: parent.top; anchors.topMargin: 14
               anchors.left: parent.left; anchors.leftMargin: Theme.formMargin
               spacing: 12
-            GlassGroup {
-                GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
-                                  enabled: win.history.length > 0
-                                  onClicked: win.goBack() }
-                GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
-                                  enabled: win.forwardStack.length > 0
-                                  onClicked: win.goForward() } }
+            GlassIconButton { icon: "chevron-left"; label: qsTr("Back")
+                              visible: win.history.length > 0
+                              anchors.verticalCenter: parent.verticalCenter
+                              onClicked: win.goBack() }
+            GlassIconButton { icon: "chevron-right"; label: qsTr("Forward")
+                              visible: win.forwardStack.length > 0
+                              anchors.verticalCenter: parent.verticalCenter
+                              onClicked: win.goForward() }
             Text { text: win.displayName(win.pane); color: Theme.text
                    width: Math.min(implicitWidth, 420)
                    elide: Text.ElideRight

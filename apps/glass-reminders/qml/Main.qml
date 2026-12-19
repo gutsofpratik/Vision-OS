@@ -175,10 +175,10 @@ GlassWindow {
                   "#bf5af2": qsTr("Purple"), "#ff375f": qsTr("Pink"),
                   "#98989f": qsTr("Grey") })[hex] || hex }
     readonly property var smartLists: [
-        { id: "today", label: qsTr("Today"), icon: "calendar", color: "#0a84ff" },
-        { id: "scheduled", label: qsTr("Scheduled"), icon: "clock", color: "#ff453a" },
-        { id: "all", label: qsTr("All"), icon: "list", color: "#636366" },
-        { id: "flagged", label: qsTr("Flagged"), icon: "flag", color: "#ff9f0a" }
+        { id: "today", label: qsTr("Today"), icon: "calendar", color: "#3d8fd1" },
+        { id: "scheduled", label: qsTr("Scheduled"), icon: "clock", color: "#d94f63" },
+        { id: "all", label: qsTr("All"), icon: "list", color: "#48484a" },
+        { id: "completed", label: qsTr("Completed"), icon: "check", color: "#636366" }
     ]
 
     function countFor(id) {
@@ -777,14 +777,6 @@ GlassWindow {
                              placeholder: qsTr("Search")
                              onTextChanged: win.searchQuery = text }
             GlassGroup {
-                GlassIconButton { id: sortBtn; icon: "sort"
-                                  label: qsTr("Sort")
-                                  selected: win.sortMode !== "manual"
-                                  onClicked: win.openPicker(sortBtn, "sortMode", [
-                                      { label: qsTr("Manual"), value: "manual" },
-                                      { label: qsTr("Due Date"), value: "due" },
-                                      { label: qsTr("Title"), value: "title" },
-                                      { label: qsTr("Priority"), value: "priority" } ]) }
                 GlassIconButton { icon: "plus"
                                   label: qsTr("New reminder")
                                   onClicked: win.openInspector(null) } } }
@@ -836,32 +828,24 @@ GlassWindow {
                                         win.mode = smartCard.modelData.id
                                         win.selectedId = "" }
                                     color: smartArea.pressed
-                                        ? Theme.sidebarSelectionHover
-                                        : win.mode === modelData.id
-                                        ? Theme.sidebarSelectionHover
-                                        : smartArea.containsMouse ? Theme.hover
-                                                                  : Theme.grouped
+                                        ? Qt.darker(smartCard.modelData.color, 1.18)
+                                        : smartCard.modelData.color
+                                    opacity: win.mode === modelData.id
+                                             || smartArea.containsMouse ? 1 : 0.92
                                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                                    Rectangle { anchors.left: parent.left
-                                                anchors.leftMargin: 10
-                                                anchors.top: parent.top
-                                                anchors.topMargin: 10
-                                                width: 26; height: 26; radius: 13
-                                                color: smartCard.modelData.color
-                                        GlassIcon { anchors.centerIn: parent
+                                    GlassIcon { anchors.left: parent.left
+                                               anchors.leftMargin: 10
+                                               anchors.top: parent.top
+                                               anchors.topMargin: 10
                                                name: smartCard.modelData.icon
-                                               width: 15; height: 15
-                                               // Dark ink on the orange
-                                               // disc (white was 2.1:1).
-                                               color: smartCard.modelData.color
-                                                          === "#ff9f0a"
-                                                      ? "#1c1c20" : "white" } }
+                                               width: 17; height: 17
+                                               color: "white" }
                                     Text { anchors.right: parent.right
                                            anchors.rightMargin: 10
                                            anchors.top: parent.top
                                            anchors.topMargin: 8
                                            text: win.countFor(smartCard.modelData.id)
-                                           color: Theme.text; font.family: Theme.font
+                                           color: "white"; font.family: Theme.font
                                            font.pixelSize: Theme.title3
                                            font.weight: Font.DemiBold }
                                     Text { anchors.left: parent.left
@@ -872,8 +856,7 @@ GlassWindow {
                                            anchors.bottom: parent.bottom
                                            anchors.bottomMargin: 8
                                            text: smartCard.modelData.label
-                                           color: win.mode === smartCard.modelData.id
-                                               ? Theme.text : Theme.muted
+                                           color: "white"
                                            font.family: Theme.font
                                            font.pixelSize: Theme.callout
                                            font.weight: Font.DemiBold }
@@ -888,12 +871,6 @@ GlassWindow {
                                     Accessible.onPressAction: smartCard.pick()
                                 } }
                         }
-                        SideRow { label: qsTr("Completed"); icon: "check"
-                                      selected: win.mode === "completed"
-                                      badge: Reminders.completedCount
-                                      onClicked: { win.mode = "completed"
-                                                   win.selectedId = "" } }
-
                         Item { width: parent.width; height: 26
                             SectionLabel { text: qsTr("My Lists")
                                            leftPadding: 8
@@ -1086,6 +1063,7 @@ GlassWindow {
                             }
                         }
                         Item { width: parent.width; height: 26
+                            visible: Reminders.smartLists.length > 0
                             SectionLabel { text: qsTr("Smart Lists")
                                            leftPadding: 8
                                            anchors.verticalCenter: parent.verticalCenter }

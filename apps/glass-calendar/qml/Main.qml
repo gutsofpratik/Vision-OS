@@ -19,7 +19,7 @@ GlassWindow {
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
         win.alertDaemonOn = Calendar.alertDaemonRunning()
-        Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
+        Theme.dark = Prefs.dark; Theme.accent = "#ff453a" // Calendar red (frame)
         Theme.glassAlpha = Prefs.glassAlpha
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
@@ -46,7 +46,7 @@ GlassWindow {
     Timer { id: segSync; interval: 0
             onTriggered: { viewSeg._syncCells(); viewSeg._retargetPill(true) } }
     property string viewMode: "day"          // day | week | month | year
-    property string sidebarMode: "calendars"      // hidden | calendars | invitations
+    property string sidebarMode: "hidden"      // hidden | calendars | invitations
     property string inviteTab: "new"
     readonly property int newInviteCount: Calendar.invitations.filter(
         function(inv) { return !inv.selfPartstat
@@ -856,7 +856,9 @@ GlassWindow {
                         win.sidebarMode === "calendars" ? "hidden" : "calendars"
                     Accessible.onPressAction: win.sidebarMode =
                         win.sidebarMode === "calendars" ? "hidden" : "calendars" }
-                Rectangle { id: swBtn_invitations; width: Theme.iconButtonW
+                Rectangle { id: swBtn_invitations
+                    visible: win.newInviteCount > 0
+                    width: Theme.iconButtonW
                     height: Theme.iconButtonH; radius: Theme.radiusCard
                     color: win.sidebarMode === "invitations" ? Theme.sidebarSelection
                         : (swArea_invitations.containsMouse ? Theme.hover : "transparent")
@@ -2269,12 +2271,11 @@ GlassWindow {
         // Agenda inspector: floating grouped panel, 8px inset
         GlassPanel {
             id: agenda
-            anchors.top: toolbar.bottom; anchors.bottom: parent.bottom
-            anchors.bottomMargin: 8
-            anchors.right: parent.right; anchors.rightMargin: 8
+            anchors.top: parent.top; anchors.bottom: parent.bottom
+            anchors.right: parent.right
             width: (win.viewMode === "day" || win.inspectorOpen) ? 320 : 0
-            visible: width > 4; clip: true; radius: Theme.radiusCard
-            color: Theme.grouped; border.width: 0
+            visible: width > 4; clip: true; radius: 0
+            color: Theme.sidebarGlass; border.width: 0
             Behavior on width { NumberAnimation { duration: Theme.springMs
                                                   easing.type: Easing.OutCubic } }
             Column { anchors.fill: parent; anchors.margins: 16; spacing: 12; visible: !win.inspectorOpen
@@ -2301,9 +2302,6 @@ GlassWindow {
                                        win.dayEvents(win.selected, win.rev).length)
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
-                GlassButton { label: qsTr("Add Event"); primary: true
-                              width: parent.width
-                              onClicked: win.openNew(win.selected, "") }
                 Flickable { width: parent.width
                             // Mini-month 176 + separator + header +
                             // button + spacing = ~310 above the list.
