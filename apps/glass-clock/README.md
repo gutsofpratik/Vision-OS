@@ -152,3 +152,22 @@ behaviour. Harness: tests/run-timer-state-test.sh (12 checks).
 Still missing: per-day sleep schedules, Sleep Focus
 integration, stopwatch/timer in menu bar, background timer
 ringing (no daemon fires a timer while Clock is closed).
+
+Background timer ringing (Dec 19, 2026, app-depth chunk): the
+"background timer ringing (no daemon fires a timer while Clock is
+closed)" gap is closed. glass-alarmd now reads the persisted
+countdown from settings.json (shared loader in src/alarmstore.h,
+validated: running, sane total, positive end) and rings it at
+endAtMs even while Clock is closed — Dismiss-only notification
+plus the timer tone for up to 60 s at alarm volume, same missed
+rules as alarms (≤15 min late rings, older logged and reported
+by Clock on relaunch, first-run >2 min baselined), once only via
+the fired ledger, and a running timer arms the RTC wake like an
+alarm. While the daemon runs the in-app ring stays silent (no
+double ring) and the Timer pane copy states which behaviour is
+live; without the daemon the old honest copy applies. Verified:
+daemon logic test ALL PASS incl. new scenario 8 (background fire
++ dismiss-only notification, no refire across restart, stale and
+paused timers silent), timer-state harness 12/12, qmllint parses
+(missing-module warnings only). Still missing: per-day sleep
+schedules, Sleep Focus integration, stopwatch/timer in menu bar.
