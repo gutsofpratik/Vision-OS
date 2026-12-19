@@ -179,6 +179,9 @@ GlassWindow {
     property var hiddenColors: ({})
     property string query: ""
     property string editingId: ""
+    // Zone the edited event was created in ("" = local/floating);
+    // times shown are local, the zone round-trips on save/sync.
+    property string editingTzid: ""
     property string editorColor: "blue"
     property bool editorAllDay: false
     property string pendingDeleteId: ""
@@ -427,6 +430,7 @@ GlassWindow {
         win.resetRepeat()
         win.syncRepeatFields()
         win.editingId = ""
+        win.editingTzid = ""
         win.editorColor = "blue"
         win.editorAllDay = !time
         win.editingSpanDays = 0
@@ -450,6 +454,7 @@ GlassWindow {
         // edit themselves. A later occurrence defaults to editing
         // only that occurrence (scope picker can widen it).
         win.editingId = ev.isOverride ? ev.id : (ev.seriesId || ev.id)
+        win.editingTzid = ev.tzid || ""
         win.editorColor = ev.color || "blue"
         win.editorAllDay = !ev.time
         win.applyRRule(ev)
@@ -2485,6 +2490,20 @@ GlassWindow {
                                 : win.editingOccurrenceDate
                             evEndDate.text = Calendar.addDays(
                                 evDate.text, win.editingSpanDays) } } } }
+            Row { width: parent.width; spacing: 10
+                  visible: win.editingTzid.length > 0
+                Text { width: 44; height: 26
+                    verticalAlignment: Text.AlignVCenter
+                    text: qsTr("Zone"); color: Theme.text
+                    font.family: Theme.font
+                    font.pixelSize: Theme.fontSize }
+                Text { width: parent.width - 54; height: 26
+                    verticalAlignment: Text.AlignVCenter
+                    wrapMode: Text.Wrap
+                    text: qsTr("%1 — times shown in your local time")
+                          .arg(win.editingTzid)
+                    color: Theme.muted; font.family: Theme.font
+                    font.pixelSize: Theme.caption } }
             Column { width: parent.width; spacing: 6
                 Row { width: parent.width; spacing: 10
                     Text { width: 44; height: 26
