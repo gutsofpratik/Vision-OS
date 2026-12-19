@@ -36,7 +36,12 @@ GlassWindow {
             { label: qsTr("Paste"), action: "app:paste" },
             { label: qsTr("Select All"), action: "app:select-all" },
             { sep: true },
-            { label: qsTr("Dictate"), action: "app:dictate" } ] },
+            { label: qsTr("Dictate"), action: "app:dictate" },
+            { sep: true },
+            { label: qsTr("Copy Translation"), action: "app:copy-translation" },
+            { label: qsTr("Copy Both"), action: "app:copy-both" },
+            { label: qsTr("Favourite Translation"), action: "app:favourite" },
+            { label: qsTr("Clear Input"), action: "app:clear-input" } ] },
         { title: qsTr("View"), items: [
             { label: qsTr("Swap Languages"), action: "app:swap" },
             { sep: true },
@@ -60,6 +65,10 @@ GlassWindow {
         else if (actionId === "listen-source") win.listenSource()
         else if (actionId === "listen-target") win.listenTarget()
         else if (actionId === "stop-speaking") Translator.stopSpeaking()
+        else if (actionId === "copy-translation") win.copyResult()
+        else if (actionId === "copy-both") win.copyBoth()
+        else if (actionId === "favourite") win.toggleFav()
+        else if (actionId === "clear-input") win.clearInput()
     }
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
@@ -68,8 +77,13 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
-        if (Translator.screenshotDemo())
-            input.text = "Good morning friend, thank you very much"
+        // Reopen with the language pair last used (persisted in
+        // the backend); screenshot seed keeps en->hi below.
+        win.fromLang = Translator.savedFromLang
+        win.toLang = Translator.savedToLang
+        if (Translator.screenshotDemo()) {
+            win.fromLang = "en"; win.toLang = "hi"
+            input.text = "Good morning friend, thank you very much" }
         // Cursor blink starves grabToImage in offscreen screenshot QA.
         if (!Translator.screenshotMode()) input.forceActiveFocus()
     }
@@ -85,6 +99,11 @@ GlassWindow {
     property var suggestions: []
     property var unknownFixes: [] // [{source, word, gloss}] did-you-mean
     property var dictResults: [] // dictionary browser rows
+    property var wordBreakdown: [] // per-word source->target rows
+    property var numberWords: [] // spoken forms of digit tokens
+    property string sourceRoman: "" // romanisation of the source
+    property string detectedLang: "" // heuristic guess, offered only
+    property string sideFilter: "" // history/favourites search
     property string dictQuery: ""
     property string sideTab: "history"
     property bool copied: false
@@ -103,6 +122,11 @@ GlassWindow {
     function run() {
         var r = Translator.translateEx(input.text, win.fromLang, win.toLang)
         win.result = r.result; win.roman = r.roman
+        win.sourceRoman = r.sourceRoman || ""
+        win.wordBreakdown = r.words || []
+        win.numberWords = r.numberWords || []
+        var det = Translator.detectLanguage(input.text)
+        win.detectedLang = det.confident ? det.lang : ""
         win.known = r.known; win.total = r.total
         win.derived = r.derived || 0
         var parts = []
@@ -168,15 +192,16 @@ GlassWindow {
     }
     function setFrom(code) {
         if (code === win.toLang) win.toLang = win.fromLang
-        win.fromLang = code; win.run(); win.fadeResult()
+        win.fromLang = code; win.persistPair(); win.run(); win.fadeResult()
     }
     function setTo(code) {
         if (code === win.fromLang) win.fromLang = win.toLang
-        win.toLang = code; win.run(); win.fadeResult()
+        win.toLang = code; win.persistPair(); win.run(); win.fadeResult()
     }
     function swap() {
         win.swapRot += 180
         var t = win.fromLang; win.fromLang = win.toLang; win.toLang = t
+        win.persistPair()
         if (win.result.length > 0)
             input.text = win.result.replace(/\[\?([^\]]+)\]/g, "$1")
         win.run(); input.forceActiveFocus()
@@ -218,7 +243,47 @@ GlassWindow {
     }
     function restore(entry) {
         win.fromLang = entry.from; win.toLang = entry.to
+        win.persistPair()
         input.text = entry.source; win.run(); input.forceActiveFocus()
+    }
+    function persistPair() {
+        Translator.setLanguagePair(win.fromLang, win.toLang)
+    }
+    function copyResult() {
+        if (win.result.length === 0) return
+        Translator.copyText(win.result)
+        win.copied = true; copiedTimer.restart()
+    }
+    function copyBoth() {
+        var block = Translator.shareText(input.text.trim(), win.result,
+                                         win.fromLang, win.toLang,
+                                         win.roman)
+        if (block.length > 0) Translator.copyText(block)
+    }
+    function toggleFav() {
+        if (input.text.trim().length === 0 || win.known === 0) return
+        Translator.toggleFavourite(input.text.trim(), win.result,
+                                   win.fromLang, win.toLang)
+    }
+    function clearInput() {
+        input.text = ""; win.run(); input.forceActiveFocus()
+    }
+    // Sidebar rows with their original index, so removing a
+    // filtered row removes the right entry.
+    function filteredSide() {
+        var rows = win.sideTab === "history" ? Translator.history
+                                             : Translator.favourites
+        var q = win.sideFilter.trim().toLowerCase()
+        var out = []
+        for (var i = 0; i < rows.length; ++i) {
+            if (q.length > 0
+                && rows[i].source.toLowerCase().indexOf(q) < 0
+                && rows[i].target.toLowerCase().indexOf(q) < 0) continue
+            out.push({ source: rows[i].source, target: rows[i].target,
+                       from: rows[i].from, to: rows[i].to,
+                       at: rows[i].at || 0, origIndex: i })
+        }
+        return out
     }
     Timer { id: historyTimer; interval: 1400
             onTriggered: Translator.recordHistory(input.text.trim(), win.result,
@@ -383,6 +448,26 @@ GlassWindow {
                                              (parent.width - 56) / 2)
                             options: win.langOptions; value: win.toLang
                             onChanged: function(v) { win.setTo(v) } } }
+                    // Recent language pairs (persisted), one tap
+                    // back; the current pair is not repeated.
+                    Flow { width: parent.width; spacing: 8
+                           visible: Translator.recentPairs.length > 1
+                        Text { text: qsTr("Recent"); color: Theme.muted
+                               font.family: Theme.font; font.pixelSize: Theme.callout
+                               height: 30
+                               verticalAlignment: Text.AlignVCenter }
+                        Repeater { model: Translator.recentPairs
+                            Chip { required property var modelData
+                                   visible: !(modelData.from === win.fromLang
+                                              && modelData.to === win.toLang)
+                                   label: win.langName(modelData.from) + " → "
+                                          + win.langName(modelData.to)
+                                   onTapped: {
+                                       win.fromLang = modelData.from
+                                       win.toLang = modelData.to
+                                       win.persistPair(); win.run()
+                                       win.fadeResult()
+                                       input.forceActiveFocus() } } } }
                     // panes as grouped inset cards
                     Row { id: paneRow; width: parent.width; spacing: 12
                           height: Math.max(258, sourceCol.implicitHeight + 32,
@@ -423,10 +508,14 @@ GlassWindow {
                                         GlassIconButton { icon: "paste"
                                             label: qsTr("Paste")
                                             onClicked: { input.text = Translator.clipboardText(); win.run() } }
+                                        GlassIconButton { icon: "copy"
+                                            label: qsTr("Copy source")
+                                            enabled: input.text.trim().length > 0
+                                            onClicked: Translator.copyText(input.text) }
                                         GlassIconButton { icon: "x"
                                             label: qsTr("Clear")
                                             enabled: input.text.length > 0
-                                            onClicked: { input.text = ""; win.run(); input.forceActiveFocus() } } } }
+                                            onClicked: win.clearInput() } } }
                                 // Same height as the result pane so
                                 // the two cards' text baselines align.
                                 Item { width: parent.width; height: 124
@@ -445,7 +534,8 @@ GlassWindow {
                                                selectionColor: Theme.selection
                                                selectedTextColor: Theme.text
                                                Accessible.role: Accessible.EditableText
-                                               Accessible.name: qsTr("Source text")
+                                               Accessible.name: qsTr("Text to translate from %1")
+                                                   .arg(win.langName(win.fromLang))
                                                cursorDelegate: Rectangle {
                                                    width: 2; color: Theme.accent
                                                    visible: input.activeFocus }
@@ -457,7 +547,7 @@ GlassWindow {
                                                    else if (r.y + r.height > inputFlick.contentY + inputFlick.height)
                                                        inputFlick.contentY = r.y + r.height - inputFlick.height + 8
                                                }
-                                               Keys.onEscapePressed: { input.text = ""; win.run() } } }
+                                               Keys.onEscapePressed: win.clearInput() } }
                                     Text { visible: input.text.length === 0
                                            width: parent.width
                                            wrapMode: Text.Wrap
@@ -466,11 +556,32 @@ GlassWindow {
                                                : "मराठी शब्द लिहा… (romanised works too)"
                                            color: Theme.muted; font.family: Theme.font; font.pixelSize: 20
                                            lineHeight: 1.3 } }
+                                // Romanisation of the source itself
+                                // (stored forms only), when the
+                                // source is Hindi/Marathi.
+                                Text { width: parent.width; elide: Text.ElideRight
+                                       visible: win.sourceRoman.length > 0
+                                                && win.fromLang !== "en"
+                                       text: win.sourceRoman; color: Theme.accent
+                                       font.family: Theme.font; font.pixelSize: 14
+                                       font.italic: true }
+                                // Language guess is offered, never
+                                // applied on its own.
+                                Flow { width: parent.width; spacing: 8
+                                       visible: win.detectedLang.length > 0
+                                                && win.detectedLang !== win.fromLang
+                                                && input.text.trim().length > 0
+                                    Chip { label: qsTr("Looks like %1 — use as source")
+                                               .arg(win.langName(win.detectedLang))
+                                           onTapped: win.setFrom(win.detectedLang) } }
                                 // Wraps at narrow widths instead of
                                 // squeezing the buttons off the pane.
                                 Flow { width: parent.width; spacing: 8
                                     Text { id: charCount
-                                           text: qsTr("%1 characters").arg(input.text.length)
+                                           text: qsTr("%1 characters · %2 words")
+                                               .arg(input.text.length)
+                                               .arg(input.text.trim().length === 0 ? 0
+                                                    : input.text.trim().split(/\s+/).length)
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.subhead
                                            height: 30
@@ -558,14 +669,16 @@ GlassWindow {
                                                    : qsTr("Favourite")
                                             selected: win.isFav(input.text.trim())
                                             enabled: input.text.trim().length > 0 && win.known > 0
-                                            onClicked: Translator.toggleFavourite(input.text.trim(),
-                                                win.result, win.fromLang, win.toLang) }
+                                            onClicked: win.toggleFav() }
                                         GlassIconButton {
                                             icon: win.copied ? "check" : "copy"
                                             label: win.copied ? qsTr("Copied") : qsTr("Copy")
                                             enabled: win.result.length > 0
-                                            onClicked: { Translator.copyText(win.result)
-                                                         win.copied = true; copiedTimer.restart() } } } }
+                                            onClicked: win.copyResult() }
+                                        GlassIconButton { icon: "share"
+                                            label: qsTr("Copy both")
+                                            enabled: win.result.length > 0
+                                            onClicked: win.copyBoth() } } } }
                                 Item { id: resultPane
                                        width: parent.width; height: 124
                                     NumberAnimation { id: resultFade
@@ -582,6 +695,9 @@ GlassWindow {
                                                height: Math.max(parent.height,
                                                    implicitHeight)
                                                readOnly: true
+                                               Accessible.role: Accessible.StaticText
+                                               Accessible.name: win.result
+                                               Accessible.description: win.roman
                                                selectByMouse: true; textFormat: TextEdit.RichText
                                                text: win.resultRich
                                                lineHeight: 1.3
@@ -631,9 +747,45 @@ GlassWindow {
                                                       : "")
                                                color: Theme.text; font.family: Theme.font
                                                font.pixelSize: Theme.subhead } }
+                                    Repeater { model: win.numberWords
+                                        Chip { required property var modelData
+                                               label: String(modelData.value)
+                                               sub: modelData.word
+                                                    + (modelData.roman.length
+                                                       ? " · " + modelData.roman : "")
+                                               Accessible.description: qsTr("%1 is %2. Press to copy.")
+                                                   .arg(modelData.value).arg(modelData.word)
+                                               onTapped: Translator.copyText(modelData.word) } }
                                     GlassButton { label: qsTr("Copy roman")
                                         visible: win.roman.length > 0 && win.toLang !== "en"
                                         onClicked: Translator.copyText(win.roman) } } } } }
+                    // Word-by-word breakdown: tap a row to copy
+                    // that gloss; unknown words say so.
+                    Column { width: parent.width; spacing: 8
+                             visible: win.wordBreakdown.length > 0
+                        SectionLabel { text: qsTr("Word by word") }
+                        Flow { width: parent.width; spacing: 8
+                            Repeater { model: win.wordBreakdown
+                                Chip { required property var modelData
+                                       label: modelData.source
+                                       sub: modelData.known
+                                            ? modelData.target
+                                              + (modelData.derived
+                                                 ? qsTr(" · via %1").arg(modelData.root || "")
+                                                 : "")
+                                              + (modelData.roman && win.toLang !== "en"
+                                                 ? " · " + modelData.roman : "")
+                                            : qsTr("unknown")
+                                       Accessible.description: modelData.known
+                                           ? qsTr("%1: %2. Press to copy.")
+                                                 .arg(modelData.source)
+                                                 .arg(modelData.target)
+                                           : qsTr("%1 is not in the dictionary.")
+                                                 .arg(modelData.source)
+                                       onTapped: {
+                                           if (modelData.known)
+                                               Translator.copyText(
+                                                   modelData.target) } } } } }
                     // suggestions
                     Flow { width: parent.width; spacing: 8
                           visible: height > 1; clip: true
@@ -678,16 +830,26 @@ GlassWindow {
                                    sub: modelData.gloss
                                    onTapped: win.applyFix(modelData.source,
                                                           modelData.word) } } }
-                    // phrasebook
+                    // phrasebook, grouped by situation; every
+                    // phrase is a real dictionary entry
                     Column { width: parent.width; spacing: 8
                         SectionLabel { text: qsTr("Phrasebook") }
-                        Flow { width: parent.width; spacing: 8
-                            Repeater { model: Translator.phrasebook()
-                                Chip { required property string modelData; label: modelData
-                                       onTapped: { win.fromLang = "en"
-                                                   if (win.toLang === "en") win.toLang = "hi"
-                                                   input.text = modelData; win.run()
-                                                   input.forceActiveFocus() } } } } }
+                        Repeater { model: Translator.phrasebookCategories()
+                            Column { required property var modelData
+                                     width: parent.width; spacing: 6
+                                Text { text: modelData.category
+                                       color: Theme.muted; font.family: Theme.font
+                                       font.pixelSize: Theme.subhead
+                                       font.weight: Font.DemiBold }
+                                Flow { width: parent.width; spacing: 8
+                                    Repeater { model: modelData.phrases
+                                        Chip { required property string modelData
+                                               label: modelData
+                                               onTapped: { win.fromLang = "en"
+                                                           if (win.toLang === "en") win.toLang = "hi"
+                                                           win.persistPair()
+                                                           input.text = modelData; win.run()
+                                                           input.forceActiveFocus() } } } } } }
                     // Dictionary browser: search every stored entry
                     // by English, Hindi, Marathi or romanisation;
                     // tapping a result loads it into the source
@@ -726,6 +888,7 @@ GlassWindow {
                                        onTapped: {
                                            win.fromLang = "en"
                                            if (win.toLang === "en") win.toLang = "hi"
+                                           win.persistPair()
                                            input.text = modelData.en
                                            win.run(); input.forceActiveFocus()
                                        } } } } }
@@ -734,10 +897,14 @@ GlassWindow {
                         GlassIcon { name: "warning"; width: 15; height: 15
                                     color: Theme.danger
                                     anchors.verticalCenter: parent.verticalCenter }
-                        Text { width: parent.width - 21; wrapMode: Text.Wrap
+                        Text { width: parent.width - 57; wrapMode: Text.Wrap
                                color: Theme.danger; font.family: Theme.font
                                font.pixelSize: Theme.subhead
-                               text: Translator.error } }
+                               text: Translator.error }
+                        GlassIconButton { icon: "x"
+                            label: qsTr("Dismiss error")
+                            anchors.verticalCenter: parent.verticalCenter
+                            onClicked: Translator.clearError() } }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.subhead
@@ -748,6 +915,7 @@ GlassWindow {
                                  + " " + (Translator.ocrAvailable
                                      ? qsTr("From image reads text from a still image with tesseract in the source language; Hindi and Marathi need their language data installed.")
                                      : qsTr("Reading text from an image needs tesseract, which is not installed."))
+                                 + " " + qsTr("The language pair is remembered, a likely source language is offered (never switched for you), and numbers show their spoken form where the dictionary knows it.")
                                  + " " + (Translator.dictationAvailable
                                      ? qsTr("Dictate records the microphone and transcribes on this device with whisper; Hindi and Marathi need a multilingual model, and recording stops by itself after a minute.")
                                      : qsTr("Dictation needs pw-record, whisper-cli and a ggml speech model, which are not all installed.")) }
@@ -781,10 +949,13 @@ GlassWindow {
                                width: Math.max(0, sideHead.width - sideSeg.width
                                                - clearGroup.width - 16) }
                         GlassGroup { id: clearGroup
-                            visible: win.sideTab === "history"
                             GlassIconButton { icon: "trash"
-                                label: qsTr("Clear history")
-                                enabled: Translator.history.length > 0
+                                label: win.sideTab === "history"
+                                       ? qsTr("Clear history")
+                                       : qsTr("Clear favourites")
+                                enabled: (win.sideTab === "history"
+                                          ? Translator.history.length
+                                          : Translator.favourites.length) > 0
                                 onClicked: clearDialog.open() } } }
                     Text { width: parent.width; leftPadding: 4
                            elide: Text.ElideRight
@@ -795,14 +966,25 @@ GlassWindow {
                                      .arg(Translator.history.length)
                                : qsTr("%1 favourite(s) kept on this device")
                                      .arg(Translator.favourites.length) }
-                    Item { width: parent.width; height: parent.height - 78
+                    GlassTextField { id: sideFilterField; width: parent.width
+                        placeholder: win.sideTab === "history"
+                                     ? qsTr("Search history…")
+                                     : qsTr("Search favourites…")
+                        Accessible.name: placeholder
+                        onTextChanged: win.sideFilter = text
+                        Keys.onEscapePressed: text = "" }
+                    Item { width: parent.width; height: parent.height - 118
                         EmptyState { anchors.centerIn: parent; width: parent.width
-                            visible: (win.sideTab === "history" ? Translator.history.length
-                                                                : Translator.favourites.length) === 0
-                            icon: win.sideTab === "history" ? "clock" : "star"
-                            title: win.sideTab === "history" ? qsTr("No history yet")
-                                                             : qsTr("No favourites yet")
-                            detail: win.sideTab === "history"
+                            visible: sideList.count === 0
+                            icon: win.sideFilter.trim().length > 0 ? "search"
+                                  : win.sideTab === "history" ? "clock" : "star"
+                            title: win.sideFilter.trim().length > 0
+                                   ? qsTr("No matches")
+                                   : win.sideTab === "history" ? qsTr("No history yet")
+                                                               : qsTr("No favourites yet")
+                            detail: win.sideFilter.trim().length > 0
+                                ? qsTr("Nothing here matches that search.")
+                                : win.sideTab === "history"
                                 ? qsTr("Translations you pause on are kept here.")
                                 : qsTr("Tap the star on a translation to keep it here.") }
                         NumberAnimation { id: sideFade; target: sideList
@@ -821,8 +1003,7 @@ GlassWindow {
                                    displaced: Transition { NumberAnimation {
                                        property: "y"; duration: Theme.springMs
                                        easing.type: Easing.OutCubic } }
-                                   model: win.sideTab === "history" ? Translator.history
-                                                                    : Translator.favourites
+                                   model: win.filteredSide()
                             delegate: Rectangle {
                                 id: sideRow
                                 required property var modelData
@@ -851,8 +1032,8 @@ GlassWindow {
                                     if (it) it.forceActiveFocus() }
                                 Keys.onDeletePressed:
                                     win.sideTab === "history"
-                                    ? Translator.removeHistory(sideRow.index)
-                                    : Translator.removeFavourite(sideRow.index)
+                                    ? Translator.removeHistory(sideRow.modelData.origIndex)
+                                    : Translator.removeFavourite(sideRow.modelData.origIndex)
                                 scale: sideArea.pressed
                                        && !Theme.reduceMotion
                                        ? 0.99 : 1
@@ -887,6 +1068,11 @@ GlassWindow {
                                            font.family: Theme.font; font.pixelSize: Theme.callout }
                                     Text { text: win.langName(sideRow.modelData.from) + " · "
                                                + win.langName(sideRow.modelData.to)
+                                               + (sideRow.modelData.at > 0
+                                                  ? " · " + Qt.formatDateTime(
+                                                        new Date(sideRow.modelData.at),
+                                                        "d MMM, h:mm")
+                                                  : "")
                                            color: Theme.muted; font.family: Theme.font
                                            font.pixelSize: Theme.caption } }
                                 GlassIconButton {
@@ -903,19 +1089,28 @@ GlassWindow {
                                     Behavior on opacity { NumberAnimation {
                                         duration: Theme.fadeMs } }
                                     onClicked: win.sideTab === "history"
-                                        ? Translator.removeHistory(sideRow.index)
-                                        : Translator.removeFavourite(sideRow.index) }
+                                        ? Translator.removeHistory(sideRow.modelData.origIndex)
+                                        : Translator.removeFavourite(sideRow.modelData.origIndex) }
                                 MouseArea { id: sideArea; anchors.fill: parent
                                             hoverEnabled: true; z: -1
                                             onClicked: win.restore(sideRow.modelData) } } } } }
             } }
     }
     GlassDialog { id: clearDialog; destructive: true; glyph: "!"
-                  title: qsTr("Clear history?")
-                  message: qsTr("All %1 kept translation(s) will be removed from this device. Favourites are not affected.")
-                               .arg(Translator.history.length)
-                  confirmLabel: qsTr("Clear History")
-                  onConfirmed: Translator.clearHistory() }
+                  title: win.sideTab === "history"
+                         ? qsTr("Clear history?")
+                         : qsTr("Clear favourites?")
+                  message: win.sideTab === "history"
+                      ? qsTr("All %1 kept translation(s) will be removed from this device. Favourites are not affected.")
+                            .arg(Translator.history.length)
+                      : qsTr("All %1 favourite(s) will be removed from this device. History is not affected.")
+                            .arg(Translator.favourites.length)
+                  confirmLabel: win.sideTab === "history"
+                                ? qsTr("Clear History")
+                                : qsTr("Clear Favourites")
+                  onConfirmed: win.sideTab === "history"
+                               ? Translator.clearHistory()
+                               : Translator.clearFavourites() }
     // Image OCR picker; the read itself runs in the backend and
     // lands via onOcrFinished below, in the language it was read
     // as (the source picker follows if it changed mid-read).
@@ -928,7 +1123,7 @@ GlassWindow {
     Connections { target: Translator
                   function onOcrFinished(text, lang) {
                       if (lang === win.toLang) win.toLang = win.fromLang
-                      win.fromLang = lang
+                      win.fromLang = lang; win.persistPair()
                       input.text = text
                       win.run(); input.forceActiveFocus()
                   }
@@ -938,7 +1133,7 @@ GlassWindow {
                   // if it changed while recording.
                   function onDictationFinished(text, lang) {
                       if (lang === win.toLang) win.toLang = win.fromLang
-                      win.fromLang = lang
+                      win.fromLang = lang; win.persistPair()
                       var existing = input.text.replace(/\s+$/, "")
                       input.text = existing.length > 0
                           ? existing + " " + text : text
@@ -948,4 +1143,9 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+L"; onActivated: input.forceActiveFocus() }
     Shortcut { sequence: "Ctrl+O"; onActivated: imageDialog.open() }
     Shortcut { sequence: "Ctrl+Shift+D"; onActivated: win.dictate() }
+    Shortcut { sequence: "Ctrl+Shift+C"; onActivated: win.copyResult() }
+    Shortcut { sequence: "Ctrl+Shift+F"; onActivated: win.toggleFav() }
+    Shortcut { sequence: "Ctrl+Shift+L"; onActivated: win.listenTarget() }
+    Shortcut { sequence: "Ctrl+Shift+Backspace"
+               onActivated: win.clearInput() }
 }

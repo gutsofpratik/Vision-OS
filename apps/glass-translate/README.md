@@ -3,7 +3,7 @@
 macOS-first: unified toolbar + traffic lights, 13px chrome density,
 glass chrome via `glass-ui`, original icon (owned by icon team).
 
-- **Offline dictionary**: 354 hand-authored entries (words + phrases)
+- **Offline dictionary**: 422 hand-authored entries (words + phrases)
   across English / Hindi / Marathi. Longest-phrase matching first
   ("good morning", "how are you", "i do not understand"), then word by
   word. This is dictionary lookup, **not** sentence machine translation —
@@ -240,3 +240,52 @@ qmllint shows no syntax errors, only the unresolved-GlassUI
 class present at HEAD when the module is not built locally.
 Live keyboard traversal and narrow-window layout in a real
 session still owed.
+
+Depth batch (Dec 19, 2026): the previous dictionary-browser
+commit had accidentally deleted the whole source-pane body
+(input, clear, character count, Dictate/From-image buttons and
+the image DropArea) while leaving every reference to `input` in
+place — the window could not load. That body is restored, with
+copy-source, word count, source romanisation and a dismissible
+error line. On top of it: dictionary 354 → 422 entries (months,
+13–19 and the remaining tens, travel/emergency/food/time
+phrases, everyday words; phrase matching now reaches six-word
+phrases like "can you help me"); categorised phrasebook
+(Everyday/Travel/Emergency/Food/Time, every phrase a real entry,
+harness-checked en→hi and en→mr); language-pair persistence
+with a recent-pairs row (QSettings, validated, max 5);
+heuristic language detection from script + dictionary hits +
+characteristic function words (है/नहीं vs आहे/नाही, romanised
+too) offered as a chip and never auto-applied — bare "namaste"
+is honestly ambiguous and guesses nothing; spoken number forms
+for digit tokens (exact 0–20/tens table plus hundred/thousand
+compounds, दोनशे fused Marathi hundreds; 25 and friends return
+unknown rather than an invented form, and the digit in the
+result never changes); time/date/money/percent tokens
+(5:30, 19/12/2026, ₹500, 50%) pass through known; Devanagari
+danda and curly quotes are edge punctuation; hyphenated
+compounds gloss per part only when every part is known;
+possessives match via root (friend's → friend); there's/here's/
+who's and will-contractions expand; English "I" capitalises
+mid-sentence; word-by-word breakdown chips (tap copies the
+gloss, unknown labelled); copy-both share block with roman
+line; history dedupes to the top with timestamps (old entries
+show no date), favourites timestamped/capped/clearable with
+confirm, both sidebar lists searchable (removing a filtered
+row removes the right entry); suggestions deduped and
+shortest-first; dictionary search matches compound queries
+(thankyou → thank you); shortcuts Ctrl+Shift+C/F/L/Backspace
+plus Edit-menu entries. Still missing: sentence MT, live
+camera capture; detection is a dictionary heuristic, not a
+language model, and number forms stop where the table does.
+Harness: tests/run-translate-test.sh now 172 checks (45 new:
+dictionary/phrasebook completeness, detection incl. ambiguity,
+number forms and refusals, numeric tokens, danda/curly-quote
+punctuation, hyphen/possessive/contraction handling, source
+romanisation, share block, pair persistence across instances,
+history dedupe/timestamps, favourites clear, suggestion
+dedupe/order, compound dictionary search, error dismiss) —
+PASS 172/172 here; qmllint parses (HEAD failed with a syntax
+error from the deleted pane) with only the unresolved-module
+warning class present when GlassUI is not built locally.
+Live window/keyboard traversal in a real session still owed.

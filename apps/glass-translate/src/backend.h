@@ -54,6 +54,13 @@ class TranslateBackend : public QObject {
     // state, never a pretend listening indicator.
     Q_PROPERTY(QString dictationState READ dictationState
                NOTIFY dictationChanged)
+    // Last language pair the user chose, persisted in QSettings
+    // so the window reopens the way it was left; recentPairs is
+    // the same idea for the last few pairs ({from,to}, newest
+    // first, max 5) for one-tap switching back.
+    Q_PROPERTY(QString savedFromLang READ savedFromLang NOTIFY changed)
+    Q_PROPERTY(QString savedToLang READ savedToLang NOTIFY changed)
+    Q_PROPERTY(QVariantList recentPairs READ recentPairs NOTIFY changed)
 public:
     explicit TranslateBackend(QObject* parent = nullptr);
     ~TranslateBackend() override;
@@ -103,6 +110,40 @@ public:
     // returns nothing — entries are never invented.
     Q_INVOKABLE QVariant searchDictionary(const QString& query) const;
     Q_INVOKABLE QStringList phrasebook() const;
+    // Phrasebook grouped for browsing: [{category, phrases}].
+    // Every phrase is a real dictionary entry (the harness
+    // checks each one translates fully known en->hi and en->mr).
+    Q_INVOKABLE QVariant phrasebookCategories() const;
+    QString savedFromLang() const { return m_savedFrom; }
+    QString savedToLang() const { return m_savedTo; }
+    QVariantList recentPairs() const { return m_recentPairs; }
+    // Remember a language pair (validated: en/hi/mr, distinct).
+    // Also moves the pair to the front of recentPairs.
+    Q_INVOKABLE bool setLanguagePair(const QString& from,
+                                     const QString& to);
+    // Heuristic language guess for typed/pasted text, from
+    // script plus dictionary hits and characteristic function
+    // words (है/नहीं vs आहे/नाही, hai/nahin vs aahe/naahi).
+    // Returns {lang, script, score, runnerUp, confident};
+    // lang is "" when nothing recognisable is present or the
+    // top two tie (e.g. bare "namaste" is Hindi and Marathi).
+    // A guess is only ever offered in the UI, never auto-applied.
+    Q_INVOKABLE QVariant detectLanguage(const QString& text) const;
+    // Spoken form of an integer the dictionary honestly knows:
+    // exact table 0-20 and the tens, plus hundred/thousand
+    // compounds. Returns {value, word, roman, known}; known is
+    // false outside that range — no form is invented.
+    Q_INVOKABLE QVariant numberWord(qint64 value,
+                                    const QString& lang) const;
+    // Plain-text share block ("English: ...\nHindi: ...",
+    // roman line only when known). Empty when either side is.
+    Q_INVOKABLE QString shareText(const QString& source,
+                                  const QString& target,
+                                  const QString& from,
+                                  const QString& to,
+                                  const QString& roman) const;
+    Q_INVOKABLE void clearError();
+    Q_INVOKABLE void clearFavourites();
     Q_INVOKABLE void recordHistory(const QString& source, const QString& target,
                                    const QString& from, const QString& to);
     Q_INVOKABLE void clearHistory();
@@ -176,6 +217,9 @@ private:
     QString m_error;
     QVariantList m_history;     // {source,target,from,to}, newest first
     QVariantList m_favourites;  // same shape
+    QString m_savedFrom = QStringLiteral("en");
+    QString m_savedTo = QStringLiteral("hi");
+    QVariantList m_recentPairs; // {from,to}, newest first
     QProcess* m_speech = nullptr;
     QString m_speechTool;       // executable path of m_speech
     QString m_speakingSide;

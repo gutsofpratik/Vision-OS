@@ -21,6 +21,7 @@
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
+#include <QSet>
 #include <QSettings>
 #include <QTemporaryDir>
 #include <QThread>
@@ -57,7 +58,7 @@ int main(int argc, char** argv) {
     app.setApplicationName(QStringLiteral("glass-translate-test"));
     TranslateBackend b;
 
-    check(b.entryCount() >= 354, "dictionary grew past 332 entries");
+    check(b.entryCount() >= 422, "dictionary grew past 422 entries");
 
     auto r = tr(b, "good morning friend", "en", "hi");
     check(r.value("known").toInt() == 2
@@ -918,6 +919,230 @@ int main(int argc, char** argv) {
               && hits.first().toMap().value("mr").toString()
                      == QString::fromUtf8("मित्र"),
           "dictionary search: row carries hi and mr glosses");
+
+
+    // --- Depth batch: dictionary, detection, numbers, pairs ---
+    r = tr(b, "january", "en", "mr");
+    check(r.value("result").toString()
+              == QString::fromUtf8("जानेवारी"),
+          "months: january in Marathi");
+    r = tr(b, "can you help me", "en", "hi");
+    check(r.value("known").toInt() == 1 && r.value("total").toInt() == 1,
+          "five-word phrase matches whole");
+    r = tr(b, "i do not speak hindi", "en", "mr");
+    check(r.value("known").toInt() == 1
+              && r.value("result").toString().contains(
+                     QString::fromUtf8("बोलत नाही")),
+          "i do not speak hindi in Marathi");
+    {
+        const QVariantList cats = b.phrasebookCategories().toList();
+        bool allKnown = cats.size() == 5;
+        int phraseTotal = 0;
+        for (const QVariant& c : cats) {
+            for (const QString& phrase
+                 : c.toMap().value("phrases").toStringList()) {
+                ++phraseTotal;
+                for (const char* to : {"hi", "mr"}) {
+                    QVariantMap pr = b.translateEx(
+                        phrase, QStringLiteral("en"),
+                        QString::fromLatin1(to)).toMap();
+                    if (pr.value("known").toInt()
+                        != pr.value("total").toInt())
+                        allKnown = false;
+                }
+            }
+        }
+        check(allKnown && phraseTotal >= 45,
+              "every phrasebook phrase is a real entry en->hi/mr");
+        check(b.phrasebook().size() == phraseTotal,
+              "phrasebook() flattens the categories");
+    }
+    auto detect = [&b](const char* text) {
+        return b.detectLanguage(QString::fromUtf8(text)).toMap();
+    };
+    check(detect("hello friend thank you").value("lang").toString()
+              == QStringLiteral("en"),
+          "detect: English");
+    check(detect("आप कैसे हैं").value("lang").toString()
+              == QStringLiteral("hi"),
+          "detect: Devanagari Hindi");
+    check(detect("तुम्ही कसे आहात").value("lang").toString()
+              == QStringLiteral("mr"),
+          "detect: Devanagari Marathi");
+    check(detect("malaa madat karaa").value("lang").toString()
+              == QStringLiteral("mr"),
+          "detect: romanised Marathi");
+    check(detect("mujhe madad chaahiye").value("lang").toString()
+              == QStringLiteral("hi"),
+          "detect: romanised Hindi");
+    check(detect("namaste").value("lang").toString().isEmpty()
+              && !detect("namaste").value("confident").toBool(),
+          "detect: bare namaste is honestly ambiguous");
+    check(detect("42").value("lang").toString().isEmpty()
+              && detect("").value("script").toString()
+                     == QStringLiteral("none"),
+          "detect: numbers/empty guess nothing");
+    auto num = [&b](qint64 v, const char* lang) {
+        return b.numberWord(v, QString::fromLatin1(lang)).toMap();
+    };
+    check(num(5, "mr").value("word").toString()
+                  == QString::fromUtf8("पाच")
+              && num(5, "mr").value("roman").toString()
+                     == QStringLiteral("paach"),
+          "numberWord: 5 in Marathi");
+    check(num(200, "mr").value("word").toString()
+              == QString::fromUtf8("दोनशे"),
+          "numberWord: fused Marathi hundred");
+    check(num(200, "hi").value("word").toString()
+              == QString::fromUtf8("दो सौ"),
+          "numberWord: composed Hindi hundred");
+    check(num(10000, "en").value("word").toString()
+              == QStringLiteral("ten thousand"),
+          "numberWord: ten thousand");
+    check(!num(25, "hi").value("known").toBool()
+              && !num(-3, "en").value("known").toBool()
+              && !num(5, "fr").value("known").toBool(),
+          "numberWord: unknown forms are not invented");
+    r = tr(b, "5 books", "en", "mr");
+    check(r.value("numberWords").toList().size() == 1
+              && r.value("numberWords").toList().first().toMap()
+                         .value("word").toString()
+                     == QString::fromUtf8("पाच")
+              && r.value("roman").toString().startsWith(
+                     QStringLiteral("paach")),
+          "digit token carries spoken form, digit unchanged");
+    for (const char* tok : {"5:30", "19/12/2026", "50%"}) {
+        r = tr(b, tok, "en", "hi");
+        check(r.value("known").toInt() == 1
+                  && r.value("total").toInt() == 1,
+              "time/date/percent token passes through known");
+    }
+    r = tr(b, "₹500", "en", "mr");
+    check(r.value("known").toInt() == 1, "money token passes through");
+    r = tr(b, "नमस्ते।", "hi", "en");
+    check(r.value("known").toInt() == 1
+              && r.value("result").toString().startsWith(
+                     QStringLiteral("Hello")),
+          "Devanagari danda is edge punctuation");
+    r = tr(b, "“hello”", "en", "hi");
+    check(r.value("known").toInt() == 1
+              && r.value("result").toString().contains(
+                     QString::fromUtf8("नमस्ते")),
+          "curly quotes are edge punctuation");
+    r = tr(b, "good-morning", "en", "mr");
+    check(r.value("known").toInt() == 1
+              && r.value("result").toString().contains(
+                     QStringLiteral("-")),
+          "hyphenated compound glosses each part");
+    r = tr(b, "xyzzy-morning", "en", "mr");
+    check(r.value("known").toInt() == 0,
+          "hyphenated compound with unknown part stays unknown");
+    r = tr(b, "friend's book", "en", "hi");
+    check(r.value("derived").toInt() == 1
+              && r.value("known").toInt() == 2,
+          "possessive matches via root word");
+    r = tr(b, "there's water", "en", "hi");
+    check(r.value("known").toInt() == r.value("total").toInt(),
+          "there's expands to dictionary words");
+    r = tr(b, "i'll go", "en", "hi");
+    check(r.value("known").toInt() == 3, "i'll expands to i will");
+    r = tr(b, "दोस्त मैं", "hi", "en");
+    check(r.value("result").toString().contains(QStringLiteral(" I")),
+          "English pronoun I capitalised mid-sentence");
+    r = tr(b, "नमस्ते दोस्त", "hi", "en");
+    check(r.value("sourceRoman").toString()
+              == QStringLiteral("namaste dost"),
+          "source romanisation from stored forms");
+    check(b.shareText(QStringLiteral("hello"),
+                      QString::fromUtf8("नमस्ते"),
+                      QStringLiteral("en"), QStringLiteral("hi"),
+                      QStringLiteral("namaste"))
+              == QStringLiteral("English: hello\nHindi: ")
+                     + QString::fromUtf8("नमस्ते")
+                     + QStringLiteral("\nRoman: namaste"),
+          "shareText block with roman line");
+    check(b.shareText(QStringLiteral("hello"), QString(),
+                      QStringLiteral("en"), QStringLiteral("hi"),
+                      QString()).isEmpty(),
+          "shareText empty when a side is empty");
+    check(!b.setLanguagePair(QStringLiteral("en"),
+                             QStringLiteral("en"))
+              && !b.setLanguagePair(QStringLiteral("en"),
+                                    QStringLiteral("fr")),
+          "language pair validation");
+    check(b.setLanguagePair(QStringLiteral("mr"),
+                            QStringLiteral("en"))
+              && b.savedFromLang() == QStringLiteral("mr")
+              && b.recentPairs().first().toMap()
+                         .value("from").toString()
+                     == QStringLiteral("mr"),
+          "language pair saved, recent pair front");
+    b.setLanguagePair(QStringLiteral("en"), QStringLiteral("hi"));
+    b.setLanguagePair(QStringLiteral("mr"), QStringLiteral("en"));
+    check(b.recentPairs().size() == 2,
+          "recent pairs dedupe instead of growing");
+    {
+        TranslateBackend b2; // same throwaway HOME: reads QSettings
+        check(b2.savedFromLang() == QStringLiteral("mr")
+                  && b2.savedToLang() == QStringLiteral("en")
+                  && b2.recentPairs().size() == 2,
+              "language pair and recents persist across instances");
+    }
+    b.clearHistory();
+    b.recordHistory(QStringLiteral("hello"),
+                    QString::fromUtf8("नमस्ते"),
+                    QStringLiteral("en"), QStringLiteral("hi"));
+    b.recordHistory(QStringLiteral("thanks"),
+                    QString::fromUtf8("धन्यवाद"),
+                    QStringLiteral("en"), QStringLiteral("hi"));
+    b.recordHistory(QStringLiteral("hello"),
+                    QString::fromUtf8("नमस्ते!"),
+                    QStringLiteral("en"), QStringLiteral("hi"));
+    check(b.history().size() == 2
+              && b.history().first().toMap().value("source").toString()
+                     == QStringLiteral("hello")
+              && b.history().first().toMap().value("target").toString()
+                     == QString::fromUtf8("नमस्ते!")
+              && b.history().first().toMap().value("at").toLongLong() > 0,
+          "history dedupes to top with timestamp");
+    b.clearFavourites();
+    b.toggleFavourite(QStringLiteral("hello"),
+                      QString::fromUtf8("नमस्ते"),
+                      QStringLiteral("en"), QStringLiteral("hi"));
+    check(b.favourites().size() == 1
+              && b.favourites().first().toMap()
+                         .value("at").toLongLong() > 0,
+          "favourite carries timestamp");
+    b.clearFavourites();
+    check(b.favourites().isEmpty(), "clearFavourites empties the list");
+    {
+        const QVariantList sug = b.suggest(QStringLiteral("go"),
+                                           QStringLiteral("en")).toList();
+        check(!sug.isEmpty()
+                  && sug.first().toMap().value("word").toString()
+                         == QStringLiteral("go"),
+              "suggestions shortest first");
+        const QVariantList na = b.suggest(QStringLiteral("na"),
+                                          QStringLiteral("hi")).toList();
+        QSet<QString> seenWords;
+        bool dup = false;
+        for (const QVariant& v : na) {
+            const QString w = v.toMap().value("word").toString();
+            if (seenWords.contains(w)) dup = true;
+            seenWords.insert(w);
+        }
+        check(!dup, "suggestions deduped by word");
+    }
+    hits = search("thankyou");
+    check(!hits.isEmpty()
+              && hits.first().toMap().value("en").toString()
+                     == QStringLiteral("thank you"),
+          "dictionary search: compound query finds the phrase");
+    b.recognizeImage(QStringLiteral("/nonexistent/nope.png"),
+                     QStringLiteral("en"));
+    check(!b.error().isEmpty(), "failed OCR sets a dismissible error");
+    b.clearError();
+    check(b.error().isEmpty(), "clearError dismisses it");
 
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
