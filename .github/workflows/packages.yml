@@ -13,6 +13,7 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 90
     container: archlinux:latest
     steps:
       - uses: actions/checkout@v4
@@ -32,7 +33,7 @@ jobs:
           mkdir -p repo/x86_64
           sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
           built=0; failed=""; seen=""
-          VER="0.1.0.${{ github.run_number }}"
+          VER="0.1.0.${{ github.run_number }}.${{ github.run_attempt }}"
           sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" packaging/*/PKGBUILD
           echo "version=$VER"
           # glass-ui first + install it: every app find_package(GlassUI)
@@ -41,13 +42,16 @@ jobs:
             case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
             echo "== $d"
             if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
-              if cp "$d"/*.pkg.tar.* repo/x86_64/ 2>/dev/null; then built=$((built+1)); fi
-              case "$d" in *glass-ui*|*glass-icon-theme*) pacman -U --noconfirm "$d"/*.pkg.tar.* || true;; esac
+              rm -f "$d"/*-debug-*.pkg.tar.*
+              if cp "$d"/*.pkg.tar.* repo/x86_64/; then built=$((built+1)); else failed="$failed $d(copy)"; fi
+              case "$d" in *glass-ui*|*glass-icon-theme*) pacman -U --noconfirm "$d"/*.pkg.tar.*;; esac
             else
               echo "::warning::build failed: $d"; failed="$failed $d"
             fi
           done
-          echo "built=$built failed:$failed"
+          expected=$(ls -d packaging/*/PKGBUILD | wc -l)
+          echo "built=$built expected=$expected failed:$failed"
+          [ "$built" -eq "$expected" ] || { echo "::error::built $built of $expected packages"; exit 1; }
           ls -la repo/x86_64/
           [ -z "$failed" ] || { echo "::error::failed packages:$failed"; exit 1; }
       - name: Create pacman repo database
@@ -78,7 +82,7 @@ jobs:
                   "Authorization": f"Bearer {os.environ['GH_TOKEN']}",
                   "Accept": "application/vnd.github+json",
                   "User-Agent": "visionos-ci"})
-              with urllib.request.urlopen(req) as r:
+              with urllib.request.urlopen(req, timeout=30) as r:
                   body = r.read()
                   return json.loads(body) if body else None
           try:
