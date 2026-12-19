@@ -971,6 +971,7 @@ Window {
                 // ListView highlight component proved unreliable here).
                 Rectangle { width: parent.width; height: 52; radius: 14
                     color: Theme.accent
+                    GlassEdge { anchors.fill: parent; radius: 14; strong: true }
                     y: list.currentIndex * 54 - list.contentY
                     opacity: list.currentIndex >= 0 ? 1 : 0
                     Behavior on y { enabled: !list.moving
