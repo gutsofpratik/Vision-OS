@@ -142,29 +142,30 @@ Item {
         anchors.leftMargin: 12; anchors.rightMargin: 12
         anchors.topMargin: 4; clip: true; model: root.model
         interactive: !root.dragging
-        // Finder Group by headers; groupLabel is "" when ungrouped,
-        // which collapses the single header to nothing.
-        section.property: "groupLabel"
-        section.criteria: ViewSection.FullString
-        section.delegate: Item {
-            required property string section
-            width: list.width
-            height: section.length > 0 ? 26 : 0
-            visible: section.length > 0
-            Text { anchors.left: parent.left; anchors.leftMargin: 8
-                anchors.bottom: parent.bottom; anchors.bottomMargin: 4
-                text: parent.section; color: Theme.muted
-                font.family: Theme.font; font.pixelSize: Theme.subhead
-                font.weight: Font.DemiBold }
-        }
-        delegate: Rectangle {
+        delegate: Item {
             id: row
             required property int index; required property string name
             required property string path
             required property bool isDir; required property string size
             required property string modified; required property string suffix
             required property string kind; required property var tags
-            width: list.width; height: 34; radius: 8
+            required property string groupLabel
+            required property bool groupStart
+            // Finder Group by header strip on the group's first
+            // row (section delegates do not instantiate under
+            // ComponentBehavior: Bound on Qt 6.4).
+            readonly property int headerH:
+                row.groupStart && row.groupLabel.length > 0 ? 26 : 0
+            width: list.width; height: 34 + row.headerH
+            Text { visible: row.headerH > 0
+                anchors.left: parent.left; anchors.leftMargin: 8
+                anchors.bottom: rowBg.top; anchors.bottomMargin: 4
+                text: row.groupLabel; color: Theme.muted
+                font.family: Theme.font; font.pixelSize: Theme.subhead
+                font.weight: Font.DemiBold }
+            Rectangle {
+            id: rowBg
+            y: row.headerH; width: parent.width; height: 34; radius: 8
             color: root.selectedRows.indexOf(row.index) >= 0
                    ? (root.paneActive ? Theme.selection
                                       : Theme.sidebarSelection)
@@ -211,7 +212,7 @@ Item {
                 onClicked: mouse => {
                     if (mouse.button === Qt.RightButton) {
                         if (root.selectedRows.indexOf(row.index) < 0) root.clickRow(row.index, 0)
-                        const p = row.mapToItem(null, mouse.x, mouse.y)
+                        const p = area.mapToItem(null, mouse.x, mouse.y)
                         root.contextRequested(row.index, p.x, p.y)
                     } else root.releaseRow(row.index) }
                 onDoubleClicked: root.model.openIndex(row.index) }
@@ -251,6 +252,7 @@ Item {
                         drop.accept(a === "move" ? Qt.MoveAction
                                                   : Qt.CopyAction)
                     else drop.accepted = false } }
+            }
         }
     }
     MouseArea { anchors.fill: list; z: -1; acceptedButtons: Qt.RightButton
