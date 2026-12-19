@@ -723,6 +723,93 @@ int main(int argc, char** argv) {
               "trimming signals the index shift");
     }
 
+    // Character sets: DEC special graphics in G0 (the ncurses
+    // border idiom ESC ( 0 … ESC ( B), plain ASCII below 0x5f.
+    {
+        VtGrid g(40, 6);
+        g.feed("\x1b(0lqqqk\x1b(B plain");
+        check(g.plainText() == QStringLiteral("┌───┐ plain"),
+              "DEC special graphics box + back to ASCII");
+        VtGrid g2(40, 6);
+        g2.feed("\x1b(0ab`fg~}yz\x1b(B");
+        check(g2.plainText() == QStringLiteral("▒␉◆°±·£≤≥"),
+              "DEC symbols map to Unicode");
+        VtGrid g3(40, 6);
+        g3.feed("\x1b(0AZ09 \x1b(B");
+        check(g3.plainText() == QStringLiteral("AZ09"),
+              "DEC set leaves letters/digits/space ASCII");
+    }
+    // G1 via SO/SI, G2/G3 via locking shifts, SS2/SS3 one char.
+    {
+        VtGrid g(40, 6);
+        g.feed("\x1b)0\x0eqx\x0fq"); // SO -> G1 special, SI -> G0
+        check(g.plainText() == QStringLiteral("─│q"),
+              "SO invokes G1, SI returns to G0");
+        VtGrid g2(40, 6);
+        g2.feed("\x1b*0\x1bnq\x0fq"); // LS2, then SI
+        check(g2.plainText() == QStringLiteral("─q"), "LS2 invokes G2");
+        VtGrid g3(40, 6);
+        g3.feed("\x1b+0\x1boq\x0fq"); // LS3, then SI
+        check(g3.plainText() == QStringLiteral("─q"), "LS3 invokes G3");
+        VtGrid g4(40, 6);
+        g4.feed("\x1b*0\x1bNqq"); // SS2: one shifted char only
+        check(g4.plainText() == QStringLiteral("─q"),
+              "SS2 shifts exactly one character");
+        VtGrid g5(40, 6);
+        g5.feed("\x1b+0\x1bOqq");
+        check(g5.plainText() == QStringLiteral("─q"),
+              "SS3 shifts exactly one character");
+    }
+    // UK set, unknown sets as ASCII, intermediate designators.
+    {
+        VtGrid g(40, 6);
+        g.feed("\x1b(A#5\x1b(B#");
+        check(g.plainText() == QStringLiteral("£5#"), "UK set # -> pound");
+        VtGrid g2(40, 6);
+        g2.feed("\x1b(Kqq"); // unknown national set: ASCII, not garbage
+        check(g2.plainText() == QStringLiteral("qq"),
+              "unknown charset designates as ASCII");
+        VtGrid g3(40, 6);
+        g3.feed("\x1b(%Gqq"); // UTF-8 designator: intermediates consumed
+        check(g3.plainText() == QStringLiteral("qq"),
+              "intermediate-byte designator consumed whole");
+    }
+    // Save/restore carries charset state; RIS resets it.
+    {
+        VtGrid g(40, 6);
+        g.feed("\x1b(0\x1b" "7\x1b(Bq\x1b" "8\x1b[Cq");
+        check(g.plainText() == QStringLiteral("q─"),
+              "ESC 7/8 save and restore the charset");
+        VtGrid g2(40, 6);
+        g2.feed("\x1b)0\x0e\x1b[s\x0f\x1b[uq");
+        check(g2.plainText() == QStringLiteral("─"),
+              "CSI s/u save and restore GL invocation");
+        VtGrid g3(40, 6);
+        g3.feed("\x1b(0qq\x1b" "cq");
+        check(g3.plainText() == QStringLiteral("q"),
+              "RIS resets charset and screen");
+    }
+    // DECALN fills the screen with E and homes the cursor.
+    {
+        VtGrid g(20, 5);
+        g.feed("hello\x1b#8");
+        const QStringList ls = g.plainText().split(QLatin1Char('\n'));
+        check(ls.size() == 5
+                  && ls[0] == QString(20, QLatin1Char('E'))
+                  && ls[4] == QString(20, QLatin1Char('E'))
+                  && g.cursorRow() == 0 && g.cursorCol() == 0,
+              "DECALN fills screen with E, cursor home");
+    }
+    // Charset state survives a copy (session storage copies grids).
+    {
+        VtGrid g(40, 6);
+        g.feed("\x1b(0");
+        VtGrid copy = g;
+        copy.feed("q");
+        check(copy.plainText() == QStringLiteral("─"),
+              "copied grid keeps charset state");
+    }
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
     return failures ? 1 : 0;
