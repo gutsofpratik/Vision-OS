@@ -30,6 +30,7 @@ Row {
     signal closeClicked(); signal minimiseClicked(); signal zoomClicked()
     property var win: Window.window // GlassWindow (dynamic API)
     property bool autoWindowActions: true
+    property bool showFullScreenDisc: true // compat: cluster is 3 discs, no 4th to hide
     property bool zoomEnabled: !root.win || root.win.resizable !== false
     property bool fullScreenEnabled: !root.win
                                      || root.win.resizable !== false

@@ -301,8 +301,6 @@ GlassWindow {
         Accessible.role: Accessible.Grouping
         Accessible.name: label
         signal changed(string value)
-        Accessible.role: Accessible.RadioButton
-        Accessible.name: dseg.label
         width: dsegRow.implicitWidth + 8; height: 32; radius: 16
         implicitWidth: width; implicitHeight: 32
         color: Qt.rgba(1, 1, 1, 0.12)
