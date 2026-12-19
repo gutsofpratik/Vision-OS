@@ -4,6 +4,7 @@
 #include "exif.h"
 #include "glassa11y.h"
 #include "livetext.h"
+#include "places.h"
 #include "selection.h"
 #include <QClipboard>
 #include <QFileSystemWatcher>
@@ -173,7 +174,44 @@ void PhotosBackend::refresh() {
         m_duplicatesState = QStringLiteral("stale");
         emit duplicatesChanged();
     }
+    rebuildPlaces();
     setAlbum(m_album);
+}
+// Map places from real GPS EXIF across the whole library. Header
+// reads only (src/exif.cpp seeks, never decodes), cached per file
+// by mtime+size; photos without a usable fix simply have no place
+// -- nothing is placed by guesswork.
+void PhotosBackend::rebuildPlaces() {
+    QList<GlassPlaces::Located> located;
+    QHash<QString, QVariantMap> cache;
+    for (const QString& path : m_all) {
+        const QFileInfo info(path);
+        const QString stamp = QStringLiteral("%1:%2")
+            .arg(info.lastModified().toMSecsSinceEpoch())
+            .arg(info.size());
+        QVariantMap entry = m_gpsCache.value(path);
+        if (entry.value(QStringLiteral("stamp")).toString() != stamp) {
+            const QVariantMap exif = GlassExif::readExif(path);
+            entry = {{QStringLiteral("stamp"), stamp},
+                     {QStringLiteral("has"),
+                      exif.contains(QStringLiteral("latitude"))},
+                     {QStringLiteral("latitude"),
+                      exif.value(QStringLiteral("latitude")).toDouble()},
+                     {QStringLiteral("longitude"),
+                      exif.value(QStringLiteral("longitude")).toDouble()}};
+        }
+        cache.insert(path, entry);
+        if (entry.value(QStringLiteral("has")).toBool())
+            located << GlassPlaces::Located{
+                path,
+                entry.value(QStringLiteral("latitude")).toDouble(),
+                entry.value(QStringLiteral("longitude")).toDouble()};
+    }
+    m_gpsCache = cache; // vanished files leave the cache too
+    m_places = GlassPlaces::groupPlaces(located);
+    m_locatedCount = 0;
+    for (const QVariant& v : m_places)
+        m_locatedCount += v.toMap().value(QStringLiteral("count")).toInt();
 }
 void PhotosBackend::setAlbum(const QString& albumPath) {
     m_album = albumPath;
@@ -181,6 +219,20 @@ void PhotosBackend::setAlbum(const QString& albumPath) {
     else if (albumPath == QStringLiteral("favourites")) {
         m_photos.clear();
         for (const QString& p : m_favourites) if (QFileInfo::exists(p)) m_photos.append(p);
+    } else if (albumPath.startsWith(QStringLiteral("place:"))) {
+        const QString key = albumPath.mid(6);
+        m_photos.clear();
+        for (const QVariant& v : m_places) {
+            const QVariantMap place = v.toMap();
+            if (place.value(QStringLiteral("key")).toString() == key)
+                m_photos = place.value(QStringLiteral("paths"))
+                               .toStringList();
+        }
+        // A place that vanished (files deleted) is an empty view,
+        // never the whole library by fallback.
+        m_photos.removeIf([](const QString& p) {
+            return !QFileInfo::exists(p);
+        });
     } else if (albumPath == QStringLiteral("recents")) {
         m_photos = m_all;
         std::sort(m_photos.begin(), m_photos.end(), [](const QString& a, const QString& b) {
