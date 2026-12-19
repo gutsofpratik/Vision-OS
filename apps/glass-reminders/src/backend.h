@@ -12,6 +12,9 @@
 // Item: {id, title, notes, due "yyyy-MM-dd[ HH:mm]"|"", priority 0..3
 //        (0 none, 1 low, 2 medium, 3 high), flagged, done, listId,
 //        created, completedAt, repeat, early, location, tags, url,
+//        sortOrder (manual order: one global sequence across lists,
+//        renumbered 0..n-1 on every reorder; files predating it are
+//        seeded from their stored order, which was due-date order),
 //        subtasks: [{id, title, done, created, completedAt,
 //                    due "yyyy-MM-dd[ HH:mm]"|"", flagged}]}
 //        Subtasks are a nested checklist (macOS grammar) with their
@@ -82,6 +85,18 @@ public:
                                 const QString& due, int priority,
                                 const QString& listId, bool flagged,
                                 const QString& notes);
+    // Manual reorder: move `id` to just before (placeAfter=false)
+    // or just after (true) `targetId` in the global manual order;
+    // an empty targetId means the very start/end respectively.
+    // The UI passes the visible neighbour, so dragging inside a
+    // filtered view (Today, a smart list) slots the reminder next
+    // to that neighbour and leaves hidden reminders' relative
+    // order untouched. Returns false with `error` set for an
+    // unknown id/target; moving onto itself or into the slot it
+    // already occupies is a successful no-op.
+    Q_INVOKABLE bool reorderItem(const QString& id,
+                                 const QString& targetId,
+                                 bool placeAfter);
     Q_INVOKABLE void toggleDone(const QString& id);
     Q_INVOKABLE void toggleFlag(const QString& id);
     Q_INVOKABLE void removeItem(const QString& id);
