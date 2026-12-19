@@ -364,16 +364,29 @@ owed, as for the rest of the shell. Remaining dwell gaps: menu-bar
 titles/status items and menu rows, Widgets cards, Lock pills
 (PillButton already dwells), sliders.
 
-Widgets/slider dwell (Dec 19, 2026): the weather card (the
-panel's one click-to-open card) and SliderLike were the last
-non-menu-bar dwell gaps. Resting 1.2 s on the weather card
-opens Weather through the same activate() as click/keys/
-Accessible press (open/editing/lock guards; other cards stay
-inert so resting to read the clock never enters edit mode).
-Resting on a slider sets it to the rested point through the
-same moved/released commit as a drag release, and resting on
-the small leading glyph runs its tap action (mute); a real
-press cancels dwell so drags own the pointer, and nothing
-arms unless Dwell control is on. Remaining dwell gap:
-menu-bar titles/status items and menu rows (hover already
-opens menus there, so dwell needs its own grammar decision).
+Dwell completion (Dec 19, 2026): those remaining gaps close.
+MenuBar gains one shared DwellArea component (HoverHandler-driven,
+so title tracking / row highlight / submenu hover-intent are
+untouched) across titles, status items and menu/submenu rows,
+each firing its click/Accessible function; per-site arming means
+a title dwell only ever opens (hover tracking already switched
+the open menu to the title under the pointer, so resting there
+cannot toggle it shut), disabled/separator/submenu-already-open
+rows are inert, and no row fires after its menu closes or while
+locked. Widgets: only the weather card dwell-activates (the
+panel's only click-activating card, same activate()); clock/
+calendar/battery show no bar and fake nothing; closed/editing/
+locked cancels mid-pause. SliderLike: resting on the track sets
+the value at the pointer through setTo() (same moved+released
+commit as keyboard steps), the leading-glyph zone dwells to
+leadingClicked (mute) and never sets value, press/drag consumes
+the pause so no dwell commit follows a drag, disabled/hidden
+cancels. Verified: structural lint 22 files 0 errors, qmllint
+MenuBar zero warnings with module import path (Widgets/Slider
+only pre-existing unresolved-import class), SliderLike offscreen
+qmltestrunner harness 11/11. Not compositor-proven: real pointer
+dwell on Arch still owed, as for the rest of the shell. Known
+edges: dwell cannot close an open menu by its title (by design);
+confirm Restart/Shut Down needs leave + re-enter to dwell-confirm;
+a slider under a stationary cursor when its panel opens starts
+the pause (no motion-arm, same as Control Centre controls).
