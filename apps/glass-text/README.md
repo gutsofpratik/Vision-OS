@@ -91,3 +91,23 @@ reason. Resolution is pure backend logic (src/goto.h,
 `Doc.goToLineTarget`), not QML string math. Verified:
 tests/run-goto-test.sh 31/31 PASS. Still missing: portal file
 dialogs (path field).
+
+File dialogs (Dec 19, 2026, app-depth chunk): Open (Ctrl+O,
+toolbar folder button, `--open`) and Save As (Ctrl+Shift+S,
+`--save-as`) use the platform file dialog via QtQuick.Dialogs —
+the xdg-desktop-portal chooser where the session provides one,
+Qt's own dialog otherwise; the typed path field still works
+(Enter opens it). Open takes several files, one tab each, seeded
+from the current tab's folder; Save As seeds folder + name and
+defaults a missing extension to .txt. URL↔path conversion,
+seeding and the same-file check are pure backend logic
+(src/filedialog.h, `Doc.dialogSeed` / `localPathFromUrl` /
+`samePath`): percent-encoding and "~" round-trip, non-local URLs
+are refused, and "~/a.txt", its absolute form and a symlink to
+it are one file — it never opens in two tabs, and Save As
+refuses to overwrite a file another tab is editing. Verified:
+tests/run-file-dialog-test.sh 32/32 PASS, format 17/17, replace
+22/22, goto 31/31, history 20/20, build + qmllint 0 + offscreen
+smoke. Still missing: nothing labelled — the portal chooser
+itself needs the VM session to prove (offscreen falls back to
+Qt's dialog, which is the designed fallback, not a failure).
