@@ -126,6 +126,18 @@ Item {
                              root.applyShared() }
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() { applyShared() } }
+    // fn key (Settings > Keyboard > Press fn key to, and
+    // Accessibility > Press fn for accessibility controls):
+    // System watches the key and emits; the panels are QML's.
+    // Emoji opens Search on its emoji results (copy on pick).
+    Connections { target: System
+        function onAccessibilityRequested() {
+            if (!ShellState.locked)
+                ShellState.toggleAccessibility() }
+        function onEmojiRequested() {
+            if (ShellState.locked) return
+            ShellState.pendingSearchText = "emoji"
+            if (!ShellState.searchOpen) ShellState.toggleSearch() } }
     // Screenshot QA only: ShellPrefs qa/surface (+ qa/light, qa/menu,
     // qa/dock-pointer) opens one surface at startup so the GLASS_SCREENSHOT
     // hook can capture it enlarged. Unset in normal sessions; opening a
