@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Install Vision
-Exec=glass-installer
+Exec=pkexec glass-installer
 Icon=org.glassos.Installer
 Terminal=false
 X-GNOME-Autostart-enabled=true
