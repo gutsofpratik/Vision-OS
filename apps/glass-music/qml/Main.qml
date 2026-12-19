@@ -419,6 +419,10 @@ GlassWindow {
         property string icon: ""
         property string label: ""
         property bool active: false
+        // Toggle buttons (shuffle, repeat, favourite, panels)
+        // announce as check boxes with a real checked state,
+        // not plain buttons carrying a stray selected flag.
+        property bool toggle: false
         property bool btnEnabled: true
         property bool tipBelow: true
         signal clicked()
@@ -468,8 +472,11 @@ GlassWindow {
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
                     enabled: btn.btnEnabled
                     onClicked: btn.clicked() }
-        Accessible.role: Accessible.Button; Accessible.name: btn.label
-        Accessible.selected: btn.active
+        Accessible.role: btn.toggle ? Accessible.CheckBox
+                                    : Accessible.Button
+        Accessible.name: btn.label
+        Accessible.checked: btn.toggle && btn.active
+        Accessible.onToggleAction: if (btn.btnEnabled) btn.clicked()
         Accessible.onPressAction: if (btn.btnEnabled) btn.clicked()
     }
     component SideRow: Rectangle {
@@ -1221,6 +1228,22 @@ GlassWindow {
                                     Keys.onEnterPressed:
                                         win.play(modelData.path)
                                     Keys.onSpacePressed: win.togglePlay()
+                                    // Arrows walk the list (Tab
+                                    // alone meant 3 stops per row).
+                                    Keys.onUpPressed:
+                                        trackRow._move(-1)
+                                    Keys.onDownPressed:
+                                        trackRow._move(1)
+                                    function _move(dir) {
+                                        if (!trackRow.parent) return
+                                        var kids = trackRow.parent.children
+                                        var at = -1
+                                        for (var i = 0; i < kids.length; ++i)
+                                            if (kids[i] === trackRow) at = i
+                                        var next = kids[at + dir]
+                                        if (next && next.activeFocusOnTab
+                                                !== undefined)
+                                            next.forceActiveFocus() }
                                     border.color: trackRow.activeFocus
                                                   ? Theme.accentText
                                                   : "transparent"
@@ -1335,28 +1358,35 @@ GlassWindow {
                                                font.family: Theme.font
                                                font.pixelSize: Theme.callout }
                                     }
-                                    IconBtn {
+                                    IconBtn { id: rowHeart
                                         anchors.right: parent.right
                                         anchors.rightMargin: 44
                                         anchors.verticalCenter: parent.verticalCenter
-                                        icon: "heart"
+                                        icon: "heart"; toggle: true
                                         label: qsTr("Favourite")
                                         active: trackRow.modelData.favourite
                                         visible: opacity > 0.01
+                                        // Own/row focus included:
+                                        // tabbing here used to land
+                                        // on an invisible button.
                                         opacity: rowArea.containsMouse
+                                                 || trackRow.activeFocus
+                                                 || rowHeart.activeFocus
                                                  || trackRow.modelData.favourite ? 1 : 0
                                         Behavior on opacity { NumberAnimation {
                                             duration: Theme.fadeMs } }
                                         onClicked: Music.toggleFavourite(trackRow.modelData.path)
                                     }
-                                    IconBtn {
+                                    IconBtn { id: rowPlay
                                         anchors.right: parent.right
                                         anchors.rightMargin: 8
                                         anchors.verticalCenter: parent.verticalCenter
                                         icon: "play"
                                         label: qsTr("Play")
                                         visible: opacity > 0.01
-                                        opacity: rowArea.containsMouse ? 1 : 0
+                                        opacity: rowArea.containsMouse
+                                                 || trackRow.activeFocus
+                                                 || rowPlay.activeFocus ? 1 : 0
                                         Behavior on opacity { NumberAnimation {
                                             duration: Theme.fadeMs } }
                                         onClicked: win.play(trackRow.modelData.path)
@@ -1644,6 +1674,18 @@ GlassWindow {
                                         win.play(modelData)
                                     Keys.onSpacePressed:
                                         win.play(modelData)
+                                    Keys.onUpPressed: queueRow._move(-1)
+                                    Keys.onDownPressed: queueRow._move(1)
+                                    function _move(dir) {
+                                        if (!queueRow.parent) return
+                                        var kids = queueRow.parent.children
+                                        var at = -1
+                                        for (var i = 0; i < kids.length; ++i)
+                                            if (kids[i] === queueRow) at = i
+                                        var next = kids[at + dir]
+                                        if (next && next.activeFocusOnTab
+                                                !== undefined)
+                                            next.forceActiveFocus() }
                                     border.color: queueRow.activeFocus
                                                   ? Theme.accentText
                                                   : "transparent"
@@ -1828,6 +1870,18 @@ GlassWindow {
                         currentIndex: win.lyricsActive
                         highlightFollowsCurrentItem: false
                         keyNavigationEnabled: false
+                        // Roving keyboard focus, independent of
+                        // the playback highlight: -1 means "the
+                        // active line is the Tab stop".
+                        property int focusIndex: -1
+                        function focusLine(i) {
+                            if (count === 0) return
+                            focusIndex = Math.max(0,
+                                                  Math.min(count - 1, i))
+                            var it = itemAtIndex(focusIndex)
+                            if (it) it.forceActiveFocus()
+                            positionViewAtIndex(focusIndex,
+                                                ListView.Contain) }
                         onCurrentIndexChanged: {
                             if (win.showLyrics && win.lyricsFollow
                                     && currentIndex >= 0)
@@ -1848,13 +1902,52 @@ GlassWindow {
                                    : lyricArea.containsMouse
                                        && Music.lyricsSynced
                                    ? Theme.hover : "transparent"
+                            // Synced lines were click-to-seek
+                            // only. One Tab stop (roving, starts
+                            // on the active line); Up/Down walk
+                            // lines, Home/End jump, Space/Return/
+                            // keypad-Enter seeks -- the click
+                            // action. Unsynced lines stay
+                            // non-focusable, as they are inert
+                            // to the mouse too.
+                            activeFocusOnTab: Music.lyricsSynced
+                                && lyricRow.index === Math.min(
+                                    lyricsList.focusIndex >= 0
+                                        ? lyricsList.focusIndex
+                                        : Math.max(0, win.lyricsActive),
+                                    Math.max(0, lyricsList.count - 1))
+                            onActiveFocusChanged:
+                                if (activeFocus)
+                                    lyricsList.focusIndex = lyricRow.index
+                            border.width: lyricRow.activeFocus ? 2 : 0
+                            border.color: Theme.accentText
+                            Keys.onUpPressed:
+                                lyricsList.focusLine(lyricRow.index - 1)
+                            Keys.onDownPressed:
+                                lyricsList.focusLine(lyricRow.index + 1)
+                            Keys.onSpacePressed: lyricRow.seek()
+                            Keys.onReturnPressed: lyricRow.seek()
+                            Keys.onEnterPressed: lyricRow.seek()
+                            Keys.onPressed: event => {
+                                if (event.key === Qt.Key_Home) {
+                                    lyricsList.focusLine(0)
+                                    event.accepted = true
+                                } else if (event.key === Qt.Key_End) {
+                                    lyricsList.focusLine(
+                                        lyricsList.count - 1)
+                                    event.accepted = true } }
+                            function seek() {
+                                if (Music.lyricsSynced) {
+                                    Music.seek(lyricRow.modelData.timeMs)
+                                    win.lyricsFollow = true } }
                             Accessible.role: Accessible.ListItem
                             Accessible.name: lyricRow.modelData.text || ""
                             Accessible.selected: lyricRow.isActive
-                            Accessible.onPressAction:
-                                if (Music.lyricsSynced) {
-                                    Music.seek(lyricRow.modelData.timeMs)
-                                    win.lyricsFollow = true }
+                            Accessible.focusable: lyricRow.activeFocusOnTab
+                            Accessible.description: Music.lyricsSynced
+                                ? qsTr("Press to play from this line.")
+                                : ""
+                            Accessible.onPressAction: lyricRow.seek()
                             Text { id: lyricText
                                 x: 10; width: parent.width - 20
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1880,8 +1973,8 @@ GlassWindow {
                                 anchors.fill: parent; hoverEnabled: true
                                 enabled: Music.lyricsSynced
                                 onClicked: {
-                                    Music.seek(lyricRow.modelData.timeMs)
-                                    win.lyricsFollow = true } }
+                                    lyricRow.forceActiveFocus()
+                                    lyricRow.seek() } }
                         }
                     }
                 }
@@ -1917,6 +2010,7 @@ GlassWindow {
               anchors.left: parent.left; anchors.leftMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4
             IconBtn { icon: "shuffle"; label: qsTr("Shuffle"); tipBelow: false
+                      toggle: true
                       visible: !win.mini
                       active: win.shuffle
                       onClicked: Music.setShuffle(!win.shuffle) }
@@ -1933,6 +2027,7 @@ GlassWindow {
                       btnEnabled: win.currentTracks.length > 0 || win.queue.length > 0
                       onClicked: Music.next() }
             IconBtn { icon: "repeat"; label: qsTr("Repeat"); tipBelow: false
+                      toggle: true
                       visible: !win.mini
                       active: win.repeat
                       onClicked: Music.setRepeatOne(!win.repeat) } }
@@ -1988,6 +2083,11 @@ GlassWindow {
                            Keys.onLeftPressed:
                                Music.seek(Math.max(0, Music.positionMs - 5000))
                            Keys.onRightPressed:
+                               Music.seek(Math.min(Music.durationMs,
+                                                   Music.positionMs + 5000))
+                           Keys.onDownPressed:
+                               Music.seek(Math.max(0, Music.positionMs - 5000))
+                           Keys.onUpPressed:
                                Music.seek(Math.min(Music.durationMs,
                                                    Music.positionMs + 5000))
                            Keys.onPressed: function(event) {
@@ -2074,7 +2174,7 @@ GlassWindow {
         Row { id: nowActions
               anchors.right: parent.right; anchors.rightMargin: 16
               anchors.verticalCenter: parent.verticalCenter; spacing: 4
-            IconBtn { icon: "lyrics"
+            IconBtn { toggle: true; icon: "lyrics"
                       label: win.showLyrics ? qsTr("Hide lyrics")
                                             : qsTr("Lyrics")
                       tipBelow: false; btnEnabled: !!win.nowPath
@@ -2087,13 +2187,13 @@ GlassWindow {
                               win.lyricsFollow = true
                               Music.reloadLyrics()
                           } } }
-            IconBtn { icon: "heart"; visible: !win.mini
+            IconBtn { toggle: true; icon: "heart"; visible: !win.mini
                       label: qsTr("Favourite current track")
                       tipBelow: false; btnEnabled: !!win.nowPath
                       active: win.trackByPath(win.nowPath)
                               ? win.trackByPath(win.nowPath).favourite : false
                       onClicked: Music.toggleFavourite(win.nowPath) }
-            IconBtn { icon: "queue"; visible: !win.mini
+            IconBtn { toggle: true; icon: "queue"; visible: !win.mini
                       label: qsTr("Up Next"); tipBelow: false
                       active: win.showQueue
                       onClicked: {
@@ -2112,6 +2212,10 @@ GlassWindow {
                    Keys.onLeftPressed:
                        Music.setVolume(Math.max(0, Music.volume - 0.05))
                    Keys.onRightPressed:
+                       Music.setVolume(Math.min(1, Music.volume + 0.05))
+                   Keys.onDownPressed:
+                       Music.setVolume(Math.max(0, Music.volume - 0.05))
+                   Keys.onUpPressed:
                        Music.setVolume(Math.min(1, Music.volume + 0.05))
                    Keys.onPressed: function(event) {
                        if (event.key === Qt.Key_Home) {

@@ -845,6 +845,7 @@ GlassWindow {
                 ? qsTr("%1, pid %2").arg(row.modelData.name)
                                     .arg(row.modelData.pid)
                 : String(row.modelData.name)
+            Accessible.selected: row.selected
             Accessible.description:
                 (row.selected ? qsTr("Selected. ") : "")
                 + win.columns().filter(function(c) {
@@ -1015,7 +1016,7 @@ GlassWindow {
                                                 radius: 2; color: Theme.off; opacity: 0.5 }
                                     Rectangle { anchors.bottom: parent.bottom
                                                 width: parent.width; radius: 2
-                                                color: Theme.accentText
+                                                color: Theme.accent // fill
                                                 height: coreBar.modelData.percent > 0
                                                     ? Math.max(2, parent.height
                                                       * Math.min(1, coreBar.modelData.percent / 100))
@@ -1066,7 +1067,7 @@ GlassWindow {
                             Rectangle { width: 72; height: 6; radius: 3; color: Theme.off
                                         anchors.verticalCenter: parent.verticalCenter
                                 Rectangle { height: parent.height; radius: 3
-                                            color: Theme.accentText
+                                            color: Theme.accent // fill
                                     width: parent.width * Math.min(1, memRow.modelData.kb
                                         / Math.max(1, Mon.memBreakdown[0].kb))
                                     Behavior on width { NumberAnimation {
@@ -1082,7 +1083,7 @@ GlassWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                         Rectangle { height: parent.height; radius: 4
                                     color: Mon.batteryPercent <= 20
-                                           ? Theme.danger : Theme.accentText
+                                           ? Theme.dangerFill : Theme.accent
                                     width: parent.width
                                            * Math.max(0, Mon.batteryPercent) / 100
                                     Behavior on width { NumberAnimation {
@@ -1137,7 +1138,7 @@ GlassWindow {
                                         color: Theme.off
                                 Rectangle { height: parent.height; radius: 3
                                             color: volRow.modelData.percent > 90
-                                                   ? Theme.danger : Theme.accentText
+                                                   ? Theme.dangerFill : Theme.accent
                                             width: parent.width * Math.min(1,
                                                    volRow.modelData.percent / 100)
                                             Behavior on width {

@@ -48,6 +48,9 @@ GlassWindow {
     // pauses with the real conflict list when same-named items already
     // exist in the destination -- the dialog below is that pause.
     function requestExtract() {
+        // Menu/Extract while a conflict/password pause is up
+        // would start a second job behind the modal dialog.
+        if (Arc.extractConflictPending || Arc.passwordPending) return
         Arc.extract(path.text, win.extractNewFolder)
     }
     minimumWidth: 820; minimumHeight: 560
@@ -167,6 +170,7 @@ GlassWindow {
             if (t.endsWith(a)) { win.format = alias[a]; return }
     }
     function handleDrop(urls) {
+        if (Arc.extractConflictPending || Arc.passwordPending) return
         var paths = []
         for (var i = 0; i < urls.length; i++) paths.push(String(urls[i]))
         if (paths.length === 1 && Arc.isArchivePath(paths[0])) {
@@ -187,8 +191,10 @@ GlassWindow {
         height: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule; border.width: 1
         border.color: pfInput.activeFocus ? Theme.accentText : Theme.hairline
-        activeFocusOnTab: true
-        onActiveFocusChanged: if (activeFocus) pfInput.forceActiveFocus()
+        // The inner TextInput is the one Tab stop; the wrapper
+        // taking Tab too made Shift+Tab bounce wrapper->input
+        // forever (backtab trap) and doubled the stop forward.
+        activeFocusOnTab: false
         TextInput { id: pfInput; anchors.fill: parent
                     anchors.leftMargin: Theme.space10
                     anchors.rightMargin: Theme.space10
@@ -897,7 +903,14 @@ GlassWindow {
     Item { id: conflictDlg; anchors.fill: parent; z: 20000
         readonly property bool shown: Arc.extractConflictPending
         visible: shown || panel.opacity > 0.01
-        onShownChanged: if (shown) skipBtn.forceActiveFocus()
+        onShownChanged: {
+            if (shown) skipBtn.forceActiveFocus()
+            // Closing must not strand focus on a hidden button:
+            // hand it back to Extract (or the list while a job
+            // has Extract disabled).
+            else if (extractBtn.enabled) extractBtn.forceActiveFocus()
+            else contents.forceActiveFocus()
+        }
         Accessible.role: Accessible.Dialog
         Accessible.name: conflictTitle.text
         Rectangle { anchors.fill: parent; color: Theme.backdrop
@@ -1028,8 +1041,11 @@ GlassWindow {
     Item { id: pwDlg; anchors.fill: parent; z: 21000
         readonly property bool shown: Arc.passwordPending
         visible: shown || pwPanel.opacity > 0.01
-        onShownChanged: if (shown) { pwField.text = ""
-                                     pwField.forceActiveFocus() }
+        onShownChanged: {
+            if (shown) { pwField.text = ""; pwField.forceActiveFocus() }
+            else if (Arc.rows.length > 0) filterField.forceActiveFocus()
+            else path.forceActiveFocus()
+        }
         Accessible.role: Accessible.Dialog
         Accessible.name: pwTitle.text
         Rectangle { anchors.fill: parent; color: Theme.backdrop
@@ -1143,6 +1159,7 @@ GlassWindow {
                                   Arc.cancelPassword() } } }
 
     DropArea { anchors.fill: parent; z: 50
+        enabled: !conflictDlg.shown && !pwDlg.shown
         onDropped: function(drop) {
             if (drop.hasUrls) win.handleDrop(drop.urls)
             drop.acceptProposedAction()

@@ -752,6 +752,8 @@ GlassWindow {
                                convertInput.forceActiveFocus() }
         Keys.onReturnPressed: { unitRow.tapped()
                                 convertInput.forceActiveFocus() }
+        Keys.onEnterPressed: { unitRow.tapped()
+                                convertInput.forceActiveFocus() }
         Text { anchors.left: parent.left; anchors.leftMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                width: 58; elide: Text.ElideRight; text: unitRow.symbol
@@ -799,6 +801,7 @@ GlassWindow {
         activeFocusOnTab: cap.enabled
         Keys.onSpacePressed: cap.activate()
         Keys.onReturnPressed: cap.activate()
+        Keys.onEnterPressed: cap.activate()
         function activate() {
             cap.tapped()
             if (!cap.returnFocus) return
@@ -877,6 +880,8 @@ GlassWindow {
                                                 : win.openMenu()
             Keys.onReturnPressed: modeMenu.shown ? modeMenu.close()
                                                  : win.openMenu()
+            Keys.onEnterPressed: modeMenu.shown ? modeMenu.close()
+                                                 : win.openMenu()
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             GlassIcon { anchors.centerIn: parent; name: "calculator"
                         width: Theme.iconGlyph; height: Theme.iconGlyph
@@ -943,6 +948,12 @@ GlassWindow {
                                 border.width: tapeRow.activeFocus ? 2 : 0
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
+                                // Tab walks delegates, not
+                                // currentIndex: reveal below-fold rows.
+                                onActiveFocusChanged:
+                                    if (tapeRow.activeFocus)
+                                        tapeList.positionViewAtIndex(
+                                            tapeRow.index, ListView.Contain)
                                 function activate() {
                                     win.setMode("basic")
                                     win.expr = String(tapeRow.modelData.result)
@@ -952,6 +963,7 @@ GlassWindow {
                                     keyCatcher.forceActiveFocus() }
                                 Keys.onSpacePressed: tapeRow.activate()
                                 Keys.onReturnPressed: tapeRow.activate()
+                                Keys.onEnterPressed: tapeRow.activate()
                                 Accessible.role: Accessible.Button
                                 Accessible.name: qsTr("Reuse result %1")
                                     .arg(tapeRow.modelData.result)
@@ -987,6 +999,11 @@ GlassWindow {
                                                      || tapeDelete.activeFocus
                                             objectName: "localFocus"
                                             activeFocusOnTab: true
+                                            onActiveFocusChanged:
+                                                if (tapeDelete.activeFocus)
+                                                    tapeList.positionViewAtIndex(
+                                                        tapeRow.index,
+                                                        ListView.Contain)
                                             scale: tapeDeleteArea.pressed
                                                    && !Theme.reduceMotion
                                                    ? Theme.pressScaleIcon : 1
@@ -997,6 +1014,8 @@ GlassWindow {
                                             Keys.onSpacePressed:
                                                 Calc.removeTape(tapeRow.index)
                                             Keys.onReturnPressed:
+                                                Calc.removeTape(tapeRow.index)
+                                            Keys.onEnterPressed:
                                                 Calc.removeTape(tapeRow.index)
                                             Accessible.role: Accessible.Button
                                             Accessible.name: qsTr("Remove %1 from history")
@@ -1114,6 +1133,7 @@ GlassWindow {
                              win.bitFocus = Math.max(0, win.bitFocus - 8)
                          Keys.onSpacePressed: win.progToggleBit(win.bitFocus)
                          Keys.onReturnPressed: win.progToggleBit(win.bitFocus)
+                         Keys.onEnterPressed: win.progToggleBit(win.bitFocus)
                          Keys.onPressed: function(event) {
                              if (event.key === Qt.Key_Home) {
                                  win.bitFocus = 31; event.accepted = true }
@@ -1288,6 +1308,7 @@ GlassWindow {
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: swapArea.doSwap()
                                 Keys.onReturnPressed: swapArea.doSwap()
+                                Keys.onEnterPressed: swapArea.doSwap()
                                 scale: swapArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
                                 Behavior on scale { NumberAnimation {
                                     duration: Theme.reduceMotion ? 0 : 80 } }
@@ -1474,6 +1495,7 @@ GlassWindow {
                                     Repeater { model: win.notesAnswers(notesEdit.text)
                                         Text { id: answerText
                                                required property string modelData
+                                               required property int index
                                                width: 150
                                                height: notesMetrics.height
                                                horizontalAlignment: Text.AlignRight
@@ -1496,6 +1518,24 @@ GlassWindow {
                                                        || answerText.activeFocus)
                                                objectName: "localFocus"
                                                activeFocusOnTab: copyable
+                                               // Answers mirror the
+                                               // editor scroll; Tab to
+                                               // one below the fold
+                                               // must scroll it (and
+                                               // its line) into view.
+                                               onActiveFocusChanged:
+                                                   if (answerText.activeFocus) {
+                                                       var y = answerText.index
+                                                           * answerText.height
+                                                       if (y < notesFlick.contentY)
+                                                           notesFlick.contentY = y
+                                                       else if (y + answerText.height
+                                                                > notesFlick.contentY
+                                                                  + notesFlick.height)
+                                                           notesFlick.contentY =
+                                                               y + answerText.height
+                                                               - notesFlick.height
+                                                   }
                                                // Guarded like the press
                                                // action: focus can outlive
                                                // an edit that turns the
@@ -1505,6 +1545,10 @@ GlassWindow {
                                                        Calc.copyText(
                                                            answerText.modelData.substring(2))
                                                Keys.onReturnPressed:
+                                                   if (answerText.copyable)
+                                                       Calc.copyText(
+                                                           answerText.modelData.substring(2))
+                                               Keys.onEnterPressed:
                                                    if (answerText.copyable)
                                                        Calc.copyText(
                                                            answerText.modelData.substring(2))

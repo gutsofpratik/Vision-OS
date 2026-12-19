@@ -37,6 +37,49 @@ GlassWindow {
         return item ? item.Accessible.role : Accessible.NoRole
         // qmllint enable plugin
     }
+    // Tabbing used to walk focus past the fold of every
+    // Flickable here (grid tiles first: the focused tile's ring
+    // sat clipped below the viewport, invisible). Reveal the
+    // focused item in whichever scroller contains it; instant
+    // (no spatial travel to gate under Reduce Motion). An item
+    // taller/wider than the viewport (the Live Text edit) is
+    // left alone while any of it shows, so focusing it does
+    // not yank the panel back to its top.
+    onActiveFocusItemChanged: {
+        var item = win.activeFocusItem
+        if (!item) return
+        var flicks = [personPickFlick, mergePickFlick, panelFlick,
+                      stripFlick, gridFlick, collFlick, dupFlick,
+                      placeFlick, peopleFlick, sideFlick]
+        for (var f = 0; f < flicks.length; f++) {
+            var flick = flicks[f], inside = false
+            for (var n = item; n; n = n.parent)
+                if (n === flick) { inside = true; break }
+            if (!inside) continue
+            var pos = item.mapToItem(flick.contentItem, 0, 0)
+            if (flick.contentHeight > flick.height
+                    && item.height < flick.height) {
+                if (pos.y < flick.contentY)
+                    flick.contentY = Math.max(0, pos.y - 8)
+                else if (pos.y + item.height
+                         > flick.contentY + flick.height)
+                    flick.contentY = Math.min(
+                        flick.contentHeight - flick.height,
+                        pos.y + item.height - flick.height + 8)
+            }
+            if (flick.contentWidth > flick.width
+                    && item.width < flick.width) {
+                if (pos.x < flick.contentX)
+                    flick.contentX = Math.max(0, pos.x - 8)
+                else if (pos.x + item.width
+                         > flick.contentX + flick.width)
+                    flick.contentX = Math.min(
+                        flick.contentWidth - flick.width,
+                        pos.x + item.width - flick.width + 8)
+            }
+            return
+        }
+    }
     width: 1180; height: 760; minimumWidth: 900; minimumHeight: 600; visible: true; title: qsTr("Photos")
     // Danger as small text/glyph: Theme.dangerText (>=5:1 both
     // bodies; the old local copy duplicated it at weaker steps).
@@ -561,6 +604,28 @@ GlassWindow {
             win.anchorPath = path
             win.applySelection([path], path)
         }
+        // Arrow-stepping the selection used to leave the newly
+        // selected tile below the grid fold (selection ring and
+        // name invisible until a manual scroll).
+        if (gridFlick.visible) {
+            for (var r = 0; r < win.rows.length; r++) {
+                var tiles = win.rows[r].tiles, hit = false
+                for (var t = 0; t < tiles.length; t++)
+                    if (tiles[t].item.path === path) hit = true
+                if (!hit) continue
+                var top = 6 + win.rows[r].y
+                var bottom = top + win.rows[r].height
+                if (top < gridFlick.contentY)
+                    gridFlick.contentY = Math.max(0, top - 8)
+                else if (bottom
+                         > gridFlick.contentY + gridFlick.height)
+                    gridFlick.contentY = Math.min(
+                        Math.max(0, gridFlick.contentHeight
+                                 - gridFlick.height),
+                        bottom - gridFlick.height + 8)
+                break
+            }
+        }
     }
     function step(dir) {
         var items = win.visibleItems()
@@ -640,6 +705,9 @@ GlassWindow {
         property string kind: ""
         property string label: ""
         property bool active: false
+        // Toggle buttons only: checked without checkable is
+        // dropped by AT, so plain actions must not claim it.
+        property bool checkable: false
         property bool danger: false
         property bool btnEnabled: true
         signal clicked()
@@ -685,6 +753,7 @@ GlassWindow {
                     enabled: btn.btnEnabled
                     onClicked: btn.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: btn.label
+        Accessible.checkable: btn.checkable
         Accessible.checked: btn.active
         Accessible.onPressAction: if (btn.btnEnabled) btn.clicked()
     }
@@ -793,6 +862,8 @@ GlassWindow {
             verticalAlignment: TextInput.AlignVCenter; clip: true
             color: Theme.text; font.family: Theme.font
             font.pixelSize: Theme.fontSize
+            Accessible.role: Accessible.EditableText
+            Accessible.name: qsTr("Search")
             }
         Text { visible: pillInput.text.length === 0
             anchors.left: parent.left; anchors.leftMargin: 30
@@ -894,28 +965,28 @@ GlassWindow {
                 anchors.verticalCenter: parent.verticalCenter
                 onTextChanged: win.query = text }
             GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                IconBtn { kind: win.slideshow ? "pause" : "play"
+                IconBtn { kind: win.slideshow ? "pause" : "play"; checkable: true
                           label: win.slideshow ? qsTr("Pause slideshow")
                                                : qsTr("Slideshow")
                           visible: !!win.current
                           active: win.slideshow
                           onClicked: win.slideshow = !win.slideshow }
-                IconBtn { kind: "heart"; label: qsTr("Favourite")
+                IconBtn { kind: "heart"; label: qsTr("Favourite"); checkable: true
                           visible: !!win.current
                           active: win.current.length > 0
                                   && Photos.isFavourite(win.current)
                           onClicked: Photos.toggleFavourite(win.current) }
-                IconBtn { kind: "info"; label: qsTr("Info")
+                IconBtn { kind: "info"; label: qsTr("Info"); checkable: true
                           active: win.panel === "info"
                           onClicked: win.panel = win.panel === "info" ? "" : "info" }
                 // Live Text entry exists only while the shared
                 // Settings pref is on (off = hidden, not greyed).
-                IconBtn { kind: "livetext"; label: qsTr("Live Text")
+                IconBtn { kind: "livetext"; label: qsTr("Live Text"); checkable: true
                           visible: !!win.current && Photos.liveTextEnabled
                           active: win.panel === "livetext"
                           onClicked: win.panel === "livetext"
                                      ? win.panel = "" : win.openLiveText() }
-                IconBtn { kind: "sliders"; label: qsTr("Edit")
+                IconBtn { kind: "sliders"; label: qsTr("Edit"); checkable: true
                           visible: !!win.current
                           active: win.panel === "edit"
                           onClicked: win.panel = win.panel === "edit" ? "" : "edit" }
@@ -930,7 +1001,7 @@ GlassWindow {
     Item { anchors.fill: sidebar; z: 5; visible: sidebar.width > 40
            opacity: win.sidebarOpen ? 1 : 0
            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-            Flickable {
+            Flickable { id: sideFlick
                 anchors.fill: parent; clip: true
                 contentHeight: sideCol.implicitHeight + 68
                 Column {
@@ -1064,7 +1135,7 @@ GlassWindow {
                         visible: parent.containsDrag
                         color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                        Theme.accent.b, 0.14)
-                        border.color: Theme.accent; border.width: 2
+                        border.color: Theme.accentText; border.width: 2
                         Text { anchors.centerIn: parent
                                width: parent.width - 40
                                horizontalAlignment: Text.AlignHCenter
@@ -1286,7 +1357,8 @@ GlassWindow {
                         label: qsTr("New Album"); primary: true
                         onClicked: newAlbumSheet.open() } }
                 // Collections: real album cards
-                Flickable { visible: !win.current && win.section === "collections"
+                Flickable { id: collFlick
+                    visible: !win.current && win.section === "collections"
                     anchors.fill: parent
                     anchors.topMargin: gridHeader.visible ? 70 : 10; clip: true
                     contentHeight: collGrid.implicitHeight + 40
@@ -1399,7 +1471,7 @@ GlassWindow {
                 // merge keeps and every copy it would trash;
                 // nothing moves without the confirm dialog, and
                 // the backend re-hashes before trashing.
-                Flickable {
+                Flickable { id: dupFlick
                     visible: !win.current
                              && win.section === "duplicates"
                     anchors.fill: parent
@@ -1545,7 +1617,7 @@ GlassWindow {
 
                 // Map place list: real GPS places (centroid label,
                 // count, cover). No tiles, no invented names.
-                Flickable {
+                Flickable { id: placeFlick
                     visible: !win.current && win.section === "map"
                              && win.placeKey.length === 0
                              && Photos.places.length > 0
@@ -1634,7 +1706,7 @@ GlassWindow {
                 // People list: user-named people/pets with real
                 // tagged-photo counts and covers. No recognition:
                 // a person exists only because the user made them.
-                Flickable {
+                Flickable { id: peopleFlick
                     visible: !win.current && win.section === "people"
                              && win.personId.length === 0
                              && Photos.people.length > 0
@@ -1951,6 +2023,9 @@ GlassWindow {
                                                    stroke: Theme.accentInk } }
                                         Accessible.role: Accessible.ListItem
                                         Accessible.name: tile.modelData.item.name
+                                        Accessible.selected:
+                                            win.isSelectedPath(
+                                                tile.modelData.item.path)
                                         Accessible.description:
                                             win.isSelectedPath(
                                                 tile.modelData.item.path)
@@ -2123,6 +2198,7 @@ GlassWindow {
                                         }
                                         Accessible.role: Accessible.Button
                                         Accessible.name: thumb.modelData.name
+                                        Accessible.checkable: true
                                         Accessible.checked:
                                             thumb.modelData.path === win.current
                                         Accessible.focusable: true
@@ -2158,7 +2234,7 @@ GlassWindow {
                 anchors.right: parent.right; anchors.rightMargin: 8
                 width: 288; radius: 14; color: Theme.grouped
                 border.width: 1; border.color: Theme.hairline
-                Flickable {
+                Flickable { id: panelFlick
                     anchors.fill: parent; clip: true
                     contentHeight: panelCol.implicitHeight + 32
                     Column {
@@ -2861,7 +2937,7 @@ GlassWindow {
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.subhead
                        font.weight: Font.DemiBold }
-                Flickable { width: parent.width
+                Flickable { id: personPickFlick; width: parent.width
                             height: Math.min(Photos.people.length * 38, 152)
                             clip: true
                             contentHeight: personPickCol.implicitHeight
@@ -2943,7 +3019,7 @@ GlassWindow {
                              .arg(win.mergePersonName)
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.fontSize; lineHeight: 1.3 }
-            Flickable { width: parent.width
+            Flickable { id: mergePickFlick; width: parent.width
                         height: Math.min(Photos.people.length * 38, 190)
                         clip: true
                         contentHeight: mergePickCol.implicitHeight
@@ -3067,6 +3143,11 @@ GlassWindow {
                         && !searchPill.focused && win.focusIsBare()
                onActivated: win.trashSelection() }
     Shortcut { sequence: "Return"
+               enabled: !win.current && win.gridSection && win.selected.length > 0
+                        && win.focusIsBare()
+               onActivated: win.openPhoto(win.selected) }
+    // Keypad Enter is a distinct key from Return in Qt.
+    Shortcut { sequence: "Enter"
                enabled: !win.current && win.gridSection && win.selected.length > 0
                         && win.focusIsBare()
                onActivated: win.openPhoto(win.selected) }

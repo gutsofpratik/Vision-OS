@@ -38,7 +38,7 @@ Rectangle {
                               : Theme.sidebarSelection)
            : (area.containsMouse ? Theme.hover : "transparent")
     border.width: folderDrop.containsDrag ? 2 : 0
-    border.color: Theme.accent
+    border.color: Theme.accentText
     opacity: dragHandler.active ? 0.55 : 1
     Behavior on opacity { NumberAnimation {
         duration: Theme.fadeMs

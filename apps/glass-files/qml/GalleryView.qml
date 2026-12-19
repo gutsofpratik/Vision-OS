@@ -87,8 +87,8 @@ Item {
         selectedRows = rows; selectionChanged(rows)
     }
     function ensureVisible(row) {
-        if (!groupedGrid.grouped)
-            grid.positionViewAtIndex(row, GridView.Contain) }
+        if (groupedGrid.grouped) groupedGrid.ensureVisible(row)
+        else grid.positionViewAtIndex(row, GridView.Contain) }
     function stride() {
         return Math.max(1, Math.floor(grid.width / grid.cellWidth)) }
     GridView { id: grid

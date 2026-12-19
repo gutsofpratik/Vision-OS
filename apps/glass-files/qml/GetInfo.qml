@@ -13,6 +13,7 @@ GlassPanel {
     property var info: ({})
     property string aclPrincipalKind: "user"
     property string applyEnclosedStatus: ""
+    property alias flick: infoFlick
     signal quickLookRequested()
     signal openWithRequested()
     signal trashed()
@@ -37,7 +38,8 @@ GlassPanel {
         width: parent ? parent.width : 232; spacing: 8
         Text { width: 74; text: parent.label; color: Theme.muted
             font.family: Theme.font; font.pixelSize: Theme.subhead
-            horizontalAlignment: Text.AlignRight }
+            horizontalAlignment: Text.AlignRight
+            elide: Text.ElideRight }
         Text { width: parent.width - 82; text: parent.value; color: Theme.text
             font.family: Theme.font; font.pixelSize: Theme.subhead
             wrapMode: parent.middle ? Text.NoWrap : Text.WrapAnywhere
@@ -93,7 +95,7 @@ GlassPanel {
                         duration: Theme.hoverMs } }
                     border.width: permChip.activeFocus ? 2 : 1
                     border.color: permChip.activeFocus ? Theme.accentText
-                                  : permChip.on ? Theme.accent
+                                  : permChip.on ? Theme.accentText
                                                 : Theme.hairline
                     Text { id: permText; anchors.centerIn: parent
                            text: permChip.modelData[1]
@@ -174,7 +176,7 @@ GlassPanel {
                            : aclChip.on ? Theme.selection : Theme.capsule
                     border.width: aclChip.activeFocus ? 2 : 1
                     border.color: aclChip.activeFocus ? Theme.accentText
-                                  : aclChip.on ? Theme.accent
+                                  : aclChip.on ? Theme.accentText
                                                : Theme.hairline
                     Text { id: aclText; anchors.centerIn: parent
                            text: aclChip.modelData[1]
@@ -209,7 +211,7 @@ GlassPanel {
                                     root.row, aclRow.entry.tag,
                                     aclRow.entry.id) } }
     }
-    Flickable { anchors.fill: parent; clip: true
+    Flickable { id: infoFlick; anchors.fill: parent; clip: true
         contentHeight: col.implicitHeight + 28
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
             anchors.margins: 16; y: 16; spacing: 10
@@ -331,7 +333,7 @@ GlassPanel {
                                            : Theme.capsule
                         border.width: kindChip.activeFocus ? 2 : 1
                         border.color: kindChip.activeFocus ? Theme.accentText
-                                      : kindChip.on ? Theme.accent
+                                      : kindChip.on ? Theme.accentText
                                                   : Theme.hairline
                         Text { id: kindText; anchors.centerIn: parent
                                text: kindChip.modelData[1]
@@ -388,7 +390,7 @@ GlassPanel {
                            && root.info.canEditPermissions === true
                            && (root.info.aclNote || "").length === 0
                   spacing: 8
-                GlassTextField { id: aclDefaultName; width: 140
+                GlassTextField { id: aclDefaultName; width: 112
                     placeholder: root.aclPrincipalKind === "user"
                         ? qsTr("Default user name or id")
                         : qsTr("Default group name or id")

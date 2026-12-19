@@ -80,6 +80,15 @@ GlassWindow {
         var next = at < 0 ? 0
                  : (at + dir + vols.length) % vols.length
         win.selectedKey = win.keyOf(vols[next])
+        // Reveal: arrowing past the sidebar fold used to move the
+        // selection out of sight (ListView never scrolls itself).
+        var rows = win.sidebarRows()
+        for (var r = 0; r < rows.length; r++)
+            if (rows[r].kind === "volume"
+                && win.keyOf(rows[r].vol) === win.selectedKey) {
+                sidebar.positionViewAtIndex(r, ListView.Contain)
+                break
+            }
     }
     function openVolumeMenu(vol, x, y) {
         if (!vol) return
@@ -130,6 +139,7 @@ GlassWindow {
         activeFocusOnTab: ta.enabled
         Keys.onSpacePressed: if (ta.enabled) ta.clicked()
         Keys.onReturnPressed: if (ta.enabled) ta.clicked()
+        Keys.onEnterPressed: if (ta.enabled) ta.clicked() // keypad
         Rectangle { anchors.fill: parent; anchors.margins: 1
                     radius: Theme.radiusCard
                     color: "transparent"
@@ -415,7 +425,7 @@ GlassWindow {
                                    color: Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.subhead } }
-                        GlassIcon { id: ejectBtn
+                        GlassIcon { id: ejectBtn; z: 1 // above sideArea
                             // Opacity, not visible: a hover-only
                             // visible:false button can never take
                             // keyboard focus. Eligible rows reserve
@@ -436,6 +446,8 @@ GlassWindow {
                                 srow.modelData.vol.device)
                             Keys.onReturnPressed: Disks.ejectVolume(
                                 srow.modelData.vol.device)
+                            Keys.onEnterPressed: Disks.ejectVolume(
+                                srow.modelData.vol.device) // keypad
                             anchors.right: parent.right
                             anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
@@ -814,6 +826,7 @@ GlassWindow {
                activeFocusOnTab: Disks.busy
                Keys.onSpacePressed: Disks.cancelAction()
                Keys.onReturnPressed: Disks.cancelAction()
+               Keys.onEnterPressed: Disks.cancelAction() // keypad
                MouseArea { id: statusArea; anchors.fill: parent
                            anchors.margins: -6
                            enabled: Disks.busy; hoverEnabled: true
@@ -842,7 +855,7 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+R"; onActivated: Disks.refresh() }
     Shortcut { sequence: "Ctrl+I"
                onActivated: win.infoVisible = !win.infoVisible }
-    Shortcut { sequence: "Return"
+    Shortcut { sequences: ["Return", "Enter"] // main + keypad
                enabled: !volumeMenu.shown
                         && !(win.activeFocusItem
                              && win.activeFocusItem.objectName === "localFocus")

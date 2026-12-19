@@ -444,6 +444,7 @@ GlassWindow {
                        objectName: "localFocus"; activeFocusOnTab: true
                        Keys.onSpacePressed: Camera.cancelBurst()
                        Keys.onReturnPressed: Camera.cancelBurst()
+                       Keys.onEnterPressed: Camera.cancelBurst()
                        Accessible.role: Accessible.Button
                        Accessible.name: qsTr("Cancel burst")
                        Accessible.onPressAction: Camera.cancelBurst()
@@ -466,7 +467,7 @@ GlassWindow {
             Row { id: recRow; anchors.centerIn: parent; spacing: 8
                 Rectangle { width: 10; height: 10; radius: 5
                             color: Camera.recordingPaused
-                                   ? Theme.muted : Theme.danger
+                                   ? Theme.muted : Theme.dangerFill
                             anchors.verticalCenter: parent.verticalCenter }
                 Text { text: (Camera.recordingPaused
                               ? qsTr("Paused · ") : "")
@@ -493,6 +494,7 @@ GlassWindow {
                        objectName: "localFocus"; activeFocusOnTab: true
                        Keys.onSpacePressed: Camera.togglePauseRecording()
                        Keys.onReturnPressed: Camera.togglePauseRecording()
+                       Keys.onEnterPressed: Camera.togglePauseRecording()
                        Accessible.role: Accessible.Button
                        Accessible.name: Camera.recordingPaused
                            ? qsTr("Resume recording")
@@ -611,6 +613,7 @@ GlassWindow {
                     }
                     Keys.onSpacePressed: win.viewing = recentCard.modelData
                     Keys.onReturnPressed: win.viewing = recentCard.modelData
+                    Keys.onEnterPressed: win.viewing = recentCard.modelData
                     Behavior on border.color { ColorAnimation {
                         duration: Theme.fadeMs } }
                     scale: recentArea.containsMouse && !Theme.reduceMotion
@@ -719,6 +722,9 @@ GlassWindow {
                         Keys.onReturnPressed:
                             if (Camera.recentPhotos.length > 0)
                                 win.viewing = Camera.recentPhotos[0]
+                        Keys.onEnterPressed:
+                            if (Camera.recentPhotos.length > 0)
+                                win.viewing = Camera.recentPhotos[0]
                         // No captures: not a dead button for AT.
                         Accessible.role: Camera.recentPhotos.length > 0
                             ? Accessible.Button : Accessible.StaticText
@@ -801,6 +807,11 @@ GlassWindow {
                                               : win.countdown > 0
                                                 ? win.cancelCountdown()
                                                 : win.shoot()
+                        Keys.onEnterPressed: Camera.burstActive
+                                             ? Camera.cancelBurst()
+                                             : win.countdown > 0
+                                               ? win.cancelCountdown()
+                                               : win.shoot()
                 Rectangle { anchors.fill: parent; anchors.margins: -5
                             radius: 35; color: "transparent"
                             border.color: "white"; border.width: 2
@@ -817,7 +828,7 @@ GlassWindow {
                             color: !(win.shutterLive || win.countdown > 0
                                      || Camera.burstActive)
                                    ? Qt.rgba(1, 1, 1, 0.35)
-                                   : win.mode === "video" ? Theme.danger
+                                   : win.mode === "video" ? Theme.dangerFill
                                                           : "white"
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } }

@@ -457,6 +457,7 @@ GlassWindow {
         property string glyph: "" // "split-right" | "split-below"
         property string label: ""
         property bool selected: false
+        property bool checkable: false // toggle ToolBtns only
         property color fg: "#eef1f8" // capsule navy; panels pass panelText
         signal clicked()
         width: 30; height: 26; radius: 13
@@ -510,6 +511,7 @@ GlassWindow {
         Accessible.role: Accessible.Button
         Accessible.name: btn.label
         Accessible.focusable: true
+        Accessible.checkable: btn.checkable
         Accessible.checked: btn.selected
         Accessible.onPressAction: btn.clicked()
     }
@@ -989,19 +991,19 @@ GlassWindow {
                         anchors.verticalCenter: parent.verticalCenter
                         color: win.capsuleHairline }
             ToolBtn { fg: win.capsuleText; icon: "search"; label: qsTr("Find (Ctrl+F)")
-                      selected: win.findOpen
+                      checkable: true; selected: win.findOpen
                       onClicked: { win.profileOpen = false
                                    win.findOpen = !win.findOpen
                                    if (win.findOpen)
                                        findField.forceActiveFocus()
                                    else win.focusActive() } }
             ToolBtn { fg: win.capsuleText; icon: "users"; label: qsTr("Broadcast input to all panes")
-                      selected: win.broadcast
+                      checkable: true; selected: win.broadcast
                       onClicked: win.broadcast = !win.broadcast }
             ToolBtn { fg: win.capsuleText; icon: "save"; label: qsTr("Save transcript (Ctrl+Shift+S)")
                       onClicked: win.exportTranscript() }
             ToolBtn { fg: win.capsuleText; icon: "gear"; label: qsTr("Profile (Ctrl+Shift+P)")
-                      selected: win.profileOpen
+                      checkable: true; selected: win.profileOpen
                       onClicked: { win.findOpen = false
                                    win.profileOpen = !win.profileOpen } } }
     }
@@ -1038,7 +1040,25 @@ GlassWindow {
                 border.color: win.panelHairline; border.width: 1
         Keys.onEscapePressed: { win.profileOpen = false
                                 win.focusActive() }
-        Flickable { anchors.fill: parent; anchors.margins: 16
+        Flickable { id: profileFlick; anchors.fill: parent; anchors.margins: 16
+                    // Tabbing chips/rows walked focus below the
+                    // capped panel fold; reveal the control.
+                    Connections { target: win
+                        function onActiveFocusItemChanged() {
+                            var item = win.activeFocusItem
+                            if (!item || !win.profileOpen) return
+                            for (var n = item; n; n = n.parent)
+                                if (n === profileCol) {
+                                    var y = item.mapToItem(profileCol, 0, 0).y
+                                    if (y < profileFlick.contentY)
+                                        profileFlick.contentY = Math.max(0, y - 8)
+                                    else if (y + item.height
+                                             > profileFlick.contentY + profileFlick.height)
+                                        profileFlick.contentY = y + item.height
+                                                                - profileFlick.height + 8
+                                    return
+                                }
+                        } }
                     clip: true; contentWidth: width
                     contentHeight: profileCol.implicitHeight
                     boundsBehavior: Flickable.StopAtBounds
@@ -1113,6 +1133,7 @@ GlassWindow {
                                                      chip.modelData.id) } }
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: chip.modelData.name
+                        Accessible.checkable: true
                         Accessible.checked: chip.chosen
                         Accessible.focusable: true
                         Accessible.onPressAction:
@@ -1243,6 +1264,7 @@ GlassWindow {
                                                  pick() } }
                         Accessible.role: Accessible.RadioButton
                         Accessible.name: curLabel.text
+                        Accessible.checkable: true
                         Accessible.checked: curChip.chosen
                         Accessible.focusable: true
                         Accessible.onPressAction: curChipArea.pick()
@@ -1376,7 +1398,8 @@ GlassWindow {
                               win.profileOpen = !win.profileOpen } }
     Shortcut { sequence: "Ctrl+K"
                onActivated: if (win.pane) win.clearPane(win.pane.sid) }
-    Shortcut { sequence: "Ctrl++"; onActivated: win.setFontSize(win.fontSize + 1) }
+    Shortcut { sequences: ["Ctrl++", "Ctrl+="] // = needs no Shift
+               onActivated: win.setFontSize(win.fontSize + 1) }
     Shortcut { sequence: "Ctrl+-"; onActivated: win.setFontSize(win.fontSize - 1) }
     Shortcut { sequence: "Ctrl+0"; onActivated: win.setFontSize(13) }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.exportTranscript() }

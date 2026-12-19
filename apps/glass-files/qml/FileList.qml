@@ -240,7 +240,7 @@ Item {
                 root.selectedRows.indexOf(row.index) >= 0
             Accessible.onPressAction: root.clickRow(row.index, 0)
             border.width: folderDrop.containsDrag ? 2 : 0
-            border.color: Theme.accent
+            border.color: Theme.accentText
             opacity: dragHandler.active ? 0.55 : 1
             Behavior on opacity { NumberAnimation {
                 duration: Theme.fadeMs

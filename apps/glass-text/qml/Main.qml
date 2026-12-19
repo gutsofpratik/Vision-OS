@@ -1861,8 +1861,29 @@ GlassWindow {
                             duration: Theme.springMs
                             easing.type: Easing.OutCubic } }
                         anchors.horizontalCenter: parent.horizontalCenter
-                        width: findRow.implicitWidth + 16; height: 46; radius: 23
+                        // Responsive: the single row needs ~654px
+                        // even shrunk, but mainArea is ~472px at
+                        // the 720 minimum with the sidebar open --
+                        // the capsule used to overflow both edges
+                        // with controls clipped unreachable. Cap
+                        // to the pane and let the Flow wrap the
+                        // control group onto a second line; the
+                        // capsule grows taller, radius softens.
+                        readonly property bool findCompact:
+                            mainArea.width < 680
+                        // Explicit tiers (not implicitWidth: the
+                        // Flow's width derives from the capsule,
+                        // so implicit would loop): full 820,
+                        // shrunk-fields 654, wrapped 392.
+                        width: Math.min(mainArea.width - 24,
+                            findCompact ? 392
+                            : mainArea.width < 840 ? 654 : 820)
+                        height: findRow.implicitHeight + 16
+                        radius: findCompact ? 18 : 23
                         Behavior on width { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                        Behavior on height { NumberAnimation {
                             duration: Theme.springMs
                             easing.type: Easing.OutCubic } }
                         color: Theme.sidebarGlass
@@ -1878,28 +1899,33 @@ GlassWindow {
                             height: Theme.hairlineWidth
                             color: Theme.specular
                             opacity: Theme.reduceTransparency ? 0 : 0.55 }
-                Row { id: findRow; anchors.centerIn: parent; spacing: 8
+                Flow { id: findRow; anchors.centerIn: parent; spacing: 8
+                    // Wrap width = capsule interior; in wide
+                    // mode everything fits on one line as before.
+                    width: findCapsule.width - 16
                     GlassTextField { id: findField
-                                     width: mainArea.width < 760 ? 92 : 132
+                                     width: findCapsule.findCompact ? 104
+                                          : mainArea.width < 840 ? 92 : 132
                                      placeholder: qsTr("Find")
-                                     anchors.verticalCenter: parent.verticalCenter
                                      onTextChanged: win.refreshFindStatus()
                                      onAccepted: win.findNext(false) }
                     GlassTextField { id: replaceField
-                                     width: mainArea.width < 760 ? 92 : 132
+                                     width: findCapsule.findCompact ? 104
+                                          : mainArea.width < 840 ? 92 : 132
                                      placeholder: qsTr("Replace with")
-                                     anchors.verticalCenter: parent.verticalCenter
                                      onTextChanged: win.refreshFindStatus() }
                     // Status ("Not found") must not vanish at
                     // narrow width: it shrinks, never hides.
-                    Text { width: mainArea.width < 860 ? 64 : 150
+                    Text { width: findCapsule.findCompact ? 120
+                                : mainArea.width < 840 ? 64 : 150
+                           height: Theme.iconButtonH
+                           verticalAlignment: Text.AlignVCenter
                            elide: Text.ElideRight
                            horizontalAlignment: Text.AlignHCenter
                            text: win.findStatus; color: Theme.muted
                            font.family: Theme.font
-                           font.pixelSize: Theme.callout
-                           anchors.verticalCenter: parent.verticalCenter }
-                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                           font.pixelSize: Theme.callout }
+                    GlassGroup {
                         GlassIconButton { icon: "chevron-left"
                                           label: qsTr("Previous match")
                             onClicked: win.findNext(true) }
@@ -2034,8 +2060,23 @@ GlassWindow {
             Rectangle { id: formatCapsule; z: 20
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom; anchors.bottomMargin: 40
-                        width: formatRow.implicitWidth + 16; height: 42
-                        radius: 21
+                        // Same overflow class as Find: ~482px of
+                        // groups vs ~472px pane at minimum width
+                        // with sidebar -- wrap to two lines
+                        // instead of clipping the end groups.
+                        readonly property bool formatCompact:
+                            mainArea.width < 500
+                        width: Math.min(mainArea.width - 24,
+                            formatCompact ? 420
+                            : mainArea.width < 640 ? 482 : 530)
+                        height: formatRow.implicitHeight + 10
+                        radius: formatCompact ? 18 : 21
+                        Behavior on width { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
+                        Behavior on height { NumberAnimation {
+                            duration: Theme.springMs
+                            easing.type: Easing.OutCubic } }
                         color: Theme.sidebarGlass
                         border.color: Theme.hairline; border.width: 1
                 // Specular top edge (GlassPanel grammar); gone
@@ -2049,8 +2090,9 @@ GlassWindow {
                             height: Theme.hairlineWidth
                             color: Theme.specular
                             opacity: Theme.reduceTransparency ? 0 : 0.55 }
-                Row { id: formatRow; anchors.centerIn: parent; spacing: 8
-                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                Flow { id: formatRow; anchors.centerIn: parent; spacing: 8
+                    width: formatCapsule.width - 16
+                    GlassGroup {
                         GlassIconButton { toolTipAbove: true; icon: "lyrics"; label: qsTr("Wrap lines")
                                           selected: win.wrap
                             onClicked: { win.wrap = !win.wrap
@@ -2060,7 +2102,7 @@ GlassWindow {
                                           selected: win.mono
                             onClicked: { win.mono = !win.mono
                                 Doc.setSetting("mono", win.mono ? "1" : "0") } } }
-                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                    GlassGroup {
                         GlassIconButton { toolTipAbove: true; id: sortButton; icon: "sort"
                                           label: qsTr("Lines")
                             onClicked: {
@@ -2105,7 +2147,7 @@ GlassWindow {
                                 var p = toolsButton.mapToItem(null, 0, 0)
                                 toolsMenu.openAt(p.x,
                                     p.y - toolsMenu.menuHeight - 6) } } }
-                    GlassGroup { anchors.verticalCenter: parent.verticalCenter
+                    GlassGroup {
                         GlassIconButton { toolTipAbove: true; icon: "minus"; label: qsTr("Smaller text")
                             onClicked: win.setFontSize(win.fontSize - 1) }
                         GlassIconButton { toolTipAbove: true; icon: "plus"; label: qsTr("Larger text")
@@ -2114,7 +2156,8 @@ GlassWindow {
                            text: win.fontSize + " px"; color: Theme.muted
                            font.family: Theme.monoFont
                            font.pixelSize: Theme.callout
-                           anchors.verticalCenter: parent.verticalCenter } } }
+                           height: Theme.iconButtonH
+                           verticalAlignment: Text.AlignVCenter } } }
         }
     }
     Shortcut { sequence: "Ctrl+O"; onActivated: win.openDialogFor() }
@@ -2925,7 +2968,8 @@ GlassWindow {
                                      .arg(win.spellData.truncated
                                          ? qsTr(", first 200k characters")
                                          : "") }
-            Flickable { width: parent.width; height: 236; clip: true
+            Flickable { id: spellFlick
+                        width: parent.width; height: 236; clip: true
                         contentWidth: width
                         contentHeight: spellCol.implicitHeight
                 Column { id: spellCol; width: parent.width; spacing: 2
@@ -2935,6 +2979,17 @@ GlassWindow {
                             required property var modelData
                             width: spellCol.width; height: 28
                             activeFocusOnTab: true
+                            // Tabbing past the fold must scroll
+                            // the focused row into view.
+                            onActiveFocusChanged: if (activeFocus) {
+                                var y = spellRow.mapToItem(
+                                    spellFlick.contentItem, 0, 0).y
+                                if (y < spellFlick.contentY)
+                                    spellFlick.contentY = Math.max(0, y)
+                                else if (y + height > spellFlick.contentY
+                                         + spellFlick.height)
+                                    spellFlick.contentY = y + height
+                                        - spellFlick.height }
                             Keys.onSpacePressed: win.spellPick(modelData)
                             Keys.onReturnPressed: win.spellPick(modelData)
                             Keys.onEnterPressed: win.spellPick(modelData)
@@ -2953,6 +3008,8 @@ GlassWindow {
                             Text { anchors.left: parent.left
                                    anchors.leftMargin: 8
                                    anchors.verticalCenter: parent.verticalCenter
+                                   width: parent.width - 16
+                                   elide: Text.ElideRight
                                    text: modelData.word
                                        + (modelData.count > 1
                                            ? "  ×" + modelData.count : "")
@@ -3046,14 +3103,41 @@ GlassWindow {
                        ? qsTr("No links, emails or TODOs in this document.")
                        : qsTr("%1 found — click to jump")
                              .arg(win.extractData.length) }
-            Flickable { width: parent.width; height: 360; clip: true
+            Flickable { id: extractFlick
+                        width: parent.width; height: 360; clip: true
                         contentWidth: width
                         contentHeight: extractCol.implicitHeight
                 Column { id: extractCol; width: parent.width; spacing: 2
                     Repeater { model: win.extractData
-                        delegate: Item {
+                        delegate: Rectangle {
+                            id: extractRow
                             required property var modelData
                             width: extractCol.width; height: 28
+                            radius: Theme.radiusRow
+                            color: extractArea.containsMouse
+                                   ? Theme.hover : "transparent"
+                            border.width: activeFocus ? 2 : 0
+                            border.color: Theme.accentText
+                            activeFocusOnTab: true
+                            function jump() {
+                                extractSheet.close()
+                                editor.selectAndShow(
+                                    modelData.offset,
+                                    modelData.offset
+                                        + modelData.label.length) }
+                            Keys.onSpacePressed: extractRow.jump()
+                            Keys.onReturnPressed: extractRow.jump()
+                            Keys.onEnterPressed: extractRow.jump()
+                            onActiveFocusChanged: if (activeFocus) {
+                                var y = extractRow.mapToItem(
+                                    extractFlick.contentItem, 0, 0).y
+                                if (y < extractFlick.contentY)
+                                    extractFlick.contentY = Math.max(0, y)
+                                else if (y + height
+                                         > extractFlick.contentY
+                                           + extractFlick.height)
+                                    extractFlick.contentY = y + height
+                                        - extractFlick.height }
                             Text { anchors.left: parent.left
                                    anchors.right: extractLine.left
                                    anchors.rightMargin: 12
@@ -3071,23 +3155,16 @@ GlassWindow {
                                    color: Theme.muted
                                    font.family: Theme.font
                                    font.pixelSize: Theme.callout }
-                            MouseArea { anchors.fill: parent
+                            MouseArea { id: extractArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
-                                onClicked: {
-                                    extractSheet.close()
-                                    editor.selectAndShow(
-                                        modelData.offset,
-                                        modelData.offset
-                                            + modelData.label.length) } }
+                                onClicked: extractRow.jump() }
                             Accessible.role: Accessible.Button
                             Accessible.name: modelData.label
                             Accessible.focusable: true
-                            Accessible.onPressAction: {
-                                extractSheet.close()
-                                editor.selectAndShow(
-                                    modelData.offset,
-                                    modelData.offset
-                                        + modelData.label.length) } } } } }
+                            Accessible.onPressAction: extractRow.jump()
+                            } } } }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Copy All")
                               visible: win.extractData.length > 0

@@ -113,15 +113,27 @@ GlassWindow {
         property bool selected: false
         property bool isCategory: false
         property bool isExpanded: true
+        // Collapsed children stay in the tree (height 0, clipped)
+        // but must leave Tab order / AT focus, and a focus that
+        // outlives a mouse collapse must not activate invisibly.
+        property bool tabbable: true
+        property var flick: null // sidebar scroller, focus reveal
         signal clicked()
         signal chevronClicked()
         width: parent ? parent.width : 220; height: 24
         radius: Theme.sidebarRowRadius
         objectName: "localFocus"
-        activeFocusOnTab: true
-        Keys.onSpacePressed: tr.clicked()
-        Keys.onReturnPressed: tr.clicked()
-        Keys.onEnterPressed: tr.clicked()
+        activeFocusOnTab: tr.tabbable
+        onActiveFocusChanged: if (tr.activeFocus && tr.flick) {
+            var y = tr.mapToItem(tr.flick.contentItem, 0, 0).y
+            if (y < tr.flick.contentY)
+                tr.flick.contentY = Math.max(0, y - 4)
+            else if (y + tr.height > tr.flick.contentY + tr.flick.height)
+                tr.flick.contentY = y + tr.height - tr.flick.height + 4
+        }
+        Keys.onSpacePressed: if (tr.tabbable) tr.clicked()
+        Keys.onReturnPressed: if (tr.tabbable) tr.clicked()
+        Keys.onEnterPressed: if (tr.tabbable) tr.clicked()
         Keys.onLeftPressed: if (tr.isCategory && tr.isExpanded)
                                 tr.chevronClicked()
         Keys.onRightPressed: if (tr.isCategory && !tr.isExpanded)
@@ -162,11 +174,11 @@ GlassWindow {
                     z: -1
                     onClicked: { tr.forceActiveFocus(); tr.clicked() } }
         Accessible.role: Accessible.ListItem; Accessible.name: tr.label
-        Accessible.focusable: true
+        Accessible.focusable: tr.tabbable
         Accessible.description: tr.isCategory
             ? (tr.isExpanded ? qsTr("Expanded") : qsTr("Collapsed")) : ""
         Accessible.selected: tr.selected
-        Accessible.onPressAction: tr.clicked()
+        Accessible.onPressAction: if (tr.tabbable) tr.clicked()
     }
 
     // Floating tree sidebar; traffic lights live inside it.
@@ -179,7 +191,8 @@ GlassWindow {
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Flickable { anchors.fill: parent; anchors.topMargin: 36; clip: true
+        Flickable { id: treeFlick
+                    anchors.fill: parent; anchors.topMargin: 36; clip: true
                     contentHeight: treeCol.y + treeCol.implicitHeight + 16
                     boundsBehavior: Flickable.StopAtBounds
             Column { id: treeCol
@@ -193,6 +206,7 @@ GlassWindow {
                         required property int index
                         width: parent ? parent.width : 232; spacing: 1
                         TreeRow { label: cat.modelData.name; isCategory: true
+                            flick: treeFlick
                             isExpanded: win.expanded[cat.modelData.name] === true
                             selected: win.catIndex === cat.index
                                       && win.childName.length === 0
@@ -212,6 +226,8 @@ GlassWindow {
                             Repeater { model: cat.modelData.children
                                 delegate: TreeRow { id: childRow
                                     required property var modelData
+                                    flick: treeFlick
+                                    tabbable: win.expanded[cat.modelData.name] === true
                                     label: childRow.modelData.name
                                     selected: win.catIndex === cat.index
                                               && win.childName
@@ -421,6 +437,7 @@ GlassWindow {
                        activeFocusOnTab: win.childName.length > 0
                        Keys.onSpacePressed: win.select(win.catIndex, "")
                        Keys.onReturnPressed: win.select(win.catIndex, "")
+                       Keys.onEnterPressed: win.select(win.catIndex, "")
                        Accessible.role: Accessible.Button
                        Accessible.name: win.childName.length > 0
                            ? qsTr("Back to %1 overview")

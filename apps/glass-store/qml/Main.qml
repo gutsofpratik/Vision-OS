@@ -325,7 +325,7 @@ GlassWindow {
                             color: clearArea.containsMouse ? Theme.hover : "transparent"
                             border.width: activeFocus ? 2 : 0
                             border.color: Theme.accentText
-                            activeFocusOnTab: true
+                            activeFocusOnTab: visible
                             Keys.onSpacePressed: { query.text = ""
                                                    query.forceActiveFocus() }
                             Keys.onReturnPressed: { query.text = ""
@@ -513,6 +513,23 @@ GlassWindow {
             anchors.top: header.bottom; anchors.topMargin: 14
             anchors.bottom: parent.bottom
             contentWidth: width; contentHeight: pageCol.implicitHeight + 40
+            // Tabbing cards/rows walked focus below the fold.
+            Connections { target: win
+                function onActiveFocusItemChanged() {
+                    var item = win.activeFocusItem
+                    if (!item) return
+                    for (var n = item; n; n = n.parent)
+                        if (n === pageCol) {
+                            var y = item.mapToItem(pageCol, 0, 0).y
+                            if (y < scroller.contentY)
+                                scroller.contentY = Math.max(0, y - 8)
+                            else if (y + item.height
+                                     > scroller.contentY + scroller.height)
+                                scroller.contentY = y + item.height
+                                                    - scroller.height + 8
+                            return
+                        }
+                } }
             Column { id: pageCol; x: Theme.pageMargin
                      width: scroller.width - Theme.pageMargin * 2
                      spacing: Theme.sectionGap

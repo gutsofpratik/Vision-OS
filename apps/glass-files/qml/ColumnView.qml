@@ -55,6 +55,56 @@ Item {
         const next = Math.max(0, Math.min(list.length - 1,
                                           at < 0 ? 0 : at + dir))
         select(activeColumn, list[next], 0, next)
+        revealSelection(activeColumn, next)
+    }
+    // Left/Right between Miller columns (also routed from the
+    // window shortcuts, so no mouse click is needed first).
+    function moveColumn(dir) {
+        if (dir < 0 && activeColumn > 0) {
+            activeColumn--
+            const list = entries(columns[activeColumn], refreshTick)
+            for (let i = 0; i < list.length; ++i)
+                if (list[i].path === selections[activeColumn]) {
+                    select(activeColumn, list[i], 0, i)
+                    revealSelection(activeColumn, i)
+                }
+        } else if (dir > 0 && activeColumn + 1 < columns.length) {
+            const list = entries(columns[activeColumn + 1],
+                                 refreshTick)
+            if (list.length > 0) {
+                select(activeColumn + 1, list[0], 0, 0)
+                revealSelection(activeColumn, 0)
+            }
+        }
+    }
+    // Arrow-stepping used to move the selection below the
+    // column ListView's fold (and Left to a column scrolled
+    // off the left edge): scroll both into view, including
+    // the child/preview column the selection just opened.
+    function revealSelection(col, row) {
+        const item = colRepeater.itemAt(col)
+        if (item) {
+            for (let i = 0; i < item.children.length; ++i) {
+                const child = item.children[i]
+                if (child.objectName === "columnList") {
+                    child.positionViewAtIndex(row, ListView.Contain)
+                    break
+                }
+            }
+        }
+        const left = col * 240
+        const span = (columns.length > col + 1
+                      || previewPath.length > 0) ? 480 : 240
+        if (left < flick.contentX
+                || (span > flick.width
+                    && left + 240 > flick.contentX + flick.width))
+            flick.contentX = Math.min(
+                Math.max(0, flick.contentWidth - flick.width), left)
+        else if (span <= flick.width
+                 && left + span > flick.contentX + flick.width)
+            flick.contentX = Math.min(
+                Math.max(0, flick.contentWidth - flick.width),
+                left + span - flick.width)
     }
     property bool dragForceCopy: false
     function dragMimeFor(path) {
@@ -122,17 +172,10 @@ Item {
         if (event.key === Qt.Key_Down) { moveSelection(1); event.accepted = true }
         else if (event.key === Qt.Key_Up) { moveSelection(-1); event.accepted = true }
         else if (event.key === Qt.Key_Left && activeColumn > 0) {
-            activeColumn--
-            const list = entries(columns[activeColumn], refreshTick)
-            for (let i = 0; i < list.length; ++i)
-                if (list[i].path === selections[activeColumn])
-                    select(activeColumn, list[i], 0, i)
-            event.accepted = true
+            moveColumn(-1); event.accepted = true
         } else if (event.key === Qt.Key_Right
                    && activeColumn + 1 < columns.length) {
-            const list = entries(columns[activeColumn + 1], refreshTick)
-            if (list.length > 0) select(activeColumn + 1, list[0], 0, 0)
-            event.accepted = true
+            moveColumn(1); event.accepted = true
         } else if ((event.key === Qt.Key_Return
                     || event.key === Qt.Key_Enter)
                    && multiPaths.length === 1) {
@@ -161,12 +204,17 @@ Item {
             property: "contentX"; duration: Theme.springMs
             easing.type: Easing.OutCubic }
         Connections { target: root
-            function onColumnsChanged() { Qt.callLater(flick.scrollToEnd) }
+            property int prevCount: 1
+            function onColumnsChanged() {
+                const grew = root.columns.length > prevCount
+                prevCount = root.columns.length
+                if (grew) Qt.callLater(flick.scrollToEnd)
+            }
             function onPreviewPathChanged() {
                 if (root.previewPath.length > 0)
                     Qt.callLater(flick.scrollToEnd) } }
         Row { id: row; height: flick.height
-            Repeater { model: root.columns
+            Repeater { id: colRepeater; model: root.columns
                 delegate: Rectangle { id: column
                     required property int index
                     required property string modelData
@@ -195,7 +243,8 @@ Item {
                                 drop.accept(a === "move" ? Qt.MoveAction
                                                           : Qt.CopyAction)
                             else drop.accepted = false } }
-                    ListView { id: list; anchors.fill: parent
+                    ListView { id: list; objectName: "columnList"
+                        anchors.fill: parent
                         anchors.margins: 8; clip: true
                         model: root.entries(column.colPath, root.refreshTick)
                         delegate: Rectangle { id: entryRow
@@ -228,7 +277,7 @@ Item {
                                 column.colIndex, entryRow.modelData,
                                 0, entryRow.index)
                             border.width: folderDrop.containsDrag ? 2 : 0
-                            border.color: Theme.accent
+                            border.color: Theme.accentText
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                             opacity: dragHandler.active ? 0.55 : 1
@@ -382,7 +431,8 @@ Item {
             Rectangle { visible: root.previewPath.length > 0
                         width: visible ? 260 : 0; height: row.height
                         color: "transparent"
-                Flickable { anchors.fill: parent; clip: true
+                Flickable { id: previewFlick
+                            anchors.fill: parent; clip: true
                             contentWidth: width
                             contentHeight: previewCol.implicitHeight + 40
                 Column { id: previewCol
@@ -436,6 +486,21 @@ Item {
                                 Keys.onReturnPressed: remove()
                                 Keys.onEnterPressed: remove()
                                 Keys.onDeletePressed: remove()
+                                onActiveFocusChanged:
+                                    if (chip.activeFocus) {
+                                        var pos = chip.mapToItem(
+                                            previewFlick.contentItem,
+                                            0, 0)
+                                        if (pos.y < previewFlick.contentY)
+                                            previewFlick.contentY =
+                                                Math.max(0, pos.y - 8)
+                                        else if (pos.y + chip.height
+                                                 > previewFlick.contentY
+                                                   + previewFlick.height)
+                                            previewFlick.contentY =
+                                                pos.y + chip.height
+                                                - previewFlick.height + 8
+                                    }
                                 color: chipArea.pressed ? Theme.selection
                                      : chipArea.containsMouse
                                        ? Theme.capsuleHover : Theme.capsule

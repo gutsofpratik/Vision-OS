@@ -17,6 +17,7 @@ GlassSidebar {
     property var springLoader: null
     // Saved-search editing lives in Main (sheet + delete alert);
     // the sidebar only names which search was right-clicked.
+    property alias flick: sideFlick
     signal editSavedSearch(string name)
     signal deleteSavedSearch(string name)
     function dropPaths(event) {
@@ -71,7 +72,7 @@ GlassSidebar {
         Rectangle { anchors.fill: parent; radius: Theme.sidebarRowRadius
             color: "transparent"
             visible: rowDrop.containsDrag
-            border.width: 2; border.color: Theme.accent }
+            border.width: 2; border.color: Theme.accentText }
         SpringProgress {
             anchors.left: parent.left; anchors.right: parent.right
             anchors.leftMargin: 8; anchors.rightMargin: 8
@@ -106,7 +107,7 @@ GlassSidebar {
                     drop.accept(a === "move" ? Qt.MoveAction : Qt.CopyAction)
                 else drop.accepted = false } }
     }
-    Flickable { anchors.fill: parent; clip: true
+    Flickable { id: sideFlick; anchors.fill: parent; clip: true
         contentHeight: col.implicitHeight + 64
         Column { id: col; anchors.left: parent.left; anchors.right: parent.right
             anchors.leftMargin: 8; anchors.rightMargin: 8
@@ -169,8 +170,7 @@ GlassSidebar {
                                                     : "transparent")
                     border.width: volDrop.containsDrag
                                   || volItem.activeFocus ? 2 : 0
-                    border.color: volItem.activeFocus
-                                  ? Theme.accentText : Theme.accent
+                    border.color: Theme.accentText // focus + drop ring
                     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                     GlassIcon { anchors.left: parent.left; anchors.leftMargin: Theme.sidebarPad
                         anchors.verticalCenter: parent.verticalCenter
@@ -371,8 +371,7 @@ GlassSidebar {
                                                     : "transparent")
                     border.width: tagDrop.containsDrag
                                   || tagItem.activeFocus ? 2 : 0
-                    border.color: tagItem.activeFocus
-                                  ? Theme.accentText : Theme.accent
+                    border.color: Theme.accentText // focus + drop ring
                     Behavior on color { ColorAnimation {
                         duration: Theme.hoverMs } }
                     TagDots { anchors.left: parent.left

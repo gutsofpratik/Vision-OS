@@ -48,7 +48,8 @@ Item {
     // selection is always scrolled into view.
     function moveSelection(dir, horizontal) {
         if (model.viewMode === "columns") {
-            if (!horizontal) columnView.moveSelection(dir)
+            if (horizontal) columnView.moveColumn(dir)
+            else columnView.moveSelection(dir)
             return
         }
         if (model.count === 0) return
@@ -64,6 +65,15 @@ Item {
         if (model.viewMode === "list") fileList.ensureVisible(next)
         else if (model.viewMode === "icons") iconView.ensureVisible(next)
         else if (model.viewMode === "gallery") gallery.ensureVisible(next)
+    }
+    // Return/Enter on the selection, every view: columns keep
+    // theirs as paths (selectedRows is empty there, so the old
+    // openIndex(selected) shortcut silently did nothing).
+    function openSelected() {
+        if (model.viewMode === "columns") {
+            if (columnPaths.length === 1)
+                model.openPath(columnPaths[0])
+        } else if (selected >= 0) model.openIndex(selected)
     }
     function selectAll() {
         if (model.viewMode === "columns") { columnView.selectAll(); return }
@@ -241,7 +251,7 @@ Item {
                     duration: Theme.fadeMs } }
                 color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                Theme.accent.b, 0.10)
-                border.width: 2; border.color: Theme.accent
+                border.width: 2; border.color: Theme.accentText
                 Rectangle { anchors.top: parent.top; anchors.topMargin: 12
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: Math.min(dropLabel.implicitWidth + 28,
@@ -267,5 +277,5 @@ Item {
         color: "transparent"
         visible: root.dual; z: 20
         border.width: root.active ? 2 : 1
-        border.color: root.active ? Theme.accent : Theme.hairline }
+        border.color: root.active ? Theme.accentText : Theme.hairline }
 }

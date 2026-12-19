@@ -132,6 +132,18 @@ GlassWindow {
     property string pendingDeleteId: ""
     property string pendingDeleteTitle: ""
     property int pendingDeleteSubtasks: 0
+    // Tab focus below the fold (sidebar, reminder rows,
+    // inspector) must scroll the focused control into view.
+    function revealFocus(item) {
+        var p = item.parent
+        while (p && p.contentY === undefined) p = p.parent
+        if (!p) return
+        var y = item.mapToItem(p.contentItem, 0, 0).y
+        if (y < p.contentY) p.contentY = Math.max(0, y - 8)
+        else if (y + item.height > p.contentY + p.height)
+            p.contentY = Math.min(
+                Math.max(0, p.contentHeight - p.height),
+                y + item.height - p.height + 8) }
     function askDelete(id, title) {
         win.pendingDeleteId = id; win.pendingDeleteTitle = title || ""
         win.pendingDeleteSubtasks = Reminders.subtasks(id).length
@@ -557,6 +569,7 @@ GlassWindow {
                         win[win.pickerProp] = pickOpt.modelData.value
                         pickerPop.close() }
                     Accessible.role: Accessible.RadioButton
+                    Accessible.focusable: true
                     Accessible.name: pickOpt.modelData.label
                     Accessible.checked:
                         win[win.pickerProp] === pickOpt.modelData.value
@@ -599,6 +612,7 @@ GlassWindow {
                             win.subDueId, subDueOpt.modelData.value)
                         subDuePop.close() }
                     Accessible.role: Accessible.RadioButton
+                    Accessible.focusable: true
                     Accessible.name: subDueOpt.modelData.label
                     Accessible.onPressAction: subDueOpt.pick()
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
@@ -660,6 +674,7 @@ GlassWindow {
         width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
         objectName: "localFocus"
         activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) win.revealFocus(sr)
         Keys.onSpacePressed: sr.clicked()
         Keys.onReturnPressed: sr.clicked()
         Keys.onEnterPressed: sr.clicked()
@@ -692,6 +707,7 @@ GlassWindow {
         MouseArea { id: srArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: sr.clicked() }
         Accessible.role: Accessible.ListItem; Accessible.name: sr.label
+        Accessible.focusable: true
         Accessible.onPressAction: sr.clicked()
     }
 
@@ -709,13 +725,14 @@ GlassWindow {
         height: 26; radius: 13
         width: Math.min(chipText.implicitWidth + 24, 220)
         activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) win.revealFocus(chip)
         color: chipArea.pressed ? Theme.sidebarSelectionHover
              : chip.chosen ? Theme.selection
              : (chipArea.containsMouse ? Theme.hover : Theme.grouped)
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         border.width: chip.activeFocus ? 2 : 1
         border.color: chip.activeFocus ? Theme.accentText
-                      : chip.chosen ? Theme.accent : Theme.hairline
+                      : chip.chosen ? Theme.accentText : Theme.hairline
         Keys.onSpacePressed: chip.picked()
         Keys.onReturnPressed: chip.picked()
         Keys.onEnterPressed: chip.picked()
@@ -728,7 +745,9 @@ GlassWindow {
                font.weight: chip.chosen ? Font.DemiBold : Font.Normal }
         MouseArea { id: chipArea; anchors.fill: parent
                     hoverEnabled: true; onClicked: chip.picked() }
-        Accessible.role: Accessible.Button; Accessible.name: chip.label
+        Accessible.role: Accessible.RadioButton
+        Accessible.focusable: true
+        Accessible.name: chip.label
         Accessible.checked: chip.chosen
         Accessible.onPressAction: chip.picked()
     }
@@ -810,6 +829,8 @@ GlassWindow {
                                     border.width: smartCard.activeFocus ? 2 : 0
                                     border.color: Theme.accentText
                                     activeFocusOnTab: true
+                                    onActiveFocusChanged: if (activeFocus)
+                                        win.revealFocus(smartCard)
                                     Keys.onSpacePressed: smartCard.pick()
                                     Keys.onReturnPressed: smartCard.pick()
                                     Keys.onEnterPressed: smartCard.pick()
@@ -861,7 +882,8 @@ GlassWindow {
                                     MouseArea { id: smartArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: smartCard.pick() }
-                                    Accessible.role: Accessible.Button
+                                    Accessible.role: Accessible.RadioButton
+                                    Accessible.focusable: true
                                     Accessible.name: modelData.label
                                     Accessible.checked:
                                         win.mode === smartCard.modelData.id
@@ -895,6 +917,8 @@ GlassWindow {
                                     border.width: listRow.activeFocus ? 2 : 0
                                     border.color: Theme.accentText
                                     activeFocusOnTab: true
+                                    onActiveFocusChanged: if (activeFocus)
+                                        win.revealFocus(listRow)
                                     Keys.onSpacePressed: listRow.pick()
                                     Keys.onReturnPressed: listRow.pick()
                                     Keys.onEnterPressed: listRow.pick()
@@ -951,6 +975,7 @@ GlassWindow {
                                                 hoverEnabled: true; z: -1
                                                 onClicked: listRow.pick() }
                                     Accessible.role: Accessible.ListItem
+                                    Accessible.focusable: true
                                     Accessible.name: modelData.name
                                     Accessible.onPressAction: listRow.pick()
                                 } }
@@ -1001,7 +1026,7 @@ GlassWindow {
                                                 : win.editListColor === modelData
                                                 ? Theme.text
                                                 : swatchArea.containsMouse
-                                                  ? Theme.accent : Theme.hairline
+                                                  ? Theme.accentText : Theme.hairline
                                             border.width: listSwatch.activeFocus
                                                 || win.editListColor === modelData
                                                 || swatchArea.containsMouse ? 2 : 1
@@ -1013,6 +1038,7 @@ GlassWindow {
                                             Keys.onEnterPressed:
                                                 win.editListColor = listSwatch.modelData
                                             Accessible.role: Accessible.RadioButton
+                                            Accessible.focusable: true
                                             Accessible.name: win.colourName(
                                                 listSwatch.modelData)
                                             Accessible.checked:
@@ -1085,12 +1111,15 @@ GlassWindow {
                                     width: sideCol.width
                                     height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
                                     activeFocusOnTab: true
+                                    onActiveFocusChanged: if (activeFocus)
+                                        win.revealFocus(smartRow)
                                     border.width: activeFocus ? 2 : 0
                                     border.color: Theme.accentText
                                     Keys.onSpacePressed: smartRowArea.clicked(null)
                                     Keys.onReturnPressed: smartRowArea.clicked(null)
                                     Keys.onEnterPressed: smartRowArea.clicked(null)
                                     Accessible.role: Accessible.ListItem
+                                    Accessible.focusable: true
                                     Accessible.name: modelData.name
                                     Accessible.onPressAction:
                                         smartRowArea.clicked(null)
@@ -1190,7 +1219,7 @@ GlassWindow {
                                                 : win.smartColor === modelData
                                                 ? Theme.text
                                                 : smartSwatchArea.containsMouse
-                                                  ? Theme.accent : Theme.hairline
+                                                  ? Theme.accentText : Theme.hairline
                                             border.width: smartSwatch.activeFocus
                                                 || win.smartColor === modelData
                                                 || smartSwatchArea.containsMouse
@@ -1203,6 +1232,7 @@ GlassWindow {
                                             Keys.onEnterPressed:
                                                 win.smartColor = smartSwatch.modelData
                                             Accessible.role: Accessible.RadioButton
+                                            Accessible.focusable: true
                                             Accessible.name: win.colourName(
                                                 smartSwatch.modelData)
                                             Accessible.checked:
@@ -1372,7 +1402,9 @@ GlassWindow {
                 Rectangle { width: 22; height: 22; radius: 11
                             anchors.verticalCenter: parent.verticalCenter
                             color: "transparent"
-                            border.color: win.currentColor(); border.width: 2 }
+                            // titleColor step: raw yellow list colour
+                            // vanished on the light body.
+                            border.color: win.titleColor(); border.width: 2 }
                 GlassTextField { id: quickField
                                  width: parent.width - 84
                                  anchors.verticalCenter: parent.verticalCenter
@@ -1457,9 +1489,10 @@ GlassWindow {
                                         radius: Theme.radiusMedia
                                         activeFocusOnTab: true
                                         onActiveFocusChanged:
-                                            if (activeFocus)
+                                            if (activeFocus) {
                                                 win.selectedId
                                                     = remRow.modelData.id
+                                                win.revealFocus(remRow) }
                                         Keys.onReturnPressed:
                                             win.openInspector(remRow.modelData)
                                         Keys.onEnterPressed:
@@ -1468,6 +1501,7 @@ GlassWindow {
                                                       ? 2 : 0
                                         border.color: Theme.accentText
                                         Accessible.role: Accessible.ListItem
+                                        Accessible.focusable: true
                                         Accessible.name: remRow.modelData.title
                                         Accessible.selected:
                                             win.selectedId
@@ -1520,6 +1554,8 @@ GlassWindow {
                                             border.width: doneBox.activeFocus
                                                           ? 3 : 2
                                             activeFocusOnTab: true
+                                            onActiveFocusChanged: if (activeFocus)
+                                                win.revealFocus(doneBox)
                                             Keys.onSpacePressed:
                                                 Reminders.toggleDone(remRow.modelData.id)
                                             Keys.onReturnPressed:
@@ -1540,6 +1576,7 @@ GlassWindow {
                                                 hoverEnabled: true
                                                 onClicked: Reminders.toggleDone(remRow.modelData.id) }
                                             Accessible.role: Accessible.CheckBox
+                                            Accessible.focusable: true
                                             Accessible.name: remRow.modelData.title
                                             Accessible.checked: remRow.modelData.done
                                             Accessible.onPressAction:
@@ -1696,6 +1733,8 @@ GlassWindow {
                                                         border.width: flagBtn.activeFocus ? 2 : 0
                                                         border.color: Theme.accentText
                                                         activeFocusOnTab: true
+                                            onActiveFocusChanged: if (activeFocus)
+                                                win.revealFocus(flagBtn)
                                                         Keys.onSpacePressed:
                                                             Reminders.toggleFlag(remRow.modelData.id)
                                                         Keys.onReturnPressed:
@@ -1713,7 +1752,8 @@ GlassWindow {
                                                                ? "fill" : "bold"
                                                        width: 16; height: 16
                                                        color: remRow.modelData.flagged
-                                                           ? "#ff9f0a" : Theme.muted
+                                                           ? win.warningText
+                                                           : Theme.muted
                                                        opacity: remRow.modelData.flagged
                                                            || rowArea.containsMouse
                                                            || flagBtn.activeFocus ? 1 : 0
@@ -1722,7 +1762,8 @@ GlassWindow {
                                                             anchors.fill: parent
                                                             hoverEnabled: true
                                                             onClicked: Reminders.toggleFlag(remRow.modelData.id) }
-                                                Accessible.role: Accessible.Button
+                                                Accessible.role: Accessible.CheckBox
+                                                Accessible.focusable: true
                                                 Accessible.name: remRow.modelData.flagged
                                                     ? qsTr("Unflag") : qsTr("Flag")
                                                 Accessible.checked:
@@ -1815,6 +1856,7 @@ GlassWindow {
                                                     onReleased: win.finishDrag()
                                                     onCanceled: win.cancelDrag() }
                                                 Accessible.role: Accessible.Button
+                                                Accessible.focusable: true
                                                 Accessible.name: qsTr("Drag to reorder") } }
                                         Rectangle { anchors.bottom: parent.bottom
                                                     anchors.left: parent.left
@@ -2044,6 +2086,7 @@ GlassWindow {
                                                 win.editingId,
                                                 subRow.modelData.id) }
                                         Accessible.role: Accessible.CheckBox
+                                        Accessible.focusable: true
                                         Accessible.name: subRow.modelData.title
                                         Accessible.checked: subRow.modelData.done
                                         Accessible.onPressAction:
@@ -2180,6 +2223,7 @@ GlassWindow {
                                                onReleased: win.finishSubDrag()
                                                onCanceled: win.cancelSubDrag() }
                                            Accessible.role: Accessible.Button
+                                           Accessible.focusable: true
                                            Accessible.name: qsTr("Drag to reorder subtask") }
                                     Row { anchors.right: parent.right
                                           anchors.rightMargin: 4
@@ -2357,12 +2401,13 @@ GlassWindow {
                                                     duration: Theme.fadeMs } }
                                             border.width: editRepeatBtn.activeFocus ? 2 : 1
                                             border.color: editRepeatBtn.activeFocus
-                                                ? Theme.accent : Theme.hairline
+                                                ? Theme.accentText : Theme.hairline
                                             activeFocusOnTab: true
                                             Keys.onSpacePressed: repeatArea.clicked(null)
                                             Keys.onReturnPressed: repeatArea.clicked(null)
                                             Keys.onEnterPressed: repeatArea.clicked(null)
                                             Accessible.role: Accessible.ComboBox
+                                            Accessible.focusable: true
                                             Accessible.name: qsTr("Repeat: %1")
                                                 .arg(win.editRepeat)
                                             Accessible.onPressAction:
@@ -2397,12 +2442,13 @@ GlassWindow {
                                                     duration: Theme.fadeMs } }
                                             border.width: editEarlyBtn.activeFocus ? 2 : 1
                                             border.color: editEarlyBtn.activeFocus
-                                                ? Theme.accent : Theme.hairline
+                                                ? Theme.accentText : Theme.hairline
                                             activeFocusOnTab: true
                                             Keys.onSpacePressed: earlyArea.clicked(null)
                                             Keys.onReturnPressed: earlyArea.clicked(null)
                                             Keys.onEnterPressed: earlyArea.clicked(null)
                                             Accessible.role: Accessible.ComboBox
+                                            Accessible.focusable: true
                                             Accessible.name: qsTr("Early Reminder: %1")
                                                 .arg(win.editEarly)
                                             Accessible.onPressAction:
@@ -2448,7 +2494,7 @@ GlassWindow {
                               anchors.verticalCenter: parent.verticalCenter
                               spacing: 8
                             GlassIcon { name: "flag"; width: 16; height: 16
-                                        color: "#ff9f0a"
+                                        color: win.warningText
                                         anchors.verticalCenter: parent.verticalCenter }
                             Text { text: qsTr("Flagged"); color: Theme.text
                                    font.family: Theme.font
@@ -2495,7 +2541,7 @@ GlassWindow {
                                     border.width: listChip.activeFocus ? 2 : 1
                                     border.color: listChip.activeFocus
                                         || win.editListId === modelData.id
-                                        ? Theme.accent : "transparent"
+                                        ? Theme.accentText : "transparent"
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed:
                                         win.editListId = listChip.modelData.id
@@ -2504,6 +2550,7 @@ GlassWindow {
                                     Keys.onEnterPressed:
                                         win.editListId = listChip.modelData.id
                                     Accessible.role: Accessible.RadioButton
+                                    Accessible.focusable: true
                                     Accessible.name: listChip.modelData.name
                                     Accessible.checked:
                                         win.editListId === listChip.modelData.id
@@ -2589,6 +2636,7 @@ GlassWindow {
                     Keys.onEnterPressed: if (ctxRow.rowEnabled)
                                              ctxArea.clicked(null)
                     Accessible.role: Accessible.Button
+                    Accessible.focusable: true
                     Accessible.name: ctxRow.modelData.label
                     Accessible.onPressAction: if (ctxRow.rowEnabled)
                                                   ctxArea.clicked(null)

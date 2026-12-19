@@ -104,6 +104,19 @@ GlassWindow {
         var n = win.selectedNote(win.rev)
         return n.locked === true && n.sessionUnlocked !== true }
     function showToast(msg) { win.toast = msg; toastTimer.restart() }
+    // Tab focus below the fold (sidebar, note list, sheets)
+    // must scroll the focused control into view: walk to the
+    // enclosing Flickable and nudge contentY just enough.
+    function revealFocus(item) {
+        var p = item.parent
+        while (p && p.contentY === undefined) p = p.parent
+        if (!p) return
+        var y = item.mapToItem(p.contentItem, 0, 0).y
+        if (y < p.contentY) p.contentY = Math.max(0, y - 8)
+        else if (y + item.height > p.contentY + p.height)
+            p.contentY = Math.min(
+                Math.max(0, p.contentHeight - p.height),
+                y + item.height - p.height + 8) }
     function flushSave() {
         if (saveTimer.running && win.selectedId.length > 0
                 && !win.selectedShut()) {
@@ -408,6 +421,7 @@ GlassWindow {
                                 onClicked: field.revealed
                                            = !field.revealed }
                     Accessible.role: Accessible.Button
+                    Accessible.focusable: true
                     Accessible.name: field.revealed
                         ? qsTr("Hide password") : qsTr("Show password")
                     Accessible.onPressAction:
@@ -467,6 +481,7 @@ GlassWindow {
                     enabled: tb.enabledBtn
                     onClicked: tb.clicked() }
         Accessible.role: Accessible.Button
+        Accessible.focusable: true
         Accessible.name: tb.tip.length > 0 ? tb.tip : tb.label
         Accessible.onPressAction: if (tb.enabledBtn) tb.clicked()
     }
@@ -481,6 +496,7 @@ GlassWindow {
         radius: Theme.sidebarRowRadius
         objectName: "localFocus"
         activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) win.revealFocus(sr)
         Keys.onSpacePressed: sr.clicked()
         Keys.onReturnPressed: sr.clicked()
         Keys.onEnterPressed: sr.clicked()
@@ -512,6 +528,7 @@ GlassWindow {
         MouseArea { id: srArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: sr.clicked() }
         Accessible.role: Accessible.ListItem; Accessible.name: sr.label
+        Accessible.focusable: true
         Accessible.onPressAction: sr.clicked()
     }
 
@@ -533,6 +550,7 @@ GlassWindow {
         // sheet edge; the label elides inside instead.
         width: Math.min(chipText.implicitWidth + 24, 260)
         activeFocusOnTab: true
+        onActiveFocusChanged: if (activeFocus) win.revealFocus(chip)
         color: chipArea.pressed ? Theme.selection
              : chip.chosen ? Theme.sidebarSelection
              : (chipArea.containsMouse ? Theme.capsuleHover : Theme.hover)
@@ -552,7 +570,9 @@ GlassWindow {
                font.weight: chip.chosen ? Font.DemiBold : Font.Normal }
         MouseArea { id: chipArea; anchors.fill: parent
                     hoverEnabled: true; onClicked: chip.picked() }
-        Accessible.role: Accessible.Button; Accessible.name: chip.label
+        Accessible.role: Accessible.RadioButton
+        Accessible.focusable: true
+        Accessible.name: chip.label
         Accessible.checked: chip.chosen
         Accessible.onPressAction: chip.picked()
     }
@@ -631,10 +651,12 @@ GlassWindow {
                                        hoverEnabled: true
                                onClicked: tChipX.removeTag() }
                            Accessible.role: Accessible.Button
+                           Accessible.focusable: true
                            Accessible.name: qsTr("Remove tag %1")
                                .arg(tChip.modelData)
                            Accessible.onPressAction: tChipX.removeTag() }
                     Accessible.role: Accessible.Button
+                    Accessible.focusable: true
                     Accessible.name: qsTr("Tag %1").arg(tChip.modelData)
                     Accessible.onPressAction:
                         win.folder = "tag:" + tChip.modelData } }
@@ -697,6 +719,7 @@ GlassWindow {
                         hoverEnabled: true
                         onClicked: sChip.pick() }
                     Accessible.role: Accessible.Button
+                    Accessible.focusable: true
                     Accessible.name: qsTr("Add tag %1")
                         .arg(sChip.modelData.name)
                     Accessible.onPressAction: sChip.pick() } } }
@@ -715,6 +738,7 @@ GlassWindow {
         property string label: ""
         property string icon: ""
         property bool checked: false
+        property bool checkable: false // sort/view/folder picks
         property bool enabledRow: true
         property bool danger: false
         signal picked()
@@ -722,6 +746,7 @@ GlassWindow {
         radius: Theme.radiusRow
         objectName: "localFocus"
         activeFocusOnTab: mrow.enabledRow
+        onActiveFocusChanged: if (activeFocus) win.revealFocus(mrow)
         Keys.onSpacePressed: if (mrow.enabledRow) mrow.picked()
         Keys.onReturnPressed: if (mrow.enabledRow) mrow.picked()
         Keys.onEnterPressed: if (mrow.enabledRow) mrow.picked()
@@ -751,7 +776,10 @@ GlassWindow {
         MouseArea { id: mrowArea; anchors.fill: parent; hoverEnabled: true
                     enabled: mrow.enabledRow
                     onClicked: mrow.picked() }
-        Accessible.role: Accessible.Button; Accessible.name: mrow.label
+        Accessible.role: mrow.checkable ? Accessible.RadioButton
+                                        : Accessible.Button
+        Accessible.focusable: true
+        Accessible.name: mrow.label
         Accessible.checked: mrow.checked
         Accessible.onPressAction: if (mrow.enabledRow) mrow.picked()
     }
@@ -874,16 +902,16 @@ GlassWindow {
     }
     // Toolbar menus (real actions; pending ones labelled, never faked)
     MenuPop { menuId: "list"
-        MenuRow { label: qsTr("Sort by Date Edited"); checked: win.sortMode === "edited"
+        MenuRow { label: qsTr("Sort by Date Edited"); checkable: true; checked: win.sortMode === "edited"
                   onPicked: { win.sortMode = "edited"; win.menuOpen = "" } }
-        MenuRow { label: qsTr("Sort by Date Created"); checked: win.sortMode === "created"
+        MenuRow { label: qsTr("Sort by Date Created"); checkable: true; checked: win.sortMode === "created"
                   onPicked: { win.sortMode = "created"; win.menuOpen = "" } }
-        MenuRow { label: qsTr("Sort by Title"); checked: win.sortMode === "title"
+        MenuRow { label: qsTr("Sort by Title"); checkable: true; checked: win.sortMode === "title"
                   onPicked: { win.sortMode = "title"; win.menuOpen = "" } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
-        MenuRow { label: qsTr("View as List"); checked: win.viewMode === "list"
+        MenuRow { label: qsTr("View as List"); checkable: true; checked: win.viewMode === "list"
                   onPicked: { win.viewMode = "list"; win.menuOpen = "" } }
-        MenuRow { label: qsTr("View as Gallery"); checked: win.viewMode === "gallery"
+        MenuRow { label: qsTr("View as Gallery"); checkable: true; checked: win.viewMode === "gallery"
                   onPicked: { win.viewMode = "gallery"; win.menuOpen = "" } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
         MenuRow { label: qsTr("New Smart Folder…"); icon: "filter"
@@ -956,6 +984,7 @@ GlassWindow {
                 MouseArea { id: styleArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: styleRow.pick() }
                 Accessible.role: Accessible.Button
+                Accessible.focusable: true
                 Accessible.name: styleRow.modelData.label
                 Accessible.onPressAction: styleRow.pick() } }
         Rectangle { width: parent.width; height: 1; color: Theme.separator }
@@ -1116,6 +1145,7 @@ GlassWindow {
         Repeater { model: Notes.folders
             MenuRow { required property string modelData
                       label: modelData
+                      checkable: true
                       checked: win.selectedNote(win.rev).folder === modelData
                       onPicked: { Notes.setFolder(win.selectedId, modelData)
                                   win.menuOpen = "" } } }
@@ -1206,6 +1236,8 @@ GlassWindow {
                                         border.width: fRow.activeFocus ? 2 : 0
                                         border.color: Theme.accentText
                                         activeFocusOnTab: true
+                                        onActiveFocusChanged: if (activeFocus)
+                                            win.revealFocus(fRow)
                                         Keys.onSpacePressed:
                                             win.folder = fRow.modelData
                                         Keys.onReturnPressed:
@@ -1280,6 +1312,7 @@ GlassWindow {
                                                     hoverEnabled: true
                                                     onClicked: win.folder = fRow.modelData }
                                         Accessible.role: Accessible.ListItem
+                                        Accessible.focusable: true
                                         Accessible.name: fRow.modelData
                                         Accessible.onPressAction:
                                             win.folder = fRow.modelData } } } }
@@ -1302,6 +1335,8 @@ GlassWindow {
                                         border.width: smartRow.activeFocus ? 2 : 0
                                         border.color: Theme.accentText
                                         activeFocusOnTab: true
+                                        onActiveFocusChanged: if (activeFocus)
+                                            win.revealFocus(smartRow)
                                         Keys.onSpacePressed: win.folder
                                             = "smart:" + smartRow.modelData.id
                                         Keys.onReturnPressed: win.folder
@@ -1373,6 +1408,7 @@ GlassWindow {
                                                     hoverEnabled: true
                                                     onClicked: win.folder = "smart:" + smartRow.modelData.id }
                                         Accessible.role: Accessible.ListItem
+                                        Accessible.focusable: true
                                         Accessible.name: smartRow.modelData.name
                                         Accessible.onPressAction: win.folder
                                             = "smart:" + smartRow.modelData.id } } }
@@ -1400,6 +1436,8 @@ GlassWindow {
                                         border.width: tagSideRow.activeFocus ? 2 : 0
                                         border.color: Theme.accentText
                                         activeFocusOnTab: true
+                                        onActiveFocusChanged: if (activeFocus)
+                                            win.revealFocus(tagSideRow)
                                         Keys.onSpacePressed: win.folder
                                             = "tag:" + tagRow.modelData.name
                                         Keys.onReturnPressed: win.folder
@@ -1476,6 +1514,7 @@ GlassWindow {
                                                     hoverEnabled: true
                                                     onClicked: tagColourBtn.toggle() }
                                                 Accessible.role: Accessible.Button
+                                                Accessible.focusable: true
                                                 Accessible.name: qsTr("Colour for tag %1")
                                                     .arg(tagRow.modelData.name)
                                                 Accessible.onPressAction:
@@ -1566,6 +1605,7 @@ GlassWindow {
                                                               win.colorTag = "" }
                                                           else win.showToast(r.error) } }
                                                   Accessible.role: Accessible.RadioButton
+                                                  Accessible.focusable: true
                                                   Accessible.name: qsTr("Colour %1")
                                                       .arg(swatch.modelData.name)
                                                   Accessible.checked:
@@ -1604,6 +1644,7 @@ GlassWindow {
                                                           win.colorTag = "" }
                                                       else win.showToast(r.error) } }
                                               Accessible.role: Accessible.RadioButton
+                                              Accessible.focusable: true
                                               Accessible.name: qsTr("No colour")
                                               Accessible.checked:
                                                   !tagRow.modelData.colorName
@@ -1798,6 +1839,8 @@ GlassWindow {
                                               ? Theme.hairline : "transparent"
                                 border.width: card.activeFocus ? 2 : 1
                                 activeFocusOnTab: true
+                                onActiveFocusChanged: if (activeFocus)
+                                    win.revealFocus(card)
                                 Keys.onSpacePressed: win.openNote(card.modelData)
                                 Keys.onReturnPressed: win.openNote(card.modelData)
                                 Keys.onEnterPressed: win.openNote(card.modelData)
@@ -1808,6 +1851,7 @@ GlassWindow {
                                        : (cardArea.containsMouse ? Theme.hover
                                           : "transparent")
                                 Accessible.role: Accessible.ListItem
+                                Accessible.focusable: true
                                 Accessible.name: card.modelData.title.length > 0
                                     ? card.modelData.title : qsTr("Untitled")
                                 Accessible.onPressAction:
@@ -1868,11 +1912,13 @@ GlassWindow {
                                            text: { var t = win.rev
                                                return (card.modelData.tags || [])
                                                .map(function(tag) {
-                                                   var hex = Notes.tagColor(tag)
-                                                   return hex.length > 0
-                                                       ? "<font color=\"" + hex
-                                                         + "\">#" + tag + "</font>"
-                                                       : "#" + tag })
+                                                   // Tag colour is a dot
+                                                   // elsewhere; as text a
+                                                   // yellow tag vanished
+                                                   // on the light body.
+                                                   // Base colour is
+                                                   // accentText.
+                                                   return "#" + tag })
                                                .join("  ") }
                                            color: Theme.accentText; font.family: Theme.font
                                            width: parent.width
@@ -1956,6 +2002,7 @@ GlassWindow {
                             selectedTextColor: Theme.text
                             onTextChanged: win.queueSave()
                             Keys.onReturnPressed: noteBody.forceActiveFocus()
+                            Keys.onEnterPressed: noteBody.forceActiveFocus() // keypad
                             Text { visible: noteTitle.text.length === 0
                                    anchors.verticalCenter: parent.verticalCenter
                                    text: qsTr("Title"); color: Theme.muted
@@ -1996,6 +2043,7 @@ GlassWindow {
                                         Qt.openUrlExternally(
                                             "file://" + chip.modelData.path) }
                                     Accessible.role: Accessible.Button
+                                    Accessible.focusable: true
                                     Accessible.name: qsTr("Open attachment %1")
                                         .arg(chip.modelData.name)
                                     Accessible.onPressAction: chip.open()
@@ -2035,6 +2083,7 @@ GlassWindow {
                                                hoverEnabled: true
                                                onClicked: chipX.remove() }
                                            Accessible.role: Accessible.Button
+                                           Accessible.focusable: true
                                            Accessible.name: qsTr("Remove attachment %1")
                                                .arg(chip.modelData.name)
                                            Accessible.onPressAction:

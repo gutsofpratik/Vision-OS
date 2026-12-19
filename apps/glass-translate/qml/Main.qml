@@ -218,7 +218,10 @@ GlassWindow {
         for (var i = 0; i < r.words.length; ++i) {
             var w = r.words[i]
             parts.push(!w.known
-                ? "<font color=\"#e5484d\"><u>" + win.esc(w.target) + "</u></font>"
+                // dangerText, not raw #e5484d (3.9:1 on the
+                // light body as small text).
+                ? "<font color=\"" + Theme.dangerText + "\"><u>"
+                  + win.esc(w.target) + "</u></font>"
                 : w.derived
                 ? "<u>" + win.esc(w.target) + "</u>"
                 : win.esc(w.target))
@@ -415,6 +418,16 @@ GlassWindow {
         height: 30; radius: 15
         objectName: "localFocus"
         activeFocusOnTab: true
+        // Chips live far down the scrolling main column;
+        // Tab focus below the fold must scroll into view.
+        onActiveFocusChanged: if (activeFocus) {
+            var p = chip.parent
+            while (p && p.contentY === undefined) p = p.parent
+            if (p) {
+                var y = chip.mapToItem(p.contentItem, 0, 0).y
+                if (y < p.contentY) p.contentY = Math.max(0, y - 8)
+                else if (y + chip.height > p.contentY + p.height)
+                    p.contentY = y + chip.height - p.height + 8 } }
         Keys.onSpacePressed: chip.tapped()
         Keys.onReturnPressed: chip.tapped()
         Keys.onEnterPressed: chip.tapped() // keypad Enter

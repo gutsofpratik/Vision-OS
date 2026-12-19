@@ -362,7 +362,7 @@ GlassWindow {
             if (kids[i] === item) at = i
         if (at < 0) return
         for (var j = at + dir; j >= 0 && j < kids.length; j += dir)
-            if (kids[j].objectName === "eventFocus") {
+            if (kids[j].objectName === "eventFocus" && kids[j].visible) {
                 kids[j].forceActiveFocus(); return }
     }
     function shiftMonth(dir) {
@@ -694,12 +694,17 @@ GlassWindow {
     Shortcut { sequence: "Up"; enabled: win.ctxOpen
                onActivated: win.ctxHighlight = Math.max(0, win.ctxHighlight - 1) }
     Shortcut { sequence: "Return"; enabled: win.ctxOpen
-               onActivated: {
-                   win.ctxOpen = false
-                   win.editorType = win.ctxHighlight === 1 ? "reminder" : "event"
-                   if (win.viewMode !== "day") win.viewMode = "day"
-                   win.selectDate(win.ctxDate)
-                   win.openNew(win.ctxDate, win.ctxTime) } }
+               onActivated: win.activateCtxRow() }
+    // Keypad Enter is a distinct key from Return; the menu was
+    // keyboard-dead on it (arrows + Return only).
+    Shortcut { sequence: "Enter"; enabled: win.ctxOpen
+               onActivated: win.activateCtxRow() }
+    function activateCtxRow() {
+        win.ctxOpen = false
+        win.editorType = win.ctxHighlight === 1 ? "reminder" : "event"
+        if (win.viewMode !== "day") win.viewMode = "day"
+        win.selectDate(win.ctxDate)
+        win.openNew(win.ctxDate, win.ctxTime) }
     onCtxOpenChanged: if (win.ctxOpen) win.ctxHighlight = 0
     Shortcut { sequence: "Escape"
                enabled: win.inspectorOpen && !win.ctxOpen && !editor.visible
@@ -821,14 +826,18 @@ GlassWindow {
                         win.sidebarMode === "calendars" ? "hidden" : "calendars"
                     Keys.onReturnPressed: win.sidebarMode =
                         win.sidebarMode === "calendars" ? "hidden" : "calendars"
+                    Keys.onEnterPressed: win.sidebarMode =
+                        win.sidebarMode === "calendars" ? "hidden" : "calendars"
                     GlassIcon { anchors.centerIn: parent; name: "calendar"
                         width: Theme.iconGlyph; height: Theme.iconGlyph
                         color: Theme.text }
                     MouseArea { id: swArea_calendars; anchors.fill: parent; hoverEnabled: true
                         onClicked: { swBtn_calendars.forceActiveFocus()
                             win.sidebarMode = win.sidebarMode === "calendars" ? "hidden" : "calendars" } }
-                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Calendars")
-                    Accessible.selected: win.sidebarMode === "calendars"
+                    Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("Calendars")
+                    Accessible.checked: win.sidebarMode === "calendars"
+                    Accessible.onToggleAction: win.sidebarMode =
+                        win.sidebarMode === "calendars" ? "hidden" : "calendars"
                     Accessible.onPressAction: win.sidebarMode =
                         win.sidebarMode === "calendars" ? "hidden" : "calendars" }
                 Rectangle { id: swBtn_invitations; width: Theme.iconButtonW
@@ -849,6 +858,8 @@ GlassWindow {
                         win.sidebarMode === "invitations" ? "hidden" : "invitations"
                     Keys.onReturnPressed: win.sidebarMode =
                         win.sidebarMode === "invitations" ? "hidden" : "invitations"
+                    Keys.onEnterPressed: win.sidebarMode =
+                        win.sidebarMode === "invitations" ? "hidden" : "invitations"
                     GlassIcon { anchors.centerIn: parent; name: "invitations"
                                 width: Theme.iconGlyph; height: Theme.iconGlyph
                                 color: Theme.text }
@@ -864,8 +875,10 @@ GlassWindow {
                     MouseArea { id: swArea_invitations; anchors.fill: parent; hoverEnabled: true
                         onClicked: { swBtn_invitations.forceActiveFocus()
                             win.sidebarMode = win.sidebarMode === "invitations" ? "hidden" : "invitations" } }
-                    Accessible.role: Accessible.Button; Accessible.name: qsTr("Invitations")
-                    Accessible.selected: win.sidebarMode === "invitations"
+                    Accessible.role: Accessible.CheckBox; Accessible.name: qsTr("Invitations")
+                    Accessible.checked: win.sidebarMode === "invitations"
+                    Accessible.onToggleAction: win.sidebarMode =
+                        win.sidebarMode === "invitations" ? "hidden" : "invitations"
                     Accessible.onPressAction: win.sidebarMode =
                         win.sidebarMode === "invitations" ? "hidden" : "invitations" } }
             GlassGroup {
@@ -944,6 +957,7 @@ GlassWindow {
                             win.openEdit(hit.modelData) }
                         Keys.onSpacePressed: hit.activate()
                         Keys.onReturnPressed: hit.activate()
+                        Keys.onEnterPressed: hit.activate()
                         Accessible.role: Accessible.Button
                         Accessible.name: hit.modelData.title
                         Accessible.description:
@@ -999,6 +1013,7 @@ GlassWindow {
         activeFocusOnTab: true
         Keys.onSpacePressed: crow.toggled()
         Keys.onReturnPressed: crow.toggled()
+        Keys.onEnterPressed: crow.toggled()
         border.width: crow.activeFocus ? 2 : 0
         border.color: Theme.accentText
         color: crow.selected ? Theme.sidebarSelection
@@ -1041,6 +1056,7 @@ GlassWindow {
         Keys.onUpPressed: win.selectDate(Calendar.addDays(win.selected, -7))
         Keys.onDownPressed: win.selectDate(Calendar.addDays(win.selected, 7))
         Keys.onReturnPressed: win.viewMode = "day"
+        Keys.onEnterPressed: win.viewMode = "day"
         // Focus was invisible: one Tab stop, no ring anywhere.
         Rectangle { anchors.fill: parent; anchors.margins: -4
                     radius: Theme.radiusRow; color: "transparent"
@@ -1135,9 +1151,11 @@ GlassWindow {
                                 win.inviteTab = invSeg.modelData.value
                             Keys.onReturnPressed:
                                 win.inviteTab = invSeg.modelData.value
-                            Accessible.role: Accessible.Button
+                            Keys.onEnterPressed:
+                                win.inviteTab = invSeg.modelData.value
+                            Accessible.role: Accessible.RadioButton
                             Accessible.name: invSeg.modelData.label
-                            Accessible.selected:
+                            Accessible.checked:
                                 win.inviteTab === invSeg.modelData.value
                             Accessible.onPressAction:
                                 win.inviteTab = invSeg.modelData.value
@@ -1259,6 +1277,11 @@ GlassWindow {
                                                     Calendar.respondToInvitation(
                                                         invCard.modelData.id,
                                                         rsvpBtn.modelData.value)
+                                            Keys.onEnterPressed:
+                                                if (!Calendar.syncing)
+                                                    Calendar.respondToInvitation(
+                                                        invCard.modelData.id,
+                                                        rsvpBtn.modelData.value)
                                             Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                                             Text { anchors.centerIn: parent
                                                    width: parent.width - 12
@@ -1279,11 +1302,11 @@ GlassWindow {
                                                     Calendar.respondToInvitation(
                                                         invCard.modelData.id,
                                                         rsvpBtn.modelData.value) } }
-                                            Accessible.role: Accessible.Button
+                                            Accessible.role: Accessible.RadioButton
                                             Accessible.name: qsTr("%1: %2")
                                                 .arg(rsvpBtn.modelData.label)
                                                 .arg(invCard.modelData.title)
-                                            Accessible.selected: rsvpBtn.chosen
+                                            Accessible.checked: rsvpBtn.chosen
                                             Accessible.onPressAction:
                                                 if (!Calendar.syncing)
                                                     Calendar.respondToInvitation(
@@ -1338,6 +1361,7 @@ GlassWindow {
                 objectName: "localFocus"; activeFocusOnTab: true
                 Keys.onSpacePressed: win.onMyMacOpen = !win.onMyMacOpen
                 Keys.onReturnPressed: win.onMyMacOpen = !win.onMyMacOpen
+                Keys.onEnterPressed: win.onMyMacOpen = !win.onMyMacOpen
                 Accessible.role: Accessible.Button
                 Accessible.name: qsTr("On My Vision")
                 Accessible.description: win.onMyMacOpen
@@ -1392,6 +1416,7 @@ GlassWindow {
                                 win.rev = Calendar.events }
                             Keys.onSpacePressed: csw.toggle()
                             Keys.onReturnPressed: csw.toggle()
+                            Keys.onEnterPressed: csw.toggle()
                             MouseArea { id: cswArea; anchors.fill: parent
                                 anchors.margins: -3; hoverEnabled: true
                                 onClicked: { csw.forceActiveFocus()
@@ -1445,6 +1470,8 @@ GlassWindow {
                                                  remoteCal.modelData.href)
                         Keys.onReturnPressed: Calendar.setDefaultCalendar(
                                                   remoteCal.modelData.href)
+                        Keys.onEnterPressed: Calendar.setDefaultCalendar(
+                                                  remoteCal.modelData.href)
                         Rectangle { width: 12; height: 12; radius: 6
                             anchors.left: parent.left; anchors.leftMargin: 10
                             anchors.verticalCenter: parent.verticalCenter
@@ -1469,10 +1496,10 @@ GlassWindow {
                             onClicked: { remoteCal.forceActiveFocus()
                                 Calendar.setDefaultCalendar(
                                     remoteCal.modelData.href) } }
-                        Accessible.role: Accessible.Button
+                        Accessible.role: Accessible.RadioButton
                         Accessible.name: remoteCal.modelData.name
                         Accessible.description: qsTr("Make default calendar")
-                        Accessible.selected: Calendar.defaultCalendarHref
+                        Accessible.checked: Calendar.defaultCalendarHref
                                              === remoteCal.modelData.href
                         Accessible.onPressAction:
                             Calendar.setDefaultCalendar(
@@ -1561,6 +1588,7 @@ GlassWindow {
                                     easing.type: Easing.OutCubic } }
                                 Keys.onSpacePressed: win.goToday()
                                 Keys.onReturnPressed: win.goToday()
+                                Keys.onEnterPressed: win.goToday()
                                 Text { id: todayText; anchors.centerIn: parent
                                     text: qsTr("Today"); color: Theme.text
                                     font.family: Theme.font; font.pixelSize: Theme.callout
@@ -1595,6 +1623,40 @@ GlassWindow {
                                 Repeater { model: Calendar.monthGrid(win.year, ym.index + 1)
                                     Item { id: yd; required property var modelData
                                         width: ym.width / 7; height: 17
+                                        // Was mouse-only. One Tab stop
+                                        // (the selected day, MiniMonth
+                                        // grammar); arrows move the
+                                        // selection, Space/Return/
+                                        // keypad-Enter opens its month.
+                                        activeFocusOnTab:
+                                            win.selected === yd.modelData.date
+                                        Keys.onLeftPressed: win.selectDate(
+                                            Calendar.addDays(win.selected, -1))
+                                        Keys.onRightPressed: win.selectDate(
+                                            Calendar.addDays(win.selected, 1))
+                                        Keys.onUpPressed: win.selectDate(
+                                            Calendar.addDays(win.selected, -7))
+                                        Keys.onDownPressed: win.selectDate(
+                                            Calendar.addDays(win.selected, 7))
+                                        Keys.onSpacePressed: yd.openMonth()
+                                        Keys.onReturnPressed: yd.openMonth()
+                                        Keys.onEnterPressed: yd.openMonth()
+                                        function openMonth() {
+                                            win.selectDate(yd.modelData.date)
+                                            win.viewMode = "month" }
+                                        Accessible.role: Accessible.Button
+                                        Accessible.name: Calendar.dateLabel(
+                                            yd.modelData.date, "dddd d MMMM yyyy")
+                                        Accessible.description: qsTr(
+                                            "Arrow keys move the selected day. Press to open its month.")
+                                        Accessible.focusable: yd.activeFocusOnTab
+                                        Accessible.onPressAction: yd.openMonth()
+                                        Rectangle { anchors.centerIn: parent
+                                            width: 16; height: 16; radius: 8
+                                            color: "transparent"; z: 2
+                                            border.width: 2
+                                            border.color: Theme.accentText
+                                            visible: yd.activeFocus }
                                         Rectangle { anchors.centerIn: parent; width: 16; height: 16; radius: 8
                                             visible: yd.modelData.isToday
                                                      || ydArea.containsMouse
@@ -1606,7 +1668,7 @@ GlassWindow {
                                                font.family: Theme.font; font.pixelSize: Theme.caption }
                                         MouseArea { id: ydArea; anchors.fill: parent
                                             hoverEnabled: true
-                                            onClicked: { win.selectDate(yd.modelData.date); win.viewMode = "month" } } } } } } } }
+                                            onClicked: yd.openMonth() } } } } } } }
                 // ---- Month ----
                 Column { visible: win.viewMode === "month"
                          opacity: visible ? 1 : 0
@@ -1739,13 +1801,56 @@ GlassWindow {
                                                 onClicked: {
                                                     pill.forceActiveFocus()
                                                     pill.activate() } } } }
-                                    Text { visible: win.dayEvents(cell.modelData.date, win.rev).length
+                                    Text { id: moreText
+                                           visible: win.dayEvents(cell.modelData.date, win.rev).length
                                                     > win.monthPillsShown(win.dayEvents(cell.modelData.date, win.rev).length, monthGrid.cellH)
                                            text: qsTr("+%1 more").arg(
                                                win.dayEvents(cell.modelData.date, win.rev).length
                                                - win.monthPillsShown(win.dayEvents(cell.modelData.date, win.rev).length, monthGrid.cellH))
-                                           color: Theme.muted; font.family: Theme.font
-                                           font.pixelSize: Theme.subhead } }
+                                           // Overflow was inert text:
+                                           // hidden events had no route
+                                           // from the cell. Same Tab
+                                           // grammar as the pills (only
+                                           // the selected day's cell);
+                                           // activating opens Day, whose
+                                           // agenda lists every event.
+                                           objectName: "eventFocus"
+                                           activeFocusOnTab: moreText.visible
+                                               && win.selected
+                                                  === cell.modelData.date
+                                           font.underline: moreText.activeFocus
+                                               || moreArea.containsMouse
+                                           color: moreText.activeFocus
+                                               ? Theme.accentText : Theme.muted
+                                           font.family: Theme.font
+                                           font.pixelSize: Theme.subhead
+                                           Keys.onSpacePressed: moreText.openDay()
+                                           Keys.onReturnPressed: moreText.openDay()
+                                           Keys.onEnterPressed: moreText.openDay()
+                                           Keys.onUpPressed:
+                                               win.focusEventSibling(moreText, -1)
+                                           function openDay() {
+                                               win.selectDate(cell.modelData.date)
+                                               win.viewMode = "day" }
+                                           Accessible.role: Accessible.Button
+                                           Accessible.name: qsTr(
+                                               "%1 more events on %2")
+                                               .arg(win.dayEvents(cell.modelData.date, win.rev).length
+                                                    - win.monthPillsShown(win.dayEvents(cell.modelData.date, win.rev).length, monthGrid.cellH))
+                                               .arg(Calendar.dateLabel(
+                                                   cell.modelData.date,
+                                                   "dddd d MMMM"))
+                                           Accessible.description: qsTr(
+                                               "Press to open this day and see every event.")
+                                           Accessible.focusable:
+                                               moreText.activeFocusOnTab
+                                           Accessible.onPressAction:
+                                               moreText.openDay()
+                                           MouseArea { id: moreArea
+                                               anchors.fill: parent
+                                               anchors.margins: -3
+                                               hoverEnabled: true
+                                               onClicked: moreText.openDay() } } }
                                 MouseArea { id: cellArea; anchors.fill: parent; z: -1
                                     hoverEnabled: true
                                     acceptedButtons: Qt.LeftButton | Qt.RightButton
@@ -1775,6 +1880,36 @@ GlassWindow {
                         Repeater { model: win.timelineHeaders()
                             Item { id: dh; required property var modelData
                                 width: timeline.colW; height: 44
+                                // Double-click-to-day was mouse-only.
+                                // Selected day is the one Tab stop;
+                                // Left/Right move within the week,
+                                // Space/Return/keypad-Enter opens
+                                // the day (the double-click action).
+                                activeFocusOnTab:
+                                    win.selected === dh.modelData.date
+                                Keys.onLeftPressed: win.selectDate(
+                                    Calendar.addDays(win.selected, -1))
+                                Keys.onRightPressed: win.selectDate(
+                                    Calendar.addDays(win.selected, 1))
+                                Keys.onSpacePressed: dh.openDay()
+                                Keys.onReturnPressed: dh.openDay()
+                                Keys.onEnterPressed: dh.openDay()
+                                function openDay() {
+                                    win.selectDate(dh.modelData.date)
+                                    win.viewMode = "day" }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: Calendar.dateLabel(
+                                    dh.modelData.date, "dddd d MMMM")
+                                Accessible.description: qsTr(
+                                    "Press to open this day.")
+                                Accessible.focusable: dh.activeFocusOnTab
+                                Accessible.onPressAction: dh.openDay()
+                                Rectangle { anchors.fill: parent
+                                    anchors.margins: 2; radius: Theme.radiusRow
+                                    color: "transparent"; z: 2
+                                    border.width: 2
+                                    border.color: Theme.accentText
+                                    visible: dh.activeFocus }
                                 Column { anchors.centerIn: parent; spacing: 1
                                     Text { anchors.horizontalCenter: parent.horizontalCenter
                                            width: Math.min(implicitWidth,
@@ -1802,9 +1937,7 @@ GlassWindow {
                                 MouseArea { id: dhArea; anchors.fill: parent
                                     hoverEnabled: true
                                     onClicked: win.selectDate(dh.modelData.date)
-                                    onDoubleClicked: {
-                                        win.selectDate(dh.modelData.date)
-                                        win.viewMode = "day" } } } } }
+                                    onDoubleClicked: dh.openDay() } } } }
                     // all-day strip (grows to 3 rows, then clips)
                     Row { id: allDayRow; width: parent.width
                         height: Math.max(30, Math.min(3, Math.max.apply(null,
@@ -1829,10 +1962,17 @@ GlassWindow {
                                                        .filter(function(e) { return !e.time
                                                                                  || e.isMultiDay })
                                         Rectangle { id: adPill; required property var modelData
+                                            required property int index
                                             width: parent.width - 4; height: 20; radius: 5
                                             objectName: "eventFocus"
+                                            // Rows past the third are
+                                            // clipped by the strip; they
+                                            // must not be invisible Tab
+                                            // stops (the +n chip is
+                                            // their route, via Day).
                                             activeFocusOnTab:
                                                 win.selected === ad.modelData
+                                                && adPill.index < 3
                                             border.width: adPill.activeFocus ? 2 : 1
                                             border.color: adPill.activeFocus
                                                 ? Theme.accentText
@@ -1888,15 +2028,51 @@ GlassWindow {
                                             height: parent.height; color: Theme.hairline }
                                 // Overflow count on its own capsule:
                                 // bare text collided with the last pill.
-                                Rectangle { anchors.right: parent.right
+                                Rectangle { id: adMoreChip
+                                       anchors.right: parent.right
                                        anchors.rightMargin: 4
                                        anchors.bottom: parent.bottom
                                        anchors.bottomMargin: 2
                                        width: adMore.implicitWidth + 10
                                        height: 15; radius: 7.5
                                        color: Theme.capsule
-                                       border.color: Theme.hairline
-                                       border.width: 1
+                                       // Clipped all-day events had
+                                       // no route out of the strip:
+                                       // the count is now a control
+                                       // (selected day's Tab stop,
+                                       // pill grammar) opening Day,
+                                       // whose agenda lists them all.
+                                       objectName: "eventFocus"
+                                       activeFocusOnTab: adMoreChip.visible
+                                           && win.selected === ad.modelData
+                                       border.color: adMoreChip.activeFocus
+                                           ? Theme.accentText : Theme.hairline
+                                       border.width: adMoreChip.activeFocus
+                                           ? 2 : 1
+                                       Keys.onSpacePressed: adMoreChip.openDay()
+                                       Keys.onReturnPressed: adMoreChip.openDay()
+                                       Keys.onEnterPressed: adMoreChip.openDay()
+                                       function openDay() {
+                                           win.selectDate(ad.modelData)
+                                           win.viewMode = "day" }
+                                       Accessible.role: Accessible.Button
+                                       Accessible.name: qsTr(
+                                           "%1 more all-day events on %2")
+                                           .arg(win.dayEvents(ad.modelData, win.rev)
+                                               .filter(function(e) { return !e.time
+                                                   || e.isMultiDay }).length - 3)
+                                           .arg(Calendar.dateLabel(
+                                               ad.modelData, "dddd d MMMM"))
+                                       Accessible.description: qsTr(
+                                           "Press to open this day and see every event.")
+                                       Accessible.focusable:
+                                           adMoreChip.activeFocusOnTab
+                                       Accessible.onPressAction:
+                                           adMoreChip.openDay()
+                                       MouseArea { anchors.fill: parent
+                                           anchors.margins: -3
+                                           hoverEnabled: true
+                                           onClicked: adMoreChip.openDay() }
                                        visible: win.dayEvents(ad.modelData, win.rev)
                                            .filter(function(e) { return !e.time
                                                || e.isMultiDay }).length > 3
@@ -2133,6 +2309,7 @@ GlassWindow {
                                     easing.type: Easing.OutCubic } }
                                 Keys.onSpacePressed: win.openEdit(card.modelData)
                                 Keys.onReturnPressed: win.openEdit(card.modelData)
+                                Keys.onEnterPressed: win.openEdit(card.modelData)
                                 Accessible.role: Accessible.Button
                                 Accessible.name: card.modelData.title
                                 Accessible.description: win.timeRange(card.modelData)
@@ -2255,6 +2432,7 @@ GlassWindow {
                                         easing.type: Easing.OutCubic } }
                                     Keys.onSpacePressed: win.goToday()
                                     Keys.onReturnPressed: win.goToday()
+                                    Keys.onEnterPressed: win.goToday()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Today")
                                     Accessible.onPressAction: win.goToday()
@@ -2296,9 +2474,11 @@ GlassWindow {
                                     win.editorType = typeSeg.modelData.value
                                 Keys.onReturnPressed:
                                     win.editorType = typeSeg.modelData.value
-                                Accessible.role: Accessible.Button
+                                Keys.onEnterPressed:
+                                    win.editorType = typeSeg.modelData.value
+                                Accessible.role: Accessible.RadioButton
                                 Accessible.name: typeSeg.modelData.label
-                                Accessible.selected:
+                                Accessible.checked:
                                     win.editorType === typeSeg.modelData.value
                                 Accessible.onPressAction:
                                     win.editorType = typeSeg.modelData.value
@@ -2353,6 +2533,7 @@ GlassWindow {
                                                      hex: c.hex } })) }
                                 Keys.onSpacePressed: calPick.open()
                                 Keys.onReturnPressed: calPick.open()
+                                Keys.onEnterPressed: calPick.open()
                                 Accessible.role: Accessible.Button
                                 Accessible.name: win.editorType === "reminder"
                                     ? qsTr("Reminders")
@@ -2421,6 +2602,8 @@ GlassWindow {
                             Keys.onSpacePressed:
                                 win.dateFieldsOpen = !win.dateFieldsOpen
                             Keys.onReturnPressed:
+                                win.dateFieldsOpen = !win.dateFieldsOpen
+                            Keys.onEnterPressed:
                                 win.dateFieldsOpen = !win.dateFieldsOpen
                             Rectangle { anchors.fill: parent
                                 anchors.margins: -3; radius: Theme.radiusRow
@@ -2506,6 +2689,7 @@ GlassWindow {
                                 objectName: "localFocus"; activeFocusOnTab: true
                                 Keys.onSpacePressed: win.openTzPicker(insTz)
                                 Keys.onReturnPressed: win.openTzPicker(insTz)
+                                Keys.onEnterPressed: win.openTzPicker(insTz)
                                 Text { anchors.centerIn: parent
                                     text: Calendar.timeZoneLabel(win.editingTzid)
                                     color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
@@ -2552,6 +2736,7 @@ GlassWindow {
                                                 pickRow.modelData.opts)) }
                                     Keys.onSpacePressed: pickTrigger.open()
                                     Keys.onReturnPressed: pickTrigger.open()
+                                    Keys.onEnterPressed: pickTrigger.open()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("%1: %2")
                                         .arg(pickRow.modelData.label)
@@ -2593,6 +2778,7 @@ GlassWindow {
                                                              value: n } })) }
                                     Keys.onSpacePressed: intervalTrigger.open()
                                     Keys.onReturnPressed: intervalTrigger.open()
+                                    Keys.onEnterPressed: intervalTrigger.open()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Repeat every: %1")
                                         .arg(win.repeatInterval)
@@ -2647,6 +2833,7 @@ GlassWindow {
                                                                >= 0 }) }
                                         Keys.onSpacePressed: dayChip.toggle()
                                         Keys.onReturnPressed: dayChip.toggle()
+                                        Keys.onEnterPressed: dayChip.toggle()
                                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                                         Text { anchors.centerIn: parent
                                             text: ["M","T","W","T","F","S","S"][dayChip.index]
@@ -2685,6 +2872,7 @@ GlassWindow {
                                                value: "weekday" }]) }
                                     Keys.onSpacePressed: monthlyTrigger.open()
                                     Keys.onReturnPressed: monthlyTrigger.open()
+                                    Keys.onEnterPressed: monthlyTrigger.open()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Monthly on")
                                     Accessible.onPressAction:
@@ -2718,6 +2906,7 @@ GlassWindow {
                                                  "After"])) }
                                     Keys.onSpacePressed: endsTrigger.open()
                                     Keys.onReturnPressed: endsTrigger.open()
+                                    Keys.onEnterPressed: endsTrigger.open()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Repeat ends: %1")
                                         .arg(win.repeatEnd)
@@ -2873,6 +3062,7 @@ GlassWindow {
                                     objectName: "localFocus"; activeFocusOnTab: true
                                     Keys.onSpacePressed: win.openTzPicker(remTz)
                                     Keys.onReturnPressed: win.openTzPicker(remTz)
+                                    Keys.onEnterPressed: win.openTzPicker(remTz)
                                     Text { anchors.centerIn: parent
                                         text: Calendar.timeZoneLabel(win.editingTzid)
                                         color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.callout
@@ -2914,6 +3104,8 @@ GlassWindow {
                                     Keys.onSpacePressed:
                                         remRepeatTrigger.open()
                                     Keys.onReturnPressed:
+                                        remRepeatTrigger.open()
+                                    Keys.onEnterPressed:
                                         remRepeatTrigger.open()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Repeat: %1")
@@ -2976,6 +3168,8 @@ GlassWindow {
                                     Keys.onSpacePressed:
                                         remPrioTrigger.open()
                                     Keys.onReturnPressed:
+                                        remPrioTrigger.open()
+                                    Keys.onEnterPressed:
                                         remPrioTrigger.open()
                                     Accessible.role: Accessible.Button
                                     Accessible.name: qsTr("Priority: %1")
@@ -3059,9 +3253,10 @@ GlassWindow {
                         pickerPop.close() }
                     Keys.onSpacePressed: pickOpt.activate()
                     Keys.onReturnPressed: pickOpt.activate()
-                    Accessible.role: Accessible.Button
+                    Keys.onEnterPressed: pickOpt.activate()
+                    Accessible.role: Accessible.RadioButton
                     Accessible.name: pickOpt.modelData.label
-                    Accessible.selected: pickOpt.current
+                    Accessible.checked: pickOpt.current
                     Accessible.onPressAction: pickOpt.activate()
                     readonly property bool current:
                         win.pickerProp === "editorColor"
@@ -3118,9 +3313,10 @@ GlassWindow {
                         tzPop.close() }
                     Keys.onSpacePressed: tzOpt.activate()
                     Keys.onReturnPressed: tzOpt.activate()
-                    Accessible.role: Accessible.Button
+                    Keys.onEnterPressed: tzOpt.activate()
+                    Accessible.role: Accessible.RadioButton
                     Accessible.name: tzOpt.modelData.label
-                    Accessible.selected: tzOpt.current
+                    Accessible.checked: tzOpt.current
                     Accessible.onPressAction: tzOpt.activate()
                     readonly property bool current:
                         win.editingTzid === tzOpt.modelData.id
@@ -3293,6 +3489,8 @@ GlassWindow {
                                 win.editorColor = sw.modelData.key
                             Keys.onReturnPressed:
                                 win.editorColor = sw.modelData.key
+                            Keys.onEnterPressed:
+                                win.editorColor = sw.modelData.key
                             GlassIcon { anchors.centerIn: parent; name: "check"
                                    visible: win.editorColor === sw.modelData.key
                                    width: 14; height: 14
@@ -3304,9 +3502,9 @@ GlassWindow {
                                         onClicked: { sw.forceActiveFocus()
                                             win.editorColor
                                                 = sw.modelData.key } }
-                            Accessible.role: Accessible.Button
+                            Accessible.role: Accessible.RadioButton
                             Accessible.name: sw.modelData.name
-                            Accessible.selected:
+                            Accessible.checked:
                                 win.editorColor === sw.modelData.key
                             Accessible.onPressAction:
                                 win.editorColor = sw.modelData.key } }
@@ -3392,6 +3590,7 @@ GlassWindow {
                         objectName: "localFocus"; activeFocusOnTab: true
                         Keys.onSpacePressed: win.openTzPicker(sheetTz)
                         Keys.onReturnPressed: win.openTzPicker(sheetTz)
+                        Keys.onEnterPressed: win.openTzPicker(sheetTz)
                         Text { anchors.centerIn: parent
                             text: Calendar.timeZoneLabel(win.editingTzid)
                             color: Theme.text; font.family: Theme.font
@@ -3431,6 +3630,7 @@ GlassWindow {
                                 win.pickerOpts(win.alertOptions)) }
                         Keys.onSpacePressed: sheetAlert.open()
                         Keys.onReturnPressed: sheetAlert.open()
+                        Keys.onEnterPressed: sheetAlert.open()
                         Text { anchors.centerIn: parent
                             text: win.alertChoice
                             color: Theme.text; font.family: Theme.font
@@ -3558,11 +3758,14 @@ GlassWindow {
                             Keys.onReturnPressed:
                                 Calendar.setDefaultCalendar(
                                     acctCal.modelData.href)
-                            Accessible.role: Accessible.Button
+                            Keys.onEnterPressed:
+                                Calendar.setDefaultCalendar(
+                                    acctCal.modelData.href)
+                            Accessible.role: Accessible.RadioButton
                             Accessible.name: acctCal.modelData.name
                             Accessible.description:
                                 qsTr("Make default calendar")
-                            Accessible.selected:
+                            Accessible.checked:
                                 Calendar.defaultCalendarHref
                                 === acctCal.modelData.href
                             Accessible.onPressAction:

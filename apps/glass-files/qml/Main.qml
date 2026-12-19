@@ -29,6 +29,45 @@ GlassWindow {
         return item ? item.Accessible.role : Accessible.NoRole
         // qmllint enable plugin
     }
+    // Tabbing used to walk focus past the fold of the sidebar,
+    // inspector and breadcrumb scrollers (focused row clipped,
+    // ring invisible). Reveal it in its scroller; instant, so
+    // no spatial travel to gate under Reduce Motion. Items
+    // taller/wider than the viewport are left while any of
+    // them shows.
+    onActiveFocusItemChanged: {
+        var item = win.activeFocusItem
+        if (!item) return
+        var flicks = [info.flick, sidebar.flick, crumbFlick]
+        for (var f = 0; f < flicks.length; f++) {
+            var flick = flicks[f], inside = false
+            for (var n = item; n; n = n.parent)
+                if (n === flick) { inside = true; break }
+            if (!inside) continue
+            var pos = item.mapToItem(flick.contentItem, 0, 0)
+            if (flick.contentHeight > flick.height
+                    && item.height < flick.height) {
+                if (pos.y < flick.contentY)
+                    flick.contentY = Math.max(0, pos.y - 8)
+                else if (pos.y + item.height
+                         > flick.contentY + flick.height)
+                    flick.contentY = Math.min(
+                        flick.contentHeight - flick.height,
+                        pos.y + item.height - flick.height + 8)
+            }
+            if (flick.contentWidth > flick.width
+                    && item.width < flick.width) {
+                if (pos.x < flick.contentX)
+                    flick.contentX = Math.max(0, pos.x - 8)
+                else if (pos.x + item.width
+                         > flick.contentX + flick.width)
+                    flick.contentX = Math.min(
+                        flick.contentWidth - flick.width,
+                        pos.x + item.width - flick.width + 8)
+            }
+            return
+        }
+    }
     width: 1080; height: 680; minimumWidth: 1020; minimumHeight: 560
     visible: true; title: qsTr("Files")
     color: "transparent" // Liquid Glass body from GlassWindow
@@ -476,7 +515,7 @@ GlassWindow {
                         radius: Theme.radiusChip
                         color: "transparent"
                         visible: crumbDrop.containsDrag
-                        border.width: 2; border.color: Theme.accent }
+                        border.width: 2; border.color: Theme.accentText }
                     MouseArea { id: crumbArea; anchors.fill: parent
                         hoverEnabled: true
                         onClicked: win.activeModel.navigate(win.activeModel.pathParts()[crumb.index + 1]) }
@@ -685,6 +724,8 @@ GlassWindow {
             color: Theme.text; font.family: Theme.font
             font.pixelSize: Theme.fontSize
             selectionColor: Theme.selection; selectedTextColor: Theme.text
+            Accessible.role: Accessible.EditableText
+            Accessible.name: sf.placeholder
             onAccepted: sf.accepted() }
         Text { visible: sfInput.text.length === 0
             anchors.left: parent.left; anchors.leftMargin: 14
@@ -855,6 +896,7 @@ GlassWindow {
                     text: batchSheet.preview(); color: Theme.text
                     font.family: Theme.monoFont
                     font.pixelSize: Theme.callout; lineHeight: 1.45
+                    maximumLineCount: 4
                     elide: Text.ElideMiddle } }
             SheetButtons { id: batchBtn; anchors.right: parent.right
                 primaryLabel: qsTr("Rename")
@@ -1019,6 +1061,7 @@ GlassWindow {
             Text { width: 128; text: parent.label
                 anchors.verticalCenter: parent.verticalCenter
                 horizontalAlignment: Text.AlignRight
+                elide: Text.ElideRight
                 color: Theme.text; font.family: Theme.font
                 font.pixelSize: Theme.fontSize }
         }
@@ -1543,7 +1586,10 @@ GlassWindow {
     Shortcut { sequence: "Escape"; enabled: springLoader.armed
                onActivated: springLoader.cancel() }
     Shortcut { sequence: "Return"; enabled: win.bareKeysLive
-               onActivated: if (win.selected >= 0) win.activeModel.openIndex(win.selected) }
+               onActivated: win.activePaneItem.openSelected() }
+    // Keypad Enter is a distinct key from Return in Qt.
+    Shortcut { sequence: "Enter"; enabled: win.bareKeysLive
+               onActivated: win.activePaneItem.openSelected() }
     Shortcut { sequence: "Backspace"; enabled: win.bareKeysLive
                onActivated: win.activeModel.goUp() }
     Shortcut { sequence: "Ctrl+F"; onActivated: searchField.focusInput() }
@@ -1556,10 +1602,12 @@ GlassWindow {
                onActivated: win.activePaneItem.moveSelection(-1, false) }
     Shortcut { sequence: "Right"; enabled: win.bareKeysLive
                && (win.activeModel.viewMode === "icons"
-                   || win.activeModel.viewMode === "gallery")
+                   || win.activeModel.viewMode === "gallery"
+                   || win.activeModel.viewMode === "columns")
                onActivated: win.activePaneItem.moveSelection(1, true) }
     Shortcut { sequence: "Left"; enabled: win.bareKeysLive
                && (win.activeModel.viewMode === "icons"
-                   || win.activeModel.viewMode === "gallery")
+                   || win.activeModel.viewMode === "gallery"
+                   || win.activeModel.viewMode === "columns")
                onActivated: win.activePaneItem.moveSelection(-1, true) }
 }

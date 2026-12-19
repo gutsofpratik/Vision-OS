@@ -41,6 +41,31 @@ Item {
         function onFilterChanged() { root.refreshSections() }
         function onTagsChanged() { root.refreshSections() }
         function onEntriesReordered() { root.refreshSections() } }
+    // Arrow-stepping in grouped mode: ensureVisible was a
+    // no-op here (only the virtualised GridView scrolled), so
+    // the selection walked below the fold.
+    function ensureVisible(row) {
+        if (!grouped) return
+        const cell = findCell(flick.contentItem, row)
+        if (!cell) return
+        const pos = cell.mapToItem(flick.contentItem, 0, 0)
+        if (pos.y < flick.contentY)
+            flick.contentY = Math.max(0, pos.y - 8)
+        else if (pos.y + cell.height > flick.contentY + flick.height)
+            flick.contentY = Math.min(
+                Math.max(0, flick.contentHeight - flick.height),
+                pos.y + cell.height - flick.height + 8)
+    }
+    function findCell(item, row) {
+        for (let i = 0; i < item.children.length; ++i) {
+            const child = item.children[i]
+            if (child.view === root.view && child.row === row)
+                return child
+            const hit = findCell(child, row)
+            if (hit) return hit
+        }
+        return null
+    }
     Flickable {
         id: flick
         anchors.fill: parent; anchors.margins: 20; clip: true

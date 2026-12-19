@@ -730,8 +730,9 @@ GlassWindow {
                             width: addCityCol.width; height: 36
                             radius: Theme.radiusRow
                             activeFocusOnTab: !modelData.added
-                            Keys.onSpacePressed: suggArea.clicked(null)
-                            Keys.onReturnPressed: suggArea.clicked(null)
+                            Keys.onSpacePressed: if (!suggRow.modelData.added) suggArea.clicked(null)
+                            Keys.onReturnPressed: if (!suggRow.modelData.added) suggArea.clicked(null)
+                            Keys.onEnterPressed: if (!suggRow.modelData.added) suggArea.clicked(null)
                             border.color: suggRow.activeFocus
                                           ? Theme.accentText : "transparent"
                             border.width: suggRow.activeFocus ? 2 : 0
@@ -856,6 +857,7 @@ GlassWindow {
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: win.toggleSleepDay(index)
                                 Keys.onReturnPressed: win.toggleSleepDay(index)
+                                Keys.onEnterPressed: win.toggleSleepDay(index)
                                 anchors.verticalCenter: parent.verticalCenter
                                 color: sleepDayArea.pressed
                                        ? Qt.darker(Theme.accent, 1.15)
@@ -889,6 +891,7 @@ GlassWindow {
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: win.toggleSleepDay(parent.index) }
                                 Accessible.role: Accessible.CheckBox
+                                Accessible.checkable: true
                                 Accessible.name: qsTr("Wake up on %1%2")
                                     .arg(win.dayNames[index])
                                     .arg(win.sleepDayMode(index + 1) === "custom"
@@ -916,6 +919,7 @@ GlassWindow {
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: win.selectSleepDay(day)
                                 Keys.onReturnPressed: win.selectSleepDay(day)
+                                Keys.onEnterPressed: win.selectSleepDay(day)
                                 readonly property string dayMode:
                                     win.sleepDayMode(day)
                                 width: 44; height: 28; radius: 14
@@ -1148,6 +1152,7 @@ GlassWindow {
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed: toggle()
                                 Keys.onReturnPressed: toggle()
+                                Keys.onEnterPressed: toggle()
                                 color: dayArea.pressed
                                      ? Qt.darker(Theme.accent, 1.15)
                                      : win.editDays[index] ? Theme.accent
@@ -1169,6 +1174,7 @@ GlassWindow {
                                     hoverEnabled: true
                                     onClicked: editDayChip.toggle() }
                                 Accessible.role: Accessible.CheckBox
+                                Accessible.checkable: true
                                 Accessible.name: win.dayNames[index]
                                 Accessible.checked: win.editDays[index]
                                 Accessible.onToggleAction: editDayChip.toggle()
@@ -1341,6 +1347,7 @@ GlassWindow {
                         activeFocusOnTab: true
                         Keys.onSpacePressed: alarmSoundPop.openAt(alarmSoundBtn)
                         Keys.onReturnPressed: alarmSoundPop.openAt(alarmSoundBtn)
+                        Keys.onEnterPressed: alarmSoundPop.openAt(alarmSoundBtn)
                         border.color: alarmSoundBtn.activeFocus
                                       ? Theme.accentText : Theme.hairline
                         border.width: alarmSoundBtn.activeFocus ? 2 : 1
@@ -1486,8 +1493,9 @@ GlassWindow {
                 Rectangle { id: lapBtn; width: 150; height: 40; radius: 20
                             anchors.verticalCenter: parent.verticalCenter
                             activeFocusOnTab: win.swRunning || win.swElapsed > 0
-                            Keys.onSpacePressed: win.lapOrResetStopwatch()
-                            Keys.onReturnPressed: win.lapOrResetStopwatch()
+                            Keys.onSpacePressed: if (win.swRunning || win.swElapsed > 0) win.lapOrResetStopwatch()
+                            Keys.onReturnPressed: if (win.swRunning || win.swElapsed > 0) win.lapOrResetStopwatch()
+                            Keys.onEnterPressed: if (win.swRunning || win.swElapsed > 0) win.lapOrResetStopwatch()
                             color: !(win.swRunning || win.swElapsed > 0)
                                    ? Theme.disabledCapsule
                                    : lapArea.pressed ? Theme.selection
@@ -1518,6 +1526,7 @@ GlassWindow {
                             activeFocusOnTab: true
                             Keys.onSpacePressed: win.toggleStopwatch()
                             Keys.onReturnPressed: win.toggleStopwatch()
+                            Keys.onEnterPressed: win.toggleStopwatch()
                             border.color: "white"
                             border.width: swBtn.activeFocus ? 2 : 0
                             readonly property color base:
@@ -1667,6 +1676,7 @@ GlassWindow {
                             activeFocusOnTab: true
                             Keys.onSpacePressed: soundPop.openAt(soundBtn)
                             Keys.onReturnPressed: soundPop.openAt(soundBtn)
+                            Keys.onEnterPressed: soundPop.openAt(soundBtn)
                             border.color: soundBtn.activeFocus
                                           ? Theme.accentText : Theme.hairline
                             border.width: soundBtn.activeFocus ? 2 : 1
@@ -1707,8 +1717,9 @@ GlassWindow {
                     Rectangle { id: presetChip; required property int modelData
                         width: 64; height: 28; radius: 14
                         activeFocusOnTab: !win.timerRunning
-                        Keys.onSpacePressed: presetArea.clicked(null)
-                        Keys.onReturnPressed: presetArea.clicked(null)
+                        Keys.onSpacePressed: if (!win.timerRunning) presetArea.clicked(null)
+                        Keys.onReturnPressed: if (!win.timerRunning) presetArea.clicked(null)
+                        Keys.onEnterPressed: if (!win.timerRunning) presetArea.clicked(null)
                         color: win.timerRunning ? Theme.disabledCapsule
                                : presetArea.pressed ? Theme.selection
                                : win.timerTotal === presetChip.modelData * 60
@@ -1767,8 +1778,9 @@ GlassWindow {
                            color: win.timerRunning ? Theme.disabledText
                                                    : Theme.accentText
                            activeFocusOnTab: !win.timerRunning
-                           Keys.onSpacePressed: Clock.clearTimerRecents()
-                           Keys.onReturnPressed: Clock.clearTimerRecents()
+                           Keys.onSpacePressed: if (!win.timerRunning) Clock.clearTimerRecents()
+                           Keys.onReturnPressed: if (!win.timerRunning) Clock.clearTimerRecents()
+                           Keys.onEnterPressed: if (!win.timerRunning) Clock.clearTimerRecents()
                            font.family: Theme.font; font.pixelSize: 11
                            font.underline: clearRecents.activeFocus
                            anchors.verticalCenter: parent.verticalCenter
@@ -1790,9 +1802,11 @@ GlassWindow {
                             required property var modelData
                             objectName: "localFocus"
                             activeFocusOnTab: !win.timerRunning
-                            Keys.onSpacePressed: win.startRecentTimer(recentChip.modelData)
-                            Keys.onReturnPressed: win.startRecentTimer(recentChip.modelData)
-                            Keys.onDeletePressed: Clock.removeTimerRecent(
+                            Keys.onSpacePressed: if (!win.timerRunning) win.startRecentTimer(recentChip.modelData)
+                            Keys.onReturnPressed: if (!win.timerRunning) win.startRecentTimer(recentChip.modelData)
+                            Keys.onEnterPressed: if (!win.timerRunning) win.startRecentTimer(recentChip.modelData)
+                            Keys.onDeletePressed: if (!win.timerRunning)
+                                Clock.removeTimerRecent(
                                 recentChip.modelData.seconds,
                                 recentChip.modelData.label)
                             width: Math.min(recentText.implicitWidth, 220) + 44
@@ -1863,8 +1877,9 @@ GlassWindow {
                             activeFocusOnTab: win.timerRemainingMs
                                               < win.timerTotal * 1000
                                               || win.timerRunning
-                            Keys.onSpacePressed: cancelArea.clicked(null)
-                            Keys.onReturnPressed: cancelArea.clicked(null)
+                            Keys.onSpacePressed: if (cancelArea.enabled) cancelArea.clicked(null)
+                            Keys.onReturnPressed: if (cancelArea.enabled) cancelArea.clicked(null)
+                            Keys.onEnterPressed: if (cancelArea.enabled) cancelArea.clicked(null)
                             color: !(win.timerRemainingMs
                                      < win.timerTotal * 1000
                                      || win.timerRunning)
@@ -1901,6 +1916,7 @@ GlassWindow {
                             activeFocusOnTab: true
                             Keys.onSpacePressed: win.startOrPauseTimer()
                             Keys.onReturnPressed: win.startOrPauseTimer()
+                            Keys.onEnterPressed: win.startOrPauseTimer()
                             border.color: win.timerRunning
                                           ? "#1c1c20" : "white"
                             border.width: timerBtn.activeFocus ? 2 : 0
@@ -1936,6 +1952,7 @@ GlassWindow {
                     activeFocusOnTab: true
                     Keys.onSpacePressed: alarmSndArea.clicked(null)
                     Keys.onReturnPressed: alarmSndArea.clicked(null)
+                    Keys.onEnterPressed: alarmSndArea.clicked(null)
                     border.color: alarmSndOpt.activeFocus
                                   ? Theme.accentText : "transparent"
                     border.width: alarmSndOpt.activeFocus ? 2 : 0
@@ -1960,6 +1977,7 @@ GlassWindow {
                             if (alarmSndOpt.modelData !== "none")
                                 Clock.previewAlarmSound() } }
                     Accessible.role: Accessible.RadioButton
+                    Accessible.checkable: true
                     Accessible.name: win.alarmSoundLabel(alarmSndOpt.modelData)
                     Accessible.checked:
                         Clock.alarmSound === alarmSndOpt.modelData
@@ -1973,6 +1991,7 @@ GlassWindow {
                     activeFocusOnTab: true
                     Keys.onSpacePressed: sndArea.clicked(null)
                     Keys.onReturnPressed: sndArea.clicked(null)
+                    Keys.onEnterPressed: sndArea.clicked(null)
                     border.color: sndOpt.activeFocus
                                   ? Theme.accentText : "transparent"
                     border.width: sndOpt.activeFocus ? 2 : 0
@@ -1998,6 +2017,7 @@ GlassWindow {
                             if (sndOpt.modelData !== "none")
                                 Clock.previewTimerSound() } }
                     Accessible.role: Accessible.RadioButton
+                    Accessible.checkable: true
                     Accessible.name: win.alarmSoundLabel(sndOpt.modelData)
                     Accessible.checked: win.timerSound === sndOpt.modelData
                     Accessible.onPressAction: sndArea.clicked(null)

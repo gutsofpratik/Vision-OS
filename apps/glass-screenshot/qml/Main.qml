@@ -333,6 +333,11 @@ GlassWindow {
                         border.width: 1; border.color: Theme.hairline
                 Text { id: countdownNum
                        anchors.centerIn: parent; text: win.countdown
+                       Accessible.role: Accessible.Alert
+                       Accessible.name: win.countdown === 1
+                           ? qsTr("Capturing in 1 second")
+                           : qsTr("Capturing in %1 seconds")
+                                 .arg(win.countdown)
                        color: Theme.text; font.family: Theme.font
                        font.pixelSize: 40; font.weight: Font.DemiBold
                        onTextChanged: countdownPulse.restart() }
@@ -556,7 +561,7 @@ GlassWindow {
                         x: cropOverlay.sx + cropOverlay.sw * modelData[0] - 5
                         y: cropOverlay.sy + cropOverlay.sh * modelData[1] - 5
                         width: 10; height: 10; radius: 2; color: "white"
-                        border.width: 1; border.color: Theme.accent } }
+                        border.width: 1; border.color: Theme.accentText } }
                 Rectangle { id: cropSizePill
                             x: Math.max(win.imgX, Math.min(
                                    cropOverlay.sx + cropOverlay.sw / 2
@@ -743,7 +748,7 @@ GlassWindow {
                     visible: parent.containsDrag
                     color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                    Theme.accent.b, 0.14)
-                    border.color: Theme.accent; border.width: 2
+                    border.color: Theme.accentText; border.width: 2
                     Text { anchors.centerIn: parent
                            text: qsTr("Drop to annotate this image")
                            color: Theme.text; font.family: Theme.font
@@ -813,7 +818,7 @@ GlassWindow {
                             Rectangle { anchors.centerIn: parent
                                 width: 24; height: 24; radius: 12
                                 color: "transparent"; border.width: 2
-                                border.color: Theme.accent
+                                border.color: Theme.accentText
                                 opacity: win.ink === swatch.modelData.hex ? 1 : 0
                                 Behavior on opacity { NumberAnimation {
                                     duration: Theme.fadeMs } } }
@@ -890,12 +895,13 @@ GlassWindow {
                    font.pixelSize: Theme.callout
                    text: qsTr("No captures in %1 yet. New captures saved there appear here, newest first; annotated and cropped copies stay beside their source image.")
                              .arg(Shot.saveLocationLabel) }
-            ListView { width: parent.width
+            ListView { id: recentsList; width: parent.width
                        height: Shot.recents.length > 0 ? 124 : 0
                        visible: Shot.recents.length > 0
                        orientation: ListView.Horizontal; spacing: 12; clip: true
                        model: Shot.recents
                 delegate: Column { id: recent; required property var modelData
+                    required property int index
                     width: 148; spacing: 4
                     Rectangle { id: recentCard
                                 width: 148; height: 82; radius: Theme.radiusMedia
@@ -908,8 +914,16 @@ GlassWindow {
                                     recent.modelData.path)
                                 Keys.onEnterPressed: Shot.openExisting(
                                     recent.modelData.path)
+                                // Tabbing the strip walked focus
+                                // past the ListView edge, clipped.
+                                onActiveFocusChanged:
+                                    if (recentCard.activeFocus)
+                                        recentsList.positionViewAtIndex(
+                                            recent.index,
+                                            ListView.Contain)
                                 Accessible.role: Accessible.Button
                                 Accessible.name: recent.modelData.name
+                                Accessible.checkable: true
                                 Accessible.checked: Shot.lastFile
                                                     === recent.modelData.path
                                 Accessible.onPressAction: Shot.openExisting(
@@ -1015,6 +1029,13 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+2"; onActivated: win.mode = "window" }
     Shortcut { sequence: "Ctrl+3"; onActivated: win.mode = "region" }
     Shortcut { sequence: "Return"
+               enabled: !Shot.busy && Shot.available
+                        && win.textDraft === null && openField.text.length === 0
+                        && win.tool !== "crop" && !optionsPopover.shown
+                        && win.focusIsBare()
+               onActivated: win.startCapture() }
+    // Keypad Enter is a distinct key from Return in Qt.
+    Shortcut { sequence: "Enter"
                enabled: !Shot.busy && Shot.available
                         && win.textDraft === null && openField.text.length === 0
                         && win.tool !== "crop" && !optionsPopover.shown

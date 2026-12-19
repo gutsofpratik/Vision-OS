@@ -327,7 +327,7 @@ GlassWindow {
                                             onClicked: { win.goPane(item.modelData); search.text = "" } }
                                 Accessible.role: Accessible.ListItem
                                 Accessible.name: item.modelData
-                                Accessible.checked:
+                                Accessible.selected:
                                     win.pane === item.modelData
                                 Accessible.onPressAction: {
                                     win.goPane(item.modelData)
@@ -358,8 +358,26 @@ GlassWindow {
                        color: Theme.muted; font.family: Theme.font
                        font.pixelSize: Theme.subhead } } }
         // Search-to-row results replace the pane while searching.
-        Flickable { visible: search.text.length > 0; anchors.fill: parent; clip: true
+        Flickable { id: resFlick; visible: search.text.length > 0
+                    anchors.fill: parent; clip: true
                     contentHeight: resCol.implicitHeight + 40
+                    // Tabbing results walked focus below the fold.
+                    Connections { target: win
+                        function onActiveFocusItemChanged() {
+                            var item = win.activeFocusItem
+                            if (!item || !resFlick.visible) return
+                            for (var n = item; n; n = n.parent)
+                                if (n === resCol) {
+                                    var y = item.mapToItem(resCol, 0, 0).y
+                                    if (y < resFlick.contentY)
+                                        resFlick.contentY = Math.max(0, y - 8)
+                                    else if (y + item.height
+                                             > resFlick.contentY + resFlick.height)
+                                        resFlick.contentY = y + item.height
+                                                            - resFlick.height + 8
+                                    return
+                                }
+                        } }
             Column { id: resCol; anchors.left: parent.left; anchors.right: parent.right
                      anchors.leftMargin: Theme.formMargin
                      anchors.rightMargin: Theme.formMargin
