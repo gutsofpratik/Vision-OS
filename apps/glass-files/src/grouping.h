@@ -8,8 +8,8 @@
 // draw a header whenever the group label changes. Pure logic over
 // plain values (no QFileInfo) so the harness can pin every bucket
 // boundary without touching a disk. Keys: "none" (no grouping, the
-// default), "name", "kind", "modified", "size", "tags". Anything else is
-// invalid and normalised to "none" — a hand-edited QSettings value
+// default), "name", "kind", "modified", "added", "size", "tags".
+// Anything else is invalid and normalised to "none" — a hand-edited QSettings value
 // must never produce a phantom grouping.
 namespace grouping {
 
@@ -20,8 +20,13 @@ QString normalisedKey(const QString& key);
 // `kind` is the model's Kind-column string ("Folder", "Image", …),
 // `sizeBytes` is ignored for folders (recursive size is not
 // computed, so folders form their own group under "size" rather
-// than pretending to be 0 bytes), `modified` may be invalid
-// (filesystems without mtime) and `now` is injectable for tests.
+// than pretending to be 0 bytes), `date` is the mtime under
+// "modified" and the birth time under "added" (when the item was
+// created on this volume — the closest record Linux keeps to
+// Finder's Date Added; a move within the volume does not reset
+// it), may be invalid (filesystems without that timestamp, which
+// group as "Unknown Date", never as Today), and `now` is
+// injectable for tests.
 // `tags` is the item's real tag list, read only under "tags": an
 // item appears once, under its earliest tag in Finder order
 // (preset colours Red…Grey first, then custom tags A–Z), so the
@@ -29,7 +34,7 @@ QString normalisedKey(const QString& key);
 // untagged items form "No Tags".
 QString labelFor(const QString& key, const QString& name,
                  const QString& kind, bool isDir, qint64 sizeBytes,
-                 const QDateTime& modified, const QDateTime& now,
+                 const QDateTime& date, const QDateTime& now,
                  const QStringList& tags = {});
 
 // Group order: lower sorts first. Date buckets run newest-first
