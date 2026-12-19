@@ -25,3 +25,30 @@ application/x-bzip2=org.glassos.Archive.desktop
 application/x-7z-compressed=org.glassos.Archive.desktop
 application/pdf=org.kde.okular.desktop
 text/calendar=org.glassos.Calendar.desktop
+# Added defaults for types the installed handlers demonstrably support
+# but which had no default, so xdg-open fell back to whatever the
+# placeholder KDE apps claimed (or nothing):
+# - image/bmp: in Photos' own filter list (glass-photos backend).
+# - image/tiff|avif|heic: NOT in Photos' filters; gwenview placeholder
+#   + kimageformats render them.
+# - audio/* + extra video/*: mpv (Music's desktop entry declares no
+#   MimeType and no %f, so it cannot receive a file yet).
+# - rar: Archive isArchivePath includes .rar, unrar is installed.
+# - epub: okular + ebook-tools (packages.x86_64).
+image/bmp=org.glassos.Photos.desktop
+image/tiff=org.kde.gwenview.desktop
+image/avif=org.kde.gwenview.desktop
+image/heic=org.kde.gwenview.desktop
+audio/flac=mpv.desktop
+audio/ogg=mpv.desktop
+audio/opus=mpv.desktop
+audio/x-wav=mpv.desktop
+audio/mp4=mpv.desktop
+audio/aac=mpv.desktop
+video/quicktime=mpv.desktop
+video/x-msvideo=mpv.desktop
+video/mpeg=mpv.desktop
+video/ogg=mpv.desktop
+application/x-rar-compressed=org.glassos.Archive.desktop
+application/vnd.rar=org.glassos.Archive.desktop
+application/epub+zip=org.kde.okular.desktop
