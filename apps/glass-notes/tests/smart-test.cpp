@@ -34,6 +34,28 @@ static QString view(NotesBackend& b, const QString& name) {
     return QStringLiteral("smart:")
         + smartByName(b, name).value("id").toString();
 }
+// Synced smartfolders.json entries: live rule sets plus
+// {id, deleted:true, updated} tombstones.
+static QJsonArray readRemote(const QString& path) {
+    QFile f(path);
+    return f.open(QIODevice::ReadOnly)
+        ? QJsonDocument::fromJson(f.readAll()).array() : QJsonArray();
+}
+static void writeRemote(const QString& path, const QJsonArray& arr) {
+    QFile f(path);
+    if (f.open(QIODevice::WriteOnly))
+        f.write(QJsonDocument(arr).toJson());
+}
+static bool remoteHas(const QJsonArray& arr, const QString& id,
+                      bool deleted) {
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        if (o.value("id").toString() == id
+            && o.value("deleted").toBool() == deleted)
+            return true;
+    }
+    return false;
+}
 
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
@@ -291,13 +313,18 @@ int main(int argc, char* argv[]) {
         r = b.syncNow();
         check(r.value("ok").toBool(), "sync pushes");
         const QString remoteFile = syncDir + "/smartfolders.json";
-        QFile rf(remoteFile);
-        QJsonArray remote = rf.open(QIODevice::ReadOnly)
-            ? QJsonDocument::fromJson(rf.readAll()).array() : QJsonArray();
-        rf.close();
-        check(remote.size() == b.smartFolders().size()
-                  && !remote.isEmpty(),
+        QJsonArray remote = readRemote(remoteFile);
+        int remoteLive = 0, remoteTombs = 0;
+        for (const QJsonValue& v : remote)
+            (v.toObject().value("deleted").toBool() ? remoteTombs
+                                                    : remoteLive)++;
+        check(remoteLive == b.smartFolders().size() && remoteLive > 0,
               "synced file carries smart folders");
+        // "Fresh work" was deleted and the tag-only folder was
+        // removed rule-less before sync was configured: both
+        // deletions were recorded and push as tombstones.
+        check(remoteTombs == 2,
+              "pre-sync deletions push as tombstones");
         // A new remote entry pulls; a name collision is skipped; a
         // newer remote edit of an existing id wins.
         QJsonObject added{
@@ -333,6 +360,80 @@ int main(int argc, char* argv[]) {
                   && !smartByName(b, "Work reports (renamed remotely)")
                           .isEmpty(),
               "newer remote edit wins, name collision skipped");
+
+        // Deletion propagation: delete here, the synced file
+        // carries a tombstone instead of the live entry, and a
+        // later sync does not resurrect it.
+        r = b.createSmartFolder("Ephemeral", {{"query", "Gamma"}});
+        const QString ephemeralId = r.value("id").toString();
+        check(r.value("ok").toBool(), "create ephemeral smart folder");
+        b.syncNow();
+        check(remoteHas(readRemote(remoteFile), ephemeralId, false),
+              "ephemeral smart folder pushed live");
+        check(b.deleteSmartFolder(ephemeralId).value("ok").toBool(),
+              "delete ephemeral smart folder");
+        b.syncNow();
+        remote = readRemote(remoteFile);
+        check(!remoteHas(remote, ephemeralId, false)
+                  && remoteHas(remote, ephemeralId, true),
+              "deletion pushes a tombstone, live entry gone");
+        b.syncNow();
+        check(smartByName(b, "Ephemeral").isEmpty(),
+              "deleted smart folder does not resurrect");
+
+        // A tombstone from another device deletes the local copy.
+        r = b.createSmartFolder("Doomed remotely",
+                                {{"query", "Alpha"}});
+        const QString doomedId = r.value("id").toString();
+        b.syncNow();
+        remote = readRemote(remoteFile);
+        QJsonArray doomedRemote;
+        for (const QJsonValue& v : remote)
+            if (v.toObject().value("id").toString() != doomedId)
+                doomedRemote << v;
+        doomedRemote << QJsonObject{
+            {"id", doomedId}, {"deleted", true},
+            {"updated", QDateTime::currentDateTime().addDays(1)
+                            .toString(Qt::ISODateWithMs)}};
+        writeRemote(remoteFile, doomedRemote);
+        r = b.syncNow();
+        check(smartByName(b, "Doomed remotely").isEmpty()
+                  && r.value("smartDeleted").toInt() == 1,
+              "remote tombstone deletes local smart folder");
+
+        // An edit after the deletion wins over the tombstone and
+        // clears it from the pushed file.
+        remote = readRemote(remoteFile);
+        const QString revivedUpdated =
+            QDateTime::currentDateTime().addDays(2)
+                .toString(Qt::ISODateWithMs);
+        remote << QJsonObject{
+            {"id", "revived-1234"}, {"deleted", true},
+            {"updated", QDateTime::currentDateTime().addDays(1)
+                            .toString(Qt::ISODateWithMs)}};
+        remote << QJsonObject{
+            {"id", "revived-1234"}, {"name", "Revived"},
+            {"query", "Gamma"}, {"tag", ""}, {"folder", ""},
+            {"pinnedOnly", false}, {"hasAttachments", false},
+            {"modifiedWithinDays", 0},
+            {"created", revivedUpdated}, {"updated", revivedUpdated}};
+        writeRemote(remoteFile, remote);
+        b.syncNow();
+        remote = readRemote(remoteFile);
+        check(!smartByName(b, "Revived").isEmpty()
+                  && remoteHas(remote, "revived-1234", false)
+                  && !remoteHas(remote, "revived-1234", true),
+              "edit after deletion revives, tombstone cleared");
+
+        // An invalid tombstone (unparseable time) deletes nothing.
+        remote << QJsonObject{{"id", "revived-1234"},
+                              {"deleted", true},
+                              {"updated", "not-a-date"}};
+        writeRemote(remoteFile, remote);
+        b.syncNow();
+        check(!smartByName(b, "Revived").isEmpty(),
+              "invalid tombstone is ignored");
+
         // Corrupt remote file: reported, left byte-for-byte alone.
         QFile cf(remoteFile);
         if (cf.open(QIODevice::WriteOnly)) cf.write("{not json");
