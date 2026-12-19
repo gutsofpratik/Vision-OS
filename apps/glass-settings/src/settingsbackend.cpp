@@ -3918,6 +3918,8 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
             m_printerSharingKnown = false;
             m_cupsRemoteAdminKnown = false;
             m_cupsRemoteAnyKnown = false;
+            m_cupsDebugLoggingKnown = false;
+            m_cupsUserCancelAnyKnown = false;
             if (r.ok)
                 for (const QString& line :
                      r.out.split(QLatin1Char('\n'))) {
@@ -3936,6 +3938,16 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                         m_cupsRemoteAnyKnown = true;
                         m_cupsRemoteAny =
                             t.mid(12).trimmed() == QStringLiteral("1");
+                    } else if (t.startsWith(
+                                   QStringLiteral("_debug_logging="))) {
+                        m_cupsDebugLoggingKnown = true;
+                        m_cupsDebugLogging =
+                            t.mid(15).trimmed() == QStringLiteral("1");
+                    } else if (t.startsWith(QStringLiteral(
+                                   "_user_cancel_any="))) {
+                        m_cupsUserCancelAnyKnown = true;
+                        m_cupsUserCancelAny =
+                            t.mid(17).trimmed() == QStringLiteral("1");
                     }
                 }
             run(QStringLiteral("systemctl"),
@@ -4214,6 +4226,55 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                     "hotspotIsolationKnown")] =
                     v == QStringLiteral("yes")
                     || v == QStringLiteral("no");
+            } else if (pr.key == QStringLiteral("dhcpHostname")
+                       || pr.key == QStringLiteral("dhcp6Hostname")
+                       || pr.key == QStringLiteral("ignoreAutoRoutes")
+                       || pr.key
+                              == QStringLiteral("ignoreAutoRoutes6")
+                       || pr.key
+                              == QStringLiteral("wifiScanRandMac")) {
+                // Boolean profile fields, stored as settle labels.
+                m_networkInfo[pr.key] =
+                    v == QStringLiteral("yes") ? tr("On") : tr("Off");
+                m_networkInfo[pr.key + QStringLiteral("Known")] =
+                    v == QStringLiteral("yes")
+                    || v == QStringLiteral("no");
+            } else if (pr.key == QStringLiteral("ipv6AddrGen")) {
+                // NMSettingIP6ConfigAddrGenMode: 0 eui64,
+                // 1 stable-privacy, 2 default-or-eui64, 3 default;
+                // nmcli may print the word instead of the number.
+                m_networkInfo[QStringLiteral("ipv6AddrGen")] =
+                    v.isEmpty() || v == QStringLiteral("3")
+                        || v == QStringLiteral("default")
+                        ? tr("Default")
+                    : v == QStringLiteral("1")
+                        || v == QStringLiteral("stable-privacy")
+                        ? tr("Stable privacy")
+                    : v == QStringLiteral("0")
+                        || v == QStringLiteral("eui64")
+                        ? tr("EUI-64 (hardware)")
+                    : v == QStringLiteral("2")
+                        || v == QStringLiteral("default-or-eui64")
+                        ? tr("Default or EUI-64") : v;
+            } else if (pr.key == QStringLiteral("dhcpTimeout")) {
+                // 0 = globally configured default (usually 45s);
+                // counts the picker does not offer stay verbatim.
+                m_networkInfo[QStringLiteral("dhcpTimeout")] =
+                    v.isEmpty() || v == QStringLiteral("0")
+                        ? tr("Default")
+                    : v == QStringLiteral("15") ? tr("15 seconds")
+                    : v == QStringLiteral("45") ? tr("45 seconds")
+                    : v == QStringLiteral("90") ? tr("90 seconds")
+                                                : v;
+            } else if (pr.key == QStringLiteral("authRetries")) {
+                // -1 = global default; 0 = retry forever, shown
+                // verbatim rather than snapped to a picker entry.
+                m_networkInfo[QStringLiteral("authRetries")] =
+                    v.isEmpty() || v == QStringLiteral("-1")
+                        ? tr("Default")
+                    : v == QStringLiteral("1") ? tr("1 try")
+                    : v == QStringLiteral("3") ? tr("3 tries")
+                    : v == QStringLiteral("5") ? tr("5 tries") : v;
             } else if (pr.key
                        == QStringLiteral("manualSearchDomains")) {
                 m_networkInfo[QStringLiteral(
@@ -4264,6 +4325,28 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                            QStringLiteral("ipv4.dns-search"),
                            QStringLiteral("manualSearchDomains"),
                            false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv4.dhcp-send-hostname"),
+                           QStringLiteral("dhcpHostname"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv6.dhcp-send-hostname"),
+                           QStringLiteral("dhcp6Hostname"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv4.ignore-auto-routes"),
+                           QStringLiteral("ignoreAutoRoutes"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv6.ignore-auto-routes"),
+                           QStringLiteral("ignoreAutoRoutes6"),
+                           false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv6.addr-gen-mode"),
+                           QStringLiteral("ipv6AddrGen"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("ipv4.dhcp-timeout"),
+                           QStringLiteral("dhcpTimeout"), false});
+            props->append({tmp->primaryUuid,
+                           QStringLiteral("connection.auth-retries"),
+                           QStringLiteral("authRetries"), false});
             // MTU lives on the device-type setting of the profile.
             const QString mtuField =
                 tmp->primaryType == QStringLiteral("802-11-wireless")
@@ -4324,6 +4407,11 @@ void SettingsBackend::readNetwork(std::function<void()> done) {
                            QStringLiteral("802-11-wireless-security."
                                           "key-mgmt"),
                            QStringLiteral("wifiSecurity"), false});
+            props->append({tmp->wifiUuid,
+                           QStringLiteral("802-11-wireless."
+                                          "scan-rand-mac-address"),
+                           QStringLiteral("wifiScanRandMac"),
+                           false});
         }
         if (!tmp->ethUuid.isEmpty())
             props->append({tmp->ethUuid,
@@ -5333,6 +5421,94 @@ void SettingsBackend::setNeverDefault(bool on) {
         });
     });
 }
+void SettingsBackend::setDhcpHostname(bool on) {
+    setPrimaryProfileField(
+        QStringLiteral("ipv4.dhcp-send-hostname"),
+        on ? QStringLiteral("yes") : QStringLiteral("no"),
+        QStringLiteral("dhcpHostname"),
+        on ? tr("On") : tr("Off"),
+        tr("Send hostname with DHCP"));
+}
+void SettingsBackend::setDhcp6Hostname(bool on) {
+    setPrimaryProfileField(
+        QStringLiteral("ipv6.dhcp-send-hostname"),
+        on ? QStringLiteral("yes") : QStringLiteral("no"),
+        QStringLiteral("dhcp6Hostname"),
+        on ? tr("On") : tr("Off"),
+        tr("Send hostname with DHCPv6"));
+}
+void SettingsBackend::setIgnoreAutoRoutes(bool on) {
+    setPrimaryProfileField(
+        QStringLiteral("ipv4.ignore-auto-routes"),
+        on ? QStringLiteral("yes") : QStringLiteral("no"),
+        QStringLiteral("ignoreAutoRoutes"),
+        on ? tr("On") : tr("Off"),
+        tr("Ignore automatic IPv4 routes"));
+}
+void SettingsBackend::setIgnoreAutoRoutes6(bool on) {
+    setPrimaryProfileField(
+        QStringLiteral("ipv6.ignore-auto-routes"),
+        on ? QStringLiteral("yes") : QStringLiteral("no"),
+        QStringLiteral("ignoreAutoRoutes6"),
+        on ? tr("On") : tr("Off"),
+        tr("Ignore automatic IPv6 routes"));
+}
+void SettingsBackend::setIpv6AddrGen(const QString& label) {
+    const QString value = label == tr("Default")
+            ? QStringLiteral("3")
+        : label == tr("Stable privacy") ? QStringLiteral("1")
+        : label == tr("EUI-64 (hardware)") ? QStringLiteral("0")
+                                           : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown IPv6 address generation: %1")
+                        .arg(label));
+        return;
+    }
+    setPrimaryProfileField(QStringLiteral("ipv6.addr-gen-mode"),
+                           value, QStringLiteral("ipv6AddrGen"),
+                           label, tr("IPv6 address generation"));
+}
+void SettingsBackend::setDhcpTimeout(const QString& label) {
+    const QString value = label == tr("Default")
+            ? QStringLiteral("0")
+        : label == tr("15 seconds") ? QStringLiteral("15")
+        : label == tr("45 seconds") ? QStringLiteral("45")
+        : label == tr("90 seconds") ? QStringLiteral("90")
+                                    : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown DHCP timeout: %1").arg(label));
+        return;
+    }
+    setPrimaryProfileField(QStringLiteral("ipv4.dhcp-timeout"),
+                           value, QStringLiteral("dhcpTimeout"),
+                           label, tr("DHCP timeout"));
+}
+void SettingsBackend::setAuthRetries(const QString& label) {
+    const QString value = label == tr("Default")
+            ? QStringLiteral("-1")
+        : label == tr("1 try") ? QStringLiteral("1")
+        : label == tr("3 tries") ? QStringLiteral("3")
+        : label == tr("5 tries") ? QStringLiteral("5")
+                                 : QString();
+    if (value.isEmpty()) {
+        networkFail(tr("Unknown authentication retries: %1")
+                        .arg(label));
+        return;
+    }
+    setPrimaryProfileField(
+        QStringLiteral("connection.auth-retries"), value,
+        QStringLiteral("authRetries"), label,
+        tr("Authentication retries"));
+}
+void SettingsBackend::setWifiScanRandMac(bool on) {
+    setPrimaryProfileField(
+        QStringLiteral("802-11-wireless.scan-rand-mac-address"),
+        on ? QStringLiteral("yes") : QStringLiteral("no"),
+        QStringLiteral("wifiScanRandMac"),
+        on ? tr("On") : tr("Off"),
+        tr("Random address while scanning"),
+        QStringLiteral("wifiUuid"));
+}
 void SettingsBackend::vpnAggregateWrite(bool on, const QString& what,
         const std::function<QVector<QStringList>(const QString&)>&
             makeJobs,
@@ -5471,6 +5647,20 @@ void SettingsBackend::setCupsRemoteAny(bool on) {
                   tr("Printing from the internet"),
                   &SettingsBackend::m_cupsRemoteAnyKnown,
                   &SettingsBackend::m_cupsRemoteAny);
+}
+void SettingsBackend::setCupsDebugLogging(bool on) {
+    setCupsToggle(QStringLiteral("--debug-logging"),
+                  QStringLiteral("--no-debug-logging"), on,
+                  tr("Printer debug logging"),
+                  &SettingsBackend::m_cupsDebugLoggingKnown,
+                  &SettingsBackend::m_cupsDebugLogging);
+}
+void SettingsBackend::setCupsUserCancelAny(bool on) {
+    setCupsToggle(QStringLiteral("--user-cancel-any"),
+                  QStringLiteral("--no-user-cancel-any"), on,
+                  tr("Cancel other users' print jobs"),
+                  &SettingsBackend::m_cupsUserCancelAnyKnown,
+                  &SettingsBackend::m_cupsUserCancelAny);
 }
 void SettingsBackend::setBluetoothSharing(bool on) {
     if (m_networkBusy) return;
@@ -11714,6 +11904,7 @@ void SettingsBackend::readSecurityExtras(std::function<void()> done) {
     readRestrictions();
     readAskToBuy();
     readCrashReports();
+    readJournalStorage();
     readDowntimeSpec();
     readAppSource();
     readStoreContent();
@@ -14776,6 +14967,91 @@ void SettingsBackend::setCrashReports(bool on) {
                                   "(another drop-in may "
                                   "override it).")
                     .arg(on ? tr("on") : tr("off"));
+            emit wiredChanged();
+        });
+    });
+}
+
+void SettingsBackend::readJournalStorage() {
+    // Effective journald Storage: main file, then drop-ins
+    // weakest-first (/usr/lib, /run, /etc), last wins; unset
+    // anywhere is systemd's documented auto default. Values the
+    // picker does not offer (none) stay verbatim.
+    QString storage = QStringLiteral("auto");
+    QStringList files{etcRootDir()
+                      + QStringLiteral("/systemd/journald.conf")};
+    for (const QString& dir :
+         {QStringLiteral("/usr/lib/systemd/journald.conf.d"),
+          QStringLiteral("/run/systemd/journald.conf.d"),
+          etcRootDir()
+              + QStringLiteral("/systemd/journald.conf.d")}) {
+        const QStringList drops = QDir(dir).entryList(
+            {QStringLiteral("*.conf")}, QDir::Files, QDir::Name);
+        for (const QString& d : drops)
+            files.append(dir + QLatin1Char('/') + d);
+    }
+    for (const QString& file : files)
+        for (const QString& raw :
+             readTextFile(file).split(QLatin1Char('\n'))) {
+            const QString t = raw.trimmed();
+            if (t.startsWith(QStringLiteral("Storage=")))
+                storage = t.mid(8).trimmed().toLower();
+        }
+    m_journalStorage = storage == QStringLiteral("auto")
+            ? tr("Automatic")
+        : storage == QStringLiteral("persistent")
+            ? tr("Persistent")
+        : storage == QStringLiteral("volatile")
+            ? tr("Volatile") : storage;
+}
+void SettingsBackend::setJournalStorage(const QString& label) {
+    const QString value = label == tr("Automatic")
+            ? QStringLiteral("auto")
+        : label == tr("Persistent") ? QStringLiteral("persistent")
+        : label == tr("Volatile") ? QStringLiteral("volatile")
+                                  : QString();
+    if (value.isEmpty()) {
+        wiredFail(tr("Unknown system log storage: %1").arg(label));
+        return;
+    }
+    if (m_wiredBusy) return;
+    const QString content = QStringLiteral(
+        "# Managed by Vision Settings \u2014 system log storage.\n"
+        "[Journal]\nStorage=%1\n").arg(value);
+    const QString dir = QStandardPaths::writableLocation(
+        QStandardPaths::CacheLocation);
+    QDir().mkpath(dir);
+    const QString tmp =
+        dir + QStringLiteral("/vision-journal-storage.conf");
+    QString error;
+    if (!writeTextFile(tmp, content, error)) {
+        wiredFail(error);
+        return;
+    }
+    const QString dest = etcRootDir() + QStringLiteral(
+        "/systemd/journald.conf.d/49-vision-journal-storage.conf");
+    m_wiredBusy = true; m_wiredError.clear(); emit wiredChanged();
+    // One approval: install the drop-in and restart journald so
+    // it applies now, not at next boot. Paths travel as $1/$2,
+    // never interpolated into the shell string.
+    run(QStringLiteral("pkexec"),
+        {QStringLiteral("sh"), QStringLiteral("-c"),
+         QStringLiteral("install -D -m 0644 \"$1\" \"$2\" && "
+                        "systemctl restart systemd-journald"),
+         QStringLiteral("vision-journal-storage"), tmp, dest},
+        120000, kPkexecHint,
+        [this, label](const CmdResult& r) {
+        const QString setError = r.ok ? QString() : r.error;
+        readSecurityExtras([this, label, setError] {
+            m_wiredBusy = false;
+            if (!setError.isEmpty())
+                m_wiredError = setError;
+            else if (m_journalStorage != label)
+                m_wiredError = tr(
+                    "System log storage was set to %1, but "
+                    "journald config still reports %2 (another "
+                    "drop-in may override it).")
+                    .arg(label, m_journalStorage);
             emit wiredChanged();
         });
     });
