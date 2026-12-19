@@ -9,10 +9,12 @@ import GlassMusic
 // album grid, Up Next queue and a now-playing bar. Playback is real
 // and in-app (QtMultimedia QMediaPlayer/QAudioOutput in the backend,
 // which also publishes MPRIS): queue/context advance, seek, volume.
-// Artist/title come from "Artist - Title" filenames and album from
-// the folder, overridden for the playing track by embedded tags when
-// the file has them. No audio device / undecodable file is stated in
-// the bar, with Open in Default Player as the explicit fallback.
+// Title/artist/album come from the embedded tags the backend reads
+// at scan time, each field falling back to the "Artist - Title"
+// filename / containing folder when the tag is absent or corrupt;
+// the playing track's player-reported tags still win when present.
+// No audio device / undecodable file is stated in the bar, with
+// Open in Default Player as the explicit fallback.
 // Lyrics (button / Ctrl+L): sidecar .lrc or embedded tags
 // (ID3/FLAC/Ogg/Opus/MP4/WAV) from the backend, synced lines
 // highlight and auto-scroll,
