@@ -6,11 +6,15 @@
 // (absolute or escaping) refuse the whole archive with nothing
 // written, wildcard/dash link names read only themselves, and an
 // encrypted archive pauses for its password before its links are
-// checked with the password on stdin. A 7z link whose target
-// leaves its own folder with ".." is refused up front (7z would
-// drop it mid-extract, after writing other files); tar resolves
-// "../a.txt" against the link's folder and extracts it. Real
-// tools, real files.
+// checked with the password on stdin. 7z's own lexical rule is
+// mirrored: a target whose component depth (normal minus "..")
+// is positive extracts even when it starts with ".."
+// ("../sub/file.txt", "../../../x/y/z/w.txt"), while a depth-zero
+// target ("../a.txt", ".") is refused up front because 7z would
+// drop it mid-extract, after writing other files; a
+// depth-positive target that still escapes the destination is
+// refused for containment. Tar resolves "../a.txt" against the
+// link's folder and extracts it. Real tools, real files.
 // Run via tests/run-sevenzip-link-test.sh.
 #include "backend.h"
 #include <QCoreApplication>
@@ -170,6 +174,73 @@ int main(int argc, char* argv[]) {
                   && !QFileInfo::exists(root + "/up"),
               "7z internal-.. link refused before writing: "
                   + arc.status());
+    }
+
+    // Depth-positive ".." targets 7z accepts: "../sub/file.txt"
+    // from a nested link and "../../../x/y/z/w.txt" from a deeper one
+    // both resolve inside the destination and extract as real
+    // symlinks (previously refused by the stricter root-relative
+    // check).
+    writeFile(root + "/deep-src/a/sub/file.txt", "nested\n");
+    writeFile(root + "/deep-src/x/y/z/w.txt", "deep\n");
+    check(makeLink("../sub/file.txt", root + "/deep-src/a/b/link")
+              && makeLink("../../../x/y/z/w.txt",
+                          root + "/deep-src/a/b/c/link"),
+          "fixture depth-positive .. link source");
+    check(make(root + "/deep-src",
+               {"7z", "a", "-bso0", "-snl", root + "/deep.7z", "."}),
+          "fixture 7z with depth-positive .. links");
+    {
+        ArchiveBackend arc;
+        arc.extract(root + "/deep.7z", true);
+        const bool ok = waitIdle(arc) && !arc.isError()
+                  && isLinkTo(root + "/deep/a/b/link",
+                              "../sub/file.txt")
+                  && isLinkTo(root + "/deep/a/b/c/link",
+                              "../../../x/y/z/w.txt")
+                  && readFile(root + "/deep/a/b/link") == "nested\n"
+                  && readFile(root + "/deep/a/b/c/link") == "deep\n";
+        check(ok, "7z depth-positive .. links extracted: "
+                  + arc.status());
+    }
+
+    // Depth-zero "." target: resolves inside, but 7z drops it
+    // mid-extract, so the probe refuses up front.
+    writeFile(root + "/dot-src/a.txt", "alpha\n");
+    check(makeLink(".", root + "/dot-src/sub/dotlink"),
+          "fixture dot-link source");
+    check(make(root + "/dot-src",
+               {"7z", "a", "-bso0", "-snl", root + "/dot.7z", "."}),
+          "fixture 7z with dot link");
+    {
+        ArchiveBackend arc;
+        arc.extract(root + "/dot.7z", true);
+        const bool ok = waitIdle(arc) && arc.isError()
+                  && arc.status().contains("sub/dotlink")
+                  && arc.status().contains("7z refuses")
+                  && !QFileInfo::exists(root + "/dot");
+        check(ok, "7z dot link refused before writing: "
+                  + arc.status());
+    }
+
+    // Depth-positive but escaping: "../../x/y/z.txt" from a
+    // shallow link passes 7z's lexical rule yet resolves above
+    // the destination, so containment still refuses it.
+    writeFile(root + "/escdeep-src/a.txt", "alpha\n");
+    check(makeLink("../../x/y/z.txt", root + "/escdeep-src/sub/up"),
+          "fixture escaping depth-positive link source");
+    check(make(root + "/escdeep-src",
+               {"7z", "a", "-bso0", "-snl", root + "/escdeep.7z",
+                "."}),
+          "fixture 7z with escaping depth-positive link");
+    {
+        ArchiveBackend arc;
+        arc.extract(root + "/escdeep.7z", true);
+        const bool ok = waitIdle(arc) && arc.isError()
+                  && arc.status().contains("points outside")
+                  && !QFileInfo::exists(root + "/escdeep");
+        check(ok, "escaping depth-positive 7z link refused, "
+              "nothing written: " + arc.status());
     }
 
     // Wildcard and dash names: the target read must match only the
