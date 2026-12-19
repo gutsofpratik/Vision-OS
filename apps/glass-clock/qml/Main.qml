@@ -131,6 +131,30 @@ GlassWindow {
         }
     }
 
+    // One start/pause path for the button, Space and Recents, so a
+    // started timer is always recorded the same way.
+    function startOrPauseTimer() {
+        if (win.timerRunning) {
+            win.timerRemainingMs = Math.max(0, win.timerEndAt - Date.now())
+            win.timerRunning = false
+            return
+        }
+        win.applyTimerFields()
+        if (win.timerRemainingMs <= 0)
+            win.timerRemainingMs = win.timerTotal * 1000
+        win.timerEndAt = Date.now() + win.timerRemainingMs
+        win.timerRunning = true
+        Clock.recordTimerUse(win.timerTotal, win.timerLabel)
+    }
+    function startRecentTimer(recent) {
+        if (win.timerRunning) return
+        win.timerTotal = recent.seconds
+        win.timerRemainingMs = recent.seconds * 1000
+        win.timerLabel = recent.label || ""
+        timerLabelField.text = win.timerLabel
+        win.startOrPauseTimer()
+    }
+
     // Alarm editor state.
     property bool editorOpen: false
     property string editingId: ""    // "" = new alarm
@@ -1159,6 +1183,87 @@ GlassWindow {
                             onClicked: {
                                 win.timerTotal = presetChip.modelData * 60
                                 win.timerRemainingMs = win.timerTotal * 1000 } } } } }
+            // Recents: timers actually started before, newest first.
+            // Tap restarts that exact duration + label; the x removes
+            // one, Clear removes all. Nothing is seeded — a fresh
+            // install shows no row at all.
+            Column { anchors.horizontalCenter: parent.horizontalCenter
+                     spacing: 6
+                     visible: Clock.timerRecents.length > 0
+                Row { anchors.horizontalCenter: parent.horizontalCenter
+                      spacing: 8
+                    Text { text: qsTr("Recents"); color: Theme.muted
+                           font.family: Theme.font; font.pixelSize: 11
+                           font.weight: Font.DemiBold
+                           anchors.verticalCenter: parent.verticalCenter }
+                    Text { text: qsTr("Clear"); color: Theme.accent
+                           font.family: Theme.font; font.pixelSize: 11
+                           anchors.verticalCenter: parent.verticalCenter
+                           MouseArea { anchors.fill: parent
+                                       anchors.margins: -4
+                                       enabled: !win.timerRunning
+                                       cursorShape: Qt.PointingHandCursor
+                                       onClicked: Clock.clearTimerRecents() }
+                           Accessible.role: Accessible.Button
+                           Accessible.name: qsTr("Clear recent timers") } }
+                Flow { anchors.horizontalCenter: parent.horizontalCenter
+                       width: Math.min(parent.parent.width - 80, 760)
+                       spacing: 8
+                    Repeater { model: Clock.timerRecents
+                        Rectangle { id: recentChip
+                            required property var modelData
+                            objectName: "localFocus"
+                            activeFocusOnTab: !win.timerRunning
+                            Keys.onSpacePressed: win.startRecentTimer(recentChip.modelData)
+                            Keys.onReturnPressed: win.startRecentTimer(recentChip.modelData)
+                            Keys.onDeletePressed: Clock.removeTimerRecent(
+                                recentChip.modelData.seconds,
+                                recentChip.modelData.label)
+                            width: recentText.implicitWidth + 44
+                            height: 30; radius: 15
+                            opacity: win.timerRunning ? 0.45 : 1
+                            color: recentArea.containsMouse && !win.timerRunning
+                                   ? Theme.capsuleHover : Theme.capsule
+                            border.color: recentChip.activeFocus
+                                          ? Theme.accent : Theme.hairline
+                            border.width: recentChip.activeFocus ? 2 : 1
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.fadeMs } }
+                            Text { id: recentText
+                                   anchors.left: parent.left
+                                   anchors.leftMargin: 14
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   width: Math.min(implicitWidth, 220)
+                                   elide: Text.ElideRight
+                                   text: win.fmtTimer(recentChip.modelData.seconds * 1000)
+                                         + (recentChip.modelData.label
+                                            ? "  ·  " + recentChip.modelData.label : "")
+                                   color: Theme.text; font.family: Theme.font
+                                   font.pixelSize: 12 }
+                            Text { anchors.right: parent.right
+                                   anchors.rightMargin: 10
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: "×"; color: Theme.muted
+                                   font.family: Theme.font; font.pixelSize: 14
+                                   MouseArea { anchors.fill: parent
+                                               anchors.margins: -5
+                                               enabled: !win.timerRunning
+                                               cursorShape: Qt.PointingHandCursor
+                                               onClicked: Clock.removeTimerRecent(
+                                                   recentChip.modelData.seconds,
+                                                   recentChip.modelData.label) } }
+                            MouseArea { id: recentArea; anchors.fill: parent
+                                        anchors.rightMargin: 28
+                                        hoverEnabled: true
+                                        enabled: !win.timerRunning
+                                        cursorShape: Qt.PointingHandCursor
+                                        onClicked: win.startRecentTimer(
+                                                       recentChip.modelData) }
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Start %1 timer%2")
+                                .arg(win.fmtTimer(recentChip.modelData.seconds * 1000))
+                                .arg(recentChip.modelData.label
+                                     ? " " + recentChip.modelData.label : "") } } } }
             Item { width: parent.width; height: 24 }
             Row { anchors.horizontalCenter: parent.horizontalCenter; spacing: 18
                   height: 56; bottomPadding: 8
@@ -1196,18 +1301,7 @@ GlassWindow {
                            font.pixelSize: Theme.fontSize
                            font.weight: Font.DemiBold }
                     MouseArea { anchors.fill: parent
-                        onClicked: {
-                            if (win.timerRunning) {
-                                win.timerRemainingMs =
-                                    Math.max(0, win.timerEndAt - Date.now())
-                                win.timerRunning = false
-                            } else {
-                                win.applyTimerFields()
-                                if (win.timerRemainingMs <= 0)
-                                    win.timerRemainingMs = win.timerTotal * 1000
-                                win.timerEndAt = Date.now() + win.timerRemainingMs
-                                win.timerRunning = true
-                                Clock.saveTimerSeconds(win.timerTotal) } } }
+                        onClicked: win.startOrPauseTimer() }
                     Accessible.role: Accessible.Button
                     Accessible.name: win.timerRunning ? qsTr("Pause") : qsTr("Start") } }
         }
@@ -1271,18 +1365,7 @@ GlassWindow {
     Shortcut { sequence: "Space"
                enabled: win.mode === "timer" && !win.addCityOpen
                         && !win.editorOpen && win.focusIsBare()
-               onActivated: {
-                   if (win.timerRunning) {
-                       win.timerRemainingMs =
-                           Math.max(0, win.timerEndAt - Date.now())
-                       win.timerRunning = false
-                   } else {
-                       win.applyTimerFields()
-                       if (win.timerRemainingMs <= 0)
-                           win.timerRemainingMs = win.timerTotal * 1000
-                       win.timerEndAt = Date.now() + win.timerRemainingMs
-                       win.timerRunning = true
-                       Clock.saveTimerSeconds(win.timerTotal) } } }
+               onActivated: win.startOrPauseTimer() }
     Text { anchors.bottom: parent.bottom; anchors.bottomMargin: 8
            anchors.left: parent.left; anchors.leftMargin: 20
            visible: Clock.error.length > 0
