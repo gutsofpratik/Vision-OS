@@ -24,17 +24,13 @@ QString str(const QVariantMap& m, const char* key) {
     return m.value(QString::fromLatin1(key)).toString().trimmed();
 }
 
-// Same rounding/conversion as the QML temp()/wind() helpers, so the
-// copied text always matches what is on screen.
+// Same rounding/conversion as the QML temp() helper and the
+// backend's formatWind/formatPressure (src/units.*), so the copied
+// text always matches what is on screen.
 QString temp(double celsius, bool fahrenheit) {
     double v = fahrenheit ? celsius * 9.0 / 5.0 + 32.0 : celsius;
     return QString::number(qRound(v))
         + (fahrenheit ? QStringLiteral("°F") : QStringLiteral("°C"));
-}
-QString wind(double kmh, bool fahrenheit) {
-    return fahrenheit
-        ? QString::number(qRound(kmh * 0.621371)) + QStringLiteral(" mph")
-        : QString::number(qRound(kmh)) + QStringLiteral(" km/h");
 }
 QString severityWord(const QString& severity) {
     if (severity == QStringLiteral("extreme"))
@@ -51,6 +47,14 @@ QString severityWord(const QString& severity) {
 } // namespace
 
 QString summaryText(const QVariantMap& place, bool fahrenheit) {
+    return summaryText(place, fahrenheit,
+                       weatherunits::defaultWindUnit(fahrenheit),
+                       weatherunits::PressureUnit::Hpa);
+}
+
+QString summaryText(const QVariantMap& place, bool fahrenheit,
+                    weatherunits::WindUnit windUnit,
+                    weatherunits::PressureUnit pressureUnit) {
     if (!place.value(QStringLiteral("hasData")).toBool()
         || !hasNum(place, "temp"))
         return QString();
@@ -87,16 +91,21 @@ QString summaryText(const QVariantMap& place, bool fahrenheit) {
 
     // Detail line: only fields the API actually reported.
     QStringList detail;
-    if (hasNum(place, "wind")) {
+    if (hasNum(place, "wind") && num(place, "wind") >= 0) {
         QString w = QStringLiteral("Wind ")
-            + wind(num(place, "wind"), fahrenheit);
+            + weatherunits::formatWind(num(place, "wind"), windUnit);
         QString compass = str(place, "windCompass");
         if (!compass.isEmpty()) w += QStringLiteral(" from ") + compass;
-        if (hasNum(place, "gusts"))
+        if (hasNum(place, "gusts") && num(place, "gusts") >= 0)
             w += QStringLiteral(", gusts ")
-                + wind(num(place, "gusts"), fahrenheit);
+                + weatherunits::formatWind(num(place, "gusts"),
+                                           windUnit);
         detail << w;
     }
+    if (hasNum(place, "pressure") && num(place, "pressure") > 0)
+        detail << QStringLiteral("Pressure ")
+            + weatherunits::formatPressure(num(place, "pressure"),
+                                           pressureUnit);
     if (hasNum(place, "humidity"))
         detail << QStringLiteral("Humidity ")
             + QString::number(qRound(num(place, "humidity")))
