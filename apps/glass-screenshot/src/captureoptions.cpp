@@ -1,4 +1,5 @@
 #include "captureoptions.h"
+#include <QDir>
 #include <QFileInfo>
 #include <QSettings>
 #include <QtGlobal>
@@ -26,15 +27,40 @@ QStringList locationKeys() {
     return keys;
 }
 QString locationLabel(const QString& key) {
+    if (key == QStringLiteral("custom"))
+        return QStringLiteral("Other Folder…");
     const Location* loc = find(key);
     return loc ? QString::fromLatin1(loc->label) : QString();
 }
-bool isKnownLocation(const QString& key) { return find(key) != nullptr; }
-QString sanitizeLocation(const QString& key) {
-    return isKnownLocation(key) ? key : QStringLiteral("pictures");
+bool isKnownLocation(const QString& key) {
+    return find(key) != nullptr || key == QStringLiteral("custom");
 }
-QString locationDir(const QString& key, const QString& home) {
-    const Location* loc = find(sanitizeLocation(key));
+QString sanitizeCustomDir(const QString& path, const QString& home) {
+    QString p = path.trimmed();
+    if (p.startsWith(QLatin1Char('~')) && home.isEmpty())
+        return QString(); // cannot expand without a home
+    if (p == QStringLiteral("~")) p = home;
+    else if (p.startsWith(QStringLiteral("~/")))
+        p = home + p.mid(1);
+    if (!p.startsWith(QLatin1Char('/'))) return QString();
+    p = QDir::cleanPath(p);
+    // The filesystem root is never a capture folder.
+    if (p.size() <= 1) return QString();
+    return p;
+}
+QString sanitizeLocation(const QString& key, const QString& customDir) {
+    if (key == QStringLiteral("custom"))
+        return sanitizeCustomDir(customDir, QString()).isEmpty()
+            ? QStringLiteral("pictures")
+            : key;
+    return find(key) != nullptr ? key : QStringLiteral("pictures");
+}
+QString locationDir(const QString& key, const QString& home,
+                    const QString& customDir) {
+    const QString clean = sanitizeLocation(key, customDir);
+    if (clean == QStringLiteral("custom"))
+        return sanitizeCustomDir(customDir, home);
+    const Location* loc = find(clean);
     QString base = home;
     while (base.size() > 1 && base.endsWith(QLatin1Char('/')))
         base.chop(1);
@@ -43,9 +69,13 @@ QString locationDir(const QString& key, const QString& home) {
 
 Options load(QSettings& settings) {
     Options options;
+    options.customDir = sanitizeCustomDir(
+        settings.value(QStringLiteral("capture/customDir")).toString(),
+        QDir::homePath());
     options.saveLocation = sanitizeLocation(
         settings.value(QStringLiteral("capture/saveLocation"),
-                       options.saveLocation).toString());
+                       options.saveLocation).toString(),
+        options.customDir);
     options.includePointer =
         settings.value(QStringLiteral("capture/includePointer"), false).toBool();
     options.copyAfter =
@@ -53,8 +83,11 @@ Options load(QSettings& settings) {
     return options;
 }
 void save(QSettings& settings, const Options& options) {
+    const QString customDir =
+        sanitizeCustomDir(options.customDir, QDir::homePath());
+    settings.setValue(QStringLiteral("capture/customDir"), customDir);
     settings.setValue(QStringLiteral("capture/saveLocation"),
-                      sanitizeLocation(options.saveLocation));
+                      sanitizeLocation(options.saveLocation, customDir));
     settings.setValue(QStringLiteral("capture/includePointer"),
                       options.includePointer);
     settings.setValue(QStringLiteral("capture/copyAfter"), options.copyAfter);
