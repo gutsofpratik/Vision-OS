@@ -67,8 +67,19 @@ int main(int argc, char** argv) {
     }
     // New optional columns exist where the sampler has real data.
     for (const char* key : {"ppid", "state", "rssKb", "memPercent",
-                            "ioReadKb", "ioWriteKb", "ioRate"})
+                            "ioReadKb", "ioWriteKb", "ioRate",
+                            "gpuPercent", "gpuMemKb"})
         check(isKnownColumn("cpu", key), key);
+    // GPU columns are opt-in on every process tab, never defaults
+    // (the fdinfo scan only runs while one is visible), and the
+    // network tab (interfaces, not processes) does not offer them.
+    for (const char* tab : {"cpu", "memory", "energy", "disk"}) {
+        check(!defaults(tab).contains(QStringLiteral("gpuPercent")),
+              "gpuPercent not a default");
+        check(isKnownColumn(tab, "gpuMemKb"), "gpuMemKb in catalog");
+    }
+    check(!isKnownColumn("network", "gpuPercent"),
+          "network has no GPU column");
     for (const char* key : {"errors", "dropped", "mtu", "operstate"})
         check(isKnownColumn("network", key), key);
     check(!isKnownColumn("network", "pid"), "network has no pid column");
