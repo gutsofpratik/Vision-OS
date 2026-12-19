@@ -305,9 +305,10 @@ Window {
         onPositionChanged: mouse => win.noteCornerHover(
             mouse.x, mouse.y, mouse.modifiers)
         onClicked: {
-            if (win.revealMode === "Always"
+            if (!ShellState.locked
+                    && (win.revealMode === "Always"
                     || (win.revealMode === "Only in Stage"
-                        && win.stageOn))
+                        && win.stageOn)))
                 System.showDesktop()
         }
         // Smart zoom (see refresh): the two single clicks above
@@ -464,12 +465,15 @@ Window {
         border.color: Theme.hairline; border.width: 1
         opacity: win.stageOn ? 1 : 0
         Behavior on opacity { NumberAnimation {
-            duration: Theme.fadeMs; easing.type: Easing.OutCubic } }
+            duration: Theme.reduceMotion ? 0 : Theme.fadeMs
+            easing.type: Easing.OutCubic } }
         Column { id: stageCol
             anchors.left: parent.left; anchors.right: parent.right
             anchors.top: parent.top; anchors.margins: 12
             spacing: 10
             Text { width: parent.width; text: qsTr("Stage")
+                   Accessible.role: Accessible.StaticText
+                   Accessible.name: text
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: Theme.caption; font.bold: true
                    horizontalAlignment: Text.AlignHCenter }
@@ -506,6 +510,7 @@ Window {
                                 sourceSize.width: 80
                                 sourceSize.height: 80 }
                             Text { width: parent.width
+                                   Accessible.ignored: true
                                    text: stageApp.modelData.name
                                    elide: Text.ElideRight
                                    color: Theme.text
@@ -552,6 +557,7 @@ Window {
                                 width: 28; height: 28
                                 color: Theme.text }
                             Text { width: parent.width
+                                   Accessible.ignored: true
                                    text: stageItem.modelData
                                          === "Trash"
                                          && !Apps.trashEmpty
@@ -597,6 +603,7 @@ Window {
                 Column { id: stageWidgetCol
                     anchors.fill: parent; spacing: 2
                     Text { width: parent.width
+                           Accessible.ignored: true
                            text: win.stageClock
                            color: Theme.text
                            font.family: Theme.font
@@ -604,6 +611,7 @@ Window {
                            font.bold: true
                            horizontalAlignment: Text.AlignHCenter }
                     Text { width: parent.width
+                           Accessible.ignored: true
                            text: System.battery >= 0
                                ? qsTr("Battery %1%").arg(
                                      System.battery)
