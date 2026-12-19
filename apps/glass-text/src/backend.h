@@ -2,6 +2,7 @@
 #include "filedialog.h"
 #include "goto.h"
 #include "history.h"
+#include "linesort.h"
 #include <QHash>
 #include <QMap>
 #include <QObject>
@@ -101,6 +102,16 @@ public:
     Q_INVOKABLE QString localPathFromUrl(const QString& url) const;
     Q_INVOKABLE QStringList dialogNameFilters() const;
     Q_INVOKABLE bool samePath(const QString& a, const QString& b) const;
+    // Sort Lines (src/linesort.h): selection expands to whole
+    // lines, no selection sorts the document; case-folded
+    // natural order, stable both directions. Returns {changed,
+    // lineCount, rangeStart, rangeEnd, replacement,
+    // selectionStart, selectionEnd} — the caller applies the
+    // range via replaceRange under one forced history snapshot
+    // (single Undo), and records nothing when changed is false.
+    Q_INVOKABLE QVariant sortLines(const QString& text,
+                                   int selectionStart, int selectionEnd,
+                                   bool descending) const;
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();
