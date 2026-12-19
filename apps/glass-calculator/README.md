@@ -28,12 +28,13 @@ Programmer, Convert, RPN Mode, Math Notes…** with checkmarks.
   from the same parser; `rent = 12400` assigns a variable usable on
   later lines (redefinition wins downward, reserved names rejected);
   unit conversion inside expressions — `5 km in miles`, `100 cm to m`,
-  `72 F in C`, `2 kg in lb`, `1 GiB in MiB` (SI GB ≠ binary GiB),
+  `72 f in c` (lowercase ok), `2 kg in lb`, `1 GiB in MiB` (SI GB ≠ binary GiB),
   attached/spelled units (`5km`, `kilometers`, `meters per second`),
   expression left sides, quantity sums (`5 km + 500 m in m`), chains,
   and quantity variables (`trip = 5 km` then `trip in mi`; plain
   reassignment clears the unit). Same exact factors as Convert,
-  temperature affine, answers carry the canonical symbol. Unknown
+  temperature affine, answers carry the canonical symbol; clicking
+  an answer copies it with its unit, as does "Copy answers". Unknown
   or cross-category units, below-absolute-zero temperatures and
   currency (no rates source, never faked) answer `⚠ …` and assign
   nothing; non-calculation lines stay as notes. The keypad evaluator
@@ -87,7 +88,10 @@ spelled units, quantity variables/sums/chains, conversion in the
 keypad evaluator and on graph lines, honest `⚠` errors (unknown,
 cross-category, below absolute zero, currency without a rates
 source) instead of silent notes. Verified tests/run-unit-test.sh
-128/128 PASS. Still missing: currency conversion (needs a rates
-source, never faked), spelled-out numbers ("five km"), derived
+140/140 PASS (incl. lowercase `72 f in c`, volume/time/SI-data
+rungs, converted-temperature variable, cross-category volume/time
+errors); per-answer click-to-copy includes the unit. Still missing:
+currency conversion (needs a rates source, never faked),
+spelled-out numbers ("five km"), derived
 compound units beyond the table (e.g. m·m → m2), implicit
 equations, graph export/share image.
