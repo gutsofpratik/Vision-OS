@@ -459,7 +459,7 @@ Window {
         visible: win.stageOn
         anchors.left: parent.left; anchors.leftMargin: 12
         anchors.verticalCenter: parent.verticalCenter
-        width: 84; radius: 20
+        width: 84; radius: Theme.windowRadius
         height: stageCol.implicitHeight + 24
         color: Theme.glassStrong
         border.color: Theme.hairline; border.width: 1
@@ -536,7 +536,7 @@ Window {
                                    font.pixelSize: Theme.caption
                                    horizontalAlignment:
                                        Text.AlignHCenter } }
-                        Rectangle { anchors.fill: parent; radius: 12
+                        Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
                             color: Theme.cardHover
                             opacity: stageAppArea.containsMouse
                                      && !ShellState.locked ? 1 : 0
@@ -588,7 +588,7 @@ Window {
                                    font.pixelSize: Theme.caption
                                    horizontalAlignment:
                                        Text.AlignHCenter } }
-                        Rectangle { anchors.fill: parent; radius: 12
+                        Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
                             color: Theme.cardHover
                             opacity: stageItemArea.containsMouse
                                      && !ShellState.locked ? 1 : 0
@@ -638,7 +638,7 @@ Window {
                            font.family: Theme.font
                            font.pixelSize: Theme.caption
                            horizontalAlignment: Text.AlignHCenter } }
-                Rectangle { anchors.fill: parent; radius: 12
+                Rectangle { anchors.fill: parent; radius: Theme.radiusMedia
                     color: Theme.cardHover
                     opacity: stageWidgetArea.containsMouse
                              && !ShellState.locked ? 1 : 0
