@@ -24,7 +24,8 @@
 #include <QVariantMap>
 
 // Place map keys (numeric values are metric; QML converts for °F/mph):
-//   name, region, lat, lon, hasData, stale
+//   name, nickname (optional, user rename), region, lat, lon,
+//   hasData, stale
 //   temp, feels, hi, lo            (°C, doubles)
 //   condition, code, kind, isDay   (kind drives the drawn glyph)
 //   humidity, cloudCover           (%)
@@ -588,6 +589,13 @@ bool WeatherBackend::movePlace(int from, int to) {
 
 bool WeatherBackend::movePlaceBy(int index, int delta) {
     return movePlace(index, index + delta);
+}
+bool WeatherBackend::renamePlace(int index, const QString& nickname) {
+    if (!weatherplaces::renamePlace(m_places, index, nickname))
+        return false;
+    save();
+    emit changed();
+    return true;
 }
 
 void WeatherBackend::refreshAll() {
@@ -1482,8 +1490,7 @@ void WeatherBackend::notifyNewAlerts(int index) {
         // Tentative mark prevents duplicates while the call is in
         // flight; sendNotification unmarks on delivery failure.
         m_notifiedAlerts[id] = QDateTime::currentSecsSinceEpoch();
-        sendNotification(alert,
-                         p.value(QStringLiteral("name")).toString());
+        sendNotification(alert, weatherplaces::displayName(p));
     }
 }
 
