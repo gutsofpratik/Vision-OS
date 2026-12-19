@@ -3,8 +3,9 @@
 
 // Burst-mode rules, kept pure (QtCore only) so the harness can prove
 // them without a camera or QtMultimedia: how many frames a burst may
-// ask for, how frames are named, when a burst stops, and the exact
-// progress/summary words the UI shows. The backend owns the actual
+// ask for, the spacing between frames, how frames are named, when a
+// burst stops, and the exact progress/summary words the UI shows.
+// The backend owns the actual
 // capture (QImageCapture chain or one V4L2 stream); this header owns
 // the decisions both routes share, so they cannot drift apart.
 namespace BurstPlan {
@@ -22,6 +23,41 @@ inline int clampCount(int requested) {
     return qBound(kMinFrames, requested, kMaxFrames);
 }
 inline bool isBurst(int requested) { return requested >= kMinFrames; }
+
+// Frame spacing: a fixed ladder, 0 = as fast as the camera delivers
+// (the historic behaviour). A positive interval is the minimum time
+// between frame starts, so a slow capture never gets extra delay
+// piled on top -- waitMs() is what remains once the previous frame's
+// own capture time is counted. Requests snap to the nearest rung.
+inline constexpr int kIntervalLadderMs[] = {0, 500, 1000, 2000};
+inline int snapIntervalMs(int requested) {
+    int best = 0;
+    for (int rung : kIntervalLadderMs)
+        if (qAbs(requested - rung) <= qAbs(requested - best)) best = rung;
+    return requested <= 0 ? 0 : best;
+}
+inline int nextIntervalMs(int current) {
+    const int snapped = snapIntervalMs(current);
+    for (int rung : kIntervalLadderMs)
+        if (rung > snapped) return rung;
+    return 0;
+}
+inline QString intervalLabel(int intervalMs) {
+    switch (snapIntervalMs(intervalMs)) {
+    case 0: return QStringLiteral("Fastest");
+    case 500: return QStringLiteral("0.5s");
+    case 1000: return QStringLiteral("1s");
+    default: return QStringLiteral("2s");
+    }
+}
+// Milliseconds still to wait before the next frame may start, given
+// how long ago the previous frame started. Never negative; a frame
+// that already took longer than the interval waits not at all.
+inline int waitMs(int intervalMs, qint64 elapsedSinceFrameStartMs) {
+    const qint64 wait = qint64(snapIntervalMs(intervalMs))
+        - qMax<qint64>(0, elapsedSinceFrameStartMs);
+    return int(qMax<qint64>(0, wait));
+}
 
 // File-name suffix for frame `index` (1-based) of `total`, zero
 // padded to the width of the total so a burst sorts in capture
@@ -50,6 +86,15 @@ inline Next next(int attempted, int total, bool cancelRequested,
 inline QString progressText(int attempted, int total) {
     return QStringLiteral("Burst %1 of %2")
         .arg(qBound(0, attempted, total)).arg(total);
+}
+
+// Progress while a spaced burst waits for its next frame: the same
+// count, plus the spacing so the pause reads as chosen, not stuck.
+inline QString waitingText(int attempted, int total, int intervalMs) {
+    if (snapIntervalMs(intervalMs) == 0)
+        return progressText(attempted, total);
+    return progressText(attempted, total)
+        + QStringLiteral(" · every ") + intervalLabel(intervalMs);
 }
 
 // End-of-burst status. Always states how many of the requested
