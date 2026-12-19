@@ -19,7 +19,7 @@ Rectangle {
     border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
     opacity: root.enabled ? 1.0 : 0.5
-    scale: area.pressed && root.enabled ? 0.98 : 1.0
+    scale: area.pressed && root.enabled ? Theme.pressScale : 1.0
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Behavior on scale { enabled: !Theme.reduceMotion
         SpringAnimation { spring: Theme.springSnap
