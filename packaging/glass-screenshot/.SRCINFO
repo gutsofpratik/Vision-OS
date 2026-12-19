@@ -1,7 +1,7 @@
 pkgbase = glass-screenshot
 	pkgdesc = Vision OS Screenshot: Capture full screen, window or region
 	pkgver = 0.1.0
-	pkgrel = 7
+	pkgrel = 8
 	url = https://openhorizonlab.org
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -14,5 +14,6 @@ pkgbase = glass-screenshot
 	depends = qt6-base
 	depends = qt6-declarative
 	depends = spectacle
+	depends = xdg-utils
 
 pkgname = glass-screenshot
