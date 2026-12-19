@@ -278,11 +278,6 @@ QtObject {
     readonly property int radiusControlCard: 23
     // Dwell-to-click rest time, one grammar everywhere.
     readonly property int dwellMs: 1200
-    // Press-and-hold (Control Centre detail): hold progress fills
-    // over holdMs, unwinds over holdResetMs -- one grammar for the
-    // circle and tile variants.
-    readonly property int holdMs: 550
-    readonly property int holdResetMs: 160
     // Menu-bar glass (research Dec 19): the bar is a clear strip,
     // not a dark slab -- fill alpha <= 0.18 dark so wallpaper reads
     // through, bottom hairline only. Light keeps a slightly firmer
