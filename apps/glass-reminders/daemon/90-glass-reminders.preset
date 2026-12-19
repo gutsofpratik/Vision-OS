@@ -1,0 +1,4 @@
+# Vision OS: due reminders must notify without Reminders open, so the
+# daemon is enabled by default in every user session. Users can still
+# opt out per-account: systemctl --user disable glass-remindd.service
+enable glass-remindd.service
