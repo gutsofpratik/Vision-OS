@@ -2,7 +2,7 @@
 # Build on Arch:  cd packaging/glass-settings && makepkg -f
 pkgname=glass-settings
 pkgver=0.1.0
-pkgrel=14
+pkgrel=15
 pkgdesc="Vision OS Settings: System-Settings-like panes with search-to-row"
 arch=('x86_64')
 url="https://openhorizonlab.org"
@@ -32,7 +32,9 @@ optdepends=('whisper-cpp: dictation/live captions (whisper-cli)'
             'uxplay: AirPlay receiver'
             'timeshift: snapshot alternative to snapper'
             'cpupower: CPU governor boot persistence'
-            'glass-disks: Disks pane launcher')
+            'glass-disks: Disks pane launcher'
+            'xdg-desktop-portal: native file chooser for file dialogs'
+            'xdg-desktop-portal-kde: KDE file-chooser portal backend')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
