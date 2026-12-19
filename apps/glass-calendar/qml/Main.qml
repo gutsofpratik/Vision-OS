@@ -179,9 +179,98 @@ GlassWindow {
     property var hiddenColors: ({})
     property string query: ""
     property string editingId: ""
-    // Zone the edited event was created in ("" = local/floating);
-    // times shown are local, the zone round-trips on save/sync.
+    // Zone the edited event is in ("" = local, the default for new
+    // events). The date/time fields are wall time IN this zone;
+    // the backend stores the same instant in local time and the
+    // zone round-trips on save/sync/export.
     property string editingTzid: ""
+    property string editingLocalTime: "" // stored local start, for scope switches
+    property string tzQuery: ""
+    function tzOptions() {
+        var out = [{ id: "", label: Calendar.timeZoneLabel("") }]
+        var zones = Calendar.timeZones()
+        var currentKnown = win.editingTzid.length === 0
+        for (var i = 0; i < zones.length; i++) {
+            if (zones[i].id === win.editingTzid) currentKnown = true
+            out.push(zones[i])
+        }
+        // An imported Windows/unknown zone name stays selectable
+        // verbatim instead of being silently replaced.
+        if (!currentKnown)
+            out.splice(1, 0, { id: win.editingTzid,
+                               label: Calendar.timeZoneLabel(win.editingTzid) })
+        return out
+    }
+    function tzFiltered() {
+        var q = win.tzQuery.trim().toLowerCase()
+        var all = win.tzOptions()
+        if (q.length === 0) return all
+        return all.filter(function(z) {
+            return z.label.toLowerCase().indexOf(q) >= 0
+                || z.id.toLowerCase().indexOf(q) >= 0 })
+    }
+    function openTzPicker(anchor) {
+        win.tzQuery = ""; tzSearch.text = ""
+        tzPop.openAt(anchor)
+        Qt.callLater(function() { tzSearch.forceFocus() })
+    }
+    // Picking a zone for an EXISTING event keeps the same moment:
+    // the fields convert to the new zone's wall time. For a new
+    // event the fields stay as typed -- they are wall time in the
+    // picked zone. An unconvertible old zone (unknown name, or a
+    // typed gap time) keeps the fields; the note/save names it.
+    function setEditingZone(newTzid) {
+        if (newTzid === win.editingTzid) return
+        if (win.editingId.length > 0 && !win.editorAllDay) {
+            var start = Calendar.convertWallTime(
+                evDate.text, evStart.text, win.editingTzid, newTzid)
+            var end = Calendar.convertWallTime(
+                evEndDate.text, evEnd.text, win.editingTzid, newTzid)
+            if (start.ok && end.ok) {
+                evDate.text = start.date; evStart.text = start.time
+                evEndDate.text = end.date; evEnd.text = end.time
+                win.editingSpanDays = Calendar.daysBetween(
+                    evDate.text, evEndDate.text)
+            }
+        }
+        win.editingTzid = newTzid
+    }
+    // Honest label under the picker: DST gap/repeat, the local
+    // equivalent of a foreign-zone time, repeat drift limit.
+    function tzNote() {
+        if (win.editorAllDay)
+            return qsTr("All-day events have no time zone.")
+        var issue = Calendar.wallTimeIssue(evDate.text, evStart.text,
+                                           win.editingTzid)
+        if (issue.length > 0) return issue
+        if (win.editingTzid.length === 0) return ""
+        var local = Calendar.convertWallTime(evDate.text, evStart.text,
+                                             win.editingTzid, "")
+        if (!local.ok) return local.error
+        var note = qsTr("%1 in %2 is %3 local (%4).")
+            .arg(evStart.text).arg(win.editingTzid).arg(local.time)
+            .arg(Calendar.dateLabel(local.date, "d MMM"))
+        if (win.repeatChoice !== "Never")
+            note += " " + qsTr("Repeats step in local time, so after "
+                + "a clock change in that zone the local time can "
+                + "drift an hour; the exported series keeps the zone.")
+        return note
+    }
+    // Scope switch: the anchor dates are stored local occurrence
+    // dates; the date field shows them in the event's zone.
+    function applyScopeDate(scope) {
+        var anchor = scope === "series" ? win.editingSeriesDate
+                                        : win.editingOccurrenceDate
+        var shown = anchor
+        if (!win.editorAllDay && win.editingLocalTime.length > 0) {
+            var conv = Calendar.convertWallTime(
+                anchor, win.editingLocalTime, "", win.editingTzid)
+            if (conv.ok) shown = conv.date
+        }
+        evDate.text = shown
+        evEndDate.text = Calendar.addDays(evDate.text,
+                                          win.editingSpanDays)
+    }
     property string editorColor: "blue"
     property bool editorAllDay: false
     property string pendingDeleteId: ""
@@ -431,6 +520,7 @@ GlassWindow {
         win.syncRepeatFields()
         win.editingId = ""
         win.editingTzid = ""
+        win.editingLocalTime = ""
         win.editorColor = "blue"
         win.editorAllDay = !time
         win.editingSpanDays = 0
@@ -468,10 +558,24 @@ GlassWindow {
         evTitle.text = ev.title; evDate.text = ev.date
         evEndDate.text = ev.endDate && ev.endDate > ev.date
                        ? ev.endDate : ev.date
-        win.editingSpanDays = Calendar.daysBetween(evDate.text,
-                                                   evEndDate.text)
         evStart.text = ev.time || "09:00"
         evEnd.text = ev.endTime || "10:00"
+        win.editingLocalTime = ev.time || ""
+        // Fields are wall time in the event's zone (stored values
+        // are local). An unknown zone name keeps its wall time
+        // as-is, exactly as import stored it.
+        if (ev.time && win.editingTzid.length > 0) {
+            var start = Calendar.convertWallTime(
+                ev.date, ev.time, "", win.editingTzid)
+            var end = Calendar.convertWallTime(
+                evEndDate.text, evEnd.text, "", win.editingTzid)
+            if (start.ok && end.ok) {
+                evDate.text = start.date; evStart.text = start.time
+                evEndDate.text = end.date; evEnd.text = end.time
+            }
+        }
+        win.editingSpanDays = Calendar.daysBetween(evDate.text,
+                                                   evEndDate.text)
         win.alertDaemonOn = Calendar.alertDaemonRunning()
         win.alertChoice = Calendar.alertLabel(
             ev.alertMinutes === undefined ? -1 : ev.alertMinutes) || "None"
@@ -499,15 +603,22 @@ GlassWindow {
                 evLocation.text, evNotes.text, win.editorColor,
                 rrule, win.editorExdates, win.editScope,
                 win.editingOccurrenceDate, evEndDate.text,
-                win.alertMinutesFor(win.alertChoice))
+                win.alertMinutesFor(win.alertChoice), win.editingTzid)
         else
             ok = Calendar.addEventEx(evTitle.text, evDate.text,
                 win.editorAllDay ? "" : evStart.text,
                 win.editorAllDay ? "" : evEnd.text,
                 evLocation.text, evNotes.text, win.editorColor,
                 rrule, win.editorExdates, evEndDate.text,
-                win.alertMinutesFor(win.alertChoice)).length > 0
-        if (ok) { win.selectDate(evDate.text); editor.close(); win.inspectorOpen = false }
+                win.alertMinutesFor(win.alertChoice),
+                win.editingTzid).length > 0
+        if (ok) {
+            // evDate is zone wall time; land on its local day.
+            var local = win.editorAllDay ? null
+                : Calendar.convertWallTime(evDate.text, evStart.text,
+                                           win.editingTzid, "")
+            win.selectDate(local && local.ok ? local.date : evDate.text)
+            editor.close(); win.inspectorOpen = false }
     }
     function askDelete() {
         win.pendingDeleteId = win.editingId
@@ -1911,6 +2022,29 @@ GlassWindow {
                                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
                             GlassToggle { on: win.editorAllDay
                                 onToggled: value => win.editorAllDay = value } }
+                        Row { width: parent.width
+                            Text { width: parent.width - 150; height: 26
+                                verticalAlignment: Text.AlignVCenter
+                                elide: Text.ElideRight
+                                text: qsTr("Time Zone"); color: Theme.text
+                                font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                            Rectangle { width: 150; height: 26; radius: 8
+                                color: insTzArea.containsMouse ? Theme.selection : Theme.capsule
+                                Text { anchors.centerIn: parent
+                                    text: Calendar.timeZoneLabel(win.editingTzid)
+                                    color: Theme.text; font.family: Theme.font; font.pixelSize: 12
+                                    elide: Text.ElideRight; width: parent.width - 16
+                                    horizontalAlignment: Text.AlignHCenter }
+                                MouseArea { id: insTzArea; anchors.fill: parent
+                                    hoverEnabled: true
+                                    onClicked: win.openTzPicker(insTzArea.parent) }
+                                Accessible.role: Accessible.Button
+                                Accessible.name: qsTr("Time Zone") } }
+                        Text { width: parent.width; wrapMode: Text.Wrap
+                            visible: win.tzNote().length > 0
+                            text: win.tzNote()
+                            color: Theme.muted; font.family: Theme.font
+                            font.pixelSize: Theme.caption }
                         Repeater { model: [
                                 { label: qsTr("Alert"), prop: "alertChoice",
                                   opts: win.alertOptions },
@@ -2090,14 +2224,8 @@ GlassWindow {
                                     win.editScope = value
                                     // Series edits start from the series
                                     // date; occurrence edits from the
-                                    // occurrence date.
-                                    evDate.text = value === "series"
-                                        ? win.editingSeriesDate
-                                        : win.editingOccurrenceDate
-                                    // Keep the same span from the
-                                    // newly shown start date.
-                                    evEndDate.text = Calendar.addDays(
-                                        evDate.text, win.editingSpanDays) } }
+                                    // occurrence date (shown in-zone).
+                                    win.applyScopeDate(value) } }
                             Text { width: parent.width; wrapMode: Text.Wrap
                                 visible: win.editScope === "occurrence"
                                 text: qsTr("Only this occurrence changes; the rest of the series keeps its repeat rule.")
@@ -2154,6 +2282,30 @@ GlassWindow {
                                         font.family: Theme.font; font.pixelSize: 12 } }
                                 GlassToggle { on: win.remTimeOn
                                     onToggled: value => { win.remTimeOn = value; win.editorAllDay = !value } } }
+                            Rectangle { width: parent.width; height: 1; color: Theme.separator }
+                            Row { width: parent.width
+                                Text { width: parent.width - 150; height: 26
+                                    verticalAlignment: Text.AlignVCenter
+                                    elide: Text.ElideRight
+                                    text: qsTr("Time Zone"); color: Theme.text
+                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
+                                Rectangle { width: 150; height: 26; radius: 8
+                                    color: remTzArea.containsMouse ? Theme.selection : Theme.capsule
+                                    Text { anchors.centerIn: parent
+                                        text: Calendar.timeZoneLabel(win.editingTzid)
+                                        color: Theme.text; font.family: Theme.font; font.pixelSize: 12
+                                        elide: Text.ElideRight; width: parent.width - 16
+                                        horizontalAlignment: Text.AlignHCenter }
+                                    MouseArea { id: remTzArea; anchors.fill: parent
+                                        hoverEnabled: true
+                                        onClicked: win.openTzPicker(remTzArea.parent) }
+                                    Accessible.role: Accessible.Button
+                                    Accessible.name: qsTr("Time Zone") } }
+                            Text { width: parent.width; wrapMode: Text.Wrap
+                                visible: win.tzNote().length > 0
+                                text: win.tzNote()
+                                color: Theme.muted; font.family: Theme.font
+                                font.pixelSize: Theme.caption }
                             Rectangle { width: parent.width; height: 1; color: Theme.separator }
                             Row { width: parent.width
                                 Text { width: parent.width - 110; height: 26
@@ -2232,7 +2384,9 @@ GlassWindow {
                                 win.editorAllDay ? "" : evEnd.text,
                                 insLocation.text, insNotes.text,
                                 win.editorColor, win.buildRRule(), [],
-                                evEndDate.text)
+                                evEndDate.text,
+                                win.alertMinutesFor(win.alertChoice),
+                                win.editingTzid)
                             if (id.length > 0) win.inspectorOpen = false } } }
                 Row { width: parent.width; spacing: 8
                     GlassButton { label: qsTr("Cancel")
@@ -2293,6 +2447,52 @@ GlassWindow {
                         onClicked: {
                             win[win.pickerProp] = pickOpt.modelData.value
                             pickerPop.close() } } } } } }
+
+    // ---- time-zone picker popover (searchable IANA list) --------------
+    GlassPopover { id: tzPop; panelWidth: 320; panelHeight: 430
+        Column { anchors.fill: parent; spacing: 8
+            Field { id: tzSearch; width: parent.width
+                placeholder: qsTr("Search city or time zone")
+                onTextChanged: win.tzQuery = text
+                onAccepted: {
+                    var hits = win.tzFiltered()
+                    if (hits.length > 0) {
+                        win.setEditingZone(hits[0].id); tzPop.close() } } }
+            Text { visible: win.tzFiltered().length === 0
+                text: qsTr("No matching time zone")
+                color: Theme.muted; font.family: Theme.font
+                font.pixelSize: Theme.fontSize; leftPadding: 10 }
+            ListView { id: tzList; width: parent.width
+                height: parent.height - 48; clip: true
+                model: win.tzFiltered()
+                delegate: Rectangle { id: tzOpt
+                    required property var modelData
+                    width: tzList.width; height: 30; radius: 8
+                    readonly property bool current:
+                        win.editingTzid === tzOpt.modelData.id
+                    color: tzOptArea.containsMouse ? Theme.hover
+                                                   : "transparent"
+                    Behavior on color { ColorAnimation {
+                        duration: Theme.fadeMs } }
+                    Text { anchors.left: parent.left
+                           anchors.leftMargin: 12
+                           anchors.right: parent.right
+                           anchors.rightMargin: 30
+                           anchors.verticalCenter: parent.verticalCenter
+                           elide: Text.ElideRight
+                           text: tzOpt.modelData.label
+                           color: Theme.text; font.family: Theme.font
+                           font.pixelSize: Theme.fontSize }
+                    GlassIcon { visible: tzOpt.current; name: "check"
+                        width: 13; height: 13; color: Theme.accent
+                        anchors.right: parent.right
+                        anchors.rightMargin: 10
+                        anchors.verticalCenter: parent.verticalCenter }
+                    MouseArea { id: tzOptArea; anchors.fill: parent
+                        hoverEnabled: true
+                        onClicked: {
+                            win.setEditingZone(tzOpt.modelData.id)
+                            tzPop.close() } } } } } }
 
     // ---- right-click context menu (FIRST; inspector only after click) ----
     MouseArea { anchors.fill: parent; z: 190; visible: win.ctxOpen
@@ -2485,23 +2685,31 @@ GlassWindow {
                         value: win.editScope
                         onChanged: value => {
                             win.editScope = value
-                            evDate.text = value === "series"
-                                ? win.editingSeriesDate
-                                : win.editingOccurrenceDate
-                            evEndDate.text = Calendar.addDays(
-                                evDate.text, win.editingSpanDays) } } } }
-            Row { width: parent.width; spacing: 10
-                  visible: win.editingTzid.length > 0
-                Text { width: 44; height: 26
-                    verticalAlignment: Text.AlignVCenter
-                    text: qsTr("Zone"); color: Theme.text
-                    font.family: Theme.font
-                    font.pixelSize: Theme.fontSize }
-                Text { width: parent.width - 54; height: 26
-                    verticalAlignment: Text.AlignVCenter
-                    wrapMode: Text.Wrap
-                    text: qsTr("%1 — times shown in your local time")
-                          .arg(win.editingTzid)
+                            win.applyScopeDate(value) } } } }
+            Column { width: parent.width; spacing: 4
+                Row { width: parent.width; spacing: 10
+                    Text { width: 74; height: 26
+                        verticalAlignment: Text.AlignVCenter
+                        text: qsTr("Time Zone"); color: Theme.text
+                        font.family: Theme.font
+                        font.pixelSize: Theme.fontSize }
+                    Rectangle { width: 230; height: 26; radius: 8
+                        color: sheetTzArea.containsMouse
+                               ? Theme.selection : Theme.capsule
+                        Text { anchors.centerIn: parent
+                            text: Calendar.timeZoneLabel(win.editingTzid)
+                            color: Theme.text; font.family: Theme.font
+                            font.pixelSize: 12; elide: Text.ElideRight
+                            width: parent.width - 16
+                            horizontalAlignment: Text.AlignHCenter }
+                        MouseArea { id: sheetTzArea; anchors.fill: parent
+                            hoverEnabled: true
+                            onClicked: win.openTzPicker(sheetTzArea.parent) }
+                        Accessible.role: Accessible.Button
+                        Accessible.name: qsTr("Time Zone") } }
+                Text { width: parent.width; wrapMode: Text.Wrap
+                    visible: win.tzNote().length > 0
+                    text: win.tzNote()
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.caption } }
             Column { width: parent.width; spacing: 6
