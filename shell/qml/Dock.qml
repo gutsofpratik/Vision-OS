@@ -142,7 +142,7 @@ Window {
     property real dwellY: 0
     property var dwellAction: null
     NumberAnimation { id: dwellAnim; target: win
-        property: "dwellProgress"; from: 0; to: 1; duration: 1200
+        property: "dwellProgress"; from: 0; to: 1; duration: Theme.dwellMs
         onFinished: { win.dwellDone = true
             var action = win.dwellAction
             if (Theme.dwellControl && win.contextName === ""
