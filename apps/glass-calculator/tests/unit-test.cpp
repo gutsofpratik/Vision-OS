@@ -382,6 +382,47 @@ int main(int argc, char* argv[]) {
     check(ans1(calc, "y = x + five") == QStringLiteral("Graph"),
           "y = x + five answers Graph");
 
+    // Word operators + fraction words (same parser, same gates).
+    check(ans1(calc, "five times three") == QStringLiteral("= 15"),
+          "five times three: " + ans1(calc, "five times three"));
+    check(ans1(calc, "ten divided by four") == QStringLiteral("= 2.5"),
+          "ten divided by four: " + ans1(calc, "ten divided by four"));
+    check(ans1(calc, "six multiplied by seven") == QStringLiteral("= 42"),
+          "six multiplied by seven: "
+              + ans1(calc, "six multiplied by seven"));
+    check(ans1(calc, "six over three") == QStringLiteral("= 2"),
+          "six over three: " + ans1(calc, "six over three"));
+    check(ans1(calc, "two plus three times four") == QStringLiteral("= 14"),
+          "word precedence: " + ans1(calc, "two plus three times four"));
+    r = calc.evaluateEx("10 divided by zero", false, false).toMap();
+    check(!r.value("ok").toBool()
+              && r.value("error").toString().contains("division by zero"),
+          "word division by zero is named: "
+              + r.value("error").toString());
+    check(ans1(calc, "half of twenty") == QStringLiteral("= 10"),
+          "half of twenty: " + ans1(calc, "half of twenty"));
+    check(ans1(calc, "three quarters of 100") == QStringLiteral("= 75"),
+          "three quarters of 100: "
+              + ans1(calc, "three quarters of 100"));
+    check(ans1(calc, "one third of nine") == QStringLiteral("= 3"),
+          "one third of nine: " + ans1(calc, "one third of nine"));
+    check(ans1(calc, "a quarter of 80") == QStringLiteral("= 20"),
+          "a quarter of 80: " + ans1(calc, "a quarter of 80"));
+    check(ans1(calc, "half") == QStringLiteral("= 0.5"),
+          "half alone: " + ans1(calc, "half"));
+    check(ans1(calc, "two fifths + one fifth") == QStringLiteral("= 0.6"),
+          "fraction sum: " + ans1(calc, "two fifths + one fifth"));
+    expectConv(calc, "half km in m", 500, "m");
+    expectConv(calc, "three quarters km in m", 750, "m");
+    a = notes(calc, "half = 3\nhalf\nhalf of ten");
+    check(a.size() == 3 && a.at(1) == QStringLiteral("= 3")
+              && a.at(2).isEmpty(),
+          "variable named half wins, no fraction-of hijack: "
+              + a.join(" | "));
+    expectBlank(calc, "five times a day");
+    expectBlank(calc, "half day trip");
+    expectBlank(calc, "quarter past five");
+
     // Graph lines with conversions sample the affine rewrite.
     check(ans1(calc, "y = x km in mi") == QStringLiteral("Graph"),
           "y = x km in mi answers Graph");
