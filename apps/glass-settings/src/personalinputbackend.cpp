@@ -4971,8 +4971,7 @@ void PersonalInputBackend::addInternetAccount(
             done << tr("Reminders sync with that account as "
                        "VTODO in Glass Calendar (enter the "
                        "password in Calendar Accounts); Glass "
-                       "Reminders does not read them yet.")
-                        .arg(email);
+                       "Reminders does not read them yet.");
     }
 
     if (contacts || notes) {
@@ -4980,6 +4979,9 @@ void PersonalInputBackend::addInternetAccount(
         // preserved except our own sections, which are
         // replaced so re-adding an account updates it.
         const QString configPath = vdirsyncerConfigPath();
+        QStringList rewritePairs;
+        if (contacts) rewritePairs << QStringLiteral("vision_contacts");
+        if (notes) rewritePairs << QStringLiteral("vision_notes");
         QStringList kept;
         QFile in(configPath);
         if (in.open(QIODevice::ReadOnly)) {
@@ -4989,10 +4991,12 @@ void PersonalInputBackend::addInternetAccount(
                      .split(QLatin1Char('\n'))) {
                 const QString t = line.trimmed();
                 if (t.startsWith(QLatin1Char('['))) {
-                    ours = t.startsWith(QStringLiteral(
-                               "[pair vision_"))
-                        || t.startsWith(QStringLiteral(
-                               "[storage vision_"));
+                    ours = false;
+                    for (const QString& pair : rewritePairs)
+                        if (t == QStringLiteral("[pair %1]").arg(pair)
+                            || t.startsWith(QStringLiteral(
+                                   "[storage %1_").arg(pair)))
+                            ours = true;
                     if (ours) continue;
                 } else if (ours) {
                     continue;
@@ -5736,8 +5740,8 @@ void PersonalInputBackend::setHeadPointer(bool on) {
             return;
         }
         const QStringList cameras = QDir(devRoot()).entryList(
-            {QStringLiteral("video[0-9]*")}, QDir::System,
-            QDir::Name);
+            {QStringLiteral("video[0-9]*")},
+            QDir::Files | QDir::System, QDir::Name);
         if (cameras.isEmpty()) {
             fail(tr("No camera was found (%1/video*), so head "
                     "movement cannot be tracked on this "
