@@ -273,7 +273,43 @@ items as "Unknown Date" rather than guessing Today. Harnesses:
 modified in 2020 but created now groups under Today, proving
 birth time, not mtime). qmllint on Main.qml shows only the
 pre-existing ungenerated-module warnings, none on the new menu
-line. Still missing: sharing, spring-loaded folders, group
-headers in Icons/Gallery, ACLs; date-added is birth time, so
-an item moved into a folder long after creation keeps its
-creation bucket.
+line. Still missing: sharing, group headers in
+Icons/Gallery, ACLs; date-added is birth time, so an item
+moved into a folder long after creation keeps its creation
+bucket.
+
+Spring-loaded folders (Dec 19, 2026, app-depth chunk): the
+"spring-loaded folders" gap closes. Resting an accepted drag
+over a folder — list/icons/gallery row or cell, Columns entry,
+sidebar favourite/volume, breadcrumb ancestor — for 700 ms
+opens it in that pane (accent countdown bar along the target's
+foot shows the delay), and hovering deeper keeps drilling.
+Opening is real navigation (history pushed, Back returns);
+Columns instead selects the folder and opens the next Miller
+column without moving the root. Drag-leave cancels the pending
+open (folder-to-folder replaces it, leaving the first never
+cancels the second), Escape cancels it, Space opens at once
+(Finder grammar; Quick Look otherwise), and any landed drop
+commits it away. Only probe-accepted targets arm, so a folder
+refused as a drop destination (itself, its descendant,
+same-folder move) never springs; Trash and the folder already
+shown never spring, and tags do not spring. One
+`SpringLoader` per window owns the state (`qml/SpringLoader.qml`);
+folder hover counts now release on delegate destruction too,
+since springing destroys the hovered delegate mid-drag and a
+stuck count would disable the pane background drop for good.
+Harness: `tests/run-springload-test.sh` (10 qmltestrunner
+checks: open-after-delay, drag-leave/Escape/drop cancel,
+replace, Trash/current refusal, Columns opener, Space,
+no-restart on re-arm, drill-down). Verified: full app build
+against `build/prefix` glass-ui, qmllint on touched QML (only
+the pre-existing unqualified-access class, incl. the new
+breadcrumb lines), offscreen smoke 5 s clean. Honest limits:
+cancelling the drag after a folder has sprung open does not
+bounce the pane back (Back returns; Finder reverts), Escape
+during a native drag may be swallowed by the compositor to
+cancel the drag itself (which still ends the spring via
+drag-leave), the delay is fixed (no Settings slider yet), and
+real pointer-drag springing on a compositor is not yet proven
+— the state machine is harness-proven, the drag is not.
+Still missing: sharing, group headers in Icons/Gallery, ACLs.
