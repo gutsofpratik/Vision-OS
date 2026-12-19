@@ -15,7 +15,7 @@ Rectangle {
     // Disabled: glyph drops to Theme.disabledText, selection fill to
     // the grey capsule — no blanket opacity (0.35 put the glyph at
     // ~3.2:1 dark / ~2.2:1 light against the body).
-    scale: area.pressed && root.enabled && !Theme.reduceMotion ? Theme.pressScale : 1
+    scale: area.pressed && root.enabled && !Theme.reduceMotion ? Theme.pressScaleIcon : 1
     color: !root.enabled ? (root.selected ? Theme.disabledCapsule : "transparent")
          : root.selected ? Theme.selection
          : (area.containsMouse ? Theme.hover : "transparent")

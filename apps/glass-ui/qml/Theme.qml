@@ -177,7 +177,8 @@ QtObject {
     readonly property int subpageTravel: 28
     readonly property int hoverMs: 80
     readonly property int pressMs: 80
-    readonly property real pressScale: 0.98
+    readonly property real pressScale: 0.97
+    readonly property real pressScaleIcon: 0.92
     // Reduce Motion: spatial travel -> 0, 100 ms opacity fade in final
     // geometry (RM1); controls commit instantly (RM0, 80 ms colour).
     readonly property int reduceMotionFadeMs: 100

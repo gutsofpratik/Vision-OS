@@ -16,7 +16,7 @@ GlassAppMenu::GlassAppMenu(QObject* parent) : QObject(parent) {
 
 void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
                                   const QString& title, const QString& menusJson,
-                                  bool canBack, bool canUndo) {
+                                  bool canBack, bool canUndo, bool canRedo) {
     m_appId = appId; m_appName = appName; emit changed();
     QDBusInterface shell(QStringLiteral("org.glassos.ShellMenu"),
                          QStringLiteral("/org/glassos/ShellMenu"),
@@ -24,7 +24,7 @@ void GlassAppMenu::publishFocused(const QString& appId, const QString& appName,
                          QDBusConnection::sessionBus());
     if (shell.isValid())
         shell.asyncCall(QStringLiteral("SetFocusedApp"), appId, appName,
-                        title, menusJson, canBack, canUndo);
+                        title, menusJson, canBack, canUndo, canRedo);
 }
 
 void GlassAppMenu::resignFocused(const QString& appId) {

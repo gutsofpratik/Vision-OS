@@ -1,14 +1,15 @@
 import QtQuick
 Column {
     id: root
-    property string glyph: "○"; property string icon: ""
+    property string glyph: ""; property string icon: ""
     property string title: ""; property string detail: ""
     spacing: 8; width: 340
     Rectangle { anchors.horizontalCenter: parent.horizontalCenter
         width: 64; height: 64; radius: 32; color: Theme.grouped
-        GlassIcon { visible: root.icon.length > 0; anchors.centerIn: parent
-            name: root.icon; width: 28; height: 28; color: Theme.muted }
-        Text { visible: root.icon.length === 0; anchors.centerIn: parent
+        GlassIcon { visible: root.glyph.length === 0; anchors.centerIn: parent
+            name: root.icon.length > 0 ? root.icon : "info"
+            width: 28; height: 28; color: Theme.muted }
+        Text { visible: root.glyph.length > 0; anchors.centerIn: parent
             text: root.glyph; color: Theme.muted; font.pixelSize: Theme.largeTitle } }
     Text { width: parent.width; elide: Text.ElideRight
            horizontalAlignment: Text.AlignHCenter; text: root.title

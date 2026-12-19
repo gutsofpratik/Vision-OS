@@ -25,7 +25,7 @@ public:
     // checked}]}]; empty = shell builds the generic profile menus.
     Q_INVOKABLE void publishFocused(const QString& appId, const QString& appName,
                                     const QString& title, const QString& menusJson,
-                                    bool canBack, bool canUndo);
+                                    bool canBack, bool canUndo, bool canRedo);
     Q_INVOKABLE void resignFocused(const QString& appId);
 signals:
     void changed();

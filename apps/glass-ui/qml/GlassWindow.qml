@@ -84,6 +84,7 @@ Window {
     // the menu bar or the injected capsule state in the shell).
     onCanBackChanged: if (win.active) win._publishMenu()
     onCanUndoChanged: if (win.active) win._publishMenu()
+    onCanRedoChanged: if (win.active) win._publishMenu()
     onAppMenusChanged: if (win.active) win._publishMenu()
     onAppNameChanged: if (win.active) win._publishMenu()
     onTitleChanged: if (win.active) win._publishMenu()
@@ -98,7 +99,7 @@ Window {
         var name = win.appName !== "" ? win.appName : (win.title || "App")
         GlassAppMenu.publishFocused(id, name, win.title,
             win.appMenus ? JSON.stringify(win.appMenus) : "",
-            win.canBack, win.canUndo)
+            win.canBack, win.canUndo, win.canRedo)
     }
     onActiveChanged: if (win.active) win._publishMenu()
     // Standard menu actions every app gets for free (compat layer):
@@ -387,24 +388,45 @@ Window {
     // toolbar-right buttons, e.g. Mail Drafts/Compose/Account).
     // Apps opt out with glassControls:false.
     Rectangle {
-        visible: win.glassControls && (win.canBack || win.canUndo)
+        visible: win.glassControls && (win.canBack || win.canUndo || win.canRedo)
         anchors.right: parent.right; anchors.rightMargin: 14
         anchors.bottom: parent.bottom; anchors.bottomMargin: 14
-        width: controlsRow.implicitWidth + 16; height: 30; radius: 15; z: 9995
+        width: controlsRow.implicitWidth + 12; height: 32; radius: 16; z: 9995
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
-        Row { id: controlsRow; anchors.centerIn: parent; spacing: 14
-            Text { text: "‹"; font.pixelSize: 20; color: win.canBack ? Theme.text : Theme.muted
-                   MouseArea { anchors.fill: parent; anchors.margins: -6
-                               enabled: win.canBack
-                               onClicked: win.backRequested() } }
-            Text { text: "↶"; font.pixelSize: 16; color: win.canUndo ? Theme.text : Theme.muted
-                   MouseArea { anchors.fill: parent; anchors.margins: -6
-                               enabled: win.canUndo
-                               onClicked: win.undoRequested() } }
-            Text { text: "↷"; font.pixelSize: 16; color: win.canRedo ? Theme.text : Theme.muted
-                   MouseArea { anchors.fill: parent; anchors.margins: -6
-                               enabled: win.canRedo
-                               onClicked: win.redoRequested() } }
+        Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+                    anchors.left: parent.left; anchors.right: parent.right
+                    anchors.leftMargin: Theme.specularInset
+                    anchors.rightMargin: Theme.specularInset
+                    height: 1; radius: 0.5; color: Theme.specular
+                    visible: !Theme.reduceTransparency }
+        Row { id: controlsRow; anchors.centerIn: parent; spacing: 2
+            Repeater {
+                model: [
+                    { icon: "chevron-left", label: qsTr("Back"), on: win.canBack, act: "back" },
+                    { icon: "undo", label: qsTr("Undo"), on: win.canUndo, act: "undo" },
+                    { icon: "redo", label: qsTr("Redo"), on: win.canRedo, act: "redo" } ]
+                delegate: Item {
+                    required property var modelData
+                    width: 28; height: 24
+                    function activate() {
+                        if (modelData.act === "back") win.backRequested()
+                        else if (modelData.act === "undo") win.undoRequested()
+                        else win.redoRequested() }
+                    scale: ctlArea.pressed && modelData.on && !Theme.reduceMotion
+                           ? Theme.pressScaleIcon : 1
+                    Behavior on scale { NumberAnimation {
+                        duration: Theme.reduceMotion ? 0 : Theme.pressMs } }
+                    GlassIcon { anchors.centerIn: parent; width: 17; height: 17
+                                name: modelData.icon
+                                color: modelData.on ? Theme.text : Theme.muted }
+                    MouseArea { id: ctlArea; anchors.fill: parent
+                                enabled: modelData.on
+                                onClicked: parent.activate() }
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData.label
+                    Accessible.onPressAction: if (modelData.on) activate()
+                }
+            }
         }
     }
 

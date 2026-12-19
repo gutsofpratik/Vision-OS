@@ -185,10 +185,11 @@ Item {
                         color: (row.enabledRow && root.currentIndex === row.index)
                                ? Theme.accent : "transparent"
                     }
-                    Text { // checkmark
+                    GlassIcon { // checkmark, drawn never unicode
                         visible: !!row.modelData.checked
-                        x: 8; anchors.verticalCenter: parent.verticalCenter
-                        text: "✓"; font.family: Theme.font; font.pixelSize: Theme.callout
+                        x: 6; width: 14; height: 14
+                        anchors.verticalCenter: parent.verticalCenter
+                        name: "check"
                         color: root.currentIndex === row.index ? "white" : Theme.text
                     }
                     Text { // glyph column (optional, muted, fixed width)
