@@ -487,15 +487,19 @@ GlassWindow {
             // scalloped underside at card size).
             function cloudShape(cx, cy, w, fill) {
                 var base = cy + w * 0.24
+                var left = cx - w * 0.42, right = cx + w * 0.42
                 ctx.fillStyle = fill
                 ctx.beginPath()
-                ctx.moveTo(cx - w * 0.42, base)
-                ctx.arc(cx - w * 0.27, base - w * 0.13, w * 0.15,
-                        Math.PI, Math.PI * 1.55)
-                ctx.arc(cx - w * 0.02, base - w * 0.27, w * 0.24,
-                        Math.PI * 0.95, Math.PI * 1.95)
-                ctx.arc(cx + w * 0.29, base - w * 0.12, w * 0.15,
-                        Math.PI * 1.35, 0)
+                ctx.moveTo(left, base)
+                ctx.bezierCurveTo(left, base - w * 0.16,
+                                  cx - w * 0.34, base - w * 0.20,
+                                  cx - w * 0.24, base - w * 0.27)
+                ctx.bezierCurveTo(cx - w * 0.20, base - w * 0.48,
+                                  cx + w * 0.08, base - w * 0.50,
+                                  cx + w * 0.17, base - w * 0.35)
+                ctx.bezierCurveTo(cx + w * 0.34, base - w * 0.37,
+                                  right, base - w * 0.22,
+                                  right, base)
                 ctx.closePath(); ctx.fill()
             }
             function drops(isLong) {
@@ -1186,8 +1190,8 @@ GlassWindow {
                                             height: 18; radius: 9
                                             width: badgeRow.implicitWidth + 12
                                             color: Theme.dangerFill
-                                            visible: placeCard.modelData.alerts
-                                                && placeCard.modelData.alerts.length > 0
+                                            visible: !!(placeCard.modelData.alerts
+                                                && placeCard.modelData.alerts.length > 0)
                                     Row { id: badgeRow; anchors.centerIn: parent
                                           spacing: 3
                                         GlassIcon { name: "warning"; width: 11
