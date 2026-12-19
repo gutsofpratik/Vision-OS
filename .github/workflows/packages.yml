@@ -13,19 +13,24 @@ on:
 concurrency:
   group: packages-main
   cancel-in-progress: false
-permissions:
-  contents: write
-  pages: write
   id-token: write
 jobs:
   build:
+    # workflow_dispatch from a stale/feature branch must not publish
+    # old code to packages-latest/Pages with a fresh run_number.
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    permissions:
+      contents: write
+      pages: write
     container: archlinux:latest
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          # Neither job pushes git; do not leave a write token in the
+          # workspace that builder-owned build steps can read.
+          persist-credentials: false
       - name: Enable GitHub Pages
         continue-on-error: true # token cannot create Pages site; enable once in Settings > Pages > GitHub Actions
         uses: actions/configure-pages@v5
@@ -57,7 +62,7 @@ jobs:
             if [ ! -f "$d/PKGBUILD" ]; then echo "::warning::missing PKGBUILD: $d"; failed="$failed $name(missing)"; continue; fi
             case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
             echo "== $d"
-            if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
+            if (cd "$d" && su builder -c 'exec makepkg -f --noconfirm --nodeps'); then
               rm -f "$d"/*-debug-*.pkg.tar.*
               if cp "$d"/*.pkg.tar.* repo/x86_64/; then built=$((built+1)); else failed="$failed $d(copy)"; fi
               # A failed glass-ui install dooms every app build; record it
@@ -77,6 +82,10 @@ jobs:
             ls repo/x86_64/"$name-$VER-1-"*.pkg.tar.* >/dev/null 2>&1 \
               || { echo "::error::no $name-$VER-1 package in repo/x86_64"; exit 1; }
           done
+          # Exactly the shipped set: a stray/duplicate artifact would
+          # corrupt the prune guard's version calculation below.
+          count=$(ls repo/x86_64/*.pkg.tar.* | wc -l)
+          [ "$count" -eq "$expected" ] || { echo "::error::repo has $count packages, expected $expected"; exit 1; }
           ls -la repo/x86_64/
       - name: Create pacman repo database
         run: |
@@ -117,8 +126,20 @@ jobs:
           def version(name):
               m = VER.match(name)
               return tuple(int(x) for x in m.group(1).split(".")) + (int(m.group(2)),) if m else None
+          SHIPPED_NAMES = ("glass-ui glass-icon-theme glass-shell kwin-effect-glass "
+              "glass-apps glass-installer glass-about glass-archive glass-calculator "
+              "glass-calendar glass-camera glass-clock glass-disks glass-files "
+              "glass-monitor glass-music glass-notes glass-photos glass-reminders "
+              "glass-screenshot glass-settings glass-store glass-terminal glass-text "
+              "glass-translate glass-weather").split()
           def ours(name):
-              return ".pkg.tar." in name or name.startswith(("visionos.db", "visionos.files"))
+              # Only assets this workflow itself publishes; a manually
+              # uploaded .pkg.tar.* must never be pruned.
+              if name in ("visionos.db", "visionos.db.tar.gz",
+                          "visionos.files", "visionos.files.tar.gz"):
+                  return True
+              return any(re.match(re.escape(p) + r"-\d", name) for p in SHIPPED_NAMES) \
+                  and ".pkg.tar." in name
           def call(method, url):
               for attempt in range(5):
                   req = urllib.request.Request(url, method=method, headers={
@@ -191,6 +212,9 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
