@@ -486,7 +486,7 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
     }
     QString success;
     if (conflictCount == 0)
-        success = QStringLiteral("Extracted %1 entries into %2")
+        success = QStringLiteral("Extracted %1 entries into %2.")
                       .arg(entryCount).arg(dest);
     else if (skipExisting)
         success = QStringLiteral("Extracted %1 into %2, skipping %3 existing item(s) — they were kept as they were.")
