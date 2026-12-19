@@ -55,6 +55,11 @@ GlassWindow {
                                 ? Reminders.smartLists[0] : null)
         else if (st === "quick") // QA: NL quick-add preview state
             quickField.text = "Buy milk tomorrow 9am flagged #groceries"
+        else if (st === "reorder") { // QA: manual order + drag handle
+            win.mode = "all"
+            var allRows = win.visibleRows()
+            if (allRows.length > 0) win.selectedId = allRows[0].id
+        }
     }
 
     property string mode: "today"      // today|scheduled|all|flagged|completed|list|smart
@@ -74,7 +79,21 @@ GlassWindow {
     property bool editTimeOn: false
     property string editRepeat: "Never"
     property string editEarly: "None"
-    property string sortMode: "due"   // due | title | priority
+    // Manual is the default ordering (macOS grammar): drag the
+    // grip handle or Ctrl+Up/Down to reorder, persisted as
+    // sortOrder. Due/Title/Priority are view sorts -- manual order
+    // is kept underneath but cannot be edited while one is active
+    // (handles hide, the subtitle says so; never a fake drag).
+    property string sortMode: "manual" // manual | due | title | priority
+    // Drag-reorder state (main list, manual sort, no search).
+    property string dragId: ""
+    property int dragSrcIndex: -1
+    property int dropBoundary: -1  // insertion point 0..rowCount
+    property real dropIndicatorY: 0
+    property bool dragging: false
+    property real dragStartY: 0   // rowsCol coords at press
+    property real dragPointerY: 0 // rowsCol coords, latest move
+    property real dragViewportY: 0 // Flickable coords, for autoscroll
     property string editingSubtaskId: ""  // inline rename in inspector
     property bool focusSubtaskOnOpen: false
     property string ctxId: ""
@@ -288,11 +307,90 @@ GlassWindow {
     }
     function sortedRows(rows) {
         var arr = JSON.parse(JSON.stringify(rows))
-        if (win.sortMode === "title")
-            arr.sort(function(a, b) { return a.title.localeCompare(b.title) })
+        if (win.sortMode === "manual")
+            arr.sort(function(a, b) { return a.sortOrder - b.sortOrder })
+        else if (win.sortMode === "title")
+            arr.sort(function(a, b) {
+                var c = a.title.localeCompare(b.title)
+                return c !== 0 ? c : a.sortOrder - b.sortOrder })
         else if (win.sortMode === "priority")
-            arr.sort(function(a, b) { return b.priority - a.priority })
+            arr.sort(function(a, b) {
+                return b.priority !== a.priority
+                    ? b.priority - a.priority
+                    : a.sortOrder - b.sortOrder })
+        else // due: open first, dated before undated, then priority
+            arr.sort(function(a, b) {
+                if (a.done !== b.done) return a.done ? 1 : -1
+                if (!a.due !== !b.due) return a.due ? -1 : 1
+                if (a.due !== b.due) return a.due < b.due ? -1 : 1
+                if (a.priority !== b.priority)
+                    return b.priority - a.priority
+                return a.sortOrder - b.sortOrder })
         return arr
+    }
+    function visibleRows() {
+        return win.sortedRows(Reminders.filtered(
+            win.mode,
+            win.mode === "smart" ? win.selectedSmartId
+                                 : win.selectedListId,
+            win.searchQuery))
+    }
+    // Reordering edits the manual order, so it is only offered
+    // where that order is what is on screen: Manual sort and no
+    // search filter (a search subset has no honest drop slot).
+    function reorderable() {
+        return win.sortMode === "manual"
+            && win.searchQuery.length === 0
+    }
+    // Keyboard / context-menu move: swap with the visible
+    // neighbour in the given direction (-1 up, +1 down).
+    function moveById(id, delta) {
+        if (!win.reorderable() || id.length === 0) return
+        var rows = win.visibleRows()
+        for (var i = 0; i < rows.length; ++i) {
+            if (rows[i].id !== id) continue
+            var j = i + delta
+            if (j < 0 || j >= rows.length) return
+            Reminders.reorderItem(id, rows[j].id, delta > 0)
+            return
+        }
+    }
+    // Drag geometry: the Column lays delegates out in model order
+    // with no overlap, so the drop boundary is the count of rows
+    // whose midpoint is above the pointer, and the indicator sits
+    // at the bottom edge of the last such row (top edge if none).
+    function updateDrop(pointerY) {
+        var boundary = 0, topY = 0, bottomY = 0, seen = false
+        for (var i = 0; i < rowsCol.children.length; ++i) {
+            var row = rowsCol.children[i]
+            if (!seen || row.y < topY) topY = row.y
+            seen = true
+            if (pointerY >= row.y + row.height / 2) {
+                ++boundary
+                if (row.y + row.height > bottomY)
+                    bottomY = row.y + row.height
+            }
+        }
+        win.dropBoundary = boundary
+        win.dropIndicatorY = boundary === 0 ? topY : bottomY
+    }
+    function finishDrag() {
+        var rows = win.visibleRows()
+        var b = win.dropBoundary, src = win.dragSrcIndex
+        if (win.dragging && b >= 0 && src >= 0 && b !== src
+                && b !== src + 1 && rows.length > 0) {
+            if (b < src)
+                Reminders.reorderItem(win.dragId, rows[b].id, false)
+            else
+                Reminders.reorderItem(win.dragId, rows[b - 1].id, true)
+        }
+        win.cancelDrag()
+    }
+    function cancelDrag() {
+        win.dragging = false
+        win.dragId = ""
+        win.dragSrcIndex = -1
+        win.dropBoundary = -1
     }
     function openListEditor(list) {
         win.editingListId = list ? list.id : ""
@@ -422,12 +520,27 @@ GlassWindow {
                onActivated: win.askDelete(win.selectedId, "") }
     Shortcut { sequence: "Escape"
                enabled: (win.ctxOpen || win.inspectorOpen
-                         || win.listEditorOpen)
+                         || win.listEditorOpen || win.dragging)
                         && win.editingSubtaskId.length === 0
                         && !deleteDialog.shown && !clearDialog.shown
-               onActivated: { win.ctxOpen = false; win.inspectorOpen = false
+               onActivated: { win.cancelDrag()
+                              win.ctxOpen = false; win.inspectorOpen = false
                               win.listEditorOpen = false
                               win.contentItem.forceActiveFocus() } }
+    // Keyboard reorder (accessibility twin of the drag handle):
+    // move the selected reminder past its visible neighbour.
+    // Manual sort only -- in a view sort this would silently do
+    // nothing visible, so it stays disabled there.
+    Shortcut { sequence: "Ctrl+Up"
+               enabled: win.reorderable()
+                        && win.selectedId.length > 0
+                        && !win.inspectorOpen && win.focusIsBare()
+               onActivated: win.moveById(win.selectedId, -1) }
+    Shortcut { sequence: "Ctrl+Down"
+               enabled: win.reorderable()
+                        && win.selectedId.length > 0
+                        && !win.inspectorOpen && win.focusIsBare()
+               onActivated: win.moveById(win.selectedId, 1) }
 
     // Sidebar row: accent-tint selection pill, blue text when selected.
     component SideRow: Rectangle {
@@ -524,8 +637,9 @@ GlassWindow {
             GlassGroup {
                 GlassIconButton { id: sortBtn; icon: "sort"
                                   label: qsTr("Sort")
-                                  selected: win.sortMode !== "due"
+                                  selected: win.sortMode !== "manual"
                                   onClicked: win.openPicker(sortBtn, "sortMode", [
+                                      { label: qsTr("Manual"), value: "manual" },
                                       { label: qsTr("Due Date"), value: "due" },
                                       { label: qsTr("Title"), value: "title" },
                                       { label: qsTr("Priority"), value: "priority" } ]) }
@@ -987,6 +1101,15 @@ GlassWindow {
                                    && Reminders.overdueCount > 0)
                                    base += qsTr(" · %1 overdue")
                                                .arg(Reminders.overdueCount)
+                               // Honest sort state: a view sort
+                               // hides the drag handles, say why.
+                               if (win.sortMode !== "manual")
+                                   base += qsTr(" · sorted by %1 — Manual sort to reorder")
+                                       .arg(win.sortMode === "due"
+                                            ? qsTr("due date")
+                                            : win.sortMode === "title"
+                                              ? qsTr("title")
+                                              : qsTr("priority"))
                                return base
                            }
                            color: Theme.muted; font.family: Theme.font
@@ -1061,8 +1184,10 @@ GlassWindow {
                                     : "calendar"
                                 title: win.emptyTitle()
                                 detail: win.emptyDetail() }
-                   Flickable { anchors.fill: parent; clip: true
+                   Flickable { id: rowsFlick
+                               anchors.fill: parent; clip: true
                                contentHeight: rowsCol.implicitHeight + 16
+                               interactive: !win.dragging
                        Column { id: rowsCol
                                 anchors.left: parent.left
                                 anchors.right: parent.right
@@ -1070,12 +1195,7 @@ GlassWindow {
                                 Repeater {
                                     id: rowsRepeater
                                     model: { Reminders.items
-                                             return win.sortedRows(Reminders.filtered(
-                                                 win.mode,
-                                                 win.mode === "smart"
-                                                     ? win.selectedSmartId
-                                                     : win.selectedListId,
-                                                 win.searchQuery)) }
+                                             return win.visibleRows() }
                                     Rectangle {
                                         id: remRow
                                         required property var modelData
@@ -1083,6 +1203,11 @@ GlassWindow {
                                         width: rowsCol.width
                                         height: rowCol.implicitHeight + 20
                                         radius: 10
+                                        opacity: win.dragging
+                                            && win.dragId === modelData.id
+                                            ? 0.45 : 1
+                                        Behavior on opacity { NumberAnimation {
+                                            duration: Theme.fadeMs } }
                                         color: win.selectedId === modelData.id
                                             ? Theme.selection
                                             : rowArea.containsMouse ? Theme.hover
@@ -1130,7 +1255,9 @@ GlassWindow {
                                                  anchors.left: parent.left
                                                  anchors.leftMargin: 46
                                                  anchors.right: parent.right
-                                                 anchors.rightMargin: 86
+                                                 anchors.rightMargin:
+                                                     win.reorderable()
+                                                     ? 108 : 86
                                                  anchors.top: parent.top
                                                  anchors.topMargin: 10
                                                  spacing: 2
@@ -1278,7 +1405,83 @@ GlassWindow {
                                                     || win.selectedId === remRow.modelData.id
                                                     ? 1 : 0
                                                 Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-                                                onClicked: win.openInspector(remRow.modelData) } }
+                                                onClicked: win.openInspector(remRow.modelData) }
+                                            // Drag handle (manual order
+                                            // only): grip dots, quiet
+                                            // until hover/selection.
+                                            Item { id: dragHandle
+                                                width: win.reorderable()
+                                                       ? 20 : 0
+                                                height: 28
+                                                visible: win.reorderable()
+                                                opacity: rowArea.containsMouse
+                                                    || handleArea.containsMouse
+                                                    || win.selectedId
+                                                       === remRow.modelData.id
+                                                    || (win.dragging
+                                                        && win.dragId
+                                                           === remRow.modelData.id)
+                                                    ? 1 : 0
+                                                Behavior on opacity {
+                                                    NumberAnimation {
+                                                        duration: Theme.fadeMs } }
+                                                Column { anchors.centerIn: parent
+                                                         spacing: 3
+                                                    Repeater { model: 3
+                                                        Row { spacing: 3
+                                                            Rectangle {
+                                                                width: 3; height: 3
+                                                                radius: 1.5
+                                                                color: Theme.muted }
+                                                            Rectangle {
+                                                                width: 3; height: 3
+                                                                radius: 1.5
+                                                                color: Theme.muted } } } }
+                                                MouseArea { id: handleArea
+                                                    anchors.fill: parent
+                                                    anchors.margins: -3
+                                                    hoverEnabled: true
+                                                    preventStealing: true
+                                                    cursorShape: win.dragging
+                                                        ? Qt.ClosedHandCursor
+                                                        : Qt.OpenHandCursor
+                                                    onPressed: function(mouse) {
+                                                        win.selectedId
+                                                            = remRow.modelData.id
+                                                        win.dragId
+                                                            = remRow.modelData.id
+                                                        win.dragSrcIndex
+                                                            = remRow.index
+                                                        win.dragging = false
+                                                        var pt = handleArea.mapToItem(
+                                                            rowsCol, mouse.x,
+                                                            mouse.y)
+                                                        win.dragStartY = pt.y
+                                                        win.dragPointerY = pt.y
+                                                        win.updateDrop(pt.y) }
+                                                    onPositionChanged: function(mouse) {
+                                                        if (!handleArea.pressed)
+                                                            return
+                                                        var pt = handleArea.mapToItem(
+                                                            rowsCol, mouse.x,
+                                                            mouse.y)
+                                                        win.dragPointerY = pt.y
+                                                        win.dragViewportY
+                                                            = handleArea.mapToItem(
+                                                                rowsFlick,
+                                                                mouse.x,
+                                                                mouse.y).y
+                                                        if (!win.dragging
+                                                                && Math.abs(pt.y
+                                                                    - win.dragStartY)
+                                                                    > 4)
+                                                            win.dragging = true
+                                                        if (win.dragging)
+                                                            win.updateDrop(pt.y) }
+                                                    onReleased: win.finishDrag()
+                                                    onCanceled: win.cancelDrag() }
+                                                Accessible.role: Accessible.Button
+                                                Accessible.name: qsTr("Drag to reorder") } }
                                         Rectangle { anchors.bottom: parent.bottom
                                                     anchors.left: parent.left
                                                     anchors.leftMargin: 46
@@ -1289,6 +1492,43 @@ GlassWindow {
                                     }
                                 }
                        }
+                       // Live insertion indicator while dragging:
+                       // accent rule at the boundary the reminder
+                       // will land on (hidden at its own slot).
+                       Item { id: dropIndicator
+                              x: 12; width: rowsCol.width
+                              y: win.dropIndicatorY - 1
+                              height: 2; z: 5
+                              visible: win.dragging
+                                  && win.dropBoundary >= 0
+                                  && win.dropBoundary !== win.dragSrcIndex
+                                  && win.dropBoundary !== win.dragSrcIndex + 1
+                           Rectangle { anchors.fill: parent; radius: 1
+                                       color: Theme.accent }
+                           Rectangle { x: -3; y: -3; width: 8; height: 8
+                                       radius: 4; color: Theme.accent } }
+                       // Edge autoscroll while dragging past the
+                       // visible rows.
+                       Timer { interval: 16; repeat: true
+                               running: win.dragging
+                               onTriggered: {
+                                   var maxY = Math.max(0,
+                                       rowsFlick.contentHeight
+                                       - rowsFlick.height)
+                                   var dy = 0
+                                   if (win.dragViewportY < 36)
+                                       dy = -8
+                                   else if (win.dragViewportY
+                                            > rowsFlick.height - 36)
+                                       dy = 8
+                                   if (dy === 0) return
+                                   var next = Math.max(0, Math.min(maxY,
+                                       rowsFlick.contentY + dy))
+                                   win.dragPointerY += next
+                                       - rowsFlick.contentY
+                                   rowsFlick.contentY = next
+                                   win.updateDrop(win.dragPointerY)
+                               } }
                    }
             }
             Text { visible: Reminders.error.length > 0
@@ -1759,8 +1999,8 @@ GlassWindow {
                 onClicked: win.ctxOpen = false }
     GlassPanel { visible: win.ctxOpen; z: 200
         x: Math.min(win.ctxX, win.width - 216)
-        y: Math.min(win.ctxY, win.height - 204)
-        width: 208; height: 184; radius: Theme.radiusMenu; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
+        y: Math.min(win.ctxY, win.height - 272)
+        width: 208; height: 252; radius: Theme.radiusMenu; color: Qt.rgba(Theme.glassStrong.r, Theme.glassStrong.g, Theme.glassStrong.b, Math.max(0.96, Theme.glassStrong.a))
         border.color: Theme.hairline; border.width: 1
         opacity: win.ctxOpen ? 1 : 0; scale: win.ctxOpen ? 1 : 0.96
         transformOrigin: Item.TopLeft
@@ -1773,6 +2013,8 @@ GlassWindow {
                     { label: qsTr("Add Subtask…"), id: "subtask" },
                     { label: qsTr("Flag / Unflag"), id: "flag" },
                     { label: qsTr("Complete / Reopen"), id: "done" },
+                    { label: qsTr("Move Up"), id: "up" },
+                    { label: qsTr("Move Down"), id: "down" },
                     { label: qsTr("Delete Reminder"), id: "delete" } ]
                 Rectangle { id: ctxRow; required property var modelData
                     width: parent.width; height: 32; radius: 9
@@ -1780,13 +2022,22 @@ GlassWindow {
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
                            anchors.verticalCenter: parent.verticalCenter
                            text: ctxRow.modelData.label
+                           // Move entries edit manual order: dimmed
+                           // (and inert) under a view sort / search.
+                           opacity: (ctxRow.modelData.id === "up"
+                                     || ctxRow.modelData.id === "down")
+                                    && !win.reorderable() ? 0.4 : 1
                            color: ctxRow.modelData.id === "delete"
                                   ? Theme.danger : Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     MouseArea { id: ctxArea; anchors.fill: parent; hoverEnabled: true
                         onClicked: {
                             win.ctxOpen = false
-                            if (ctxRow.modelData.id === "flag")
+                            if (ctxRow.modelData.id === "up")
+                                win.moveById(win.ctxId, -1)
+                            else if (ctxRow.modelData.id === "down")
+                                win.moveById(win.ctxId, 1)
+                            else if (ctxRow.modelData.id === "flag")
                                 Reminders.toggleFlag(win.ctxId)
                             else if (ctxRow.modelData.id === "done")
                                 Reminders.toggleDone(win.ctxId)
