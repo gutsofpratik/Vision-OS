@@ -1,0 +1,4 @@
+[D-BUS Service]
+Name=org.glassos.RemindersDaemon
+Exec=/usr/bin/glass-remindd
+SystemdService=glass-remindd.service
