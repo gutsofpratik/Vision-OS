@@ -5,6 +5,7 @@
 #include <QTimer>
 #include <QVariantList>
 #include <QVector>
+class QProcess;
 // Honest system hooks: shell out to NetworkManager/BlueZ/PipeWire CLIs that
 // ship in the ISO; every call reports success/failure to QML, never fakes state.
 // Availability is reported separately from on/off so the UI can show
@@ -45,6 +46,18 @@ class SystemController : public QObject {
     Q_PROPERTY(bool capsLock READ capsLock NOTIFY changed)
     Q_PROPERTY(bool capsLockKnown READ capsLockKnown NOTIFY changed)
     Q_PROPERTY(QString capsLockSource READ capsLockSource NOTIFY changed)
+    // Settings > Nearby Sharing > Use watch/phone to unlock:
+    // true while a paired KDE Connect device is reachable and
+    // the row is on (an idle inhibitor is held then; a manual
+    // lock still asks for the password).
+    Q_PROPERTY(bool phoneNearby READ phoneNearby NOTIFY changed)
+    // Settings > Keyboard > Dictation: idle | recording |
+    // transcribing | unavailable. dictationStatus is the
+    // human line the menu bar shows (missing tool/model named).
+    Q_PROPERTY(QString dictationState READ dictationState
+               NOTIFY changed)
+    Q_PROPERTY(QString dictationStatus READ dictationStatus
+               NOTIFY changed)
 public:
     explicit SystemController(QObject* parent=nullptr);
     ~SystemController() override;
@@ -65,6 +78,9 @@ public:
     bool capsLock() const { return m_capsLock; }
     bool capsLockKnown() const { return m_capsKnown; }
     QString capsLockSource() const { return m_capsSource; }
+    bool phoneNearby() const { return m_phoneNearby; }
+    QString dictationState() const { return m_dictState; }
+    QString dictationStatus() const { return m_dictStatus; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE void refreshCapsLock();
     // QML typing inference (letter case XOR Shift, CapsLock key flip).
@@ -86,6 +102,32 @@ public:
     // Desktop") to move one Space. dir > 0 = next, < 0 =
     // previous. False when KWin/the shortcut is unreachable.
     Q_INVOKABLE bool switchDesktop(int dir);
+    // Settings > Desktop & Dock > Minimise windows into
+    // application icon: the Dock calls this when the front
+    // app's icon is clicked while the row is on (KWin
+    // "Window Minimize" via kglobalaccel). False when KWin is
+    // unreachable -- the Dock then falls back to launching.
+    Q_INVOKABLE bool minimiseFocusedWindow();
+    // Settings > Desktop & Dock > Automatically rearrange
+    // Spaces based on most recent use: while the row is on,
+    // switchDesktop goes to the most recently used other
+    // Space (MRU order tracked by polling KWin's current
+    // desktop) instead of the numeric neighbour. KWin's own
+    // desktop order is not rewritten; the row says so.
+    // noteDesktopVisit/desktopMru are the tracker + QA probe.
+    Q_INVOKABLE void noteDesktopVisit(int desktop);
+    Q_INVOKABLE QVariantList desktopMru() const;
+    // One phone-presence check (timer-driven; QA-invokable):
+    // holds/releases the idle inhibitor per the handoff-unlock
+    // row + kdeconnect-cli reachability.
+    Q_INVOKABLE bool checkPhonePresence();
+    // Dictation mic (menu bar, shown while the row is on):
+    // first call records (pw-record), second stops, transcribes
+    // (whisper-cli + a ggml model) in the Settings dictation
+    // language and types the text (wtype) or copies it when
+    // wtype is absent. Missing tool/model = unavailable state
+    // naming the piece, never a fake transcript.
+    Q_INVOKABLE bool dictationToggle();
     // Settings > Displays > Automatically adjust brightness:
     // ambient-light sensor (IIO illuminance) -> backlight, only
     // while the pref is on and a sensor exists. Returns true when
@@ -183,6 +225,10 @@ private:
     QString backlightDir() const;
     void setCapsLock(bool on,bool known,const QString& source);
     void noteClipboard();
+    void pollDesktop();       // MRU Spaces tracker (2s, pref-gated)
+    void setPhoneNearby(bool near);
+    void setDictation(const QString& state, const QString& status);
+    void finishDictation();   // recorder stopped -> transcribe
     // 30s network poll: VPN state for the menu bar + the Settings >
     // Wi-Fi > Notify when a known network is available consumer.
     // Known = saved 802-11-wireless profile SSID (hotspot excluded);
@@ -229,6 +275,15 @@ private:
     QStringList m_knownInRange;    // last poll's available known set
     bool m_notifyPrefWas = false;
     bool m_netSeeded = false;
+    QVector<int> m_desktopMru; // most-recent-first Space numbers
+    QTimer m_spaceTimer;
+    QTimer m_phoneTimer;
+    QProcess* m_inhibit = nullptr; // systemd-inhibit while phone near
+    bool m_phoneNearby = false;
+    QString m_dictState = QStringLiteral("idle");
+    QString m_dictStatus;
+    QString m_dictWav;
+    QProcess* m_dictProc = nullptr; // pw-record, then whisper-cli
     QVector<int> m_evdevFds;   // readable keyboards with a Caps LED
     int m_capsPolls=0;
     int m_vol=-1,m_bright=-1,m_batt=-1;
