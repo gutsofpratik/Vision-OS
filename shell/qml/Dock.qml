@@ -342,12 +342,11 @@ Window {
     // MacTahoe app icon (view-app-grid via org.glassos.Launchpad
     // alias), click/dwell/Accessible toggles the Launcher.
     readonly property var launchpadEntry: ({
-        name: "Launchpad", exec: "glass-launcher",
+        name: "Apps", exec: "glass-launcher",
         running: ShellState.launcherOpen, recent: false,
         icon: win.qaIconDir !== "" && Apps.dock.length === 0
             ? win.qaIconDir + "/apps/scalable/view-app-grid.svg"
-            : "/usr/share/icons/MacTahoe/apps/scalable/"
-              + "org.glassos.Launchpad.svg" })
+            : Apps.resolveIconName("org.glassos.Launchpad") })
     readonly property var entries: {
         var base = Apps.dock.length > 0 ? Apps.dock
             : (win.qaIconDir !== "" ? win.qaPinned.map(function(p) {
@@ -421,10 +420,14 @@ Window {
         if (win.qaIconDir !== "" && Apps.dock.length === 0)
             return "file://" + win.qaIconDir + "/places/scalable/"
                    + (name === "Trash" ? "user-trash.svg" : "folder-download.svg")
-        return "file:///usr/share/icons/MacTahoe/places/scalable/"
-               + (name === "Trash"
-                  ? (Theme.light ? "user-trash.svg" : "user-trash-dark.svg")
-                  : "folder-download.svg")
+        var resolved = Apps.resolveIconName(name === "Trash"
+            ? (Theme.light ? "user-trash" : "user-trash-dark")
+            : "org.glassos.Downloads")
+        return resolved !== "" ? "file://" + resolved
+            : "file:///usr/share/icons/MacTahoe/places/scalable/"
+              + (name === "Trash"
+                 ? (Theme.light ? "user-trash.svg" : "user-trash-dark.svg")
+                 : "folder-download.svg")
     }
     // Full-trash variant, layered over the empty icon only when it
     // actually loads: a theme without user-trash-full must degrade to
@@ -434,9 +437,12 @@ Window {
         if (win.qaIconDir !== "" && Apps.dock.length === 0)
             return "file://" + win.qaIconDir
                    + "/places/scalable/user-trash-full.svg"
-        return "file:///usr/share/icons/MacTahoe/places/scalable/"
-               + (Theme.light ? "user-trash-full.svg"
-                              : "user-trash-full-dark.svg")
+        var resolved = Apps.resolveIconName(Theme.light
+            ? "user-trash-full" : "user-trash-full-dark")
+        return resolved !== "" ? "file://" + resolved
+            : "file:///usr/share/icons/MacTahoe/places/scalable/"
+              + (Theme.light ? "user-trash-full.svg"
+                             : "user-trash-full-dark.svg")
     }
     function stackLabel(name) {
         return name === "Trash" ? "Trash — " + win.trashStatus() : name
