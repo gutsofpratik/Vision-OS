@@ -784,7 +784,7 @@ Window {
                 onClicked: win.closeAll() }
     // Tracking pill glides behind the open/hovered title instead of
     // each title fading its own background in place.
-    Rectangle { id: titlePill; y: 3; height: 22; radius: 6
+    Rectangle { id: titlePill; y: 3; height: 22; radius: Theme.radiusChip
         x: win.titlePillX; width: win.titlePillW
         color: Theme.off
         opacity: win.titlePillShown ? 1 : 0
@@ -803,7 +803,7 @@ Window {
         // No traffic lights here: those belong to windows only.
         Repeater { model: win.titles
             Rectangle { id: title; required property string modelData
-                width: titleText.implicitWidth + 16; height: 22; radius: 6
+                width: titleText.implicitWidth + 16; height: 22; radius: Theme.radiusChip
                 anchors.verticalCenter: parent.verticalCenter
                 color: "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -974,7 +974,7 @@ Window {
                                 win.batteryWarnDismissed = true
                             onClicked:
                                 win.batteryWarnDismissed = true } }
-            Rectangle { width: battRow.implicitWidth + 12; height: 22; radius: 6
+            Rectangle { width: battRow.implicitWidth + 12; height: 22; radius: Theme.radiusChip
                 anchors.verticalCenter: parent.verticalCenter
                 visible: System.battery >= 0 && win.showBattery
                 color: hoverBattery.hovered ? Theme.off : "transparent"
@@ -1002,7 +1002,7 @@ Window {
                                 ShellState.toggleControlCentre()
                             onClicked: ShellState.toggleControlCentre() } }
             Rectangle { width: dictRow.implicitWidth + 12; height: 22
-                radius: 6; anchors.verticalCenter: parent.verticalCenter
+                radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showDictation
                 color: System.dictationState === "recording"
                     ? Theme.danger
@@ -1033,7 +1033,7 @@ Window {
                 DwellArea { anchors.fill: parent
                     onDwellActivated: System.dictationToggle()
                     onClicked: System.dictationToggle() } }
-            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showSearch
                 color: hoverSearch.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -1046,7 +1046,7 @@ Window {
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleSearch()
                     onClicked: ShellState.toggleSearch() } }
-            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
                 color: hoverControlCentre.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "control-centre"
@@ -1058,7 +1058,7 @@ Window {
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleControlCentre()
                     onClicked: ShellState.toggleControlCentre() } }
-            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
                 color: hoverWidgets.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 SystemIcon { anchors.centerIn: parent; name: "widgets"
@@ -1070,7 +1070,7 @@ Window {
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleWidgets()
                     onClicked: ShellState.toggleWidgets() } }
-            Rectangle { id: displayIcon; width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { id: displayIcon; width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showDisplay
                 color: hoverDisplay.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -1090,7 +1090,7 @@ Window {
                     onDwellActivated:
                         win.toggleDisplayModes(displayIcon)
                     onClicked: win.toggleDisplayModes(displayIcon) } }
-            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showNowPlaying && Mpris.available
                          && Mpris.playbackStatus !== "Stopped"
                 color: hoverNowPlaying.hovered ? Theme.off : "transparent"
@@ -1113,7 +1113,7 @@ Window {
                         else ShellState.toggleControlCentre()
                     onClicked: if (Mpris.canPlayPause) Mpris.playPause()
                                else ShellState.toggleControlCentre() } }
-            Rectangle { width: 28; height: 22; radius: 6; anchors.verticalCenter: parent.verticalCenter
+            Rectangle { width: 28; height: 22; radius: Theme.radiusChip; anchors.verticalCenter: parent.verticalCenter
                 visible: win.showA11y
                 color: hoverA11y.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -1127,7 +1127,7 @@ Window {
                 DwellArea { anchors.fill: parent
                     onDwellActivated: ShellState.toggleAccessibility()
                     onClicked: ShellState.toggleAccessibility() } }
-            Rectangle { width: 28; height: 22; radius: 6
+            Rectangle { width: 28; height: 22; radius: Theme.radiusChip
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showNearby
                 color: hoverNearby.hovered ? Theme.off : "transparent"
@@ -1144,7 +1144,7 @@ Window {
                         "glass-settings --pane=Devices")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Devices") } }
-            Rectangle { width: 28; height: 22; radius: 6
+            Rectangle { width: 28; height: 22; radius: Theme.radiusChip
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showStage
                 color: hoverStage.hovered ? Theme.off : "transparent"
@@ -1161,7 +1161,7 @@ Window {
                         "glass-settings \"--pane=Desktop & Dock\"")
                     onClicked: Apps.launchExec(
                         "glass-settings \"--pane=Desktop & Dock\"") } }
-            Rectangle { width: 28; height: 22; radius: 6
+            Rectangle { width: 28; height: 22; radius: Theme.radiusChip
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showMirror
                 color: hoverMirror.hovered ? Theme.off : "transparent"
@@ -1178,7 +1178,7 @@ Window {
                         "glass-settings --pane=Displays")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Displays") } }
-            Rectangle { width: 28; height: 22; radius: 6
+            Rectangle { width: 28; height: 22; radius: Theme.radiusChip
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showBackup
                 color: hoverBackup.hovered ? Theme.off : "transparent"
@@ -1195,7 +1195,7 @@ Window {
                         "glass-settings --pane=General")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=General") } }
-            Rectangle { width: inputCode.implicitWidth + 14; height: 22; radius: 6
+            Rectangle { width: inputCode.implicitWidth + 14; height: 22; radius: Theme.radiusChip
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.showInputMenu
                          && win.inputLayoutCode !== ""
@@ -1217,7 +1217,7 @@ Window {
                         "glass-settings --pane=Keyboard")
                     onClicked: Apps.launchExec(
                         "glass-settings --pane=Keyboard") } }
-            Rectangle { width: fastUserRow.implicitWidth + 12; height: 22; radius: 6
+            Rectangle { width: fastUserRow.implicitWidth + 12; height: 22; radius: Theme.radiusChip
                 anchors.verticalCenter: parent.verticalCenter
                 visible: win.fastUserShown
                 color: hoverFastUser.hovered ? Theme.off : "transparent"
@@ -1266,7 +1266,7 @@ Window {
             // badge counts centre items; referencing Notifications here
             // also instantiates the singleton (and its D-Bus server)
             // at shell startup.
-            Rectangle { width: clockRow.implicitWidth + 12; height: 22; radius: 6
+            Rectangle { width: clockRow.implicitWidth + 12; height: 22; radius: Theme.radiusChip
                 anchors.verticalCenter: parent.verticalCenter
                 color: hoverClock.hovered ? Theme.off : "transparent"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
@@ -1371,7 +1371,7 @@ Window {
             damping: Theme.springDamping; epsilon: 0.002 } }
         // Sliding highlight pill (one pill glides between rows).
         Rectangle { id: menuPill; x: 6; width: menuPanel.width - 12
-            height: 28; radius: 6
+            height: 28; radius: Theme.radiusChip
             color: Theme.accent
             y: 6 + win.itemY(win.itemsFor(win.shownMenu),
                               win.highlightRow)
@@ -1530,7 +1530,7 @@ Window {
             damping: Theme.springDamping; epsilon: 0.002 } }
         Rectangle { id: subPill; x: 6; width: submenuPanel.width - 12
             height: 28
-            radius: 6; color: Theme.accent
+            radius: Theme.radiusChip; color: Theme.accent
             y: 6 + win.subHighlightRow * 28
             opacity: win.submenu.length > 0 && win.subHighlight >= 0 ? 1 : 0
             Behavior on y { enabled: subPill.opacity > 0.5
