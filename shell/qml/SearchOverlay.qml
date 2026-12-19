@@ -866,7 +866,7 @@ Window {
                         property real dwellY: 0
                         NumberAnimation { id: chipDwellAnim
                             target: chip; property: "dwellProgress"
-                            from: 0; to: 1; duration: 1200
+                            from: 0; to: 1; duration: Theme.dwellMs
                             onFinished: { chip.dwellDone = true
                                 if (Theme.dwellControl && win.open)
                                     chip.activate() } }
@@ -1021,7 +1021,7 @@ Window {
                         property real dwellY: 0
                         NumberAnimation { id: rowDwellAnim
                             target: row; property: "dwellProgress"
-                            from: 0; to: 1; duration: 1200
+                            from: 0; to: 1; duration: Theme.dwellMs
                             onFinished: { row.dwellDone = true
                                 if (Theme.dwellControl && win.open) {
                                     list.currentIndex = row.index
