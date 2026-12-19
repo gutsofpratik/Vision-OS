@@ -158,6 +158,9 @@ QtObject {
     // reading Theme.accent follows Filter type/intensity live.
     property color accentBase: "#0a84ff"
     readonly property color accent: filtered(accentBase)
+    // Text selection wash, same recipe as glass-ui Theme.
+    readonly property color selection:
+        Qt.rgba(accent.r, accent.g, accent.b, 0.28)
     readonly property color off: light ? Qt.rgba(0, 0, 0, 0.10)
                                        : Qt.rgba(1, 1, 1, 0.20)
     readonly property string font: "Inter"
