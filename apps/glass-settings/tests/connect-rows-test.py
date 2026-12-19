@@ -13,6 +13,7 @@ import pathlib, re, sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 QML = (ROOT / "apps/glass-settings/qml/Team1ConnectPane.qml").read_text()
+SYS = (ROOT / "apps/glass-settings/qml/Team1SystemPane.qml").read_text()
 H = (ROOT / "apps/glass-settings/src/settingsbackend.h").read_text()
 CPP = (ROOT / "apps/glass-settings/src/settingsbackend.cpp").read_text()
 fails = []
@@ -44,6 +45,27 @@ ROWS = {
                       "_remote_any="),
     "btPairable": ("realToggle", "setBluetoothPairable",
                    "Pairable: yes"),
+    # Batch 3.
+    "dhcpHostname": ("realToggle", "setDhcpHostname",
+                     "ipv4.dhcp-send-hostname"),
+    "dhcp6Hostname": ("realToggle", "setDhcp6Hostname",
+                      "ipv6.dhcp-send-hostname"),
+    "ignoreAutoRoutes": ("realToggle", "setIgnoreAutoRoutes",
+                         "ipv4.ignore-auto-routes"),
+    "ignoreAutoRoutes6": ("realToggle", "setIgnoreAutoRoutes6",
+                          "ipv6.ignore-auto-routes"),
+    "wifiScanRandMac": ("realToggle", "setWifiScanRandMac",
+                        "scan-rand-mac-address"),
+    "cupsDebugLogging": ("realToggle", "setCupsDebugLogging",
+                         "_debug_logging="),
+    "cupsUserCancelAny": ("realToggle", "setCupsUserCancelAny",
+                          "_user_cancel_any="),
+    "ipv6AddrGen": ("realPicker", "setIpv6AddrGen",
+                    "ipv6.addr-gen-mode"),
+    "dhcpTimeout": ("realPicker", "setDhcpTimeout",
+                    "ipv4.dhcp-timeout"),
+    "authRetries": ("realPicker", "setAuthRetries",
+                    "connection.auth-retries"),
 }
 for key, (kind, setter, token) in ROWS.items():
     check(f'"{kind}", "{key}"' in QML, f"{key}: row missing in QML")
@@ -56,7 +78,10 @@ for key, (kind, setter, token) in ROWS.items():
 # nmcli rows must be queued for re-read AND have a label branch.
 for key in ("ignoreAutoDns", "ipv6Privacy", "autoPriority",
             "reconnectRetries", "wifiBand", "wifiPowersave",
-            "wifiHidden", "neverDefault", "hotspotIsolation"):
+            "wifiHidden", "neverDefault", "hotspotIsolation",
+            "dhcpHostname", "dhcp6Hostname", "ignoreAutoRoutes",
+            "ignoreAutoRoutes6", "wifiScanRandMac", "ipv6AddrGen",
+            "dhcpTimeout", "authRetries"):
     check(CPP.count(f'QStringLiteral("{key}")') >= 3,
           f"{key}: queue/branch/setter references < 3")
 
@@ -68,6 +93,11 @@ LABELS = {
     "reconnectRetries": ["Default", "1 try", "4 tries", "10 tries"],
     "wifiBand": ["Automatic", "5 GHz", "2.4 GHz"],
     "wifiPowersave": ["Default", "On", "Off", "Driver default"],
+    "ipv6AddrGen": ["Default", "Stable privacy",
+                    "EUI-64 (hardware)"],
+    "dhcpTimeout": ["Default", "15 seconds", "45 seconds",
+                    "90 seconds"],
+    "authRetries": ["Default", "1 try", "3 tries", "5 tries"],
 }
 for key, labels in LABELS.items():
     for lab in labels:
@@ -95,10 +125,13 @@ for prefix, exp in want.items():
     check(got == exp, f"resolvectl {prefix}: {got} != {exp}")
 
 # cupsctl parsing, same prefix/offset rules as readNetwork.
-cups = "_share_printers=1\n_remote_admin=0\n_remote_any=0\n"
+cups = ("_share_printers=1\n_remote_admin=0\n_remote_any=0\n"
+        "_debug_logging=0\n_user_cancel_any=0\n")
 for key, off, exp in (("_share_printers=", 16, True),
                       ("_remote_admin=", 14, False),
-                      ("_remote_any=", 12, False)):
+                      ("_remote_any=", 12, False),
+                      ("_debug_logging=", 15, False),
+                      ("_user_cancel_any=", 17, False)):
     got = None
     for line in cups.splitlines():
         t = line.strip()
@@ -143,6 +176,44 @@ check(line[11:].split(" ")[0] == "AA:BB:CC:DD:EE:FF",
 for key in ROWS:
     check(not re.search(rf'"(toggle|picker)", "{key}"', QML),
           f"{key}: pref-backed row kind")
+
+# Batch 3: journal storage lives in the System pane; labels in
+# QML == backend tr() labels, drop-in + restart in one pkexec.
+check('"realPicker", "journalStorage"' in SYS,
+      "journalStorage: row missing in System QML")
+check("Backend.setJournalStorage(" in SYS,
+      "journalStorage: no QML dispatch")
+check("Backend.journalStorage" in SYS,
+      "journalStorage: no value branch")
+check("Q_INVOKABLE void setJournalStorage(" in H,
+      "setJournalStorage: no invokable")
+check("SettingsBackend::setJournalStorage(" in CPP,
+      "setJournalStorage: no impl")
+check("SettingsBackend::readJournalStorage(" in CPP,
+      "readJournalStorage: no impl")
+for lab in ("Automatic", "Persistent", "Volatile"):
+    check(f'"{lab}"' in SYS, f"journalStorage: QML label {lab}")
+    check(f'tr("{lab}")' in CPP,
+          f"journalStorage: backend label {lab}")
+for token in ("journald.conf.d/49-vision-journal-storage.conf",
+              "systemctl restart systemd-journald", "Storage=%1"):
+    check(token in CPP, f"journalStorage token missing: {token}")
+# journald Storage parse, same last-wins rule as the backend.
+storage = "auto"
+for line in ("#Storage=volatile", "Storage=persistent",
+             "Storage=volatile"):
+    s = line.strip()
+    if s.startswith("Storage="):
+        storage = s[8:].strip().lower()
+check(storage == "volatile", f"journald parse: {storage}")
+# addr-gen-mode numeric/word forms both settle (backend branch).
+for raw, lab in (("3", "Default"), ("default", "Default"),
+                 ("1", "Stable privacy"),
+                 ("stable-privacy", "Stable privacy"),
+                 ("0", "EUI-64 (hardware)"),
+                 ("2", "Default or EUI-64")):
+    check(f'QStringLiteral("{raw}")' in CPP,
+          f"ipv6AddrGen raw {raw} not handled")
 
 if fails:
     print("FAIL"); [print(" -", f) for f in fails]; sys.exit(1)
