@@ -40,6 +40,59 @@ bool pathUnsafe(const QString& raw) {
     const QStringList parts = e.split(QRegularExpression(QStringLiteral("[/\\\\]")));
     return parts.contains(QStringLiteral(".."));
 }
+// A link target is unsafe when it is absolute (POSIX, backslash or
+// drive letter), empty, or resolves — lexically, against the folder
+// the link itself sits in — above the destination root. A target
+// like "../a.txt" from "sub/up" stays inside and is fine for tar;
+// the same target from a top-level link escapes. Hard-link targets
+// are archive-root-relative instead of link-folder-relative, and
+// 7z symbolic links are checked root-relative too (rootRelative):
+// 7z itself drops a link whose target lexically leaves its own
+// folder ("Dangerous symbolic link path was ignored", exit 2,
+// other files already written), so the probe refuses those up
+// front instead of green-lighting a partial extract.
+bool linkTargetUnsafe(const QString& name, const QString& target,
+                      bool rootRelative) {
+    if (target.isEmpty()) return true;
+    if (target.startsWith(QLatin1Char('/'))
+            || target.startsWith(QLatin1Char('\\')))
+        return true;
+    if (target.size() >= 2 && target.at(1) == QLatin1Char(':')
+            && target.at(0).isLetter())
+        return true;
+    QStringList stack;
+    auto apply = [&stack](const QStringList& parts) {
+        for (const QString& part : parts) {
+            if (part.isEmpty() || part == QStringLiteral(".")) continue;
+            if (part == QStringLiteral("..")) {
+                if (stack.isEmpty()) return false; // escapes the root
+                stack.removeLast();
+            } else {
+                stack << part;
+            }
+        }
+        return true;
+    };
+    if (!rootRelative) {
+        QStringList parent = name.split(QLatin1Char('/'));
+        if (!parent.isEmpty()) parent.removeLast();
+        if (!apply(parent)) return true;
+    }
+    return !apply(target.split(
+        QRegularExpression(QStringLiteral("[/\\\\]"))));
+}
+// 7z Attributes for a symbolic link carry a Unix mode token
+// ("A lrwxrwxrwx", or bare "lrwxrwxrwx" on some builds).
+bool attrsSayLink(const QString& attrs) {
+    for (const QString& token
+            : attrs.split(QLatin1Char(' '), Qt::SkipEmptyParts)) {
+        if (token == QStringLiteral("l")) return true;
+        if (token.size() >= 10 && token.at(0) == QLatin1Char('l')
+                && QStringLiteral("rwx-").contains(token.at(1)))
+            return true;
+    }
+    return false;
+}
 // Deepest folder containing every path in `dirs` (absolute, cleaned).
 // Create runs zip/7z from here with relative source paths so entries
 // never embed absolute home paths; sources from one folder store as
@@ -447,24 +500,36 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
                                  qint64& totalBytes) const {
     rows.clear(); names.clear(); totalBytes = 0;
     int unsafe = 0;
+    // linkTargetKnown=false only for a 7z symbolic link whose target
+    // the listing does not show: not counted unsafe here, because
+    // the extract probe reads and checks the real target before
+    // anything is written (and refuses if it cannot).
     auto addRow = [&](const QString& name, qint64 size, bool folder,
                       bool link, const QString& linkTarget, QChar type,
-                      bool encrypted = false) {
+                      bool encrypted = false,
+                      bool linkTargetKnown = true,
+                      bool hardLink = false) {
         if (name.isEmpty()) return;
+        const bool rootRelative = hardLink
+            || format == QStringLiteral("7z");
         bool bad = pathUnsafe(name)
             || type == QLatin1Char('c') || type == QLatin1Char('b')
             || type == QLatin1Char('p')
-            || (!linkTarget.isEmpty() && pathUnsafe(linkTarget));
+            || (link && linkTargetKnown
+                && linkTargetUnsafe(name, linkTarget, rootRelative));
         if (bad) ++unsafe;
         if (!folder) totalBytes += size;
         names << name;
         rows << QVariantMap{
             {QStringLiteral("name"), name},
             {QStringLiteral("kind"), kindOf(name, folder, link)},
+            {QStringLiteral("size"), size},
             {QStringLiteral("sizeText"), folder ? QStringLiteral("—")
                                                 : formatBytes(size)},
             {QStringLiteral("folder"), folder},
             {QStringLiteral("link"), link},
+            {QStringLiteral("hardLink"), hardLink},
+            {QStringLiteral("linkRootRelative"), rootRelative},
             {QStringLiteral("linkTarget"), linkTarget},
             {QStringLiteral("encrypted"), encrypted},
             {QStringLiteral("unsafe"), bad}};
@@ -499,26 +564,36 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             addRow(name, m.captured(2).toLongLong(),
                    type == QLatin1Char('d') || name.endsWith(QLatin1Char('/')),
                    type == QLatin1Char('l') || type == QLatin1Char('h'),
-                   target, type);
+                   target, type, false, true,
+                   type == QLatin1Char('h'));
         }
     } else {
         // 7z -slt: blocks of "Key = Value"; the first block (before the
         // "----------" separator) describes the archive itself.
         bool pastHeader = false;
-        QString name, attrs;
+        QString name, attrs, symTarget, hardTarget;
         qint64 size = 0;
         bool folder = false, encrypted = false;
+        bool symSeen = false, hardSeen = false;
         auto flush = [&] {
             // Some 7z builds omit "Folder = +"; the Attributes field
             // still says it ("D drwxr-xr-x" vs "A -rw-r--r--").
             bool isFolder = folder || attrs.startsWith(QLatin1Char('D'))
                 || attrs.contains(QStringLiteral(" d"));
+            // Newer 7z builds name the target in the listing
+            // ("Symbolic Link = …" / "Hard Link = …"); when they
+            // don't, the target is unknown here and the extract
+            // probe reads it from the entry itself before writing.
+            const bool link = attrsSayLink(attrs) || symSeen || hardSeen;
+            const bool targetKnown = symSeen || hardSeen;
             if (!name.isEmpty())
-                addRow(name, size, isFolder,
-                       attrs.contains(QLatin1Char('l')), QString(),
-                       QLatin1Char('-'), encrypted);
-            name.clear(); attrs.clear(); size = 0; folder = false;
-            encrypted = false;
+                addRow(name, size, isFolder, link,
+                       symSeen ? symTarget : hardTarget,
+                       QLatin1Char('-'), encrypted, targetKnown,
+                       hardSeen && !symSeen);
+            name.clear(); attrs.clear(); symTarget.clear();
+            hardTarget.clear(); size = 0; folder = false;
+            encrypted = false; symSeen = false; hardSeen = false;
         };
         for (const QString& raw : lines) {
             QString line = raw.trimmed();
@@ -535,7 +610,11 @@ int ArchiveBackend::parseListing(const QString& format, const QString& output,
             else if (key == QStringLiteral("Folder"))
                 folder = value == QStringLiteral("+");
             else if (key == QStringLiteral("Attributes")) attrs = value;
-            else if (key == QStringLiteral("Encrypted"))
+            else if (key == QStringLiteral("Symbolic Link")) {
+                symSeen = true; symTarget = value;
+            } else if (key == QStringLiteral("Hard Link")) {
+                hardSeen = true; hardTarget = value;
+            } else if (key == QStringLiteral("Encrypted"))
                 encrypted = value == QStringLiteral("+");
         }
         flush();
@@ -547,8 +626,25 @@ QString ArchiveBackend::unsafeReason(const QVariantList& rows) const {
     for (const QVariant& v : rows) {
         QVariantMap row = v.toMap();
         QString name = row.value(QStringLiteral("name")).toString();
-        if (row.value(QStringLiteral("unsafe")).toBool())
+        if (row.value(QStringLiteral("unsafe")).toBool()) {
+            const QString target =
+                row.value(QStringLiteral("linkTarget")).toString();
+            if (row.value(QStringLiteral("link")).toBool()
+                    && !target.isEmpty()) {
+                if (linkTargetUnsafe(
+                        name, target,
+                        row.value(QStringLiteral("hardLink")).toBool()))
+                    return QStringLiteral("symbolic link '%1' points outside the destination ('%2')")
+                        .arg(name, target);
+                if (linkTargetUnsafe(
+                        name, target,
+                        row.value(QStringLiteral("linkRootRelative"))
+                            .toBool()))
+                    return QStringLiteral("symbolic link '%1' target '%2' leaves its own folder with '..', which 7z refuses to extract")
+                        .arg(name, target);
+            }
             return QStringLiteral("archive contains unsafe path '%1'").arg(name);
+        }
         if (row.value(QStringLiteral("link")).toBool())
             linkNames << name;
     }
@@ -693,6 +789,8 @@ void ArchiveBackend::extract(const QString& path, bool intoNewFolder) {
     m_probeCancelled = false;
     m_probeTimedOut = false;
     m_probeRows.clear();
+    m_probeLinkNames.clear();
+    m_probeLinkIndex = 0;
     m_probing = true;
     m_busy = true;
     m_job = QStringLiteral("Checking %1").arg(QFileInfo(full).fileName());
@@ -761,6 +859,24 @@ void ArchiveBackend::endProbe() {
     m_probeOut.clear();
     m_probeErr.clear();
     m_probeRows.clear();
+    m_probeLinkNames.clear();
+    m_probeLinkIndex = 0;
+}
+void ArchiveBackend::startSevenZipLinkStage() {
+    const QString name = m_probeLinkNames.at(m_probeLinkIndex);
+    setStatus(QStringLiteral("Checking symbolic link '%1' in %2 before extracting — nothing written yet…")
+                  .arg(name, QFileInfo(m_probePath).fileName()), false);
+    emit changed();
+    // The target is the link entry's content. -spd turns wildcard
+    // matching off so a name like "link*star" reads only itself,
+    // and "--" keeps a dash-named link from becoming a switch.
+    startProbeStage(ProbeStage::SevenZipLink, m_probeExe,
+                    {QStringLiteral("e"), QStringLiteral("-so"),
+                     QStringLiteral("-spd"), m_probePath,
+                     QStringLiteral("--"), name},
+                    m_probeHavePassword
+                        ? passwordStdin(m_passwords.value(m_probePath))
+                        : QString());
 }
 void ArchiveBackend::finishProbeStage(int generation, int code,
                                       QProcess::ExitStatus exitStatus,
@@ -824,6 +940,60 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
                              full});
             return;
         }
+        if (formatOf(full) == QStringLiteral("7z")) {
+            // A 7z listing flags a symbolic link but (on most
+            // builds) not its target, so read each target from the
+            // entry itself and check it before anything is written.
+            // A link whose target cannot be read unambiguously —
+            // duplicate entry name, empty or over-long target — is
+            // refused rather than trusted. Encrypted entries with
+            // no stored password pause first (finishProbeChecks);
+            // the re-probe after submit then verifies the links
+            // with the password on stdin.
+            QSet<QString> seen, duplicated;
+            bool anyEncrypted = false;
+            for (const QVariant& rv : m_probeRows) {
+                const QVariantMap row = rv.toMap();
+                const QString name =
+                    row.value(QStringLiteral("name")).toString();
+                if (seen.contains(name)) duplicated.insert(name);
+                seen.insert(name);
+                if (row.value(QStringLiteral("encrypted")).toBool())
+                    anyEncrypted = true;
+            }
+            QStringList linkNames;
+            QString unverifiable;
+            for (const QVariant& rv : m_probeRows) {
+                const QVariantMap row = rv.toMap();
+                if (!row.value(QStringLiteral("link")).toBool()
+                        || !row.value(QStringLiteral("linkTarget"))
+                                .toString().isEmpty())
+                    continue; // not a link, or target already checked
+                const QString name =
+                    row.value(QStringLiteral("name")).toString();
+                const qint64 size =
+                    row.value(QStringLiteral("size")).toLongLong();
+                if (duplicated.contains(name))
+                    unverifiable = QStringLiteral("symbolic link '%1' appears more than once, so its target cannot be verified").arg(name);
+                else if (size <= 0 || size > 4096)
+                    unverifiable = QStringLiteral("symbolic link '%1' has an empty or over-long target that cannot be verified").arg(name);
+                else
+                    linkNames << name;
+            }
+            if (!unverifiable.isEmpty()) {
+                endProbe();
+                setStatus(QStringLiteral("Refused: %1. Nothing extracted.")
+                              .arg(unverifiable), true);
+                emit changed(); return;
+            }
+            if (!linkNames.isEmpty()
+                    && (havePassword || !anyEncrypted)) {
+                m_probeLinkNames = linkNames;
+                m_probeLinkIndex = 0;
+                startSevenZipLinkStage();
+                return;
+            }
+        }
         finishProbeChecks();
         return;
     }
@@ -847,6 +1017,69 @@ void ArchiveBackend::finishProbeStage(int generation, int code,
             startProbeStage(ProbeStage::ZipEncryption, m_probeExe,
                             {QStringLiteral("-Z"), QStringLiteral("-v"),
                              full});
+            return;
+        }
+        finishProbeChecks();
+        return;
+    }
+    if (stage == ProbeStage::SevenZipLink) {
+        // Unlike the zip sub-checks, a failed target read refuses:
+        // an unverified link is exactly what this stage exists to
+        // stop, so there is no proceed-on-failure here.
+        const QString name = m_probeLinkNames.value(m_probeLinkIndex);
+        if (m_probeTimedOut) {
+            endProbe();
+            setStatus(QStringLiteral("Refused: checking symbolic link '%1' timed out, so its target could not be verified. Nothing extracted.")
+                          .arg(name), true);
+            emit changed(); return;
+        }
+        if (!ok) {
+            const QString err = QString::fromUtf8(m_probeErr).trimmed();
+            const QString out = QString::fromUtf8(m_probeOut);
+            endProbe();
+            if (passwordFailure(out + err)) {
+                // Non-header encryption with a wrong stored
+                // password surfaces here first: pause and retry
+                // the whole probe, nothing written.
+                m_passwords.remove(full);
+                askPassword(PwAction::Extract, full, intoNewFolder,
+                            havePassword);
+                emit changed(); return;
+            }
+            QString detail = !startError.isEmpty()
+                ? QStringLiteral(": ") + startError
+                : err.isEmpty() ? QString()
+                                : QStringLiteral(": ") + err.left(300);
+            setStatus(QStringLiteral("Refused: symbolic link '%1' could not be verified (exit %2)%3. Nothing extracted.")
+                          .arg(name).arg(code).arg(detail), true);
+            emit changed(); return;
+        }
+        for (int i = 0; i < m_probeRows.size(); ++i) {
+            QVariantMap row = m_probeRows.at(i).toMap();
+            if (row.value(QStringLiteral("name")).toString() != name
+                    || !row.value(QStringLiteral("link")).toBool())
+                continue;
+            const qint64 expected =
+                row.value(QStringLiteral("size")).toLongLong();
+            if (m_probeOut.size() != expected
+                    || m_probeOut.contains('\0')) {
+                endProbe();
+                setStatus(QStringLiteral("Refused: symbolic link '%1' target could not be verified (read %2 of %3 bytes). Nothing extracted.")
+                              .arg(name).arg(m_probeOut.size())
+                              .arg(expected), true);
+                emit changed(); return;
+            }
+            const QString target = QString::fromUtf8(m_probeOut);
+            row[QStringLiteral("linkTarget")] = target;
+            row[QStringLiteral("unsafe")] =
+                pathUnsafe(name)
+                || linkTargetUnsafe(name, target, true);
+            m_probeRows[i] = row;
+            break;
+        }
+        ++m_probeLinkIndex;
+        if (m_probeLinkIndex < m_probeLinkNames.size()) {
+            startSevenZipLinkStage();
             return;
         }
         finishProbeChecks();
