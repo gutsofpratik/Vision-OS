@@ -190,7 +190,7 @@ ntfs-3g
 exfatprogs
 unzip
 zip
-p7zip
+7zip
 rsync
 ffmpeg
 imagemagick
@@ -209,6 +209,8 @@ mpv
 gnome-keyring
 seahorse
 kaccounts-integration
+# kcmshell6: Settings Internet Accounts manager launcher.
+kcmutils
 # NM hotspot sharing (dnsmasq), wifi regulatory domain, .local/mDNS.
 dnsmasq
 wireless-regdb
@@ -278,7 +280,10 @@ xdg-desktop-portal-kde
 libappimage
 appstream
 lib32-vulkan-intel
+lib32-vulkan-radeon
 intel-media-driver
+libva-mesa-driver
+libva-nvidia-driver
 egl-wayland
 # darling-bin     # macOS experimental lane; CLI tools mainly, see docs
 # uxplay          # AUR-only; Settings AirPlay receiver runs it as a
