@@ -17,23 +17,54 @@ Window {
     property bool primed: true
     Timer { id: primeTimer; interval: 850
             onTriggered: win.primed = true }
+    // Filter cache: the model binding re-evaluates per
+    // keystroke and a fresh array recreates every GridView
+    // delegate even when the result set is unchanged. Same
+    // query + same entries = same array identity; a query
+    // that extends the previous one filters only its subset.
+    property var filterEntries: null
+    property string filterQuery: "\u0000"
+    property var filterOut: []
     function filtered(t) {
-        var q = t.trim().toLowerCase(), out = []
-        for (var i = 0; i < win.appEntries.length; ++i) {
-            var a = win.appEntries[i]
-            if (q === "" || (a.searchText || (a.name + " "
-                    + a.keywords + " " + a.comment + " "
-                    + a.categories).toLowerCase()).indexOf(q) >= 0)
-                out.push(a)
+        var q = t.trim().toLowerCase()
+        if (win.filterEntries === win.appEntries
+                && q === win.filterQuery)
+            return win.filterOut
+        var source = win.appEntries
+        if (win.filterEntries === win.appEntries
+                && win.filterQuery.length > 0
+                && q.length > win.filterQuery.length
+                && q.indexOf(win.filterQuery) === 0)
+            source = win.filterOut
+        var out = []
+        if (q === "") {
+            out = win.appEntries
+        } else {
+            for (var i = 0; i < source.length; ++i) {
+                var a = source[i]
+                if ((a.searchText || (a.name + " "
+                        + a.keywords + " " + a.comment + " "
+                        + a.categories).toLowerCase())
+                        .indexOf(q) >= 0)
+                    out.push(a)
+            }
         }
+        win.filterEntries = win.appEntries
+        win.filterQuery = q
+        win.filterOut = out
         return out
     }
+    readonly property string queryTrim: field.text.trim()
 
     // QA only: sandbox has no installed Glass apps; with qa/icon-dir set,
     // screenshot the shipped 20 with MacTahoe alias icons. Inert live.
+    property string qaDir: "\u0000"
+    property var qaCache: null
     function qaEntries() {
         var dir = ShellPrefs.getString("qa/icon-dir", "")
-        if (dir === "") return null
+        if (dir === win.qaDir) return win.qaCache
+        win.qaDir = dir
+        if (dir === "") { win.qaCache = null; return null }
         var apps = [["About","apps/scalable/info.svg"],
             ["Archive","apps/scalable/file-roller.svg"],
             ["Calculator","apps/scalable/accessories-calculator.svg"],
@@ -54,9 +85,11 @@ Window {
             ["Text Editor","apps/scalable/accessories-text-editor.svg"],
             ["Translate","apps/scalable/accessories-dictionary.svg"],
             ["Weather","apps/scalable/org.gnome.Weather.svg"]]
-        return apps.map(function(a, i) {
+        win.qaCache = apps.map(function(a, i) {
             return { name: a[0], comment: "", keywords: "", categories: "",
+                     searchText: a[0].toLowerCase(),
                      exec: "", index: i, icon: dir + "/" + a[1] } })
+        return win.qaCache
     }
     function launchEntry(a) {
         if (!a) return
@@ -357,8 +390,8 @@ Window {
                     Accessible.name: text
                     width: parent.width - 48; elide: Text.ElideRight
                     horizontalAlignment: Text.AlignHCenter
-                    text: field.text.trim() === "" ? "No applications yet"
-                          : "No apps match “" + field.text.trim() + "”"
+                    text: win.queryTrim === "" ? "No applications yet"
+                          : "No apps match “" + win.queryTrim + "”"
                     color: Theme.muted; font.family: Theme.font
                     font.pixelSize: Theme.fontSize }
             }

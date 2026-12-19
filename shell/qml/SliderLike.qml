@@ -28,6 +28,8 @@ Item {
     onValueChanged: if (!area.pressed) root.shown = root.clamp(root.value)
     Component.onCompleted: root.shown = root.clamp(root.value)
     function clamp(v) { return Math.max(0, Math.min(100, v)) }
+    // Fill width and knob x both derived this per drag tick.
+    readonly property real frac: root.enabled ? root.shown / 100 : 0
     Accessible.role: Accessible.Slider
     Accessible.name: root.label
     // The value an assistive tool announces; an unavailable
@@ -153,7 +155,7 @@ Item {
             color: Theme.light ? Qt.rgba(0, 0, 0, 0.18)
                                : Qt.rgba(1, 1, 1, 0.34)
             Rectangle { id: fill
-                width: root.enabled ? parent.width * root.shown / 100 : 0
+                width: parent.width * root.frac
                 height: parent.height; radius: height / 2
                 color: Theme.light ? Theme.accent : "white"
                 Behavior on width { enabled: !area.pressed
@@ -169,8 +171,7 @@ Item {
             width: 27; height: 19; radius: 9.5
             anchors.verticalCenter: parent.verticalCenter
             x: Math.max(0, Math.min(track.width - width,
-                (root.enabled ? track.width * root.shown / 100 : 0)
-                - width / 2))
+                track.width * root.frac - width / 2))
             color: "white"
             scale: area.pressed ? 1.14 : 1.0
             Behavior on scale { enabled: !Theme.reduceMotion

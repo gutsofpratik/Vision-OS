@@ -315,6 +315,7 @@ private:
     QJsonDocument cachedJson(const QString& path) const;
     QVariantList glassAppList(const QString& app,
                               const QString& file) const;
+    QVariantMap weatherWidgetUncached() const;
     void setCapsLock(bool on,bool known,const QString& source);
     void noteClipboard();
     void pollDesktop();       // MRU Spaces tracker (2s, pref-gated)
@@ -391,6 +392,25 @@ private:
         QJsonDocument doc;
     };
     mutable QHash<QString, CachedJson> m_jsonCache;
+    // glassAppList() deep-converted the whole JSON array to
+    // QVariantList on every call (Search keystrokes, ghost
+    // completion); cache the converted list per file stamp.
+    struct CachedList {
+        QString stamp;
+        QVariantList list;
+    };
+    mutable QHash<QString, CachedList> m_listCache;
+    // weatherWidget() likewise rebuilt its map (incl. a deep
+    // toVariantMap of the selected place) on every widget tick.
+    mutable QString m_weatherStamp;
+    mutable QVariantMap m_weatherCache;
+    // Screen-reader/zoom state streamed kaccessrc/kwinrc on
+    // every Accessibility refresh (any shared-pref change);
+    // stamp-cache like colour filters already were.
+    mutable QString m_screenReaderStamp;
+    mutable bool m_screenReader = false;
+    mutable QString m_zoomStamp;
+    mutable bool m_zoom = false;
     mutable QString m_clipboardHistoryRaw;
     mutable QStringList m_clipboardHistoryCache;
     mutable bool m_clipboardHistoryCached = false;

@@ -38,9 +38,15 @@ Window {
             out.push({ app: order[j], items: byApp[order[j]] })
         win.groups = out
     }
+    // Rebuilding groups (and restarting the rect timer) on
+    // every arrival while the centre is closed is invisible
+    // work; mark dirty and rebuild once on open instead.
+    property bool groupsDirty: false
     Connections { target: Notifications
-                  function onItemsChanged() { win.rebuild();
-                                              rectTimer.restart() } }
+                  function onItemsChanged() {
+                      if (win.open) { win.rebuild()
+                                      rectTimer.restart() }
+                      else win.groupsDirty = true } }
 
     // Per-card refraction: publish floating card rects so the
     // effect bends at each card edge, not the window edge
@@ -65,7 +71,10 @@ Window {
     }
     Timer { id: rectTimer; interval: 350
             onTriggered: win.publishRects() }
-    onOpenChanged: if (win.open) { win.publishRects(); rectTimer.restart() }
+    onOpenChanged: if (win.open) {
+                       if (win.groupsDirty) {
+                           win.groupsDirty = false; win.rebuild() }
+                       win.publishRects(); rectTimer.restart() }
                    else ShellPrefs.publishGlassRects("notifications", [])
     Component.onCompleted: win.rebuild()
 
@@ -130,33 +139,35 @@ Window {
                     Column { id: groupCol; width: flick.width; spacing: 14
                         Repeater { model: win.groups
                             Column { id: group; required property var modelData
+                                readonly property string appName:
+                                    group.modelData.items[0].app
+                                readonly property int itemCount:
+                                    group.modelData.items.length
                                 width: groupCol.width; spacing: 6
                                 Row { width: parent.width
                                     Text { Accessible.role:
                                                Accessible.StaticText
                                            Accessible.name:
-                                               group.modelData.items[0].app
-                                               + ", "
-                                               + group.modelData.items.length
-                                               + (group.modelData.items.length
-                                                  === 1
+                                               group.appName + ", "
+                                               + group.itemCount
+                                               + (group.itemCount === 1
                                                   ? " notification"
                                                   : " notifications")
-                                           text: group.modelData.items[0].app
-                                                 + "  ·  " + group.modelData.items.length
+                                           text: group.appName
+                                                 + "  ·  " + group.itemCount
                                            color: Theme.muted; elide: Text.ElideRight
                                            width: parent.width - clearPill.width
                                            font.family: Theme.font; font.pixelSize: Theme.callout
                                            font.bold: true }
                                     PillButton { id: clearPill; label: "Clear"
                                         accessibleName: "Clear "
-                                            + group.modelData.items[0].app
+                                            + group.appName
                                             + " notifications"
                                         onClicked: group.modelData.items[0].grouping === "Off"
                                             ? Notifications.dismiss(
                                                   group.modelData.items[0].id)
                                             : Notifications.dismissGroup(
-                                                  group.modelData.items[0].app) } }
+                                                  group.appName) } }
                                 Repeater { model: group.modelData.items
                                     NotificationCard { property bool glassPill: true
                                         required property var modelData
@@ -242,6 +253,8 @@ Window {
                                   + now.getMilliseconds()) + 50 } }
     onVisibleChanged: if (visible) {
         win.primed = false; primeTimer.restart()
-        win.rebuild(); dateLine.tick()
+        // onOpenChanged already rebuilt if items changed while
+        // closed; rebuilding again here recreated every card.
+        dateLine.tick()
     }
 }

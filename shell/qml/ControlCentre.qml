@@ -41,10 +41,23 @@ Window {
     // restarting mid-flight continues from the current value).
     property real cascade: 1
     property real detailCascade: 1
-    function stage(i) { return Math.max(0, Math.min(1,
-        (win.cascade - i * 0.08) / 0.6)) }
-    function detailStage(i) { return Math.max(0, Math.min(1,
-        (win.detailCascade - i * 0.1) / 0.6)) }
+    // Stage values cached as arrays: stage(i) was called twice
+    // per row (opacity + transform) on every cascade frame.
+    // One array rebuild per cascade tick serves every row.
+    readonly property var stages: {
+        var out = []
+        for (var i = 0; i < 6; ++i)
+            out.push(Math.max(0, Math.min(1,
+                (win.cascade - i * 0.08) / 0.6)))
+        return out
+    }
+    readonly property var detailStages: {
+        var out = []
+        for (var i = 0; i < 8; ++i)
+            out.push(Math.max(0, Math.min(1,
+                (win.detailCascade - i * 0.1) / 0.6)))
+        return out
+    }
     NumberAnimation { id: cascadeAnim; target: win; property: "cascade"
         from: 0; to: 1; duration: Theme.cascadeMs; easing.type: Easing.OutQuint }
     NumberAnimation { id: detailCascadeAnim; target: win
@@ -96,9 +109,12 @@ Window {
         win.stageOn = st === true || st === "true" || st === 1
                       || st === "1"
     }
+    // Closed panel: loadPrefs on show (onVisibleChanged)
+    // covers it; don't re-read prefs for invisible tiles on
+    // every shared-store change.
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
-                      win.loadPrefs() } }
+                      if (win.open) win.loadPrefs() } }
     Timer { id: brightTimer; interval: 180; property int pending: 0
             onTriggered: win.status = System.setBrightness(pending)
                          ? "" : "Brightness couldn't change" }
@@ -140,7 +156,7 @@ Window {
         signal held()
         width: 66; height: 66; radius: width / 2
         color: circ.on && circ.available ? Theme.accent
-               : (circHover.hovered ? Theme.cardHover : Theme.off)
+               : (circArea.containsMouse ? Theme.cardHover : Theme.off)
         border.color: circ.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: circ.activeFocus ? 2 : 1
         opacity: circ.available ? 1.0 : 0.55
@@ -241,7 +257,6 @@ Window {
             anchors.bottom: parent.bottom; anchors.bottomMargin: 9
             width: 34 * circ.dwellProgress
             visible: circ.dwellProgress > 0 && !circ.dwellDone }
-        HoverHandler { id: circHover }
         MouseArea { id: circArea; anchors.fill: parent
             hoverEnabled: true
             onEntered: circ.dwellStart(mouseX, mouseY)
@@ -275,7 +290,7 @@ Window {
         signal clicked()
         signal held()
         height: 62; radius: height / 2
-        color: tileHover.hovered ? Theme.cardHover : Theme.card
+        color: tileArea.containsMouse ? Theme.cardHover : Theme.card
         border.color: tile.activeFocus ? Theme.focusRing : Theme.hairline
         border.width: tile.activeFocus ? 2 : 1
         opacity: tile.available ? 1.0 : 0.62
@@ -370,7 +385,6 @@ Window {
             anchors.bottom: parent.bottom; anchors.bottomMargin: 4
             width: (parent.width - 36) * tile.dwellProgress
             visible: tile.dwellProgress > 0 && !tile.dwellDone }
-        HoverHandler { id: tileHover }
         MouseArea { id: tileArea; anchors.fill: parent
             hoverEnabled: true
             onEntered: tile.dwellStart(mouseX, mouseY)
@@ -445,8 +459,8 @@ Window {
                     // Rows 1-2: Wi-Fi + Bluetooth/Nearby circles left,
                     // tall Now Playing card right spanning both rows.
                     Row { id: rowTop; width: parent.width; spacing: 10
-                        opacity: win.stage(0)
-                        transform: Translate { y: (1 - win.stage(0)) * 12 }
+                        opacity: win.stages[0]
+                        transform: Translate { y: (1 - win.stages[0]) * 12 }
                         Column { id: leftTop; spacing: 10
                             width: 160
                             Capsule { width: parent.width; height: 62
@@ -656,8 +670,8 @@ Window {
                     }
                     // Row 3: Focus capsule + Stage / Mirroring circles.
                     Row { id: rowFocus; width: parent.width; spacing: 10
-                        opacity: win.stage(1)
-                        transform: Translate { y: (1 - win.stage(1)) * 12 }
+                        opacity: win.stages[1]
+                        transform: Translate { y: (1 - win.stages[1]) * 12 }
                         Capsule { width: leftTop.width; height: 66
                             label: "Focus"; icon: "focus"; holdable: true
                             on: Notifications.focusMode
@@ -695,8 +709,8 @@ Window {
                         property bool glassPill: true
                         radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
-                        opacity: win.stage(2)
-                        transform: Translate { y: (1 - win.stage(2)) * 12 }
+                        opacity: win.stages[2]
+                        transform: Translate { y: (1 - win.stages[2]) * 12 }
                         GlassEdge { anchors.fill: parent; radius: Theme.radiusControlCard }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
@@ -757,8 +771,8 @@ Window {
                         property bool glassPill: true
                         radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
-                        opacity: win.stage(3)
-                        transform: Translate { y: (1 - win.stage(3)) * 12 }
+                        opacity: win.stages[3]
+                        transform: Translate { y: (1 - win.stages[3]) * 12 }
                         GlassEdge { anchors.fill: parent
                                     radius: Theme.radiusControlCard }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
@@ -831,8 +845,8 @@ Window {
                     Row { id: quickRow
                           anchors.horizontalCenter: parent.horizontalCenter
                           spacing: 14; topPadding: 2
-                          opacity: win.stage(4)
-                          transform: Translate { y: (1 - win.stage(4)) * 12 }
+                          opacity: win.stages[4]
+                          transform: Translate { y: (1 - win.stages[4]) * 12 }
                         Repeater {
                             model: [
                                 { icon: "lock", name: "Lock" },
@@ -868,7 +882,7 @@ Window {
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
                            visible: win.status !== ""
-                           opacity: win.stage(5)
+                           opacity: win.stages[5]
                            anchors.horizontalCenter: parent.horizontalCenter
                            horizontalAlignment: Text.AlignHCenter
                            width: parent.width; elide: Text.ElideRight
@@ -876,8 +890,8 @@ Window {
                     // Edit Controls: small capsule, centred.
                     Rectangle { id: editBtn
                         property bool glassPill: true
-                        opacity: win.stage(5)
-                        transform: Translate { y: (1 - win.stage(5)) * 12 }
+                        opacity: win.stages[5]
+                        transform: Translate { y: (1 - win.stages[5]) * 12 }
                         anchors.horizontalCenter: parent.horizontalCenter
                         width: editText.implicitWidth + 28; height: 30
                         radius: Theme.radiusButton; color: editHover.hovered
@@ -921,8 +935,8 @@ Window {
                     easing.type: Easing.OutQuint } }
                 Column { id: detailCol; anchors.fill: parent; anchors.margins: 14; spacing: 12
                     Row { spacing: 10
-                        opacity: win.detailStage(0)
-                        transform: Translate { x: (1 - win.detailStage(0)) * 10 }
+                        opacity: win.detailStages[0]
+                        transform: Translate { x: (1 - win.detailStages[0]) * 10 }
                         Rectangle { width: 30; height: 30; radius: 15
                             color: backHover.hovered ? Theme.cardHover : Theme.card
                             Behavior on color { ColorAnimation {
@@ -954,8 +968,8 @@ Window {
                                Accessible.name: text
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.title2; font.bold: true
-                               opacity: win.detailStage(2)
-                           transform: Translate { y: (1 - win.detailStage(2)) * 10 }
+                               opacity: win.detailStages[2]
+                           transform: Translate { y: (1 - win.detailStages[2]) * 10 }
                            text: win.view === "wifi" ? "Wi-Fi"
                                    : win.view === "bluetooth" ? "Bluetooth"
                                    : win.view === "hotspot" ? "Hotspot"
@@ -966,8 +980,8 @@ Window {
                                    : "Edit Controls" } }
                     // Wi-Fi / Bluetooth detail: real toggle + Settings deep link.
                     Capsule { width: parent.width
-                        opacity: win.detailStage(1)
-                        transform: Translate { y: (1 - win.detailStage(1)) * 10 }
+                        opacity: win.detailStages[1]
+                        transform: Translate { y: (1 - win.detailStages[1]) * 10 }
                         visible: win.view === "wifi" || win.view === "bluetooth"
                                  || win.view === "focus"
                         label: win.view === "wifi" ? "Wi-Fi"
@@ -994,9 +1008,9 @@ Window {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            Accessible.role: Accessible.StaticText
                            Accessible.name: text
-                           opacity: win.detailStage(2)
+                           opacity: win.detailStages[2]
                            transform: Translate {
-                               y: (1 - win.detailStage(2)) * 10 }
+                               y: (1 - win.detailStages[2]) * 10 }
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.callout; lineHeight: 1.35
                            text: win.view === "wifi"
@@ -1016,8 +1030,8 @@ Window {
                                : "Choose which controls appear in Control Centre. Changes save immediately." }
                     Rectangle { width: parent.width; height: 74
                         visible: win.view === "display" || win.view === "sound"
-                        opacity: win.detailStage(2)
-                        transform: Translate { y: (1 - win.detailStage(2)) * 10 }
+                        opacity: win.detailStages[2]
+                        transform: Translate { y: (1 - win.detailStages[2]) * 10 }
                         radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
                         GlassEdge { anchors.fill: parent
@@ -1092,9 +1106,9 @@ Window {
                             { k: "AirPlay", v: "Not available yet" } ] : []
                         Rectangle { id: infoRow; required property var modelData
                             required property int index
-                            opacity: win.detailStage(3 + infoRow.index)
+                            opacity: win.detailStages[3 + infoRow.index]
                             transform: Translate {
-                                y: (1 - win.detailStage(3 + infoRow.index)) * 10 }
+                                y: (1 - win.detailStages[3 + infoRow.index]) * 10 }
                             width: parent.width; height: 44
                             Accessible.role: Accessible.StaticText
                             Accessible.name: infoRow.modelData.k
@@ -1117,7 +1131,7 @@ Window {
                                    text: infoRow.modelData.v; color: Theme.muted
                                    font.family: Theme.font; font.pixelSize: Theme.callout } } }
                     PillButton { visible: win.view !== "edit"
-                        opacity: win.detailStage(5)
+                        opacity: win.detailStages[5]
                         label: "Open Settings"
                         onClicked: win.openSettings(
                             win.view === "wifi" ? "Wi-Fi"
@@ -1126,7 +1140,7 @@ Window {
                             : win.view === "focus" ? "Notifications"
                             : win.view === "sound" ? "Sound" : "Displays") }
                     PillButton { visible: win.view === "edit"
-                        opacity: win.detailStage(5)
+                        opacity: win.detailStages[5]
                         label: "Done"; primary: true
                         onClicked: win.view = "main" }
                     // Edit Controls: show/hide persisted tiles.
@@ -1137,9 +1151,9 @@ Window {
                             { key: "show-mirror", label: "Mirroring" } ] : []
                         Capsule { id: editTile; required property var modelData
                             required property int index
-                            opacity: win.detailStage(2 + editTile.index)
+                            opacity: win.detailStages[2 + editTile.index]
                             transform: Translate {
-                                y: (1 - win.detailStage(2 + editTile.index)) * 10 }
+                                y: (1 - win.detailStages[2 + editTile.index]) * 10 }
                             width: parent.width
                             label: editTile.modelData.label
                             icon: editTile.on ? "check" : "x"

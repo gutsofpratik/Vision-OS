@@ -43,15 +43,15 @@ Window {
     // Existing delegates (and their entry state) survive untouched.
     function syncBanners() {
         var incoming = Notifications.banners
-        var i, j, found
-        for (i = bannerModel.count - 1; i >= 0; --i) {
-            found = false
-            for (j = 0; j < incoming.length; ++j)
-                if (incoming[j].id === bannerModel.get(i).bannerId) {
-                    found = true; break
-                }
-            if (!found) bannerModel.remove(i)
-        }
+        var i, j
+        // Id set first: the removal pass was O(model x incoming)
+        // with a ListModel.get() per comparison.
+        var incomingIds = {}
+        for (j = 0; j < incoming.length; ++j)
+            incomingIds[incoming[j].id] = true
+        for (i = bannerModel.count - 1; i >= 0; --i)
+            if (!incomingIds[bannerModel.get(i).bannerId])
+                bannerModel.remove(i)
         for (i = 0; i < incoming.length; ++i) {
             var json = JSON.stringify(incoming[i])
             if (i < bannerModel.count

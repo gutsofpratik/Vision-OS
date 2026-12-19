@@ -90,11 +90,18 @@ Window {
         win.zoomOn = System.zoomEffectEnabled()
         win.colourFiltersOn = System.colourFiltersEnabled()
     }
+    // refreshPrefs streams three config files; while the
+    // panel is closed that is invisible work on every shared
+    // -pref change. Mark dirty, refresh once on show (the
+    // onVisibleChanged below already refreshes).
+    property bool prefsDirty: false
     Connections { target: ShellPrefs
                   function onSharedPrefsChanged() {
-                      win.refreshPrefs() } }
+                      if (win.open) win.refreshPrefs()
+                      else win.prefsDirty = true } }
     Component.onCompleted: win.refreshPrefs()
     onVisibleChanged: if (visible) {
+        win.prefsDirty = false
         win.refreshPrefs(); win.status = ""
         if (win.typeToSpeak) field.forceActiveFocus()
     }

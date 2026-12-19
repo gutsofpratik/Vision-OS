@@ -59,22 +59,37 @@ Window {
     property string calendarDayKey: ""
     property string monthText: ""
     property var weather: ({})
-    function refreshWeather() { win.weather = System.weatherWidget() }
-    function weatherIcon() {
-        var c = String(win.weather.condition || "").toLowerCase()
-        if (c.indexOf("thunder") >= 0 || c.indexOf("storm") >= 0) return "storm"
-        if (c.indexOf("snow") >= 0 || c.indexOf("sleet") >= 0) return "snow"
-        if (c.indexOf("rain") >= 0 || c.indexOf("drizzle") >= 0
-                || c.indexOf("shower") >= 0) return "rain"
-        if (c.indexOf("fog") >= 0 || c.indexOf("mist") >= 0) return "fog"
-        if (c.indexOf("cloud") >= 0 || c.indexOf("overcast") >= 0) return "cloud"
-        if (c.indexOf("clear") >= 0 || c.indexOf("sun") >= 0) return "sun"
-        return "cloud"
-    }
+    // Derived weather strings computed once per snapshot, not
+    // per binding evaluation (icon/temp/hi/lo were re-derived
+    // in the card, its Accessible name and description).
+    property string weatherIconName: "cloud"
+    property string weatherTempText: "—"
+    property string weatherHiText: "—"
+    property string weatherLoText: "—"
     function weatherTemp(c) {
         if (c === undefined || c === null) return "—"
         return Math.round(win.weather.fahrenheit
                           ? c * 9 / 5 + 32 : c) + "°"
+    }
+    function refreshWeather() {
+        win.weather = System.weatherWidget()
+        var c = String(win.weather.condition || "").toLowerCase()
+        win.weatherIconName =
+            c.indexOf("thunder") >= 0 || c.indexOf("storm") >= 0
+                ? "storm"
+            : c.indexOf("snow") >= 0 || c.indexOf("sleet") >= 0
+                ? "snow"
+            : c.indexOf("rain") >= 0 || c.indexOf("drizzle") >= 0
+              || c.indexOf("shower") >= 0 ? "rain"
+            : c.indexOf("fog") >= 0 || c.indexOf("mist") >= 0
+                ? "fog"
+            : c.indexOf("cloud") >= 0 || c.indexOf("overcast") >= 0
+                ? "cloud"
+            : c.indexOf("clear") >= 0 || c.indexOf("sun") >= 0
+                ? "sun" : "cloud"
+        win.weatherTempText = win.weatherTemp(win.weather.temp)
+        win.weatherHiText = win.weatherTemp(win.weather.hi)
+        win.weatherLoText = win.weatherTemp(win.weather.lo)
     }
     onOpenChanged: if (win.open) { win.refreshClock(); win.refreshWeather();
                                    win.publishRects(); rectTimer.restart() }
@@ -128,13 +143,28 @@ Window {
         for (i = 0; i < known.length; ++i)
             if (byId[known[i].id]) out.push(known[i])
         win.layout = out
+        win.refreshLayoutCaches()
+    }
+    // shown()/hidden() were filter() allocations on every
+    // call -- slotY/drag/preview call them per card per drag
+    // tick, and the Repeater model got a fresh array (delegate
+    // recreation) whenever a binding re-evaluated. Cache both
+    // lists; they only change when the layout does.
+    property var shownCache: []
+    property var hiddenCache: []
+    function refreshLayoutCaches() {
+        win.shownCache = win.layout.filter(
+            function(w) { return w.visible })
+        win.hiddenCache = win.layout.filter(
+            function(w) { return !w.visible })
     }
     function saveLayout() {
         ShellPrefs.setString("widgets/layout", JSON.stringify(win.layout))
         win.layout = win.layout.slice() // re-trigger bindings after mutation
+        win.refreshLayoutCaches()
     }
-    function shown() { return win.layout.filter(function(w) { return w.visible }) }
-    function hidden() { return win.layout.filter(function(w) { return !w.visible }) }
+    function shown() { return win.shownCache }
+    function hidden() { return win.hiddenCache }
     // FLIP: layout changes recreate/reuse delegates at their new
     // slots; capture old slot Ys, offset cards by the delta, then
     // clear the offsets so the y Behavior springs them home instead
@@ -554,8 +584,7 @@ Window {
                                                  === "weather"
                                     ? (win.weather.available
                                        ? "Weather, " + win.weather.name
-                                         + ", " + win.weatherTemp(
-                                             win.weather.temp)
+                                         + ", " + win.weatherTempText
                                          + ", " + win.weather.condition
                                          + ". Open Weather"
                                        : "Weather. Open Weather to add a place")
@@ -574,12 +603,8 @@ Window {
                                        : "Mains power, plugged in")
                                     : card.modelData.id === "weather"
                                       && win.weather.available
-                                    ? ("High "
-                                       + win.weatherTemp(
-                                           win.weather.hi)
-                                       + ", low "
-                                       + win.weatherTemp(
-                                           win.weather.lo)
+                                    ? ("High " + win.weatherHiText
+                                       + ", low " + win.weatherLoText
                                        + (win.weather.updated
                                           ? ", as of "
                                             + win.weather.updated
@@ -642,12 +667,11 @@ Window {
                                           spacing: 10
                                         GlassUI.GlassIcon { Accessible.ignored: true
                                                anchors.verticalCenter: parent.verticalCenter
-                                               name: win.weatherIcon()
+                                               name: win.weatherIconName
                                                width: 30; height: 30
                                                color: Theme.text }
                                         Text { Accessible.ignored: true
-                                               text: win.weatherTemp(
-                                                         win.weather.temp)
+                                               text: win.weatherTempText
                                                color: Theme.text
                                                font.family: Theme.font
                                                font.weight: Font.Light
@@ -677,8 +701,8 @@ Window {
                                            Accessible.ignored: true
                                            width: parent.width
                                            elide: Text.ElideRight
-                                           text: "H:" + win.weatherTemp(win.weather.hi)
-                                               + "  L:" + win.weatherTemp(win.weather.lo)
+                                           text: "H:" + win.weatherHiText
+                                               + "  L:" + win.weatherLoText
                                                + (win.weather.updated
                                                   ? "  ·  as of "
                                                     + win.weather.updated

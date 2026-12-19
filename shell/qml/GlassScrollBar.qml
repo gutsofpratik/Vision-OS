@@ -33,12 +33,16 @@ Item {
     Accessible.role: Accessible.ScrollBar
     Accessible.name: qsTr("Scroll bar")
     Accessible.ignored: !bar.scrollable
+    // Rounded percent + travel cached: the description string
+    // and thumb geometry re-derived divisions on every scroll
+    // frame (contentY changes per frame while flicking).
+    readonly property real maxY: bar.target
+        ? Math.max(0, bar.target.contentHeight - bar.target.height)
+        : 0
+    readonly property int percent: bar.maxY > 0
+        ? Math.round(100 * bar.target.contentY / bar.maxY) : 0
     Accessible.description: bar.scrollable
-        ? qsTr("%1 percent scrolled").arg(Math.round(
-              100 * bar.target.contentY
-              / Math.max(1, bar.target.contentHeight
-                            - bar.target.height)))
-        : ""
+        ? qsTr("%1 percent scrolled").arg(bar.percent) : ""
     Accessible.onIncreaseAction: if (bar.target)
         bar.target.contentY = bar.clampY(
             bar.target.contentY + bar.target.height * 0.9)
@@ -46,9 +50,7 @@ Item {
         bar.target.contentY = bar.clampY(
             bar.target.contentY - bar.target.height * 0.9)
     function clampY(y) {
-        if (!bar.target) return 0
-        return Math.max(0, Math.min(
-            bar.target.contentHeight - bar.target.height, y))
+        return Math.max(0, Math.min(bar.maxY, y))
     }
     Rectangle {
         id: thumb
@@ -62,9 +64,9 @@ Item {
         height: bar.target
             ? Math.max(36, bar.height * bar.target.height
                        / Math.max(1, bar.target.contentHeight)) : 36
-        y: bar.target && bar.target.contentHeight > bar.target.height
+        y: bar.maxY > 0
             ? (bar.height - height) * bar.target.contentY
-              / (bar.target.contentHeight - bar.target.height) : 0
+              / bar.maxY : 0
     }
     MouseArea {
         id: barArea
@@ -83,8 +85,7 @@ Item {
                     ? (mouse.y - thumb.height / 2)
                       / (bar.height - thumb.height) : 0
                 bar.target.contentY = bar.clampY(
-                    frac * (bar.target.contentHeight
-                            - bar.target.height))
+                    frac * bar.maxY)
                 dragOffset = thumb.height / 2
             } else {
                 var page = bar.target.height * 0.9
@@ -99,8 +100,7 @@ Item {
             var frac = bar.height > thumb.height
                 ? (mouse.y - dragOffset) / (bar.height - thumb.height)
                 : 0
-            bar.target.contentY = bar.clampY(
-                frac * (bar.target.contentHeight - bar.target.height))
+            bar.target.contentY = bar.clampY(frac * bar.maxY)
         }
         onReleased: dragOffset = -1
     }

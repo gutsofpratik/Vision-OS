@@ -602,6 +602,14 @@ void kwinReconfigure(){
     qint64 pid=0;
     p.startDetached(&pid);
 }
+QString fileStamp(const QString& path){
+    const QFileInfo fi(path);
+    if(!fi.exists()) return QStringLiteral("missing");
+    return QString::number(fi.size())+QLatin1Char('/')
+        +QString::number(fi.lastModified().toMSecsSinceEpoch())
+        +QLatin1Char('/')
+        +QString::number(fi.birthTime().toMSecsSinceEpoch());
+}
 QString screenReaderAutostart(){
     return a11yConfigRoot()
         +QStringLiteral("/autostart/org.glassos.screen-reader.desktop");
@@ -610,11 +618,20 @@ QString screenReaderAutostart(){
 bool SystemController::screenReaderEnabled() const{
     // On only when both halves agree, as in Settings: the
     // kaccessrc flag and the autostart entry that runs Orca.
-    return iniGet(a11yConfigRoot()+QStringLiteral("/kaccessrc"),
-                  QStringLiteral("ScreenReader"),
-                  QStringLiteral("Enabled"))
+    // Stamp-cached (both files): the Accessibility panel
+    // refreshes on any shared-pref change, and streaming
+    // kaccessrc each time was pure waste between edits.
+    const QString path=a11yConfigRoot()
+        +QStringLiteral("/kaccessrc");
+    const QString stamp=path+QLatin1Char('|')+fileStamp(path)
+        +QLatin1Char('|')+fileStamp(screenReaderAutostart());
+    if(stamp==m_screenReaderStamp) return m_screenReader;
+    m_screenReaderStamp=stamp;
+    m_screenReader=iniGet(path,QStringLiteral("ScreenReader"),
+                          QStringLiteral("Enabled"))
                .toLower()==QLatin1String("true")
         && QFile::exists(screenReaderAutostart());
+    return m_screenReader;
 }
 bool SystemController::setScreenReader(bool on){
     if(on){
@@ -658,10 +675,15 @@ bool SystemController::setScreenReader(bool on){
     return screenReaderEnabled()==on;
 }
 bool SystemController::zoomEffectEnabled() const{
-    return iniGet(a11yConfigRoot()+QStringLiteral("/kwinrc"),
-                  QStringLiteral("Plugins"),
+    const QString path=a11yConfigRoot()
+        +QStringLiteral("/kwinrc");
+    const QString stamp=path+QLatin1Char('|')+fileStamp(path);
+    if(stamp==m_zoomStamp) return m_zoom;
+    m_zoomStamp=stamp;
+    m_zoom=iniGet(path,QStringLiteral("Plugins"),
                   QStringLiteral("zoomEnabled"))
                .toLower()==QLatin1String("true");
+    return m_zoom;
 }
 bool SystemController::setZoomEffect(bool on){
     if(!iniSet(a11yConfigRoot()+QStringLiteral("/kwinrc"),
@@ -672,16 +694,6 @@ bool SystemController::setZoomEffect(bool on){
     kwinReconfigure();
     return zoomEffectEnabled()==on;
 }
-namespace {
-QString fileStamp(const QString& path){
-    const QFileInfo fi(path);
-    if(!fi.exists()) return QStringLiteral("missing");
-    return QString::number(fi.size())+QLatin1Char('/')
-        +QString::number(fi.lastModified().toMSecsSinceEpoch())
-        +QLatin1Char('/')
-        +QString::number(fi.birthTime().toMSecsSinceEpoch());
-}
-} // namespace
 void SystemController::watchColourFilters(){
     // Event-driven replacement for Main.qml's old 4 s kwinrc
     // poll: watch kwinrc and its directory (the file may be
@@ -1389,9 +1401,15 @@ QVariantList SystemController::glassAppList(const QString& app,
                              QStandardPaths::GenericDataLocation)
         + QStringLiteral("/GlassOS/") + app + QLatin1Char('/')
         + file;
+    const QString stamp=fileStamp(path);
+    const auto it=m_listCache.constFind(path);
+    if(it!=m_listCache.constEnd() && it->stamp==stamp)
+        return it->list;
     const QJsonDocument doc = cachedJson(path);
-    return doc.isArray() ? doc.array().toVariantList()
-                         : QVariantList();
+    QVariantList list = doc.isArray()
+        ? doc.array().toVariantList() : QVariantList();
+    m_listCache.insert(path,{stamp,list});
+    return list;
 }
 QVariantList SystemController::calendarEvents(const QString& term,
                                               int limit) const {
@@ -1437,6 +1455,16 @@ QVariantList SystemController::calendarEvents(const QString& term,
     return out;
 }
 QVariantMap SystemController::weatherWidget() const {
+    const QString path = QStandardPaths::writableLocation(
+                             QStandardPaths::GenericDataLocation)
+        + QStringLiteral("/GlassOS/glass-weather/places.json");
+    const QString stamp=path+QLatin1Char('|')+fileStamp(path);
+    if(stamp==m_weatherStamp) return m_weatherCache;
+    m_weatherStamp=stamp;
+    m_weatherCache=weatherWidgetUncached();
+    return m_weatherCache;
+}
+QVariantMap SystemController::weatherWidgetUncached() const {
     QVariantMap out{{QStringLiteral("available"), false},
                     {QStringLiteral("hasPlace"), false}};
     // glass-weather: org GlassOS, app glass-weather, AppDataLocation

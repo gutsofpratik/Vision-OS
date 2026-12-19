@@ -16,7 +16,7 @@ Rectangle {
     signal toggled(bool value)
     signal activated()
     height: 64; radius: height / 2
-    color: hover.hovered && root.enabled ? Theme.cardHover : Theme.card
+    color: area.containsMouse && root.enabled ? Theme.cardHover : Theme.card
     border.color: root.activeFocus ? Theme.focusRing : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
     opacity: root.enabled ? 1.0 : 0.5
@@ -96,7 +96,6 @@ GlassEdge { anchors.fill: parent; radius: parent.radius }
         anchors.bottom: parent.bottom; anchors.bottomMargin: 5
         width: (parent.width - 48) * root.dwellProgress
         visible: root.dwellProgress > 0 && !root.dwellDone }
-    HoverHandler { id: hover }
     MouseArea { id: area; anchors.fill: parent; enabled: root.enabled
                 hoverEnabled: true
                 onEntered: root.dwellStart(mouseX, mouseY)

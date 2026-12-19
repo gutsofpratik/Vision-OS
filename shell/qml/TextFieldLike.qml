@@ -65,33 +65,105 @@ Rectangle {
         if (!grew || text.length < 2) return
         var last = text.charAt(text.length - 1)
         if (" .,!?;:".indexOf(last) < 0) return
-        var word = text.substring(0, text.length - 1)
-            .split(/\s+/).pop()
-        if (word) System.speakTypingFeedback(word)
+        var end = text.length - 1, start = end
+        while (start > 0 && !/\s/.test(text.charAt(start - 1)))
+            start--
+        if (start < end)
+            System.speakTypingFeedback(text.substring(start, end))
     }
     function prefOn(key, fallback) {
         var v = ShellPrefs.sharedGet("customize/" + key, "")
         if (v === "" || v === undefined || v === null) return fallback
         return v === true || v === "true" || v === 1 || v === "1"
     }
-    function replacements() {
-        try {
-            var arr = JSON.parse(String(ShellPrefs.sharedGet(
-                "customize/text-replacements", "[]")))
-            return Array.isArray(arr) ? arr : []
-        } catch (e) { return [] }
+    // Keyboard prefs are read on the typing hot path; cache the
+    // five booleans and refresh only when the shared store
+    // actually changes (was up to five sharedGet calls, each
+    // building a "customize/..." string, per keystroke).
+    property bool prefSpelling: true
+    property bool prefFullStop: true
+    property bool prefSmart: true
+    property bool prefCapitalise: true
+    property bool prefAutofill: false
+    function refreshPrefs() {
+        root.prefSpelling = root.prefOn(
+            "keyboard-correct-spelling-automatically", true)
+        root.prefFullStop = root.prefOn(
+            "keyboard-add-full-stop-with-double-space", true)
+        root.prefSmart = root.prefOn(
+            "keyboard-use-smart-quotes-and-dashes", true)
+        root.prefCapitalise = root.prefOn(
+            "keyboard-capitalise-words-automatically", true)
+        root.prefAutofill = root.prefOn("autofill-contact", false)
+        if (!root.prefAutofill) { root.ghost = ""; root.ghostWord = "" }
     }
+    Connections { target: ShellPrefs
+                  function onSharedPrefsChanged() {
+                      root.refreshPrefs() } }
+    Component.onCompleted: root.refreshPrefs()
+    // Text replacements: parse the JSON only when the stored
+    // string changes, not on every space typed.
+    property string replacementsRaw: "\u0000"
+    property var replacementsCache: []
+    function replacements() {
+        var raw = String(ShellPrefs.sharedGet(
+            "customize/text-replacements", "[]"))
+        if (raw === root.replacementsRaw)
+            return root.replacementsCache
+        root.replacementsRaw = raw
+        try {
+            var arr = JSON.parse(raw)
+            root.replacementsCache = Array.isArray(arr) ? arr : []
+        } catch (e) { root.replacementsCache = [] }
+        return root.replacementsCache
+    }
+    // Common-typo table, built once per field instead of a
+    // fresh 44-entry object on every finished word.
+    readonly property var typos: ({ "teh": "the", "adn": "and",
+        "taht": "that", "wiht": "with", "thier": "their",
+        "recieve": "receive", "seperate": "separate",
+        "occured": "occurred", "accomodate": "accommodate",
+        "definately": "definitely", "enviroment": "environment",
+        "goverment": "government", "independant": "independent",
+        "neccessary": "necessary", "noticable": "noticeable",
+        "occassion": "occasion", "posession": "possession",
+        "preferance": "preference", "publically": "publicly",
+        "refering": "referring", "remeber": "remember",
+        "rythm": "rhythm", "succesful": "successful",
+        "tendancy": "tendency", "tommorrow": "tomorrow",
+        "truely": "truly", "untill": "until",
+        "wierd": "weird", "writen": "written",
+        "langage": "language", "libary": "library",
+        "maintainance": "maintenance", "millenium": "millennium",
+        "questionaire": "questionnaire", "realy": "really",
+        "similiar": "similar", "speach": "speech",
+        "threshhold": "threshold", "vaccuum": "vacuum",
+        "vegeterian": "vegetarian", "withing": "within" })
     function applyTextOptions() {
         if (root.applyingTransform) return
         var text = input.text, cur = input.cursorPosition
         if (cur <= 0) return
+        // Cheap gate before any substring/regex/pref work: every
+        // transform triggers on space, punctuation, a quote/dash,
+        // or a lowercase letter at a sentence start. Ordinary
+        // letters (the vast majority of keystrokes) exit here.
+        var last = text.charAt(cur - 1)
+        if (" .,!?;:\u0022\u0027-".indexOf(last) < 0) {
+            if (!root.prefCapitalise || last < "a" || last > "z"
+                    || (cur > 1 && !(text.charAt(cur - 2) === " "
+                        && ".!?".indexOf(text.charAt(cur - 3)) >= 0)))
+                return
+        }
         var before = text.substring(0, cur)
         var after = text.substring(cur)
         var out = before
         // Text replacement: "<shortcut><space>" expands.
         if (before.endsWith(" ")) {
-            var word = before.substring(0, before.length - 1)
-                .split(/\s+/).pop()
+            var wEnd = before.length - 1, wStart = wEnd
+            while (wStart > 0
+                   && !/\s/.test(before.charAt(wStart - 1)))
+                wStart--
+            var word = before.substring(wStart, wEnd)
             var reps = root.replacements()
             for (var i = 0; i < reps.length; ++i) {
                 // Case-insensitive: Capitalise may already have
@@ -112,34 +184,16 @@ Rectangle {
         // letter case preserved. Shell fields only -- this is
         // not a system-wide spellchecker and the row says so.
         if (out === before
-                && root.prefOn(
-                       "keyboard-correct-spelling-automatically",
-                       true)
+                && root.prefSpelling
                 && /[A-Za-z][ .,!?;:]/.test(before.slice(-2))) {
-            var typos = { "teh": "the", "adn": "and",
-                "taht": "that", "wiht": "with", "thier": "their",
-                "recieve": "receive", "seperate": "separate",
-                "occured": "occurred", "accomodate": "accommodate",
-                "definately": "definitely", "enviroment": "environment",
-                "goverment": "government", "independant": "independent",
-                "neccessary": "necessary", "noticable": "noticeable",
-                "occassion": "occasion", "posession": "possession",
-                "preferance": "preference", "publically": "publicly",
-                "refering": "referring", "remeber": "remember",
-                "rythm": "rhythm", "succesful": "successful",
-                "tendancy": "tendency", "tommorrow": "tomorrow",
-                "truely": "truly", "untill": "until",
-                "wierd": "weird", "writen": "written",
-                "langage": "language", "libary": "library",
-                "maintainance": "maintenance", "millenium": "millennium",
-                "questionaire": "questionnaire", "realy": "really",
-                "similiar": "similar", "speach": "speech",
-                "threshhold": "threshold", "vaccuum": "vacuum",
-                "vegeterian": "vegetarian", "withing": "within" }
             var tail = before.charAt(before.length - 1)
-            var word = before.substring(0, before.length - 1)
-                .split(/[^A-Za-z]+/).pop()
-            var fixed = word ? typos[word.toLowerCase()] : undefined
+            var sEnd = before.length - 1, sStart = sEnd
+            while (sStart > 0
+                   && /[A-Za-z]/.test(before.charAt(sStart - 1)))
+                sStart--
+            var word = before.substring(sStart, sEnd)
+            var fixed = word ? root.typos[word.toLowerCase()]
+                             : undefined
             if (fixed && fixed !== word.toLowerCase()) {
                 if (word.charAt(0) === word.charAt(0).toUpperCase())
                     fixed = fixed.charAt(0).toUpperCase()
@@ -150,13 +204,11 @@ Rectangle {
             }
         }
         if (out === before
-                && root.prefOn("keyboard-add-full-stop-with-double-space",
-                               true)
+                && root.prefFullStop
                 && /[A-Za-z0-9]  $/.test(before))
             out = before.substring(0, before.length - 2) + ". "
         if (out === before
-                && root.prefOn("keyboard-use-smart-quotes-and-dashes",
-                               true)) {
+                && root.prefSmart) {
             if (before.endsWith("--"))
                 out = before.substring(0, before.length - 2) + "\u2014"
             else if (before.endsWith("..."))
@@ -174,8 +226,7 @@ Rectangle {
             }
         }
         if (out === before
-                && root.prefOn("keyboard-capitalise-words-automatically",
-                               true)
+                && root.prefCapitalise
                 && /(^|[.!?] )[a-z]$/.test(before))
             out = before.substring(0, before.length - 1)
                 + before.charAt(before.length - 1).toUpperCase()
@@ -191,18 +242,29 @@ Rectangle {
     // System.contactResults) when the word being typed is its
     // prefix; Tab or Right-at-end accepts. Off = no lookup.
     property string ghost: ""
+    // Last word looked up: cursor moves that keep the same
+    // trailing word (and re-entries) must not re-run the
+    // contact search on every cursor tick.
+    property string ghostWord: ""
     function updateGhost() {
+        if (!root.prefAutofill
+                || input.cursorPosition !== input.text.length) {
+            root.ghost = ""; root.ghostWord = ""; return
+        }
+        var text = input.text, start = text.length
+        while (start > 0 && !/\s/.test(text.charAt(start - 1)))
+            start--
+        var word = text.substring(start)
+        if (word === root.ghostWord) return
+        root.ghostWord = word
         root.ghost = ""
-        if (!root.prefOn("autofill-contact", false)) return
-        if (input.cursorPosition !== input.text.length) return
-        var word = input.text.split(/\s+/).pop()
-        if (!word || word.length < 2) return
+        if (word.length < 2) return
+        var lower = word.toLowerCase()
         var hits = System.contactResults(word, 5)
         for (var i = 0; i < hits.length; ++i) {
             var email = hits[i].email || ""
             if (email.length > word.length
-                    && email.toLowerCase().indexOf(
-                           word.toLowerCase()) === 0) {
+                    && email.toLowerCase().indexOf(lower) === 0) {
                 root.ghost = email.substring(word.length)
                 return
             }
@@ -212,7 +274,7 @@ Rectangle {
         if (root.ghost.length === 0) return false
         input.text = input.text + root.ghost
         input.cursorPosition = input.text.length
-        root.ghost = ""
+        root.ghost = ""; root.ghostWord = ""
         return true
     }
     TextInput { id: input; clip: true; color: Theme.text
