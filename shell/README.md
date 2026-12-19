@@ -413,3 +413,16 @@ reduce-transparency, fresh filenames) -- needs a Qt6 qml tool;
 sandbox had none runnable, so proof images are owed on Arch/VM,
 as is real KWin refraction. Polishing-team handoff: judge rim
 strength on Pratik's VM wallpaper; tokens are the single knob.
+
+Shell polishing pass (Dec 19, 2026): Theme polishing tokens
+(radiusDock/radiusMenu/radiusTooltip, controlSpecular/
+controlShade/cardSheen/pressedShade/knobShadow) + reusable
+GlassEdge (weaker control/card rim: sheen falloff, inner glow,
+fading specular) applied to PillButton, ToggleTile,
+TextFieldLike, SliderLike knob (+shadow), Dock tooltip
+(radiusDock plate), MenuBar menus (radiusMenu), Control Centre
+Now Playing/Display cards, Widgets cards, Launcher selection
+plate, Search selection pill. Panels already share GlassPanel;
+lock capsules already carry LockGlassSheen. Tune only via Theme
+tokens. qmllint: only pre-existing unresolved-import warnings.
+Proof screenshot still owed (sandbox qml loader broken).
