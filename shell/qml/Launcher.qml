@@ -308,11 +308,18 @@ Window {
                                      && !cell.dwellDone }
                         MouseArea { id: cellMouse; anchors.fill: parent
                             hoverEnabled: true
+                            // Arm coords only on entry: filtering
+                            // recreates cells under a stationary
+                            // cursor, and that must not dwell-launch
+                            // while typing. Real motion starts it.
                             onEntered: { grid.currentIndex = cell.index
-                                         cell.dwellStart(mouseX, mouseY) }
+                                         cell.dwellX = mouseX
+                                         cell.dwellY = mouseY }
                             onExited: cell.dwellCancel()
                             onPositionChanged: mouse => {
-                                if (Math.abs(mouse.x - cell.dwellX) > 8
+                                if (cell.dwellProgress === 0
+                                        || Math.abs(mouse.x
+                                                    - cell.dwellX) > 8
                                         || Math.abs(mouse.y
                                                     - cell.dwellY) > 8)
                                     cell.dwellStart(mouse.x, mouse.y) }
