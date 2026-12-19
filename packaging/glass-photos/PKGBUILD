@@ -1,17 +1,16 @@
 # Vision OS glass-photos package. Monorepo PKGBUILD: builds ../../apps/glass-photos in place.
 # Build on Arch:  cd packaging/glass-photos && makepkg -f   (glass-ui first)
-# Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-photos
 pkgver=0.1.0
-pkgrel=9
+pkgrel=10
 pkgdesc="Vision OS Photos: Your pictures, in one quiet library"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'tesseract' 'tesseract-data-eng')
 optdepends=('tesseract-data-hin: Hindi Live Text OCR' 'tesseract-data-mar: Marathi Live Text OCR'
             'speech-dispatcher: audio descriptions spoken output' 'espeak-ng: audio descriptions fallback voice')
-makedepends=('cmake' 'ninja')
+makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
 
