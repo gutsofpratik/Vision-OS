@@ -76,9 +76,11 @@ Rectangle {
              anchors.rightMargin: 10
              anchors.verticalCenter: parent.verticalCenter; spacing: 1
         Text { text: root.label; color: Theme.text; elide: Text.ElideRight
+               Accessible.ignored: true // name/description on tile
                width: parent.width
                font.family: Theme.font; font.pixelSize: Theme.fontSize; font.bold: true }
         Text { text: root.subtitle; visible: root.subtitle !== ""
+               Accessible.ignored: true
                color: Theme.muted; elide: Text.ElideRight; width: parent.width
                font.family: Theme.font; font.pixelSize: Theme.subhead } }
     SystemIcon { id: chevron; visible: root.actionMode; name: "chevron-right"
