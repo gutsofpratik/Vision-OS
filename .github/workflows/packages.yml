@@ -70,7 +70,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           python3 - <<'PY'
-          import json, os, urllib.request, urllib.error
+          import concurrent.futures, json, os, time, urllib.request, urllib.error
           repo = os.environ["GITHUB_REPOSITORY"]
           keep = set(os.listdir("repo/x86_64"))
           def call(method, url):
@@ -94,8 +94,23 @@ jobs:
               assets += batch; page += 1
           stale = [a for a in assets if a["name"] not in keep]
           print(f"release assets={len(assets)} keep={len(assets)-len(stale)} deleting={len(stale)}")
-          for a in stale:
-              call("DELETE", f"https://api.github.com/repos/{repo}/releases/assets/{a['id']}")
+          # Sequential deletes of ~950 stale assets took ~40 min (run 74);
+          # delete 8-wide with backoff on rate-limit/5xx. A 404 means the
+          # asset is already gone, which is the desired end state.
+          def delete(a):
+              for attempt in range(5):
+                  try:
+                      call("DELETE", f"https://api.github.com/repos/{repo}/releases/assets/{a['id']}")
+                      return
+                  except urllib.error.HTTPError as e:
+                      if e.code == 404:
+                          return
+                      if e.code not in (403, 429) and e.code < 500:
+                          raise
+                      time.sleep(2 ** attempt)
+              raise RuntimeError(f"could not delete stale asset {a['name']}")
+          with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+              list(pool.map(delete, stale))
           print("prune done")
           PY
       - name: Attach packages to release
