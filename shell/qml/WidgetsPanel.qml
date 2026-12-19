@@ -365,15 +365,15 @@ Window {
                                         (card.index % 4) * 60 }
                                     NumberAnimation { target: jiggle
                                         property: "angle"; to: -0.55
-                                        duration: 130
+                                        duration: Theme.jiggleMs
                                         easing.type: Easing.InOutSine }
                                     NumberAnimation { target: jiggle
                                         property: "angle"; to: 0.55
-                                        duration: 260
+                                        duration: Theme.jiggleMs * 2
                                         easing.type: Easing.InOutSine }
                                     NumberAnimation { target: jiggle
                                         property: "angle"; to: 0
-                                        duration: 130
+                                        duration: Theme.jiggleMs
                                         easing.type: Easing.InOutSine }
                                     onRunningChanged: if (!running)
                                                           jiggle.angle = 0 }
