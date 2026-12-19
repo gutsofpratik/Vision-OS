@@ -644,6 +644,27 @@ Window {
                    if (win.dragId !== "") win.endDrag(false)
                    else if (win.editing) win.editing = false
                    else ShellState.widgetsOpen = false } }
+    // Keyboard scrolling (same grammar as Notification
+    // Centre): the panel holds focus while open, but only
+    // Escape worked and a long widget list was mouse-only.
+    // Off while editing, where keys belong to the jiggle mode.
+    function scrollBy(dy) {
+        var maxY = Math.max(0, flick.contentHeight - flick.height)
+        flick.contentY = Math.max(0, Math.min(maxY,
+                                              flick.contentY + dy))
+    }
+    Shortcut { sequence: "Down"; enabled: win.open && !win.editing
+               onActivated: win.scrollBy(56) }
+    Shortcut { sequence: "Up"; enabled: win.open && !win.editing
+               onActivated: win.scrollBy(-56) }
+    Shortcut { sequence: "PgDown"; enabled: win.open && !win.editing
+               onActivated: win.scrollBy(flick.height * 0.9) }
+    Shortcut { sequence: "PgUp"; enabled: win.open && !win.editing
+               onActivated: win.scrollBy(-flick.height * 0.9) }
+    Shortcut { sequence: "Home"; enabled: win.open && !win.editing
+               onActivated: flick.contentY = 0 }
+    Shortcut { sequence: "End"; enabled: win.open && !win.editing
+               onActivated: win.scrollBy(flick.contentHeight) }
     onVisibleChanged: {
         if (visible) { win.enteredIds = ({})
                        win.refreshClock(); System.refresh() }
