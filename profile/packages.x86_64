@@ -120,6 +120,9 @@ arch-install-scripts
 glass-icon-theme
 glass-apps
 libinput
+# keyd: Settings fn modifier remap (opt-in, service enabled only
+# when Control/No Action is chosen).
+keyd
 libdrm
 mesa
 vulkan-intel
