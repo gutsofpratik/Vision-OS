@@ -224,11 +224,26 @@ jobs:
           print("prune done")
           PY
           python3 /tmp/prune_assets.py
+      # Packages first, repo database last: if the attach dies midway,
+      # the release still serves the previous generation's database
+      # (kept by the pre-prune) pointing at packages that exist, never
+      # a new database pointing at not-yet-uploaded packages. Glob
+      # order within one step is not a guarantee worth relying on.
       - name: Attach packages to release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: packages-latest
-          files: repo/x86_64/*
+          files: repo/x86_64/*.pkg.tar.*
+          fail_on_unmatched_files: true
+      - name: Attach repo database to release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: packages-latest
+          files: |
+            repo/x86_64/visionos.db
+            repo/x86_64/visionos.db.tar.gz
+            repo/x86_64/visionos.files
+            repo/x86_64/visionos.files.tar.gz
           fail_on_unmatched_files: true
       - name: Prune previous generation
         # Cleanup only: the fresh generation is already attached. If this
