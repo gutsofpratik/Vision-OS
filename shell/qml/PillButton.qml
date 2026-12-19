@@ -52,6 +52,7 @@ Rectangle {
         dwellAnim.stop(); root.dwellProgress = 0
         root.dwellDone = false
     }
+    GlassEdge { anchors.fill: parent; radius: root.radius }
     Text { id: labelText; anchors.centerIn: parent; text: root.label
            Accessible.ignored: true // name lives on the pill
            color: root.primary ? "white" : Theme.text; font.family: Theme.font; font.pixelSize: Theme.subhead
