@@ -519,7 +519,7 @@ GlassWindow {
         Column { anchors.fill: parent; spacing: 2
             Repeater { model: win.pickerOptions
                 Rectangle { id: pickOpt; required property var modelData
-                    width: parent.width; height: 30; radius: 8
+                    width: parent.width; height: Theme.sidebarRow; radius: Theme.radiusRow
                     color: pickOptArea.containsMouse ? Theme.hover : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
@@ -543,7 +543,7 @@ GlassWindow {
                     { label: qsTr("Next Week"), value: Reminders.dueNextWeek() },
                     { label: qsTr("No Date"), value: "" } ]
                 Rectangle { id: subDueOpt; required property var modelData
-                    width: parent.width; height: 30; radius: 8
+                    width: parent.width; height: Theme.sidebarRow; radius: Theme.radiusRow
                     color: subDueArea.containsMouse ? Theme.hover : "transparent"
                     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
@@ -602,7 +602,7 @@ GlassWindow {
         property string label: ""; property string icon: ""
         property bool selected: false; property string badge: ""
         signal clicked()
-        width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: 8
+        width: parent ? parent.width : 200; height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
         objectName: "localFocus"
         activeFocusOnTab: true
         Keys.onSpacePressed: sr.clicked()
@@ -715,7 +715,7 @@ GlassWindow {
                              anchors.left: parent.left
                              anchors.right: parent.right
                              anchors.top: parent.top; anchors.margins: 12
-                             spacing: 14
+                             spacing: Theme.space12
                         Item { width: parent.width; height: 28
                             TrafficLights { anchors.left: parent.left
                                             anchors.leftMargin: 2
@@ -729,7 +729,7 @@ GlassWindow {
                                     id: smartCard
                                     required property var modelData
                                     width: (sideCol.width - 8) / 2; height: 62
-                                    radius: 12
+                                    radius: Theme.radiusCard
                                     color: win.mode === modelData.id
                                         ? Theme.selection
                                         : smartArea.containsMouse ? Theme.hover
@@ -794,7 +794,7 @@ GlassWindow {
                                     id: listRow
                                     required property var modelData
                                     width: sideCol.width
-                                    height: Theme.sidebarRow; radius: 8
+                                    height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
                                     color: win.mode === "list"
                                            && win.selectedListId === modelData.id
                                         ? Theme.selection
@@ -848,7 +848,7 @@ GlassWindow {
 
                         Rectangle {
                             visible: height > 4; clip: true
-                            width: parent.width; radius: 12
+                            width: parent.width; radius: Theme.radiusCard
                             color: Theme.grouped
                             opacity: win.listEditorOpen ? 1 : 0
                             height: win.listEditorOpen
@@ -866,7 +866,7 @@ GlassWindow {
                                 Text { text: win.editingListId.length > 0
                                            ? qsTr("Edit List") : qsTr("New List")
                                        color: Theme.text; font.family: Theme.font
-                                       font.pixelSize: 14
+                                       font.pixelSize: Theme.title3
                                        font.weight: Font.DemiBold }
                                 GlassTextField { id: listNameField
                                                  width: parent.width
@@ -945,7 +945,7 @@ GlassWindow {
                                     id: smartRow
                                     required property var modelData
                                     width: sideCol.width
-                                    height: Theme.sidebarRow; radius: 8
+                                    height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
                                     activeFocusOnTab: true
                                     border.width: activeFocus ? 2 : 0
                                     border.color: Theme.accent
@@ -1003,7 +1003,7 @@ GlassWindow {
                         }
                         Rectangle {
                             visible: height > 4; clip: true
-                            width: parent.width; radius: 12
+                            width: parent.width; radius: Theme.radiusCard
                             color: Theme.grouped
                             opacity: win.smartEditorOpen ? 1 : 0
                             height: win.smartEditorOpen
@@ -1021,7 +1021,7 @@ GlassWindow {
                                 Text { text: win.editingSmartId.length > 0
                                            ? qsTr("Edit Smart List") : qsTr("New Smart List")
                                        color: Theme.text; font.family: Theme.font
-                                       font.pixelSize: 14
+                                       font.pixelSize: Theme.title3
                                        font.weight: Font.DemiBold }
                                 GlassTextField { id: smartNameField
                                                  width: parent.width
@@ -1256,7 +1256,7 @@ GlassWindow {
                                         required property int index
                                         width: rowsCol.width
                                         height: rowCol.implicitHeight + 20
-                                        radius: 10
+                                        radius: Theme.radiusMedia
                                         opacity: win.dragging
                                             && win.dragId === modelData.id
                                             ? 0.45 : 1
@@ -1321,12 +1321,12 @@ GlassWindow {
                                                        color: remRow.modelData.priority >= 3
                                                            ? Theme.danger : "#ff9f0a"
                                                        font.family: Theme.font
-                                                       font.pixelSize: 14
+                                                       font.pixelSize: Theme.fontSize
                                                        font.weight: Font.DemiBold }
                                                 Text { text: remRow.modelData.title
                                                        color: Theme.text
                                                        font.family: Theme.font
-                                                       font.pixelSize: 14
+                                                       font.pixelSize: Theme.fontSize
                                                        font.strikeout: remRow.modelData.done
                                                        opacity: remRow.modelData.done ? 0.55 : 1
                                                        width: parent.width
@@ -1480,9 +1480,9 @@ GlassWindow {
                                                     NumberAnimation {
                                                         duration: Theme.fadeMs } }
                                                 Column { anchors.centerIn: parent
-                                                         spacing: 3
+                                                         spacing: Theme.space4
                                                     Repeater { model: 3
-                                                        Row { spacing: 3
+                                                        Row { spacing: Theme.space4
                                                             Rectangle {
                                                                 width: 3; height: 3
                                                                 radius: 1.5
@@ -1607,7 +1607,7 @@ GlassWindow {
                          anchors.left: parent.left; anchors.right: parent.right
                          anchors.top: parent.top; anchors.margins: Theme.margin
                          anchors.topMargin: Theme.toolbarHeight + 14
-                         spacing: 14
+                         spacing: Theme.space12
                     Item { width: parent.width; height: 30
                         Text { text: win.creating ? qsTr("New Reminder")
                                                   : qsTr("Reminder")
@@ -1814,9 +1814,9 @@ GlassWindow {
                                                NumberAnimation {
                                                    duration: Theme.fadeMs } }
                                            Column { anchors.centerIn: parent
-                                                    spacing: 3
+                                                    spacing: Theme.space4
                                                Repeater { model: 3
-                                                   Row { spacing: 3
+                                                   Row { spacing: Theme.space4
                                                        Rectangle {
                                                            width: 3; height: 3
                                                            radius: 1.5
@@ -1963,7 +1963,7 @@ GlassWindow {
                                                ? dueField.text.substring(0, 10)
                                                : qsTr("No date")
                                            color: Theme.dark ? "#ff6482" : "#c2255c"; font.family: Theme.font
-                                           font.pixelSize: 12 } }
+                                           font.pixelSize: Theme.callout } }
                                 GlassToggle { on: win.editDateOn
                                     onToggled: function(v) {
                                         win.editDateOn = v
@@ -1980,7 +1980,7 @@ GlassWindow {
                                                ? dueField.text.substring(11, 16)
                                                : qsTr("No time")
                                            color: Theme.danger; font.family: Theme.font
-                                           font.pixelSize: 12 } }
+                                           font.pixelSize: Theme.callout } }
                                 GlassToggle { on: win.editTimeOn
                                     onToggled: function(v) {
                                         if (v) {
@@ -2026,11 +2026,11 @@ GlassWindow {
                                        text: qsTr("Repeat"); color: Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 130; height: 26; radius: 8
+                                Rectangle { width: 130; height: 26; radius: 13
                                             color: repeatArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.editRepeat
                                            color: Theme.text; font.family: Theme.font
-                                           font.pixelSize: 12 }
+                                           font.pixelSize: Theme.callout }
                                     MouseArea { id: repeatArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: win.openPicker(repeatArea.parent,
@@ -2043,11 +2043,11 @@ GlassWindow {
                                        text: qsTr("Early Reminder"); color: Theme.text
                                        font.family: Theme.font
                                        font.pixelSize: Theme.fontSize }
-                                Rectangle { width: 130; height: 26; radius: 8
+                                Rectangle { width: 130; height: 26; radius: 13
                                             color: earlyArea.containsMouse ? Theme.selection : Theme.capsule
                                     Text { anchors.centerIn: parent; text: win.editEarly
                                            color: Theme.text; font.family: Theme.font
-                                           font.pixelSize: 12 }
+                                           font.pixelSize: Theme.callout }
                                     MouseArea { id: earlyArea; anchors.fill: parent
                                         hoverEnabled: true
                                         onClicked: win.openPicker(earlyArea.parent,
@@ -2077,7 +2077,7 @@ GlassWindow {
                                 value: String(win.editPriority)
                                 onChanged: function(v) {
                                     win.editPriority = parseInt(v) } } } }
-                    Rectangle { width: parent.width; height: 44; radius: 12
+                    Rectangle { width: parent.width; height: 44; radius: Theme.radiusCard
                                 color: Theme.grouped
                         Row { anchors.left: parent.left; anchors.leftMargin: 12
                               anchors.verticalCenter: parent.verticalCenter
@@ -2183,7 +2183,7 @@ GlassWindow {
                     { label: qsTr("Move Down"), id: "down" },
                     { label: qsTr("Delete Reminder"), id: "delete" } ]
                 Rectangle { id: ctxRow; required property var modelData
-                    width: parent.width; height: 32; radius: 9
+                    width: parent.width; height: Theme.fieldH; radius: Theme.radiusRow
                     color: ctxArea.containsMouse ? Theme.hover : "transparent"
                     Text { anchors.left: parent.left; anchors.leftMargin: 12
                            anchors.verticalCenter: parent.verticalCenter
