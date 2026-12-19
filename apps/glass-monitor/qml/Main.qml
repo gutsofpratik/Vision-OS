@@ -40,6 +40,12 @@ GlassWindow {
     property bool searchOpen: false
     property string viewFilter: "mine" // mine | all
     property var inspector: null
+    property var sample: null
+    function openSample() {
+        if (win.selectedPid <= 0 || win.tab === "network") return
+        win.sample = Mon.sampleProcess(win.selectedPid)
+        sampleSheet.open()
+    }
     readonly property bool detailVisible: win.tab === "memory"
                                         || win.tab === "energy"
                                         || win.tab === "disk"
@@ -247,6 +253,9 @@ GlassWindow {
     Shortcut { sequence: "Ctrl+3"; onActivated: win.setTab("energy") }
     Shortcut { sequence: "Ctrl+4"; onActivated: win.setTab("disk") }
     Shortcut { sequence: "Ctrl+5"; onActivated: win.setTab("network") }
+    Shortcut { sequence: "Ctrl+Shift+S"
+               enabled: win.selectedPid > 0 && win.tab !== "network"
+               onActivated: win.openSample() }
 
     // ---- Toolbar: traffic + title left · segmented centre · right ---
     GlassToolbar {
@@ -368,6 +377,9 @@ GlassWindow {
               enabled: win.selectedPid > 0, why: qsTr("Select a process first") },
             { label: qsTr("Resume Selected"), id: "continue",
               enabled: win.selectedPid > 0, why: qsTr("Select a process first") },
+            { label: qsTr("Sample Selected Process"), id: "sample",
+              enabled: win.selectedPid > 0 && win.tab !== "network",
+              why: qsTr("Select a process first") },
             { label: qsTr("Export Process List (CSV)"), id: "export" },
             { separator: true },
             { label: qsTr("Columns…"), id: "columns" } ]
@@ -378,6 +390,7 @@ GlassWindow {
             else if (id === "i5") { refreshTimer.interval = 5000; refreshTimer.running = true }
             else if (id === "pause") refreshTimer.running = false
             else if (id === "stop" || id === "continue") Mon.signalProcess(win.selectedPid, id)
+            else if (id === "sample") win.openSample()
             else if (id === "export") Mon.exportCsv()
             else if (id === "columns") {
                 const p = moreBtn.mapToItem(null, 0, moreBtn.height)
@@ -480,15 +493,131 @@ GlassWindow {
                     enabled: win.selectedPid > 0
                     onClicked: Mon.signalProcess(win.selectedPid,
                                                  "continue") }
+                GlassButton { id: inspSample; label: qsTr("Sample")
+                    enabled: win.selectedPid > 0
+                    onClicked: win.openSample() }
                 Item { width: Math.max(0, parent.width - inspSuspend.width
-                        - inspResume.width - inspRefresh.width
-                        - inspDone.width - 32); height: 1 }
+                        - inspResume.width - inspSample.width
+                        - inspRefresh.width
+                        - inspDone.width - 40); height: 1 }
                 GlassButton { id: inspRefresh; label: qsTr("Refresh")
                     enabled: win.selectedPid > 0
                     onClicked: win.inspector =
                         Mon.processInfo(win.selectedPid) }
                 GlassButton { id: inspDone; label: qsTr("Done"); primary: true
                     onClicked: inspectorSheet.close() } } } }
+    GlassSheet { id: sampleSheet; title: qsTr("Sample Process")
+        sheetWidth: 640; sheetHeight: 520
+        Column { spacing: 10; width: parent.width
+            Row { width: parent.width; spacing: 10
+                Column { width: parent.width - 150; spacing: 2
+                    Text { width: parent.width; elide: Text.ElideMiddle
+                        color: Theme.text; font.family: Theme.font
+                        font.pixelSize: Theme.title3
+                        font.weight: Font.DemiBold
+                        text: win.sample
+                            ? ((win.sample.name || qsTr("Process"))
+                               + "  ·  pid " + (win.sample.pid || ""))
+                            : "" }
+                    Text { width: parent.width; elide: Text.ElideRight
+                        color: Theme.muted; font.family: Theme.font
+                        font.pixelSize: Theme.subhead
+                        text: win.sample
+                            ? (win.sample.error
+                               || (win.sample.summary + "  ·  "
+                                   + qsTr("sampled %1")
+                                       .arg(win.sample.sampledAt || "")
+                                   + (win.sample.truncated
+                                      ? "  ·  " + qsTr("first 256 of %1 threads")
+                                            .arg(win.sample.threadTotal)
+                                      : "")))
+                            : "" } }
+                GlassButton { label: qsTr("Sample Again")
+                    enabled: win.selectedPid > 0
+                    onClicked: win.sample =
+                        Mon.sampleProcess(win.selectedPid) } }
+            Rectangle { width: parent.width; height: 300; radius: 12
+                        color: Theme.grouped; clip: true
+                ListView { id: sampleList; anchors.fill: parent
+                           anchors.margins: 6; clip: true
+                           boundsBehavior: Flickable.StopAtBounds
+                    model: win.sample && win.sample.threads
+                           ? win.sample.threads : []
+                    delegate: Item { id: srow
+                        required property var modelData
+                        required property int index
+                        width: sampleList.width; height: 26
+                        Rectangle { anchors.fill: parent; radius: 5
+                            color: srow.index % 2 === 1
+                                   ? (Theme.dark
+                                      ? Qt.rgba(1, 1, 1, 0.035)
+                                      : Qt.rgba(0, 0, 0, 0.032))
+                                   : "transparent" }
+                        Row { anchors.fill: parent
+                              anchors.leftMargin: 10
+                              anchors.rightMargin: 10; spacing: 8
+                            Text { width: 150; elide: Text.ElideRight
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: srow.modelData.name
+                                         + " (" + srow.modelData.tid + ")"
+                                   color: Theme.text
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout }
+                            Text { width: 96; elide: Text.ElideRight
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: win.stateWord(srow.modelData.state)
+                                   color: srow.modelData.state === "R"
+                                          ? Theme.accent : Theme.muted
+                                   font.family: Theme.font
+                                   font.pixelSize: Theme.callout
+                                   font.weight: srow.modelData.state === "R"
+                                                ? Font.DemiBold
+                                                : Font.Normal }
+                            Text { width: 52
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   horizontalAlignment: Text.AlignRight
+                                   text: srow.modelData.cpuTime
+                                   color: Theme.muted
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.callout }
+                            Text { width: 44
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   horizontalAlignment: Text.AlignRight
+                                   text: srow.modelData.processor >= 0
+                                         ? qsTr("CPU %1")
+                                               .arg(srow.modelData.processor)
+                                         : "—"
+                                   color: Theme.muted
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.callout }
+                            Text { width: parent.width - 150 - 96 - 52
+                                          - 44 - 32
+                                   elide: Text.ElideMiddle
+                                   anchors.verticalCenter: parent.verticalCenter
+                                   text: srow.modelData.wchan !== "—"
+                                         ? srow.modelData.wchan
+                                         : srow.modelData.syscall
+                                   color: Theme.muted
+                                   font.family: Theme.monoFont
+                                   font.pixelSize: Theme.callout } }
+                        Accessible.role: Accessible.ListItem
+                        Accessible.name: qsTr("%1, %2")
+                            .arg(srow.modelData.name)
+                            .arg(win.stateWord(srow.modelData.state)) } }
+                Text { visible: sampleList.count === 0
+                       anchors.centerIn: parent
+                       text: win.sample && win.sample.error
+                             ? win.sample.error
+                             : qsTr("No threads to sample")
+                       color: Theme.muted; font.family: Theme.font
+                       font.pixelSize: Theme.callout } }
+            Text { width: parent.width; wrapMode: Text.Wrap
+                   text: win.sample ? (win.sample.note || "") : ""
+                   color: Theme.muted; font.family: Theme.font
+                   font.pixelSize: Theme.caption; lineHeight: 1.35 }
+            Row { anchors.right: parent.right; spacing: 8
+                GlassButton { label: qsTr("Done"); primary: true
+                              onClicked: sampleSheet.close() } } } }
     // ---- Column header: quiet labels, numeric right-aligned ---------
     Item { id: header
         anchors.top: parent.top; anchors.topMargin: win.toolbarHeight + 2
