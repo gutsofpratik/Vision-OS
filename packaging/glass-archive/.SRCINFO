@@ -1,7 +1,7 @@
-pkgbase = glass-archive
+pkgbase = 
 	pkgdesc = Vision OS Archive: Open, extract and create archives
 	pkgver = 0.1.0
-	pkgrel = 2
+	pkgrel = 7
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -13,5 +13,6 @@ pkgbase = glass-archive
 	depends = unzip
 	depends = zip
 	depends = p7zip
+	depends = tar
 
-pkgname = glass-archive
+pkgname = 
