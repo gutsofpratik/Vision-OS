@@ -5,6 +5,7 @@
 #include <QRegularExpression>
 #include <QSet>
 #include <QTime>
+#include <QTimeZone>
 #include <algorithm>
 
 #include <QDir>
@@ -917,9 +918,156 @@ QString CalendarBackend::validateRecurrence(const QString& rrule,
 }
 bool CalendarBackend::hasEvents(const QString& date) const { return !eventsOn(date).isEmpty(); }
 
+namespace {
+// --- time-zone picker helpers -------------------------------------
+// Stored date/time are local wall time; the editor fields are wall
+// time in the event's tzid ("" = local). These convert between the
+// two without ever guessing an unrecognised zone name.
+enum class WallKind { Ordinary, Gap, Ambiguous };
+// Classify a wall time in a zone. Qt makes a spring-forward gap
+// time invalid, and resolves a fall-back repeat to its second
+// occurrence; the repeat is detected by finding another instant
+// with the same wall reading (offset changes are 30 min..2 h).
+WallKind classifyWall(const QDate& date, const QTime& time,
+                      const QTimeZone& zone, QDateTime& instant) {
+    instant = QDateTime(date, time, zone);
+    if (!instant.isValid()) return WallKind::Gap;
+    for (const qint64 delta : {-7200, -3600, -1800, 1800, 3600, 7200}) {
+        const QDateTime other = instant.addSecs(delta).toTimeZone(zone);
+        if (other.date() == date && other.time() == time)
+            return WallKind::Ambiguous;
+    }
+    return WallKind::Ordinary;
+}
+QString gapError(const QString& which, const QTime& time,
+                 const QString& tzid) {
+    return QStringLiteral(
+        "%1 %2 doesn't exist in %3 that day — clocks jump forward "
+        "over it. Pick a different %4 time.")
+        .arg(which, time.toString(QStringLiteral("HH:mm")), tzid,
+             which.toLower());
+}
+} // namespace
+
+QVariantList CalendarBackend::timeZones() const {
+    static const QVariantList cached = [] {
+        QVariantList out;
+        for (const QByteArray& raw : QTimeZone::availableTimeZoneIds()) {
+            const QString id = QString::fromUtf8(raw);
+            // Hide tzdata plumbing, same rule as Clock's Add City:
+            // real IANA city/region zones only, UTC stays.
+            if (!id.contains(QLatin1Char('/'))
+                && id != QStringLiteral("UTC"))
+                continue;
+            if (id.startsWith(QStringLiteral("Etc/"))
+                || id.startsWith(QStringLiteral("posix/"))
+                || id.startsWith(QStringLiteral("right/")))
+                continue;
+            QString city = id.section(QLatin1Char('/'), -1);
+            city.replace(QLatin1Char('_'), QLatin1Char(' '));
+            QVariantMap row;
+            row[QStringLiteral("id")] = id;
+            row[QStringLiteral("label")] = id == QStringLiteral("UTC")
+                ? QStringLiteral("UTC")
+                : city + QStringLiteral(" — ") + id;
+            out << row;
+        }
+        std::sort(out.begin(), out.end(),
+                  [](const QVariant& a, const QVariant& b) {
+                      return a.toMap().value(QStringLiteral("label"))
+                                 .toString()
+                           < b.toMap().value(QStringLiteral("label"))
+                                 .toString();
+                  });
+        return out;
+    }();
+    return cached;
+}
+QString CalendarBackend::localTimeZoneId() const {
+    return QString::fromUtf8(QTimeZone::systemTimeZoneId());
+}
+QString CalendarBackend::timeZoneLabel(const QString& tzid) const {
+    const QString name = tzid.trimmed();
+    if (name.isEmpty())
+        return QStringLiteral("Local (%1)").arg(localTimeZoneId());
+    if (ICal::resolveTimeZone(name).isValid()) return name;
+    return name + QStringLiteral(" (unrecognised)");
+}
+QString CalendarBackend::wallTimeIssue(const QString& date,
+                                       const QString& time,
+                                       const QString& tzid) const {
+    const QString name = tzid.trimmed();
+    const QDate d = QDate::fromString(date.trimmed(), Qt::ISODate);
+    const QTime t = QTime::fromString(time.trimmed(),
+                                      QStringLiteral("HH:mm"));
+    if (!d.isValid() || !t.isValid()) return QString();
+    if (!name.isEmpty() && !ICal::resolveTimeZone(name).isValid())
+        return QStringLiteral(
+            "“%1” isn't a recognised time zone, so times are kept "
+            "exactly as shown and the name is preserved on export.")
+            .arg(name);
+    const QTimeZone zone = name.isEmpty() ? QTimeZone::systemTimeZone()
+                                          : ICal::resolveTimeZone(name);
+    const QString shown = name.isEmpty() ? localTimeZoneId() : name;
+    QDateTime instant;
+    switch (classifyWall(d, t, zone, instant)) {
+    case WallKind::Gap:
+        return gapError(QStringLiteral("Start"), t, shown);
+    case WallKind::Ambiguous:
+        return QStringLiteral(
+            "%1 happens twice in %2 that day — clocks go back. "
+            "The second one (%3) will be used.")
+            .arg(t.toString(QStringLiteral("HH:mm")), shown,
+                 instant.timeZoneAbbreviation());
+    case WallKind::Ordinary:
+        return QString();
+    }
+    return QString();
+}
+QVariantMap CalendarBackend::convertWallTime(const QString& date,
+                                             const QString& time,
+                                             const QString& fromTzid,
+                                             const QString& toTzid) const {
+    QVariantMap out;
+    const QDate d = QDate::fromString(date.trimmed(), Qt::ISODate);
+    const QTime t = QTime::fromString(time.trimmed(),
+                                      QStringLiteral("HH:mm"));
+    const QString from = fromTzid.trimmed(), to = toTzid.trimmed();
+    auto fail = [&out](const QString& error) {
+        out[QStringLiteral("ok")] = false;
+        out[QStringLiteral("error")] = error;
+        return out;
+    };
+    if (!d.isValid() || !t.isValid())
+        return fail(QStringLiteral("That date/time is not valid."));
+    if (!from.isEmpty() && !ICal::resolveTimeZone(from).isValid())
+        return fail(QStringLiteral(
+            "“%1” isn't a recognised time zone, so its times "
+            "can't be converted.").arg(from));
+    if (!to.isEmpty() && !ICal::resolveTimeZone(to).isValid())
+        return fail(QStringLiteral(
+            "“%1” isn't a recognised time zone.").arg(to));
+    const QTimeZone fromZone = from.isEmpty()
+        ? QTimeZone::systemTimeZone() : ICal::resolveTimeZone(from);
+    QDateTime instant;
+    if (classifyWall(d, t, fromZone, instant) == WallKind::Gap)
+        return fail(gapError(QStringLiteral("Start"), t,
+                             from.isEmpty() ? localTimeZoneId() : from));
+    const QDateTime shown = to.isEmpty()
+        ? instant.toLocalTime()
+        : instant.toTimeZone(ICal::resolveTimeZone(to));
+    out[QStringLiteral("ok")] = true;
+    out[QStringLiteral("date")] = shown.date().toString(Qt::ISODate);
+    out[QStringLiteral("time")] =
+        shown.time().toString(QStringLiteral("HH:mm"));
+    out[QStringLiteral("error")] = QString();
+    return out;
+}
+
 bool CalendarBackend::validate(const QString& title, const QString& date,
                                const QString& time, const QString& endTime,
-                               const QString& endDate, QVariantMap& fields) {
+                               const QString& endDate, const QString& tzid,
+                               QVariantMap& fields) {
     if (title.trimmed().isEmpty()) {
         m_error = QStringLiteral("Give the event a title."); emit changed(); return false;
     }
@@ -968,17 +1116,67 @@ bool CalendarBackend::validate(const QString& title, const QString& date,
             emit changed(); return false;
         }
     }
+    const bool endGiven = end.isValid();
     if (start.isValid() && !end.isValid())
         end = start >= QTime(23, 0) ? QTime(23, 59) : start.addSecs(3600);
     fields[QStringLiteral("title")] = title.trimmed();
-    fields[QStringLiteral("date")] = date;
-    fields[QStringLiteral("endDate")] = multiDay
-        ? lastDate.toString(Qt::ISODate) : QString();
-    fields[QStringLiteral("time")] = start.isValid()
-        ? start.toString(QStringLiteral("HH:mm")) : QString();
-    fields[QStringLiteral("endTime")] = end.isValid()
-        ? end.toString(QStringLiteral("HH:mm")) : QString();
     fields[QStringLiteral("allDay")] = !start.isValid();
+    const QString zoneName = tzid.trimmed();
+    const QTimeZone zone = ICal::resolveTimeZone(zoneName);
+    if (!start.isValid() || zoneName.isEmpty() || !zone.isValid()) {
+        // All-day (a DATE has no zone), local/floating, or an
+        // unrecognised zone name kept verbatim: the wall fields
+        // are stored exactly as entered.
+        fields[QStringLiteral("date")] = date;
+        fields[QStringLiteral("endDate")] = multiDay
+            ? lastDate.toString(Qt::ISODate) : QString();
+        fields[QStringLiteral("time")] = start.isValid()
+            ? start.toString(QStringLiteral("HH:mm")) : QString();
+        fields[QStringLiteral("endTime")] = end.isValid()
+            ? end.toString(QStringLiteral("HH:mm")) : QString();
+        fields[QStringLiteral("tzid")] =
+            start.isValid() ? zoneName : QString();
+        return true;
+    }
+    // Named zone: the fields are wall time in that zone; storage
+    // is the same instant in local wall time (export converts
+    // back). A gap wall time is refused, never shifted silently.
+    QDateTime startInstant;
+    if (classifyWall(startDate, start, zone, startInstant)
+            == WallKind::Gap) {
+        m_error = gapError(QStringLiteral("Start"), start, zoneName);
+        emit changed(); return false;
+    }
+    QDateTime endInstant;
+    if (endGiven) {
+        const QDate endWallDate = multiDay ? lastDate : startDate;
+        if (classifyWall(endWallDate, end, zone, endInstant)
+                == WallKind::Gap) {
+            m_error = gapError(QStringLiteral("End"), end, zoneName);
+            emit changed(); return false;
+        }
+    } else {
+        // Default duration is a real hour, even across a DST jump
+        // (the wall-clock default above could land in the gap).
+        endInstant = startInstant.addSecs(3600);
+    }
+    if (endInstant <= startInstant) {
+        m_error = QStringLiteral(
+            "End time must be after the start (like 10:30).");
+        emit changed(); return false;
+    }
+    const QDateTime localStart = startInstant.toLocalTime();
+    const QDateTime localEnd = endInstant.toLocalTime();
+    fields[QStringLiteral("date")] =
+        localStart.date().toString(Qt::ISODate);
+    fields[QStringLiteral("endDate")] =
+        localEnd.date() > localStart.date()
+            ? localEnd.date().toString(Qt::ISODate) : QString();
+    fields[QStringLiteral("time")] =
+        localStart.time().toString(QStringLiteral("HH:mm"));
+    fields[QStringLiteral("endTime")] =
+        localEnd.time().toString(QStringLiteral("HH:mm"));
+    fields[QStringLiteral("tzid")] = zoneName;
     return true;
 }
 bool CalendarBackend::validateRecurrenceFields(const QString& rrule,
@@ -1051,9 +1249,11 @@ QString CalendarBackend::addEventEx(const QString& title, const QString& date,
                                     const QString& color, const QString& rrule,
                                     const QStringList& exdates,
                                     const QString& endDate,
-                                    int alertMinutes) {
+                                    int alertMinutes,
+                                    const QString& tzid) {
     QVariantMap m;
-    if (!validate(title, date, time, endTime, endDate, m)) return QString();
+    if (!validate(title, date, time, endTime, endDate, tzid, m))
+        return QString();
     if (!validateRecurrenceFields(rrule, date, exdates, m)) return QString();
     if (!validAlertMinutes(alertMinutes)) {
         m_error = QStringLiteral(
@@ -1104,9 +1304,11 @@ bool CalendarBackend::updateEventEx(const QString& id, const QString& title,
                                     const QString& scope,
                                     const QString& occurrenceDate,
                                     const QString& endDate,
-                                    int alertMinutes) {
+                                    int alertMinutes,
+                                    const QString& tzid) {
     QVariantMap fields;
-    if (!validate(title, date, time, endTime, endDate, fields)) return false;
+    if (!validate(title, date, time, endTime, endDate, tzid, fields))
+        return false;
     if (!validateRecurrenceFields(rrule, date, exdates, fields)) return false;
     if (!validAlertMinutes(alertMinutes)) {
         m_error = QStringLiteral(
@@ -1130,6 +1332,7 @@ bool CalendarBackend::updateEventEx(const QString& id, const QString& title,
         // Applies at every scope: series, single-occurrence
         // override, and the split-off following series alike.
         m[QStringLiteral("alertMinutes")] = alertMinutes;
+        m[QStringLiteral("tzid")] = fields.value(QStringLiteral("tzid"));
         m[QStringLiteral("updated")] = now;
         markDirty(m);
     };
@@ -1150,7 +1353,11 @@ bool CalendarBackend::updateEventEx(const QString& id, const QString& title,
             // Moving the series start shifts exceptions and override
             // anchors by the same delta so they keep pointing at the
             // same relative occurrences.
-            const QDate newDate = QDate::fromString(date, Qt::ISODate);
+            // Stored local start (fields), not the entered zone-wall
+            // date: the two can differ by a day with no real move.
+            const QDate newDate = QDate::fromString(
+                fields.value(QStringLiteral("date")).toString(),
+                Qt::ISODate);
             if (recurring && masterDate.isValid() && newDate.isValid()
                 && newDate != masterDate) {
                 const qint64 delta = masterDate.daysTo(newDate);
@@ -1268,7 +1475,6 @@ bool CalendarBackend::updateEventEx(const QString& id, const QString& title,
                 m.value(QStringLiteral("organizerName"));
             fresh[QStringLiteral("attendees")] =
                 m.value(QStringLiteral("attendees"));
-            fresh[QStringLiteral("tzid")] = m.value(QStringLiteral("tzid"));
             markDirty(fresh);
             m_events << normalize(fresh);
             persist();
@@ -1287,28 +1493,66 @@ bool CalendarBackend::updateEvent(const QString& id, const QString& title,
                                   const QString& date, const QString& time,
                                   const QString& endTime, const QString& location,
                                   const QString& notes, const QString& color) {
-    // Preserve any existing recurrence, multi-day span and alert:
-    // the legacy signature has none of them to give, so it must not
-    // silently strip them. A moved start keeps the same span.
-    QString rrule; QStringList exdates; QString endDate;
-    int alertMinutes = -1;
+    // Preserve any existing recurrence, multi-day span, alert and
+    // time zone: the legacy signature has none of them to give, so
+    // it must not silently strip them. A moved start keeps the
+    // same span. Its date/time are LOCAL wall time, so a zoned
+    // event's fields are converted into its zone first (the
+    // updateEventEx fields are wall time in tzid).
+    QString rrule; QStringList exdates; QString endDate; QString tzid;
+    int alertMinutes = -1; int spanDays = 0;
     for (const QVariant& v : m_events) {
         const QVariantMap m = v.toMap();
         if (m.value(QStringLiteral("id")).toString() == id) {
             rrule = m.value(QStringLiteral("rrule")).toString();
             exdates = m.value(QStringLiteral("exdates")).toStringList();
+            tzid = m.value(QStringLiteral("tzid")).toString();
             alertMinutes =
                 m.value(QStringLiteral("alertMinutes"), -1).toInt();
-            const int span = spanExtraDays(m);
+            spanDays = spanExtraDays(m);
             const QDate newStart = QDate::fromString(date, Qt::ISODate);
-            if (span > 0 && newStart.isValid())
-                endDate = newStart.addDays(span).toString(Qt::ISODate);
+            if (spanDays > 0 && newStart.isValid())
+                endDate = newStart.addDays(spanDays).toString(Qt::ISODate);
             break;
         }
     }
-    return updateEventEx(id, title, date, time, endTime, location, notes,
-                         color, rrule, exdates, QStringLiteral("series"),
-                         QString(), endDate, alertMinutes);
+    QString wallDate = date, wallTime = time, wallEnd = endTime,
+            wallEndDate = endDate;
+    if (!tzid.isEmpty() && !time.trimmed().isEmpty()
+            && ICal::resolveTimeZone(tzid).isValid()) {
+        const QVariantMap start = convertWallTime(date, time,
+                                                  QString(), tzid);
+        if (!start.value(QStringLiteral("ok")).toBool()) {
+            m_error = start.value(QStringLiteral("error")).toString();
+            emit changed(); return false;
+        }
+        wallDate = start.value(QStringLiteral("date")).toString();
+        wallTime = start.value(QStringLiteral("time")).toString();
+        if (!endTime.trimmed().isEmpty()) {
+            const QVariantMap end = convertWallTime(
+                endDate.isEmpty() ? date : endDate, endTime,
+                QString(), tzid);
+            if (!end.value(QStringLiteral("ok")).toBool()) {
+                m_error = end.value(QStringLiteral("error")).toString();
+                emit changed(); return false;
+            }
+            wallEnd = end.value(QStringLiteral("time")).toString();
+            const QString endWallDate =
+                end.value(QStringLiteral("date")).toString();
+            wallEndDate = endWallDate > wallDate ? endWallDate
+                                                 : QString();
+        } else if (spanDays > 0) {
+            // No end time given: keep the span in wall days.
+            wallEndDate = QDate::fromString(wallDate, Qt::ISODate)
+                              .addDays(spanDays).toString(Qt::ISODate);
+        } else {
+            wallEndDate = QString();
+        }
+    }
+    return updateEventEx(id, title, wallDate, wallTime, wallEnd,
+                         location, notes, color, rrule, exdates,
+                         QStringLiteral("series"), QString(),
+                         wallEndDate, alertMinutes, tzid);
 }
 void CalendarBackend::removeEventEx(const QString& id, const QString& scope,
                                     const QString& occurrenceDate) {
