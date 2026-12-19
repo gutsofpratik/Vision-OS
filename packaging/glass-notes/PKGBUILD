@@ -9,8 +9,6 @@ url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'openssl' 'xdg-utils')  # OpenSSL REQUIRED; xdg-email mail share
 makedepends=('cmake' 'ninja' 'openssl' 'glass-ui' 'qt6-base' 'qt6-declarative')
-# (makedepends line below is replaced by the one above)
-makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
 
