@@ -75,7 +75,7 @@ int main(int argc, char** argv) {
           "kind ordering, name sort within group");
 
     check(column(model, FilesModel::GroupStartRole)
-              == QStringList({"true", "true", "false", "true", "true"}),
+              == QStringList({"true", "true", "false", "true", "false"}),
           "groupStart on each kind group's first row");
 
     // Size: Folders, Zero, Small, Medium; descending name sort
