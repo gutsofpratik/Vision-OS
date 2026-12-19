@@ -1,5 +1,8 @@
 pragma Singleton
 import QtQuick
+// Self-import for the C++ Prefs singleton (GlassWindow
+// precedent): Theme mirrors it live below.
+import GlassUI
 // Glass design tokens — single source for shell + apps (shell/qml/Theme.qml
 // is the pre-glass-ui copy; migrate shell to `import GlassUI` once this
 // compiles on Arch, then delete the duplicate). 13px density, hairline
@@ -7,6 +10,7 @@ import QtQuick
 // or Microsoft assets. Writable props are set from GlassPreferences at
 // app startup (see each app's main.cpp); defaults match the prototype.
 QtObject {
+    id: theme
     property bool dark: true
     property color accent: "#0a84ff" // blue ON, per Pratik Dec 16
     // Accent AS TEXT (labels/links) on windowBody: the raw accent is
@@ -378,4 +382,40 @@ QtObject {
     }
     readonly property int springMs: reduceMotion ? 0 : 320
     readonly property int fadeMs: reduceMotion ? reduceMotionFadeMs : 140
+    // Live Prefs mirror: apps used to copy Prefs into Theme
+    // once at startup, so a Settings accent/dark/glass change
+    // never reached a running app. Prefs now also reloads
+    // external writes (watcher in glasspreferences.cpp), and
+    // these handlers repaint every app live. The per-app
+    // startup copies become harmless no-ops.
+    function _syncFromPrefs() {
+        theme.dark = Prefs.dark
+        theme.accent = Prefs.accent
+        theme.glassAlpha = Prefs.glassAlpha
+        theme.reduceTransparency = Prefs.reduceTransparency
+        theme.increaseContrast = Prefs.increaseContrast
+        theme.reduceMotion = Prefs.reduceMotion
+    }
+    Component.onCompleted: {
+        theme._syncFromPrefs()
+        // QtObject has no default property, so Connections
+        // cannot be a direct child; build it from a Component
+        // (springClock precedent) parented to the singleton.
+        theme._prefsConnections.createObject(theme)
+    }
+    readonly property Component _prefsConnections: Component {
+        Connections {
+            target: Prefs
+            function onDarkChanged() { theme.dark = Prefs.dark }
+            function onAccentChanged() { theme.accent = Prefs.accent }
+            function onGlassAlphaChanged() {
+                theme.glassAlpha = Prefs.glassAlpha }
+            function onReduceTransparencyChanged() {
+                theme.reduceTransparency = Prefs.reduceTransparency }
+            function onIncreaseContrastChanged() {
+                theme.increaseContrast = Prefs.increaseContrast }
+            function onReduceMotionChanged() {
+                theme.reduceMotion = Prefs.reduceMotion }
+        }
+    }
 }

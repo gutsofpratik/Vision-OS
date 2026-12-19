@@ -81,13 +81,30 @@ Rectangle {
     // (known leftover). Placed when shown (mapToItem is not
     // reactive to ancestor moves); window resize re-places.
     property real _tipX: 0
+    property real _tipY: 0
     function _placeTip() {
         var centred = (root.width - tip.width) / 2
-        if (!Window.window) { root._tipX = centred; return }
+        var below = root.height + 6
+        var above = -tip.height - 6
+        if (!Window.window) {
+            root._tipX = centred
+            root._tipY = root.toolTipAbove ? above : below
+            return
+        }
         var origin = root.mapToItem(null, 0, 0)
         var lo = 4 - origin.x
         var hi = Window.window.width - tip.width - 4 - origin.x
         root._tipX = hi < lo ? lo : Math.max(lo, Math.min(hi, centred))
+        // Vertical auto-flip: toolTipAbove was a manual caller
+        // flag, so a bottom-bar button that forgot it showed
+        // its tooltip off-window. Honour the preference, flip
+        // only when that side has no room.
+        var roomBelow = origin.y + below + tip.height
+                        <= Window.window.height - 4
+        var roomAbove = origin.y + above >= 4
+        root._tipY = root.toolTipAbove
+            ? (roomAbove || !roomBelow ? above : below)
+            : (roomBelow || !roomAbove ? below : above)
     }
     on_TipShownChanged: if (root._tipShown) root._placeTip()
     onWidthChanged: if (root._tipShown) root._placeTip()
@@ -104,7 +121,7 @@ Rectangle {
         width: Math.min(tipText.implicitWidth + 20, 280)
         height: 24; radius: 12
         x: root._tipX
-        y: root.toolTipAbove ? -height - 6 : root.height + 6
+        y: root._tipY
         color: Theme.panelColor
         border.color: Theme.hairline; border.width: 1
         Text { id: tipText; anchors.centerIn: parent

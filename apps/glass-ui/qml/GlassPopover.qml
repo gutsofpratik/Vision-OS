@@ -95,6 +95,25 @@ Item {
                  Math.max(0, root.height - 12)))
     focus: root._shown
     Keys.onEscapePressed: if (root._shown) root.close()
+    // Window resized under a shown popover: panel x/y were
+    // imperative at open and could sit off-window with the
+    // arrow pointing at nothing. Re-clamp both.
+    function _reclamp() {
+        if (!root._shown)
+            return
+        panel.x = Math.max(6, Math.min(panel.x,
+                                       root.width - panel.width - 6))
+        panel.y = Math.max(6, Math.min(panel.y,
+                                       root.height - panel.height - 6))
+        arrow.x = Math.max(panel.x + 4,
+                           Math.min(arrow.x,
+                                    Math.max(panel.x + 4,
+                                             panel.x + panel.width - 18)))
+        arrow.y = root.arrowAbove ? panel.y - 6
+                                  : panel.y + panel.height - 8
+    }
+    onWidthChanged: root._reclamp()
+    onHeightChanged: root._reclamp()
     // Click-away catcher exists only while shown (every popover
     // used to carry a full-window MouseArea from startup).
     Loader { width: parent.width; height: parent.height
@@ -113,6 +132,9 @@ Item {
         width: root._panelW
         height: root._panelH
         radius: Theme.radiusPopover
+        // Caller content taller/wider than the panel spilled
+        // past the rounded corners (Sheet/Dialog clip).
+        clip: true
         color: root.panelColor
         border.color: Theme.hairline; border.width: 1
         opacity: root._shown ? 1 : 0

@@ -7,6 +7,9 @@ Rectangle {
     property alias inputMethodHints: input.inputMethodHints
     property alias maximumLength: input.maximumLength
     property string placeholder: ""
+    // AT name when the placeholder is not a label (search
+    // fields announced their hint as their name).
+    property string label: ""
     readonly property bool _hasPlaceholder: root.placeholder.length > 0
     readonly property bool _empty: input.text.length === 0
     readonly property bool _showPlaceholder:
@@ -27,8 +30,9 @@ Rectangle {
     onActiveFocusChanged: if (activeFocus && root.enabled)
                               input.forceActiveFocus()
     Accessible.role: Accessible.EditableText
-    Accessible.name: root._hasPlaceholder ? root.placeholder
-                                          : qsTr("Text field")
+    Accessible.name: root.label.length > 0 ? root.label
+                     : root._hasPlaceholder ? root.placeholder
+                     : qsTr("Text field")
     Accessible.readOnly: input.readOnly
     Accessible.focusable: root.enabled
     implicitWidth: 220; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
@@ -38,6 +42,13 @@ Rectangle {
     color: root.enabled ? Theme.capsule : Theme.disabledCapsule
     border.color: input.activeFocus && root.enabled ? Theme.accentText : Theme.hairline
     border.width: input.activeFocus && root.enabled ? 2 : 1
+    // Padding click focuses too: only the inner input strip
+    // was clickable, so clicking the capsule edge did nothing.
+    // Under the input (declared first), so text clicks and
+    // selection still land on the TextInput itself.
+    MouseArea { width: root.width; height: root.height
+                enabled: root.enabled
+                onClicked: input.forceActiveFocus() }
     TextInput { id: input; x: Theme.space10; height: root.height
                 enabled: root.enabled
                 width: root._innerW

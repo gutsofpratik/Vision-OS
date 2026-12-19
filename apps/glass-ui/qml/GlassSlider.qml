@@ -116,11 +116,22 @@ Item {
     property real _a11yShown: NaN
     // toFixed throws RangeError outside 0..100; a caller decimals
     // of 200/-1 crashed _refreshA11y on the first value change.
-    readonly property int _decimals: Math.max(0,
-        Math.min(10, slider.decimals))
+    // decimals:NaN slipped through Math.min/max as NaN and
+    // poisoned the a11y cache key (refresh on every tick).
+    readonly property int _decimals: isFinite(slider.decimals)
+        ? Math.max(0, Math.min(10, slider.decimals)) : 0
     readonly property real _decFactor: Math.pow(10, slider._decimals)
+    // Programmatic value outside [lo,hi] (or from/to moved
+    // past it): thumb already clamps via _frac, but the
+    // bubble/a11y read e.g. 140% and the spring targeted the
+    // raw value. Display clamps; `value` itself is the
+    // caller's and is not rewritten here.
+    readonly property real _shownValue: isFinite(slider.value)
+        ? Math.max(slider._lo, Math.min(slider._hi, slider.value))
+        : slider._lo
     function _refreshA11y() {
-        var shown = slider._percent ? slider.value * 100 : slider.value
+        var shown = slider._percent ? slider._shownValue * 100
+                                    : slider._shownValue
         var rounded = (shown < 0 ? -1 : 1)
             * Math.round(Math.abs(shown) * slider._decFactor)
         // -0 formats as "-0" but === 0: sign sentinel for zero.
@@ -162,8 +173,9 @@ Item {
     onValueChanged: {
         slider._refreshA11y()
         if (!slider._dragging
-                && Math.abs(slider._spring.target - slider.value) > 1e-9)
-            slider._spring.setTarget(slider.value)
+                && Math.abs(slider._spring.target
+                            - slider._shownValue) > 1e-9)
+            slider._spring.setTarget(slider._shownValue)
     }
     function _syncDetents() {
         var repeater = detentLoader.item
@@ -194,7 +206,7 @@ Item {
     Component.onCompleted: {
         slider._refreshA11y()
         slider._syncDetents()
-        slider._spring.jumpTo(slider.value)
+        slider._spring.jumpTo(slider._shownValue)
         slider._thumbScale.jumpTo(1)
         slider._bubbleO.jumpTo(0)
     }

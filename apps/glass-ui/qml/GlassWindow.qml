@@ -152,6 +152,13 @@ Window {
         GlassAppMenu.publishFocusedFrom(win, id, name, win.title,
             win._menusJson, win.canBack, win.canUndo, win.canRedo)
     }
+    // appMenus mutated in place (same array reference) never
+    // republished: the JSON cache is keyed by reference.
+    // Callers that mutate instead of replacing call this.
+    function refreshMenus() {
+        win._menusRef = null
+        if (win.active) win._publishMenu()
+    }
     // Deactivate/close resigns THIS window's publish (token-
     // guarded in GlassAppMenu, so a newer same-app window that
     // already published keeps its menus). Nobody resigned
@@ -171,11 +178,15 @@ Window {
     function _editFallback(actionId, item) {
         const f = item !== undefined ? item : win.activeFocusItem
         if (!f) return false
-        if (actionId === "undo" && f.undo) { f.undo(); return true }
-        if (actionId === "redo" && f.redo) { f.redo(); return true }
-        if (actionId === "cut" && f.cut) { f.cut(); return true }
+        // Read-only fields: cut/paste/undo are no-ops there,
+        // but returning true swallowed the action instead of
+        // letting the app's menuAction handler see it.
+        const ro = f.readOnly === true
+        if (actionId === "undo" && f.undo && !ro) { f.undo(); return true }
+        if (actionId === "redo" && f.redo && !ro) { f.redo(); return true }
+        if (actionId === "cut" && f.cut && !ro) { f.cut(); return true }
         if (actionId === "copy" && f.copy) { f.copy(); return true }
-        if (actionId === "paste" && f.paste) { f.paste(); return true }
+        if (actionId === "paste" && f.paste && !ro) { f.paste(); return true }
         if (actionId === "select-all" && f.selectAll) {
             f.selectAll(); return true }
         return false
@@ -220,7 +231,7 @@ Window {
         active: false
         sourceComponent: GlassDialog {
             title: win.appName !== "" ? win.appName : win.title
-            glyph: "◉"
+            icon: "info"
             message: qsTr("A Vision app. Part of the macOS-first, "
                           + "original-design Glass desktop.")
             confirmLabel: qsTr("OK")

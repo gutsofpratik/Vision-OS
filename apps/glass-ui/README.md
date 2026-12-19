@@ -36,8 +36,10 @@ type-select). `GlassButton` is keyboard-focusable with focus ring.
 
 Known gaps: shell still carries its own `shell/qml/Theme.qml` copy —
 migrate shell to `import GlassUI` after first compile, then delete the
-duplicate. No live cross-process theme propagation yet (D-Bus TODO in
-`glasspreferences.h`). Icon runtime (original icon set) not packaged yet.
+duplicate. Live theme propagation: `GlassPreferences` watches the
+conf file and reloads other processes' writes, and `Theme` mirrors
+`Prefs` via Connections, so a Settings appearance change repaints
+running apps without a restart.
 
 Optimization (Dec 19, 2026): hidden surfaces are Loader-built on
 demand and destroyed after use — GlassDialog's whole backdrop/panel/

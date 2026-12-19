@@ -29,8 +29,11 @@ QtObject {
           : Math.max(1.0, spring.dampingRatio)
     // Settle thresholds + branch choice cached: step() runs per
     // frame per spring and recomputed epsilon*8 / |zeta-1| each time.
+    // Floor: epsilon 0 meant the analytic tail had to
+    // underflow before settling, frame clock spinning for
+    // seconds on a sub-pixel remainder.
     readonly property real _eps: isFinite(spring.epsilon)
-        ? Math.max(0, spring.epsilon) : 0.05
+        ? Math.max(1e-6, spring.epsilon) : 0.05
     readonly property real _epsVel: spring._eps * 8
     readonly property bool _critical: Math.abs(_zeta - 1) < 1e-6
     readonly property real _zw: _zeta * _omega

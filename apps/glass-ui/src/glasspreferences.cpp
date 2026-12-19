@@ -1,5 +1,7 @@
 #include "glasspreferences.h"
 #include <QColor>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <QSettings>
 #include <QTimer>
 #include <cmath>
@@ -80,8 +82,99 @@ GlassPreferences::GlassPreferences(QObject* parent) : QObject(parent),
     // Settings writes this toggle to the shared store as a
     // bool or "true"/"false" string depending on the row kind.
     m_increaseContrast = readBool(s, kIncreaseContrast, false);
+    // Watch the conf for other processes' writes (Settings
+    // changing accent/glass/a11y): reload + notify so this
+    // process repaints live instead of at next launch. The
+    // directory is watched too: QSettings may replace the file
+    // atomically, which drops a file-only watch.
+    m_watcher = new QFileSystemWatcher(this);
+    const QString file = s.fileName();
+    if (!file.isEmpty()) {
+        m_watcher->addPath(file);
+        m_watcher->addPath(QFileInfo(file).absolutePath());
+    }
+    m_watchTimer = new QTimer(this);
+    m_watchTimer->setSingleShot(true);
+    m_watchTimer->setInterval(100); // ride out partial writes
+    connect(m_watchTimer, &QTimer::timeout, this,
+            [this] { reloadFromDisk(); });
+    const QFileInfo fi(file);
+    m_fileMtimeMs = fi.lastModified().toMSecsSinceEpoch();
+    m_fileSize = fi.size();
+    connect(m_watcher, &QFileSystemWatcher::fileChanged, this,
+            [this] { queueReload(); });
+    connect(m_watcher, &QFileSystemWatcher::directoryChanged, this,
+            [this] { queueReload(); });
+}
+void GlassPreferences::queueReload() {
+    const QFileInfo fi(m_settings->fileName());
+    const qint64 mtime = fi.lastModified().toMSecsSinceEpoch();
+    if (mtime == m_fileMtimeMs && fi.size() == m_fileSize)
+        return; // unrelated file in the same directory
+    m_fileMtimeMs = mtime;
+    m_fileSize = fi.size();
+    m_watchTimer->start();
 }
 GlassPreferences::~GlassPreferences() { if (m_dirtyKeys) writeNow(); }
+void GlassPreferences::reloadFromDisk() {
+    QSettings& s = *m_settings;
+    s.sync(); // flush ours, reload theirs
+    // Re-arm the file watch: an atomic replace drops it.
+    const QString file = s.fileName();
+    if (!file.isEmpty() && !m_watcher->files().contains(file))
+        m_watcher->addPath(file);
+    // Keys with a pending local write keep the local value:
+    // it is the newer intent and the coalesced flush is about
+    // to persist it over whatever landed on disk meanwhile.
+    quint32 mask = 0;
+    if (!(m_dirtyKeys & 1)) {
+        const bool v = readBool(s, kDark, m_dark);
+        if (v != m_dark) { m_dark = v; mask |= 1; }
+    }
+    if (!(m_dirtyKeys & 2)) {
+        const QString v = normaliseAccent(
+            s.value(kAccent, m_accent).toString());
+        if (!v.isEmpty() && v != m_accent) {
+            m_accent = v; mask |= 2;
+        }
+    }
+    if (!(m_dirtyKeys & 4)) {
+        double v = s.value(kGlassAlpha, m_glassAlpha).toDouble();
+        if (std::isfinite(v)) {
+            v = qBound(0.0, v, 1.0);
+            if (!qFuzzyCompare(m_glassAlpha + 1.0, v + 1.0)) {
+                m_glassAlpha = v; mask |= 4;
+            }
+        }
+    }
+    if (!(m_dirtyKeys & 8)) {
+        const bool v = readBool(s, kReduceTransparency,
+                                m_reduceTransparency);
+        if (v != m_reduceTransparency) {
+            m_reduceTransparency = v; mask |= 8;
+        }
+    }
+    if (!(m_dirtyKeys & 16)) {
+        const bool v = readBool(s, kReduceMotion, m_reduceMotion);
+        if (v != m_reduceMotion) { m_reduceMotion = v; mask |= 16; }
+    }
+    if (!(m_dirtyKeys & 32)) {
+        const bool v = readBool(s, kIncreaseContrast,
+                                m_increaseContrast);
+        if (v != m_increaseContrast) {
+            m_increaseContrast = v; mask |= 32;
+        }
+    }
+    if (!mask)
+        return; // our own coalesced write echoing back
+    if (mask & 1) emit darkChanged();
+    if (mask & 2) emit accentChanged();
+    if (mask & 4) emit glassAlphaChanged();
+    if (mask & 8) emit reduceTransparencyChanged();
+    if (mask & 16) emit reduceMotionChanged();
+    if (mask & 32) emit increaseContrastChanged();
+    emit changed();
+}
 // Slider drags (glassAlpha) fire setters per tick; writing QSettings
 // to disk each tick stalls input. Coalesce to one write 250 ms after
 // the last change; changed() still emits immediately for live repaint.
@@ -128,6 +221,9 @@ void GlassPreferences::writeNow() {
     // buffer it, so other processes (shell vs apps) keep reading
     // the old appearance until this process exits.
     s.sync();
+    const QFileInfo fi(s.fileName());
+    m_fileMtimeMs = fi.lastModified().toMSecsSinceEpoch();
+    m_fileSize = fi.size();
 }
 void GlassPreferences::setDark(bool v) { if (m_dark != v) { m_dark = v; save(1); } }
 void GlassPreferences::setAccent(const QString& v) {

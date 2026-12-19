@@ -49,7 +49,8 @@ Item {
         // Model replaced under an open menu: a stale index past
         // the new end highlighted nothing and Enter was dead.
         if (root.currentIndex >= (Array.isArray(root.model)
-                                  ? root.model.length : 0))
+                                  ? root.model.length : 0)
+                || root.currentIndex < -1)
             root.currentIndex = -1
     }
     readonly property bool hasGlyph: root._metrics.hasGlyph
@@ -82,7 +83,8 @@ Item {
             if (!e.label) continue
             labelled = true
             const labelText = String(e.label)
-            firsts[i] = labelText.charAt(0).toLowerCase()
+            // Leading-space labels never type-selected.
+            firsts[i] = labelText.trim().charAt(0).toLowerCase()
             let need = 26 + labelText.length * 7.2 + 16
             const tail = e.shortcut !== undefined ? String(e.shortcut)
                        : (e.enabled === false && e.why !== undefined
@@ -301,6 +303,12 @@ Item {
                         ? String(row._md.label) : ""
                     readonly property bool _danger: !!row._md.danger
                     readonly property bool _checked: !!row._md.checked
+                    // Unchecked-but-checkable rows reported
+                    // checkable:false to AT (only checked
+                    // rows did), so the toggle state was
+                    // invisible until it was on.
+                    readonly property bool _checkable:
+                        row._md.checked !== undefined
                     readonly property string _glyph:
                         row._md.glyph !== undefined
                         ? String(row._md.glyph) : ""
@@ -405,14 +413,21 @@ Item {
                         // (the click-away catcher only sees wheel
                         // outside the panel; tall menus need this).
                         onWheel: wheel => {
-                            root.move(wheel.angleDelta.y > 0 ? -1 : 1)
+                            // Trackpads report pixelDelta with
+                            // angleDelta 0: that read as "down"
+                            // on every jitter event.
+                            var d = wheel.angleDelta.y !== 0
+                                  ? wheel.angleDelta.y
+                                  : wheel.pixelDelta.y
+                            if (d !== 0)
+                                root.move(d > 0 ? -1 : 1)
                             wheel.accepted = true
                         }
                     }
                     Accessible.role: Accessible.MenuItem
                     Accessible.name: row._label
                     Accessible.ignored: row._sep
-                    Accessible.checkable: row._checked
+                    Accessible.checkable: row._checkable
                     Accessible.checked: row._checked
                     Accessible.onPressAction: root.activate(row.index)
                 }

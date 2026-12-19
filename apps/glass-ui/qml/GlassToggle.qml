@@ -32,7 +32,10 @@ Rectangle {
                                          : qsTr("Toggle")
     Accessible.checked: toggle.on
     Accessible.focusable: toggle.enabled
-    Accessible.onPressAction: if (toggle.enabled) toggle._commit(!toggle.on)
+    Accessible.onPressAction: if (toggle.enabled) {
+        toggle._velX = 0 // stale drag flick must not spring it
+        toggle._commit(!toggle.on)
+    }
     // Disabling mid-drag/focus: cancel cleanly, never commit, ring off.
     onEnabledChanged: if (!toggle.enabled) {
         toggle._dragging = false
@@ -192,6 +195,7 @@ Rectangle {
         if (!toggle.enabled || event.isAutoRepeat) return
         if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
                 || event.key === Qt.Key_Enter) {
+            toggle._velX = 0
             toggle._commit(!toggle.on); event.accepted = true
         }
     }

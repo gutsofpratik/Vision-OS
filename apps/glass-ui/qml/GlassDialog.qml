@@ -20,6 +20,11 @@ Item {
     property string title: ""
     property string message: ""
     property string glyph: ""
+    // Drawn Phosphor glyph for the disc (GlassIcon name);
+    // wins over the text glyph when set. Alert/About used
+    // unicode "!" / "◉" text, which renders per-font.
+    property string icon: ""
+    readonly property bool _hasIcon: root.icon.length > 0
     property string confirmLabel: qsTr("OK")
     property string cancelLabel: qsTr("Cancel")
     property bool showCancel: true
@@ -30,6 +35,7 @@ Item {
     readonly property bool shown: _shown
     property bool _shown: false
     readonly property bool _hasGlyph: root.glyph.length > 0
+                                      || root._hasIcon
     readonly property bool _hasTitle: root.title.length > 0
     readonly property bool _hasMessage: root.message.length > 0
     signal confirmed(); signal cancelled()
@@ -46,9 +52,14 @@ Item {
 
     property var _returnFocus: null
     function open() {
-        if (!root._shown && Window.window)
+        // Re-open while shown must not steal focus back to
+        // Confirm from a user who tabbed to Cancel.
+        const wasShown = root._shown
+        if (!wasShown && Window.window)
             root._returnFocus = Window.window.activeFocusItem
         root._shown = true
+        if (wasShown)
+            return
         // Loader activation is synchronous; focus confirm now, with a
         // callLater fallback if the item lands a frame later.
         if (dialogLoader.item)
@@ -159,9 +170,19 @@ Item {
                             color: root.destructive ? Theme.dangerFill
                                                     : Theme.accent
                             border.color: Theme.hairline; border.width: 1
-                            Text { x: (parent.width - width) / 2
+                            GlassIcon { visible: root._hasIcon
+                                   x: (parent.width - 28) / 2
+                                   y: (parent.height - 28) / 2
+                                   width: 28; height: 28
+                                   name: root._hasIcon ? root.icon : ""
+                                   weight: "fill"
+                                   color: root.destructive ? "white"
+                                                           : Theme.accentInk }
+                            Text { visible: !root._hasIcon
+                                   x: (parent.width - width) / 2
                                    y: (parent.height - height) / 2
-                                   text: root._hasGlyph ? root.glyph : ""
+                                   text: !root._hasIcon && root._hasGlyph
+                                         ? root.glyph : ""
                                    // accentInk: white vanished on a
                                    // pale-yellow accent disc.
                                    color: root.destructive ? "white"

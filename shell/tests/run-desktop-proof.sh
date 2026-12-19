@@ -214,12 +214,28 @@ EOF
         echo "$b 1.0 $b.qml"
     done
 } > "$work/GlassShell/qmldir"
+cat > "$work/GlassUI/Prefs.qml" <<'EOF'
+pragma Singleton
+import QtQuick
+// Theme mirrors Prefs live; the proof has no C++ backend, so
+// stub the values (dark Clear defaults, variant flips Theme
+// itself in desktop-proof.qml).
+QtObject {
+    property bool dark: true
+    property string accent: "#0a84ff"
+    property real glassAlpha: 0.2
+    property bool reduceTransparency: false
+    property bool increaseContrast: false
+    property bool reduceMotion: false
+}
+EOF
 {
     echo "module GlassUI"
     echo "singleton Theme 1.0 Theme.qml"
+    echo "singleton Prefs 1.0 Prefs.qml"
     for f in "$work"/GlassUI/*.qml; do
         b=$(basename "$f" .qml)
-        [ "$b" = Theme ] && continue
+        case "$b" in Theme|Prefs) continue;; esac
         echo "$b 1.0 $b.qml"
     done
 } > "$work/GlassUI/qmldir"

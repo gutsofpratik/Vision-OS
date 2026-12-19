@@ -488,6 +488,18 @@ Rectangle {
         }
         return false
     }
+    function _selectEdge(dir) {
+        // Home/End landed on a null/valueless first/last
+        // option and _select refused, so the key did nothing
+        // even with valid options beyond it (_step precedent).
+        for (var i = dir > 0 ? 0 : seg._count - 1;
+             i >= 0 && i < seg._count; i += dir) {
+            var opt = seg.options[i]
+            if (opt && opt.value !== undefined)
+                return seg._select(i)
+        }
+        return false
+    }
     // One key handler (was five).
     Keys.onPressed: event => {
         if (!seg.enabled) return // focus can outlive enabled;
@@ -501,9 +513,9 @@ Rectangle {
         else if (event.key === Qt.Key_Right || event.key === Qt.Key_Down)
             handled = seg._step(1)
         else if (event.key === Qt.Key_Home)
-            handled = seg._select(0)
+            handled = seg._selectEdge(1)
         else if (event.key === Qt.Key_End)
-            handled = seg._select(seg._count - 1)
+            handled = seg._selectEdge(-1)
         else
             return
         if (handled) event.accepted = true

@@ -5,5 +5,5 @@ import QtQuick
 // confirmed()/cancelled(), open()/close(). Kept as its own type so
 // call sites read as intent (alert vs generic dialog).
 GlassDialog {
-    glyph: "!"
+    icon: "warning"
 }

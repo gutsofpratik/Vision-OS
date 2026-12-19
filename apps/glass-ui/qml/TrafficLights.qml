@@ -35,6 +35,8 @@ Row {
     property bool fullScreenEnabled: !root.win
                                      || root.win.resizable !== false
     function activate(index) {
+        if (index < 0 || index > 2)
+            return // any other index used to toggle maximise
         if (index === 2 && !root.zoomEnabled)
             return // inert disc, every entry path (keys/a11y too)
         if (root.autoWindowActions && root.win) {
@@ -122,9 +124,11 @@ Row {
     }
 
     Repeater {
-        model: [{ c: "#e5484d", g: "×", name: qsTr("Close") },
-                { c: "#e8b93e", g: "−", name: qsTr("Minimise") },
-                { c: "#46b96a", g: "+", name: qsTr("Maximise") }]
+        // Drawn Phosphor glyphs, not unicode text (×/−/+
+        // rendered per-font, off-centre at 9px).
+        model: [{ c: "#e5484d", g: "x", name: qsTr("Close") },
+                { c: "#e8b93e", g: "minus", name: qsTr("Minimise") },
+                { c: "#46b96a", g: "plus", name: qsTr("Maximise") }]
         delegate: Rectangle {
             id: dot
             required property var modelData
@@ -172,12 +176,10 @@ Row {
                         visible: dot.activeFocus && dot.dotEnabled
                         radius: 9; color: "transparent"
                         border.width: 2; border.color: Theme.accentText }
-            Text { x: (12 - width) / 2; y: (12 - height) / 2
+            GlassIcon { x: 2; y: 2; width: 8; height: 8
                    visible: dot._glyphOn
-                   text: dot._glyphOn ? dot._g : ""
-                   color: Qt.rgba(0, 0, 0, 0.55)
-                   font.family: Theme.font; font.pixelSize: 9
-                   font.bold: true }
+                   name: dot._glyphOn ? dot._g : ""
+                   color: Qt.rgba(0, 0, 0, 0.55) }
             MouseArea { id: area; width: 12; height: 12 // no hoverEnabled: containsMouse unused, cluster HoverHandler owns hover
                 enabled: dot.dotEnabled
                 property bool menuOpened: false
@@ -267,7 +269,12 @@ Row {
         Behavior on opacity { NumberAnimation {
             duration: Theme.fadeMs } }
         width: tipText.implicitWidth + 20; height: 24; radius: 12
-        x: root.x + Math.max(-2, root._tipCentre - width / 2)
+        // Clamp both ends: a cluster near the right edge (or a
+        // long localised name) pushed the pill off-window.
+        x: root.x + Math.max(-2, Math.min(
+            root._tipCentre - width / 2,
+            (root.parent ? root.parent.width : root.width)
+                - root.x - width + 2))
         y: root.y + root.height + 6
         color: Theme.panelColor
         border.color: Theme.hairline; border.width: 1

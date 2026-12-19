@@ -3,13 +3,16 @@
 #include <QtQml/qqmlregistration.h>
 #include <QString>
 #include <memory>
+class QFileSystemWatcher;
 class QSettings;
 class QTimer;
 // Persisted appearance preferences shared by shell + apps.
 // Storage: QSettings("GlassOS", "glass-ui") -> ~/.config/GlassOS/glass-ui.conf
-// TODO(arch): live cross-process propagation (D-Bus signal) so changing
-// accent/glass in Settings repaints running apps; today each process
-// reads at startup. Labelled honestly, not faked.
+// Live cross-process propagation: a QFileSystemWatcher on the
+// conf file reloads values another process (Settings) wrote and
+// emits the per-property NOTIFYs, so running apps repaint their
+// appearance without a restart. Theme.qml mirrors Prefs via
+// Connections, so no per-app wiring is needed.
 class GlassPreferences : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Prefs)
@@ -47,10 +50,20 @@ signals:
 private:
     void save(quint32 keyBit); // coalesced: schedules writeNow()
     void writeNow();
+    void reloadFromDisk(); // external write: adopt + notify
+    void queueReload();    // stamp-gated debounce entry
     // One QSettings for the singleton's life: constructing it per
     // coalesced flush re-resolved the config path/registry each time.
     std::unique_ptr<QSettings> m_settings;
+    QFileSystemWatcher* m_watcher = nullptr;
     QTimer* m_saveTimer = nullptr;
+    QTimer* m_watchTimer = nullptr; // debounce external writes
+    // Last seen conf stamp: the watched directory also holds
+    // the shell's glass-rects/marker files, rewritten on every
+    // overlay toggle -- unrelated directory events must not
+    // reload prefs each time.
+    qint64 m_fileMtimeMs = -1;
+    qint64 m_fileSize = -1;
     quint32 m_dirtyKeys = 0; // bitmask: write only changed keys
     bool m_dark = true;
     QString m_accent = QStringLiteral("#0a84ff"); // blue ON (Pratik, Dec 16)

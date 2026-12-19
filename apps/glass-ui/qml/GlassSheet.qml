@@ -27,10 +27,13 @@ Item {
         Math.min(Math.max(240, isFinite(root.sheetWidth)
                                ? root.sheetWidth : 460),
                  Math.max(0, root.width - 32)))
+    // Short window: root.height - toolbar - 24 goes negative
+    // and Math.min carried it into a negative panel height.
     readonly property real _panelH: Math.max(0,
         Math.min(isFinite(root.sheetHeight)
                      ? Math.max(0, root.sheetHeight) : 300,
-                 root.height - Theme.toolbarHeight - 24))
+                 Math.max(0, root.height
+                             - Theme.toolbarHeight - 24)))
     signal cancelled()
     // Shared alive gate: visible, backdrop Loader and the square
     // strip each re-ran shown/opacity per slide frame.
@@ -93,6 +96,7 @@ Item {
         y: root._shown || Theme.reduceMotion ? Theme.toolbarHeight - 6
                         : Theme.toolbarHeight - height - 12
         radius: Theme.radiusSheet
+        clip: true // caller content must not spill the corners
         color: root.panelColor
         border.color: Theme.hairline; border.width: 1
         opacity: root._shown ? 1 : 0
