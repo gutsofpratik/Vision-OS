@@ -344,12 +344,15 @@ Window {
         gradient: Gradient { GradientStop { position: 0; color: Theme.windowBodyTop }
             GradientStop { position: 0.18; color: Theme.windowBody }
             GradientStop { position: 1; color: Theme.windowBody } } }
-    Rectangle { anchors.fill: parent; z: -9
-        visible: !Theme.reduceTransparency
-        radius: win.chromeActive ? Theme.windowRadius : 0
-        gradient: Gradient { orientation: Gradient.Horizontal
-            GradientStop { position: 0; color: Theme.windowSheen }
-            GradientStop { position: 0.45; color: "transparent" } } }
+    // Sheen exists only with transparency on (Loader destroys it
+    // under Reduce Transparency instead of an invisible gradient).
+    Loader { anchors.fill: parent; z: -9
+        active: !Theme.reduceTransparency
+        sourceComponent: Rectangle {
+            radius: win.chromeActive ? Theme.windowRadius : 0
+            gradient: Gradient { orientation: Gradient.Horizontal
+                GradientStop { position: 0; color: Theme.windowSheen }
+                GradientStop { position: 0.45; color: "transparent" } } } }
     // --- Rounded corners + hairline + inner shade (normal state) -------
     Rectangle {
         anchors.fill: parent; z: 99990; color: "transparent"
@@ -361,22 +364,26 @@ Window {
     }
     // Inner-edge shade: gradient strips just inside each edge give the
     // window depth against the wallpaper without a compositor shadow.
-    Rectangle { anchors.left: parent.left; anchors.right: parent.right
-                anchors.top: parent.top; height: 10; z: 99989
-                radius: Theme.windowRadius
-                visible: win.chromeActive
-                gradient: Gradient { GradientStop { position: 0
-                                        color: Theme.windowShade }
-                                     GradientStop { position: 1
-                                        color: "transparent" } } }
-    Rectangle { anchors.left: parent.left; anchors.right: parent.right
-                anchors.bottom: parent.bottom; height: 14; z: 99989
-                radius: Theme.windowRadius
-                visible: win.chromeActive
-                gradient: Gradient { GradientStop { position: 0
-                                        color: "transparent" }
-                                     GradientStop { position: 1
-                                        color: Theme.windowShade } } }
+    // Shade strips only in normal chrome state: maximised/fullscreen
+    // windows destroy both instead of keeping invisible gradients.
+    Loader { anchors.fill: parent; z: 99989
+        active: win.chromeActive
+        sourceComponent: Item {
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right
+                        anchors.top: parent.top; height: 10
+                        radius: Theme.windowRadius
+                        gradient: Gradient { GradientStop { position: 0
+                                                color: Theme.windowShade }
+                                             GradientStop { position: 1
+                                                color: "transparent" } } }
+            Rectangle { anchors.left: parent.left; anchors.right: parent.right
+                        anchors.bottom: parent.bottom; height: 14
+                        radius: Theme.windowRadius
+                        gradient: Gradient { GradientStop { position: 0
+                                                color: "transparent" }
+                                             GradientStop { position: 1
+                                                color: Theme.windowShade } } }
+        } }
 
     // --- Fullscreen edge reveal -----------------------------------------
     MouseArea { anchors.top: parent.top; anchors.left: parent.left
@@ -391,21 +398,30 @@ Window {
                 onEntered: { win.edgeRevealRequested("bottom")
                              hint.show(qsTr("Dock — Esc or F11 exits full screen")) }
                 onExited: { win.edgeRevealEnded("bottom"); hint.hide() } }
-    Rectangle {
+    // Hint pill built only in fullscreen (its only use): normal
+    // windows carry no pill/Text/Timer at all.
+    Loader {
         id: hint
-        property string label: ""
-        function show(t) { hint.label = t; hint.opacity = 1; hintTimer.restart() }
-        function hide() { hintTimer.stop(); hint.opacity = 0 }
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top; anchors.topMargin: 10
-        width: hintText.implicitWidth + 28; height: 30; radius: 15; z: 99996
-        color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
-        opacity: 0
-        Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-        Text { id: hintText; anchors.centerIn: parent; text: hint.label
-               color: Theme.text; font.family: Theme.font
-               font.pixelSize: Theme.fontSize }
-        Timer { id: hintTimer; interval: 1600; onTriggered: hint.opacity = 0 }
+        anchors.top: parent.top; anchors.topMargin: 10; z: 99996
+        active: win.isFullScreen
+        function show(t) { if (hint.item) hint.item.show(t) }
+        function hide() { if (hint.item) hint.item.hide() }
+        sourceComponent: Rectangle {
+            property string label: ""
+            function show(t) { label = t; opacity = 1; hintTimer.restart() }
+            function hide() { hintTimer.stop(); opacity = 0 }
+            width: hintText.implicitWidth + 28; height: 30; radius: 15
+            color: Theme.glassStrong; border.color: Theme.hairline
+            border.width: 1
+            opacity: 0
+            Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
+            Text { id: hintText; anchors.centerIn: parent; text: parent.label
+                   color: Theme.text; font.family: Theme.font
+                   font.pixelSize: Theme.fontSize }
+            Timer { id: hintTimer; interval: 1600
+                    onTriggered: parent.opacity = 0 }
+        }
     }
 
     // --- Injected Glass custom controls (back/undo/redo) -------------
@@ -414,11 +430,14 @@ Window {
     // capsule (Team7 polish8: top-right collided with every app's
     // toolbar-right buttons, e.g. Mail Drafts/Compose/Account).
     // Apps opt out with glassControls:false.
-    Rectangle {
-        visible: win.glassControls && (win.canBack || win.canUndo || win.canRedo)
+    // Capsule (3 Canvas icons + Repeater) built only when the app
+    // actually declares back/undo/redo; most windows never pay for it.
+    Loader {
+        active: win.glassControls && (win.canBack || win.canUndo || win.canRedo)
         anchors.right: parent.right; anchors.rightMargin: 14
-        anchors.bottom: parent.bottom; anchors.bottomMargin: 14
-        width: controlsRow.implicitWidth + 12; height: 32; radius: 16; z: 9995
+        anchors.bottom: parent.bottom; anchors.bottomMargin: 14; z: 9995
+        sourceComponent: Rectangle {
+        width: controlsRow.implicitWidth + 12; height: 32; radius: 16
         color: Theme.glassStrong; border.color: Theme.hairline; border.width: 1
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
                     anchors.left: parent.left; anchors.right: parent.right
@@ -461,6 +480,7 @@ Window {
                     Accessible.onPressAction: if (on) activate()
                 }
             }
+        }
         }
     }
 

@@ -27,6 +27,7 @@ Item {
         antialiasing: true
         transformOrigin: Item.Center
         onPaint: {
+            _paintedSig = chev.color + "|" + width + "x" + height
             var ctx = getContext("2d")
             ctx.reset()
             ctx.strokeStyle = chev.color
@@ -41,7 +42,11 @@ Item {
         }
         renderStrategy: Canvas.Cooperative
         property bool _queued: false
+        property string _paintedSig: ""
         function _repaint() {
+            if (_paintedSig !== ""
+                    && _paintedSig === chev.color + "|" + width + "x" + height)
+                return
             if (_queued || !visible || width <= 0 || height <= 0) return
             _queued = true
             Qt.callLater(function() { _queued = false

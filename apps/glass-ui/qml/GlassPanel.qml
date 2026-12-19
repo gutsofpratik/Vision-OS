@@ -34,7 +34,7 @@ Rectangle {
                 anchors.leftMargin: Math.max(Theme.specularInset, root.radius)
                 anchors.rightMargin: Math.max(Theme.specularInset, root.radius)
                 height: Theme.hairlineWidth
-                visible: !Theme.reduceTransparency; z: 999
+                z: 999
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: "transparent" }
@@ -48,7 +48,7 @@ Rectangle {
                 anchors.leftMargin: Math.max(Theme.specularInset, root.radius)
                 anchors.rightMargin: Math.max(Theme.specularInset, root.radius)
                 height: Theme.hairlineWidth
-                visible: !Theme.reduceTransparency; z: 999
+                z: 999
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
                     GradientStop { position: 0.0; color: "transparent" }
