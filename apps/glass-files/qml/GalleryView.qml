@@ -84,9 +84,24 @@ Item {
         selectedRows = rows; selectionChanged(rows)
     }
     GridView {
+        id: grid
         anchors.fill: parent; anchors.margins: 20; clip: true
         cellWidth: 152; cellHeight: 138
         model: root.model; interactive: !root.dragging
+        // Finder Group by headers ("" label = ungrouped, no header).
+        section.property: "groupLabel"
+        section.criteria: ViewSection.FullString
+        section.delegate: Item {
+            required property string section
+            width: grid.width
+            height: section.length > 0 ? 30 : 0
+            visible: section.length > 0
+            Text { anchors.left: parent.left; anchors.leftMargin: 4
+                anchors.bottom: parent.bottom; anchors.bottomMargin: 6
+                text: parent.section; color: Theme.muted
+                font.family: Theme.font; font.pixelSize: Theme.subhead
+                font.weight: Font.DemiBold }
+        }
         delegate: Rectangle {
             id: cell
             required property int index
