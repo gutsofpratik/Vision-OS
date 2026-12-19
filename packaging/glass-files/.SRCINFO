@@ -1,4 +1,4 @@
-pkgbase = 
+pkgbase = glass-files
 	pkgdesc = Vision OS Files: Finder-like file manager
 	pkgver = 0.1.0
 	pkgrel = 8
@@ -15,4 +15,4 @@ pkgbase =
 	depends = tar
 	depends = udisks2
 
-pkgname = 
+pkgname = glass-files
