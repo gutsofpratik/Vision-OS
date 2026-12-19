@@ -3,12 +3,13 @@
 # Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-store
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Vision OS Store: Install apps with a pre-install dry run"
 arch=('x86_64')
 url="https://trykrafto.xyz"
 license=('GPL-3.0-or-later')
-depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'flatpak' 'zlib')  # CMake find_package(ZLIB)
+# nmcli metered check, snapper pre-update snapshot
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'flatpak' 'zlib' 'networkmanager' 'snapper')  # CMake find_package(ZLIB)
 makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
