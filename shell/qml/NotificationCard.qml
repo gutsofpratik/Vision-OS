@@ -89,6 +89,43 @@ Rectangle {
         ? (root.captionClassic ? "#ffffff" : Theme.focusRing)
         : Theme.hairline
     border.width: root.activeFocus ? 2 : 1
+    // Liquid Glass card material (same tokens as GlassPanel):
+    // top light falloff, inner glow, fading specular/bottom rims.
+    // Classic/Transparent caption styles and Reduce Transparency
+    // stay flat by design.
+    Rectangle { anchors.fill: parent; anchors.margins: 1
+        visible: !root.captionClassic
+                 && Theme.captionStyle !== "Transparent background"
+                 && !Theme.reduceTransparency
+        radius: Math.max(0, root.radius - 1)
+        gradient: Gradient {
+            GradientStop { position: 0.0
+                color: Theme.glassSheenTop }
+            GradientStop { position: 0.4; color: "transparent" }
+            GradientStop { position: 1.0
+                color: Theme.glassShadeBottom }
+        } }
+    Rectangle { anchors.fill: parent; anchors.margins: 1
+        visible: !root.captionClassic
+                 && Theme.captionStyle !== "Transparent background"
+                 && !Theme.reduceTransparency
+        radius: Math.max(0, root.radius - 1)
+        color: "transparent"
+        border.width: 1; border.color: Theme.innerGlow }
+    Rectangle { anchors.top: parent.top; anchors.topMargin: 1
+        anchors.left: parent.left; anchors.leftMargin: root.radius
+        anchors.right: parent.right; anchors.rightMargin: root.radius
+        height: 1
+        visible: !root.captionClassic
+                 && Theme.captionStyle !== "Transparent background"
+                 && !Theme.reduceTransparency
+        gradient: Gradient {
+            orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: "transparent" }
+            GradientStop { position: 0.18; color: Theme.specular }
+            GradientStop { position: 0.82; color: Theme.specular }
+            GradientStop { position: 1.0; color: "transparent" }
+        } }
     implicitHeight: content.implicitHeight + 24
     // Dwell control (Theme, live): the pills dwell, the card body
     // did not. Resting 1.2 s runs the same cardClicked() as
