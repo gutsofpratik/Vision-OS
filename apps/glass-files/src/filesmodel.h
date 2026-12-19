@@ -286,6 +286,9 @@ private:
     // tag edit) without a reload: selection remaps via the
     // entriesWillReorder/entriesReordered pair.
     void resortInPlace();
+    // Recents: stable group-order-only sort, recency kept within
+    // each group (used by reload and by resortInPlace).
+    void sortByGroupOnly();
     mutable QHash<QString, QString> m_tagGroupCache;
     // isDir: folders (and aliases) keep their whole name when
     // uniquified ("v1.2" -> "v1.2 2", never "v1 2.2").
