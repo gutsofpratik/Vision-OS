@@ -629,6 +629,13 @@ Window {
         if (win.mode === "controls") return "No controls match “" + win.term + "”"
         return "No results for “" + win.term + "”"
     }
+    // Keyboard route to the prefix chips: Tab from the field
+    // cycles results first, then lands here (see onTabNavigate);
+    // the chip endpoint handlers wrap back to the field.
+    function focusChip(index) {
+        var chip = chipRepeater.itemAt(index)
+        if (chip) chip.forceActiveFocus()
+    }
     function launchSettings() {
         var entry = win.hasApp("glass-settings")
         var ok = entry ? Apps.launch(entry.index) : Apps.launchExec("glass-settings")
@@ -765,33 +772,120 @@ Window {
                                             ListView.Contain)
                 }
                 onTabNavigate: dir => {
-                    if (win.results.length === 0) return
-                    list.currentIndex = (list.currentIndex + dir
-                        + win.results.length) % win.results.length
+                    // One Tab cycle under Keyboard navigation:
+                    // results, then the prefix chips, then back
+                    // to the field (the chips' endpoint handlers
+                    // reset the selection to the far end, so the
+                    // cycle restarts). Typing never leaves the
+                    // field until Tab; arrows still move the
+                    // selection directly. With no results Tab
+                    // goes straight to the chips instead of
+                    // doing nothing.
+                    var next = list.currentIndex + dir
+                    if (win.results.length === 0 || next < 0
+                            || next >= win.results.length) {
+                        win.focusChip(dir > 0 ? 0
+                            : chipRepeater.count - 1)
+                        return }
+                    list.currentIndex = next
                     list.positionViewAtIndex(list.currentIndex,
                                             ListView.Contain)
                 }
                 onEscapePressed: ShellState.closeOverlays() }
-            // Prefix grammar chips: tap inserts the prefix (discoverable,
-            // no forced dialog). Active chip = current mode.
+            // Prefix grammar chips: tap inserts the prefix
+            // (discoverable, no forced dialog). Active chip =
+            // current mode. They were mouse/typing-only: now
+            // Tab-reachable under Keyboard navigation (the Tab
+            // cycle above lands here after the last result),
+            // Space/Return/keypad-Enter and Accessible press
+            // insert the same prefix through one activate(),
+            // and activation hands focus back to the field so
+            // typing continues with the term kept. Escape
+            // returns to the field; Escape there closes.
             Row { id: chipRow; spacing: 6
-                Repeater { model: [
-                        { label: "All", prefix: "", mode: "" },
-                        { label: "> Actions", prefix: "> ", mode: "actions" },
-                        { label: "a: Apps", prefix: "a: ", mode: "apps" },
-                        { label: "f: Files", prefix: "f: ", mode: "files" },
-                        { label: "c: Controls", prefix: "c: ", mode: "controls" },
-                        { label: "= Calc", prefix: "= ", mode: "calc" } ]
+                Repeater { id: chipRepeater; model: [
+                        { label: "All", prefix: "", mode: "",
+                          name: "All results",
+                          desc: "Search everything. Removes the prefix." },
+                        { label: "> Actions", prefix: "> ", mode: "actions",
+                          name: "Actions only",
+                          desc: "Inserts the > prefix." },
+                        { label: "a: Apps", prefix: "a: ", mode: "apps",
+                          name: "Apps only",
+                          desc: "Inserts the a: prefix." },
+                        { label: "f: Files", prefix: "f: ", mode: "files",
+                          name: "Files only",
+                          desc: "Inserts the f: prefix." },
+                        { label: "c: Controls", prefix: "c: ", mode: "controls",
+                          name: "Controls only",
+                          desc: "Inserts the c: prefix." },
+                        { label: "= Calc", prefix: "= ", mode: "calc",
+                          name: "Calculator only",
+                          desc: "Inserts the = prefix." } ]
                     Rectangle { id: chip; required property var modelData
+                        required property int index
+                        readonly property bool active:
+                            win.mode === chip.modelData.mode
                         width: chipText.implicitWidth + 20; height: 26
                         radius: 13
-                        color: win.mode === chip.modelData.mode
+                        color: chip.active
                                ? Theme.accent
                                : chipHover.hovered ? Theme.cardHover
                                                    : Theme.card
-                        border.color: Theme.hairline; border.width: 1
+                        // Focus ring: white on the accent-filled
+                        // active chip (the ring token is the
+                        // accent, invisible there), focusRing
+                        // otherwise. Instant, no spring, so
+                        // Reduce Motion needs no gate here; the
+                        // press scale below is already gated.
+                        border.color: chip.activeFocus
+                            ? (chip.active ? "white"
+                                           : Theme.focusRing)
+                            : Theme.hairline
+                        border.width: chip.activeFocus ? 2 : 1
+                        activeFocusOnTab: Theme.keyboardNavigation
+                        function activate() {
+                            // Keep the typed term across modes.
+                            field.text = chip.modelData.prefix + win.term
+                            field.forceActiveFocus() }
+                        Accessible.role: Accessible.RadioButton
+                        Accessible.name: chip.modelData.name
+                        Accessible.description: chip.modelData.desc
+                        Accessible.checked: chip.active
+                        Accessible.onPressAction: chip.activate()
+                        Keys.onSpacePressed: chip.activate()
+                        Keys.onReturnPressed: chip.activate()
+                        Keys.onEnterPressed: chip.activate() // keypad
+                        Keys.onEscapePressed: event => {
+                            field.forceActiveFocus()
+                            event.accepted = true }
+                        // Tab walks the row natively; only the
+                        // endpoints wrap, back to the field with
+                        // the selection reset to the far end so
+                        // the result/chip cycle restarts cleanly.
+                        Keys.onTabPressed: event => {
+                            if (chip.index
+                                    >= chipRepeater.count - 1) {
+                                if (win.results.length > 0) {
+                                    list.currentIndex = 0
+                                    list.positionViewAtIndex(
+                                        0, ListView.Contain) }
+                                field.forceActiveFocus()
+                                event.accepted = true
+                            } else event.accepted = false }
+                        Keys.onBacktabPressed: event => {
+                            if (chip.index <= 0) {
+                                if (win.results.length > 0) {
+                                    list.currentIndex =
+                                        win.results.length - 1
+                                    list.positionViewAtIndex(
+                                        list.currentIndex,
+                                        ListView.Contain) }
+                                field.forceActiveFocus()
+                                event.accepted = true
+                            } else event.accepted = false }
                         scale: chipArea.pressed ? 0.94
-                               : win.mode === chip.modelData.mode ? 1.04 : 1.0
+                               : chip.active ? 1.04 : 1.0
                         Behavior on scale { enabled: !Theme.reduceMotion
                             SpringAnimation {
                             spring: Theme.springSnap
@@ -800,7 +894,7 @@ Window {
                             duration: Theme.fadeMs } }
                         Text { id: chipText; anchors.centerIn: parent
                                text: chip.modelData.label
-                               color: win.mode === chip.modelData.mode
+                               color: chip.active
                                       ? "white" : Theme.text
                                font.family: Theme.font; font.pixelSize: Theme.subhead
                                // Always bold: toggling weight resized
@@ -808,10 +902,7 @@ Window {
                                font.bold: true }
                         HoverHandler { id: chipHover }
                         MouseArea { id: chipArea; anchors.fill: parent
-                            onClicked: {
-                                // Keep the typed term across modes.
-                                field.text = chip.modelData.prefix + win.term
-                                field.forceActiveFocus() } } } }
+                            onClicked: chip.activate() } } }
             }
             Item { width: parent.width
                    height: parent.height - field.height - chipRow.height - 44
