@@ -512,3 +512,24 @@ Notification urgency now uses Theme.danger instead of a second
 red. Verified: brace balance 23 QML files, no pressed-scale
 literals left. Not verified: qmllint/compositor look (no Qt6
 tool in sandbox) -- owed on Arch/VM.
+Shell polishing 3 (Dec 19, 2026): menu bar is now a clear glass
+strip (Theme.menuBarGlass, fill alpha 0.18 dark / 0.32 light,
+near-opaque under Reduce Transparency / Increase Contrast,
+wallpaper tint applies) instead of the dark chrome slab the
+research sampled; bottom hairline + top specular kept. Real
+fix: menu-bar Redo was gated on canUndo (research-flagged) --
+FocusedApp gains a canRedo property and a redo-aware
+SetFocusedApp overload (7-arg; the 6-arg form stays for older
+glass-ui senders and mirrors canUndo), Redo colour/enabled/
+dwell/Accessible all read canRedo, and the custom-controls
+capsule shows when only redo is available. Glass-ui sender
+still needs to pass win.canRedo (outside shell scope).
+Tokens: ToggleTile press reads Theme.pressScale and
+BannerToasts stack-height reads panelInMs (holdMs/holdResetMs
+and Dock letter size landed in a parallel chunk). Verified:
+brace balance 23 QML files, no hold literals left, naming law
+intact (menu bar Vision only, lock zero Vision text). Not
+verified here: qmllint/CMake/compositor look (no Qt6 tool in
+sandbox) -- menu-bar legibility over bright wallpaper and the
+canRedo D-Bus overload are owed on Arch/VM, Pratik's screen
+is the verdict.
