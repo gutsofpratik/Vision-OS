@@ -147,6 +147,37 @@ int main(int argc, char** argv) {
               "moved place keeps its forecast data");
     }
 
+    // Nicknames: set/trim/cap/clear, geocoded name preserved,
+    // displayName falls back, no-op and invalid rejected.
+    {
+        QVariantList p = places({"Pune", "Mumbai"});
+        check(displayName(p.at(0).toMap()) == QStringLiteral("Pune"),
+              "displayName is the geocoded name by default");
+        check(renamePlace(p, 0, QStringLiteral("  Home  ")),
+              "rename accepted");
+        check(displayName(p.at(0).toMap()) == QStringLiteral("Home"),
+              "nickname trimmed and shown");
+        check(p.at(0).toMap().value(QStringLiteral("name")).toString()
+                  == QStringLiteral("Pune"),
+              "geocoded name preserved under nickname");
+        check(!renamePlace(p, 0, QStringLiteral("Home")),
+              "unchanged nickname is a no-op");
+        check(!renamePlace(p, 5, QStringLiteral("X")),
+              "out-of-range rename rejected");
+        check(renamePlace(p, 1, QString(60, QLatin1Char('x'))),
+              "long nickname accepted");
+        check(displayName(p.at(1).toMap()).size() == 40,
+              "nickname capped at 40 characters");
+        check(renamePlace(p, 0, QStringLiteral("   ")),
+              "blank nickname clears");
+        check(displayName(p.at(0).toMap()) == QStringLiteral("Pune")
+                  && !p.at(0).toMap().contains(
+                         QStringLiteral("nickname")),
+              "cleared nickname falls back and key is removed");
+        check(!renamePlace(p, 0, QString()),
+              "clearing an absent nickname is a no-op");
+    }
+
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);
     return failures ? 1 : 0;
