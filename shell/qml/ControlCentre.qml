@@ -170,7 +170,8 @@ Window {
         border.width: circ.activeFocus ? 2 : 1
         opacity: circ.available ? 1.0 : 0.55
         scale: circArea.pressed ? 0.94 : 1.0
-        Behavior on scale { SpringAnimation { spring: Theme.springSnap
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
         property real holdP: 0
         NumberAnimation { id: holdAnim; target: circ; property: "holdP"
@@ -181,16 +182,33 @@ Window {
         Accessible.role: circ.checkable ? Accessible.CheckBox
                                         : Accessible.Button
         Accessible.name: circ.name
-        Accessible.description: circ.description
+        Accessible.description: circ.holdable
+                && circ.description.indexOf("Hold") < 0
+            ? (circ.description !== "" ? circ.description + ". " : "")
+              + "Hold, or press Right when focused, for details."
+            : circ.description
         Accessible.checked: circ.on
-        activeFocusOnTab: circ.available && Theme.keyboardNavigation
+        Accessible.onPressAction: circ.clicked()
+        // Hold-for-detail must be keyboard-reachable too: an
+        // unavailable-but-holdable circle (Nearby, Mirroring)
+        // still takes focus, Space reports the honest status,
+        // and Right opens the detail the hold would (menu
+        // submenu grammar). Without this Hotspot had no
+        // keyboard route at all.
+        activeFocusOnTab: Theme.keyboardNavigation
+            && (circ.available || circ.holdable)
         Keys.onSpacePressed: circ.clicked()
         Keys.onReturnPressed: circ.clicked()
+        Keys.onEnterPressed: circ.clicked() // keypad Enter
+        Keys.onRightPressed: event => {
+            if (circ.holdable) circ.held()
+            else event.accepted = false }
         property color glyphColor: circ.on && circ.available ? "white"
             : (circ.available ? Theme.text : Theme.muted)
         Item { anchors.fill: parent
             scale: circ.on && circ.available ? 1.0 : 0.9
-            Behavior on scale { SpringAnimation { spring: Theme.springSnap
+            Behavior on scale { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
             SystemIcon { visible: circ.icon !== ""; name: circ.icon
                 anchors.centerIn: parent
@@ -243,7 +261,8 @@ Window {
         border.width: tile.activeFocus ? 2 : 1
         opacity: tile.available ? 1.0 : 0.62
         scale: tileArea.pressed ? 0.97 : 1.0
-        Behavior on scale { SpringAnimation { spring: Theme.springSnap
+        Behavior on scale { enabled: !Theme.reduceMotion
+            SpringAnimation { spring: Theme.springSnap
             damping: Theme.springDamping; epsilon: 0.002 } }
         property real holdP: 0
         NumberAnimation { id: tileHoldAnim; target: tile; property: "holdP"
@@ -253,18 +272,29 @@ Window {
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Accessible.role: Accessible.CheckBox
         Accessible.name: tile.label
-        Accessible.description: tile.subtitle
+        Accessible.description: tile.holdable
+            ? (tile.subtitle !== "" ? tile.subtitle + ". " : "")
+              + "Hold, or press Right when focused, for details."
+            : tile.subtitle
         Accessible.checked: tile.on
-        activeFocusOnTab: tile.available && Theme.keyboardNavigation
+        Accessible.onPressAction: tile.clicked()
+        // Same hold-for-detail keyboard route as CircleBtn.
+        activeFocusOnTab: Theme.keyboardNavigation
+            && (tile.available || tile.holdable)
         Keys.onSpacePressed: tile.clicked()
         Keys.onReturnPressed: tile.clicked()
+        Keys.onEnterPressed: tile.clicked() // keypad Enter
+        Keys.onRightPressed: event => {
+            if (tile.holdable) tile.held()
+            else event.accepted = false }
         Rectangle { id: circle; width: 42; height: 42; radius: 21
             anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
             color: tile.on && tile.available ? Theme.accent : Theme.off
             border.color: Theme.hairline; border.width: 1
             scale: tile.on && tile.available ? 1.0 : 0.92
-            Behavior on scale { SpringAnimation { spring: Theme.springSnap
+            Behavior on scale { enabled: !Theme.reduceMotion
+                SpringAnimation { spring: Theme.springSnap
                 damping: Theme.springDamping; epsilon: 0.002 } }
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             SystemIcon { anchors.centerIn: parent; name: tile.icon
@@ -393,7 +423,7 @@ Window {
                                     visible: win.showNearby
                                     glyph: "nearby"; holdable: true
                                         name: "Nearby sharing"
-                                    description: "Not available. Hold for Hotspot."
+                                    description: "Not available. Hold, or press Right when focused, for Hotspot."
                                     on: false; available: false
                                     onClicked: win.status =
                                         "Nearby sharing isn't available yet"
@@ -409,7 +439,9 @@ Window {
                             width: parent.width - leftTop.width - 10
                             height: leftTop.height
                             radius: 24; color: Theme.card
-                            border.color: Theme.hairline; border.width: 1
+                            border.color: nowPlaying.activeFocus
+                                ? Theme.focusRing : Theme.hairline
+                            border.width: nowPlaying.activeFocus ? 2 : 1
                             Accessible.role: Accessible.Button
                             Accessible.name: Mpris.available
                                 ? "Now Playing. " + (Mpris.title !== ""
@@ -418,9 +450,11 @@ Window {
                                       ? " by " + Mpris.artist : "")
                                   + ". " + Mpris.playbackStatus + "."
                                 : "Now Playing. Nothing playing. Open Music."
+                            Accessible.onPressAction: nowPlaying.activate()
                             activeFocusOnTab: Theme.keyboardNavigation
                             Keys.onSpacePressed: nowPlaying.activate()
                             Keys.onReturnPressed: nowPlaying.activate()
+                            Keys.onEnterPressed: nowPlaying.activate()
                             function activate() {
                                 if (Mpris.available) {
                                     if (Mpris.canPlayPause) Mpris.playPause()
@@ -480,6 +514,7 @@ Window {
                                                    && transport.usable
                                                    ? 0.88 : 1.0
                                             Behavior on scale {
+                                                enabled: !Theme.reduceMotion
                                                 SpringAnimation {
                                                     spring: Theme.springSnap
                                                     damping: Theme.springDamping
@@ -497,6 +532,41 @@ Window {
                                                 : Mpris.available
                                                   ? "Not available for this player"
                                                   : "Nothing playing"
+                                            // Keyboard/AT route to the
+                                            // same action (and the same
+                                            // honest status when the
+                                            // control is unusable);
+                                            // focusable even then so
+                                            // the reason is discoverable.
+                                            Accessible.onPressAction:
+                                                transport.activate()
+                                            activeFocusOnTab:
+                                                Theme.keyboardNavigation
+                                            Keys.onSpacePressed:
+                                                transport.activate()
+                                            Keys.onReturnPressed:
+                                                transport.activate()
+                                            Keys.onEnterPressed:
+                                                transport.activate()
+                                            function activate() {
+                                                if (!transport.usable) {
+                                                    win.status = Mpris.available
+                                                        ? "That control isn't available for this player"
+                                                        : "Nothing is playing"
+                                                } else if (transport.modelData
+                                                               === "prev")
+                                                    Mpris.previous()
+                                                else if (transport.modelData
+                                                             === "next")
+                                                    Mpris.next()
+                                                else Mpris.playPause() }
+                                            Rectangle {
+                                                anchors.fill: parent
+                                                anchors.margins: -3
+                                                radius: 8; color: "transparent"
+                                                visible: transport.activeFocus
+                                                border.color: Theme.focusRing
+                                                border.width: 2 }
                                             Glyph { anchors.centerIn: parent
                                                 kind: transport.modelData
                                                       === "play"
@@ -511,18 +581,8 @@ Window {
                                             MouseArea { id: transportArea
                                                 anchors.fill: parent
                                                 anchors.margins: -4
-                                                onClicked: {
-                                                    if (!transport.usable) {
-                                                        win.status = Mpris.available
-                                                            ? "That control isn't available for this player"
-                                                            : "Nothing is playing"
-                                                    } else if (transport.modelData
-                                                               === "prev")
-                                                        Mpris.previous()
-                                                    else if (transport.modelData
-                                                             === "next")
-                                                        Mpris.next()
-                                                    else Mpris.playPause() } } }
+                                                onClicked:
+                                                    transport.activate() } }
                                     }
                                 }
                             }
@@ -562,7 +622,7 @@ Window {
                             visible: win.showMirror
                             glyph: "mirror"; holdable: true
                             name: "Screen mirroring"
-                            description: "Not available. Hold for Screen Cast."
+                            description: "Not available. Hold, or press Right when focused, for Screen Cast."
                             on: false; available: false
                             onClicked: win.status =
                                 "Screen mirroring isn't available yet"
@@ -591,13 +651,21 @@ Window {
                             color: dispExpandHover.hovered ? Theme.cardHover : Theme.off
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } }
-                            border.color: Theme.hairline; border.width: 1
+                            border.color: activeFocus ? Theme.focusRing
+                                                      : Theme.hairline
+                            border.width: activeFocus ? 2 : 1
                             scale: dispExpandArea.pressed ? 0.9 : 1
-                            Behavior on scale { SpringAnimation {
+                            Behavior on scale { enabled: !Theme.reduceMotion
+                                SpringAnimation {
                                 spring: Theme.springSnap
                                 damping: Theme.springDamping; epsilon: 0.002 } }
                             Accessible.role: Accessible.Button
                             Accessible.name: "Display details"
+                            Accessible.onPressAction: win.view = "display"
+                            activeFocusOnTab: Theme.keyboardNavigation
+                            Keys.onSpacePressed: win.view = "display"
+                            Keys.onReturnPressed: win.view = "display"
+                            Keys.onEnterPressed: win.view = "display"
                             SystemIcon { anchors.centerIn: parent
                                 name: "chevron-down"; width: 13; height: 13
                                 color: Theme.muted }
@@ -644,13 +712,21 @@ Window {
                             color: sndExpandHover.hovered ? Theme.cardHover : Theme.off
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } }
-                            border.color: Theme.hairline; border.width: 1
+                            border.color: activeFocus ? Theme.focusRing
+                                                      : Theme.hairline
+                            border.width: activeFocus ? 2 : 1
                             scale: sndExpandArea.pressed ? 0.9 : 1
-                            Behavior on scale { SpringAnimation {
+                            Behavior on scale { enabled: !Theme.reduceMotion
+                                SpringAnimation {
                                 spring: Theme.springSnap
                                 damping: Theme.springDamping; epsilon: 0.002 } }
                             Accessible.role: Accessible.Button
                             Accessible.name: "Sound details"
+                            Accessible.onPressAction: win.view = "sound"
+                            activeFocusOnTab: Theme.keyboardNavigation
+                            Keys.onSpacePressed: win.view = "sound"
+                            Keys.onReturnPressed: win.view = "sound"
+                            Keys.onEnterPressed: win.view = "sound"
                             SystemIcon { anchors.centerIn: parent
                                 name: "chevron-down"; width: 13; height: 13
                                 color: Theme.muted }
@@ -740,16 +816,19 @@ Window {
                                                           : Theme.hairline
                         border.width: editBtn.activeFocus ? 2 : 1
                         scale: editArea.pressed ? 0.94 : 1.0
-                        Behavior on scale { SpringAnimation {
+                        Behavior on scale { enabled: !Theme.reduceMotion
+                            SpringAnimation {
                             spring: Theme.springSnap
                             damping: Theme.springDamping; epsilon: 0.002 } }
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
                         Accessible.role: Accessible.Button
                         Accessible.name: "Edit Controls"
+                        Accessible.onPressAction: win.view = "edit"
                         activeFocusOnTab: Theme.keyboardNavigation
                         Keys.onSpacePressed: win.view = "edit"
                         Keys.onReturnPressed: win.view = "edit"
+                        Keys.onEnterPressed: win.view = "edit"
                         Text { id: editText; anchors.centerIn: parent
                                text: "Edit Controls"; color: Theme.text
                                font.family: Theme.font; font.pixelSize: Theme.callout }
@@ -779,17 +858,20 @@ Window {
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } }
                             scale: backArea.pressed ? 0.9 : 1
-                            Behavior on scale { SpringAnimation {
+                            Behavior on scale { enabled: !Theme.reduceMotion
+                                SpringAnimation {
                                 spring: Theme.springSnap
                                 damping: Theme.springDamping; epsilon: 0.002 } }
                             Accessible.role: Accessible.Button
                             Accessible.name: "Back to Control Centre"
+                            Accessible.onPressAction: win.view = "main"
                             activeFocusOnTab: Theme.keyboardNavigation
                             border.color: activeFocus ? Theme.focusRing
                                                       : Theme.hairline
                             border.width: activeFocus ? 2 : 1
                             Keys.onSpacePressed: win.view = "main"
                             Keys.onReturnPressed: win.view = "main"
+                            Keys.onEnterPressed: win.view = "main"
                             SystemIcon { anchors.centerIn: parent
                                 name: "chevron-left"; width: 16; height: 16
                                 color: Theme.text }
