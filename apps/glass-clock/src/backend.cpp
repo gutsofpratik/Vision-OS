@@ -1,6 +1,7 @@
 #include "backend.h"
 #include "alarmstore.h"
 #include "timerrecents.h"
+#include "stopwatchstate.h"
 #include <QDBusConnection>
 #include <QDBusMessage>
 #include <QDateTime>
@@ -120,6 +121,15 @@ ClockBackend::ClockBackend(QObject* parent) : QObject(parent) {
         m_lastTimerSeconds = s0.value(QStringLiteral("lastTimerSeconds")).toInt();
         m_timerRecents = TimerRecents::sanitize(
             s0.value(QStringLiteral("timerRecents")).toList());
+        m_stopwatch = StopwatchState::sanitize(
+            s0.value(QStringLiteral("stopwatch")).toMap(),
+            double(QDateTime::currentMSecsSinceEpoch()));
+        if (!m_stopwatch.value(QStringLiteral("running")).toBool()
+                && m_stopwatch.value(QStringLiteral("elapsedMs"))
+                       .toDouble() <= 0
+                && m_stopwatch.value(QStringLiteral("laps"))
+                       .toList().isEmpty())
+            m_stopwatch.clear();
         // Migration: a pre-recents install only stored the last
         // duration. That timer really was started, so it becomes
         // the first (unlabelled) recent instead of vanishing.
@@ -175,6 +185,7 @@ void ClockBackend::persist() {
     settingsRecord[QStringLiteral("lastTimerSeconds")] = m_lastTimerSeconds;
     settingsRecord[QStringLiteral("timerSound")] = m_timerSound;
     settingsRecord[QStringLiteral("timerRecents")] = m_timerRecents;
+    settingsRecord[QStringLiteral("stopwatch")] = m_stopwatch;
     settingsRecord[QStringLiteral("alarmSound")] = m_alarmSound;
     settingsRecord[QStringLiteral("alarmVolume")] = m_alarmVolume;
     settingsRecord[QStringLiteral("wakeFromSuspend")] = m_wakeFromSuspend;
@@ -609,6 +620,21 @@ void ClockBackend::removeTimerRecent(int seconds, const QString& label) {
 void ClockBackend::clearTimerRecents() {
     if (m_timerRecents.isEmpty()) return;
     m_timerRecents.clear();
+    persist();
+}
+
+void ClockBackend::saveStopwatch(bool running, double elapsedMs,
+                                 double anchorMs, double lapStartMs,
+                                 const QVariantList& laps) {
+    QVariantMap next = StopwatchState::make(
+        running, elapsedMs, anchorMs, lapStartMs, laps,
+        double(QDateTime::currentMSecsSinceEpoch()));
+    if (!next.value(QStringLiteral("running")).toBool()
+            && next.value(QStringLiteral("elapsedMs")).toDouble() <= 0
+            && next.value(QStringLiteral("laps")).toList().isEmpty())
+        next.clear();
+    if (next == m_stopwatch) return;
+    m_stopwatch = next;
     persist();
 }
 void ClockBackend::saveTimerSound(const QString& sound) {
