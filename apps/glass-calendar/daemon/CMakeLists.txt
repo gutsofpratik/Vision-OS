@@ -20,11 +20,14 @@ target_link_libraries(glass-calendard PRIVATE
     Qt6::Core Qt6::DBus Qt6::Qml Qt6::Network)
 
 install(TARGETS glass-calendard RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-# Packaging integration (enabling the unit in the user session /
-# shipping it in the ISO) happens at Pratik's ISO go; the files live
-# here so the calendar package installs them with the daemon binary.
+# The preset enables the unit in every user session by default
+# (systemd user presets, /usr/lib/systemd/user-preset); it ships with
+# the unit so the calendar package can never install one without the
+# other. Per-user opt-out: systemctl --user disable glass-calendard.
 install(FILES glass-calendard.service
     DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/user)
+install(FILES 90-glass-calendar.preset
+    DESTINATION ${CMAKE_INSTALL_LIBDIR}/systemd/user-preset)
 install(FILES org.glassos.CalendarDaemon.service
     DESTINATION ${CMAKE_INSTALL_DATADIR}/dbus-1/services)
 install(FILES README.md
