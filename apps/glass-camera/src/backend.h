@@ -9,11 +9,13 @@
 #include <QVariantList>
 #include <QVariantMap>
 
+class QAudioInput;
 class QCamera;
 class QImage;
 class QImageCapture;
 class QMediaCaptureSession;
 class QMediaDevices;
+class QMediaRecorder;
 class QVideoSink;
 
 // Real device state, nothing simulated:
@@ -46,7 +48,13 @@ class QVideoSink;
 //  * Photo effects (None/Mono/Sepia/Vivid, maths in effects.h)
 //    apply to the saved still on both routes; the live preview
 //    stays unfiltered and the panel says so.
-//  * Video recording is not wired yet; the UI labels that plainly.
+//  * Video recording is real QtMultimedia: a QMediaRecorder on
+//    the same capture session (MPEG4 into ~/Pictures, naming in
+//    videorec.h), fed by the default microphone when one exists
+//    and honestly video-only when none does. It needs the live
+//    Qt camera -- the V4L2 fallback captures stills only, and
+//    the UI/status say so instead of faking a recording. Mirror
+//    and photo effects do not apply to video.
 class CameraBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Camera)
@@ -67,6 +75,14 @@ class CameraBackend : public QObject {
     Q_PROPERTY(int burstTotal READ burstTotal NOTIFY changed)
     Q_PROPERTY(int burstSaved READ burstSaved NOTIFY changed)
     Q_PROPERTY(QStringList burstPaths READ burstPaths NOTIFY changed)
+    Q_PROPERTY(bool recording READ recording NOTIFY changed)
+    Q_PROPERTY(qint64 recordingDurationMs READ recordingDurationMs
+               NOTIFY changed)
+    Q_PROPERTY(QString recordingDurationText
+               READ recordingDurationText NOTIFY changed)
+    Q_PROPERTY(bool recordingWithAudio READ recordingWithAudio
+               NOTIFY changed)
+    Q_PROPERTY(QString lastVideo READ lastVideo NOTIFY changed)
 public:
     explicit CameraBackend(QObject* parent = nullptr);
     QStringList devices() const { return m_devices; }
@@ -85,6 +101,11 @@ public:
     int burstTotal() const { return m_burstTotal; }
     int burstSaved() const { return int(m_burstPaths.size()); }
     QStringList burstPaths() const { return m_burstPaths; }
+    bool recording() const { return m_recording; }
+    qint64 recordingDurationMs() const { return m_recordingMs; }
+    QString recordingDurationText() const;
+    bool recordingWithAudio() const { return m_recordingWithAudio; }
+    QString lastVideo() const { return m_lastVideo; }
     Q_INVOKABLE void refresh();
     Q_INVOKABLE bool openPictures();
     Q_INVOKABLE bool openPhoto(const QString& path);
@@ -124,6 +145,15 @@ public:
     // Stop the running burst after the frame in flight; frames
     // already saved stay in Pictures. No-op when no burst runs.
     Q_INVOKABLE void cancelBurst();
+    // Start/stop video recording into ~/Pictures. Start needs
+    // the live Qt camera (previewActive); without it, or while a
+    // still/burst capture runs, it refuses in `status` and
+    // records nothing. Stop finalises asynchronously: `recording`
+    // clears and lastVideo/status land when the recorder reports
+    // Stopped, with the file's real name and duration.
+    Q_INVOKABLE void startRecording();
+    Q_INVOKABLE void stopRecording();
+    Q_INVOKABLE void toggleRecording();
     // Move a recent photo to the system trash. True only if it moved.
     Q_INVOKABLE bool moveToTrash(const QString& path);
 signals: void changed();
@@ -147,6 +177,9 @@ private:
     // Qt-route burst chaining: fire the next frame, or close the
     // burst out with its honest summary.
     void burstNextQtFrame();
+    // Recorder reached Stopped: report the file that really
+    // landed (actualLocation, size checked), or say none did.
+    void finishRecording();
     void finishBurst(int ended); // BurstPlan::Next, as int for the header
     void beginBurstState(int count);
     void applyCameraFormat();
@@ -159,6 +192,14 @@ private:
     QMediaCaptureSession* m_session = nullptr;
     QCamera* m_camera = nullptr;
     QImageCapture* m_imageCapture = nullptr;
+    QMediaRecorder* m_recorder = nullptr;
+    QAudioInput* m_audioInput = nullptr;
+    bool m_recording = false;
+    bool m_recordingWithAudio = false;
+    bool m_recordingFailed = false; // error text already in status
+    qint64 m_recordingMs = 0;
+    QString m_recordingPath; // requested output location
+    QString m_lastVideo;
     QPointer<QVideoSink> m_sink;
     QString m_selectedDevice; // deviceDetails "path" (may be "")
     QString m_selectedQtId;
