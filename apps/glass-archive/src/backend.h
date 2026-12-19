@@ -35,7 +35,10 @@
 // and forgotten on cancel or a wrong attempt. Encrypted zip
 // extraction/verification also runs through 7z for the same reason
 // (unzip would need -P on argv). Creating encrypted archives is
-// not offered.
+// offered for .zip (AES-256 via 7z) and .7z (header-encrypted, so
+// even the entry names need the password): the password reaches 7z
+// on stdin only, never argv/logged/persisted, and is remembered for
+// the session so the new archive lists/extracts without re-asking.
 class ArchiveBackend : public QObject {
     Q_OBJECT
     QML_NAMED_ELEMENT(Arc)
@@ -112,8 +115,13 @@ public:
     // through / 7z t); on success the status carries the SHA-256.
     Q_INVOKABLE void verify(const QString& path);
     // Format from extension: .zip, .tar, .tar.gz/.tgz, .tar.xz, .tar.bz2, .7z
-    Q_INVOKABLE void create(const QString& archivePath, const QStringList& sources);
-    Q_INVOKABLE void createFromSources(const QString& archivePath);
+    // A non-empty password encrypts (.zip AES-256 / .7z header-
+    // encrypted, both via 7z with the password on stdin); tar
+    // formats refuse a password by name instead of ignoring it.
+    Q_INVOKABLE void create(const QString& archivePath, const QStringList& sources,
+                            const QString& password = QString());
+    Q_INVOKABLE void createFromSources(const QString& archivePath,
+                                       const QString& password = QString());
     Q_INVOKABLE void addSources(const QStringList& paths); // paths or file:// URLs
     Q_INVOKABLE void removeSource(int index);
     Q_INVOKABLE void clearSources();
