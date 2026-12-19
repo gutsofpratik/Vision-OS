@@ -21,11 +21,12 @@
 // indicator flag pairs join the previous cell instead of taking
 // their own. Ambiguous-width characters are one cell (non-CJK
 // locale, as in macOS Terminal's default). Mouse reporting
-// (DECSET 1000/1002/1003 + SGR 1006 encoding, X10 fallback),
+// (DECSET 1000/1002/1003 tracking; SGR 1006, urxvt 1015 and X10
+// encodings, last encoding requested wins as in xterm),
 // bracketed paste (2004) and focus reporting (1004) are tracked
 // here and encoded by encodeMouse()/encodePaste() so the backend
 // and harness share one implementation. Deliberately basic:
-// no sixel/kitty graphics, no urxvt (1015) mouse encoding,
+// no sixel/kitty graphics,
 // charset switches are consumed and ignored. Scrollback (main screen only)
 // is capped; the alternate screen never enters it. Marks inside a
 // scroll region that later shifts (IL/DL) are not adjusted.
@@ -72,7 +73,14 @@ public:
     // button is held) or 1003 (any motion); the highest requested
     // tracking mode wins, as in xterm.
     int mouseMode() const { return m_mouseMode; }
-    bool sgrMouse() const { return m_sgrMouse; }
+    // Active mouse encoding: SGR (1006) and urxvt (1015) are
+    // mutually exclusive — enabling one replaces the other,
+    // resetting the active one falls back to X10 (never to the
+    // encoding it replaced, matching xterm).
+    bool sgrMouse() const { return m_mouseEncoding == MouseEncoding::Sgr; }
+    bool urxvtMouse() const {
+        return m_mouseEncoding == MouseEncoding::Urxvt;
+    }
     bool bracketedPaste() const { return m_bracketedPaste; }
     bool focusReporting() const { return m_focusReporting; }
     // Encode one mouse event for the PTY, or empty when the
@@ -134,7 +142,9 @@ private:
     bool m_alt = false, m_wrapPending = false, m_wrapMode = true;
     bool m_cursorVisible = true;
     int m_mouseMode = 0;
-    bool m_sgrMouse = false, m_bracketedPaste = false;
+    enum class MouseEncoding { X10, Sgr, Urxvt };
+    MouseEncoding m_mouseEncoding = MouseEncoding::X10;
+    bool m_bracketedPaste = false;
     bool m_focusReporting = false;
     Cell m_pen;
     Cell m_savedPen;
