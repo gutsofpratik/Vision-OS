@@ -4,15 +4,18 @@ set -euo pipefail
 
 # Live user: passwordless autologin via SDDM, sudo for rescue/testing.
 # This is a live session only — the future installer creates the real user.
-for g in wheel audio video storage network bluetooth; do
+for g in wheel audio video storage network bluetooth lp scanner input; do
   getent group "$g" >/dev/null || groupadd "$g"
 done
 if ! id glass >/dev/null 2>&1; then
-  useradd -m -G wheel,audio,video,storage,network,bluetooth -s /bin/bash glass
+  useradd -m -G wheel,audio,video,storage,network,bluetooth,lp,scanner,input -s /bin/bash glass
 fi
 passwd -d glass
-passwd -d root
+# Lock root: empty root password = passwordless TTY root login.
+passwd -l root
 sed -i 's/^# %wheel ALL=(ALL:ALL) ALL/%wheel ALL=(ALL:ALL) ALL/' /etc/sudoers
+grep -Eq '^%wheel ALL=' /etc/sudoers
+visudo -c >/dev/null
 
 # Locale + timezone defaults (India-first, matching the prototype).
 # locale.gen lists en_IN without the codeset suffix ("#en_IN UTF-8"),
@@ -39,6 +42,9 @@ systemctl enable firewalld.service
 # only on first use, which the panes report as not running).
 systemctl enable cups.service
 systemctl enable power-profiles-daemon.service
+# .local/mDNS + AirPrint/cast discovery; resolved for resolvectl rows.
+systemctl enable avahi-daemon.service
+systemctl enable systemd-resolved.service
 # First-party user daemons (Calendar alerts, Clock alarm/timer ring,
 # Reminders notifications): their packages ship user presets for new
 # accounts, but the live user is created here in the chroot, so enable
@@ -47,7 +53,9 @@ systemctl enable power-profiles-daemon.service
 if id glass >/dev/null 2>&1; then
   wants=/home/glass/.config/systemd/user/default.target.wants
   mkdir -p "$wants"
-  for unit in glass-calendard.service glass-alarmd.service glass-remindd.service; do
+  for unit in glass-calendard.service glass-alarmd.service glass-remindd.service \
+              pipewire.socket pipewire-pulse.socket wireplumber.service \
+              gnome-keyring-daemon.socket xdg-user-dirs-update.service; do
     if [ -f "/usr/lib/systemd/user/$unit" ]; then
       ln -sf "/usr/lib/systemd/user/$unit" "$wants/$unit"
     fi
