@@ -360,7 +360,7 @@ GlassWindow {
                     duration: Theme.reduceMotion ? 0 : Theme.hoverMs } }
                 radius: 1.5
                 color: dividerDrag.active || divider.activeFocus
-                       ? Theme.accent : Theme.separator }
+                       ? Theme.accentText : Theme.separator }
             HoverHandler { id: dividerHover
                 cursorShape: Qt.SplitHCursor }
             DragHandler { id: dividerDrag; target: null
@@ -1278,7 +1278,7 @@ GlassWindow {
                                 Text { anchors.centerIn: parent
                                     text: String(appRow.modelData.name || "?")
                                               .charAt(0).toUpperCase()
-                                    color: Theme.accent
+                                    color: Theme.accentText
                                     font.family: Theme.font
                                     font.pixelSize: Theme.title3
                                     font.weight: Font.DemiBold } }
@@ -1299,13 +1299,13 @@ GlassWindow {
                                              ? qsTr("Runs in a terminal")
                                              : String(appRow.modelData.comment || ""))
                                     color: appRow.modelData.isDefault
-                                           ? Theme.accent : Theme.muted
+                                           ? Theme.accentText : Theme.muted
                                     font.family: Theme.font
                                     font.pixelSize: Theme.subhead } }
                             GlassIcon { name: "check"; width: 14; height: 14
                                 anchors.verticalCenter: parent.verticalCenter
                                 visible: appRow.view.currentIndex === appRow.index
-                                color: Theme.accent } }
+                                color: Theme.accentText } }
                         MouseArea { id: appArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: { appRow.view.currentIndex = appRow.index

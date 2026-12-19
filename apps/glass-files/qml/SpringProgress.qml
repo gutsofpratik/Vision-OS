@@ -20,6 +20,6 @@ Item {
                 anchors.bottom: parent.bottom
                 height: parent.height; radius: 1.5
                 width: parent.width * root.fraction
-                color: Theme.accent
+                color: Theme.accentText
                 visible: root.fraction > 0 }
 }

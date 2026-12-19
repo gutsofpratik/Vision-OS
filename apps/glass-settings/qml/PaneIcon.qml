@@ -38,6 +38,18 @@ Rectangle {
         height: 1; radius: 0.5
         color: Theme.reduceTransparency ? "transparent"
                                         : Qt.rgba(1, 1, 1, 0.45) }
+    // Glyph ink on the chip colour: white washed out on the
+    // orange/green/teal chips. Same luminance rule as
+    // Theme.accentInk, applied to the chip colour.
+    readonly property color glyphInk: {
+        function lin(v) {
+            return v <= 0.03928 ? v / 12.92
+                                : Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        var y = 0.2126 * lin(chip.r) + 0.7152 * lin(chip.g)
+              + 0.0722 * lin(chip.b)
+        return y > 0.30 ? "#1c1c20" : "white"
+    }
     readonly property string iconName: ({
         "Appearance": "appearance", "Accessibility": "accessibility",
         "Wi-Fi": "wifi", "Bluetooth": "bluetooth", "Sound": "sound",
@@ -55,7 +67,7 @@ Rectangle {
         "Advanced": "wrench"
     })[root.pane] || "gear-six"
     GlassIcon { anchors.centerIn: parent
-        name: root.iconName; weight: "fill"; color: "white"
+        name: root.iconName; weight: "fill"; color: root.glyphInk
         width: Math.round(root.width * 0.62)
         height: Math.round(root.height * 0.62) }
 }

@@ -30,6 +30,19 @@ Item {
         if (kind === "Text") return "#8e8e93"
         return "#8e8e93"
     }
+    // Glyph/extension ink on the kind band: white washed out on
+    // the pale bands (archive/presentation orange, code teal,
+    // image/spreadsheet green, text grey). Same luminance rule
+    // as Theme.accentInk, applied to the band colour.
+    readonly property color bandInk: {
+        function lin(v) {
+            return v <= 0.03928 ? v / 12.92
+                                : Math.pow((v + 0.055) / 1.055, 2.4)
+        }
+        var y = 0.2126 * lin(band.r) + 0.7152 * lin(band.g)
+              + 0.0722 * lin(band.b)
+        return y > 0.30 ? "#1c1c20" : "white"
+    }
     readonly property string kindIcon: {
         if (kind === "Image") return "gallery"
         if (kind === "Audio") return "music"
@@ -100,7 +113,7 @@ Item {
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: parent.height * 0.045
                 visible: root.kindIcon.length > 0
-                name: root.kindIcon; color: "white"
+                name: root.kindIcon; color: root.bandInk
                 width: Math.max(8, root.width * 0.26)
                 height: Math.max(8, root.width * 0.26) }
             Text { anchors.horizontalCenter: parent.horizontalCenter
@@ -109,7 +122,7 @@ Item {
                 // Extension text only where it stays legible;
                 // at list size the kind band carries the meaning.
                 visible: root.kindIcon.length === 0 && root.width >= 40
-                text: root.glyph; color: "white"; font.weight: Font.DemiBold
+                text: root.glyph; color: root.bandInk; font.weight: Font.DemiBold
                 font.family: Theme.font
                 font.pixelSize: Math.max(8, root.width * 0.21) } }
     }

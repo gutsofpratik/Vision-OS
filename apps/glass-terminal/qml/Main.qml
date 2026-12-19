@@ -126,6 +126,10 @@ GlassWindow {
     // Paper/Glass Light terminal never gets a navy slab over it.
     readonly property bool profileLight: win.profileId === "glass-light"
                                         || win.profileId === "paper"
+    // Profile accent as a colour: selected chips/tabs/tool buttons
+    // hardcoded Midnight blue, so Paper/Forest/Glass Light chrome
+    // wore a foreign accent.
+    readonly property color profileAccent: win.profile.accent
     readonly property color panelBg: Theme.reduceTransparency
         ? (win.profileLight ? "#ffffff" : "#161c30")
         : win.profileLight
@@ -454,7 +458,8 @@ GlassWindow {
         Keys.onReturnPressed: btn.clicked()
         Keys.onEnterPressed: btn.clicked()
         anchors.verticalCenter: parent ? parent.verticalCenter : undefined
-        color: btn.selected ? Qt.rgba(0.48, 0.63, 0.97, 0.38)
+        color: btn.selected ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+                                          win.profileAccent.b, 0.38)
              : btnArea.containsMouse
                ? (win.profileLight ? Qt.rgba(0, 0, 0, 0.08)
                                    : Qt.rgba(1, 1, 1, 0.14))
@@ -470,7 +475,9 @@ GlassWindow {
                     width: 16; height: 16
                     color: btn.selected
                            ? (win.profileLight && btn.fg !== "#eef1f8"
-                              ? "#0a5cff" : "#bcd2ff") : btn.fg }
+                              ? win.profileAccent
+                              : Qt.lighter(win.profileAccent, 1.5))
+                           : btn.fg }
         GlassIcon { visible: btn.glyph.length > 0
                     anchors.centerIn: parent; name: btn.glyph
                     width: 16; height: 16; color: btn.fg }
@@ -744,7 +751,7 @@ GlassWindow {
         Row { anchors.centerIn: parent; spacing: 6
             GlassIcon { name: "folder"; width: 15; height: 15
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.accent }
+                        color: Theme.accentText }
             Text { anchors.verticalCenter: parent.verticalCenter
                    text: (win.revision, win.width, win.height,
                           win.fontSize, win.current, win.titleText())
@@ -852,14 +859,17 @@ GlassWindow {
                             duration: Theme.reduceMotion ? 0 : Theme.pressMs
                             easing.type: Easing.OutCubic } }
                         color: tabPill.index === win.current
-                               ? Qt.rgba(0.48, 0.63, 0.97, 0.38)
+                               ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+                                          win.profileAccent.b, 0.38)
                                : tabArea.containsMouse
-                                 ? Qt.rgba(0.48, 0.63, 0.97, 0.20)
+                                 ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+                                          win.profileAccent.b, 0.20)
                                  : win.capsuleChip
                         border.width: tabPill.activeFocus ? 2 : 1
                         border.color: tabPill.activeFocus ? Theme.accent
                                : tabPill.index === win.current
-                               ? Qt.rgba(0.48, 0.63, 0.97, 0.65)
+                               ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+                                          win.profileAccent.b, 0.65)
                                : win.capsuleHairline
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
@@ -871,7 +881,7 @@ GlassWindow {
                                     anchors.verticalCenter: parent.verticalCenter
                                     color: (win.revision,
                                             tabPill.modelData.panes[0].alive)
-                                           ? "#46b96a"
+                                           ? (win.profileLight ? "#2e8b4f" : "#46b96a")
                                            : (win.profileLight
                                               ? Qt.rgba(0, 0, 0, 0.35)
                                               : Qt.rgba(1, 1, 1, 0.4)) }
@@ -1021,13 +1031,15 @@ GlassWindow {
                         width: chipLabel.implicitWidth + 40; height: 28
                         radius: 14
                         color: chip.chosen
-                               ? Qt.rgba(0.48, 0.63, 0.97, 0.32)
+                               ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+                                          win.profileAccent.b, 0.32)
                                : (chipArea.containsMouse
-                                  ? Qt.rgba(0.48, 0.63, 0.97, 0.16)
+                                  ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+                                          win.profileAccent.b, 0.16)
                                   : win.panelChip)
                         border.color: chip.activeFocus ? Theme.accent
                                : chip.chosen
-                               ? "#7aa2f7" : win.panelHairline
+                               ? win.profileAccent : win.panelHairline
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
                         scale: chipArea.pressed && !Theme.reduceMotion
@@ -1097,7 +1109,8 @@ GlassWindow {
                             height: 26
                             radius: 13
                             color: fontChipArea.containsMouse
-                                   ? Qt.rgba(0.48, 0.63, 0.97, 0.16)
+                                   ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+                                          win.profileAccent.b, 0.16)
                                    : win.panelChip
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
@@ -1155,16 +1168,18 @@ GlassWindow {
                         radius: 13
                         anchors.verticalCenter: parent.verticalCenter
                         color: curChip.chosen
-                               ? Qt.rgba(0.48, 0.63, 0.97, 0.32)
+                               ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+                                          win.profileAccent.b, 0.32)
                                : (curChipArea.containsMouse
-                                  ? Qt.rgba(0.48, 0.63, 0.97, 0.16)
+                                  ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
+                                          win.profileAccent.b, 0.16)
                                   : win.panelChip)
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
                         border.width: curChip.activeFocus ? 2 : 1
                         border.color: curChip.activeFocus ? Theme.accent
                                : curChip.chosen
-                               ? "#7aa2f7" : win.panelHairline
+                               ? win.profileAccent : win.panelHairline
                         activeFocusOnTab: true
                         scale: curChipArea.pressed && !Theme.reduceMotion
                                ? Theme.pressScale : 1

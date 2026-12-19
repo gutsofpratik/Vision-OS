@@ -117,8 +117,9 @@ GlassWindow {
     // Theme.danger / accent as small text miss 4.5:1 on light.
     readonly property color dangerText: Theme.dark ? Theme.danger
                                                    : "#c62f35"
-    readonly property color accentText: Theme.dark
-        ? Qt.lighter(Theme.accent, 1.4) : Qt.darker(Theme.accent, 1.4)
+    // Theme.accentText is the WCAG-walked token now; the local
+    // lighter/darker guess missed pale accents on the light body.
+    readonly property color accentText: Theme.accentText
     // Track-table columns drop out as the main area narrows
     // (queue/lyrics open at minimum width left the title column
     // 43px wide, artwork covering the text).
@@ -413,10 +414,11 @@ GlassWindow {
                weight: btn.active && btn.icon === "heart" ? "fill" : "bold"
                color: !btn.btnEnabled ? Theme.disabledText
                      : btn.active && btn.icon === "heart" ? win.musicRed
-                     : btn.active ? Theme.accent : Theme.text }
+                     : btn.active ? Theme.accentText : Theme.text }
         Rectangle {
             visible: opacity > 0.01
-            opacity: btnArea.containsMouse && btn.label.length > 0 ? 1 : 0
+            opacity: (btnArea.containsMouse || btn.activeFocus)
+                     && btn.label.length > 0 ? 1 : 0
             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
             anchors.top: btn.tipBelow ? parent.bottom : undefined
             anchors.topMargin: 6
@@ -431,7 +433,11 @@ GlassWindow {
                    font.pixelSize: Theme.subhead }
         }
         MouseArea { id: btnArea; anchors.fill: parent; hoverEnabled: true
-                    enabled: btn.btnEnabled
+                    // Hover-revealed instances (opacity 0) must not
+                    // swallow row clicks while invisible; keyboard
+                    // focus reveals them first (visible stays true
+                    // so they remain in the tab chain).
+                    enabled: btn.btnEnabled && btn.opacity > 0.01
                     onClicked: btn.clicked() }
         Accessible.role: Accessible.Button; Accessible.name: btn.label
         Accessible.selected: btn.active
@@ -1274,7 +1280,8 @@ GlassWindow {
                                                font.pixelSize: Theme.callout }
                                         Text { width: 64
                                                anchors.verticalCenter: parent.verticalCenter
-                                               opacity: rowArea.containsMouse ? 0 : 1
+                                               opacity: rowArea.containsMouse || favBtn.activeFocus
+                                                        || trackPlayBtn.activeFocus ? 0 : 1
                                                Behavior on opacity { NumberAnimation {
                                                    duration: Theme.fadeMs } }
                                                text: qsTr("%1 MB").arg(trackRow.modelData.sizeMB)
@@ -1282,28 +1289,28 @@ GlassWindow {
                                                font.family: Theme.font
                                                font.pixelSize: Theme.callout }
                                     }
-                                    IconBtn {
+                                    IconBtn { id: favBtn
                                         anchors.right: parent.right
                                         anchors.rightMargin: 44
                                         anchors.verticalCenter: parent.verticalCenter
                                         icon: "heart"
                                         label: qsTr("Favourite")
                                         active: trackRow.modelData.favourite
-                                        visible: opacity > 0.01
                                         opacity: rowArea.containsMouse
+                                                 || favBtn.activeFocus
                                                  || trackRow.modelData.favourite ? 1 : 0
                                         Behavior on opacity { NumberAnimation {
                                             duration: Theme.fadeMs } }
                                         onClicked: Music.toggleFavourite(trackRow.modelData.path)
                                     }
-                                    IconBtn {
+                                    IconBtn { id: trackPlayBtn
                                         anchors.right: parent.right
                                         anchors.rightMargin: 8
                                         anchors.verticalCenter: parent.verticalCenter
                                         icon: "play"
                                         label: qsTr("Play")
-                                        visible: opacity > 0.01
-                                        opacity: rowArea.containsMouse ? 1 : 0
+                                        opacity: rowArea.containsMouse
+                                                 || trackPlayBtn.activeFocus ? 1 : 0
                                         Behavior on opacity { NumberAnimation {
                                             duration: Theme.fadeMs } }
                                         onClicked: win.play(trackRow.modelData.path)

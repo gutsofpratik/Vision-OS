@@ -342,7 +342,8 @@ GlassWindow {
             NumberAnimation { target: flash; property: "opacity"
                               to: Theme.reduceMotion ? 0 : 0.85; duration: 60 }
             NumberAnimation { target: flash; property: "opacity"
-                              to: 0; duration: 420; easing.type: Easing.OutCubic }
+                              to: 0; duration: Theme.reduceMotion ? 0 : 420
+                              easing.type: Easing.OutCubic }
         }
         Rectangle { visible: Camera.capturing
                     anchors.top: parent.top
@@ -370,7 +371,7 @@ GlassWindow {
                        text: qsTr("Cancel")
                        color: burstCancelArea.containsMouse
                               || burstCancel.activeFocus
-                              ? Theme.text : Theme.accent
+                              ? Theme.text : Theme.accentText
                        Behavior on color { ColorAnimation {
                            duration: Theme.hoverMs } }
                        font.family: Theme.font
@@ -419,7 +420,7 @@ GlassWindow {
                              ? qsTr("Resume") : qsTr("Pause")
                        color: pauseArea.containsMouse
                               || pauseAction.activeFocus
-                              ? Theme.text : Theme.accent
+                              ? Theme.text : Theme.accentText
                        Behavior on color { ColorAnimation {
                            duration: Theme.hoverMs } }
                        font.family: Theme.font
@@ -1195,20 +1196,51 @@ GlassWindow {
                             enabled: win.viewingVideo
                             onClicked: win.toggleViewerPlayback() }
                 // Centre play/replay affordance when not playing.
-                Rectangle { anchors.centerIn: parent
+                // Focusable + Accessible: it was mouse-only, so a
+                // keyboard user tabbed past a dead circle.
+                Rectangle { id: centrePlay; objectName: "localFocus"
+                            anchors.centerIn: parent
                             width: 68; height: 68; radius: 34
                             visible: win.viewingVideo
                                      && win.viewerError.length === 0
                                      && viewerPlayer.playbackState
                                         !== MediaPlayer.PlayingState
-                            color: Qt.rgba(0, 0, 0, 0.45)
-                            border.color: Qt.rgba(1, 1, 1, 0.35)
-                            border.width: 1
+                            activeFocusOnTab: visible
+                            color: centrePlayArea.pressed
+                                   ? Qt.rgba(0, 0, 0, 0.62)
+                                   : centrePlayArea.containsMouse
+                                     ? Qt.rgba(0, 0, 0, 0.55)
+                                     : Qt.rgba(0, 0, 0, 0.45)
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } }
+                            border.color: centrePlay.activeFocus
+                                          ? Theme.accent
+                                          : Qt.rgba(1, 1, 1, 0.35)
+                            border.width: centrePlay.activeFocus ? 2 : 1
+                            scale: centrePlayArea.pressed
+                                   && !Theme.reduceMotion
+                                   ? Theme.pressScale : 1
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.reduceMotion
+                                          ? 0 : Theme.pressMs
+                                easing.type: Easing.OutCubic } }
+                            Keys.onSpacePressed: win.toggleViewerPlayback()
+                            Keys.onReturnPressed: win.toggleViewerPlayback()
+                            Keys.onEnterPressed: win.toggleViewerPlayback()
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Play")
+                            Accessible.focusable: true
+                            Accessible.onPressAction:
+                                win.toggleViewerPlayback()
                     GlassIcon { anchors.centerIn: parent
                                 name: "play"; width: 30; height: 30
                                 color: "white" }
-                    MouseArea { anchors.fill: parent
-                                onClicked: win.toggleViewerPlayback() } }
+                    MouseArea { id: centrePlayArea; anchors.fill: parent
+                                hoverEnabled: true
+                                cursorShape: Qt.PointingHandCursor
+                                onClicked: {
+                                    centrePlay.forceActiveFocus()
+                                    win.toggleViewerPlayback() } } }
                 Column { anchors.centerIn: parent; spacing: 10
                          width: Math.min(480, parent.width - 48)
                          visible: win.viewingVideo

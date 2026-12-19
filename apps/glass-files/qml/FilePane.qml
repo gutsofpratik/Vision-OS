@@ -126,7 +126,7 @@ Item {
         Rectangle { anchors.left: parent.left; anchors.leftMargin: 14
             anchors.verticalCenter: parent.verticalCenter
             width: 7; height: 7; radius: 3.5
-            color: root.active ? Theme.accent : Theme.muted }
+            color: root.active ? Theme.accentText : Theme.muted }
         Text { anchors.left: parent.left; anchors.leftMargin: 28
             anchors.verticalCenter: parent.verticalCenter
             text: root.title()
