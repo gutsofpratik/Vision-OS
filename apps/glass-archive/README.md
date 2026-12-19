@@ -143,3 +143,28 @@ in-session list/extract, fresh-backend pause for both formats,
 refusals, plain create unchanged).
 Still missing: 7z symlink targets not verified from the listing,
 tar extract ownership restore can fail as root (above).
+
+7z symlink targets (Dec 19, 2026, app-depth chunk): the extract
+probe now verifies every 7z symbolic link before writing. The
+listing flags a link but not its target, so each target is read
+from the entry itself (`7z e -so -spd`, wildcards off, `--` before
+the name, stored password on stdin; encrypted archives pause for
+the password first, then verify). Absolute/escaping targets refuse
+the whole archive with the link and target named and nothing
+written — previously 7z dropped such links mid-extract (exit 2)
+after writing the other files. A target that leaves its own folder
+with `..` (e.g. `sub/up -> ../a.txt`) is also refused up front,
+because 7z itself drops those as dangerous; tar links resolve
+against the link's folder, so the same target extracts from tar.
+Duplicate link names and empty/over-long targets are refused as
+unverifiable, as is a target read that fails or returns the wrong
+byte count. Newer 7z builds that print `Symbolic Link =` /
+`Hard Link =` in the listing are parsed and checked directly.
+Verified: tests/run-sevenzip-link-test.sh 25/25 PASS over real
+7z/tar fixtures (good/absolute/escaping/internal-`..` links,
+wildcard/dash names, encrypted pause-then-refuse and
+pause-then-extract, tar internal/escaping); conflict, create,
+password, encrypt-create and probe suites still ALL PASS.
+Still missing: tar extract ownership restore can fail as root
+(above); a 7z link target like `../sub/file.txt` that 7z would
+accept is refused by the stricter root-relative check.
