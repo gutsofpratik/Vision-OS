@@ -8,8 +8,9 @@ import GlassClock
 // Real QTimeZone data + JSON persistence via the Clock backend.
 // Alarms ring in the background via glass-alarmd when it is running
 // (real status shown in the Alarms pane); the timer rings its
-// selected bundled tone, but only while this app is open --
-// stated in the UI, not faked.
+// selected bundled tone while this app is open; a running timer
+// keeps counting while closed and is reported on relaunch, but
+// does not ring in the background -- stated in the UI, not faked.
 GlassWindow {
     id: win
     // True when no control holds keyboard focus (root item / no
@@ -41,7 +42,29 @@ GlassWindow {
             win.swStart = sw.anchorMs > 0 ? sw.anchorMs
                                           : Date.now() - sw.elapsedMs
         }
-        if (Clock.lastTimerSeconds > 0) {
+        var tm = Clock.timer
+        if (tm && tm.totalSeconds > 0) {
+            // A running timer kept counting while Clock was
+            // closed; one that expired meanwhile comes back
+            // finished -- reported here, rung only if it ended
+            // within the last minute (never hours late).
+            win.timerTotal = tm.totalSeconds
+            win.timerRemainingMs = tm.remainingMs
+            win.timerLabel = tm.label || ""
+            timerLabelField.text = win.timerLabel
+            win.timerFinished = tm.finished === true
+            if (tm.running) {
+                win.timerEndAt = tm.endAtMs
+                win.timerRunning = true
+            } else if (win.timerFinished) {
+                win.banner = win.timerLabel.length > 0
+                    ? qsTr("Timer finished · %1").arg(win.timerLabel)
+                    : qsTr("Timer finished")
+                win.bannerIsAlarm = false
+                if (Date.now() - tm.endAtMs < 60000)
+                    Clock.playTimerSound()
+            }
+        } else if (Clock.lastTimerSeconds > 0) {
             win.timerTotal = Clock.lastTimerSeconds
             win.timerRemainingMs = Clock.lastTimerSeconds * 1000
         }
@@ -154,6 +177,7 @@ GlassWindow {
     property int timerTotal: 300     // seconds
     property real timerRemainingMs: 300000
     property bool timerRunning: false
+    property bool timerFinished: false
     property real timerEndAt: 0
     property string timerLabel: ""
     property string timerSound: "glass-dawn"
