@@ -3,4 +3,4 @@ Name=Vision
 Comment=Vision Wayland session (KWin + Glass shell)
 Exec=/usr/local/bin/glass-session
 Type=Application
-DesktopNames=Glass
+DesktopNames=Glass;KDE
