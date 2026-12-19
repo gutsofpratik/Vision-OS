@@ -170,3 +170,26 @@ conjuncts advance per base character, a VS16 symbol with no
 free cell stays one cell, private-use icons are one cell), and
 marks on rows truncated by a shrinking resize are not adjusted
 (the grid does not reflow).
+
+Grapheme clusters (Dec 19, 2026, app-depth chunk A): the width
+table is no longer the whole story. Indic conjuncts form one
+cell — consonant + virama/linker + consonant (Devanagari,
+Bengali, Gurmukhi, Gujarati, Oriya, Tamil, Telugu, Kannada,
+Malayalam, Sinhala, Myanmar, Khmer, Balinese, Javanese, Thai
+linkers), chained, with following matras joining as before; a
+ZWNJ after the linker breaks the conjunct (explicit halant), a
+ZWJ keeps it, and a space/digit/punctuation after the linker
+ends the cluster and keeps its own cell. Tag characters join
+their base, so subdivision flags (black flag + tag letters) are
+one wide cell instead of seven. Keycap sequences (digit/#/*,
+optional VS16, U+20E3) widen to two cells like other emoji;
+VS16 alone still does not widen a digit, and a keycap mark on
+a letter stays one cell. A space after a ZWJ is no longer eaten
+into the emoji cell. Harness: `tests/run-vtgrid-test.sh` (154
+checks, 12 new). Still missing: sixel/kitty graphics, GR
+invocation (ESC ~ / } / | — UTF-8 output does not use it), a
+VS16 symbol with no free cell to its right stays one cell,
+private-use (Nerd Font) icons are one cell, marks on rows
+truncated by a shrinking resize are not adjusted (the grid does
+not reflow), and clustering beyond the cases above (e.g.
+prepend/format characters) is not modelled.
