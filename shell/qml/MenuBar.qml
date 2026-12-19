@@ -842,6 +842,7 @@ Window {
     }
     Rectangle { // injected custom controls for the focused app
         visible: FocusedApp.canBack || FocusedApp.canUndo
+                    || FocusedApp.canRedo
         anchors.left: titleRow.right; anchors.leftMargin: 10
         anchors.top: parent.top; anchors.topMargin: 3
         width: customRow.implicitWidth + 10; height: 22; radius: 11
@@ -878,14 +879,14 @@ Window {
             Item { width: 24; height: 22
                    SystemIcon { anchors.centerIn: parent; name: "redo"
                        width: 15; height: 15
-                       color: FocusedApp.canUndo ? Theme.text : Theme.muted }
+                       color: FocusedApp.canRedo ? Theme.text : Theme.muted }
                    Accessible.role: Accessible.Button
                    Accessible.name: "Redo"
                    Accessible.onPressAction:
-                       if (FocusedApp.canUndo) FocusedApp.invokeAction("app:redo", -1)
+                       if (FocusedApp.canRedo) FocusedApp.invokeAction("app:redo", -1)
                    DwellArea { anchors.fill: parent; anchors.margins: -5
-                       enabled: FocusedApp.canUndo
-                       dwellArmed: FocusedApp.canUndo
+                       enabled: FocusedApp.canRedo
+                       dwellArmed: FocusedApp.canRedo
                        onDwellActivated:
                            FocusedApp.invokeAction("app:redo", -1)
                        onClicked: FocusedApp.invokeAction("app:redo", -1) } }
