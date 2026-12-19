@@ -1,0 +1,8 @@
+# Apply the shipped user preset on install so glass-remindd starts at login;
+# deliberately no post_upgrade (would undo an admin's global disable).
+post_install() {
+  systemctl --global preset glass-remindd.service >/dev/null 2>&1 || true
+}
+pre_remove() {
+  systemctl --global disable glass-remindd.service >/dev/null 2>&1 || true
+}
