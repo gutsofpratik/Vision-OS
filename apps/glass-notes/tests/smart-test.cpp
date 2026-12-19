@@ -57,6 +57,50 @@ static bool remoteHas(const QJsonArray& arr, const QString& id,
     return false;
 }
 
+// Synced folders.json entries: live names as strings, {name,
+// updated} metadata, {name, deleted:true, updated} tombstones and
+// {from, to, renamed:true, updated} rename records.
+static bool remoteFolderLive(const QJsonArray& arr, const QString& name) {
+    for (const QJsonValue& v : arr)
+        if (v.isString() && v.toString() == name) return true;
+    return false;
+}
+static bool remoteFolderTomb(const QJsonArray& arr, const QString& name) {
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        if (o.value("name").toString() == name
+            && o.value("deleted").toBool())
+            return true;
+    }
+    return false;
+}
+static bool remoteFolderRename(const QJsonArray& arr,
+                               const QString& from, const QString& to) {
+    for (const QJsonValue& v : arr) {
+        const QJsonObject o = v.toObject();
+        if (o.value("renamed").toBool()
+            && o.value("from").toString() == from
+            && o.value("to").toString() == to)
+            return true;
+    }
+    return false;
+}
+// The synced file as another device would leave it after renaming
+// or deleting `name`: its live string/metadata/tombstone gone,
+// rename records (lineage) kept.
+static QJsonArray stripFolder(const QJsonArray& arr,
+                              const QString& name) {
+    QJsonArray out;
+    for (const QJsonValue& v : arr) {
+        if (v.isString() && v.toString() == name) continue;
+        if (v.isObject()
+            && v.toObject().value("name").toString() == name)
+            continue;
+        out << v;
+    }
+    return out;
+}
+
 int main(int argc, char* argv[]) {
     QGuiApplication app(argc, argv);
     QGuiApplication::setOrganizationName("glass-test");
@@ -325,6 +369,15 @@ int main(int argc, char* argv[]) {
         // deletions were recorded and push as tombstones.
         check(remoteTombs == 2,
               "pre-sync deletions push as tombstones");
+        // The folder rename + deletion from before sync was
+        // configured were recorded too and push as records.
+        const QJsonArray remoteFolders0 =
+            readRemote(syncDir + "/folders.json");
+        check(remoteFolderRename(remoteFolders0, "Projects",
+                                 "Work Projects")
+                  && remoteFolderTomb(remoteFolders0, "Work Projects")
+                  && !remoteFolderLive(remoteFolders0, "Projects"),
+              "pre-sync folder rename/deletion push as records");
         // A new remote entry pulls; a name collision is skipped; a
         // newer remote edit of an existing id wins.
         QJsonObject added{
@@ -433,6 +486,391 @@ int main(int argc, char* argv[]) {
         b.syncNow();
         check(!smartByName(b, "Revived").isEmpty(),
               "invalid tombstone is ignored");
+
+        // ---- folder rename/deletion sync -------------------------
+        // Hand-edited synced folders.json stands in for another
+        // device; future timestamps make its actions the newer
+        // ones, past timestamps the older ones.
+        const QString foldersFile = syncDir + "/folders.json";
+        const auto future = [](int days) {
+            return QDateTime::currentDateTime().addDays(days)
+                .toString(Qt::ISODateWithMs);
+        };
+        const auto past = [](int days) {
+            return QDateTime::currentDateTime().addDays(-days)
+                .toString(Qt::ISODateWithMs);
+        };
+
+        // Local rename pushes a record; the old name never
+        // resurrects from the union, and the note follows.
+        check(b.createFolder("Trips"), "create Trips");
+        const QString tripNote = b.createNote("Trips");
+        b.updateNote(tripNote, "Trip plan", "trains and hotels");
+        b.syncNow();
+        check(remoteFolderLive(readRemote(foldersFile), "Trips"),
+              "new folder pushes live");
+        check(b.renameFolder("Trips", "Travel"), "rename Trips");
+        b.syncNow();
+        QJsonArray remoteFolders = readRemote(foldersFile);
+        check(remoteFolderLive(remoteFolders, "Travel")
+                  && !remoteFolderLive(remoteFolders, "Trips")
+                  && remoteFolderRename(remoteFolders, "Trips",
+                                        "Travel"),
+              "rename pushes record, old name gone from synced file");
+        b.syncNow();
+        check(!b.folders().contains("Trips")
+                  && b.folders().contains("Travel")
+                  && b.noteById(tripNote).value("folder").toString()
+                         == "Travel",
+              "renamed folder does not resurrect, note followed");
+
+        // A rename from another device moves the folder, its
+        // notes and the synced note file here.
+        remoteFolders = stripFolder(readRemote(foldersFile), "Travel");
+        remoteFolders << QStringLiteral("Journeys")
+                      << QJsonObject{{"name", "Journeys"},
+                                     {"updated", future(1)}}
+                      << QJsonObject{{"from", "Travel"},
+                                     {"to", "Journeys"},
+                                     {"renamed", true},
+                                     {"updated", future(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        r = b.syncNow();
+        check(b.folders().contains("Journeys")
+                  && !b.folders().contains("Travel")
+                  && r.value("foldersRenamed").toInt() >= 1
+                  && b.noteById(tripNote).value("folder").toString()
+                         == "Journeys",
+              "remote rename moves folder and notes here");
+        b.syncNow();
+        check(!b.folders().contains("Travel")
+                  && remoteFolderLive(readRemote(foldersFile),
+                                      "Journeys"),
+              "remote rename is stable on re-sync");
+
+        // Local deletion pushes a tombstone; notes move home and
+        // keep their content; no resurrection.
+        check(b.createFolder("Archive"), "create Archive");
+        const QString archiveNote = b.createNote("Archive");
+        b.updateNote(archiveNote, "Archived", "keep this body");
+        b.syncNow();
+        b.removeFolder("Archive");
+        check(b.noteById(archiveNote).value("folder").toString()
+                  == "Notes",
+              "local folder delete moves note home");
+        b.syncNow();
+        remoteFolders = readRemote(foldersFile);
+        check(!remoteFolderLive(remoteFolders, "Archive")
+                  && remoteFolderTomb(remoteFolders, "Archive"),
+              "deletion pushes a tombstone, live entry gone");
+        b.syncNow();
+        check(!b.folders().contains("Archive")
+                  && b.noteById(archiveNote).value("body").toString()
+                         == "keep this body",
+              "deleted folder does not resurrect, body intact");
+
+        // A tombstone from another device deletes the folder
+        // here; its note moves home with content, and the synced
+        // note file is updated to match.
+        check(b.createFolder("Doomed"), "create Doomed");
+        const QString doomedNote = b.createNote("Doomed");
+        b.updateNote(doomedNote, "Doomed note", "survive the folder");
+        b.syncNow();
+        remoteFolders = stripFolder(readRemote(foldersFile), "Doomed");
+        remoteFolders << QJsonObject{{"name", "Doomed"},
+                                     {"deleted", true},
+                                     {"updated", future(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        r = b.syncNow();
+        check(!b.folders().contains("Doomed")
+                  && r.value("foldersDeleted").toInt() == 1
+                  && b.noteById(doomedNote).value("folder").toString()
+                         == "Notes"
+                  && b.noteById(doomedNote).value("body").toString()
+                         == "survive the folder",
+              "remote tombstone deletes folder, note home intact");
+        {
+            QFile nf(syncDir + "/notes/" + doomedNote + ".json");
+            const QJsonObject noteObj =
+                nf.open(QIODevice::ReadOnly)
+                    ? QJsonDocument::fromJson(nf.readAll()).object()
+                    : QJsonObject();
+            check(noteObj.value("folder").toString() == "Notes",
+                  "synced note file follows the folder deletion");
+        }
+
+        // A note created on the other device inside the deleted
+        // folder (before it saw the deletion) arrives home, and
+        // does not resurrect the folder.
+        {
+            const QString handId =
+                "12345678-1234-1234-1234-123456789abc";
+            QFile nf(syncDir + "/notes/" + handId + ".json");
+            if (nf.open(QIODevice::WriteOnly))
+                nf.write(QJsonDocument(QJsonObject{
+                    {"id", handId}, {"title", "Made in Doomed"},
+                    {"body", "created before the deletion arrived"},
+                    {"folder", "Doomed"}, {"pinned", false},
+                    {"deleted", false}, {"tags", QJsonArray()},
+                    {"created", future(0)}, {"updated", future(0)}})
+                             .toJson());
+            nf.close();
+            b.syncNow();
+            check(b.noteById(handId).value("folder").toString()
+                          == "Notes"
+                      && b.noteById(handId).value("title").toString()
+                             == "Made in Doomed"
+                      && !b.folders().contains("Doomed"),
+                  "note from deleted folder arrives home, no "
+                  "resurrection");
+        }
+
+        // Recreating a deleted name revives it and clears the
+        // tombstone; a newer live listing from elsewhere does
+        // the same.
+        check(b.createFolder("Phoenix"), "create Phoenix");
+        b.syncNow();
+        b.removeFolder("Phoenix");
+        b.syncNow();
+        check(remoteFolderTomb(readRemote(foldersFile), "Phoenix"),
+              "Phoenix tombstone pushed");
+        check(b.createFolder("Phoenix"), "recreate Phoenix");
+        b.syncNow();
+        remoteFolders = readRemote(foldersFile);
+        check(remoteFolderLive(remoteFolders, "Phoenix")
+                  && !remoteFolderTomb(remoteFolders, "Phoenix"),
+              "recreate after delete revives, tombstone cleared");
+        b.removeFolder("Phoenix");
+        b.syncNow();
+        remoteFolders = readRemote(foldersFile);
+        remoteFolders << QStringLiteral("Phoenix")
+                      << QJsonObject{{"name", "Phoenix"},
+                                     {"updated", future(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        b.syncNow();
+        check(b.folders().contains("Phoenix")
+                  && !remoteFolderTomb(readRemote(foldersFile),
+                                       "Phoenix"),
+              "newer remote live listing revives the folder");
+        b.removeFolder("Phoenix");
+        b.syncNow();
+
+        // Rename vs rename: the newer rename wins. An older
+        // remote rename neither renames here nor adds its target
+        // as a second empty folder.
+        check(b.createFolder("Clash"), "create Clash");
+        const QString clashNote = b.createNote("Clash");
+        b.updateNote(clashNote, "Clash note", "clash body");
+        b.syncNow();
+        check(b.renameFolder("Clash", "LocalName"),
+              "local rename Clash");
+        remoteFolders = stripFolder(readRemote(foldersFile), "Clash");
+        remoteFolders << QStringLiteral("RemoteName")
+                      << QJsonObject{{"name", "RemoteName"},
+                                     {"updated", past(1)}}
+                      << QJsonObject{{"from", "Clash"},
+                                     {"to", "RemoteName"},
+                                     {"renamed", true},
+                                     {"updated", past(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        b.syncNow();
+        check(b.folders().contains("LocalName")
+                  && !b.folders().contains("RemoteName")
+                  && !b.folders().contains("Clash")
+                  && b.noteById(clashNote).value("folder").toString()
+                         == "LocalName",
+              "older remote rename loses, no duplicate folder");
+
+        // ...and a newer remote rename renames the local target
+        // on to the winning name, notes included.
+        check(b.createFolder("Clash2"), "create Clash2");
+        const QString clash2Note = b.createNote("Clash2");
+        b.updateNote(clash2Note, "Clash2 note", "clash2 body");
+        b.syncNow();
+        check(b.renameFolder("Clash2", "LocalOld"),
+              "local rename Clash2");
+        remoteFolders = stripFolder(readRemote(foldersFile), "Clash2");
+        remoteFolders << QStringLiteral("RemoteNew")
+                      << QJsonObject{{"name", "RemoteNew"},
+                                     {"updated", future(1)}}
+                      << QJsonObject{{"from", "Clash2"},
+                                     {"to", "RemoteNew"},
+                                     {"renamed", true},
+                                     {"updated", future(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        b.syncNow();
+        check(b.folders().contains("RemoteNew")
+                  && !b.folders().contains("LocalOld")
+                  && b.noteById(clash2Note).value("folder").toString()
+                         == "RemoteNew",
+              "newer remote rename wins over local rename");
+
+        // Delete vs rename: a deletion newer than the rename
+        // deletes the renamed folder too; notes move home.
+        check(b.createFolder("Versus"), "create Versus");
+        const QString versusNote = b.createNote("Versus");
+        b.updateNote(versusNote, "Versus note", "versus body");
+        b.syncNow();
+        check(b.renameFolder("Versus", "VersusRenamed"),
+              "rename Versus");
+        remoteFolders = stripFolder(readRemote(foldersFile), "Versus");
+        remoteFolders << QJsonObject{{"name", "Versus"},
+                                     {"deleted", true},
+                                     {"updated", future(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        r = b.syncNow();
+        check(!b.folders().contains("VersusRenamed")
+                  && r.value("foldersDeleted").toInt() >= 1
+                  && b.noteById(versusNote).value("folder").toString()
+                         == "Notes"
+                  && b.noteById(versusNote).value("body").toString()
+                         == "versus body",
+              "newer deletion beats rename, note home intact");
+
+        // A rename newer than the deletion revives the folder
+        // under its new name; notes already moved home by the
+        // deletion stay home (nothing is silently moved back).
+        check(b.createFolder("Versus2"), "create Versus2");
+        const QString versus2Note = b.createNote("Versus2");
+        b.updateNote(versus2Note, "Versus2 note", "versus2 body");
+        b.syncNow();
+        b.removeFolder("Versus2");
+        b.syncNow();
+        remoteFolders = readRemote(foldersFile);
+        remoteFolders << QStringLiteral("Versus2New")
+                      << QJsonObject{{"name", "Versus2New"},
+                                     {"updated", future(1)}}
+                      << QJsonObject{{"from", "Versus2"},
+                                     {"to", "Versus2New"},
+                                     {"renamed", true},
+                                     {"updated", future(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        b.syncNow();
+        check(b.folders().contains("Versus2New")
+                  && b.noteById(versus2Note).value("folder").toString()
+                         == "Notes"
+                  && !remoteFolderTomb(readRemote(foldersFile),
+                                       "Versus2"),
+              "newer rename revives folder, moved notes stay home");
+
+        // Smart-folder criteria follow a remote rename, then
+        // clear on a remote deletion (the other rule keeps the
+        // smart folder alive).
+        check(b.createFolder("SmartSrc"), "create SmartSrc");
+        const QString smartSrcNote = b.createNote("SmartSrc");
+        b.updateNote(smartSrcNote, "SmartSrc note", "smartsrcbody");
+        r = b.createSmartFolder(
+            "SmartSrc view",
+            {{"query", "smartsrcbody"}, {"folder", "SmartSrc"}});
+        check(r.value("ok").toBool(), "smart folder on SmartSrc");
+        b.syncNow();
+        remoteFolders = stripFolder(readRemote(foldersFile),
+                                    "SmartSrc");
+        remoteFolders << QStringLiteral("SmartDst")
+                      << QJsonObject{{"name", "SmartDst"},
+                                     {"updated", future(1)}}
+                      << QJsonObject{{"from", "SmartSrc"},
+                                     {"to", "SmartDst"},
+                                     {"renamed", true},
+                                     {"updated", future(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        b.syncNow();
+        check(smartByName(b, "SmartSrc view")
+                      .value("folder").toString() == "SmartDst"
+                  && b.noteById(smartSrcNote)
+                             .value("folder").toString()
+                         == "SmartDst",
+              "smart criterion follows remote folder rename");
+        remoteFolders = stripFolder(readRemote(foldersFile),
+                                    "SmartDst");
+        remoteFolders << QJsonObject{{"name", "SmartDst"},
+                                     {"deleted", true},
+                                     {"updated", future(2)}};
+        writeRemote(foldersFile, remoteFolders);
+        b.syncNow();
+        check(!b.folders().contains("SmartDst")
+                  && smartByName(b, "SmartSrc view")
+                         .value("folder").toString().isEmpty()
+                  && b.noteById(smartSrcNote)
+                             .value("folder").toString()
+                         == "Notes",
+              "smart criterion clears on remote folder deletion");
+
+        // A locked note in a remotely deleted folder moves home
+        // still locked; its ciphertext is untouched.
+        check(b.createFolder("Vault"), "create Vault");
+        const QString vaultNote = b.createNote("Vault");
+        b.updateNote(vaultNote, "Vault note", "vault secret body");
+        check(b.lockNote(vaultNote, "hunter22").value("ok").toBool()
+                  && b.relockNote(vaultNote).value("ok").toBool(),
+              "lock vault note");
+        b.syncNow();
+        remoteFolders = stripFolder(readRemote(foldersFile), "Vault");
+        remoteFolders << QJsonObject{{"name", "Vault"},
+                                     {"deleted", true},
+                                     {"updated", future(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        b.syncNow();
+        check(!b.folders().contains("Vault")
+                  && b.noteById(vaultNote).value("folder").toString()
+                         == "Notes"
+                  && b.noteById(vaultNote).value("locked").toBool(),
+              "locked note moves home still locked");
+        check(b.unlockNote(vaultNote, "hunter22").value("ok").toBool()
+                  && b.noteById(vaultNote).value("body").toString()
+                         == "vault secret body",
+              "locked note body intact after folder deletion");
+        check(b.removeLock(vaultNote, "hunter22").value("ok").toBool(),
+              "remove vault lock");
+
+        // Invalid markers delete/rename nothing, and the home
+        // folder cannot be tombstoned or renamed away.
+        check(b.createFolder("KeepMe"), "create KeepMe");
+        b.syncNow();
+        remoteFolders = readRemote(foldersFile);
+        remoteFolders
+            << QJsonObject{{"name", "KeepMe"}, {"deleted", true},
+                           {"updated", "not-a-date"}}
+            << QJsonObject{{"from", "KeepMe"}, {"to", "Gone"},
+                           {"renamed", true},
+                           {"updated", "not-a-date"}}
+            << QJsonObject{{"name", "Notes"}, {"deleted", true},
+                           {"updated", future(1)}}
+            << QJsonObject{{"from", "Notes"}, {"to", "Elsewhere"},
+                           {"renamed", true}, {"updated", future(1)}};
+        writeRemote(foldersFile, remoteFolders);
+        b.syncNow();
+        check(b.folders().contains("KeepMe")
+                  && b.folders().contains("Notes")
+                  && !b.folders().contains("Gone")
+                  && !b.folders().contains("Elsewhere"),
+              "invalid folder markers are ignored");
+
+        // Corrupt synced folders.json: reported, left
+        // byte-for-byte alone, local folders kept; removing it
+        // lets the next sync push the merged set again.
+        {
+            QFile cf(foldersFile);
+            if (cf.open(QIODevice::WriteOnly)) cf.write("{not json");
+            cf.close();
+            check(b.createFolder("LocalOnly"), "create LocalOnly");
+            r = b.syncNow();
+            QFile cf2(foldersFile);
+            const QByteArray after = cf2.open(QIODevice::ReadOnly)
+                ? cf2.readAll() : QByteArray();
+            check(after == "{not json"
+                      && r.value("problems").toStringList()
+                             .join(" ").contains("folders.json")
+                      && b.folders().contains("LocalOnly")
+                      && b.folders().contains("KeepMe"),
+                  "corrupt synced folders.json left untouched");
+            QFile::remove(foldersFile);
+            r = b.syncNow();
+            check(r.value("ok").toBool()
+                      && remoteFolderLive(readRemote(foldersFile),
+                                          "LocalOnly"),
+                  "folders push again once corrupt file is gone");
+        }
 
         // Corrupt remote file: reported, left byte-for-byte alone.
         QFile cf(remoteFile);
