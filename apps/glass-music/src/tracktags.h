@@ -47,11 +47,16 @@ struct Tags {
 // artist is the tagged artist(s) joined ", ", else the album
 // artist(s) (real tag data, better than a folder guess on
 // compilations that only carry TPE2/ALBUMARTIST/aART), else the
-// fallback. Empty/whitespace tag values count as absent (the parser
+// fallback. albumArtist is the grouping artist (src/albumgroup.h):
+// the tagged album artist(s) when present, else the resolved
+// artist -- so a compilation stays one album under "Various
+// Artists" while an ordinary album groups under its artist.
+// Empty/whitespace tag values count as absent (the parser
 // already drops them).
 struct Display {
     QString title;
     QString artist;
+    QString albumArtist;
     QString album;
 };
 Display resolveDisplay(const Tags& tags, const QString& fallbackTitle,

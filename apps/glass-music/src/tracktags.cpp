@@ -725,6 +725,9 @@ Display resolveDisplay(const Tags& tags, const QString& fallbackTitle,
         out.artist = tags.albumArtists.join(QStringLiteral(", "));
     else
         out.artist = fallbackArtist;
+    out.albumArtist = tags.albumArtists.isEmpty()
+        ? out.artist
+        : tags.albumArtists.join(QStringLiteral(", "));
     out.album = tags.album.isEmpty() ? fallbackAlbum : tags.album;
     return out;
 }
