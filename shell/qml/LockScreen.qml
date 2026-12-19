@@ -107,11 +107,13 @@ Window {
     property bool a11yOpen: false
     readonly property string displayName: System.userName !== "" ? System.userName
         : ShellPrefs.getString("qa/user", "")
-    readonly property color ink: light ? Qt.rgba(0.07,0.09,0.16,0.92) : Qt.rgba(1,1,1,0.95)
-    readonly property color inkSoft: light ? Qt.rgba(0.07,0.09,0.16,0.58) : Qt.rgba(1,1,1,0.68)
+    readonly property color ink: light ? Qt.rgba(0.11,0.11,0.12,0.92) : Qt.rgba(1,1,1,0.95)
+    readonly property color inkSoft: light ? Qt.rgba(0.11,0.11,0.12,0.58) : Qt.rgba(1,1,1,0.68)
     readonly property color panelGlass: reduceTransparency
         ? (light ? Qt.rgba(1,1,1,0.94) : Qt.rgba(0.13,0.13,0.13,0.96))
-        : Qt.rgba(1,1,1,light ? 0.42 : 0.14) // Clear veil, wallpaper colour
+        : Qt.rgba(1,1,1,light ? 0.34 + Theme.glassAlpha * 0.40
+                              : 0.10 + Theme.glassAlpha * 0.20)
+        // Clear veil follows the slider; wallpaper supplies colour
     readonly property color glassEdge: light ? Qt.rgba(1,1,1,0.75) : Qt.rgba(1,1,1,0.38)
     // Liquid Glass capsule material for lock fields/buttons: top
     // light falloff + fading specular rim, same recipe as shell

@@ -891,8 +891,16 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
             * float(scale);
         const float tint = std::clamp(params.tintStrength * m_tintScale,
                                       0.0f, 1.0f);
-        const QVector4D tintColor = m_darkTint
-            ? QVector4D(0.10f, 0.10f, 0.12f, tint)
+        // Clear material: neutral white veil, wallpaper supplies
+        // the colour. A dark tint is only a legibility surface
+        // under Reduce Transparency / Increase Contrast -- never
+        // the default dark-mode look (profile used to ship
+        // DarkTint=true, greying every Clear surface).
+        const bool solidLegibility = m_darkTint
+            && (m_overrides.reduceTransparency
+                || m_overrides.increaseContrast);
+        const QVector4D tintColor = solidLegibility
+            ? QVector4D(0.11f, 0.11f, 0.11f, tint)
             : QVector4D(1.0f, 1.0f, 1.0f, tint);
         shader->setUniform(
             KWin::GLShader::Mat4Uniform::ModelViewProjectionMatrix,

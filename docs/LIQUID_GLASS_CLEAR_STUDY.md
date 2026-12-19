@@ -52,3 +52,12 @@ with a one-time migration off the old 0.55 default, which read
 as Tinted. Remaining blue-charcoal solids (Reduce Transparency
 fills, dialog panel, window body, shadows, Clear icon plate)
 are neutral grey/white -- the material holds no colour.
+Batch Dec 19 (next): compositor veil is neutral too -- profile
+shipped DarkTint=true, so the effect greyed the backdrop under
+the QML white veil; DarkTint now only darkens under Reduce
+Transparency / Increase Contrast and profile defaults it off.
+Card/capsule/grouped/style-plate/lock veils follow the
+Clear<->Tinted slider (fixed alphas left Clear cards on Tinted
+panels) and flatten under Reduce Transparency; shell glassStrong
+honours Increase Contrast like glass/chrome. Clear (0.2) values
+unchanged. VM verdict owed.

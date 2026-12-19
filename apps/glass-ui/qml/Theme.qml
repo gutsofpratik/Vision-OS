@@ -42,8 +42,17 @@ QtObject {
         : Qt.rgba(1, 1, 1, dark ? 0.10 + glassAlpha * 0.22 : 0.24 + glassAlpha * 0.28)
     readonly property color contentGlass: reduceTransparency ? windowBody
         : Qt.rgba(dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, dark ? 0.11 : 0.98, Math.min(0.92, bodyAlpha + 0.10))
-    readonly property color capsule: dark ? Qt.rgba(1,1,1,0.16) : Qt.rgba(1,1,1,0.42)
-    readonly property color capsuleHover: dark ? Qt.rgba(1,1,1,0.26) : Qt.rgba(1,1,1,0.58)
+    // Capsules are the app-side card step: same slider coherence as
+    // shell Theme.card. At Clear (0.2) dark 0.16 / light 0.42,
+    // unchanged; Reduce Transparency goes solid like glassStrong.
+    readonly property color capsule: reduceTransparency
+        ? (dark ? Qt.rgba(0.16,0.16,0.16,1) : Qt.rgba(0.94,0.94,0.95,1))
+        : Qt.rgba(1,1,1, dark ? 0.12 + glassAlpha * 0.20
+                              : 0.34 + glassAlpha * 0.40)
+    readonly property color capsuleHover: reduceTransparency
+        ? (dark ? Qt.rgba(0.22,0.22,0.22,1) : Qt.rgba(0.90,0.90,0.91,1))
+        : Qt.rgba(1,1,1, dark ? 0.18 + glassAlpha * 0.40
+                              : 0.46 + glassAlpha * 0.60)
     // Liquid Glass edges, mirroring shell Theme tokens: top rim
     // catches light, bottom rim shades, 1px inner glow ring.
     // Reduce Transparency flattens all of them (opaque panel).
@@ -66,7 +75,10 @@ QtObject {
         ? "transparent"
         : dark ? Qt.rgba(0,0,0,0.12) : Qt.rgba(0,0,0,0.04)
     readonly property color separator: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.10)
-    readonly property color grouped: dark ? Qt.rgba(1,1,1,0.06) : Qt.rgba(1,1,1,0.66)
+    readonly property color grouped: reduceTransparency
+        ? (dark ? Qt.rgba(0.16,0.16,0.16,1) : Qt.rgba(0.94,0.94,0.95,1))
+        : Qt.rgba(1,1,1, dark ? 0.04 + glassAlpha * 0.10
+                              : 0.58 + glassAlpha * 0.40)
     readonly property color content: dark ? "#1e1e1e" : "#ffffff"
     readonly property color sidebarSelection: dark ? Qt.rgba(1,1,1,0.14) : Qt.rgba(0,0,0,0.08)
     readonly property color sidebarSelectionHover: dark ? Qt.rgba(1,1,1,0.19) : Qt.rgba(0,0,0,0.12)
@@ -92,7 +104,9 @@ QtObject {
     readonly property color panelColor: dark ? Qt.rgba(0.14, 0.14, 0.14, 0.97)
                                              : Qt.rgba(0.97, 0.97, 0.97, 0.97)
     readonly property color backdrop: Qt.rgba(0, 0, 0, 0.34)
-    readonly property color segmentedPill: dark ? Qt.rgba(1,1,1,0.22) : "white"
+    readonly property color segmentedPill: reduceTransparency
+        ? (dark ? Qt.rgba(0.30,0.30,0.30,1) : "white")
+        : dark ? Qt.rgba(1,1,1,0.16 + glassAlpha * 0.30) : "white"
     readonly property color segmentedPillDisabled: dark ? Qt.rgba(1,1,1,0.10)
                                                          : Qt.rgba(1,1,1,0.55)
     readonly property color windowSheen: Qt.rgba(1,1,1,dark ? 0.05 : 0.10)

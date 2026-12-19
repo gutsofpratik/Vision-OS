@@ -89,9 +89,12 @@ QtObject {
     property bool tintWithWallpaper: false
     property color tintColour: "transparent"
     readonly property color stylePlate:
-        iconWidgetStyle === "Dark" ? Qt.rgba(0.09, 0.09, 0.09, 0.92)
+        reduceTransparency || increaseContrast
+          ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
+        : iconWidgetStyle === "Dark" ? Qt.rgba(0.09, 0.09, 0.09, 0.92)
         : iconWidgetStyle === "Clear"
-          ? Qt.rgba(1, 1, 1, light ? 0.30 : 0.14)
+          ? Qt.rgba(1, 1, 1, light ? 0.24 + glassAlpha * 0.30
+                                   : 0.10 + glassAlpha * 0.20)
         : iconWidgetStyle === "Tinted"
           ? Qt.tint(chrome, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
           : chrome
@@ -119,7 +122,7 @@ QtObject {
                                      tintColour.b, 0.15))
         : glassBase
     readonly property color glassStrong:
-        reduceTransparency
+        reduceTransparency || increaseContrast
         ? (light ? Qt.rgba(1, 1, 1, 0.99) : Qt.rgba(0.11, 0.11, 0.11, 0.99))
         : Qt.rgba(1, 1, 1, light ? 0.26 + glassAlpha * 0.30
                                   : 0.10 + glassAlpha * 0.26)
@@ -132,14 +135,20 @@ QtObject {
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.15))
         : chromeBase
+    // Cards are one white step over the panel veil and follow the
+    // same Clear<->Tinted slider (fixed alphas made Tinted panels
+    // carry Clear cards). At Clear (0.2): dark 0.12 / light 0.22,
+    // unchanged; hover stays one step firmer.
     readonly property color card: light
         ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.05)
-                              : Qt.rgba(1, 1, 1, 0.22))
-        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.10 : 0.12)
+                              : Qt.rgba(1, 1, 1, 0.18 + glassAlpha * 0.20))
+        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.10
+                                              : 0.08 + glassAlpha * 0.20)
     readonly property color cardHover: light
         ? (reduceTransparency ? Qt.rgba(0, 0, 0, 0.09)
-                              : Qt.rgba(1, 1, 1, 0.48))
-        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.16 : 0.20)
+                              : Qt.rgba(1, 1, 1, 0.40 + glassAlpha * 0.40))
+        : Qt.rgba(1, 1, 1, reduceTransparency ? 0.16
+                                              : 0.14 + glassAlpha * 0.30)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))
         : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.38)
