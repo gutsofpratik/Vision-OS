@@ -75,6 +75,19 @@ Window {
         id: grabTimer
         interval: 1200 // layout, icons, CC cascade settle
         onTriggered: {
+            // CC is a Window: its onCompleted runs on show(),
+            // after root's, and re-reads appearance from prefs --
+            // in the proof that reset light ink to white-on-light.
+            // Re-assert the variant and give bindings a frame to
+            // repaint dark ink before grabbing.
+            Theme.light = root.variant === "light"
+            grabDelay.start()
+        }
+    }
+    Timer {
+        id: grabDelay
+        interval: 250
+        onTriggered: {
             var jobs = [
                 { win: menuBar, img: menuImg },
                 { win: cc, img: ccImg },

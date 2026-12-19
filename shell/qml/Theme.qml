@@ -156,7 +156,7 @@ QtObject {
                                               : 0.14 + glassAlpha * 0.30)
     readonly property color hairline: increaseContrast
         ? (light ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(1, 1, 1, 0.55))
-        : light ? Qt.rgba(0, 0, 0, 0.10) : Qt.rgba(1, 1, 1, 0.38)
+        : light ? Qt.rgba(0, 0, 0, 0.16) : Qt.rgba(1, 1, 1, 0.38)
     readonly property color highlight: light ? Qt.rgba(1, 1, 1, 0.85)
                                              : Qt.rgba(1, 1, 1, 0.28)
     // Liquid Glass material edges (shared by every shell surface via

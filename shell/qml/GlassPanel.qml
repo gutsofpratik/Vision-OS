@@ -42,8 +42,9 @@ Item {
         anchors.leftMargin: 1; anchors.rightMargin: 1
         radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3] }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
-        color: root.color; border.width: 1
-        border.color: Theme.reduceTransparency
+        color: root.color; border.width: root.material ? 1 : 0
+        border.color: !root.material ? "transparent"
+                      : Theme.reduceTransparency
                       ? (Theme.light ? Qt.rgba(0,0,0,0.22)
                                      : Qt.rgba(1,1,1,0.30))
                       : root.borderColor

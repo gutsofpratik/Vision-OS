@@ -72,7 +72,7 @@ inline GlassParams presetFor(SurfaceKind kind)
         // radius/SDF/light metadata — so third parties get honest plain
         // blur until/unless a private Glass protocol exists. Never fake
         // refraction we cannot shape correctly.
-        return {0.0f, 0.0f, 12.0f, 1.30f, 0.10f, 0.0f, false}; // Clear frost, wallpaper colour
+        return {0.0f, 0.0f, 12.0f, 1.28f, 0.07f, 0.0f, false}; // Clear frost, wallpaper colour
     }
     return presetFor(SurfaceKind::GenericWindow);
 }

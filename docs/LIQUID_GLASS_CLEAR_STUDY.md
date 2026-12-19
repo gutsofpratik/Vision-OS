@@ -130,3 +130,14 @@ RT-solid token is now IC-solid too, shell + glass-ui. Lock clock
 refraction ghost was fixed pink (light) / blue (dark) and the date
 ink blue-charcoal -- both neutral now; Dock graphite wash neutral.
 Material holds no colour anywhere. VM/video verdict owed.
+Batch Dec 19 (next): panel-less means no material at all.
+Notification Centre's transparent backing panel still drew the
+GlassPanel sheen/glow/rims (material was left on, unlike Control
+Centre), so a ghost rectangle floated behind the cards; it is
+material:false now and GlassPanel itself draws no border when
+material is off (Reduce Transparency could resurrect one).
+Light-mode hairline firmed (0.10 -> 0.16 black) so Clear pill
+edges read on bright wallpaper, generic-window frost tint
+0.10 -> 0.07, and the desktop proof harness stub now follows
+--variant=light (CC onCompleted was resetting the light proof
+to dark ink). VM/video verdict owed.

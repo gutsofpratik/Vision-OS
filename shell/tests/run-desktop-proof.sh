@@ -145,7 +145,14 @@ pragma Singleton
 import QtQuick
 QtObject {
     signal sharedPrefsChanged()
-    function appearanceLight() { return false }
+    function appearanceLight() {
+        // Follow --variant so CC onCompleted cannot reset the
+        // light proof back to dark ink on light wallpaper.
+        var args = Qt.application.arguments
+        for (var i = 0; i < args.length; ++i)
+            if (args[i] === "--variant=light") return true
+        return false
+    }
     function setAppearanceLight(v) {}
     function getString(k, d) { return d }
     function setString(k, v) {}
