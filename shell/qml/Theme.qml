@@ -119,10 +119,11 @@ QtObject {
           ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
         : iconWidgetStyle === "Dark" ? Qt.rgba(0.09, 0.09, 0.09, 0.92)
         : iconWidgetStyle === "Clear"
-          // Round 2 (video 3:05): Clear glass does NOT darken
-          // in Dark -- Dock plate stays near-white over the
-          // wallpaper in both modes (wallpaper carries it).
-          ? Qt.rgba(1, 1, 1, 0.36 + _ga40)
+          // Clear = chrome token below: wallpaper colour
+          // carries the plate in both modes, never a white
+          // veil slab (Pratik Dec 19: Dock read tinted/milky
+          // white in Dark at white 0.44).
+          ? chrome
         : iconWidgetStyle === "Tinted"
           ? Qt.tint(chrome, Qt.rgba(accent.r, accent.g, accent.b, 0.35))
           : chrome
@@ -143,7 +144,8 @@ QtObject {
     // pastel under black ink (light) / white ink (dark).
     // Per-class totals at Clear (glassAlpha 0.2):
     //   text plates (glass/plateGlass) 0.70, Dock (chrome/
-    //   dockGlass) 0.60, menus/banners/tooltips (glassStrong/
+    //   dockGlass) ~0.20 Clear (wallpaper carries it),
+    //   menus/banners/tooltips (glassStrong/
     //   menuGlass) 0.85, CC dark veil (ccGlass) 0.44 dark over
     //   wallpaper with white ink even in light mode, inner
     //   card step +0.09 over its plate. Round 2 split: text
@@ -176,11 +178,14 @@ QtObject {
     readonly property color chromeBase:
         _solid
         ? (light ? Qt.rgba(1, 1, 1, 0.97) : Qt.rgba(0.09, 0.09, 0.09, 0.97))
-        // Clear chrome (Dock) stays a light veil in Dark too
-        // (round 2 A2: plate sampled near-white in Dark over
-        // bright wallpaper). Only menus/Search/Launcher/
-        // sheets/popovers (glassStrong/glass) darken charcoal.
-        : Qt.rgba(1, 1, 1, 0.36 + _ga40)
+        // Clear chrome (Dock): wallpaper carries the plate.
+        // Light: white whisper 0.20 at Clear default. Dark:
+        // neutral light glass 0.14 -- mac dark shell glass is
+        // light, but translucent; white 0.44 read as a tinted
+        // milky slab over bright wallpaper (Pratik Dec 19).
+        // Slider still firms toward Tinted via _ga.
+        : light ? Qt.rgba(1, 1, 1, 0.16 + _ga20)
+                : Qt.rgba(0.82, 0.86, 0.92, 0.10 + _ga20)
     readonly property color chrome: tintWithWallpaper
         ? Qt.tint(chromeBase, Qt.rgba(tintColour.r, tintColour.g,
                                       tintColour.b, 0.06))
@@ -217,15 +222,16 @@ QtObject {
     // tinted, wallpaper bleeding through) -- glassStrong total.
     readonly property color searchGlass: glassStrong
     readonly property color launcherGlass: glass
-    // Ink on the Clear chrome plate (Dock): the plate stays
-    // light in Dark, so its ink stays dark -- white only on
-    // the deliberate Dark icon style or a solid a11y plate.
+    // Ink on the Clear chrome plate (Dock): plate is now
+    // wallpaper-carried clear glass, so ink follows mode like
+    // mac (white running dot/separator in Dark, dark in
+    // Light); Dark icon style / solid a11y plate stay white.
     readonly property color chromeInk:
-        iconWidgetStyle === "Dark" || (_solid && !light)
+        iconWidgetStyle === "Dark" || !light
         ? "white" : "#1d1d1f"
     readonly property color chromeHairline:
-        iconWidgetStyle === "Dark" || (_solid && !light)
-        ? Qt.rgba(1, 1, 1, 0.30) : Qt.rgba(0, 0, 0, 0.30)
+        iconWidgetStyle === "Dark" || !light
+        ? Qt.rgba(1, 1, 1, 0.35) : Qt.rgba(0, 0, 0, 0.30)
     // Control Centre is panel-less over arbitrary wallpaper, so
     // it controls its own luminance: DARK veil + white ink in
     // BOTH modes (video 01:30/26:43; cross-A R2). On-state is

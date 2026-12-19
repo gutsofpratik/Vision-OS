@@ -51,7 +51,7 @@ inline GlassParams presetFor(SurfaceKind kind)
 {
     switch (kind) {
     case SurfaceKind::Dock:
-        return {12.0f, 10.0f, 15.0f, 1.35f, 0.02f, 0.8f, true, 0.55f}; // Dock veil 0.60 in QML; frost 12-18
+        return {12.0f, 10.0f, 15.0f, 1.35f, 0.02f, 0.8f, true, 0.55f}; // Dock Clear veil ~0.20 in QML (wallpaper carries); frost 12-18
     case SurfaceKind::ToolbarCapsule:
         return {8.0f, 7.5f, 12.0f, 1.32f, 0.02f, 0.6f, true, 0.50f}; // capsule frost 10-14
     case SurfaceKind::Menu:
