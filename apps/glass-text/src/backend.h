@@ -1,4 +1,5 @@
 #pragma once
+#include "filedialog.h"
 #include "goto.h"
 #include "history.h"
 #include <QHash>
@@ -6,6 +7,7 @@
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QString>
+#include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 class QSyntaxHighlighter;
@@ -88,6 +90,17 @@ public:
     Q_INVOKABLE QVariant goToLineTarget(const QString& text,
                                         const QString& input,
                                         int cursorOffset) const;
+    // Open / Save As dialogs (src/filedialog.h): the dialog speaks
+    // file:// URLs, tabs speak paths. dialogSeed(path) returns
+    // {folderUrl, fileUrl, name} to seed currentFolder/currentFile;
+    // localPathFromUrl converts a chosen URL back ("" when it is
+    // not a local file); samePath spots "~"/symlink aliases so a
+    // file never opens twice or gets Save-As-clobbered by a tab
+    // that is not editing it.
+    Q_INVOKABLE QVariant dialogSeed(const QString& path) const;
+    Q_INVOKABLE QString localPathFromUrl(const QString& url) const;
+    Q_INVOKABLE QStringList dialogNameFilters() const;
+    Q_INVOKABLE bool samePath(const QString& a, const QString& b) const;
     Q_INVOKABLE QString setting(const QString& key, const QString& fallback) const;
     Q_INVOKABLE void setSetting(const QString& key, const QString& value);
 signals: void changed();
