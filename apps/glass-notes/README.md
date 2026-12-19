@@ -114,8 +114,8 @@ are the pre-existing QVariantMap `.ok` class), offscreen
 screenshot with seeded tags in a throwaway HOME (local Qt 6.4
 needed the pre-existing `TextEdit.lineHeight` dropped for that
 run only — that property is newer-Qt and untouched in tree).
-Still missing: tag colours, hashtags typed in the body do not
-auto-tag. (Smart folders landed below.)
+Still missing: tag colours. (Smart folders landed below; body
+hashtags below that.)
 
 Smart folders (Dec 19, 2026, Task C): saved searches, closing the
 other half of the old gap. A smart folder is a named rule set in
@@ -147,6 +147,34 @@ lacks the QtQuick.Dialogs/GlassNotes import paths), offscreen
 screenshots of the smart view + editor sheet with seeded data in
 a throwaway HOME (QA copy only: pre-existing `TextEdit.lineHeight`
 dropped for local Qt 6.4 and a stub QtQuick.Dialogs, neither in
-tree). Still missing: tag colours,
-hashtags typed in the body do not auto-tag, smart-folder
+tree). Still missing: tag colours, smart-folder
 deletion does not propagate through folder sync.
+
+Body hashtags (Dec 19, 2026): a `#name` typed in an unlocked
+note's body auto-tags the note. On save — and on load and
+folder-sync import, so pre-existing/hand-edited/pulled notes
+gain them without an edit and without bumping `updated` (load
+merges reach disk on the next save; sync-import merges push
+back on the next sync) — hashtags in the plain-text body merge
+into the note's
+tags, existing/manual tags first with their casing kept,
+case-insensitive dedupe, the usual tag rules (1-40 chars,
+letters incl. Unicode/digits/`-`/`_`, at least one letter) and
+the 20-per-note cap. A `#` counts only at the start of the body
+or after whitespace/opening punctuation, immediately before tag
+characters: `# Heading`, `example.com/#frag`, `##double` and
+digits-only `#123` never tag, and trailing punctuation is
+excluded (`#work,` -> work). Additive only: deleting the hashtag
+from the body does not remove the tag — remove the chip as well
+(a chip removed, or a tag renamed/deleted in the sidebar, while
+its hashtag remains in the body reappears at the next save/load).
+Locked notes never extract, even while session-unlocked: tags
+are plaintext metadata, visible locked-shut and synced as-is, so
+extracting would leak decrypted body content into them; tags a
+note already carries (manual or auto) stay visible when locked,
+and hashtags in a formerly locked body tag once the lock is
+removed and the note is next saved/loaded. Export is unchanged
+(the hashtag line lists each tag once; the body's own hashtag
+stays body text). Verified: tests/run-tag-test.sh 70/70 PASS
+(28 new body-hashtag checks), tests/run-smart-test.sh ALL PASS
+(51 checks). Still missing: tag colours.
