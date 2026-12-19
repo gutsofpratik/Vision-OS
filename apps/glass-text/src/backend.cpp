@@ -1,4 +1,5 @@
 #include "backend.h"
+#include <QDateTime>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
@@ -438,6 +439,45 @@ QVariantList TextBackend::folderFiles(const QString& docPath) const {
     }
     return out;
 }
+void TextBackend::historyRecord(int tabId, const QString& beforeText,
+                                int beforeCursor, bool force) {
+    m_histories[tabId].record({beforeText, beforeCursor},
+                              QDateTime::currentMSecsSinceEpoch(),
+                              force);
+}
+static QVariant historyResult(
+        const std::optional<texthistory::Snapshot>& s) {
+    if (!s) return QVariant(QVariantMap{{QStringLiteral("ok"), false}});
+    return QVariant(QVariantMap{{QStringLiteral("ok"), true},
+        {QStringLiteral("text"), s->text},
+        {QStringLiteral("cursor"), s->cursor}});
+}
+QVariant TextBackend::historyUndo(int tabId, const QString& currentText,
+                                  int currentCursor) {
+    auto it = m_histories.find(tabId);
+    if (it == m_histories.end()) return historyResult(std::nullopt);
+    return historyResult(it->undo({currentText, currentCursor}));
+}
+QVariant TextBackend::historyRedo(int tabId, const QString& currentText,
+                                  int currentCursor) {
+    auto it = m_histories.find(tabId);
+    if (it == m_histories.end()) return historyResult(std::nullopt);
+    return historyResult(it->redo({currentText, currentCursor}));
+}
+bool TextBackend::historyCanUndo(int tabId) const {
+    auto it = m_histories.constFind(tabId);
+    return it != m_histories.constEnd() && it->canUndo();
+}
+bool TextBackend::historyCanRedo(int tabId) const {
+    auto it = m_histories.constFind(tabId);
+    return it != m_histories.constEnd() && it->canRedo();
+}
+void TextBackend::historyBreakGroup(int tabId) {
+    auto it = m_histories.find(tabId);
+    if (it != m_histories.end()) it->breakGroup();
+}
+void TextBackend::historyReset(int tabId) { m_histories[tabId].clear(); }
+void TextBackend::historyForget(int tabId) { m_histories.remove(tabId); }
 QString TextBackend::setting(const QString& key, const QString& fallback) const {
     return QSettings().value(key, fallback).toString();
 }
