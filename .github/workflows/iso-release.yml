@@ -33,11 +33,15 @@ concurrency:
 jobs:
   iso:
     runs-on: ubuntu-latest
+    timeout-minutes: 180
     container:
       image: archlinux:latest
       options: --privileged
     steps:
       - uses: actions/checkout@v4
+        with:
+          # dispatch with a tag must build that tag, not main HEAD
+          ref: ${{ inputs.tag || github.ref }}
 
       - name: Resolve version
         id: ver
@@ -57,9 +61,11 @@ jobs:
           pacman -Syu --noconfirm archiso base-devel git cmake ninja \
             qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin \
             layer-shell-qt extra-cmake-modules kconfig kcoreaddons \
-            vulkan-headers pam zlib openssl qtkeychain-qt6
+            vulkan-headers pam zlib openssl qtkeychain-qt6 python
 
       - name: Build packages into local [glassos] repo
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           useradd -m builder || true
           chown -R builder:builder "$GITHUB_WORKSPACE"
@@ -72,8 +78,9 @@ jobs:
             case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
             echo "== $d"
             if (cd "$d" && su builder -c "cd $GITHUB_WORKSPACE/$d && makepkg -f --noconfirm --nodeps"); then
-              if cp "$d"/*.pkg.tar.* repo/glassos/ 2>/dev/null; then built=$((built+1)); fi
-              case "$d" in *glass-ui*|*glass-icon-theme*) pacman -U --noconfirm "$d"/*.pkg.tar.* || true;; esac
+              rm -f "$d"/*-debug-*.pkg.tar.*
+              if cp "$d"/*.pkg.tar.* repo/glassos/; then built=$((built+1)); else failed="$failed $d(copy)"; fi
+              case "$d" in *glass-ui*|*glass-icon-theme*) pacman -U --noconfirm "$d"/*.pkg.tar.*;; esac
             else
               echo "::warning::build failed: $d"; failed="$failed $d"
             fi
@@ -84,12 +91,20 @@ jobs:
           # the last green packages-latest release so the ISO still ships.
           python3 - <<'PYEOF'
           import json,os,urllib.request,glob
-          need=[l.strip() for l in open('profile/packages.x86_64') if l.startswith('glass-')]
+          need=[l.strip() for l in open('profile/packages.x86_64') if l.startswith('glass-') or l.strip()=='kwin-effect-glass']
           missing=[p for p in need if not glob.glob(f'repo/glassos/{p}-*.pkg.tar.*')]
           if missing:
               print('::warning::fetching from packages-latest:',missing)
-              req=urllib.request.Request('https://api.github.com/repos/gutsofpratik/Vision-OS/releases/tags/packages-latest',headers={'User-Agent':'vision-iso'})
-              assets=json.load(urllib.request.urlopen(req))['assets']
+              hdr={'User-Agent':'vision-iso'}
+              if os.environ.get('GH_TOKEN'): hdr['Authorization']='Bearer '+os.environ['GH_TOKEN']
+              req=urllib.request.Request('https://api.github.com/repos/gutsofpratik/Vision-OS/releases/tags/packages-latest',headers=hdr)
+              rel=json.load(urllib.request.urlopen(req,timeout=30))
+              assets=[]; page=1
+              while True:
+                  r=urllib.request.Request(f"{rel['assets_url']}?per_page=100&page={page}",headers=hdr)
+                  batch=json.load(urllib.request.urlopen(r,timeout=30))
+                  if not batch: break
+                  assets+=batch; page+=1
               for pkg in missing:
                   cand=[a for a in assets if a['name'].startswith(pkg+'-') and '.pkg.tar.' in a['name'] and '-debug-' not in a['name']]
                   if cand:
@@ -100,7 +115,7 @@ jobs:
           # The ISO package list names glass-* packages; all must exist or
           # mkarchiso fails later with a cryptic pacstrap error. Fail early.
           missing=""
-          for p in $(grep -E '^glass-' profile/packages.x86_64); do
+          for p in $(grep -E '^(glass-|kwin-effect-glass$)' profile/packages.x86_64); do
             ls repo/glassos/${p}-*.pkg.tar.* >/dev/null 2>&1 || missing="$missing $p"
           done
           [ -z "$missing" ] || { echo "::error::ISO packages missing from local repo:$missing"; exit 1; }
@@ -126,6 +141,7 @@ jobs:
             out/*.iso
             out/*.iso.sha256
           if-no-files-found: error
+          compression-level: 0
 
       - name: Attach ISO to GitHub Release
         if: steps.ver.outputs.tag != ''
