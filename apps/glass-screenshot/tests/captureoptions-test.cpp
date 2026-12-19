@@ -65,7 +65,7 @@ int main(int argc, char** argv) {
         check(fresh.saveLocation == "pictures" && !fresh.includePointer
                   && !fresh.copyAfter,
               "empty settings load as defaults");
-        save(s, {"desktop", true, true});
+        save(s, {"desktop", true, true, QString()});
         s.sync();
     }
     {
@@ -82,10 +82,47 @@ int main(int argc, char** argv) {
         check(healed.saveLocation == "pictures" && healed.includePointer,
               "corrupt location heals to Pictures, toggles kept");
         // save() never persists an unknown key either.
-        save(s, {"moon", false, false});
+        save(s, {"moon", false, false, QString()});
         s.sync();
         check(s.value("capture/saveLocation").toString() == "pictures",
               "save sanitizes before writing");
+    }
+
+    // Custom folder (Other Folder…).
+    check(isKnownLocation("custom") && locationLabel("custom") == "Other Folder…",
+          "custom is a known location");
+    check(sanitizeCustomDir("/home/u/Shots", "/home/u") == "/home/u/Shots",
+          "absolute custom dir survives");
+    check(sanitizeCustomDir("~/Shots//2026/", "/home/u") == "/home/u/Shots/2026",
+          "~/ expands and cleans");
+    check(sanitizeCustomDir("relative/shots", "/home/u").isEmpty(),
+          "relative custom dir rejected");
+    check(sanitizeCustomDir("/", "/home/u").isEmpty(),
+          "root is never a capture folder");
+    check(sanitizeCustomDir("", "/home/u").isEmpty()
+              && sanitizeCustomDir("~/Shots", "").isEmpty(),
+          "empty / unexpandable custom dir rejected");
+    check(sanitizeLocation("custom", "/home/u/Shots") == "custom",
+          "custom with a folder survives");
+    check(sanitizeLocation("custom", "") == "pictures",
+          "custom without a folder heals to Pictures");
+    check(locationDir("custom", "/home/u", "/data/shots") == "/data/shots",
+          "custom dir resolves verbatim");
+    check(locationDir("custom", "/home/u", "") == "/home/u/Pictures",
+          "custom without folder resolves to Pictures");
+    {
+        QSettings s(ini, QSettings::IniFormat);
+        Options o; o.saveLocation = "custom";
+        o.customDir = "/data/my shots"; o.copyAfter = true;
+        save(s, o); s.sync();
+        Options back = load(s);
+        check(back.saveLocation == "custom"
+                  && back.customDir == "/data/my shots" && back.copyAfter,
+              "custom folder round-trips");
+        s.setValue("capture/customDir", "relative/junk"); s.sync();
+        Options healed = load(s);
+        check(healed.saveLocation == "pictures" && healed.customDir.isEmpty(),
+              "corrupt custom folder heals to Pictures");
     }
 
     // Argument building.
