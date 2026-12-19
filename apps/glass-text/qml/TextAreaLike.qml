@@ -42,7 +42,7 @@ Rectangle {
     color: Theme.contentGlass
     radius: Theme.radiusCard
     border.width: area.activeFocus ? 2 : 1
-    border.color: area.activeFocus ? Theme.accent : Theme.separator
+    border.color: area.activeFocus ? Theme.accentText : Theme.separator
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
     clip: true
@@ -70,7 +70,7 @@ Rectangle {
             Accessible.name: qsTr("Document text")
             lineHeight: 1.4
             cursorDelegate: Rectangle {
-                width: 2; color: Theme.accentText
+                width: 2; color: Theme.accentTextText
                 visible: area.activeFocus }
             color: Theme.text
             selectionColor: Theme.selection

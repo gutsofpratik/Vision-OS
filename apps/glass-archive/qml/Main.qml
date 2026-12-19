@@ -82,6 +82,19 @@ GlassWindow {
         }
     }
     property string mode: "open" // open | create
+    // No row is selected until the user picks one: ListView's
+    // default currentIndex 0 tinted row 0 on open (and a model
+    // reset re-tints it), so selection is gated on a real pick.
+    property bool contentsPicked: false
+    property bool sourcePicked: false
+    property string lastArchiveName: ""
+    // archiveName notifies via the shared `changed` signal, so
+    // watch for an actual name change to clear a stale pick.
+    Connections { target: Arc
+        function onChanged() {
+            if (win.lastArchiveName !== Arc.archiveName) {
+                win.lastArchiveName = Arc.archiveName
+                win.contentsPicked = false } } }
     property bool extractNewFolder: true
     property string filter: ""
     property string format: ".zip"
@@ -178,7 +191,7 @@ GlassWindow {
         property string accessibleName: ""
         height: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule; border.width: 1
-        border.color: pfInput.activeFocus ? Theme.accent : Theme.hairline
+        border.color: pfInput.activeFocus ? Theme.accentText : Theme.hairline
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus) pfInput.forceActiveFocus()
         TextInput { id: pfInput; anchors.fill: parent
@@ -317,7 +330,7 @@ GlassWindow {
                                           : Qt.rgba(0, 0, 0, 0.035)
                         border.width: contents.activeFocus ? 2 : 1
                         border.color: contents.activeFocus
-                                      ? Theme.accent : Theme.hairline
+                                      ? Theme.accentText : Theme.hairline
                         clip: true
                         // Fill to the status bar from the real heights
                         // above (title wraps/elides, unsafe note wraps):
@@ -362,6 +375,9 @@ GlassWindow {
                                height: parent.height - 33; clip: true
                                boundsBehavior: Flickable.StopAtBounds
                                model: win.visibleRows()
+                               currentIndex: -1
+                               onModelChanged: if (!win.contentsPicked)
+                                                   currentIndex = -1
                                objectName: "localFocus"
                                activeFocusOnTab: count > 0
                                keyNavigationEnabled: false
@@ -370,6 +386,7 @@ GlassWindow {
                                Accessible.description: qsTr("Arrow keys move the selection.")
                                function moveBy(delta) {
                                    if (contents.count === 0) return
+                                   win.contentsPicked = true
                                    contents.currentIndex = Math.max(0,
                                        Math.min(contents.count - 1,
                                            contents.currentIndex < 0
@@ -406,10 +423,11 @@ GlassWindow {
                         delegate: Item { id: row; required property var modelData
                             required property int index
                             readonly property bool selected:
-                                row.index === contents.currentIndex
+                                win.contentsPicked
+                                && row.index === contents.currentIndex
                             width: contents.width; height: 30
                             Rectangle { anchors.fill: parent
-                                border.color: Theme.accent
+                                border.color: Theme.accentText
                                 border.width: row.selected
                                               && contents.activeFocus ? 2 : 0
                                 color: row.modelData.unsafe
@@ -424,6 +442,7 @@ GlassWindow {
                             MouseArea { id: rowHover; anchors.fill: parent
                                         hoverEnabled: true; z: -1
                                         onClicked: {
+                                            win.contentsPicked = true
                                             contents.currentIndex = row.index
                                             contents.forceActiveFocus() } }
                             Row { anchors.fill: parent; spacing: 0
@@ -471,8 +490,9 @@ GlassWindow {
                             Accessible.name: row.modelData.name
                             Accessible.selectable: true
                             Accessible.selected: row.selected
-                            Accessible.onPressAction:
-                                contents.currentIndex = row.index
+                            Accessible.onPressAction: {
+                                win.contentsPicked = true
+                                contents.currentIndex = row.index }
                             Accessible.description: row.modelData.unsafe
                                 ? qsTr("%1, %2, unsafe path")
                                       .arg(row.modelData.kind)
@@ -539,7 +559,7 @@ GlassWindow {
                                       : Qt.rgba(0, 0, 0, 0.035)
                     border.width: sourceList.activeFocus ? 2 : 1
                     border.color: sourceList.activeFocus
-                                  ? Theme.accent : Theme.hairline
+                                  ? Theme.accentText : Theme.hairline
                     clip: true
                     height: Math.max(90, parent.height - createTitle.height
                         - addRow.height - formatRow.height - pwRow.height
@@ -550,6 +570,9 @@ GlassWindow {
             ListView { id: sourceList; anchors.fill: parent; clip: true
                        boundsBehavior: Flickable.StopAtBounds
                        model: Arc.sources
+                       currentIndex: -1
+                       onModelChanged: if (!win.sourcePicked)
+                                           currentIndex = -1
                        objectName: "localFocus"
                        activeFocusOnTab: count > 0
                        keyNavigationEnabled: false
@@ -558,6 +581,7 @@ GlassWindow {
                        Accessible.description: qsTr("Arrow keys move the selection. Delete removes the selected file.")
                        function moveBy(delta) {
                            if (sourceList.count === 0) return
+                           win.sourcePicked = true
                            sourceList.currentIndex = Math.max(0,
                                Math.min(sourceList.count - 1,
                                    sourceList.currentIndex < 0
@@ -567,8 +591,10 @@ GlassWindow {
                            sourceList.positionViewAtIndex(
                                sourceList.currentIndex, ListView.Contain)
                        }
-                       onCountChanged: if (currentIndex >= count)
-                                           currentIndex = count - 1
+                       onCountChanged: {
+                           if (count === 0) win.sourcePicked = false
+                           if (currentIndex >= count)
+                               currentIndex = count - 1 }
                        Keys.onUpPressed: sourceList.moveBy(-1)
                        Keys.onDownPressed: sourceList.moveBy(1)
                        Keys.onPressed: function(event) {
@@ -604,10 +630,11 @@ GlassWindow {
                 delegate: Item { id: srow; required property var modelData
                     required property int index
                     readonly property bool selected:
-                        srow.index === sourceList.currentIndex
+                        win.sourcePicked
+                        && srow.index === sourceList.currentIndex
                     width: sourceList.width; height: 48
                     Rectangle { anchors.fill: parent; radius: Theme.radiusRow
-                                border.color: Theme.accent
+                                border.color: Theme.accentText
                                 border.width: srow.selected
                                               && sourceList.activeFocus
                                               ? 2 : 0
@@ -619,6 +646,7 @@ GlassWindow {
                     MouseArea { id: srowHover; anchors.fill: parent
                                 hoverEnabled: true; z: -1
                                 onClicked: {
+                                    win.sourcePicked = true
                                     sourceList.currentIndex = srow.index
                                     sourceList.forceActiveFocus() } }
                     Item { width: 42; height: parent.height
@@ -648,6 +676,11 @@ GlassWindow {
                            color: Theme.muted; font.family: Theme.monoFont
                            font.pixelSize: Theme.callout }
                     GlassIconButton { icon: "x"
+                                      // Last row: tooltip below is
+                                      // clipped by the list.
+                                      toolTipAbove:
+                                          srow.index
+                                          === sourceList.count - 1
                                       label: qsTr("Remove %1")
                                                  .arg(srow.modelData.name)
                                       anchors.right: parent.right
@@ -663,8 +696,9 @@ GlassWindow {
                     Accessible.name: srow.modelData.name
                     Accessible.selectable: true
                     Accessible.selected: srow.selected
-                    Accessible.onPressAction:
-                        sourceList.currentIndex = srow.index
+                    Accessible.onPressAction: {
+                        win.sourcePicked = true
+                        sourceList.currentIndex = srow.index }
                     Accessible.description: qsTr("%1, %2")
                         .arg(srow.modelData.kind)
                         .arg(srow.modelData.sizeText) } }
@@ -1032,7 +1066,7 @@ GlassWindow {
                             color: Theme.capsule
                             border.width: 1
                             border.color: pwField.activeFocus
-                                ? Theme.accent : Theme.hairline
+                                ? Theme.accentText : Theme.hairline
                     TextInput { id: pwField; anchors.fill: parent
                                 anchors.leftMargin: Theme.space10
                                 anchors.rightMargin: Theme.space10
@@ -1094,11 +1128,11 @@ GlassWindow {
                         easing.type: Easing.OutCubic } }
                     color: Qt.rgba(Theme.accent.r, Theme.accent.g,
                                    Theme.accent.b, 0.12)
-                    border.width: 2; border.color: Theme.accent
+                    border.width: 2; border.color: Theme.accentText
             Column { anchors.centerIn: parent; spacing: 10
                 GlassIcon { anchors.horizontalCenter: parent.horizontalCenter
                             name: "archive"; width: 36; height: 36
-                            color: Theme.accent }
+                            color: Theme.accentText }
                 Text { anchors.horizontalCenter: parent.horizontalCenter
                        width: Math.min(implicitWidth, win.width - 80)
                        wrapMode: Text.Wrap

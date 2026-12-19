@@ -380,7 +380,7 @@ GlassWindow {
                                        searchInput.forceActiveFocus() }
                 border.color: searchInput.activeFocus
                               || searchCapsule.activeFocus
-                              ? Theme.accent : Theme.hairline
+                              ? Theme.accentText : Theme.hairline
                 Behavior on width { NumberAnimation { duration: Theme.springMs
                                                       easing.type: Easing.OutCubic } }
                 MouseArea { id: searchArea; anchors.fill: parent; hoverEnabled: true
@@ -413,13 +413,24 @@ GlassWindow {
                                                         : qsTr("Search processes")
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
-                GlassIcon { visible: win.searchOpen && searchInput.text.length > 0
+                GlassIcon { id: clearBtn
+                            visible: win.searchOpen && searchInput.text.length > 0
                             name: "x"; width: 13; height: 13
-                            color: clearArea.containsMouse
+                            // Keyboard route: was mouse/AT-only.
+                            activeFocusOnTab: clearBtn.visible
+                            Keys.onSpacePressed: { searchInput.text = ""
+                                                   searchInput.forceActiveFocus() }
+                            Keys.onReturnPressed: { searchInput.text = ""
+                                                    searchInput.forceActiveFocus() }
+                            Keys.onEnterPressed: { searchInput.text = ""
+                                                   searchInput.forceActiveFocus() }
+                            color: clearBtn.activeFocus ? Theme.accentText
+                                 : clearArea.containsMouse
                                    ? Theme.text : Theme.muted
                             anchors.right: parent.right; anchors.rightMargin: 11
                             anchors.verticalCenter: parent.verticalCenter
                     Accessible.role: Accessible.Button
+                    Accessible.focusable: clearBtn.visible
                     Accessible.name: qsTr("Clear search")
                     Accessible.onPressAction: { searchInput.text = ""
                                                 searchInput.forceActiveFocus() }
@@ -729,7 +740,7 @@ GlassWindow {
                              : hcellArea.containsMouse ? Theme.hover
                                                        : "transparent"
                         border.color: hcell.activeFocus
-                                      ? Theme.accent : "transparent"
+                                      ? Theme.accentText : "transparent"
                         border.width: hcell.activeFocus ? 2 : 0
                         Behavior on color { ColorAnimation {
                             duration: Theme.hoverMs } } }
@@ -888,7 +899,7 @@ GlassWindow {
 
     Rectangle { anchors.fill: table; radius: Theme.radiusChip
                 color: "transparent"
-                border.color: Theme.accent; border.width: 2
+                border.color: Theme.accentText; border.width: 2
                 visible: table.activeFocus; z: 2 }
     // ---- Bottom centred stats card ----------------------------------
     // Left: first three figures (CPU: System / User / Idle).
@@ -966,7 +977,7 @@ GlassWindow {
                             for (var i = 0; i < h.length; i++)
                                 i === 0 ? ctx.moveTo(px(i), py(h[i]))
                                         : ctx.lineTo(px(i), py(h[i]))
-                            ctx.strokeStyle = Theme.accent; ctx.lineWidth = 2
+                            ctx.strokeStyle = Theme.accentText; ctx.lineWidth = 2
                             ctx.lineJoin = "round"; ctx.stroke()
                             ctx.lineTo(px(h.length - 1), height)
                             ctx.lineTo(px(0), height); ctx.closePath()
@@ -990,13 +1001,18 @@ GlassWindow {
                             Repeater { model: Mon.perCore
                                 delegate: Item { id: coreBar
                                     required property var modelData
-                                    width: 5; height: 18
+                                    // Many-core machines: 5px bars
+                                    // overran the graph column (and
+                                    // the label width went negative).
+                                    width: Mon.perCore.length > 40 ? 2
+                                         : Mon.perCore.length > 24 ? 3 : 5
+                                    height: 18
                                     Rectangle { anchors.bottom: parent.bottom
                                                 width: parent.width; height: parent.height
                                                 radius: 2; color: Theme.off; opacity: 0.5 }
                                     Rectangle { anchors.bottom: parent.bottom
                                                 width: parent.width; radius: 2
-                                                color: Theme.accent
+                                                color: Theme.accentText
                                                 height: coreBar.modelData.percent > 0
                                                     ? Math.max(2, parent.height
                                                       * Math.min(1, coreBar.modelData.percent / 100))
@@ -1047,7 +1063,7 @@ GlassWindow {
                             Rectangle { width: 72; height: 6; radius: 3; color: Theme.off
                                         anchors.verticalCenter: parent.verticalCenter
                                 Rectangle { height: parent.height; radius: 3
-                                            color: Theme.accent
+                                            color: Theme.accentText
                                     width: parent.width * Math.min(1, memRow.modelData.kb
                                         / Math.max(1, Mon.memBreakdown[0].kb))
                                     Behavior on width { NumberAnimation {
@@ -1063,7 +1079,7 @@ GlassWindow {
                                 anchors.verticalCenter: parent.verticalCenter
                         Rectangle { height: parent.height; radius: 4
                                     color: Mon.batteryPercent <= 20
-                                           ? Theme.danger : Theme.accent
+                                           ? Theme.danger : Theme.accentText
                                     width: parent.width
                                            * Math.max(0, Mon.batteryPercent) / 100
                                     Behavior on width { NumberAnimation {
@@ -1116,7 +1132,7 @@ GlassWindow {
                                         color: Theme.off
                                 Rectangle { height: parent.height; radius: 3
                                             color: volRow.modelData.percent > 90
-                                                   ? Theme.danger : Theme.accent
+                                                   ? Theme.danger : Theme.accentText
                                             width: parent.width * Math.min(1,
                                                    volRow.modelData.percent / 100)
                                             Behavior on width {

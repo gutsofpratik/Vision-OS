@@ -682,7 +682,7 @@ GlassWindow {
                                           : Theme.pressMs
                                 easing.type: Easing.OutCubic } }
                             border.width: activeFocus ? 2 : 0
-                            border.color: Theme.accent
+                            border.color: Theme.accentText
                             color: rowArea.containsMouse || activeFocus
                                    ? Theme.selection : "transparent"
                             Behavior on color { ColorAnimation {
@@ -704,7 +704,7 @@ GlassWindow {
                                 anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 name: "plus"; width: 16; height: 16
-                                color: Theme.accent }
+                                color: Theme.accentText }
                     Accessible.role: Accessible.Button
                     Accessible.focusable: true
                     Accessible.name: searchRow.modelData.name
@@ -758,7 +758,7 @@ GlassWindow {
                                     Behavior on color { ColorAnimation {
                                         duration: Theme.fadeMs } }
                             border.width: locRow.activeFocus ? 2 : 0
-                            border.color: Theme.accent
+                            border.color: Theme.accentText
                             activeFocusOnTab: !Weather.locating
                             Keys.onSpacePressed: {
                                 if (!Weather.locating)
@@ -788,7 +788,7 @@ GlassWindow {
                                   anchors.verticalCenter: parent.verticalCenter
                                   spacing: 8
                                 GlassIcon { name: "globe"; width: 16
-                                            height: 16; color: Theme.accent
+                                            height: 16; color: Theme.accentText
                                             anchors.verticalCenter: parent.verticalCenter }
                                 Text { anchors.verticalCenter: parent.verticalCenter
                                        color: Weather.locating
@@ -1027,14 +1027,20 @@ GlassWindow {
                                                 win.requestRenamePlace(
                                                     placeCard.index) }
                                 // Remove on hover (footer trash also works).
-                                Rectangle { anchors.top: parent.top
+                                Rectangle { id: removeBtn
+                                            anchors.top: parent.top
                                             anchors.topMargin: 6
                                             anchors.right: parent.right
                                             anchors.rightMargin: 6
                                             width: 20; height: 20; radius: 10
                                             visible: opacity > 0.01
+                                            // Own focus included: tabbing
+                                            // from the card to here used
+                                            // to fade the focused button
+                                            // to invisible.
                                             opacity: placeCard.hovered
                                                      || placeCard.activeFocus
+                                                     || removeBtn.activeFocus
                                                      ? 1 : 0
                                             Accessible.role: Accessible.Button
                                             Accessible.name: qsTr("Remove %1")
@@ -1074,7 +1080,8 @@ GlassWindow {
                                 // Pin/unpin on hover or card focus
                                 // (File menu, Ctrl+Shift+P and P on a
                                 // focused card also work).
-                                Rectangle { anchors.top: parent.top
+                                Rectangle { id: pinBtn
+                                            anchors.top: parent.top
                                             anchors.topMargin: 6
                                             anchors.right: parent.right
                                             anchors.rightMargin: 30
@@ -1082,8 +1089,21 @@ GlassWindow {
                                             visible: opacity > 0.01
                                             opacity: placeCard.hovered
                                                      || placeCard.activeFocus
+                                                     || pinBtn.activeFocus
                                                      ? 1 : 0
+                                            // Was mouse-only (remove/move
+                                            // beside it are tabbable).
+                                            border.width: activeFocus ? 2 : 0
+                                            border.color: "white"
+                                            activeFocusOnTab: true
+                                            Keys.onSpacePressed:
+                                                Weather.togglePin(placeCard.index)
+                                            Keys.onReturnPressed:
+                                                Weather.togglePin(placeCard.index)
+                                            Keys.onEnterPressed:
+                                                Weather.togglePin(placeCard.index)
                                             Accessible.role: Accessible.Button
+                                            Accessible.focusable: true
                                             Accessible.name: (placeCard.modelData.pinned
                                                 ? qsTr("Unpin %1")
                                                 : qsTr("Pin %1"))
@@ -1114,13 +1134,16 @@ GlassWindow {
                                       anchors.rightMargin: 6; spacing: 4
                                       visible: opacity > 0.01
                                       opacity: (placeCard.hovered
-                                                || placeCard.activeFocus)
+                                                || placeCard.activeFocus
+                                                || moveUpBtn.activeFocus
+                                                || moveDownBtn.activeFocus)
                                                && Weather.places.length > 1
                                                ? 1 : 0
                                       Behavior on opacity {
                                           NumberAnimation {
                                               duration: Theme.fadeMs } }
-                                    Rectangle { width: 20; height: 20; radius: 10
+                                    Rectangle { id: moveUpBtn
+                                                width: 20; height: 20; radius: 10
                                                 color: moveUpArea.containsMouse
                                                        ? Qt.rgba(0,0,0,0.55)
                                                        : Qt.rgba(0,0,0,0.35)
@@ -1163,7 +1186,8 @@ GlassWindow {
                                             enabled: placeCard.index > 0
                                             onClicked: Weather.movePlaceBy(
                                                            placeCard.index, -1) } }
-                                    Rectangle { width: 20; height: 20; radius: 10
+                                    Rectangle { id: moveDownBtn
+                                                width: 20; height: 20; radius: 10
                                                 color: moveDownArea.containsMouse
                                                        ? Qt.rgba(0,0,0,0.55)
                                                        : Qt.rgba(0,0,0,0.35)
@@ -1249,7 +1273,10 @@ GlassWindow {
                 // Severe-weather alerts (official NWS first, then
                 // derived Open-Meteo thresholds — each labelled).
                 GlassPanel { width: parent.width; radius: Theme.radiusCard
-                             color: Qt.rgba(0.90, 0.28, 0.30, 0.34)
+                             // Near-opaque dark red plate: the old
+                             // 0.34 red over the sky gradient left
+                             // white small text ~3:1 in light/clear.
+                             color: Qt.rgba(0.42, 0.07, 0.09, 0.88)
                              border.color: Theme.danger; border.width: 1
                              visible: win.place !== null
                                       && win.placeAlerts.length > 0
@@ -1640,12 +1667,14 @@ GlassWindow {
                                         Weather.mapZoom > 3 ? ""
                                         : qsTr("Already at minimum zoom")
                                     Accessible.onPressAction:
-                                        Weather.mapZoom = Weather.mapZoom - 1
+                                        if (Weather.mapZoom > 3)
+                                            Weather.mapZoom = Weather.mapZoom - 1
                                     Keys.onPressed: event => {
                                         if (event.key === Qt.Key_Space
                                                 || event.key === Qt.Key_Return
                                                 || event.key === Qt.Key_Enter) {
-                                            Weather.mapZoom = Weather.mapZoom - 1
+                                            if (Weather.mapZoom > 3)
+                                                Weather.mapZoom = Weather.mapZoom - 1
                                             event.accepted = true } }
                                     Rectangle { anchors.fill: parent
                                         radius: 11; color: "transparent"
@@ -1683,12 +1712,14 @@ GlassWindow {
                                         Weather.mapZoom < 16 ? ""
                                         : qsTr("Already at maximum zoom")
                                     Accessible.onPressAction:
-                                        Weather.mapZoom = Weather.mapZoom + 1
+                                        if (Weather.mapZoom < 16)
+                                            Weather.mapZoom = Weather.mapZoom + 1
                                     Keys.onPressed: event => {
                                         if (event.key === Qt.Key_Space
                                                 || event.key === Qt.Key_Return
                                                 || event.key === Qt.Key_Enter) {
-                                            Weather.mapZoom = Weather.mapZoom + 1
+                                            if (Weather.mapZoom < 16)
+                                                Weather.mapZoom = Weather.mapZoom + 1
                                             event.accepted = true } }
                                     Rectangle { anchors.fill: parent
                                         radius: 11; color: "transparent"

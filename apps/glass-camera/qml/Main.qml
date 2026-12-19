@@ -47,6 +47,10 @@ GlassWindow {
                                       parseInt(parts[1]))
     }
 
+    // Theme.danger as small text is ~3.6:1 on the light panel;
+    // this darker step clears 4.5:1 (dark keeps the token).
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
     property string selectedDevice: "" // /dev/videoN, "" = Qt-only device
     property string selectedQtId: ""   // matched QCameraDevice id
     property string mode: "photo"      // photo | video
@@ -500,39 +504,10 @@ GlassWindow {
                    elide: Text.ElideRight; width: 340 } }
         GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
                      anchors.verticalCenter: parent.verticalCenter
-            Rectangle { id: refreshBtn; objectName: "localFocus"
-                width: Theme.iconButtonW; height: Theme.iconButtonH
-                radius: Theme.radiusCard
-                border.color: refreshBtn.activeFocus ? Theme.accent
-                                                     : "transparent"
-                border.width: refreshBtn.activeFocus ? 2 : 0
-                activeFocusOnTab: true
-                Keys.onSpacePressed: { refreshSpin.restart(); Camera.refresh()
-                                       win.pickDefaultDevice() }
-                Keys.onReturnPressed: { refreshSpin.restart(); Camera.refresh()
-                                        win.pickDefaultDevice() }
-                color: refreshArea.containsMouse ? Theme.hover : "transparent"
-                Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
-                scale: refreshArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
-                Behavior on scale { NumberAnimation {
-                    duration: Theme.reduceMotion ? 0 : 80
-                    easing.type: Easing.OutCubic } }
-                GlassIcon { id: refreshIcon; anchors.centerIn: parent
-                            name: "refresh"
-                            width: Theme.iconGlyph; height: Theme.iconGlyph
-                            color: Theme.text }
-                NumberAnimation { id: refreshSpin; target: refreshIcon
-                    property: "rotation"; from: 0; to: 360
-                    duration: Theme.reduceMotion ? 0 : 520
-                    easing.type: Easing.OutCubic }
-                MouseArea { id: refreshArea; anchors.fill: parent
-                    hoverEnabled: true
-                    onClicked: { refreshSpin.restart(); Camera.refresh()
-                                 win.pickDefaultDevice() } }
-                Accessible.role: Accessible.Button
-                Accessible.name: qsTr("Refresh devices")
-                Accessible.onPressAction: { refreshSpin.restart()
-                    Camera.refresh(); win.pickDefaultDevice() } }
+            GlassIconButton { icon: "refresh"
+                label: qsTr("Refresh devices")
+                onClicked: { Camera.refresh()
+                             win.pickDefaultDevice() } }
             GlassIconButton { icon: "folder"; label: qsTr("Open Pictures")
                 onClicked: Camera.openPictures() }
             GlassIconButton { icon: "gear"; label: qsTr("Camera settings")
@@ -560,10 +535,10 @@ GlassWindow {
                     required property var modelData
                     width: 78; height: 54; radius: Theme.radiusMedia; clip: true
                     color: Qt.rgba(1, 1, 1, 0.10)
-                    border.color: recentCard.activeFocus ? Theme.accent
+                    border.color: recentCard.activeFocus ? "white"
                                   : (win.viewing
                                   && win.viewing.path === recentCard.modelData.path
-                                  ? Theme.accent
+                                  ? "white"
                                   : (recentArea.containsMouse
                                      ? Qt.rgba(1, 1, 1, 0.55)
                                      : Qt.rgba(1, 1, 1, 0.25)))
@@ -679,7 +654,7 @@ GlassWindow {
                             duration: Theme.reduceMotion ? 0 : 80
                             easing.type: Easing.OutCubic } }
                         color: Qt.rgba(1, 1, 1, 0.10)
-                        border.color: lastThumb.activeFocus ? Theme.accent
+                        border.color: lastThumb.activeFocus ? "white"
                                       : lastArea.containsMouse
                                         && Camera.recentPhotos.length > 0
                                         ? Qt.rgba(1, 1, 1, 0.55)
@@ -749,6 +724,7 @@ GlassWindow {
                                          win.viewing = Camera.recentPhotos[0] } } }
             GlassSegmented {
                 id: timerSeg; equalWidths: false
+                label: qsTr("Timer")
                 anchors.right: shutter.left; anchors.rightMargin: 18
                 anchors.verticalCenter: parent.verticalCenter
                 options: [{ label: qsTr("Off"), value: "0" },
@@ -778,7 +754,7 @@ GlassWindow {
                                                 : win.shoot()
                 Rectangle { anchors.fill: parent; anchors.margins: -5
                             radius: 35; color: "transparent"
-                            border.color: Theme.accent; border.width: 2
+                            border.color: "white"; border.width: 2
                             visible: shutter.activeFocus }
                         anchors.centerIn: parent
                         color: "transparent"
@@ -840,6 +816,7 @@ GlassWindow {
                        anchors.verticalCenter: parent.verticalCenter }
                 GlassGroup { anchors.verticalCenter: parent.verticalCenter
                     GlassIconButton { icon: "grid"; label: qsTr("Composition grid")
+                                      toolTipAbove: true
                                       selected: win.showGrid
                                       onClicked: win.showGrid = !win.showGrid } } }
         }
@@ -936,7 +913,7 @@ GlassWindow {
                                              .arg(devItem.modelData.formats.join(", "))
                                              .arg(devItem.modelData.bus || "")
                                    color: devItem.modelData.error
-                                          ? Theme.danger : Theme.muted
+                                          ? win.dangerText : Theme.muted
                                    font.family: Theme.monoFont
                                    font.pixelSize: Theme.subhead
                                    lineHeight: 1.35 } } }
@@ -947,6 +924,7 @@ GlassWindow {
                            font.pixelSize: Theme.subhead
                            font.weight: Font.DemiBold }
                     GlassSegmented { id: modeSeg; equalWidths: false
+                        label: qsTr("Mode")
                         options: [{ label: qsTr("Photo"), value: "photo" },
                                   { label: qsTr("Video"), value: "video" }]
                         value: win.mode
@@ -969,6 +947,7 @@ GlassWindow {
                                font.family: Theme.font
                                font.pixelSize: Theme.callout }
                         GlassSegmented { id: qualitySeg; equalWidths: false
+                            label: qsTr("Video quality")
                             options: [{ label: qsTr("Low"), value: "low" },
                                       { label: qsTr("Normal"), value: "normal" },
                                       { label: qsTr("High"), value: "high" },
@@ -993,6 +972,7 @@ GlassWindow {
                                font.pixelSize: Theme.callout }
                         GlassSegmented { id: formatSeg
                             equalWidths: false
+                            label: qsTr("Video format")
                             options: Camera.supportedRecordingFormats
                                 .map(function(f) {
                                     return { label: Camera
@@ -1020,6 +1000,7 @@ GlassWindow {
                     Text { text: qsTr("Resolution (request)"); color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.callout }
                     GlassSegmented { equalWidths: false
+                        label: qsTr("Resolution")
                         options: [{ label: "640×480", value: "640x480" },
                                   { label: "720p", value: "1280x720" },
                                   { label: "1080p", value: "1920x1080" }]
@@ -1055,6 +1036,7 @@ GlassWindow {
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
                         GlassSegmented { id: saveFormatSeg; equalWidths: false
+                            label: qsTr("Format")
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: "JPEG", value: "jpg" },
@@ -1070,6 +1052,7 @@ GlassWindow {
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
                         GlassSegmented { id: burstSeg; equalWidths: false
+                            label: qsTr("Burst")
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: qsTr("Off"), value: "1" },
@@ -1078,22 +1061,19 @@ GlassWindow {
                                       { label: "20", value: "20" }]
                             value: String(win.burstCount)
                             onChanged: v => win.burstCount = parseInt(v) } }
-                    Item { width: parent.width; height: 34
+                    Column { width: parent.width; spacing: 6
                         Text { text: qsTr("Burst Interval")
-                               width: parent.width - burstIntervalSeg.width - 8
+                               width: parent.width
                                elide: Text.ElideRight
                                color: win.burstCount > 1 ? Theme.text
                                                          : Theme.disabledText
                                font.family: Theme.font
-                               font.pixelSize: Theme.callout
-                               anchors.left: parent.left
-                               anchors.verticalCenter: parent.verticalCenter }
+                               font.pixelSize: Theme.callout }
                         GlassSegmented { id: burstIntervalSeg
                             equalWidths: false
+                            label: qsTr("Burst interval")
                             enabled: win.burstCount > 1
-                            anchors.right: parent.right
-                            anchors.verticalCenter: parent.verticalCenter
-                            options: [{ label: qsTr("Fastest"), value: "0" },
+                            options: [{ label: "0s", value: "0" },
                                       { label: "0.5s", value: "500" },
                                       { label: "1s", value: "1000" },
                                       { label: "2s", value: "2000" },
@@ -1114,6 +1094,7 @@ GlassWindow {
                                anchors.left: parent.left
                                anchors.verticalCenter: parent.verticalCenter }
                         GlassSegmented { id: effectSeg; equalWidths: false
+                            label: qsTr("Effect")
                             anchors.right: parent.right
                             anchors.verticalCenter: parent.verticalCenter
                             options: [{ label: qsTr("None"), value: "" },
@@ -1269,19 +1250,45 @@ GlassWindow {
                             enabled: win.viewingVideo
                             onClicked: win.toggleViewerPlayback() }
                 // Centre play/replay affordance when not playing.
-                Rectangle { anchors.centerIn: parent
+                Rectangle { id: centrePlay; anchors.centerIn: parent
                             width: 68; height: 68; radius: 34
                             visible: win.viewingVideo
                                      && win.viewerError.length === 0
                                      && viewerPlayer.playbackState
                                         !== MediaPlayer.PlayingState
-                            color: Qt.rgba(0, 0, 0, 0.45)
-                            border.color: Qt.rgba(1, 1, 1, 0.35)
-                            border.width: 1
+                            activeFocusOnTab: visible
+                            color: centrePlayArea.pressed
+                                   ? Qt.rgba(0, 0, 0, 0.62)
+                                   : centrePlayArea.containsMouse
+                                     ? Qt.rgba(0, 0, 0, 0.55)
+                                     : Qt.rgba(0, 0, 0, 0.45)
+                            Behavior on color { ColorAnimation {
+                                duration: Theme.hoverMs } }
+                            border.color: centrePlay.activeFocus
+                                          ? "white"
+                                          : Qt.rgba(1, 1, 1, 0.35)
+                            border.width: centrePlay.activeFocus ? 2 : 1
+                            scale: centrePlayArea.pressed
+                                   && !Theme.reduceMotion
+                                   ? Theme.pressScale : 1
+                            Behavior on scale { NumberAnimation {
+                                duration: Theme.reduceMotion
+                                          ? 0 : Theme.pressMs
+                                easing.type: Easing.OutCubic } }
+                            Keys.onSpacePressed: win.toggleViewerPlayback()
+                            Keys.onReturnPressed: win.toggleViewerPlayback()
+                            Keys.onEnterPressed: win.toggleViewerPlayback()
+                            Accessible.role: Accessible.Button
+                            Accessible.name: qsTr("Play")
+                            Accessible.focusable: true
+                            Accessible.onPressAction:
+                                win.toggleViewerPlayback()
                     GlassIcon { anchors.centerIn: parent
                                 name: "play"; width: 30; height: 30
                                 color: "white" }
-                    MouseArea { anchors.fill: parent
+                    MouseArea { id: centrePlayArea
+                                anchors.fill: parent
+                                hoverEnabled: true
                                 onClicked: win.toggleViewerPlayback() } }
                 Column { anchors.centerIn: parent; spacing: 10
                          width: Math.min(480, parent.width - 48)
@@ -1312,7 +1319,8 @@ GlassWindow {
             Row { width: parent.width; spacing: 8
                   height: win.viewingVideo ? 44 : 0
                   visible: win.viewingVideo
-                GlassIconButton { id: playBtn; icon: viewerPlayer.playbackState
+                GlassIconButton { id: playBtn;
+                                  toolTipAbove: true; icon: viewerPlayer.playbackState
                                         === MediaPlayer.PlayingState
                                         ? "pause" : "play"
                                   label: viewerPlayer.playbackState
@@ -1365,7 +1373,8 @@ GlassWindow {
                        font.family: Theme.monoFont
                        font.pixelSize: Theme.callout
                        anchors.verticalCenter: parent.verticalCenter }
-                GlassIconButton { id: muteBtn; icon: Camera.viewerMuted
+                GlassIconButton { id: muteBtn;
+                                  toolTipAbove: true; icon: Camera.viewerMuted
                                         || Camera.viewerVolume === 0
                                         ? "mute" : "sound"
                                   label: Camera.viewerMuted
@@ -1386,6 +1395,7 @@ GlassWindow {
                                   win.setViewerVolume(v / 100)
                               } }
                 GlassIconButton { id: loopBtn; icon: "repeat"
+                                  toolTipAbove: true
                                   label: qsTr("Loop")
                                   selected: win.viewerLoop
                                   anchors.verticalCenter:

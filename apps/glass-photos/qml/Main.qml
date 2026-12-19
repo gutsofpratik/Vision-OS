@@ -38,6 +38,10 @@ GlassWindow {
         // qmllint enable plugin
     }
     width: 1180; height: 760; minimumWidth: 900; minimumHeight: 600; visible: true; title: qsTr("Photos")
+    // Theme.danger as small text misses 4.5:1 on both bodies;
+    // Music's local dangerText pattern (dark step lifted too).
+    readonly property color dangerText: Theme.dark ? "#ff7076"
+                                                   : "#c62f35"
     color: "transparent" // Liquid Glass body from GlassWindow
     Component.onCompleted: {
         Theme.dark = Prefs.dark; Theme.accent = Prefs.accent
@@ -643,7 +647,7 @@ GlassWindow {
         signal clicked()
         objectName: "localFocus"
         width: 34; height: 28; radius: 14
-        border.color: btn.activeFocus ? Theme.accent : "transparent"
+        border.color: btn.activeFocus ? Theme.accentText : "transparent"
         border.width: btn.activeFocus ? 2 : 0
         activeFocusOnTab: btn.btnEnabled
         Keys.onSpacePressed: if (btn.btnEnabled) btn.clicked()
@@ -662,8 +666,8 @@ GlassWindow {
                stroke: !btn.btnEnabled ? Theme.disabledText
                      : btn.active && btn.kind === "heart"
                        ? (Theme.dark ? "#ff5a6e" : "#d7002e")
-                     : btn.active ? Theme.accent
-                     : (btn.danger ? Theme.danger : Theme.text)
+                     : btn.active ? Theme.accentText
+                     : (btn.danger ? win.dangerText : Theme.text)
                filled: btn.active && btn.kind === "heart" }
         Rectangle {
             visible: opacity > 0.01
@@ -1849,7 +1853,10 @@ GlassWindow {
                                             stroke: Theme.muted }
                                         Rectangle {
                                             anchors.fill: parent
-                                            opacity: tileArea.containsMouse ? 1 : 0
+                                            opacity: tileArea.containsMouse
+                                                     || win.isSelectedPath(
+                                                         tile.modelData.item.path)
+                                                     ? 1 : 0
                                             Behavior on opacity { NumberAnimation {
                                                 duration: Theme.fadeMs } }
                                             gradient: Gradient {
@@ -1858,7 +1865,10 @@ GlassWindow {
                                             }
                                         }
                                         Text {
-                                            opacity: tileArea.containsMouse ? 1 : 0
+                                            opacity: tileArea.containsMouse
+                                                     || win.isSelectedPath(
+                                                         tile.modelData.item.path)
+                                                     ? 1 : 0
                                             Behavior on opacity { NumberAnimation {
                                                 duration: Theme.fadeMs } }
                                             anchors.left: parent.left
@@ -1910,7 +1920,10 @@ GlassWindow {
                                             Icon { anchors.centerIn: parent
                                                    width: 14; height: 14
                                                    kind: "check"
-                                                   stroke: "white" } }
+                                                   // accentInk, not white:
+                                                   // pale accent fill
+                                                   // washed the check out.
+                                                   stroke: Theme.accentInk } }
                                         Accessible.role: Accessible.ListItem
                                         Accessible.name: tile.modelData.item.name
                                         Accessible.description:
@@ -2061,7 +2074,8 @@ GlassWindow {
                                         scale: thumb.modelData.path === win.current
                                                && !Theme.reduceMotion ? 1.04 : 1
                                         Behavior on scale { NumberAnimation {
-                                            duration: Theme.fadeMs
+                                            duration: Theme.reduceMotion
+                                                      ? 0 : Theme.fadeMs
                                             easing.type: Easing.OutCubic } }
                                         Image {
                                             anchors.fill: parent
@@ -2446,7 +2460,7 @@ GlassWindow {
                                 visible: Photos.liveTextState === "error"
                                 width: parent.width; wrapMode: Text.Wrap
                                 text: Photos.liveTextError
-                                color: Theme.danger; font.family: Theme.font
+                                color: win.dangerText; font.family: Theme.font
                                 font.pixelSize: Theme.fontSize
                                 lineHeight: 1.3
                             }
@@ -2714,7 +2728,7 @@ GlassWindow {
             Text { height: 16; width: parent.width; elide: Text.ElideRight
                    text: Photos.status.indexOf("photos") >= 0 ? ""
                          : Photos.status
-                   color: Theme.danger; font.family: Theme.font
+                   color: win.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 8
                 GlassButton { label: qsTr("Cancel")
@@ -2799,7 +2813,7 @@ GlassWindow {
                                              personSheetBtn.clicked() }
             Text { height: 16; width: parent.width; elide: Text.ElideRight
                    text: win.personSheetError
-                   color: Theme.danger; font.family: Theme.font
+                   color: win.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Column { width: parent.width; spacing: 8
                 visible: win.personSheetMode === "create"

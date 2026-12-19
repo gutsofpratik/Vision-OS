@@ -252,7 +252,7 @@ Flickable {
              : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
         border.width: pk.activeFocus ? 2 : 1
-        border.color: pk.activeFocus ? Theme.accent : Theme.hairline
+        border.color: pk.activeFocus ? Theme.accentText : Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
             ColorAnimation { duration: Theme.fadeMs } }
@@ -419,7 +419,7 @@ Flickable {
                          : rwArea.containsMouse ? Theme.hover
                                                 : "transparent"
                     border.width: rw.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.accentText
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
         function realValue(k) {
@@ -951,7 +951,7 @@ Flickable {
                     ? rw.getPref(rw.def) : false }
                 color: val ? Theme.accent
                        : activeFocus ? Theme.hover : "transparent"
-                border.color: activeFocus || val ? Theme.accent
+                border.color: activeFocus || val ? Theme.accentText
                                                  : Theme.hairline
                 border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -992,7 +992,8 @@ Flickable {
                 transform: Translate {
                     x: rwArea.containsMouse && !Theme.reduceMotion ? 2 : 0
                     Behavior on x { NumberAnimation {
-                        duration: Theme.fadeMs
+                        duration: Theme.reduceMotion ? 0
+                                              : Theme.fadeMs
                         easing.type: Easing.OutCubic } } } } }
         Rectangle { visible: !rw.last; anchors.bottom: parent.bottom
             anchors.left: parent.left
@@ -1208,7 +1209,7 @@ Flickable {
                 Rectangle { width: 232; height: 30; radius: 15
                     color: Theme.capsule; border.width: 1
                     border.color: manualDateInput.activeFocus
-                                  ? Theme.accent : Theme.hairline
+                                  ? Theme.accentText : Theme.hairline
                     TextInput { id: manualDateInput
                         anchors.fill: parent
                         anchors.leftMargin: 12
@@ -1272,7 +1273,7 @@ Flickable {
                     // Focus ring is wider than the selected ring,
                     // so the two states never read as one.
                     border.color: tileRect.activeFocus
-                                  || tile.selected ? Theme.accent
+                                  || tile.selected ? Theme.accentText
                                                 : Theme.hairline
                     border.width: tileRect.activeFocus ? 3
                                   : tile.selected ? 2 : 1
@@ -1321,7 +1322,7 @@ Flickable {
                 width: 152; height: 95; radius: 12; clip: true
                 color: Theme.capsule
                 border.color: customTileRect.activeFocus
-                              || parent.selected ? Theme.accent
+                              || parent.selected ? Theme.accentText
                                                  : Theme.hairline
                 border.width: customTileRect.activeFocus ? 3
                               : parent.selected ? 2 : 1
@@ -1356,7 +1357,7 @@ Flickable {
                 width: 152; height: 95; radius: 12
                 color: Theme.capsule
                 border.color: chooseTileRect.activeFocus
-                              ? Theme.accent : Theme.hairline
+                              ? Theme.accentText : Theme.hairline
                 border.width: chooseTileRect.activeFocus ? 3 : 1
                 activeFocusOnTab: true
                 Keys.onSpacePressed: chooseTileRect.pick()
@@ -1457,7 +1458,12 @@ Flickable {
                 border.color: Theme.separator; border.width: 1
                 implicitHeight: updCol.implicitHeight
                 Column { id: updCol; width: parent.width
-                    Item { width: parent.width; implicitHeight: 64
+                    // Height follows the wrapped status: fixed
+                    // 64 clipped it over More Info at the 860
+                    // minimum (buttons squeeze text to ~240px).
+                    Item { width: parent.width
+                           implicitHeight: Math.max(64,
+                               updTextCol.implicitHeight + 20)
                         Rectangle { width: 36; height: 36; radius: 9
                             anchors.left: parent.left; anchors.leftMargin: 14
                             anchors.verticalCenter: parent.verticalCenter
@@ -1467,7 +1473,8 @@ Flickable {
                             border.color: Qt.rgba(1, 1, 1, 0.28); border.width: 1
                             GlassIcon { anchors.centerIn: parent; name: "gear"
                                         width: 21; height: 21; color: "white" } }
-                        Column { anchors.left: parent.left; anchors.leftMargin: 62
+                        Column { id: updTextCol
+                                 anchors.left: parent.left; anchors.leftMargin: 62
                                  anchors.right: updBtns.left
                                  anchors.rightMargin: 12
                                  anchors.verticalCenter: parent.verticalCenter
@@ -1507,26 +1514,19 @@ Flickable {
                                               updSection.updateArmed = false
                                               Backend.applySystemUpdates()
                                           } }
+                            // Mouse-only twin of More Info below:
+                            // both toggled moreOpen under the same
+                            // Accessible name, so keyboard/AT users
+                            // hit the identical control twice in
+                            // the tab order. More Info is the one
+                            // tabbable/announced control; this (i)
+                            // stays as a pointer shortcut only.
                             Rectangle { id: updInfoBtn
                                         width: 16; height: 16; radius: 8
                                         color: "transparent"
-                                        border.width:
-                                            updInfoBtn.activeFocus ? 2 : 0
-                                        border.color: Theme.accent
                                         anchors.verticalCenter: parent.verticalCenter
-                                activeFocusOnTab: true
-                                Keys.onSpacePressed: updInfoBtn.toggle()
-                                Keys.onReturnPressed: updInfoBtn.toggle()
-                                Keys.onEnterPressed: updInfoBtn.toggle()
                                 function toggle() { updSection.moreOpen
                                     = !updSection.moreOpen }
-                                Accessible.role: Accessible.Button
-                                Accessible.name: qsTr(
-                                    "More information about "
-                                    + "software updates")
-                                Accessible.checked: updSection.moreOpen
-                                Accessible.onPressAction:
-                                    updInfoBtn.toggle()
                                 GlassIcon { anchors.centerIn: parent
                                             name: "info"
                                             width: 16; height: 16
@@ -1605,7 +1605,7 @@ Flickable {
                                    ? Theme.hover : "transparent"
                             border.width:
                                 moreInfoText.activeFocus ? 2 : 0
-                            border.color: Theme.accent
+                            border.color: Theme.accentText
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } } }
                         MouseArea { id: moreInfoArea
@@ -1650,7 +1650,7 @@ Flickable {
                                 color: "transparent"
                                 border.width:
                                     autoInfoBtn.activeFocus ? 2 : 0
-                                border.color: Theme.accent
+                                border.color: Theme.accentText
                                 anchors.verticalCenter: parent.verticalCenter
                         activeFocusOnTab: true
                         Keys.onSpacePressed: autoInfoBtn.toggle()
@@ -1709,7 +1709,7 @@ Flickable {
                         color: licenceArea.containsMouse
                                ? Theme.hover : "transparent"
                         border.width: licenceText.activeFocus ? 2 : 0
-                        border.color: Theme.accent
+                        border.color: Theme.accentText
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } } }
                     MouseArea { id: licenceArea; anchors.fill: parent
@@ -1812,14 +1812,14 @@ Flickable {
                                         [sw.modelData] || sw.modelData
                                     width: 24; height: 24; radius: 12
                                     color: sw.modelData
-                                    // Focus ring is accent + wider, so
+                                    // Focus ring is accentText + wider, so
                                     // it never reads as the selected
                                     // ring (text colour) or vice versa.
                                     border.width: sw.activeFocus ? 3
                                         : Theme.accent === sw.modelData
                                         ? 2 : 1
                                     border.color: sw.activeFocus
-                                        ? Theme.accent
+                                        ? Theme.accentText
                                         : Theme.accent === sw.modelData
                                         ? Theme.text : Theme.hairline
                                     activeFocusOnTab: true
@@ -1888,7 +1888,7 @@ Flickable {
                                 GradientStop { position: 1; color: "#c8a2c8" } }
                             border.width: card.modelData.primary ? 2 : 1
                             border.color: card.modelData.primary
-                                ? Theme.accent : Theme.hairline
+                                ? Theme.accentText : Theme.hairline
                             Rectangle { x: 14; y: 12; width: 52; height: 94
                                 radius: 8; color: Qt.rgba(1,1,1,0.20)
                                 border.color: Qt.rgba(1,1,1,0.35)
@@ -2336,7 +2336,10 @@ Flickable {
             Text { visible: root.wpError !== ""
                    width: parent.width; wrapMode: Text.WordWrap
                    leftPadding: 14; text: root.wpError
-                   color: Theme.danger; font.family: Theme.font
+                   // dangerText step: raw danger is ~3.6:1
+                   // as small text on the light body.
+                   color: Theme.dark ? Theme.danger : "#c62f35"
+                   font.family: Theme.font
                    font.pixelSize: Theme.subhead }
             Text { width: parent.width; wrapMode: Text.WordWrap
                    leftPadding: 14
@@ -2388,7 +2391,7 @@ Flickable {
                                        ? Theme.hover : "transparent"
                                 border.width:
                                     appRow.activeFocus ? 2 : 0
-                                border.color: Theme.accent
+                                border.color: Theme.accentText
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
                             Rectangle { width: 30; height: 30; radius: 8
@@ -2713,7 +2716,7 @@ Flickable {
                         color: helpArea.pressed ? Theme.selection
                              : helpArea.containsMouse ? Theme.capsuleHover
                                                       : Theme.capsule
-                        border.color: helpBtn.activeFocus ? Theme.accent
+                        border.color: helpBtn.activeFocus ? Theme.accentText
                                                           : Theme.hairline
                         border.width: helpBtn.activeFocus ? 2 : 1
                         Behavior on color { ColorAnimation {
@@ -2724,7 +2727,7 @@ Flickable {
                 Keys.onEnterPressed: root.helpOpen = !root.helpOpen
                 GlassIcon { anchors.centerIn: parent; name: "help"
                        width: 15; height: 15
-                       color: root.helpOpen ? Theme.accent : Theme.muted }
+                       color: root.helpOpen ? Theme.accentText : Theme.muted }
                 MouseArea { id: helpArea; anchors.fill: parent
                             hoverEnabled: true
                             onClicked: root.helpOpen = !root.helpOpen }

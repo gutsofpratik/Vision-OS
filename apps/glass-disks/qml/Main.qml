@@ -136,12 +136,13 @@ GlassWindow {
                     radius: Theme.radiusCard
                     color: "transparent"
                     visible: ta.activeFocus
-                    border.width: 2; border.color: Theme.accent }
+                    border.width: 2; border.color: Theme.accentText }
         // Disabled desaturates (Theme grammar), never blanket opacity.
         scale: taArea.pressed && ta.enabled && !Theme.reduceMotion
                ? Theme.pressScale : 1
-        Behavior on scale { NumberAnimation { duration: Theme.pressMs
-                                              easing.type: Easing.OutCubic } }
+        Behavior on scale { NumberAnimation {
+            duration: Theme.reduceMotion ? 0 : Theme.pressMs
+            easing.type: Easing.OutCubic } }
         Rectangle {
             anchors.horizontalCenter: parent.horizontalCenter; y: 4
             width: 34; height: 34; radius: 17
@@ -155,8 +156,8 @@ GlassWindow {
             GlassIcon { anchors.centerIn: parent; name: ta.icon
                         width: Theme.iconGlyph; height: Theme.iconGlyph
                         color: !ta.enabled ? Theme.disabledText
-                             : ta.danger ? Theme.danger
-                             : ta.selected ? Theme.accent : Theme.text }
+                             : ta.danger ? win.dangerText
+                             : ta.selected ? Theme.accentText : Theme.text }
         }
         Text { anchors.horizontalCenter: parent.horizontalCenter; y: 42
                width: parent.width; elide: Text.ElideRight
@@ -297,6 +298,15 @@ GlassWindow {
                        height: parent.height - 16
                        x: 8; y: 8; clip: true
                        model: win.sidebarRows()
+                       objectName: "localFocus"
+                       activeFocusOnTab: win.sidebarVisible
+                       keyNavigationEnabled: false
+                       Accessible.role: Accessible.List
+                       Accessible.name: qsTr("Volumes")
+                       Accessible.description:
+                           qsTr("Arrow keys move the selection.")
+                       Keys.onUpPressed: win.moveSelection(-1)
+                       Keys.onDownPressed: win.moveSelection(1)
                 delegate: Item { id: srow; required property var modelData
                     width: sidebar.width
                     height: srow.modelData.kind === "header" ? 30
@@ -332,7 +342,7 @@ GlassWindow {
                     Row { visible: srow.modelData.kind === "volumes"
                           x: 28; anchors.verticalCenter: parent.verticalCenter
                           spacing: 7; width: parent.width - 34
-                        GlassIcon { name: "columns"
+                        GlassIcon { name: "collections"
                                     width: Theme.sidebarGlyph
                                     height: Theme.sidebarGlyph
                                     color: Theme.muted
@@ -412,6 +422,7 @@ GlassWindow {
                                      || ejectBtn.activeFocus ? 1 : 0
                             Behavior on opacity { NumberAnimation {
                                 duration: Theme.fadeMs } }
+                            objectName: "localFocus"
                             activeFocusOnTab: visible
                             Keys.onSpacePressed: Disks.ejectVolume(
                                 srow.modelData.vol.device)
@@ -429,7 +440,7 @@ GlassWindow {
                                         color: "transparent"
                                         visible: ejectBtn.activeFocus
                                         border.width: 2
-                                        border.color: Theme.accent }
+                                        border.color: Theme.accentText }
                             MouseArea { id: ejectArea
                                         anchors.fill: parent
                                         anchors.margins: -7
@@ -480,6 +491,11 @@ GlassWindow {
                                     = win.keyOf(srow.modelData.vol) } } }
         }
 
+        Rectangle { anchors.fill: sidebarPane; anchors.margins: 2
+                    radius: Theme.radiusCard; color: "transparent"
+                    border.width: 2; border.color: Theme.accentText
+                    visible: sidebar.activeFocus && win.sidebarVisible
+                    z: 3 }
         // ---- Detail ----
         Flickable { id: detailFlick
                     x: sidebarPane.x + sidebarPane.width + 12
@@ -755,7 +771,8 @@ GlassWindow {
                       ? Qt.darker(Theme.accentText, 1.25) : Theme.accentText
                font.family: Theme.font; font.pixelSize: Theme.callout
                font.weight: Disks.busy ? Font.DemiBold : Font.Normal
-               font.underline: statusArea.containsMouse && Disks.busy
+               font.underline: (statusArea.containsMouse
+                                || statusAction.activeFocus) && Disks.busy
                activeFocusOnTab: Disks.busy
                Keys.onSpacePressed: Disks.cancelAction()
                Keys.onReturnPressed: Disks.cancelAction()
@@ -769,9 +786,20 @@ GlassWindow {
                Accessible.onPressAction:
                    if (Disks.busy) Disks.cancelAction() } }
 
-    Shortcut { sequence: "Down"; enabled: !volumeMenu.shown
+    // Bare-focus arrows only: a focused toolbar/sidebar/eject
+    // control owns Up/Down (the sidebar handles them itself, so
+    // the global shortcut would double-move the selection).
+    Shortcut { sequence: "Down"
+               enabled: !volumeMenu.shown
+                        && !(win.activeFocusItem
+                             && win.activeFocusItem.objectName
+                                === "localFocus")
                onActivated: win.moveSelection(1) }
-    Shortcut { sequence: "Up"; enabled: !volumeMenu.shown
+    Shortcut { sequence: "Up"
+               enabled: !volumeMenu.shown
+                        && !(win.activeFocusItem
+                             && win.activeFocusItem.objectName
+                                === "localFocus")
                onActivated: win.moveSelection(-1) }
     Shortcut { sequence: "Ctrl+R"; onActivated: Disks.refresh() }
     Shortcut { sequence: "Ctrl+I"

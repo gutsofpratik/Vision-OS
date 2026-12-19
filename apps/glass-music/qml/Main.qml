@@ -395,7 +395,7 @@ GlassWindow {
         signal clicked()
         objectName: "localFocus"
         width: 34; height: 28; radius: 14
-        border.color: btn.activeFocus ? Theme.accent : "transparent"
+        border.color: btn.activeFocus ? Theme.accentText : "transparent"
         border.width: btn.activeFocus ? 2 : 0
         activeFocusOnTab: btn.btnEnabled
         Keys.onSpacePressed: if (btn.btnEnabled) btn.clicked()
@@ -451,7 +451,7 @@ GlassWindow {
         readonly property bool isSideRow: true
         width: parent ? parent.width : 184
         height: Theme.sidebarRow; radius: Theme.sidebarRowRadius
-        border.color: sideRow.activeFocus ? Theme.accent : "transparent"
+        border.color: sideRow.activeFocus ? Theme.accentText : "transparent"
         border.width: sideRow.activeFocus ? 2 : 0
         activeFocusOnTab: true
         Keys.onSpacePressed: sideRow.clicked()
@@ -941,7 +941,8 @@ GlassWindow {
                                                && !Theme.reduceMotion
                                                ? 1.02 : 1
                                         Behavior on scale { NumberAnimation {
-                                            duration: Theme.fadeMs
+                                            duration: Theme.reduceMotion
+                                                      ? 0 : Theme.fadeMs
                                             easing.type: Easing.OutCubic } }
                                         Rectangle { anchors.fill: parent
                                             radius: Theme.radiusMedia
@@ -1371,7 +1372,8 @@ GlassWindow {
                                     scale: albumArea.containsMouse
                                            && !Theme.reduceMotion ? 1.02 : 1
                                     Behavior on scale { NumberAnimation {
-                                        duration: Theme.fadeMs
+                                        duration: Theme.reduceMotion
+                                                  ? 0 : Theme.fadeMs
                                         easing.type: Easing.OutCubic } }
                                     Rectangle {
                                         anchors.fill: parent
@@ -1910,8 +1912,18 @@ GlassWindow {
                            Keys.onRightPressed:
                                Music.seek(Math.min(Music.durationMs,
                                                    Music.positionMs + 5000))
+                           Keys.onPressed: function(event) {
+                               if (event.key === Qt.Key_Home) {
+                                   Music.seek(0); event.accepted = true }
+                               else if (event.key === Qt.Key_End) {
+                                   Music.seek(Music.durationMs)
+                                   event.accepted = true } }
                            Accessible.role: Accessible.Slider
                            Accessible.name: qsTr("Seek")
+                           // Slider announced no value at all.
+                           Accessible.description: qsTr("%1 of %2")
+                               .arg(win.fmtTime(Music.positionMs))
+                               .arg(win.fmtTime(Music.durationMs))
                            Accessible.onIncreaseAction:
                                Music.seek(Math.min(Music.durationMs,
                                                    Music.positionMs + 5000))
@@ -2023,8 +2035,17 @@ GlassWindow {
                        Music.setVolume(Math.max(0, Music.volume - 0.05))
                    Keys.onRightPressed:
                        Music.setVolume(Math.min(1, Music.volume + 0.05))
+                   Keys.onPressed: function(event) {
+                       if (event.key === Qt.Key_Home) {
+                           Music.setVolume(0); event.accepted = true }
+                       else if (event.key === Qt.Key_End) {
+                           Music.setVolume(1); Music.setMuted(false)
+                           event.accepted = true } }
                    Accessible.role: Accessible.Slider
                    Accessible.name: qsTr("Volume")
+                   Accessible.description: qsTr("%1%")
+                       .arg(Math.round((Music.muted ? 0
+                                        : Music.volume) * 100))
                    Accessible.onIncreaseAction:
                        Music.setVolume(Math.min(1, Music.volume + 0.05))
                    Accessible.onDecreaseAction:

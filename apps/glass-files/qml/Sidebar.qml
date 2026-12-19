@@ -198,12 +198,24 @@ GlassSidebar {
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter
                         name: "eject"; width: 14; height: 14
-                        color: ejectArea.containsMouse
+                        // Keyboard route: eject was mouse/AT-only.
+                        // Focus shows as accentText glyph (raw
+                        // accent can vanish on the light sidebar).
+                        activeFocusOnTab: ejectBtn.visible
+                        Keys.onSpacePressed:
+                            root.model.ejectVolume(volItem.modelData.device)
+                        Keys.onReturnPressed:
+                            root.model.ejectVolume(volItem.modelData.device)
+                        Keys.onEnterPressed:
+                            root.model.ejectVolume(volItem.modelData.device)
+                        color: ejectBtn.activeFocus ? Theme.accentText
+                             : ejectArea.containsMouse
                                ? Theme.text : Theme.muted
                         MouseArea { id: ejectArea; anchors.fill: parent
                             anchors.margins: -7; hoverEnabled: true
                             onClicked: root.model.ejectVolume(volItem.modelData.device) }
                         Accessible.role: Accessible.Button
+                        Accessible.focusable: ejectBtn.visible
                         Accessible.name: qsTr("Eject %1")
                             .arg(volItem.modelData.name)
                         Accessible.onPressAction:

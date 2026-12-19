@@ -21,6 +21,10 @@ GlassWindow {
     id: win
     width: 1080; height: 690; minimumWidth: 820; minimumHeight: 540; visible: true; title: qsTr("Translate")
     appId: "org.glassos.Translate"; appName: qsTr("Translate")
+    // Theme.danger as small text/glyph is ~3.6:1 on the light
+    // body; this darker step clears 4.5:1 (dark keeps token).
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
     // Clear History already has its destructive GlassDialog confirm
     // (clearDialog below); no second surface is forced.
     appMenus: [
@@ -391,7 +395,10 @@ GlassWindow {
         id: chip
         property string label: ""; property string sub: ""
         signal tapped()
-        width: Math.min(chipText.implicitWidth + 22, 280)
+        // maxWidth: 280 overflowed the 204px pane interior at
+        // the 820 minimum; pane Flow passes its own width.
+        property real maxWidth: 280
+        width: Math.min(chipText.implicitWidth + 22, chip.maxWidth)
         height: 30; radius: 15
         objectName: "localFocus"
         activeFocusOnTab: true
@@ -405,7 +412,7 @@ GlassWindow {
         Accessible.onPressAction: chip.tapped()
         color: chipArea.containsMouse ? Theme.selection : Theme.grouped
         border.width: chip.activeFocus ? 2 : 1
-        border.color: chip.activeFocus ? Theme.accent : Theme.separator
+        border.color: chip.activeFocus ? Theme.accentText : Theme.separator
         scale: chipArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
         Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
         Behavior on scale { NumberAnimation {
@@ -521,7 +528,7 @@ GlassWindow {
                                         color: "transparent"
                                         visible: swapDisc.activeFocus
                                         border.width: 2
-                                        border.color: Theme.accent }
+                                        border.color: Theme.accentText }
                             GlassIcon { anchors.centerIn: parent
                                         name: "shuffle"
                                         rotation: win.swapRot
@@ -578,6 +585,13 @@ GlassWindow {
                                      anchors.margins: 16; spacing: 8
                                 Row { width: parent.width; spacing: 8
                                     Text { id: fromTitle
+                                           // Bound by the action capsule:
+                                           // title+actions overflowed
+                                           // the pane at minimum width.
+                                           width: Math.min(implicitWidth,
+                                               Math.max(36, parent.width
+                                                   - fromActions.width - 8))
+                                           elide: Text.ElideRight
                                            text: win.langName(win.fromLang)
                                            color: Theme.text
                                            font.family: Theme.font
@@ -635,7 +649,7 @@ GlassWindow {
                                                Accessible.name: qsTr("Text to translate from %1")
                                                    .arg(win.langName(win.fromLang))
                                                cursorDelegate: Rectangle {
-                                                   width: 2; color: Theme.accent
+                                                   width: 2; color: Theme.accentText
                                                    visible: input.activeFocus }
                                                onTextChanged: win.run()
                                                onCursorPositionChanged: {
@@ -732,7 +746,7 @@ GlassWindow {
                                     radius: Theme.radiusCard; color: "transparent"
                                     visible: parent.containsDrag
                                     border.width: 2
-                                    border.color: Theme.accent } } }
+                                    border.color: Theme.accentText } } }
                         GlassPanel { width: (parent.width - 12) / 2
                                      height: paneRow.height
                                      radius: Theme.radiusCard
@@ -743,6 +757,10 @@ GlassWindow {
                                      anchors.margins: 16; spacing: 8
                                 Row { width: parent.width; spacing: 8
                                     Text { id: toTitle
+                                           width: Math.min(implicitWidth,
+                                               Math.max(36, parent.width
+                                                   - toActions.width - 8))
+                                           elide: Text.ElideRight
                                            text: win.langName(win.toLang)
                                            color: Theme.text
                                            font.family: Theme.font
@@ -780,7 +798,8 @@ GlassWindow {
                                             label: win.copied ? qsTr("Copied") : qsTr("Copy")
                                             enabled: win.result.length > 0
                                             onClicked: win.copyResult() }
-                                        GlassIconButton { icon: "share"
+                                        // copy-stack, not share/export: the action copies.
+                                        GlassIconButton { icon: "copy-stack"
                                             label: qsTr("Copy both")
                                             enabled: win.result.length > 0
                                             onClicked: win.copyBoth() } } } }
@@ -856,6 +875,7 @@ GlassWindow {
                                                font.pixelSize: Theme.subhead } }
                                     Repeater { model: win.numberWords
                                         Chip { required property var modelData
+                                               maxWidth: parent.width
                                                label: String(modelData.value)
                                                sub: modelData.word
                                                     + (modelData.roman.length
@@ -1280,10 +1300,10 @@ GlassWindow {
                     Row { width: parent.width; spacing: 6
                           visible: Translator.error.length > 0
                         GlassIcon { name: "warning"; width: 15; height: 15
-                                    color: Theme.danger
+                                    color: win.dangerText
                                     anchors.verticalCenter: parent.verticalCenter }
                         Text { width: parent.width - 57; wrapMode: Text.Wrap
-                               color: Theme.danger; font.family: Theme.font
+                               color: win.dangerText; font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                text: Translator.error }
                         GlassIconButton { icon: "x"
@@ -1401,7 +1421,7 @@ GlassWindow {
                                        || sideRow.activeFocus
                                        ? Theme.selection : "transparent"
                                 border.width: sideRow.activeFocus ? 2 : 0
-                                border.color: Theme.accent
+                                border.color: Theme.accentText
                                 activeFocusOnTab: true
                                 Keys.onSpacePressed:
                                     win.restore(sideRow.modelData)

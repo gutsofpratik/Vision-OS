@@ -164,15 +164,21 @@ GlassPanel {
                                 aclRow.entry.id, perms) }
                     width: aclText.implicitWidth + 18; height: 22
                     radius: 11
-                    opacity: root.info.canEditPermissions === true ? 1 : 0.45
-                    color: aclChip.on ? Theme.selection : Theme.capsule
+                    // No blanket 0.45 opacity when read-only: it put
+                    // the label under 4.5:1 (permChip above already
+                    // uses the disabled tokens; mirror it).
+                    color: root.info.canEditPermissions !== true
+                           ? Theme.disabledCapsule
+                           : aclChip.on ? Theme.selection : Theme.capsule
                     border.width: aclChip.activeFocus ? 2 : 1
                     border.color: aclChip.activeFocus ? Theme.accent
                                   : aclChip.on ? Theme.accent
                                                : Theme.hairline
                     Text { id: aclText; anchors.centerIn: parent
                            text: aclChip.modelData[1]
-                           color: Theme.text; font.family: Theme.font
+                           color: root.info.canEditPermissions === true
+                                  ? Theme.text : Theme.disabledText
+                           font.family: Theme.font
                            font.pixelSize: Theme.caption
                            font.weight: aclChip.on ? Font.DemiBold
                                                    : Font.Normal }
@@ -184,7 +190,10 @@ GlassPanel {
                     Accessible.name: qsTr("%1 %2")
                         .arg(aclRow.entry.label || "")
                         .arg(aclChip.modelData[1])
-                    Accessible.checked: aclChip.on } }
+                    Accessible.checked: aclChip.on
+                    // AT toggle was missing (permChip has it):
+                    // screen-reader press did nothing here.
+                    Accessible.onToggleAction: aclChip.toggle() } }
             GlassButton { visible: aclRow.entry.removable === true
                           label: qsTr("Remove"); danger: true
                           enabled: root.info.canEditPermissions === true
@@ -489,7 +498,10 @@ GlassPanel {
                                : presetArea.containsMouse
                                  && !Theme.reduceMotion ? 1.12 : 1
                         Behavior on scale { NumberAnimation {
-                            duration: Theme.hoverMs
+                            // Scale value is RM-gated; the return
+                            // trip must not animate under RM either.
+                            duration: Theme.reduceMotion
+                                      ? 0 : Theme.hoverMs
                             easing.type: Easing.OutCubic } }
                         color: dots.tagColor(preset.modelData)
                         border.color: preset.activeFocus ? Theme.accent

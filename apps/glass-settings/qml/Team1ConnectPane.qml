@@ -236,7 +236,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
              : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
         border.width: pk.activeFocus ? 2 : 1
-        border.color: pk.activeFocus ? Theme.accent : Theme.hairline
+        border.color: pk.activeFocus ? Theme.accentText : Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
             ColorAnimation { duration: Theme.fadeMs } }
@@ -302,7 +302,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                elide: Text.ElideRight }
         Rectangle { width: Math.max(200, pf.width - 202); height: 32
             radius: 16; color: Theme.capsule; border.width: 1
-            border.color: pfInput.activeFocus ? Theme.accent
+            border.color: pfInput.activeFocus ? Theme.accentText
                                               : Theme.hairline
             TextInput { id: pfInput; anchors.fill: parent
                 anchors.leftMargin: 10; anchors.rightMargin: 10
@@ -488,7 +488,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                          : rwArea.containsMouse ? Theme.hover
                                                 : "transparent"
                     border.width: rw.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.accentText
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
         function sleepLabel(raw) {
@@ -1219,7 +1219,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     ? Backend.prefGet("glass-settings-team1", rw.key, rw.def) : false }
                 color: val ? Theme.accent
                        : activeFocus ? Theme.hover : "transparent"
-                border.color: activeFocus || val ? Theme.accent
+                border.color: activeFocus || val ? Theme.accentText
                                                  : Theme.hairline
                 border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -1236,7 +1236,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.capsule; border.width: 1
                 border.color: realTextInput.activeFocus
-                              ? Theme.accent : Theme.hairline
+                              ? Theme.accentText : Theme.hairline
                 TextInput { id: realTextInput
                     anchors.fill: parent
                     anchors.leftMargin: 12; anchors.rightMargin: 12
@@ -1283,7 +1283,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                     && Backend.wifiAdminChecks[adminKey] === true
                 color: val ? Theme.accent
                        : activeFocus ? Theme.hover : "transparent"
-                border.color: activeFocus || val ? Theme.accent
+                border.color: activeFocus || val ? Theme.accentText
                                                  : Theme.hairline
                 border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -1324,7 +1324,8 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                 transform: Translate {
                     x: rwArea.containsMouse && !Theme.reduceMotion ? 2 : 0
                     Behavior on x { NumberAnimation {
-                        duration: Theme.fadeMs
+                        duration: Theme.reduceMotion ? 0
+                                              : Theme.fadeMs
                         easing.type: Easing.OutCubic } } } } }
         Rectangle { visible: !rw.last; anchors.bottom: parent.bottom
             anchors.left: parent.left; anchors.leftMargin: 14
@@ -1461,7 +1462,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                     anchors.verticalCenter: parent.verticalCenter
                                     GlassIcon { visible: net.modelData.inUse
                                         name: "check"; width: 15; height: 15
-                                        color: Theme.accent
+                                        color: Theme.accentText
                                         anchors.verticalCenter: parent.verticalCenter }
                                     GlassIcon { visible: net.modelData.secured
                                         name: "lock"; width: 14; height: 14
@@ -1513,7 +1514,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
             Row { spacing: 8
                 Rectangle { width: 240; height: 32; radius: 16
                     color: Theme.capsule; border.width: 1
-                    border.color: ssidInput.activeFocus ? Theme.accent
+                    border.color: ssidInput.activeFocus ? Theme.accentText
                                                          : Theme.hairline
                     TextInput { id: ssidInput; anchors.fill: parent
                         anchors.leftMargin: 10; anchors.rightMargin: 10
@@ -1527,7 +1528,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                         font.family: Theme.font; font.pixelSize: Theme.fontSize } }
                 Rectangle { width: 200; height: 32; radius: 16
                     color: Theme.capsule; border.width: 1
-                    border.color: otherPw.activeFocus ? Theme.accent
+                    border.color: otherPw.activeFocus ? Theme.accentText
                                                        : Theme.hairline
                     TextInput { id: otherPw; anchors.fill: parent
                         anchors.leftMargin: 10; anchors.rightMargin: 10
@@ -1720,7 +1721,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                                        : ifaceArea.containsMouse
                                        ? Theme.hover : "transparent"
                                 border.width: iface.activeFocus ? 2 : 0
-                                border.color: Theme.accent
+                                border.color: Theme.accentText
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
                             Rectangle { width: 8; height: 8; radius: 4
@@ -2279,7 +2280,7 @@ readonly property var subpages: {"wifi-known": [["More", [["Preferred order", "W
                        font.pixelSize: Theme.fontSize }
                 Rectangle { width: 240; height: 30; radius: 15
                     color: Theme.capsule; border.width: 1
-                    border.color: joinPw.activeFocus ? Theme.accent
+                    border.color: joinPw.activeFocus ? Theme.accentText
                                                       : Theme.hairline
                     Behavior on border.color { ColorAnimation {
                         duration: Theme.fadeMs } }

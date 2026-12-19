@@ -68,6 +68,11 @@ GlassWindow {
     property string sortMode: "edited" // edited | title | created
     property string viewMode: "list"   // list | gallery
     readonly property color notesOrange: "#e8a13e"
+    // Theme.danger as small text misses 4.5:1 on both bodies
+    // (3.6:1 light / 4.3:1 dark); Music's local dangerText pattern,
+    // with the dark step lifted clear of 4.5:1 too.
+    readonly property color dangerText: Theme.dark ? "#ff7076"
+                                                   : "#c62f35"
     property string selectedId: ""
     property string query: ""
     property var rev: Notes.notes            // binding dependency token
@@ -595,8 +600,9 @@ GlassWindow {
                                                ? 25 : 11
                            anchors.verticalCenter: parent.verticalCenter
                            text: "#" + tChip.modelData
-                           color: tChip.tagHex.length > 0
-                                  ? tChip.tagHex : Theme.accentText
+                           // Tag colour lives on the dot: as text
+                           // a yellow tag vanished on the light body.
+                           color: Theme.text
                            font.family: Theme.font
                            font.pixelSize: Theme.callout
                            font.weight: Font.DemiBold
@@ -736,14 +742,14 @@ GlassWindow {
             anchors.left: parent.left; anchors.leftMargin: 9
             anchors.verticalCenter: parent.verticalCenter
             color: !mrow.enabledRow ? Theme.disabledText
-                 : mrow.danger ? Theme.danger : Theme.muted }
+                 : mrow.danger ? win.dangerText : Theme.muted }
         Text { anchors.left: parent.left; anchors.leftMargin: 30
                anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
                elide: Text.ElideRight
                text: mrow.label
                color: !mrow.enabledRow ? Theme.disabledText
-                    : mrow.danger ? Theme.danger : Theme.text
+                    : mrow.danger ? win.dangerText : Theme.text
                font.family: Theme.font; font.pixelSize: Theme.fontSize }
         MouseArea { id: mrowArea; anchors.fill: parent; hoverEnabled: true
                     enabled: mrow.enabledRow
@@ -1663,7 +1669,7 @@ GlassWindow {
                                             win.folder = folderField.text.trim()
                                             folderField.text = "" } } } } }
                         Text { visible: Notes.error.length > 0
-                               text: Notes.error; color: Theme.danger
+                               text: Notes.error; color: win.dangerText
                                font.family: Theme.font
                                font.pixelSize: Theme.subhead
                                width: parent.width; wrapMode: Text.Wrap }
@@ -1686,7 +1692,7 @@ GlassWindow {
                             Text { visible: Notes.syncError.length > 0
                                    width: parent.width; wrapMode: Text.Wrap
                                    leftPadding: 8; rightPadding: 8
-                                   text: Notes.syncError; color: Theme.danger
+                                   text: Notes.syncError; color: win.dangerText
                                    font.family: Theme.font
                                    font.pixelSize: Theme.caption
                                    lineHeight: Theme.lineHeightBody }
@@ -2197,7 +2203,7 @@ GlassWindow {
                               onToggled: value => win.sfAttachments = value } }
             Text { visible: win.sfError.length > 0; width: parent.width
                    wrapMode: Text.Wrap; text: win.sfError
-                   color: Theme.danger; font.family: Theme.font
+                   color: win.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel")
@@ -2252,7 +2258,7 @@ GlassWindow {
                     onAccepted: win.submitPassword() }
             Text { visible: win.pwError.length > 0; width: parent.width
                    wrapMode: Text.Wrap; text: win.pwError
-                   color: Theme.danger; font.family: Theme.font
+                   color: win.dangerText; font.family: Theme.font
                    font.pixelSize: Theme.callout }
             Row { anchors.right: parent.right; spacing: 10
                 GlassButton { label: qsTr("Cancel"); enabled: !win.pwBusy

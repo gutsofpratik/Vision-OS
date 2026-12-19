@@ -218,6 +218,18 @@ GlassWindow {
             anchors.right: parent.right; anchors.rightMargin: 7
             anchors.verticalCenter: parent.verticalCenter
             width: 18; height: 18; radius: 9
+            // Keyboard route: was mouse/AT-only (no tab stop, no
+            // focus ring). accentText ring: raw accent vanishes
+            // for pale accents on the light capsule.
+            activeFocusOnTab: clearBtn.visible
+            Keys.onSpacePressed: { pillInput.text = ""
+                                   pillInput.forceActiveFocus() }
+            Keys.onReturnPressed: { pillInput.text = ""
+                                    pillInput.forceActiveFocus() }
+            Keys.onEnterPressed: { pillInput.text = ""
+                                   pillInput.forceActiveFocus() }
+            border.width: clearBtn.activeFocus ? 2 : 0
+            border.color: Theme.accentText
             color: clearArea.pressed ? Theme.selection
                  : clearArea.containsMouse ? Theme.capsuleHover
                                            : Theme.off
@@ -230,6 +242,7 @@ GlassWindow {
                                      pillInput.forceActiveFocus() } }
             Accessible.role: Accessible.Button
             Accessible.name: qsTr("Clear search")
+            Accessible.focusable: clearBtn.visible
             Accessible.onPressAction: { pillInput.text = ""
                                         pillInput.forceActiveFocus() } }
     }
@@ -302,7 +315,7 @@ GlassWindow {
                 GlassIconButton { icon: "copy"; label: qsTr("Copy Path")
                     enabled: win.selected >= 0
                     onClicked: win.activeModel.copyPaths(win.selectedPaths(), false) }
-                GlassIconButton { icon: "columns"; label: qsTr("Dual Pane")
+                GlassIconButton { icon: "split-right"; label: qsTr("Dual Pane")
                     selected: win.dualPane
                     onClicked: win.toggleDualPane() }
                 GlassIconButton { icon: "tag"; label: qsTr("Tags and Info")

@@ -197,7 +197,7 @@ Flickable {
              : pkArea.containsMouse || pk.activeFocus
                ? Theme.capsuleHover : Theme.capsule
         border.width: pk.activeFocus ? 2 : 1
-        border.color: pk.activeFocus ? Theme.accent : Theme.hairline
+        border.color: pk.activeFocus ? Theme.accentText : Theme.hairline
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
         Behavior on border.color {
             ColorAnimation { duration: Theme.fadeMs } }
@@ -293,7 +293,7 @@ Flickable {
                          : rwArea.containsMouse ? Theme.hover
                                                 : "transparent"
                     border.width: rw.activeFocus ? 2 : 0
-                    border.color: Theme.accent
+                    border.color: Theme.accentText
                     Behavior on color { ColorAnimation {
                         duration: Theme.fadeMs } } }
         // Prefix families live in the shared customize/* store so
@@ -652,7 +652,7 @@ Flickable {
                     ? rw.getPref(rw.def) : false }
                 color: val ? Theme.accent
                        : activeFocus ? Theme.hover : "transparent"
-                border.color: activeFocus || val ? Theme.accent
+                border.color: activeFocus || val ? Theme.accentText
                                                  : Theme.hairline
                 border.width: activeFocus ? 2 : 1
                 Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -671,7 +671,7 @@ Flickable {
                 anchors.verticalCenter: parent.verticalCenter
                 color: Theme.capsule; border.width: 1
                 border.color: formInput.activeFocus
-                              ? Theme.accent : Theme.hairline
+                              ? Theme.accentText : Theme.hairline
                 TextInput { id: formInput
                     anchors.fill: parent
                     anchors.leftMargin: 12; anchors.rightMargin: 12
@@ -724,7 +724,8 @@ Flickable {
                 transform: Translate {
                     x: rwArea.containsMouse && !Theme.reduceMotion ? 2 : 0
                     Behavior on x { NumberAnimation {
-                        duration: Theme.fadeMs
+                        duration: Theme.reduceMotion ? 0
+                                              : Theme.fadeMs
                         easing.type: Easing.OutCubic } } } } }
         Rectangle { visible: !rw.last; anchors.bottom: parent.bottom
             anchors.left: parent.left; anchors.leftMargin: 14
@@ -1139,7 +1140,7 @@ Flickable {
                                        && !prn.modelData.isDefault
                                        ? Theme.hover : "transparent"
                                 border.width: prn.activeFocus ? 2 : 0
-                                border.color: Theme.accent
+                                border.color: Theme.accentText
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.fadeMs } } }
                             Column { anchors.left: parent.left
@@ -1176,7 +1177,7 @@ Flickable {
                                     ? "check" : "chevron-right"
                                 width: 14; height: 14
                                 color: prn.modelData.isDefault
-                                    ? Theme.accent : Theme.muted }
+                                    ? Theme.accentText : Theme.muted }
                             Rectangle { anchors.bottom: parent.bottom
                                 anchors.left: parent.left
                                 anchors.leftMargin: 14

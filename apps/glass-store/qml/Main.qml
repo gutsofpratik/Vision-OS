@@ -17,6 +17,10 @@ GlassWindow {
     width: 1180; height: 760; visible: true; title: qsTr("Store")
     minimumWidth: 980; minimumHeight: 640
     color: "transparent"
+    // Theme.danger as small text/glyph is ~3.6:1 on the light
+    // body; this darker step clears 4.5:1 (dark keeps token).
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
     property string page: "discover"
     property string currentCategory: ""
     property var selected: null
@@ -184,7 +188,7 @@ GlassWindow {
         width: Math.max(64, pillText.implicitWidth + 28)
         height: Theme.buttonH; radius: Theme.radiusButton
         border.width: activeFocus && enabled ? 2 : 1
-        border.color: activeFocus && enabled ? Theme.accent : Theme.separator
+        border.color: activeFocus && enabled ? Theme.accentText : Theme.separator
         activeFocusOnTab: enabled
         Keys.onSpacePressed: if (enabled) clicked()
         Keys.onReturnPressed: if (enabled) clicked()
@@ -287,7 +291,7 @@ GlassWindow {
                 color: Theme.dark ? Qt.rgba(1, 1, 1, 0.09)
                                   : Qt.rgba(0, 0, 0, 0.055)
                 border.width: query.activeFocus ? 2 : 1
-                border.color: query.activeFocus ? Theme.accent : Theme.hairline
+                border.color: query.activeFocus ? Theme.accentText : Theme.hairline
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
                 GlassIcon { name: "search"; width: 14; height: 14
@@ -322,7 +326,7 @@ GlassWindow {
                             width: 22; height: 22; radius: 11
                             color: clearArea.containsMouse ? Theme.hover : "transparent"
                             border.width: activeFocus ? 2 : 0
-                            border.color: Theme.accent
+                            border.color: Theme.accentText
                             activeFocusOnTab: true
                             Keys.onSpacePressed: { query.text = ""
                                                    query.forceActiveFocus() }
@@ -449,7 +453,8 @@ GlassWindow {
                             color: Theme.off; clip: true
                     Rectangle { height: parent.height; radius: 3; color: Theme.accent
                                 Behavior on width { NumberAnimation {
-                                    duration: Theme.fadeMs
+                                    duration: Theme.reduceMotion ? 0
+                                              : Theme.fadeMs
                                     easing.type: Easing.OutCubic } }
                                 width: Store.progress >= 0
                                        ? parent.width * Store.progress / 100
@@ -460,7 +465,7 @@ GlassWindow {
                                       onClicked: Store.cancel() } } }
             Text { width: parent.width; elide: Text.ElideRight
                    text: Store.status
-                   color: (Store.flatpakAvailable || Store.pacmanAvailable) ? Theme.muted : Theme.danger
+                   color: (Store.flatpakAvailable || Store.pacmanAvailable) ? Theme.muted : win.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout }
             // Offline / cache / queue banner: cached data and queued
             // work are always labelled, never passed off as live.
@@ -601,7 +606,11 @@ GlassWindow {
                                     Keys.onReturnPressed: win.page = "categories"
                                     Keys.onEnterPressed: win.page = "categories"
                                     border.width: heroBrowseBtn.activeFocus ? 2 : 0
-                                    border.color: Theme.accent
+                                    // White pill on the dark hero:
+                                    // ring in the pill's own ink,
+                                    // accentText lightens in dark
+                                    // theme and vanishes on white.
+                                    border.color: "#1b1b4d"
                             Text { id: heroBtn; anchors.centerIn: parent
                                    text: qsTr("Browse categories"); color: "#1b1b4d"
                                    font.family: Theme.font
@@ -628,7 +637,7 @@ GlassWindow {
                                 Keys.onEnterPressed: win.openCategory("create", "Create")
                                 border.width: createCard.activeFocus ? 2 : 1
                                 border.color: createCard.activeFocus
-                                              ? Theme.accent : Theme.separator
+                                              ? Theme.accentText : Theme.separator
                                 color: createArea.containsMouse ? Theme.hover
                                        : Theme.grouped
                                 Behavior on color { ColorAnimation {
@@ -680,7 +689,7 @@ GlassWindow {
                                 Keys.onEnterPressed: win.page = "compat"
                                 border.width: compatCard.activeFocus ? 2 : 1
                                 border.color: compatCard.activeFocus
-                                              ? Theme.accent : Theme.separator
+                                              ? Theme.accentText : Theme.separator
                                 color: compatArea.containsMouse ? Theme.hover
                                        : Theme.grouped
                                 Behavior on color { ColorAnimation {
@@ -787,7 +796,7 @@ GlassWindow {
                                        : (row.expanded || rowArea.containsMouse
                                           ? Theme.hover : "transparent")
                                 border.width: row.activeFocus ? 2 : 0
-                                border.color: Theme.accent
+                                border.color: Theme.accentText
                                 Behavior on color { ColorAnimation {
                                     duration: Theme.hoverMs } } }
                             activeFocusOnTab: true

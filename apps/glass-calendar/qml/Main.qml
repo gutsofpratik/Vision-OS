@@ -710,7 +710,7 @@ GlassWindow {
         function forceFocus() { input.forceActiveFocus() }
         implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
-        border.color: input.activeFocus ? Theme.accent : Theme.hairline
+        border.color: input.activeFocus ? Theme.accentText : Theme.hairline
         border.width: 1
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus) input.forceActiveFocus()
@@ -743,7 +743,7 @@ GlassWindow {
         function forceFocus() { pillInput.forceActiveFocus() }
         implicitWidth: 180; implicitHeight: Theme.fieldH; radius: Theme.radiusCapsule
         color: Theme.capsule
-        border.color: pillInput.activeFocus ? Theme.accent : Theme.hairline
+        border.color: pillInput.activeFocus ? Theme.accentText : Theme.hairline
         border.width: 1
         activeFocusOnTab: true
         onActiveFocusChanged: if (activeFocus) pillInput.forceActiveFocus()
@@ -794,7 +794,7 @@ GlassWindow {
                     color: win.sidebarMode === "calendars" ? Theme.sidebarSelection
                         : (swArea_calendars.containsMouse ? Theme.hover : "transparent")
                     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                    border.color: swBtn_calendars.activeFocus ? Theme.accent
+                    border.color: swBtn_calendars.activeFocus ? Theme.accentText
                                                             : "transparent"
                     border.width: swBtn_calendars.activeFocus ? 2 : 0
                     objectName: "localFocus"; activeFocusOnTab: true
@@ -822,7 +822,7 @@ GlassWindow {
                     color: win.sidebarMode === "invitations" ? Theme.sidebarSelection
                         : (swArea_invitations.containsMouse ? Theme.hover : "transparent")
                     Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-                    border.color: swBtn_invitations.activeFocus ? Theme.accent
+                    border.color: swBtn_invitations.activeFocus ? Theme.accentText
                                                             : "transparent"
                     border.width: swBtn_invitations.activeFocus ? 2 : 0
                     objectName: "localFocus"; activeFocusOnTab: true
@@ -898,8 +898,10 @@ GlassWindow {
         opacity: visible ? 1 : 0
         scale: visible || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
         transformOrigin: Item.TopRight
-        Behavior on opacity { NumberAnimation { duration: Theme.popoverInMs
-                                                easing.type: Easing.OutCubic } }
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                                         : Theme.popoverInMs
+            easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0
                                               : Theme.popoverInMs
                                               easing.type: Easing.OutCubic } }
@@ -918,7 +920,7 @@ GlassWindow {
                     Rectangle { id: hit; required property var modelData
                         width: searchCol.width; height: Theme.rowHeight; radius: Theme.radiusRow
                         color: hitArea.containsMouse ? Theme.hover : "transparent"
-                        border.color: hit.activeFocus ? Theme.accent
+                        border.color: hit.activeFocus ? Theme.accentText
                                                       : "transparent"
                         border.width: hit.activeFocus ? 2 : 0
                         objectName: "localFocus"; activeFocusOnTab: true
@@ -984,7 +986,7 @@ GlassWindow {
         Keys.onSpacePressed: crow.toggled()
         Keys.onReturnPressed: crow.toggled()
         border.width: crow.activeFocus ? 2 : 0
-        border.color: Theme.accent
+        border.color: Theme.accentText
         color: crow.selected ? Theme.sidebarSelection
              : (crowArea.containsMouse ? Theme.hover : "transparent")
         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
@@ -1025,6 +1027,11 @@ GlassWindow {
         Keys.onUpPressed: win.selectDate(Calendar.addDays(win.selected, -7))
         Keys.onDownPressed: win.selectDate(Calendar.addDays(win.selected, 7))
         Keys.onReturnPressed: win.viewMode = "day"
+        // Focus was invisible: one Tab stop, no ring anywhere.
+        Rectangle { anchors.fill: parent; anchors.margins: -4
+                    radius: Theme.radiusRow; color: "transparent"
+                    border.width: 2; border.color: Theme.accentText
+                    visible: mini.activeFocus; z: 2 }
         Row { width: parent.width
             GlassIconButton { icon: "chevron-left"; label: qsTr("Previous month")
                 implicitWidth: 24; implicitHeight: 22
@@ -1054,7 +1061,7 @@ GlassWindow {
                         width: 20; height: 20; radius: 10
                         border.width: win.selected === md.modelData.date
                                       ? 2 : 0
-                        border.color: Theme.accent
+                        border.color: Theme.accentText
                         color: md.modelData.isToday ? win.calRed
                              : (win.selected === md.modelData.date
                                 ? Theme.selection
@@ -1071,7 +1078,7 @@ GlassWindow {
                     Rectangle { width: 4; height: 4; radius: 2
                         anchors.horizontalCenter: parent.horizontalCenter
                         anchors.bottom: parent.bottom; anchors.bottomMargin: 0
-                        color: Theme.accent
+                        color: Theme.accentText
                         visible: win.dayEvents(md.modelData.date, win.rev).length > 0
                                  && !md.modelData.isToday }
                     MouseArea { id: mdArea; anchors.fill: parent
@@ -1101,7 +1108,7 @@ GlassWindow {
                                        {label: qsTr("Replied"), value: "replied"}]
                         Rectangle { id: invSeg; required property var modelData
                             width: (parent.width - 2) / 2; height: parent.height; radius: 12
-                            border.color: invSeg.activeFocus ? Theme.accent
+                            border.color: invSeg.activeFocus ? Theme.accentText
                                                              : "transparent"
                             border.width: invSeg.activeFocus ? 2 : 0
                             objectName: "localFocus"; activeFocusOnTab: true
@@ -1213,7 +1220,9 @@ GlassWindow {
                                                  : (rsvpArea.containsMouse ? Theme.capsuleHover
                                                                            : Theme.capsule)
                                             border.color: rsvpBtn.activeFocus
-                                                          ? Theme.accent
+                                                          ? (rsvpBtn.chosen
+                                                             ? Theme.accentInk
+                                                             : Theme.accentText)
                                                           : Theme.hairline
                                             border.width: rsvpBtn.activeFocus
                                                           ? 2 : 1
@@ -1244,7 +1253,7 @@ GlassWindow {
                                                    text: rsvpBtn.modelData.label
                                                    color: Calendar.syncing
                                                        ? Theme.disabledText
-                                                       : rsvpBtn.chosen ? "white" : Theme.text
+                                                       : rsvpBtn.chosen ? Theme.accentInk : Theme.text
                                                    font.family: Theme.font
                                                    font.pixelSize: Theme.subhead
                                                    font.weight: Font.DemiBold }
@@ -1324,7 +1333,7 @@ GlassWindow {
                             color: onMyVisionArea.containsMouse
                                    ? Theme.hover : "transparent"
                             border.color: onMyVisionHead.activeFocus
-                                          ? Theme.accent : "transparent"
+                                          ? Theme.accentText : "transparent"
                             border.width: onMyVisionHead.activeFocus ? 2 : 0
                             Behavior on color { ColorAnimation {
                                 duration: Theme.hoverMs } } }
@@ -1356,9 +1365,9 @@ GlassWindow {
                             color: csw.modelData.hex
                             opacity: win.hiddenColors[csw.modelData.key] ? 0.25 : 1
                             Behavior on opacity { NumberAnimation { duration: Theme.fadeMs } }
-                            border.color: cswArea.containsMouse
-                                          || csw.activeFocus
-                                          ? Theme.accent : Theme.hairline
+                            border.color: csw.activeFocus ? Theme.text
+                                          : cswArea.containsMouse
+                                          ? Theme.accentText : Theme.hairline
                             border.width: cswArea.containsMouse
                                           || csw.activeFocus ? 2 : 1
                             objectName: "localFocus"; activeFocusOnTab: true
@@ -1414,7 +1423,7 @@ GlassWindow {
                         width: parent.width; height: 28; radius: Theme.radiusRow
                         color: remoteCalArea.containsMouse ? Theme.hover
                                                            : "transparent"
-                        border.color: remoteCal.activeFocus ? Theme.accent
+                        border.color: remoteCal.activeFocus ? Theme.accentText
                                                             : "transparent"
                         border.width: remoteCal.activeFocus ? 2 : 0
                         objectName: "localFocus"; activeFocusOnTab: true
@@ -1438,7 +1447,7 @@ GlassWindow {
                         GlassIcon { name: "check"; width: 12; height: 12
                             anchors.right: parent.right; anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
-                            color: Theme.accent
+                            color: Theme.accentText
                             visible: Calendar.defaultCalendarHref
                                      === remoteCal.modelData.href }
                         MouseArea { id: remoteCalArea; anchors.fill: parent
@@ -1527,7 +1536,7 @@ GlassWindow {
                                 height: Theme.iconButtonH; radius: Theme.radiusCard
                                 color: todayArea.containsMouse ? Theme.hover : "transparent"
                                 border.color: todayBtn.activeFocus
-                                              ? Theme.accent : "transparent"
+                                              ? Theme.accentText : "transparent"
                                 border.width: todayBtn.activeFocus ? 2 : 0
                                 objectName: "localFocus"; activeFocusOnTab: true
                                 scale: todayArea.pressed && !Theme.reduceMotion
@@ -2007,7 +2016,7 @@ GlassWindow {
                                 width: agendaCol.width; radius: Theme.radiusCard
                                 color: cardArea.containsMouse
                                        ? Theme.capsuleHover : Theme.capsule
-                                border.color: card.activeFocus ? Theme.accent
+                                border.color: card.activeFocus ? Theme.accentText
                                                                : "transparent"
                                 border.width: card.activeFocus ? 2 : 0
                                 objectName: "localFocus"; activeFocusOnTab: true
@@ -2103,7 +2112,7 @@ GlassWindow {
                             Item { id: im; required property var modelData; width: 22; height: 20
                                 Rectangle { anchors.centerIn: parent; width: 19; height: 19; radius: 9.5
                                     border.width: win.selected === im.modelData.date ? 2 : 0
-                                    border.color: Theme.accent
+                                    border.color: Theme.accentText
                                     visible: im.modelData.isToday
                                              || win.selected === im.modelData.date
                                              || imArea.containsMouse
@@ -2128,7 +2137,7 @@ GlassWindow {
                                 Rectangle { id: insTodayBtn; width: 52; height: 24; radius: 12
                                     color: insTodayArea.containsMouse ? Theme.hover : "transparent"
                                     border.color: insTodayBtn.activeFocus
-                                                  ? Theme.accent : "transparent"
+                                                  ? Theme.accentText : "transparent"
                                     border.width: insTodayBtn.activeFocus ? 2 : 0
                                     objectName: "localFocus"
                                     activeFocusOnTab: true
@@ -2165,7 +2174,10 @@ GlassWindow {
                             Rectangle { id: typeSeg; required property var modelData
                                 width: (parent.width - 2) / 2; height: parent.height; radius: 12
                                 border.color: typeSeg.activeFocus
-                                              ? Theme.accent : "transparent"
+                                              ? (win.editorType
+                                                 === typeSeg.modelData.value
+                                                 ? "white" : Theme.accentText)
+                                              : "transparent"
                                 border.width: typeSeg.activeFocus ? 2 : 0
                                 objectName: "localFocus"; activeFocusOnTab: true
                                 scale: typeSegArea.pressed
@@ -2204,11 +2216,19 @@ GlassWindow {
                         Row { width: parent.width; spacing: 8
                             Item { width: parent.width - 118; height: 26
                                 TextInput { id: insTitle; anchors.fill: parent
+                                    Accessible.role: Accessible.EditableText
+                                    Accessible.name: qsTr("Title")
                                     text: evTitle.text; clip: true
                                     color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.title3
                                     font.weight: Font.DemiBold
                                     verticalAlignment: TextInput.AlignVCenter
                                     onTextChanged: evTitle.text = text }
+                                Rectangle { anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: 2; radius: 1
+                                    color: Theme.accentText
+                                    visible: parent.activeFocus }
                                 Text { visible: insTitle.text.length === 0
                                     anchors.verticalCenter: parent.verticalCenter
                                     text: win.editorType === "reminder" ? qsTr("Title") : qsTr("New Event")
@@ -2216,7 +2236,7 @@ GlassWindow {
                                     font.weight: Font.DemiBold } }
                             Rectangle { id: calPick; width: 110; height: 26; radius: Theme.radiusRow
                                 color: calPickArea.containsMouse ? Theme.selection : Theme.capsule
-                                border.color: calPick.activeFocus ? Theme.accent : "transparent"
+                                border.color: calPick.activeFocus ? Theme.accentText : "transparent"
                                 border.width: calPick.activeFocus ? 2 : 0
                                 objectName: "localFocus"
                                 activeFocusOnTab: win.editorType === "event"
@@ -2258,10 +2278,18 @@ GlassWindow {
                         Item { width: parent.width; height: 24
                             visible: win.editorType === "event"
                             TextInput { id: insLocation; anchors.fill: parent
+                                Accessible.role: Accessible.EditableText
+                                Accessible.name: qsTr("Location")
                                 text: evLocation.text; clip: true
                                 color: Theme.text; font.family: Theme.font; font.pixelSize: Theme.fontSize
                                 verticalAlignment: TextInput.AlignVCenter
                                 onTextChanged: evLocation.text = text }
+                                Rectangle { anchors.left: parent.left
+                                    anchors.right: parent.right
+                                    anchors.bottom: parent.bottom
+                                    height: 2; radius: 1
+                                    color: Theme.accentText
+                                    visible: parent.activeFocus }
                             Text { visible: insLocation.text.length === 0
                                 anchors.verticalCenter: parent.verticalCenter
                                 text: qsTr("Add Location or Video Call"); color: Theme.muted
@@ -2269,6 +2297,8 @@ GlassWindow {
                         Item { width: parent.width; height: 24
                             visible: win.editorType === "reminder"
                             TextInput { id: insNotes; anchors.fill: parent
+                                Accessible.role: Accessible.EditableText
+                                Accessible.name: qsTr("Notes")
                                 clip: true; color: Theme.text; font.family: Theme.font
                                 font.pixelSize: Theme.fontSize
                                 verticalAlignment: TextInput.AlignVCenter }
@@ -2290,7 +2320,7 @@ GlassWindow {
                             Rectangle { anchors.fill: parent
                                 anchors.margins: -3; radius: Theme.radiusRow
                                 color: "transparent"
-                                border.color: Theme.accent; border.width: 2
+                                border.color: Theme.accentText; border.width: 2
                                 visible: dateHead.activeFocus }
                             Row { width: parent.width
                                 Text { width: parent.width - 150
@@ -2366,7 +2396,7 @@ GlassWindow {
                                 font.family: Theme.font; font.pixelSize: Theme.fontSize }
                             Rectangle { id: insTz; width: 150; height: 26; radius: Theme.radiusRow
                                 color: insTzArea.containsMouse ? Theme.selection : Theme.capsule
-                                border.color: insTz.activeFocus ? Theme.accent : "transparent"
+                                border.color: insTz.activeFocus ? Theme.accentText : "transparent"
                                 border.width: insTz.activeFocus ? 2 : 0
                                 objectName: "localFocus"; activeFocusOnTab: true
                                 Keys.onSpacePressed: win.openTzPicker(insTz)
@@ -2407,7 +2437,7 @@ GlassWindow {
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { id: pickTrigger; width: 150; height: 26; radius: Theme.radiusRow
                                     color: pickArea.containsMouse ? Theme.selection : Theme.capsule
-                                    border.color: pickTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.color: pickTrigger.activeFocus ? Theme.accentText : "transparent"
                                     border.width: pickTrigger.activeFocus ? 2 : 0
                                     objectName: "localFocus"; activeFocusOnTab: true
                                     function open() {
@@ -2446,7 +2476,7 @@ GlassWindow {
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { id: intervalTrigger; width: 150; height: 26; radius: Theme.radiusRow
                                     color: intervalArea.containsMouse ? Theme.selection : Theme.capsule
-                                    border.color: intervalTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.color: intervalTrigger.activeFocus ? Theme.accentText : "transparent"
                                     border.width: intervalTrigger.activeFocus ? 2 : 0
                                     objectName: "localFocus"; activeFocusOnTab: true
                                     function open() {
@@ -2490,7 +2520,8 @@ GlassWindow {
                                        : dayChipArea.containsMouse ? Theme.selection
                                                                    : Theme.hover
                                         border.color: dayChip.activeFocus
-                                                      ? Theme.accent
+                                                      ? (dayChip.on ? "white"
+                                                         : Theme.accentText)
                                                       : "transparent"
                                         border.width: dayChip.activeFocus
                                                       ? 2 : 0
@@ -2537,7 +2568,7 @@ GlassWindow {
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { id: monthlyTrigger; width: 150; height: 26; radius: Theme.radiusRow
                                     color: monthlyArea.containsMouse ? Theme.selection : Theme.capsule
-                                    border.color: monthlyTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.color: monthlyTrigger.activeFocus ? Theme.accentText : "transparent"
                                     border.width: monthlyTrigger.activeFocus ? 2 : 0
                                     objectName: "localFocus"; activeFocusOnTab: true
                                     function open() {
@@ -2571,7 +2602,7 @@ GlassWindow {
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { id: endsTrigger; width: 150; height: 26; radius: Theme.radiusRow
                                     color: endsArea.containsMouse ? Theme.selection : Theme.capsule
-                                    border.color: endsTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.color: endsTrigger.activeFocus ? Theme.accentText : "transparent"
                                     border.width: endsTrigger.activeFocus ? 2 : 0
                                     objectName: "localFocus"; activeFocusOnTab: true
                                     function open() {
@@ -2672,6 +2703,8 @@ GlassWindow {
                     width: parent.width; radius: 14; color: Theme.capsule; border.width: 0; height: 48
                     Item { anchors.fill: parent; anchors.leftMargin: 12; anchors.rightMargin: 12
                         TextInput { id: insInvitees; anchors.fill: parent; clip: true
+                            Accessible.role: Accessible.EditableText
+                            Accessible.name: qsTr("Invitees")
                             color: Theme.text; font.family: Theme.font
                             font.pixelSize: Theme.fontSize
                             verticalAlignment: TextInput.AlignVCenter }
@@ -2683,6 +2716,8 @@ GlassWindow {
                     width: parent.width; radius: 14; color: Theme.capsule; border.width: 0
                     height: 64
                     TextInput { id: insEvNotes; anchors.fill: parent; anchors.margins: 12
+                        Accessible.role: Accessible.EditableText
+                        Accessible.name: qsTr("Notes")
                         clip: true; color: Theme.text; font.family: Theme.font
                         font.pixelSize: Theme.fontSize
                         onTextChanged: insNotes.text = text }
@@ -2728,7 +2763,7 @@ GlassWindow {
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { id: remTz; width: 150; height: 26; radius: Theme.radiusRow
                                     color: remTzArea.containsMouse ? Theme.selection : Theme.capsule
-                                    border.color: remTz.activeFocus ? Theme.accent : "transparent"
+                                    border.color: remTz.activeFocus ? Theme.accentText : "transparent"
                                     border.width: remTz.activeFocus ? 2 : 0
                                     objectName: "localFocus"; activeFocusOnTab: true
                                     Keys.onSpacePressed: win.openTzPicker(remTz)
@@ -2762,7 +2797,7 @@ GlassWindow {
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { id: remRepeatTrigger; width: 110; height: 26; radius: Theme.radiusRow
                                     color: remRepeatArea.containsMouse ? Theme.selection : Theme.capsule
-                                    border.color: remRepeatTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.color: remRepeatTrigger.activeFocus ? Theme.accentText : "transparent"
                                     border.width: remRepeatTrigger.activeFocus ? 2 : 0
                                     objectName: "localFocus"; activeFocusOnTab: true
                                     function open() {
@@ -2824,7 +2859,7 @@ GlassWindow {
                                     font.family: Theme.font; font.pixelSize: Theme.fontSize }
                                 Rectangle { id: remPrioTrigger; width: 110; height: 26; radius: Theme.radiusRow
                                     color: remPrioArea.containsMouse ? Theme.selection : Theme.capsule
-                                    border.color: remPrioTrigger.activeFocus ? Theme.accent : "transparent"
+                                    border.color: remPrioTrigger.activeFocus ? Theme.accentText : "transparent"
                                     border.width: remPrioTrigger.activeFocus ? 2 : 0
                                     objectName: "localFocus"; activeFocusOnTab: true
                                     function open() {
@@ -2910,7 +2945,7 @@ GlassWindow {
             Repeater { model: win.pickerOptions
                 Rectangle { id: pickOpt; required property var modelData
                     width: parent.width; height: 30; radius: Theme.radiusRow
-                    border.color: pickOpt.activeFocus ? Theme.accent
+                    border.color: pickOpt.activeFocus ? Theme.accentText
                                                       : "transparent"
                     border.width: pickOpt.activeFocus ? 2 : 0
                     objectName: "localFocus"; activeFocusOnTab: true
@@ -2942,7 +2977,7 @@ GlassWindow {
                            text: pickOpt.modelData.label; color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: pickOpt.current; name: "check"
-                        width: 13; height: 13; color: Theme.accent
+                        width: 13; height: 13; color: Theme.accentText
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
                     MouseArea { id: pickOptArea; anchors.fill: parent
@@ -2969,7 +3004,7 @@ GlassWindow {
                 delegate: Rectangle { id: tzOpt
                     required property var modelData
                     width: tzList.width; height: 30; radius: Theme.radiusRow
-                    border.color: tzOpt.activeFocus ? Theme.accent
+                    border.color: tzOpt.activeFocus ? Theme.accentText
                                                     : "transparent"
                     border.width: tzOpt.activeFocus ? 2 : 0
                     objectName: "localFocus"; activeFocusOnTab: true
@@ -2998,7 +3033,7 @@ GlassWindow {
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: tzOpt.current; name: "check"
-                        width: 13; height: 13; color: Theme.accent
+                        width: 13; height: 13; color: Theme.accentText
                         anchors.right: parent.right
                         anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
@@ -3140,11 +3175,11 @@ GlassWindow {
                         Rectangle { id: sw; required property var modelData
                             width: 30; height: 30; radius: 15
                             color: sw.modelData.hex
-                            border.color: sw.activeFocus ? Theme.accent
+                            border.color: sw.activeFocus ? Theme.text
                                           : win.editorColor === sw.modelData.key
                                           ? Theme.text
-                                          : swArea.containsMouse ? Theme.accent
-                                                                 : Theme.hairline
+                                          : swArea.containsMouse
+                                          ? Theme.accentText : Theme.hairline
                             border.width: sw.activeFocus
                                           || win.editorColor === sw.modelData.key
                                           || swArea.containsMouse ? 2 : 1
@@ -3246,7 +3281,7 @@ GlassWindow {
                     Rectangle { id: sheetTz; width: 230; height: 26; radius: Theme.radiusRow
                         color: sheetTzArea.containsMouse
                                ? Theme.selection : Theme.capsule
-                        border.color: sheetTz.activeFocus ? Theme.accent
+                        border.color: sheetTz.activeFocus ? Theme.accentText
                                                           : "transparent"
                         border.width: sheetTz.activeFocus ? 2 : 0
                         objectName: "localFocus"; activeFocusOnTab: true
@@ -3282,7 +3317,7 @@ GlassWindow {
                     Rectangle { id: sheetAlert; width: 180; height: 26; radius: Theme.radiusRow
                         color: sheetAlertArea.containsMouse
                                ? Theme.selection : Theme.capsule
-                        border.color: sheetAlert.activeFocus ? Theme.accent
+                        border.color: sheetAlert.activeFocus ? Theme.accentText
                                                              : "transparent"
                         border.width: sheetAlert.activeFocus ? 2 : 0
                         objectName: "localFocus"; activeFocusOnTab: true
@@ -3318,9 +3353,11 @@ GlassWindow {
                 Rectangle { width: parent.width; height: 60
                             radius: Theme.radiusCard; color: Theme.capsule
                             border.color: evNotes.activeFocus
-                                          ? Theme.accent : Theme.hairline
+                                          ? Theme.accentText : Theme.hairline
                             border.width: 1
                     TextEdit { id: evNotes; anchors.fill: parent
+                               Accessible.role: Accessible.EditableText
+                               Accessible.name: qsTr("Notes")
                                anchors.margins: 10; clip: true
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.fontSize
@@ -3407,7 +3444,7 @@ GlassWindow {
                             color: acctCalArea.containsMouse ? Theme.hover
                                                              : Theme.capsule
                             border.color: acctCal.activeFocus
-                                          ? Theme.accent : Theme.hairline
+                                          ? Theme.accentText : Theme.hairline
                             border.width: acctCal.activeFocus ? 2 : 1
                             objectName: "localFocus"; activeFocusOnTab: true
                             Keys.onSpacePressed:
@@ -3447,7 +3484,7 @@ GlassWindow {
                             GlassIcon { name: "check"; width: 14; height: 14
                                 anchors.right: parent.right; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
-                                color: Theme.accent
+                                color: Theme.accentText
                                 visible: Calendar.defaultCalendarHref
                                          === acctCal.modelData.href }
                             MouseArea { id: acctCalArea; anchors.fill: parent

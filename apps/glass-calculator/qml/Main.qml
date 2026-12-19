@@ -104,6 +104,7 @@ GlassWindow {
     property real graphDomain: 10 // x in [-graphDomain, graphDomain]
     property string graphReadout: ""
     property string graphSaveStatus: ""
+    property bool graphExporting: false // hide focus ring in PNG
     property var graphTraceX: null // traced x (hover or arrow keys)
     // One trace path for mouse hover and keyboard arrows, so the
     // readout and the painted rule/dots never disagree.
@@ -136,8 +137,12 @@ GlassWindow {
         }
         // Grab the card (graph + legend) at 2x so the PNG stays
         // crisp; the hover trace is part of the card only while
-        // hovering, which a button click ends.
+        // hovering, which a button click ends. The keyboard focus
+        // ring is inside the card and does NOT end on an
+        // Accessible/shortcut activation, so hide it for the grab.
+        win.graphExporting = true
         graphCard.grabToImage(function(result) {
+            win.graphExporting = false
             win.graphSaveStatus = result.saveToFile(path)
                 ? qsTr("Saved to %1").arg(path)
                 : qsTr("Could not write %1 — nothing saved.").arg(path)
@@ -743,7 +748,7 @@ GlassWindow {
         width: parent ? parent.width : 200; height: 28; radius: Theme.radiusRow
         color: unitRow.selected ? Theme.sidebarSelection
              : unitArea.containsMouse ? Theme.hover : "transparent"
-        border.color: unitRow.activeFocus ? Theme.accent : "transparent"
+        border.color: unitRow.activeFocus ? Theme.accentText : "transparent"
         border.width: unitRow.activeFocus ? 2 : 0
         activeFocusOnTab: true
         Keys.onSpacePressed: { unitRow.tapped()
@@ -765,7 +770,7 @@ GlassWindow {
                width: 14; height: 14
                anchors.right: parent.right; anchors.rightMargin: 10
                anchors.verticalCenter: parent.verticalCenter
-               color: Theme.accent }
+               color: Theme.accentText }
         MouseArea { id: unitArea; anchors.fill: parent; hoverEnabled: true
                     onClicked: unitRow.tapped() }
         Accessible.role: Accessible.ListItem; Accessible.name: unitRow.name
@@ -780,18 +785,24 @@ GlassWindow {
         id: cap
         property string label: ""
         property bool selected: false
+        // Keyboard activation normally returns focus to the editor
+        // so typing continues; buttons that open a sheet/dialog
+        // (or live inside one) must opt out or they steal focus
+        // back behind the modal surface.
+        property bool returnFocus: true
         signal tapped()
         width: capText.implicitWidth + 22; height: 26; radius: 13
         color: !cap.enabled ? Theme.disabledCapsule
              : cap.selected ? Theme.selection
              : capArea.containsMouse ? Theme.capsuleHover : Theme.capsule
-        border.color: cap.activeFocus ? Theme.accent : Theme.hairline
+        border.color: cap.activeFocus ? Theme.accentText : Theme.hairline
         border.width: cap.activeFocus ? 2 : 1
         activeFocusOnTab: cap.enabled
         Keys.onSpacePressed: cap.activate()
         Keys.onReturnPressed: cap.activate()
         function activate() {
             cap.tapped()
+            if (!cap.returnFocus) return
             if (win.mode === "convert") convertInput.forceActiveFocus()
             else if (win.mode === "notes") notesEdit.forceActiveFocus()
             else keyCatcher.forceActiveFocus()
@@ -827,40 +838,16 @@ GlassWindow {
                         onCloseClicked: win.closeWindow()
                         onMinimiseClicked: win.minimiseWindow()
                         onZoomClicked: {} }
-        // History sidebar toggle (drawn sidebar glyph in a capsule).
-        Rectangle {
+        // History sidebar toggle (shared icon button: tooltip +
+        // accentText focus ring the hand-rolled copy lacked).
+        GlassIconButton {
             id: sidebarBtn
             anchors.left: parent.left; anchors.leftMargin: 96
             anchors.verticalCenter: parent.verticalCenter
-            width: Theme.iconButtonW; height: Theme.iconButtonH
-            radius: Theme.radiusCard
-            scale: sidebarArea.pressed && !Theme.reduceMotion
-                   ? Theme.pressScale : 1
-            Behavior on scale { NumberAnimation {
-                duration: Theme.reduceMotion ? 0 : Theme.pressMs
-                easing.type: Easing.OutCubic } }
-            color: win.showTape ? Theme.selection
-                 : sidebarArea.containsMouse ? Theme.capsuleHover : Theme.capsule
-            border.color: sidebarBtn.activeFocus ? Theme.accent
-                                                 : Theme.hairline
-            border.width: sidebarBtn.activeFocus ? 2 : 1
-            activeFocusOnTab: true
-            Keys.onSpacePressed: { win.showTape = !win.showTape
-                                   win.applySize(); win.savePrefs() }
-            Keys.onReturnPressed: { win.showTape = !win.showTape
-                                    win.applySize(); win.savePrefs() }
-            GlassIcon { anchors.centerIn: parent; name: "sidebar"
-                        width: Theme.iconGlyph; height: Theme.iconGlyph
-                        color: win.showTape ? Theme.accent : Theme.text }
-            MouseArea { id: sidebarArea; anchors.fill: parent; hoverEnabled: true
-                        onClicked: { sidebarBtn.forceActiveFocus()
-                                     win.showTape = !win.showTape
-                                     win.applySize(); win.savePrefs() } }
-            Accessible.role: Accessible.Button; Accessible.name: qsTr("History")
-            Accessible.selected: win.showTape
-            Accessible.onPressAction: { win.showTape = !win.showTape
-                                        win.applySize(); win.savePrefs() }
-        }
+            icon: "sidebar"; label: qsTr("History")
+            selected: win.showTape
+            onClicked: { win.showTape = !win.showTape
+                         win.applySize(); win.savePrefs() } }
         Text { anchors.left: sidebarBtn.right; anchors.leftMargin: 12
                anchors.verticalCenter: parent.verticalCenter
                visible: win.mode === "convert" || win.mode === "notes"
@@ -880,7 +867,7 @@ GlassWindow {
                 easing.type: Easing.OutCubic } }
             color: modeMenu.shown ? Theme.selection
                  : modeArea.containsMouse ? Theme.capsuleHover : Theme.capsule
-            border.color: modeBtn.activeFocus ? Theme.accent : Theme.hairline
+            border.color: modeBtn.activeFocus ? Theme.accentText : Theme.hairline
             border.width: modeBtn.activeFocus ? 2 : 1
             activeFocusOnTab: true
             Keys.onSpacePressed: modeMenu.shown ? modeMenu.close()
@@ -890,7 +877,7 @@ GlassWindow {
             Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
             GlassIcon { anchors.centerIn: parent; name: "calculator"
                         width: Theme.iconGlyph; height: Theme.iconGlyph
-                        color: modeMenu.shown ? Theme.accent : Theme.text }
+                        color: modeMenu.shown ? Theme.accentText : Theme.text }
             MouseArea { id: modeArea; anchors.fill: parent; hoverEnabled: true
                         onClicked: { modeBtn.forceActiveFocus()
                                      modeMenu.shown ? modeMenu.close()
@@ -920,6 +907,7 @@ GlassWindow {
                         Item { width: parent.width - historyTitle.width
                                       - clearBtn.width; height: 1 }
                         CapsuleBtn { id: clearBtn; label: qsTr("Clear")
+                                     returnFocus: false
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.pendingClear = "tape"
                                                  clearDialog.open() } } }
@@ -947,7 +935,7 @@ GlassWindow {
                                 width: tapeList.width; height: 52; radius: Theme.radiusRow
                                 color: tapeArea.containsMouse ? Theme.hover : "transparent"
                                 border.color: tapeRow.activeFocus
-                                              ? Theme.accent : "transparent"
+                                              ? Theme.accentText : "transparent"
                                 border.width: tapeRow.activeFocus ? 2 : 0
                                 objectName: "localFocus"
                                 activeFocusOnTab: true
@@ -987,7 +975,7 @@ GlassWindow {
                                                    ? Theme.capsuleHover
                                                    : Theme.capsule
                                             border.color: tapeDelete.activeFocus
-                                                          ? Theme.accent
+                                                          ? Theme.accentText
                                                           : "transparent"
                                             border.width: tapeDelete.activeFocus
                                                           ? 2 : 0
@@ -1148,7 +1136,7 @@ GlassWindow {
                                                     // Roving keyboard bit
                                                     // ring, only while the
                                                     // strip holds focus.
-                                                    border.color: Theme.accent
+                                                    border.color: Theme.accentText
                                                     border.width: bitStrip.activeFocus
                                                         && bitCell.bit === win.bitFocus
                                                         ? 2 : 0
@@ -1261,7 +1249,7 @@ GlassWindow {
                             Rectangle { width: parent.width; height: 52; radius: Theme.radiusMedia
                                         color: Theme.contentGlass
                                         border.color: convertInput.activeFocus
-                                            ? Theme.accent : Theme.separator
+                                            ? Theme.accentText : Theme.separator
                                         border.width: 1
                                 TextInput { id: convertInput; anchors.fill: parent
                                             anchors.leftMargin: 14; anchors.rightMargin: 14
@@ -1290,7 +1278,7 @@ GlassWindow {
                                 radius: 22; z: 3
                                 color: swapArea.containsMouse ? "#f08c00"
                                                                : "#ff9f0a"
-                                border.color: activeFocus ? Theme.accent
+                                border.color: activeFocus ? "#1c1c20"
                                                           : Theme.hairline
                                 border.width: activeFocus ? 2 : 1
                                 activeFocusOnTab: true
@@ -1300,13 +1288,12 @@ GlassWindow {
                                 Behavior on scale { NumberAnimation {
                                     duration: Theme.reduceMotion ? 0 : 80 } }
                         GlassIcon { id: swapGlyph; anchors.centerIn: parent
-                               name: "sort"; width: 20; height: 20
+                               // Crossing arrows = swap; the old
+                               // "sort" glyph is bars + arrow.
+                               name: "shuffle"; width: 20; height: 20
                                color: "#1c1c20"
                                property real spin: 0
-                               // "sort" arrows point up/down; the unit
-                               // cards are side by side, so turn the
-                               // glyph horizontal (spin adds 180 a swap).
-                               rotation: 90 + spin
+                               rotation: spin
                                Behavior on rotation { NumberAnimation {
                                    duration: Theme.springMs
                                    easing.type: Easing.OutCubic } } }
@@ -1365,7 +1352,7 @@ GlassWindow {
                                     radius: Theme.radiusCapsule
                                     color: Theme.capsule
                                     border.color: rateValueInput.activeFocus
-                                        ? Theme.accent : Theme.separator
+                                        ? Theme.accentText : Theme.separator
                                     border.width: 1
                             TextInput { id: rateValueInput; anchors.fill: parent
                                         anchors.leftMargin: 10
@@ -1379,7 +1366,7 @@ GlassWindow {
                                     radius: Theme.radiusCapsule
                                     color: Theme.capsule
                                     border.color: rateCodeInput.activeFocus
-                                        ? Theme.accent : Theme.separator
+                                        ? Theme.accentText : Theme.separator
                                     border.width: 1
                             TextInput { id: rateCodeInput; anchors.fill: parent
                                         anchors.leftMargin: 10
@@ -1557,12 +1544,14 @@ GlassWindow {
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.subhead }
                         CapsuleBtn { id: graphBtn; label: qsTr("Graph")
+                                     returnFocus: false
                                      visible: win.graphCount() > 0
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.graphReadout = ""
                                                  win.graphTraceX = null
                                                  win.graphSaveStatus = ""
                                                  graphSheet.open()
+                                                 graphCanvas.forceActiveFocus()
                                                  graphCanvas.requestPaint() } }
                         CapsuleBtn { id: copyAnswersBtn
                                      label: qsTr("Copy answers")
@@ -1578,6 +1567,7 @@ GlassWindow {
                                 }
                                 Calc.copyText(out.join("\n")) } }
                         CapsuleBtn { id: clearNotesBtn; label: qsTr("Clear")
+                                     returnFocus: false
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.pendingClear = "notes"
                                                  clearDialog.open() } } } }
@@ -1632,8 +1622,9 @@ GlassWindow {
                     (win.graphTraceX === null ? 0 : win.graphTraceX)
                         + win.graphDomain / 25))
                 Rectangle { anchors.fill: parent; color: "transparent"
-                            border.color: Theme.accent; border.width: 2
-                            visible: graphCanvas.activeFocus }
+                            border.color: Theme.accentText; border.width: 2
+                            visible: graphCanvas.activeFocus
+                                     && !win.graphExporting }
                 // Repaint when the note, angle mode or domain changes
                 // while the sheet is up (sampling stays backend-side).
                 property string repaintKey: graphSheet.shown
@@ -1762,6 +1753,7 @@ GlassWindow {
                        font.pixelSize: Theme.callout }
                 Repeater { model: [5, 10, 20]
                     CapsuleBtn { required property int modelData
+                        returnFocus: false
                         label: "−" + modelData + " … " + modelData
                         selected: win.graphDomain === modelData
                         onTapped: win.graphDomain = modelData } }

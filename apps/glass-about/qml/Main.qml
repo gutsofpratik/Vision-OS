@@ -97,46 +97,6 @@ GlassWindow {
         e[name] = !e[name]; win.expanded = e
     }
 
-    // Toolbar glyph button on the shared GlassIcon set (refresh /
-    // copy / check / download), canonical icon-button geometry.
-    component GlyphButton: Rectangle {
-        id: gb
-        property string glyph: "refresh"
-        property string label: ""
-        property bool selected: false
-        property real spin: 0
-        signal clicked()
-        implicitWidth: Theme.iconButtonW; implicitHeight: Theme.iconButtonH
-        radius: Theme.radiusCard
-        objectName: "localFocus"
-        activeFocusOnTab: true
-        Keys.onSpacePressed: gb.clicked()
-        Keys.onReturnPressed: gb.clicked()
-        border.width: gb.activeFocus ? 2 : 0
-        border.color: Theme.accent
-        color: gb.selected ? Theme.selection
-             : (gbArea.containsMouse ? Theme.hover : "transparent")
-        Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
-        scale: gbArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
-        Behavior on scale { NumberAnimation {
-            duration: Theme.reduceMotion ? 0 : Theme.pressMs
-            easing.type: Easing.OutCubic } }
-        GlassIcon { id: gbCanvas
-            anchors.centerIn: parent
-            width: Theme.iconGlyph; height: Theme.iconGlyph
-            rotation: gb.spin
-            Behavior on rotation { NumberAnimation {
-                duration: Theme.springMs; easing.type: Easing.OutCubic } }
-            name: gb.glyph
-            // Accent glyph on the accent-tint selection wash is
-            // low-contrast (worst with a light user accent).
-            color: Theme.text }
-        MouseArea { id: gbArea; anchors.fill: parent; hoverEnabled: true
-                    onClicked: { gb.forceActiveFocus(); gb.clicked() } }
-        Accessible.role: Accessible.Button; Accessible.name: gb.label
-        Accessible.onPressAction: gb.clicked()
-    }
-
     // One tree row (category or child).
     component TreeRow: Rectangle {
         id: tr
@@ -157,7 +117,7 @@ GlassWindow {
         Keys.onRightPressed: if (tr.isCategory && !tr.isExpanded)
                                  tr.chevronClicked()
         border.width: tr.activeFocus ? 2 : 0
-        border.color: Theme.accent
+        border.color: Theme.accentText
         scale: trArea.pressed && !Theme.reduceMotion ? Theme.pressScale : 1
         Behavior on scale { NumberAnimation {
             duration: Theme.reduceMotion ? 0 : Theme.pressMs
@@ -192,6 +152,9 @@ GlassWindow {
                     z: -1
                     onClicked: { tr.forceActiveFocus(); tr.clicked() } }
         Accessible.role: Accessible.ListItem; Accessible.name: tr.label
+        Accessible.focusable: true
+        Accessible.description: tr.isCategory
+            ? (tr.isExpanded ? qsTr("Expanded") : qsTr("Collapsed")) : ""
         Accessible.selected: tr.selected
         Accessible.onPressAction: tr.clicked()
     }
@@ -297,11 +260,11 @@ GlassWindow {
         GlassGroup { id: actionGroup
                      anchors.top: parent.top; anchors.topMargin: 10
                      anchors.right: parent.right; anchors.rightMargin: 16
-            GlyphButton { id: refreshBtn; glyph: "refresh"
+            GlassIconButton { icon: "refresh"
                           label: qsTr("Refresh")
-                          onClicked: { refreshBtn.spin += 360
-                                       About.refresh(); win.copied = false } }
-            GlyphButton { glyph: win.copied ? "check" : "copy"
+                          onClicked: { About.refresh()
+                                       win.copied = false } }
+            GlassIconButton { icon: win.copied ? "check" : "copy"
                           // The check + wash are visual only; the
                           // accessible name carries the outcome too.
                           label: win.copied ? qsTr("Report copied")
@@ -309,7 +272,7 @@ GlassWindow {
                           selected: win.copied
                           onClicked: { win.copied = About.copySummary()
                                        if (win.copied) copiedTimer.restart() } }
-            GlyphButton { glyph: "download"
+            GlassIconButton { icon: "download"
                           label: qsTr("Save report to Documents")
                           onClicked: win.saveReport() } }
         Flickable { id: rowsFlick

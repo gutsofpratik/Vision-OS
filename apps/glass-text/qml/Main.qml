@@ -12,6 +12,10 @@ GlassWindow {
     id: win
     width: 980; height: 660; minimumWidth: 720; minimumHeight: 480
     visible: true; title: qsTr("Text Editor")
+    // Theme.danger as small text/glyph is ~3.6:1 on the light
+    // body; this darker step clears 4.5:1 (dark keeps token).
+    readonly property color dangerText: Theme.dark ? Theme.danger
+                                                   : "#c62f35"
     property bool closeArmed: false
     // closeGuard (not an onClosing override) so GlassWindow keeps
     // its animated-close interception: return false to veto.
@@ -1142,7 +1146,7 @@ GlassWindow {
         Behavior on color { ColorAnimation {
             duration: Theme.hoverMs } }
         border.width: activeFocus ? 2 : 0
-        border.color: Theme.accent
+        border.color: Theme.accentText
         activeFocusOnTab: true
         Keys.onSpacePressed: toggle.toggled()
         Keys.onReturnPressed: toggle.toggled()
@@ -1207,7 +1211,7 @@ GlassWindow {
                             duration: Theme.hoverMs } }
                         border.color: win.findOpen
                                       || searchCapsule.activeFocus
-                                      ? Theme.accent : Theme.hairline
+                                      ? Theme.accentText : Theme.hairline
                         border.width: searchCapsule.activeFocus ? 2 : 1
                         activeFocusOnTab: true
                         Keys.onSpacePressed: { win.findOpen = true
@@ -1313,7 +1317,7 @@ GlassWindow {
                                                     ColorAnimation {
                                                         duration: Theme.hoverMs } }
                                                 border.width: activeFocus ? 2 : 0
-                                                border.color: Theme.accent
+                                                border.color: Theme.accentText
                                                 activeFocusOnTab: true
                                                 Keys.onSpacePressed:
                                                     win.closeTab(docItem.index)
@@ -1333,7 +1337,7 @@ GlassWindow {
                                                     name: "x"; width: 11; height: 11
                                                     color: docItem.index
                                                            === win.pendingClose
-                                                        ? Theme.danger : Theme.muted }
+                                                        ? win.dangerText : Theme.muted }
                                         MouseArea { id: docCloseArea
                                                     anchors.fill: parent
                                                     hoverEnabled: true
@@ -1395,7 +1399,7 @@ GlassWindow {
                                                 ? Theme.hover : "transparent"
                                             activeFocusOnTab: true
                                             border.width: activeFocus ? 2 : 0
-                                            border.color: Theme.accent
+                                            border.color: Theme.accentText
                                     GlassIcon { anchors.centerIn: parent
                                                 name: "x"; width: 11
                                                 height: 11
@@ -1462,9 +1466,9 @@ GlassWindow {
                                         duration: Theme.fadeMs } }
                                     border.width: pill.activeFocus ? 2 : 1
                                     border.color: pill.activeFocus
-                                        ? Theme.accent
+                                        ? Theme.accentText
                                         : (pill.index === win.pendingClose
-                                           ? Theme.danger : Theme.hairline)
+                                           ? win.dangerText : Theme.hairline)
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed:
                                         win.switchTo(pill.index)
@@ -1515,7 +1519,7 @@ GlassWindow {
                                                     ColorAnimation {
                                                         duration: Theme.hoverMs } }
                                                 border.width: activeFocus ? 2 : 0
-                                                border.color: Theme.accent
+                                                border.color: Theme.accentText
                                                 activeFocusOnTab: true
                                                 Keys.onSpacePressed:
                                                     win.closeTab(pill.index)
@@ -1535,7 +1539,7 @@ GlassWindow {
                                                     name: "x"; width: 11; height: 11
                                                     color: pill.index
                                                            === win.pendingClose
-                                                        ? Theme.danger
+                                                        ? win.dangerText
                                                         : Theme.muted }
                                         MouseArea { id: pillCloseArea
                                                     anchors.fill: parent
@@ -1890,64 +1894,64 @@ GlassWindow {
                             opacity: Theme.reduceTransparency ? 0 : 0.55 }
                 Row { id: formatRow; anchors.centerIn: parent; spacing: 8
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                        GlassIconButton { icon: "lyrics"; label: qsTr("Wrap lines")
+                        GlassIconButton { toolTipAbove: true; icon: "lyrics"; label: qsTr("Wrap lines")
                                           selected: win.wrap
                             onClicked: { win.wrap = !win.wrap
                                 Doc.setSetting("wrap", win.wrap ? "1" : "0") } }
-                        GlassIconButton { icon: "font"
+                        GlassIconButton { toolTipAbove: true; icon: "font"
                                           label: qsTr("Monospaced")
                                           selected: win.mono
                             onClicked: { win.mono = !win.mono
                                 Doc.setSetting("mono", win.mono ? "1" : "0") } } }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                        GlassIconButton { id: sortButton; icon: "sort"
+                        GlassIconButton { toolTipAbove: true; id: sortButton; icon: "sort"
                                           label: qsTr("Lines")
                             onClicked: {
                                 var p = sortButton.mapToItem(null, 0, 0)
                                 sortMenu.openAt(p.x,
                                     p.y - sortMenu.menuHeight - 6) } }
-                        GlassIconButton { id: transformButton; icon: "edit"
+                        GlassIconButton { toolTipAbove: true; id: transformButton; icon: "edit"
                                           label: qsTr("Transform")
                             onClicked: {
                                 var p = transformButton.mapToItem(null, 0, 0)
                                 transformMenu.openAt(p.x,
                                     p.y - transformMenu.menuHeight - 6) } }
-                        GlassIconButton { id: cleanupButton; icon: "wrench"
+                        GlassIconButton { toolTipAbove: true; id: cleanupButton; icon: "wrench"
                                           label: qsTr("Clean up")
                             onClicked: {
                                 var p = cleanupButton.mapToItem(null, 0, 0)
                                 cleanupMenu.openAt(p.x,
                                     p.y - cleanupMenu.menuHeight - 6) } }
-                        GlassIconButton { id: encodingButton; icon: "globe"
+                        GlassIconButton { toolTipAbove: true; id: encodingButton; icon: "globe"
                                           label: qsTr("Encoding and line endings")
                             onClicked: {
                                 var p = encodingButton.mapToItem(null, 0, 0)
                                 encodingMenu.openAt(p.x,
                                     p.y - encodingMenu.menuHeight - 6) } }
-                        GlassIconButton { id: convertButton
+                        GlassIconButton { toolTipAbove: true; id: convertButton
                                           icon: "repeat"
                                           label: qsTr("Convert")
                             onClicked: {
                                 var p = convertButton.mapToItem(null, 0, 0)
                                 convertMenu.openAt(p.x,
                                     p.y - convertMenu.menuHeight - 6) } }
-                        GlassIconButton { icon: "note"
+                        GlassIconButton { toolTipAbove: true; icon: "note"
                                           label: qsTr("Statistics")
                             onClicked: win.openStats() }
-                        GlassIconButton { icon: "file"
+                        GlassIconButton { toolTipAbove: true; icon: "eye"
                                           label: qsTr("Markdown preview")
                                           selected: win.previewOpen
                             onClicked: win.previewOpen = !win.previewOpen }
-                        GlassIconButton { id: toolsButton; icon: "gear"
+                        GlassIconButton { toolTipAbove: true; id: toolsButton; icon: "gear"
                                           label: qsTr("Tools")
                             onClicked: {
                                 var p = toolsButton.mapToItem(null, 0, 0)
                                 toolsMenu.openAt(p.x,
                                     p.y - toolsMenu.menuHeight - 6) } } }
                     GlassGroup { anchors.verticalCenter: parent.verticalCenter
-                        GlassIconButton { icon: "minus"; label: qsTr("Smaller text")
+                        GlassIconButton { toolTipAbove: true; icon: "minus"; label: qsTr("Smaller text")
                             onClicked: win.setFontSize(win.fontSize - 1) }
-                        GlassIconButton { icon: "plus"; label: qsTr("Larger text")
+                        GlassIconButton { toolTipAbove: true; icon: "plus"; label: qsTr("Larger text")
                             onClicked: win.setFontSize(win.fontSize + 1) } }
                     Text { visible: mainArea.width >= 640
                            text: win.fontSize + " px"; color: Theme.muted
@@ -2638,16 +2642,25 @@ GlassWindow {
                 Column { id: spellCol; width: parent.width; spacing: 2
                     Repeater { model: win.spellData
                                           ? win.spellData.words : []
-                        delegate: Item {
+                        delegate: Item { id: spellRow
                             required property var modelData
                             width: spellCol.width; height: 28
+                            activeFocusOnTab: true
+                            Keys.onSpacePressed: win.spellPick(modelData)
+                            Keys.onReturnPressed: win.spellPick(modelData)
+                            Keys.onEnterPressed: win.spellPick(modelData)
                             Rectangle { anchors.fill: parent
                                         radius: Theme.radiusCard
                                         color: win.spellSel
                                                && win.spellSel.word
                                                   === modelData.word
                                             ? Theme.selection
-                                            : "transparent" }
+                                            : spellArea.containsMouse
+                                              ? Theme.hover
+                                              : "transparent"
+                                        border.width:
+                                            spellRow.activeFocus ? 2 : 0
+                                        border.color: Theme.accentText }
                             Text { anchors.left: parent.left
                                    anchors.leftMargin: 8
                                    anchors.verticalCenter: parent.verticalCenter
@@ -2657,7 +2670,9 @@ GlassWindow {
                                    color: Theme.text
                                    font.family: Theme.font
                                    font.pixelSize: Theme.callout }
-                            MouseArea { anchors.fill: parent
+                            MouseArea { id: spellArea
+                                        anchors.fill: parent
+                                        hoverEnabled: true
                                         cursorShape: Qt.PointingHandCursor
                                 onClicked: win.spellPick(modelData) }
                             Accessible.role: Accessible.Button

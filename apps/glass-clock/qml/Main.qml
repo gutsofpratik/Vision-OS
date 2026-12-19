@@ -415,6 +415,7 @@ GlassWindow {
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
         GlassSegmented { id: modeSeg
+            label: qsTr("Clock mode")
             anchors.centerIn: parent
             options: [
                 { label: qsTr("World Clock"), value: "world" },
@@ -466,14 +467,16 @@ GlassWindow {
         opacity: visible ? 1 : 0
         scale: visible || Theme.reduceMotion ? 1 : Theme.popoverScaleFrom
         transformOrigin: Item.Top
-        Behavior on opacity { NumberAnimation { duration: Theme.popoverInMs
+        Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                                         : Theme.popoverInMs
                                                 easing.type: Easing.OutCubic } }
         Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0
                                               : Theme.popoverInMs
                                               easing.type: Easing.OutCubic } }
         Row { id: bannerRow; anchors.centerIn: parent; spacing: 12
             GlassIcon { name: "bell"; width: 18; height: 18
-                        color: Theme.accent
+                        color: Theme.accentText
                         anchors.verticalCenter: parent.verticalCenter }
             Text { anchors.verticalCenter: parent.verticalCenter
                    width: Math.min(implicitWidth, win.width - 340)
@@ -617,6 +620,8 @@ GlassWindow {
                                    font.pixelSize: 30; font.weight: Font.Light
                                    font.features: { "tnum": 1 } }
                             GlassIconButton { id: removeBtn
+                                toolTipAbove: cityRow.index
+                                    === Clock.zones.length - 1
                                 anchors.right: parent.right; anchors.rightMargin: 12
                                 anchors.verticalCenter: parent.verticalCenter
                                 implicitWidth: 30; implicitHeight: 30
@@ -662,7 +667,9 @@ GlassWindow {
             scale: win.addCityOpen || Theme.reduceMotion ? 1
                                                          : Theme.popoverScaleFrom
             transformOrigin: Item.TopRight
-            Behavior on opacity { NumberAnimation { duration: Theme.popoverInMs
+            Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                                         : Theme.popoverInMs
                                                     easing.type: Easing.OutCubic } }
             Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0
                                                   : Theme.popoverInMs
@@ -701,7 +708,7 @@ GlassWindow {
                             Keys.onSpacePressed: suggArea.clicked(null)
                             Keys.onReturnPressed: suggArea.clicked(null)
                             border.color: suggRow.activeFocus
-                                          ? Theme.accent : "transparent"
+                                          ? Theme.accentText : "transparent"
                             border.width: suggRow.activeFocus ? 2 : 0
                             color: suggArea.pressed && !modelData.added
                                    ? Theme.selection
@@ -852,7 +859,7 @@ GlassWindow {
                                     visible: win.sleepDayMode(parent.index + 1)
                                                  !== "default"
                                     color: win.sleepDayOn(parent.index)
-                                               ? Theme.accentInk : Theme.accent }
+                                               ? Theme.accentInk : Theme.accentText }
                                 MouseArea { id: sleepDayArea
                                     anchors.fill: parent; hoverEnabled: true
                                     onClicked: win.toggleSleepDay(parent.index) }
@@ -918,7 +925,7 @@ GlassWindow {
                                        anchors.top: parent.top
                                        anchors.topMargin: 5
                                        color: win.sleepEditDay === parent.day
-                                                  ? Theme.accentInk : Theme.accent }
+                                                  ? Theme.accentInk : Theme.accentText }
                                 GlassIcon { visible: parent.dayMode === "off"
                                        name: "x"; width: 9; height: 9
                                        anchors.right: parent.right
@@ -952,6 +959,7 @@ GlassWindow {
                                    font.weight: Font.DemiBold
                                    anchors.verticalCenter: parent.verticalCenter }
                             GlassSegmented { equalWidths: false
+                                label: qsTr("Per-day sleep times")
                                 anchors.verticalCenter: parent.verticalCenter
                                 options: [
                                     { label: qsTr("Schedule"), value: "default" },
@@ -1075,7 +1083,9 @@ GlassWindow {
                 scale: win.editorOpen || Theme.reduceMotion ? 1
                                                             : Theme.popoverScaleFrom
                 transformOrigin: Item.Top
-                Behavior on opacity { NumberAnimation { duration: Theme.popoverInMs
+                Behavior on opacity { NumberAnimation {
+            duration: Theme.reduceMotion ? Theme.reduceMotionFadeMs
+                                         : Theme.popoverInMs
                                                         easing.type: Easing.OutCubic } }
                 Behavior on scale { NumberAnimation { duration: Theme.reduceMotion ? 0
                                                       : Theme.popoverInMs
@@ -1137,6 +1147,7 @@ GlassWindow {
                                 Accessible.onToggleAction: editDayChip.toggle()
                             } }
                         GlassSegmented { id: repeatSeg
+                            label: qsTr("Repeat")
                             options: [
                                 { label: qsTr("Never"), value: "never" },
                                 { label: qsTr("Every day"), value: "all" },
@@ -1257,7 +1268,11 @@ GlassWindow {
                                     GlassGroup {
                                         anchors.verticalCenter: parent.verticalCenter
                                         GlassIconButton { icon: "edit"
-                                            label: qsTr("Edit alarm")
+                                            toolTipAbove:
+                                                alarmRow.index
+                                                === Clock.alarms.length - 1
+                                            label: qsTr("Edit alarm %1")
+                                                .arg(alarmRow.modelData.time)
                                             implicitWidth: 30; implicitHeight: 26
                                             onClicked: win.openEditor(alarmRow.modelData) } }
                                     GlassToggle { on: alarmRow.modelData.enabled
@@ -1300,7 +1315,7 @@ GlassWindow {
                         Keys.onSpacePressed: alarmSoundPop.openAt(alarmSoundBtn)
                         Keys.onReturnPressed: alarmSoundPop.openAt(alarmSoundBtn)
                         border.color: alarmSoundBtn.activeFocus
-                                      ? Theme.accent : Theme.hairline
+                                      ? Theme.accentText : Theme.hairline
                         border.width: alarmSoundBtn.activeFocus ? 2 : 1
                         color: alarmSoundArea.pressed ? Theme.selection
                              : alarmSoundArea.containsMouse
@@ -1452,7 +1467,7 @@ GlassWindow {
                                    : lapArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             border.color: lapBtn.activeFocus
-                                          ? Theme.accent : Theme.hairline
+                                          ? Theme.accentTextText : Theme.hairline
                             border.width: lapBtn.activeFocus ? 2 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
@@ -1476,7 +1491,7 @@ GlassWindow {
                             activeFocusOnTab: true
                             Keys.onSpacePressed: win.toggleStopwatch()
                             Keys.onReturnPressed: win.toggleStopwatch()
-                            border.color: Theme.accent
+                            border.color: "white"
                             border.width: swBtn.activeFocus ? 2 : 0
                             readonly property color base:
                                 win.swRunning ? "#c62f35" : win.startGreen
@@ -1548,7 +1563,7 @@ GlassWindow {
                         anchors.bottomMargin: 12
                         height: parent.activeFocus ? 2 : 1
                         radius: height / 2
-                        color: parent.activeFocus ? Theme.accent
+                        color: parent.activeFocus ? Theme.accentText
                              : win.timerRunning ? "transparent"
                                                 : Theme.separator } }
                 Text { width: 36; height: 84; text: ":"
@@ -1578,7 +1593,7 @@ GlassWindow {
                         anchors.bottomMargin: 12
                         height: parent.activeFocus ? 2 : 1
                         radius: height / 2
-                        color: parent.activeFocus ? Theme.accent
+                        color: parent.activeFocus ? Theme.accentText
                              : win.timerRunning ? "transparent"
                                                 : Theme.separator } }
                 Text { width: 36; height: 84; text: ":"
@@ -1608,7 +1623,7 @@ GlassWindow {
                         anchors.bottomMargin: 12
                         height: parent.activeFocus ? 2 : 1
                         radius: height / 2
-                        color: parent.activeFocus ? Theme.accent
+                        color: parent.activeFocus ? Theme.accentText
                              : win.timerRunning ? "transparent"
                                                 : Theme.separator } } }
             Column { anchors.horizontalCenter: parent.horizontalCenter; spacing: 6
@@ -1626,7 +1641,7 @@ GlassWindow {
                             Keys.onSpacePressed: soundPop.openAt(soundBtn)
                             Keys.onReturnPressed: soundPop.openAt(soundBtn)
                             border.color: soundBtn.activeFocus
-                                          ? Theme.accent : Theme.hairline
+                                          ? Theme.accentText : Theme.hairline
                             border.width: soundBtn.activeFocus ? 2 : 1
                             color: soundArea.pressed ? Theme.selection
                                  : soundArea.containsMouse
@@ -1676,7 +1691,7 @@ GlassWindow {
                         border.color: presetChip.activeFocus
                                       || win.timerTotal
                                          === presetChip.modelData * 60
-                                      ? Theme.accent : Theme.hairline
+                                      ? Theme.accentText : Theme.hairline
                         border.width: presetChip.activeFocus ? 2 : 1
                         Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
                         Text { anchors.centerIn: parent
@@ -1758,7 +1773,7 @@ GlassWindow {
                                    : recentArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             border.color: recentChip.activeFocus
-                                          ? Theme.accent : Theme.hairline
+                                          ? Theme.accentText : Theme.hairline
                             border.width: recentChip.activeFocus ? 2 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
@@ -1828,7 +1843,7 @@ GlassWindow {
                                    : cancelArea.containsMouse
                                    ? Theme.capsuleHover : Theme.capsule
                             border.color: cancelBtn.activeFocus
-                                          ? Theme.accent : Theme.hairline
+                                          ? Theme.accentTextText : Theme.hairline
                             border.width: cancelBtn.activeFocus ? 2 : 1
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
@@ -1856,7 +1871,8 @@ GlassWindow {
                             activeFocusOnTab: true
                             Keys.onSpacePressed: win.startOrPauseTimer()
                             Keys.onReturnPressed: win.startOrPauseTimer()
-                            border.color: Theme.accent
+                            border.color: win.timerRunning
+                                          ? "#1c1c20" : "white"
                             border.width: timerBtn.activeFocus ? 2 : 0
                             readonly property color base:
                                 win.timerRunning ? "#ff9f0a" : win.startGreen
@@ -1891,7 +1907,7 @@ GlassWindow {
                     Keys.onSpacePressed: alarmSndArea.clicked(null)
                     Keys.onReturnPressed: alarmSndArea.clicked(null)
                     border.color: alarmSndOpt.activeFocus
-                                  ? Theme.accent : "transparent"
+                                  ? Theme.accentText : "transparent"
                     border.width: alarmSndOpt.activeFocus ? 2 : 0
                     color: alarmSndArea.pressed ? Theme.selection
                          : alarmSndArea.containsMouse ? Theme.hover
@@ -1903,7 +1919,7 @@ GlassWindow {
                            color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: Clock.alarmSound === alarmSndOpt.modelData
-                        name: "check"; width: 13; height: 13; color: Theme.accent
+                        name: "check"; width: 13; height: 13; color: Theme.accentText
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
                     MouseArea { id: alarmSndArea; anchors.fill: parent
@@ -1928,7 +1944,7 @@ GlassWindow {
                     Keys.onSpacePressed: sndArea.clicked(null)
                     Keys.onReturnPressed: sndArea.clicked(null)
                     border.color: sndOpt.activeFocus
-                                  ? Theme.accent : "transparent"
+                                  ? Theme.accentText : "transparent"
                     border.width: sndOpt.activeFocus ? 2 : 0
                     color: sndArea.pressed ? Theme.selection
                          : sndArea.containsMouse ? Theme.hover
@@ -1940,7 +1956,7 @@ GlassWindow {
                            color: Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     GlassIcon { visible: win.timerSound === sndOpt.modelData
-                        name: "check"; width: 13; height: 13; color: Theme.accent
+                        name: "check"; width: 13; height: 13; color: Theme.accentText
                         anchors.right: parent.right; anchors.rightMargin: 10
                         anchors.verticalCenter: parent.verticalCenter }
                     MouseArea { id: sndArea; anchors.fill: parent

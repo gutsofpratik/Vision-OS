@@ -471,6 +471,7 @@ GlassWindow {
                    activeFocusOnTab: visible
                    Accessible.role: Accessible.Grouping
                    Accessible.name: qsTr("Crop selection")
+                   Accessible.description: qsTr("Arrow keys move the selection. Alt plus arrows resize it. Return exports the crop, Escape cancels.")
                    readonly property real sx: win.imgX
                        + win.cropSel.x * shotImg.paintedWidth
                    readonly property real sy: win.imgY
@@ -801,12 +802,13 @@ GlassWindow {
                             // capsule, black ink on the dark one:
                             // muted border keeps both readable.
                             border.color: swatch.activeFocus
-                                          ? Theme.accent : Theme.muted
+                                          ? Theme.accentText : Theme.muted
                             scale: swatchArea.containsMouse
                                    && !Theme.reduceMotion ? 1.18
                                    : (win.ink === swatch.modelData.hex ? 1.1 : 1)
                             Behavior on scale { NumberAnimation {
-                                duration: Theme.fadeMs
+                                duration: Theme.reduceMotion
+                                          ? 0 : Theme.fadeMs
                                 easing.type: Easing.OutCubic } }
                             Rectangle { anchors.centerIn: parent
                                 width: 24; height: 24; radius: 12
@@ -840,15 +842,17 @@ GlassWindow {
                             width: 1; height: 22; color: Theme.separator
                             anchors.verticalCenter: parent.verticalCenter }
                 GlassIconButton { id: undoBtn; icon: "undo"
-                                  label: qsTr("Undo")
+                                  label: qsTr("Undo"); toolTipAbove: true
                                   anchors.verticalCenter: parent.verticalCenter
                                   enabled: win.strokes.length > 0
                                   onClicked: win.undoMark() }
                 GlassIconButton { icon: "redo"; label: qsTr("Redo")
+                                  toolTipAbove: true
                                   anchors.verticalCenter: parent.verticalCenter
                                   enabled: win.redoStack.length > 0
                                   onClicked: win.redoMark() }
                 GlassIconButton { icon: "trash"; label: qsTr("Clear Marks")
+                                  toolTipAbove: true
                                   anchors.verticalCenter: parent.verticalCenter
                                   enabled: win.strokes.length > 0
                                   onClicked: clearMarksDialog.open() }

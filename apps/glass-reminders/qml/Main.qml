@@ -82,6 +82,13 @@ GlassWindow {
 
     // Reminder inspector state (editingId "" + creating = new reminder).
     property bool inspectorOpen: false
+    // Small-text steps: Theme.danger (3.6:1 light) and raw orange
+    // #ff9f0a (1.9:1 light) both miss 4.5:1 as text; fills/icons
+    // on coloured discs keep the raw hues.
+    readonly property color dangerText: Theme.dark ? "#ff7076"
+                                                   : "#c62f35"
+    readonly property color warningText: Theme.dark ? "#ff9f0a"
+                                                    : "#a85b00"
     property bool creating: false
     property string editingId: ""
     property int editPriority: 0
@@ -744,7 +751,7 @@ GlassWindow {
             Text { text: Reminders.overdueCount > 0
                        ? qsTr("%1 overdue").arg(Reminders.overdueCount)
                        : qsTr("%1 open").arg(Reminders.allCount)
-                   color: Reminders.overdueCount > 0 ? Theme.danger
+                   color: Reminders.overdueCount > 0 ? win.dangerText
                                                      : Theme.muted
                    font.family: Theme.font; font.pixelSize: Theme.subhead } }
         Row { anchors.right: parent.right; anchors.rightMargin: 16
@@ -825,7 +832,11 @@ GlassWindow {
                                         GlassIcon { anchors.centerIn: parent
                                                name: smartCard.modelData.icon
                                                width: 15; height: 15
-                                               color: "white" } }
+                                               // Dark ink on the orange
+                                               // disc (white was 2.1:1).
+                                               color: smartCard.modelData.color
+                                                          === "#ff9f0a"
+                                                      ? "#1c1c20" : "white" } }
                                     Text { anchors.right: parent.right
                                            anchors.rightMargin: 10
                                            anchors.top: parent.top
@@ -1275,7 +1286,7 @@ GlassWindow {
                                 Text { visible: win.smartError.length > 0
                                        width: parent.width; wrapMode: Text.Wrap
                                        text: win.smartError
-                                       color: Theme.danger; font.family: Theme.font
+                                       color: win.dangerText; font.family: Theme.font
                                        font.pixelSize: Theme.callout }
                                 Row { spacing: 8
                                     GlassButton { label: qsTr("Save"); primary: true
@@ -1395,7 +1406,7 @@ GlassWindow {
                              + (quickPreview.parsed.summary.length > 0
                                 ? " · " + quickPreview.parsed.summary : "")
                        color: quickPreview.parsed.title.length === 0
-                           ? Theme.danger : Theme.accentText
+                           ? win.dangerText : Theme.accentText
                        font.family: Theme.font
                        font.pixelSize: Theme.callout } }
             Rectangle { anchors.left: parent.left
@@ -1444,6 +1455,30 @@ GlassWindow {
                                         width: rowsCol.width
                                         height: rowCol.implicitHeight + 20
                                         radius: Theme.radiusMedia
+                                        activeFocusOnTab: true
+                                        onActiveFocusChanged:
+                                            if (activeFocus)
+                                                win.selectedId
+                                                    = remRow.modelData.id
+                                        Keys.onReturnPressed:
+                                            win.openInspector(remRow.modelData)
+                                        Keys.onEnterPressed:
+                                            win.openInspector(remRow.modelData)
+                                        border.width: remRow.activeFocus
+                                                      ? 2 : 0
+                                        border.color: Theme.accentText
+                                        Accessible.role: Accessible.ListItem
+                                        Accessible.name: remRow.modelData.title
+                                        Accessible.selected:
+                                            win.selectedId
+                                                === remRow.modelData.id
+                                        Accessible.description:
+                                            remRow.modelData.dueLabel
+                                                ? remRow.modelData.dueLabel
+                                                : ""
+                                        Accessible.onPressAction:
+                                            win.selectedId
+                                                = remRow.modelData.id
                                         opacity: win.dragging
                                             && win.dragId === modelData.id
                                             ? 0.45 : 1
@@ -1524,7 +1559,7 @@ GlassWindow {
                                                 Text { visible: remRow.modelData.priority > 0
                                                        text: ["", "!", "!!", "!!!"][remRow.modelData.priority]
                                                        color: remRow.modelData.priority >= 3
-                                                           ? Theme.danger : "#ff9f0a"
+                                                           ? win.dangerText : win.warningText
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.fontSize
                                                        font.weight: Font.DemiBold }
@@ -1556,7 +1591,7 @@ GlassWindow {
                                                 Text { visible: remRow.modelData.dueLabel.length > 0
                                                        text: remRow.modelData.dueLabel
                                                        color: remRow.modelData.overdue
-                                                           ? Theme.danger
+                                                           ? win.dangerText
                                                            : remRow.modelData.dueToday
                                                              ? Theme.accentText : Theme.muted
                                                        font.family: Theme.font
@@ -1600,7 +1635,7 @@ GlassWindow {
                                                            : qsTr("%1 flagged subtask(s)")
                                                                  .arg(remRow.modelData.subtaskFlagged)
                                                        color: remRow.modelData.subtaskOverdue > 0
-                                                           ? Theme.danger : "#ff9f0a"
+                                                           ? win.dangerText : win.warningText
                                                        font.family: Theme.font
                                                        font.pixelSize: Theme.callout
                                                        font.weight: remRow.modelData.subtaskOverdue > 0
@@ -1834,7 +1869,7 @@ GlassWindow {
                    visible: Reminders.error.length > 0
                    anchors.left: parent.left
                    anchors.leftMargin: Theme.margin
-                   text: Reminders.error; color: Theme.danger
+                   text: Reminders.error; color: win.dangerText
                    font.family: Theme.font; font.pixelSize: Theme.callout
                    width: parent.width - 40; wrapMode: Text.Wrap }
         }
@@ -2071,7 +2106,7 @@ GlassWindow {
                                                   : "")
                                                + (subRow.modelData.dueLabel || "")
                                            color: subRow.modelData.overdue
-                                               ? Theme.danger
+                                               ? win.dangerText
                                                : subRow.modelData.dueToday
                                                  ? Theme.accentText : Theme.muted
                                            font.family: Theme.font
@@ -2263,7 +2298,7 @@ GlassWindow {
                                     Text { text: dueField.text.length > 10
                                                ? dueField.text.substring(11, 16)
                                                : qsTr("No time")
-                                           color: Theme.danger; font.family: Theme.font
+                                           color: win.dangerText; font.family: Theme.font
                                            font.pixelSize: Theme.callout } }
                                 GlassToggle { on: win.editTimeOn
                                     onToggled: function(v) {
@@ -2568,7 +2603,7 @@ GlassWindow {
                            color: !ctxRow.rowEnabled
                                   ? Theme.disabledText
                                   : ctxRow.modelData.id === "delete"
-                                  ? Theme.danger : Theme.text
+                                  ? win.dangerText : Theme.text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize }
                     MouseArea { id: ctxArea; anchors.fill: parent; hoverEnabled: true
                         enabled: ctxRow.rowEnabled

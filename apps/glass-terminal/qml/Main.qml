@@ -452,7 +452,7 @@ GlassWindow {
         property color fg: "#eef1f8" // capsule navy; panels pass panelText
         signal clicked()
         width: 30; height: 26; radius: 13
-        border.width: activeFocus ? 2 : 0; border.color: Theme.accent
+        border.width: activeFocus ? 2 : 0; border.color: win.profileAccent
         activeFocusOnTab: true
         Keys.onSpacePressed: btn.clicked()
         Keys.onReturnPressed: btn.clicked()
@@ -868,7 +868,7 @@ GlassWindow {
                                           win.profileAccent.b, 0.20)
                                  : win.capsuleChip
                         border.width: tabPill.activeFocus ? 2 : 1
-                        border.color: tabPill.activeFocus ? Theme.accent
+                        border.color: tabPill.activeFocus ? win.profileAccent
                                : tabPill.index === win.current
                                ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
                                           win.profileAccent.b, 0.65)
@@ -920,7 +920,7 @@ GlassWindow {
                                               : Qt.rgba(1, 1, 1, 0.16))
                                            : "transparent"
                                     border.width: activeFocus ? 2 : 0
-                                    border.color: Theme.accent
+                                    border.color: win.profileAccent
                                     activeFocusOnTab: true
                                     Keys.onSpacePressed:
                                         win.closeTab(tabPill.index)
@@ -1047,7 +1047,7 @@ GlassWindow {
                                   ? Qt.rgba(win.profileAccent.r, win.profileAccent.g,
                                           win.profileAccent.b, 0.16)
                                   : win.panelChip)
-                        border.color: chip.activeFocus ? Theme.accent
+                        border.color: chip.activeFocus ? win.profileAccent
                                : chip.chosen
                                ? win.profileAccent : win.panelHairline
                         Behavior on color { ColorAnimation {
@@ -1055,7 +1055,8 @@ GlassWindow {
                         scale: chipArea.pressed && !Theme.reduceMotion
                                ? Theme.pressScale : 1
                         Behavior on scale { NumberAnimation {
-                            duration: Theme.pressMs
+                            duration: Theme.reduceMotion ? 0
+                                      : Theme.pressMs
                             easing.type: Easing.OutCubic } }
                         Rectangle { width: 15; height: 15; radius: 7.5
                                     anchors.left: parent.left
@@ -1125,7 +1126,7 @@ GlassWindow {
                             Behavior on color { ColorAnimation {
                                 duration: Theme.fadeMs } }
                             border.width: activeFocus ? 2 : 1
-                            border.color: activeFocus ? Theme.accent
+                            border.color: activeFocus ? win.profileAccent
                                                       : win.panelHairline
                             activeFocusOnTab: true
                             scale: fontChipArea.pressed
@@ -1187,7 +1188,7 @@ GlassWindow {
                         Behavior on color { ColorAnimation {
                             duration: Theme.fadeMs } }
                         border.width: curChip.activeFocus ? 2 : 1
-                        border.color: curChip.activeFocus ? Theme.accent
+                        border.color: curChip.activeFocus ? win.profileAccent
                                : curChip.chosen
                                ? win.profileAccent : win.panelHairline
                         activeFocusOnTab: true
