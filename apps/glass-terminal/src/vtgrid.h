@@ -28,8 +28,12 @@
 // and harness share one implementation. Deliberately basic:
 // no sixel/kitty graphics,
 // charset switches are consumed and ignored. Scrollback (main screen only)
-// is capped; the alternate screen never enters it. Marks inside a
-// scroll region that later shifts (IL/DL) are not adjusted.
+// is capped; the alternate screen never enters it. Marks stay
+// glued to their text when a scroll region shifts lines (IL/DL,
+// SU/SD, line feed or reverse index at a region edge): a mark
+// whose prompt line is shifted out of the region is dropped, a
+// command line shifted out becomes unknown (-1), and shifts on
+// the alternate screen never move main-screen marks.
 class VtGrid {
 public:
     struct Cell {
@@ -119,6 +123,13 @@ private:
     void lineFeed();
     void scrollUp(int n, int top, int bottom);
     void scrollDown(int n, int top, int bottom);
+    // Remap mark coordinates for a region shift of n lines over
+    // screen rows [top, bottom], before the shift mutates the
+    // screen/scrollback counters. Raises marksChanged only when
+    // a mark actually moves, is dropped, or loses its command
+    // line, so plain full-screen scrolling stays silent.
+    void adjustMarksForScrollUp(int n, int top, int bottom);
+    void adjustMarksForScrollDown(int n, int top, int bottom);
     void eraseInLine(int mode);
     void eraseInDisplay(int mode);
     void applySgr(const QVector<int>& params);
