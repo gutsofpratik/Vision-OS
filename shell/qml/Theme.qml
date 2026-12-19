@@ -323,6 +323,23 @@ QtObject {
     // Dock initial-letter fallback size (icon-plate scale,
     // not the text ramp).
     readonly property int dockLetterSize: 18
+    // Text/glyphs sitting ON accent or classic-caption fills stay
+    // white in both modes (was "#ffffff" literals in MenuBar /
+    // NotificationCard).
+    readonly property color onAccent: "#ffffff"
+    // GlassPanel soft-shadow stack: four layers, faintest widest.
+    // Tune the falloff here, never per panel.
+    readonly property var shadowOpacities: [0.18, 0.26, 0.36, 0.44]
+    // Secondary-ink opacities: ghost/completion text and the
+    // scroll thumb share one step; the Dock running indicator
+    // sits slightly firmer so it reads over bright wallpaper.
+    readonly property real ghostOpacity: 0.75
+    readonly property real dockIndicatorOpacity: 0.85
+    readonly property real knobShadowOpacity: 0.55
+    // Keyboard focus ring weight (CC transport / Widgets grip).
+    readonly property int focusBorderWidth: 2
+    // Launcher fallback icon plate corner (72px plate).
+    readonly property int radiusLauncherPlate: 17
     readonly property int gutter: 10
     readonly property int panelMargin: 14
 }
