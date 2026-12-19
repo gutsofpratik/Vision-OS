@@ -148,21 +148,21 @@ GlassWindow {
     Rectangle {
         anchors.fill: parent
         gradient: Gradient {
-            GradientStop { position: 0; color: Theme.dark ? "#0b1226" : "#e9eefb" }
-            GradientStop { position: 0.5; color: Theme.dark ? "#1a1033" : "#efe6fa" }
-            GradientStop { position: 1; color: Theme.dark ? "#06202a" : "#dcf3ee" }
+            GradientStop { position: 0; color: Theme.dark ? "#141a24" : "#dfe9f2" }
+            GradientStop { position: 0.5; color: Theme.dark ? "#1a1e2a" : "#d8e6e2" }
+            GradientStop { position: 1; color: Theme.dark ? "#12161f" : "#e3e0ee" }
         }
         Rectangle { x: -260; y: -320; width: 820; height: 820; radius: 410
-                    color: "#2563eb"; opacity: Theme.dark ? 0.34 : 0.26 }
+                    color: "#7fb2d9"; opacity: Theme.dark ? 0.18 : 0.22 }
         Rectangle { x: parent.width - 520; y: -260; width: 760; height: 760
-                    radius: 380; color: "#9333ea"
-                    opacity: Theme.dark ? 0.30 : 0.22 }
+                    radius: 380; color: "#a8c8bc"
+                    opacity: Theme.dark ? 0.16 : 0.20 }
         Rectangle { x: parent.width - 700; y: parent.height - 420
-                    width: 860; height: 860; radius: 430; color: "#0d9488"
-                    opacity: Theme.dark ? 0.26 : 0.20 }
+                    width: 860; height: 860; radius: 430; color: "#b9b3d9"
+                    opacity: Theme.dark ? 0.14 : 0.18 }
         Rectangle { x: 120; y: parent.height - 300; width: 560; height: 560
-                    radius: 280; color: "#db2777"
-                    opacity: Theme.dark ? 0.16 : 0.12 }
+                    radius: 280; color: "#c9d6e8"
+                    opacity: Theme.dark ? 0.10 : 0.14 }
         Rectangle { anchors.fill: parent
                     color: Theme.dark ? Qt.rgba(0.04, 0.05, 0.10, 0.42)
                                       : Qt.rgba(1, 1, 1, 0.38) }
@@ -321,11 +321,11 @@ GlassWindow {
         anchors.centerIn: parent
         width: Math.min(parent.width - 96, 940)
         height: Math.min(parent.height - 96, 760)
-        radius: 30
-        color: Theme.dark ? Qt.rgba(0.10, 0.11, 0.16, 0.78)
-                          : Qt.rgba(1, 1, 1, 0.72)
+        radius: 24
+        color: Theme.dark ? Qt.rgba(0.10, 0.11, 0.14, 0.62)
+                          : Qt.rgba(1, 1, 1, 0.58)
         border.width: 1; border.color: Theme.specular
-        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 29
+        Rectangle { anchors.fill: parent; anchors.margins: 1; radius: 23
                     color: "transparent"; border.width: 1
                     border.color: Theme.hairline }
         Row {
@@ -346,8 +346,7 @@ GlassWindow {
             anchors.horizontalCenter: parent.horizontalCenter
             width: win.contentW; spacing: 8
             Text { anchors.horizontalCenter: parent.horizontalCenter
-                   text: qsTr("STEP %1 OF 8 · %2").arg(win.step + 1)
-                         .arg(win.stepNames[win.step].toUpperCase())
+                   text: win.stepNames[win.step].toUpperCase()
                    color: Theme.muted; font.family: Theme.font
                    font.pixelSize: 11; font.weight: Font.Bold
                    font.letterSpacing: 1.6 }
@@ -356,7 +355,7 @@ GlassWindow {
                    text: win.step === 6 && Installer.failed
                          ? qsTr("Installation failed") : win.titles[win.step]
                    color: Theme.text; font.family: Theme.font
-                   font.pixelSize: 36; font.weight: Font.Bold }
+                   font.pixelSize: 32; font.weight: Font.Bold }
             Text { anchors.horizontalCenter: parent.horizontalCenter
                    width: 640; height: 40
                    horizontalAlignment: Text.AlignHCenter
@@ -400,8 +399,7 @@ GlassWindow {
             // 0 Language — 180+ locales, searchable, native names
             Column { visible: win.step === 0; anchors.fill: parent; spacing: win.gap
                 SearchField { width: parent.width
-                    placeholder: qsTr("Search %1 languages and regions…")
-                                 .arg(Installer.locales.length)
+                    placeholder: qsTr("Search languages and regions…")
                     onTextChanged: win.langQuery = text }
                 GroupCard { width: parent.width
                             height: parent.height - 44 - win.gap; clip: true
@@ -748,7 +746,7 @@ GlassWindow {
                                     width: parent.width - win.inset; height: 1
                                     color: Theme.separator }
                         FieldRow { width: parent.width
-                            label: qsTr("Account name"); placeholder: "pratik"
+                            label: qsTr("Account name"); placeholder: qsTr("account name")
                             text: win.username
                             onEdited: win.username = text }
                         Rectangle { x: win.inset

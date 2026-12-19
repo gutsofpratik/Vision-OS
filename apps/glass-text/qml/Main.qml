@@ -52,11 +52,11 @@ GlassWindow {
         Theme.reduceTransparency = Prefs.reduceTransparency
         Theme.increaseContrast = Prefs.increaseContrast
         Theme.reduceMotion = Prefs.reduceMotion
-        win.sidebarOpen = Doc.setting("sidebar", "1") === "1"
+        win.sidebarOpen = Doc.setting("sidebar", "0") === "1"
         win.wrap = Doc.setting("wrap", "1") === "1"
         win.mono = Doc.setting("mono", "0") === "1"
         win.fontSize = Math.max(11, Math.min(20,
-            parseInt(Doc.setting("fontSize", "15")) || 15))
+            parseInt(Doc.setting("fontSize", "13")) || 13))
         win.tabWidth = [2, 4, 8].indexOf(
             parseInt(Doc.setting("tabWidth", "4"))) >= 0
             ? parseInt(Doc.setting("tabWidth", "4")) : 4
@@ -138,10 +138,10 @@ GlassWindow {
     property var statsData: null
     property var selStatsData: null
     property string findStatus: ""
-    property bool sidebarOpen: true
+    property bool sidebarOpen: false
     property bool wrap: true
     property bool mono: false
-    property int fontSize: 15
+    property int fontSize: 13
     property string language: qsTr("plain text")
     property bool syncing: false // programmatic editor loads aren't edits
     property int nextDocId: 1
@@ -1371,18 +1371,18 @@ GlassWindow {
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 10
-        TrafficLights { visible: !win.sidebarOpen
-                        anchors.left: parent.left; anchors.leftMargin: 20
+        TrafficLights { visible: !win.sidebarOpen; showFullScreenDisc: false
+                        anchors.left: parent.left; anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
         Row { anchors.left: parent.left
-              anchors.leftMargin: 106 + 162 * (sidebarItem.width / 248)
+              anchors.leftMargin: win.sidebarOpen ? 106 + 162 * (sidebarItem.width / 248) : 72
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            Text { text: win.doc ? win.baseName(win.doc.path) : qsTr("Text Editor")
+            Text { text: (win.doc ? (/^untitled/.test(win.baseName(win.doc.path)) ? qsTr("Untitled") : win.baseName(win.doc.path)) : qsTr("Untitled")) + "  ⌄"
                    color: Theme.text; font.family: Theme.font
-                   font.pixelSize: Theme.title3; font.weight: Font.DemiBold
+                   font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                    elide: Text.ElideRight
                    width: Math.min(implicitWidth, Math.max(70,
                        win.width - sidebarItem.width - 470))
@@ -1397,7 +1397,7 @@ GlassWindow {
                         anchors.verticalCenter: parent.verticalCenter } }
         Row { anchors.right: parent.right; anchors.rightMargin: 20
               anchors.verticalCenter: parent.verticalCenter; spacing: 8
-            Rectangle { id: searchCapsule
+            Rectangle { id: searchCapsule; visible: false // f-0913: no search field in titlebar; Ctrl+F opens find
                         width: 168; height: Theme.searchHeight; radius: 16
                         anchors.verticalCenter: parent.verticalCenter
                         color: searchArea.containsMouse
@@ -1475,7 +1475,7 @@ GlassWindow {
                             contentHeight: sideCol.implicitHeight
                     Column { id: sideCol; width: parent.width; spacing: 16
                         Item { width: parent.width; height: 28
-                            TrafficLights {
+                            TrafficLights { showFullScreenDisc: false
                                 anchors.left: parent.left
                                 anchors.leftMargin: 2
                                 anchors.verticalCenter: parent.verticalCenter
@@ -1640,12 +1640,13 @@ GlassWindow {
                width: parent.width - sidebarItem.width
                height: parent.height
             Column { anchors.fill: parent
-                     anchors.leftMargin: 20; anchors.rightMargin: 20
-                     anchors.topMargin: Theme.toolbarHeight + 8
-                     anchors.bottomMargin: 8
-                     spacing: 8
+                     anchors.leftMargin: 0; anchors.rightMargin: 0
+                     anchors.topMargin: Theme.toolbarHeight
+                     anchors.bottomMargin: 0
+                     spacing: 0
                 // Tab pills + path
-                Row { width: parent.width; height: 32; spacing: 8
+                Row { x: 12; width: parent.width - 24; height: visible ? 32 : 0; spacing: 8
+                      visible: win.docs.length > 1
                     Flickable { id: tabFlick
                                 width: parent.width - pathField.width - 90; height: 32
                                 clip: true; contentWidth: tabRow.implicitWidth
@@ -1786,7 +1787,22 @@ GlassWindow {
                             onClicked: win.openDialogFor() }
                         GlassIconButton { icon: "save"; label: qsTr("Save")
                             onClicked: win.saveCurrent() } } }
-                Row { width: parent.width; height: parent.height - 72
+                // Ruler strip (f-0913): ticks every 12, numbered
+                // every 48, scale follows the actual page width.
+                Item { id: ruler; width: parent.width; height: 18; clip: true
+                    Rectangle { anchors.fill: parent; color: Theme.dark ? "#2c2c2e" : "#f6f6f6" }
+                    Repeater { model: Math.max(0, Math.floor(ruler.width / 12))
+                        Rectangle { required property int index
+                            x: index * 12; y: index % 4 === 0 ? 9 : 13
+                            width: 1; height: index % 4 === 0 ? 9 : 5
+                            color: Theme.muted; opacity: 0.55 } }
+                    Repeater { model: Math.max(0, Math.floor(ruler.width / 48))
+                        Text { required property int index
+                            x: index * 48 + 2; y: 0; text: index * 2
+                            color: Theme.muted; font.family: Theme.font
+                            font.pixelSize: 8 } } }
+                Row { width: parent.width
+                      height: parent.height - (win.docs.length > 1 ? 32 : 0) - 18 - 20
                       spacing: 8
                 TextAreaLike { id: editor
                                width: win.previewOpen
@@ -1839,7 +1855,7 @@ GlassWindow {
                                font.pixelSize: win.fontSize
                                onLinkActivated: function(link) {
                                    Qt.openUrlExternally(link) } } } } }
-                Row { width: parent.width; height: 20; spacing: 16
+                Row { x: 12; width: parent.width - 24; height: 20; spacing: 16
                     Text { id: countsText; color: Theme.muted; font.family: Theme.font
                            elide: Text.ElideRight
                            width: Math.min(implicitWidth, parent.width * 0.42)
@@ -2232,7 +2248,7 @@ GlassWindow {
                             enabled: win.fontSize < 20
                             onClicked: win.setFontSize(win.fontSize + 1) } }
                     Text { visible: mainArea.width >= 640
-                           text: win.fontSize + " px"; color: Theme.muted
+                           text: win.fontSize; color: Theme.muted
                            font.family: Theme.monoFont
                            font.pixelSize: Theme.callout
                            height: Theme.iconButtonH
@@ -2273,7 +2289,7 @@ GlassWindow {
                onActivated: win.switchTo(
                    (win.current - 1 + win.docs.length)
                    % Math.max(1, win.docs.length)) }
-    Shortcut { sequence: "Ctrl+0"; onActivated: win.setFontSize(15) }
+    Shortcut { sequence: "Ctrl+0"; onActivated: win.setFontSize(13) }
     Shortcut { sequence: "Ctrl+L"; onActivated: win.selectLine() }
     Shortcut { sequence: "Ctrl+Shift+K"
                onActivated: win.applyTransform("delete-line",
@@ -3055,12 +3071,12 @@ GlassWindow {
                         onClicked: { Doc.clearIgnoredSpellWords()
                                      win.ignoredCount = 0 } } }
                 SettingsRow { label: qsTr("Text size"); last: true
-                    Text { text: win.fontSize + " px"; color: Theme.muted
+                    Text { text: win.fontSize; color: Theme.muted
                            font.family: Theme.monoFont
                            font.pixelSize: Theme.callout
                            anchors.verticalCenter: parent.verticalCenter }
                     GlassSlider { width: 170; from: 11; to: 20; step: 1
-                                  value: win.fontSize; suffix: " px"
+                                  value: win.fontSize; suffix: ""
                                   label: qsTr("Text size")
                         onMoved: function(v) { win.setFontSize(Math.round(v)) } } } }
             Text { width: parent.width; wrapMode: Text.Wrap

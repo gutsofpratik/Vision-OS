@@ -20,7 +20,7 @@ Rectangle {
     property bool readOnly: false
     property bool mono: false
     property bool wrap: true
-    property int fontSize: 15
+    property int fontSize: 13
     signal textEdited()
     // Tab / Shift+Tab over a multi-line selection indent the
     // block (handled by the window's transform); a plain Tab
@@ -40,10 +40,11 @@ Rectangle {
             flick.contentY = r.y + area.y + r.height - flick.height + 24
     }
     function scrollToEnd() { flick.contentY = Math.max(0, flick.contentHeight - flick.height) }
-    color: Theme.contentGlass
-    radius: Theme.radiusCard
-    border.width: area.activeFocus ? 1 : 1
-    border.color: area.activeFocus ? Theme.focusRing : Theme.separator
+    // f-0913: flat white page (near-black in Dark), square, hairline only
+    color: Theme.dark ? "#1e1e1e" : "#ffffff"
+    radius: 0
+    border.width: 1
+    border.color: Theme.separator
     Behavior on color { ColorAnimation { duration: Theme.fadeMs } }
     Behavior on border.color { ColorAnimation { duration: Theme.hoverMs } }
     clip: true
@@ -52,20 +53,13 @@ Rectangle {
                                 : Math.max(width, area.implicitWidth + 96)
         // Bottom room so the floating format capsule never covers
         // the last line when scrolled to the end.
-        contentHeight: area.implicitHeight + 108
-        Text { visible: area.text.length === 0
-               x: area.x; y: area.y; width: area.width
-               wrapMode: Text.Wrap; lineHeight: 1.4
-               text: qsTr("Start typing…")
-               color: Theme.muted
-               font.family: root.mono ? Theme.monoFont : Theme.font
-               font.pixelSize: root.fontSize }
+        contentHeight: area.implicitHeight + 84
         TextEdit { id: area
             // Generous margins; prose measure capped and centred.
-            x: root.wrap ? Math.max(48, (flick.width - width) / 2) : 48
-            y: 28
-            width: root.wrap ? Math.min(flick.width - 96, 760)
-                             : Math.max(flick.width - 96, implicitWidth)
+            x: 12
+            y: 8
+            width: root.wrap ? flick.width - 24
+                             : Math.max(flick.width - 24, implicitWidth)
             readOnly: root.readOnly
             Accessible.role: Accessible.EditableText
             Accessible.name: qsTr("Document text")

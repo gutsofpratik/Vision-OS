@@ -81,8 +81,8 @@ GlassWindow {
         { title: qsTr("Help"), items: [
             { label: qsTr("About Translate"), action: "app:about" } ] } ]
     onMenuAction: actionId => {
-        if (actionId === "history") win.sideTab = "history"
-        else if (actionId === "favourites") win.sideTab = "favourites"
+        if (actionId === "history") { win.sideTab = "history"; win.sideOpen = true }
+        else if (actionId === "favourites") { win.sideTab = "favourites"; win.sideOpen = true }
         else if (actionId === "clear-history"
                  && Translator.history.length > 0) clearDialog.open()
         else if (actionId === "from-image") imageDialog.open()
@@ -166,6 +166,7 @@ GlassWindow {
     property string sideFilter: "" // history/favourites search
     property string dictQuery: ""
     property string sideTab: "history"
+    property bool sideOpen: false
     property bool copied: false
     property var alsoOther: ({}) // translation in the third language
     property var unknowns: [] // deduplicated unknown words + counts
@@ -390,7 +391,7 @@ GlassWindow {
         win.flashQueue = Translator.flashcardQueue()
         win.flashIndex = 0; win.flashRevealed = false
         win.flashActive = win.flashQueue.length > 0
-        win.sideTab = "favourites"
+        win.sideTab = "favourites"; win.sideOpen = true
     }
     function gradeFlash(known) {
         if (win.flashIndex >= win.flashQueue.length) return
@@ -518,12 +519,13 @@ GlassWindow {
     GlassToolbar {
         anchors.top: parent.top; anchors.left: parent.left
         anchors.right: parent.right; height: Theme.toolbarHeight; z: 2
-        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 20
+        TrafficLights { showFullScreenDisc: false
+                        anchors.left: parent.left; anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Column { anchors.left: parent.left; anchors.leftMargin: 96
+        Column { anchors.left: parent.left; anchors.leftMargin: 72
                  anchors.verticalCenter: parent.verticalCenter; spacing: 0
             Text { text: qsTr("Translate"); color: Theme.text
                    width: 180; elide: Text.ElideRight
@@ -533,18 +535,20 @@ GlassWindow {
         GlassGroup { anchors.right: parent.right; anchors.rightMargin: 20
                      anchors.verticalCenter: parent.verticalCenter
             GlassIconButton { icon: "recents"; label: qsTr("History")
-                selected: win.sideTab === "history"
-                onClicked: win.sideTab = "history" }
+                selected: win.sideOpen && win.sideTab === "history"
+                onClicked: { if (win.sideOpen && win.sideTab === "history") win.sideOpen = false
+                             else { win.sideTab = "history"; win.sideOpen = true } } }
             GlassIconButton { icon: "star"; label: qsTr("Favourites")
-                selected: win.sideTab === "favourites"
-                onClicked: win.sideTab = "favourites" } }
+                selected: win.sideOpen && win.sideTab === "favourites"
+                onClicked: { if (win.sideOpen && win.sideTab === "favourites") win.sideOpen = false
+                             else { win.sideTab = "favourites"; win.sideOpen = true } } } }
     }
 
     Row {
         anchors.fill: parent; anchors.topMargin: Theme.toolbarHeight
         // ================= main =================
         Item {
-            width: parent.width - 296; height: parent.height
+            width: parent.width - (win.sideOpen ? 296 : 0); height: parent.height
             Flickable { anchors.fill: parent; clip: true
                         boundsBehavior: Flickable.StopAtBounds
                         contentHeight: mainCol.implicitHeight + 34
@@ -1436,7 +1440,7 @@ GlassWindow {
                                            .arg(ds.verbs).arg(ds.adjectives)
                                            .arg(ds.antonymPairs) } }
                         GlassTextField { id: dictField; width: parent.width
-                            placeholder: qsTr("Search %1 entries — English, हिंदी, मराठी or romanised…")
+                            placeholder: qsTr("Search the dictionary — English, हिंदी, मराठी or romanised…")
                                 .arg(Translator.entryCount)
                             Accessible.name: qsTr("Search dictionary")
                             onTextChanged: {
@@ -1599,7 +1603,8 @@ GlassWindow {
             }
         }
         // ================= floating sidebar =================
-        Item { width: 296; height: parent.height
+        Item { width: win.sideOpen ? 296 : 0; visible: width > 1; clip: true; height: parent.height
+               Behavior on width { NumberAnimation { duration: Theme.springMs; easing.type: Easing.OutCubic } }
             // Floating sidebar inset on every side like the
             // other apps (was flush to the left window edge,
             // shadow clipped, corners squared by the frame).
@@ -1826,7 +1831,7 @@ GlassWindow {
                      } else if (win.importMode === "history"
                                 || win.importMode === "favourites") {
                          Translator.importList(win.importMode, r.text)
-                         win.sideTab = win.importMode
+                         win.sideTab = win.importMode; win.sideOpen = true
                      } else {
                          input.text = r.text; win.run()
                          input.forceActiveFocus()
@@ -1878,7 +1883,7 @@ GlassWindow {
     Shortcut { sequence: "Alt+2"; onActivated: win.setTo("hi") }
     Shortcut { sequence: "Alt+3"; onActivated: win.setTo("mr") }
     Shortcut { sequence: "Ctrl+Shift+H"
-               onActivated: win.sideTab = "history" }
+               onActivated: { win.sideTab = "history"; win.sideOpen = true } }
     Shortcut { sequence: "Ctrl+Shift+K"
                onActivated: win.startFlashcards() }
     Shortcut { sequence: "Ctrl+Shift+Q"

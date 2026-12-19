@@ -85,8 +85,8 @@ GlassWindow {
         else if (actionId === "actual-size") win.setFontSize(13)
     }
 
-    readonly property int titlebarH: 36
-    readonly property color titlebarBg: Theme.dark ? "#38383a" : "#ffffff"
+    readonly property int titlebarH: 28
+    readonly property color titlebarBg: Theme.dark ? "#2c2c2e" : "#f6f6f6"
     readonly property color titlebarText: Theme.dark ? "#f2f2f5" : "#1c1c20"
     readonly property color titlebarSep: Theme.dark
         ? Qt.rgba(0, 0, 0, 0.45) : Qt.rgba(0, 0, 0, 0.14)
@@ -95,8 +95,8 @@ GlassWindow {
         // Video 14:37: content is neutral near-black, zero glass,
         // under a white titlebar -- that is the default. Midnight
         // navy stays as an option, it is just not the first face.
-        { id: "graphite", name: qsTr("Graphite"), bg: "#101012", fg: "#f2f2f2",
-          muted: "#9a9aa0", accent: "#d7d7dc", selection: "#3a3a40" },
+        { id: "graphite", name: qsTr("Graphite"), bg: "#23262b", fg: "#f2f2f2",
+          muted: "#9a9aa0", accent: "#d7d7dc", selection: "#3a3f47" },
         { id: "midnight", name: qsTr("Midnight"), bg: "#0a1128", fg: "#e8edff",
           muted: "#8b9cc9", accent: "#7aa2f7", selection: "#24365e" },
         { id: "glass-dark", name: qsTr("Glass Dark"), bg: "#0e1424", fg: "#f2f4fa",
@@ -609,8 +609,8 @@ GlassWindow {
                                 color: win.profile.accent; opacity: 0.8 }
                     TextAreaLike { id: out
                         anchors.fill: parent
-                        anchors.leftMargin: 12; anchors.rightMargin: 12
-                        anchors.topMargin: 10; anchors.bottomMargin: 10
+                        anchors.leftMargin: 8; anchors.rightMargin: 8
+                        anchors.topMargin: 6; anchors.bottomMargin: 6
                         text: paneItem.modelData.log
                         readOnly: true; mono: true; fontFamily: win.effectiveFont
                         bgColor: "transparent"; fgColor: win.profile.fg
@@ -640,19 +640,19 @@ GlassWindow {
                                         paneItem.modelData.alive === true)
                         // Inline input sits at the VT cursor cell
                         // (grid render), else after the transcript.
-                        x: Math.min(13 + (out.richText.length > 0
+                        x: Math.min(9 + (out.richText.length > 0
                                 ? (win.revision, paneItem.modelData.cursorCol || 0)
                                   * out.charWidth : out.endRect.x),
-                                    Math.max(13, paneItem.width - 92))
+                                    Math.max(9, paneItem.width - 92))
                         // Clamp inside the pane: a stale cursor
                         // line/contentY in the live VM placed the
                         // input outside the clipped pane, so typing
                         // registered (Enter ran) but was invisible.
-                        y: Math.max(10, Math.min(10 + (out.richText.length > 0
+                        y: Math.max(6, Math.min(6 + (out.richText.length > 0
                                 ? (win.revision, paneItem.modelData.cursorLine || 0)
                                   * out.lineHeight - out.contentY
                                 : out.endRect.y),
-                                Math.max(10, paneItem.height - cmd.height - 10)))
+                                Math.max(6, paneItem.height - cmd.height - 6)))
                         z: 5; opacity: 1
                         width: Math.max(40, paneItem.width - cmd.x - 12)
                         height: Math.round(win.fontSize * 1.35)
@@ -736,13 +736,13 @@ GlassWindow {
                         property int heldButton: -1
                         function cellX(x) {
                             return Math.max(1, Math.floor(
-                                (x - 12) / out.charWidth) + 1) }
+                                (x - 8) / out.charWidth) + 1) }
                         function cellY(y) {
                             var live = win.tab
                                 ? win.tab.panes[paneItem.index] : null
                             var sb = live ? (live.scrollback || 0) : 0
                             var line = Math.floor(
-                                (y - 10 + out.contentY) / out.lineHeight)
+                                (y - 6 + out.contentY) / out.lineHeight)
                             return Math.max(1, line - sb + 1) }
                         function mods(m) {
                             return (m & Qt.ShiftModifier ? 4 : 0)
@@ -791,7 +791,7 @@ GlassWindow {
                             wheel.accepted = true } } } } }
     }
 
-    // ---- Slim titlebar: traffic left, folder + bold title centred ----
+    // ---- Slim titlebar: traffic left, folder + title beside it (f-0878) ----
     Item { id: titlebar; z: 10
            anchors.top: parent.top; anchors.left: parent.left
            anchors.right: parent.right; height: win.titlebarH
@@ -805,23 +805,25 @@ GlassWindow {
         Rectangle { anchors.left: parent.left; anchors.right: parent.right
                     anchors.bottom: parent.bottom; height: 1
                     color: win.titlebarSep }
-        TrafficLights { anchors.left: parent.left; anchors.leftMargin: 14
+        TrafficLights { showFullScreenDisc: false
+                        anchors.left: parent.left; anchors.leftMargin: 12
                         anchors.verticalCenter: parent.verticalCenter
                         onCloseClicked: win.close()
                         onMinimiseClicked: win.showMinimized()
                         onZoomClicked: win.toggleMaximised() }
-        Row { anchors.centerIn: parent; spacing: 6
-            GlassIcon { name: "folder"; width: 15; height: 15
+        Row { anchors.left: parent.left; anchors.leftMargin: 72
+              anchors.verticalCenter: parent.verticalCenter; spacing: 5
+            GlassIcon { name: "folder"; width: 14; height: 14
                         anchors.verticalCenter: parent.verticalCenter
-                        color: Theme.accentText }
+                        color: Theme.dark ? "#98989f" : "#8e8e93" }
             Text { anchors.verticalCenter: parent.verticalCenter
                    text: (win.revision, win.width, win.height,
                           win.fontSize, win.current, win.titleText())
                    color: win.titlebarText; font.family: Theme.font
-                   font.pixelSize: Theme.fontSize; font.weight: Font.Bold
+                   font.pixelSize: Theme.fontSize; font.weight: Font.DemiBold
                    elide: Text.ElideRight
                    width: Math.min(implicitWidth,
-                                   Math.max(120, win.width - 320)) } }
+                                   Math.max(120, win.width - 180)) } }
     }
 
     // Hover zone: top-right corner of the titlebar reveals the capsule.
@@ -1192,7 +1194,7 @@ GlassWindow {
                 ToolBtn { fg: win.panelText; icon: "minus"; label: qsTr("Smaller text (Ctrl+-)")
                           enabled: win.fontSize > 11
                           onClicked: win.setFontSize(win.fontSize - 1) }
-                Text { text: win.fontSize + " px"; width: 44
+                Text { text: win.fontSize; width: 28
                        horizontalAlignment: Text.AlignHCenter
                        color: win.panelText; font.family: Theme.monoFont
                        font.pixelSize: Theme.callout
