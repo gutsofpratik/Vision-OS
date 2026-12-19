@@ -32,7 +32,7 @@ Window {
     property real displayHeight: 52
     height: displayHeight
     Behavior on displayHeight { id: heightBehavior
-        NumberAnimation { duration: Theme.reduceMotion ? 0 : 320
+        NumberAnimation { duration: Theme.panelInMs
                           easing.type: Easing.OutQuint } }
 
     ListModel { id: bannerModel }
