@@ -1,12 +1,13 @@
 #pragma once
-#include "tracktags.h"
-#include <QHash>
+#include "libraryscan.h"
 #include <QObject>
 #include <QtQml/qqmlregistration.h>
 #include <QStringList>
 #include <QVariantList>
 #include <QVariantMap>
 #include <QVector>
+#include <atomic>
+#include <memory>
 
 class QAudioOutput;
 class QFileSystemWatcher;
@@ -22,11 +23,17 @@ class MprisPublisher;
 // (otherwise the filename is the title and the artist is honestly
 // "Unknown Artist"), album = containing folder name. Format/size/mtime
 // come from the filesystem; untagged tracks carry no genre/composer.
-// The tag read rides the one synchronous scan pass (seek-based, audio
-// and cover art never read, 5,000-track cap) and is cached by
-// path+size+mtime, so rescans and favourite toggles do not re-open
-// unchanged files. Favourites and playlists persist as JSON in the
-// app data dir.
+// The scan (src/libraryscan.*) runs on a worker thread: the window
+// is usable immediately, scanning/scanCount report honest progress
+// (a running count -- the total is unknowable until the walk ends,
+// so no invented percentage), and cancelScan() stops it at the
+// next file, keeping the previous library on screen. Results
+// publish atomically when a scan completes, never row by row, so
+// Albums/Artists/search never churn mid-scan. The tag read rides
+// the one scan pass (seek-based, audio and cover art never read,
+// 5,000-track cap) and is cached by path+size+mtime, so rescans do
+// not re-open unchanged files. Favourites and playlists persist as
+// JSON in the app data dir.
 //
 // Playback is real, in-app, via QtMultimedia: a QMediaPlayer feeding a
 // QAudioOutput on the default output device. The backend owns the
@@ -49,6 +56,14 @@ class MusicBackend : public QObject {
     Q_PROPERTY(QString musicDir READ musicDir CONSTANT)
     Q_PROPERTY(QString error READ error NOTIFY changed)
     Q_PROPERTY(int favouriteCount READ favouriteCount NOTIFY changed)
+    // Library scan state: scanning while the worker thread walks
+    // the Music folder, scanCount the files processed so far.
+    // libraryLoaded is false until the first scan completes, so
+    // the UI can tell "still scanning / scan cancelled" apart from
+    // an honestly empty library.
+    Q_PROPERTY(bool scanning READ scanning NOTIFY scanChanged)
+    Q_PROPERTY(int scanCount READ scanCount NOTIFY scanChanged)
+    Q_PROPERTY(bool libraryLoaded READ libraryLoaded NOTIFY scanChanged)
     // Transport. playbackState: "playing" | "paused" | "stopped".
     Q_PROPERTY(QString playbackState READ playbackState NOTIFY playbackChanged)
     Q_PROPERTY(bool playing READ playing NOTIFY playbackChanged)
@@ -88,12 +103,22 @@ class MusicBackend : public QObject {
                NOTIFY captionsPreferredChanged)
 public:
     explicit MusicBackend(QObject* parent = nullptr);
+    ~MusicBackend() override;
     QVariantList tracks() const { return m_tracks; }
     QVariantList playlists() const { return m_playlists; }
     QString musicDir() const;
     QString error() const { return m_error; }
     int favouriteCount() const { return m_favourites.size(); }
+    bool scanning() const { return m_scanning; }
+    int scanCount() const { return m_scanCount; }
+    bool libraryLoaded() const { return m_libraryLoaded; }
+    // Starts a scan on the worker thread and returns immediately.
+    // Called while a scan is running, it cancels that scan and
+    // restarts once it stops (the newest request wins).
     Q_INVOKABLE void rescan();
+    // Stops the running scan at the next file; the library already
+    // on screen (if any) stays exactly as it was.
+    Q_INVOKABLE void cancelScan();
     // Album identity for the QML derivations (src/albumgroup.h):
     // name + album artist, so same-named albums by different
     // artists stay apart and a compilation stays together.
@@ -167,6 +192,7 @@ public:
     Q_INVOKABLE void clearQueue();
 signals:
     void changed();
+    void scanChanged();
     void playbackChanged();
     void positionChanged();
     void queueChanged();
@@ -177,6 +203,8 @@ signals:
     // MPRIS Raise: the window lives in QML, so it listens for this.
     void raiseRequested();
 private:
+    void startScan();
+    void finishScan(quint64 generation, LibraryScan::Result result);
     bool savePlaylists();
     void startPlayback(const QString& path, bool fromHistory);
     void advance(bool manual); // end-of-track (manual=false) or Next
@@ -184,17 +212,18 @@ private:
     void publishMpris(); // PropertiesChanged for the player interface
     void loadLyrics(const QString& path); // sidecar/embedded, on track change
     void watchCaptionsPref();
-    // Embedded tags, cached by path and validated by size+mtime so
-    // a rescan (incl. every favourite toggle) re-opens only files
-    // that actually changed; pruned to the scanned set each rescan.
-    struct CachedTags {
-        qint64 size = -1;
-        qint64 modifiedMs = -1;
-        TrackTags::Tags tags;
-    };
-    TrackTags::Tags tagsFor(const QString& path, qint64 size,
-                            qint64 modifiedMs);
-    QHash<QString, CachedTags> m_tagCache;
+    // Embedded tags, cached by path and validated by size+mtime
+    // (src/libraryscan.*): handed to the scan worker by value and
+    // replaced with the updated cache when it finishes, so a
+    // rescan re-opens only files that actually changed.
+    LibraryScan::TagCache m_tagCache;
+    bool m_scanning = false;
+    int m_scanCount = 0;
+    bool m_libraryLoaded = false;   // a scan has completed once
+    bool m_libraryTruncated = false; // last completed scan hit the cap
+    bool m_scanPending = false;     // rescan asked for mid-scan
+    quint64 m_scanGeneration = 0;   // stale worker results are dropped
+    std::shared_ptr<std::atomic<bool>> m_scanCancel;
     QVariantList m_tracks, m_playlists;
     QStringList m_favourites;
     QString m_error;
