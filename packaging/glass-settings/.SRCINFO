@@ -1,7 +1,7 @@
 pkgbase = glass-settings
 	pkgdesc = Vision OS Settings: System-Settings-like panes with search-to-row
 	pkgver = 0.1.0
-	pkgrel = 11
+	pkgrel = 12
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -39,6 +39,16 @@ pkgbase = glass-settings
 	depends = libsecret
 	depends = udisks2
 	depends = firewalld
+	depends = curl
+	depends = python
+	depends = avahi
+	depends = libnotify
+	depends = geoclue
+	depends = samba
+	depends = nftables
+	depends = cryptsetup
+	depends = efibootmgr
+	depends = procps-ng
 	optdepends = whisper.cpp: dictation/live captions (whisper-cli)
 	optdepends = eviacam: head-pointer camera tracking
 
