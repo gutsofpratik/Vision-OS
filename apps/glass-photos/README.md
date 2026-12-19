@@ -188,3 +188,38 @@ library cap. Place cards are Tab-focusable (Return/Space opens).
 Verified: tests/run-places-test.sh 17/17, tests/run-exif-test.sh
 42/42. Still missing: map tiles/place names (deliberately not
 faked), faces/people, video playback, sync.
+People & Pets (Dec 19, 2026, app-depth chunk): the section is no
+longer an honest-empty placeholder. People/pets are named and
+tagged BY THE USER -- there is still no face/pet recognition,
+nothing is scanned or uploaded, and the list, empty state, sheet
+and Info panel all say so. `src/people.*` is the pure core
+(name normalisation/validation, tolerant versioned-JSON parse
+that merges duplicate ids/names instead of dropping tags,
+exact tag/untag counts, card summary against the live library);
+tags persist atomically in people.json beside favourites.json,
+mutations roll back on save failure, and an unreadable
+people.json refuses mutations rather than being overwritten.
+Cards show cover (first live tagged photo), live count and a
+"not in library" count for tags whose file was trashed/moved
+(the tag is kept, so restoring the file brings it back);
+opening a person reuses the normal grid (multi-select included,
+with Remove from Person in the header) via a `person:<id>`
+album. Tagging routes: tile menu (single toggles with a
+checkmark, multi adds with the real count, New Person…), Info
+inspector People chips (× untags) + Add to Person… sheet
+(existing people or a new name), card …/right-click menu
+(Open/Rename…/Remove Person… with a confirm that states the
+photos stay). Grid search also matches tagged people; the
+People list search filters names. QA states:
+`GLASS_PHOTOS_STATE=people` / `=person`. Verified:
+tests/run-people-test.sh 40/40, throwaway backend harness
+(temp HOME) 31/31 covering create/duplicate/tag counts/person
+album/metadata/rename/missing/persistence/remove/unreadable
+file, full app CMake build, qmllint 0, offscreen screenshots
+of the list and a person grid + Info chips with seeded tags,
+all other Photos suites green (livetext harness build line
+repaired: it had not compiled since backend gained common/ +
+selection/duplicates/places deps). Still missing: face/pet
+recognition itself (manual tags only, deliberately not
+faked), cover choice (first live tag wins), merge-two-people,
+video playback, sync, map tiles/place names.
