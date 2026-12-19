@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "columns.h"
+#include "gpu.h"
 #include "sample.h"
 #include <QSettings>
 #include <QDir>
@@ -417,10 +418,25 @@ void MonitorBackend::refresh() {
     // --- Processes
     struct Row { int pid; QString name, user, state; qint64 rss; double cpu;
                  qint64 cpuTicks; int threads; qint64 ioRead, ioWrite;
-                 double ioReadRate, ioWriteRate; int uid = -1; int ppid = 0; };
+                 double ioReadRate, ioWriteRate; int uid = -1; int ppid = 0;
+                 double gpuPercent = -1; qint64 gpuMemBytes = -1; };
     QList<Row> rows;
     QHash<int, qint64> procTicks;
     QHash<int, IoPrev> procIo;
+    // GPU fdinfo is scanned only while a GPU column is visible on
+    // some tab: walking every process's fd table each refresh is
+    // real work, and the columns are opt-in (not defaults). When
+    // hidden, prev samples are dropped so re-enabling starts from
+    // an honest first sample instead of a stale, inflated delta.
+    bool gpuWanted = false;
+    for (const QVariant& cols : m_visibleColumns) {
+        const QStringList keys = cols.toStringList();
+        if (keys.contains(QStringLiteral("gpuPercent"))
+            || keys.contains(QStringLiteral("gpuMemKb")))
+            gpuWanted = true;
+    }
+    if (!gpuWanted) m_prevProcGpuNs.clear();
+    QHash<int, qint64> procGpuNs;
     QHash<int, QString> userCache;
     const long hz = sysconf(_SC_CLK_TCK) > 0 ? sysconf(_SC_CLK_TCK) : 100;
     m_threadCount = 0;
@@ -472,6 +488,46 @@ void MonitorBackend::refresh() {
             ioRR = qMax(0.0, double(ioRead - prevIo->read) / m_elapsedSec);
             ioWR = qMax(0.0, double(ioWrite - prevIo->write) / m_elapsedSec);
         }
+        double gpuPercent = -1;
+        qint64 gpuMemBytes = -1;
+        if (gpuWanted) {
+            // DRM clients only: the fd symlink names the device
+            // (/dev/dri/cardN, renderDN); fdinfo of anything else
+            // carries no GPU stats and is not read. An unreadable
+            // fd table (another user's process) stays unknown.
+            const QString procDir = QStringLiteral("/proc/") + e;
+            QDir fdDir(procDir + QStringLiteral("/fd"));
+            if (fdDir.isReadable()) {
+                QList<monitorgpu::Client> clients;
+                for (const QString& fd : fdDir.entryList(
+                         QDir::Files | QDir::System
+                         | QDir::NoDotAndDotDot)) {
+                    const QString target = QFileInfo(
+                        fdDir.filePath(fd)).symLinkTarget();
+                    if (!target.contains(QStringLiteral("/dri/")))
+                        continue;
+                    QFile info(procDir + QStringLiteral("/fdinfo/")
+                               + fd);
+                    if (info.open(QIODevice::ReadOnly))
+                        clients.append(monitorgpu::parseFdinfo(
+                            info.readAll()));
+                }
+                const monitorgpu::Totals gpu =
+                    monitorgpu::aggregate(clients);
+                gpuMemBytes = gpu.memoryBytes;
+                if (gpu.clients == 0) {
+                    gpuPercent = 0; // scanned: no GPU client
+                } else if (gpu.engineNs >= 0) {
+                    procGpuNs.insert(pid, gpu.engineNs);
+                    auto prevGpu = m_prevProcGpuNs.find(pid);
+                    if (prevGpu != m_prevProcGpuNs.end())
+                        gpuPercent = monitorgpu::percent(
+                            *prevGpu, gpu.engineNs, m_elapsedSec);
+                }
+                // Client present but engines unreported (driver
+                // without fdinfo stats): percent stays unknown.
+            }
+        }
         QString user = userCache.value(uid);
         if (user.isEmpty() && uid >= 0) {
             if (passwd* pw = getpwuid(uid_t(uid))) user = QString::fromLocal8Bit(pw->pw_name);
@@ -479,7 +535,8 @@ void MonitorBackend::refresh() {
             userCache.insert(uid, user);
         }
         if (rss > 0) rows.append({pid, name, user, state, rss, cpu, ticks, threads,
-                                  ioRead, ioWrite, ioRR, ioWR, uid, ppid});
+                                  ioRead, ioWrite, ioRR, ioWR, uid, ppid,
+                                  gpuPercent, gpuMemBytes});
     }
     m_processCount = rows.size();
     std::sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) {
@@ -511,10 +568,15 @@ void MonitorBackend::refresh() {
                 : humanRate(qMax(0.0, r.ioReadRate) + qMax(0.0, r.ioWriteRate))},
             {QStringLiteral("ioRateKb"), (r.ioReadRate < 0 && r.ioWriteRate < 0)
                 ? -1.0
-                : (qMax(0.0, r.ioReadRate) + qMax(0.0, r.ioWriteRate)) / 1024.0}});
+                : (qMax(0.0, r.ioReadRate) + qMax(0.0, r.ioWriteRate)) / 1024.0},
+            {QStringLiteral("gpuPercent"), r.gpuPercent},
+            {QStringLiteral("gpuMem"), humanBytes(r.gpuMemBytes)},
+            {QStringLiteral("gpuMemKb"), r.gpuMemBytes < 0
+                ? -1.0 : r.gpuMemBytes / 1024.0}});
     }
     (void)haveDelta;
     m_prevCpu = now; m_prevProcTicks = procTicks; m_prevProcIo = procIo;
+    if (gpuWanted) m_prevProcGpuNs = procGpuNs;
     m_prevTotalTicks = totalTicks;
     emit changed();
 }
@@ -652,7 +714,7 @@ QString MonitorBackend::exportCsv() {
     }
     auto esc = [](QString v) { v.replace(QLatin1Char('"'), QStringLiteral("\"\""));
                                return QLatin1Char('"') + v + QLatin1Char('"'); };
-    f.write("pid,name,user,state,ppid,threads,cpu_percent,cpu_time,memory,bytes_read,bytes_written\n");
+    f.write("pid,name,user,state,ppid,threads,cpu_percent,cpu_time,memory,bytes_read,bytes_written,gpu_percent,gpu_memory\n");
     for (const QVariant& v : m_procs) {
         const QVariantMap r = v.toMap();
         const QStringList cells = {
@@ -666,7 +728,17 @@ QString MonitorBackend::exportCsv() {
             r.value(QStringLiteral("cpuTime")).toString(),
             esc(r.value(QStringLiteral("rss")).toString()),
             esc(r.value(QStringLiteral("ioRead")).toString()),
-            esc(r.value(QStringLiteral("ioWrite")).toString())};
+            esc(r.value(QStringLiteral("ioWrite")).toString()),
+            // Unknown GPU is an empty cell, not a fabricated 0;
+            // populated only while a GPU column is visible.
+            r.value(QStringLiteral("gpuPercent")).toDouble() >= 0
+                ? QString::number(
+                      r.value(QStringLiteral("gpuPercent")).toDouble(),
+                      'f', 1)
+                : QString(),
+            r.value(QStringLiteral("gpuMemKb")).toDouble() >= 0
+                ? esc(r.value(QStringLiteral("gpuMem")).toString())
+                : QString()};
         f.write(cells.join(QLatin1Char(',')).toUtf8() + '\n');
     }
     m_status = QStringLiteral("exported %1 processes to %2").arg(m_procs.size()).arg(path);
