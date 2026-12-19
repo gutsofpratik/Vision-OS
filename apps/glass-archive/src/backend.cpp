@@ -9,6 +9,7 @@
 #include <QUrl>
 #include <QVariantMap>
 #include <QSet>
+#include <sys/stat.h>
 
 namespace {
 QString formatBytes(qint64 bytes) {
@@ -25,6 +26,15 @@ QString kindOf(const QString& name, bool folder, bool link) {
     QString ext = QFileInfo(name).suffix().toLower();
     if (ext.isEmpty()) return QStringLiteral("File");
     return ext.toUpper() + QStringLiteral(" file");
+}
+QStringList rowNames(const QVariantList& rows) {
+    QStringList names;
+    for (const QVariant& rv : rows) {
+        QString name = rv.toMap().value(QStringLiteral("name")).toString();
+        while (name.endsWith(QLatin1Char('/'))) name.chop(1);
+        if (!name.isEmpty() && !names.contains(name)) names << name;
+    }
+    return names;
 }
 // A path is unsafe when it is absolute (POSIX, backslash or drive
 // letter) or any component is "..". Backslashes count as separators
@@ -146,7 +156,8 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                               .arg(m_job), false);
             } else if (job == Job::Extract) {
                 setStatus(QStringLiteral("%1 cancelled — files already written remain in the destination folder.")
-                              .arg(m_job), true);
+                              .arg(m_job)
+                              + stripExtractedSpecialBits(), true);
             } else {
                 setStatus(QStringLiteral("%1 cancelled.").arg(m_job), false);
             }
@@ -179,7 +190,8 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                     detail += QStringLiteral(" The partial archive was removed.");
             }
             if (job == Job::Extract)
-                detail += QStringLiteral(" Files already written remain in the destination folder.");
+                detail += QStringLiteral(" Files already written remain in the destination folder.")
+                    + stripExtractedSpecialBits();
             if (job == Job::List) { m_rows.clear(); m_entries.clear(); m_unsafeCount = 0; }
             setStatus(QStringLiteral("%1 failed (exit %2)%3")
                           .arg(m_job).arg(code).arg(detail), true);
@@ -223,7 +235,9 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
                 : m_success + QStringLiteral(" SHA-256: ") + hash,
                 false);
         } else {
-            setStatus(m_success, false);
+            setStatus(m_success + (job == Job::Extract
+                                       ? stripExtractedSpecialBits()
+                                       : QString()), false);
             if (job == Job::Create) {
                 // Show the new archive's contents right away.
                 QString created = m_partialPath;
@@ -371,6 +385,7 @@ QStringList ArchiveBackend::conflictsIn(const QVariantList& rows,
 void ArchiveBackend::clearConflict() {
     m_conflictPending = false;
     m_extractConflicts.clear();
+    m_pendingRows.clear();
     m_pendingExtractPath.clear();
     m_pendingDest.clear();
     m_pendingEntryCount = 0;
@@ -443,7 +458,9 @@ void ArchiveBackend::cancelPassword() {
 }
 void ArchiveBackend::startExtract(const QString& full, const QString& dest,
                                   bool intoNewFolder, int entryCount,
-                                  bool skipExisting, int conflictCount) {
+                                  bool skipExisting, int conflictCount,
+                                  const QStringList& entryNames,
+                                  const QStringList& skipNames) {
     QString exe; QStringList la, ea;
     const bool havePassword = m_passwords.contains(full);
     if (havePassword && formatOf(full) == QStringLiteral("zip")) {
@@ -480,11 +497,49 @@ void ArchiveBackend::startExtract(const QString& full, const QString& dest,
                       .arg(entryCount).arg(dest).arg(conflictCount);
     m_jobArchivePath = full;
     m_jobIntoNewFolder = intoNewFolder;
+    // Entries this job will write (skipped conflicts excluded, so
+    // the special-bits strip never touches the user's own files).
+    m_jobExtractDest = dest;
+    m_jobExtractNames.clear();
+    for (const QString& name : entryNames)
+        if (!skipNames.contains(name)) m_jobExtractNames << name;
     runJob(Job::Extract, exe, ea,
            QStringLiteral("Extracting %1").arg(QFileInfo(full).fileName()),
            success, QString(),
            havePassword ? passwordStdin(m_passwords.value(full))
                         : QString());
+}
+QString ArchiveBackend::stripExtractedSpecialBits() {
+    const QString dest = m_jobExtractDest;
+    const QStringList names = m_jobExtractNames;
+    m_jobExtractDest.clear();
+    m_jobExtractNames.clear();
+    int stripped = 0, failed = 0;
+    for (const QString& name : names) {
+        const QString path = dest + QLatin1Char('/') + name;
+        struct stat st {};
+        if (::lstat(QFile::encodeName(path).constData(), &st) != 0)
+            continue; // not written (skipped/missing): nothing to strip
+        // Links keep no mode of their own here, and chmod would
+        // follow to the target — never touch them. Devices/fifos
+        // are refused by the probe before writing.
+        if (!S_ISREG(st.st_mode) && !S_ISDIR(st.st_mode)) continue;
+        if (!(st.st_mode & (S_ISUID | S_ISGID))) continue;
+        const mode_t mode = st.st_mode & mode_t(07777)
+            & ~mode_t(S_ISUID | S_ISGID);
+        if (::chmod(QFile::encodeName(path).constData(), mode) == 0)
+            ++stripped;
+        else
+            ++failed;
+    }
+    QString note;
+    if (stripped > 0)
+        note += QStringLiteral(" Setuid/setgid bits were removed from %1 item(s).")
+                    .arg(stripped);
+    if (failed > 0)
+        note += QStringLiteral(" Could not remove setuid/setgid bits from %1 item(s) — check them before running anything extracted.")
+                    .arg(failed);
+    return note;
 }
 void ArchiveBackend::resolveExtractConflict(bool replace) {
     if (!m_conflictPending) return;
@@ -492,7 +547,9 @@ void ArchiveBackend::resolveExtractConflict(bool replace) {
     int entries = m_pendingEntryCount;
     int conflicts = m_extractConflicts.size();
     bool intoNewFolder = m_pendingIntoNewFolder;
-    startExtract(full, dest, intoNewFolder, entries, !replace, conflicts);
+    startExtract(full, dest, intoNewFolder, entries, !replace, conflicts,
+                 rowNames(m_pendingRows),
+                 replace ? QStringList() : m_extractConflicts);
     // Started: the pause is over. Refused (busy / no tool): keep the
     // choice pending so it can be retried or cancelled, with the
     // reason already in the status line.
@@ -1148,6 +1205,7 @@ void ArchiveBackend::finishProbeChecks() {
     QStringList conflicts = conflictsIn(rows, dest);
     if (!conflicts.isEmpty()) {
         m_extractConflicts = conflicts;
+        m_pendingRows = rows;
         m_pendingExtractPath = full;
         m_pendingDest = dest;
         m_pendingEntryCount = rows.size();
@@ -1157,7 +1215,8 @@ void ArchiveBackend::finishProbeChecks() {
                       .arg(conflicts.size()).arg(dest), false);
         emit changed(); return;
     }
-    startExtract(full, dest, intoNewFolder, rows.size(), false, 0);
+    startExtract(full, dest, intoNewFolder, rows.size(), false, 0,
+                 rowNames(rows), {});
 }
 void ArchiveBackend::addSources(const QStringList& paths) {
     int added = 0;
