@@ -41,6 +41,12 @@ GlassWindow {
             { label: qsTr("Pressure: inHg"), action: "app:pressure-inhg" },
             { label: qsTr("Pressure: mmHg"), action: "app:pressure-mmhg" },
             { sep: true },
+            { label: qsTr("Precipitation: mm"), action: "app:precip-mm" },
+            { label: qsTr("Precipitation: inches"), action: "app:precip-in" },
+            { sep: true },
+            { label: qsTr("Distance: km"), action: "app:distance-km" },
+            { label: qsTr("Distance: miles"), action: "app:distance-mi" },
+            { sep: true },
             { label: qsTr("Zoom Map In"), action: "app:map-zoom-in" },
             { label: qsTr("Zoom Map Out"), action: "app:map-zoom-out" } ] },
         { title: qsTr("Window"), items: [
@@ -68,6 +74,10 @@ GlassWindow {
             Weather.windUnit = actionId.substring(5)
         else if (actionId.indexOf("pressure-") === 0)
             Weather.pressureUnit = actionId.substring(9)
+        else if (actionId.indexOf("precip-") === 0)
+            Weather.precipUnit = actionId.substring(7)
+        else if (actionId.indexOf("distance-") === 0)
+            Weather.distanceUnit = actionId.substring(9)
         else if (actionId === "map-zoom-in")
             Weather.mapZoom = Weather.mapZoom + 1
         else if (actionId === "map-zoom-out")
@@ -213,6 +223,21 @@ GlassWindow {
         if (hpa === undefined || hpa === null) return "—"
         var unit = Weather.pressureUnit
         return Weather.formatPressure(hpa)
+    }
+    function precip(mm) {
+        if (mm === undefined || mm === null) return "—"
+        var unit = Weather.precipUnit
+        return Weather.formatPrecip(mm)
+    }
+    function visibility(km) {
+        if (km === undefined || km === null) return "—"
+        var unit = Weather.distanceUnit
+        return Weather.formatVisibility(km)
+    }
+    function elevation(m) {
+        if (m === undefined || m === null) return "—"
+        var unit = Weather.distanceUnit
+        return Weather.formatElevation(m)
     }
     function uvWord(uv) {
         if (uv === undefined || uv === null) return ""
@@ -1363,10 +1388,10 @@ GlassWindow {
                                         radius: 7; color: "transparent"
                                         border.width: 2; border.color: "white"
                                         visible: zoomOutBtn.activeFocus }
-                                    Text { anchors.centerIn: parent; text: "−"
-                                           color: "white"; font.family: Theme.font
-                                           font.pixelSize: 15
-                                           font.weight: Font.DemiBold }
+                                    GlassIcon { anchors.centerIn: parent
+                                                name: "minus"
+                                                width: 13; height: 13
+                                                color: "white" }
                                     MouseArea { anchors.fill: parent
                                         onClicked: Weather.mapZoom
                                                    = Weather.mapZoom - 1 } }
@@ -1392,10 +1417,10 @@ GlassWindow {
                                         radius: 7; color: "transparent"
                                         border.width: 2; border.color: "white"
                                         visible: zoomInBtn.activeFocus }
-                                    Text { anchors.centerIn: parent; text: "+"
-                                           color: "white"; font.family: Theme.font
-                                           font.pixelSize: 15
-                                           font.weight: Font.DemiBold }
+                                    GlassIcon { anchors.centerIn: parent
+                                                name: "plus"
+                                                width: 13; height: 13
+                                                color: "white" }
                                     MouseArea { anchors.fill: parent
                                         onClicked: Weather.mapZoom
                                                    = Weather.mapZoom + 1 } } }
@@ -1562,8 +1587,9 @@ GlassWindow {
                                          + ", "
                                          + Number(win.place.lon).toFixed(3)
                                          + qsTr(" · elevation ")
-                                         + Math.round(win.place.elevation)
-                                         + " m" : "" } } } }
+                                         + win.elevation(
+                                               win.place.elevation)
+                                         : "" } } } }
                 // Hourly
                 GlassPanel { width: parent.width; radius: 16
                              color: Qt.rgba(1,1,1,0.16)
@@ -1757,12 +1783,12 @@ GlassWindow {
                     DetailCard { width: parent.cardW
                         label: qsTr("PRECIPITATION")
                         value: win.hasData
-                            ? Number(win.place.precip).toFixed(1) + " mm" : "—"
+                            ? win.precip(win.place.precip) : "—"
                         sub: win.hasData && win.place.daily
                              && win.place.daily.length > 0
                             ? qsTr("Last hour · ")
-                              + Number(win.place.daily[0].precipSum).toFixed(1)
-                              + qsTr(" mm expected today") : "" }
+                              + win.precip(win.place.daily[0].precipSum)
+                              + qsTr(" expected today") : "" }
                     GlassPanel { width: parent.cardW; height: 104; radius: 16
                         color: Qt.rgba(1,1,1,0.16)
                         border.color: Qt.rgba(1,1,1,0.22)
@@ -1812,7 +1838,7 @@ GlassWindow {
                     DetailCard { width: parent.cardW
                         label: qsTr("VISIBILITY")
                         value: win.hasData && win.place.visibility >= 0
-                            ? Number(win.place.visibility).toFixed(1) + " km"
+                            ? win.visibility(win.place.visibility)
                             : "—"
                         sub: win.hasData && win.place.visibility >= 0
                             ? qsTr("Current hour") : qsTr("Not reported here") }
@@ -1853,7 +1879,7 @@ GlassWindow {
                                  + Number(win.place.lat).toFixed(2) + ", "
                                  + Number(win.place.lon).toFixed(2)
                                  + qsTr(" · elevation ")
-                                 + Math.round(win.place.elevation) + " m"
+                                 + win.elevation(win.place.elevation)
                                : qsTr("Open-Meteo") }
                     Text { width: parent.width; wrapMode: Text.Wrap
                            color: Qt.rgba(1,1,1,0.78); font.family: Theme.font

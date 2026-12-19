@@ -49,12 +49,16 @@ QString severityWord(const QString& severity) {
 QString summaryText(const QVariantMap& place, bool fahrenheit) {
     return summaryText(place, fahrenheit,
                        weatherunits::defaultWindUnit(fahrenheit),
-                       weatherunits::PressureUnit::Hpa);
+                       weatherunits::PressureUnit::Hpa,
+                       weatherunits::PrecipUnit::Mm,
+                       weatherunits::DistanceUnit::Km);
 }
 
 QString summaryText(const QVariantMap& place, bool fahrenheit,
                     weatherunits::WindUnit windUnit,
-                    weatherunits::PressureUnit pressureUnit) {
+                    weatherunits::PressureUnit pressureUnit,
+                    weatherunits::PrecipUnit precipUnit,
+                    weatherunits::DistanceUnit distanceUnit) {
     if (!place.value(QStringLiteral("hasData")).toBool()
         || !hasNum(place, "temp"))
         return QString();
@@ -110,10 +114,15 @@ QString summaryText(const QVariantMap& place, bool fahrenheit,
         detail << QStringLiteral("Humidity ")
             + QString::number(qRound(num(place, "humidity")))
             + QLatin1Char('%');
-    if (hasNum(place, "precip"))
+    if (hasNum(place, "precip") && num(place, "precip") >= 0)
         detail << QStringLiteral("Precipitation ")
-            + QString::number(num(place, "precip"), 'f', 1)
-            + QStringLiteral(" mm last hour");
+            + weatherunits::formatPrecip(num(place, "precip"),
+                                         precipUnit)
+            + QStringLiteral(" last hour");
+    if (hasNum(place, "visibility") && num(place, "visibility") >= 0)
+        detail << QStringLiteral("Visibility ")
+            + weatherunits::formatVisibility(
+                  num(place, "visibility"), distanceUnit);
     if (hasNum(place, "uvMax"))
         detail << QStringLiteral("UV max ")
             + QString::number(num(place, "uvMax"), 'f', 1);

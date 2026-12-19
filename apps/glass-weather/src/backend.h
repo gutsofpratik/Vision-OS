@@ -58,6 +58,8 @@ class WeatherBackend : public QObject {
     // ignore an unparseable value rather than guessing a unit.
     Q_PROPERTY(QString windUnit READ windUnit WRITE setWindUnit NOTIFY changed)
     Q_PROPERTY(QString pressureUnit READ pressureUnit WRITE setPressureUnit NOTIFY changed)
+    Q_PROPERTY(QString precipUnit READ precipUnit WRITE setPrecipUnit NOTIFY changed)
+    Q_PROPERTY(QString distanceUnit READ distanceUnit WRITE setDistanceUnit NOTIFY changed)
     Q_PROPERTY(int selectedIndex READ selectedIndex WRITE setSelectedIndex NOTIFY changed)
     Q_PROPERTY(bool locating READ locating NOTIFY changed)
     Q_PROPERTY(QString locationNote READ locationNote NOTIFY changed)
@@ -88,15 +90,32 @@ public:
         return weatherunits::pressureUnitToString(m_pressureUnit);
     }
     void setPressureUnit(const QString& v);
+    QString precipUnit() const {
+        return weatherunits::precipUnitToString(m_precipUnit);
+    }
+    void setPrecipUnit(const QString& v);
+    QString distanceUnit() const {
+        return weatherunits::distanceUnitToString(m_distanceUnit);
+    }
+    void setDistanceUnit(const QString& v);
     // Display formatting in the chosen units, from the stored
-    // metric values (km/h, hPa); "—" for a missing measurement.
-    // QML must read windUnit/pressureUnit in the same binding so a
-    // unit change re-evaluates it.
+    // metric values (km/h, hPa, mm, km, m); "—" for a missing
+    // measurement. QML must read the matching unit property in the
+    // same binding so a unit change re-evaluates it.
     Q_INVOKABLE QString formatWind(double kmh) const {
         return weatherunits::formatWind(kmh, m_windUnit);
     }
     Q_INVOKABLE QString formatPressure(double hpa) const {
         return weatherunits::formatPressure(hpa, m_pressureUnit);
+    }
+    Q_INVOKABLE QString formatPrecip(double mm) const {
+        return weatherunits::formatPrecip(mm, m_precipUnit);
+    }
+    Q_INVOKABLE QString formatVisibility(double km) const {
+        return weatherunits::formatVisibility(km, m_distanceUnit);
+    }
+    Q_INVOKABLE QString formatElevation(double metres) const {
+        return weatherunits::formatElevation(metres, m_distanceUnit);
     }
     int selectedIndex() const { return m_selected; }
     void setSelectedIndex(int v);
@@ -206,6 +225,9 @@ private:
     weatherunits::WindUnit m_windUnit = weatherunits::WindUnit::Kmh;
     weatherunits::PressureUnit m_pressureUnit =
         weatherunits::PressureUnit::Hpa;
+    weatherunits::PrecipUnit m_precipUnit = weatherunits::PrecipUnit::Mm;
+    weatherunits::DistanceUnit m_distanceUnit =
+        weatherunits::DistanceUnit::Km;
     bool m_searching = false;
     int m_selected = 0;
     int m_pending = 0;

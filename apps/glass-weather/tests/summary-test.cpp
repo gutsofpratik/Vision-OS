@@ -153,23 +153,56 @@ int main(int argc, char** argv) {
     {
         QString s = summaryText(pune(), false,
                                 weatherunits::WindUnit::Knots,
-                                weatherunits::PressureUnit::InHg);
+                                weatherunits::PressureUnit::InHg,
+                                weatherunits::PrecipUnit::Mm,
+                                weatherunits::DistanceUnit::Km);
         checkHas(s, QStringLiteral("Wind 8 kn from NW, gusts 16 kn"),
                  "knots with Celsius");
         checkHas(s, QStringLiteral("Pressure 29.92 inHg"),
                  "inHg with Celsius");
         checkHas(s, QStringLiteral("31°C"), "still Celsius");
         s = summaryText(pune(), true, weatherunits::WindUnit::Kmh,
-                        weatherunits::PressureUnit::MmHg);
+                        weatherunits::PressureUnit::MmHg,
+                        weatherunits::PrecipUnit::Mm,
+                        weatherunits::DistanceUnit::Km);
         checkHas(s, QStringLiteral("Wind 14 km/h from NW"),
                  "km/h kept with Fahrenheit");
         checkHas(s, QStringLiteral("Pressure 760 mmHg"),
                  "mmHg with Fahrenheit");
         checkLacks(s, QStringLiteral("mph"), "no mph forced by °F");
         s = summaryText(pune(), false, weatherunits::WindUnit::Ms,
-                        weatherunits::PressureUnit::Hpa);
+                        weatherunits::PressureUnit::Hpa,
+                        weatherunits::PrecipUnit::Mm,
+                        weatherunits::DistanceUnit::Km);
         checkHas(s, QStringLiteral("Wind 3.9 m/s from NW, gusts 8.1 m/s"),
                  "m/s one decimal");
+    }
+
+
+    // Precipitation/visibility follow their own choices too, and
+    // a visibility the API omitted stays out (never zero-filled).
+    {
+        QVariantMap p = pune();
+        p[QStringLiteral("precip")] = 2.54;
+        p[QStringLiteral("visibility")] = 16.09344;
+        QString s = summaryText(p, false, weatherunits::WindUnit::Kmh,
+                                weatherunits::PressureUnit::Hpa,
+                                weatherunits::PrecipUnit::Inch,
+                                weatherunits::DistanceUnit::Mi);
+        checkHas(s, QStringLiteral("Precipitation 0.10 in last hour"),
+                 "precip inches");
+        checkHas(s, QStringLiteral("Visibility 10.0 mi"),
+                 "visibility miles");
+        checkLacks(s, QStringLiteral(" mm "), "no mm left behind");
+        s = summaryText(p, true);
+        checkHas(s, QStringLiteral("Precipitation 2.5 mm last hour"),
+                 "precip stays mm without a stored choice");
+        checkHas(s, QStringLiteral("Visibility 16.1 km"),
+                 "visibility stays km without a stored choice");
+        p[QStringLiteral("visibility")] = -1.0;
+        s = summaryText(p, false);
+        checkLacks(s, QStringLiteral("Visibility"),
+                   "unreported visibility omitted");
     }
 
     // Nickname leads, geocoded name + region stay; current-location

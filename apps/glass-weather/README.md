@@ -194,3 +194,31 @@ warnings), and a 6 s offscreen smoke seeded with a kn/inHg store
 (units round-tripped through load/save; only those pre-existing
 warnings in the log). Picking units from the View menu in a real
 session still owed.
+
+Precipitation/distance units (Dec 19, 2026): closes the metric-only
+remainder the wind/pressure update left — precipitation mm/inches
+(snow cm/inches) and distance km/miles (visibility, elevation
+m/ft following it) are their own View-menu choices, persisted in
+places.json (`precipUnit`/`distanceUnit`). These were metric-only
+even for °F users, so a pre-existing or corrupt store starts metric
+for everyone (no °F chaining to migrate from). Stored measurements
+stay metric; conversion/formatting is pure in `src/units.*` (exact
+25.4 mm/in, 1.609344 km/mi, 0.3048 m/ft; inches two decimals,
+missing/negative "—", below-sea-level elevation keeps its sign).
+The Precipitation/Visibility cards, map + footer elevation, the
+copied summary (which gains a Visibility line) and newly derived
+rain/snow/fog alerts all speak the chosen units; alert text in a
+saved snapshot keeps its old unit until the next refresh. Also from
+the broken-icon audit (docs/LIQUID_GLASS_AND_ICONS_RESEARCH.md): map
+zoom +/− are GlassIcon plus/minus, not unicode text glyphs, and the
+metainfo declares `<icon type="stock">org.glassos.Weather</icon>`.
+Every other GlassIcon name the app uses (globe/copy/refresh/plus/
+minus/x/chevron-down/warning/bell/weather/trash) exists in
+glass-ui; the hicolor tile deletion and Weather→org.gnome.Weather
+alias are shell-team systemic items, not touched here. Verified:
+units (87) + summary (59) + placeorder (47) + maptiles (47)
+harnesses and backend.cpp syntax against Qt 6.4 headers extracted
+from the noble .debs (VM apt state was wiped; system Qt absent),
+qmllint with only the pre-existing unqualified-Weather /
+Theme.lineHeightBody5 classes. Full app build, offscreen smoke and
+picking units in a real session still owed.

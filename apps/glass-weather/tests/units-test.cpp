@@ -1,4 +1,4 @@
-// Harness for src/units.* — wind/pressure units are independent of
+// Harness for src/units.* — display units are independent of
 // the °C/°F toggle, conversions use exact factors, formatting keeps
 // the old UI rounding, and a corrupt stored unit or a missing
 // measurement can never turn into an invented number.
@@ -148,6 +148,72 @@ int main(int argc, char** argv) {
             "m/s label");
     checkEq(pressureUnitLabel(PressureUnit::MmHg),
             QStringLiteral("mmHg"), "mmHg label");
+
+
+    // Precipitation / distance (were metric-only; start metric).
+    for (PrecipUnit u : {PrecipUnit::Mm, PrecipUnit::Inch})
+        check(parsePrecipUnit(precipUnitToString(u)) == u,
+              "precip unit string round-trips");
+    for (DistanceUnit u : {DistanceUnit::Km, DistanceUnit::Mi})
+        check(parseDistanceUnit(distanceUnitToString(u)) == u,
+              "distance unit string round-trips");
+    checkEq(precipUnitToString(PrecipUnit::Inch),
+            QStringLiteral("in"), "canonical in");
+    checkEq(distanceUnitToString(DistanceUnit::Mi),
+            QStringLiteral("mi"), "canonical mi");
+    check(parsePrecipUnit(QStringLiteral(" Inches ")) == PrecipUnit::Inch,
+          "inches alias");
+    check(parsePrecipUnit(QStringLiteral("MM")) == PrecipUnit::Mm,
+          "MM upper");
+    check(parseDistanceUnit(QStringLiteral("Miles")) == DistanceUnit::Mi,
+          "miles alias");
+    check(!parsePrecipUnit(QStringLiteral("cm")),
+          "cm is not a precip choice");
+    check(!parseDistanceUnit(QStringLiteral("ft")),
+          "ft alone is not a distance choice");
+    check(!parsePrecipUnit(QString()), "empty precip rejected");
+    check(!parseDistanceUnit(QStringLiteral("league")),
+          "unknown distance rejected");
+    check(near(convertPrecip(25.4, PrecipUnit::Inch), 1.0),
+          "25.4 mm is one inch");
+    check(near(convertDistance(1.609344, DistanceUnit::Mi), 1.0),
+          "1.609344 km is one mile");
+    check(near(convertElevation(0.3048, DistanceUnit::Mi), 1.0),
+          "0.3048 m is one foot");
+    check(near(convertPrecip(7.5, PrecipUnit::Mm), 7.5),
+          "mm identity");
+    checkEq(formatPrecip(2.54, PrecipUnit::Mm),
+            QStringLiteral("2.5 mm"), "format mm one decimal");
+    checkEq(formatPrecip(2.54, PrecipUnit::Inch),
+            QStringLiteral("0.10 in"), "format inch two decimals");
+    checkEq(formatPrecip(0.0, PrecipUnit::Inch),
+            QStringLiteral("0.00 in"), "dry hour is a real zero");
+    checkEq(formatSnow(15.0, PrecipUnit::Mm),
+            QStringLiteral("15 cm"), "snow cm");
+    checkEq(formatSnow(15.24, PrecipUnit::Inch),
+            QStringLiteral("6.0 in"), "snow inches");
+    checkEq(formatVisibility(10.0, DistanceUnit::Km),
+            QStringLiteral("10.0 km"), "visibility km");
+    checkEq(formatVisibility(16.09344, DistanceUnit::Mi),
+            QStringLiteral("10.0 mi"), "visibility mi");
+    checkEq(formatElevation(560.0, DistanceUnit::Km),
+            QStringLiteral("560 m"), "elevation m");
+    checkEq(formatElevation(560.0, DistanceUnit::Mi),
+            QStringLiteral("1837 ft"), "elevation ft");
+    checkEq(formatElevation(-86.0, DistanceUnit::Km),
+            QStringLiteral("-86 m"), "below sea level keeps sign");
+    checkEq(formatPrecip(nan, PrecipUnit::Mm), QStringLiteral("—"),
+            "NaN precip is a dash");
+    checkEq(formatPrecip(-1.0, PrecipUnit::Inch), QStringLiteral("—"),
+            "negative precip is a dash");
+    checkEq(formatSnow(inf, PrecipUnit::Mm), QStringLiteral("—"),
+            "inf snow is a dash");
+    checkEq(formatVisibility(-1.0, DistanceUnit::Km),
+            QStringLiteral("—"), "visibility sentinel is a dash");
+    checkEq(formatElevation(nan, DistanceUnit::Mi),
+            QStringLiteral("—"), "NaN elevation is a dash");
+    checkEq(elevationUnitLabel(DistanceUnit::Mi),
+            QStringLiteral("ft"), "ft label");
 
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAILED" : "OK", checks, failures);

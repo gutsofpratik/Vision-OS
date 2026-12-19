@@ -33,6 +33,15 @@ QString pressureUnitToString(PressureUnit unit) {
     return QStringLiteral("hpa");
 }
 
+QString precipUnitToString(PrecipUnit unit) {
+    return unit == PrecipUnit::Inch ? QStringLiteral("in")
+                                    : QStringLiteral("mm");
+}
+QString distanceUnitToString(DistanceUnit unit) {
+    return unit == DistanceUnit::Mi ? QStringLiteral("mi")
+                                    : QStringLiteral("km");
+}
+
 std::optional<WindUnit> parseWindUnit(const QString& text) {
     const QString s = squash(text);
     if (s == QStringLiteral("kmh") || s == QStringLiteral("km/h")
@@ -57,6 +66,23 @@ std::optional<PressureUnit> parsePressureUnit(const QString& text) {
     return std::nullopt;
 }
 
+std::optional<PrecipUnit> parsePrecipUnit(const QString& text) {
+    const QString s = squash(text);
+    if (s == QStringLiteral("mm")) return PrecipUnit::Mm;
+    if (s == QStringLiteral("in") || s == QStringLiteral("inch")
+        || s == QStringLiteral("inches"))
+        return PrecipUnit::Inch;
+    return std::nullopt;
+}
+std::optional<DistanceUnit> parseDistanceUnit(const QString& text) {
+    const QString s = squash(text);
+    if (s == QStringLiteral("km")) return DistanceUnit::Km;
+    if (s == QStringLiteral("mi") || s == QStringLiteral("mile")
+        || s == QStringLiteral("miles"))
+        return DistanceUnit::Mi;
+    return std::nullopt;
+}
+
 QString windUnitLabel(WindUnit unit) {
     switch (unit) {
     case WindUnit::Mph: return QStringLiteral("mph");
@@ -73,6 +99,19 @@ QString pressureUnitLabel(PressureUnit unit) {
     case PressureUnit::Hpa: break;
     }
     return QStringLiteral("hPa");
+}
+
+QString precipUnitLabel(PrecipUnit unit) {
+    return unit == PrecipUnit::Inch ? QStringLiteral("in")
+                                    : QStringLiteral("mm");
+}
+QString distanceUnitLabel(DistanceUnit unit) {
+    return unit == DistanceUnit::Mi ? QStringLiteral("mi")
+                                    : QStringLiteral("km");
+}
+QString elevationUnitLabel(DistanceUnit unit) {
+    return unit == DistanceUnit::Mi ? QStringLiteral("ft")
+                                    : QStringLiteral("m");
 }
 
 WindUnit defaultWindUnit(bool fahrenheit) {
@@ -97,6 +136,16 @@ double convertPressure(double hpa, PressureUnit unit) {
     return hpa;
 }
 
+double convertPrecip(double mm, PrecipUnit unit) {
+    return unit == PrecipUnit::Inch ? mm / 25.4 : mm;
+}
+double convertDistance(double km, DistanceUnit unit) {
+    return unit == DistanceUnit::Mi ? km / 1.609344 : km;
+}
+double convertElevation(double metres, DistanceUnit unit) {
+    return unit == DistanceUnit::Mi ? metres / 0.3048 : metres;
+}
+
 QString formatWind(double kmh, WindUnit unit) {
     if (!std::isfinite(kmh) || kmh < 0) return QStringLiteral("—");
     const double v = convertWind(kmh, unit);
@@ -112,6 +161,32 @@ QString formatPressure(double hpa, PressureUnit unit) {
         ? QString::number(v, 'f', 2)
         : QString::number(qRound(v));
     return num + QLatin1Char(' ') + pressureUnitLabel(unit);
+}
+
+QString formatPrecip(double mm, PrecipUnit unit) {
+    if (!std::isfinite(mm) || mm < 0) return QStringLiteral("—");
+    const double v = convertPrecip(mm, unit);
+    const QString num = unit == PrecipUnit::Inch
+        ? QString::number(v, 'f', 2)
+        : QString::number(v, 'f', 1);
+    return num + QLatin1Char(' ') + precipUnitLabel(unit);
+}
+QString formatSnow(double cm, PrecipUnit unit) {
+    if (!std::isfinite(cm) || cm < 0) return QStringLiteral("—");
+    if (unit == PrecipUnit::Inch)
+        return QString::number(cm / 2.54, 'f', 1)
+            + QStringLiteral(" in");
+    return QString::number(qRound(cm)) + QStringLiteral(" cm");
+}
+QString formatVisibility(double km, DistanceUnit unit) {
+    if (!std::isfinite(km) || km < 0) return QStringLiteral("—");
+    return QString::number(convertDistance(km, unit), 'f', 1)
+        + QLatin1Char(' ') + distanceUnitLabel(unit);
+}
+QString formatElevation(double metres, DistanceUnit unit) {
+    if (!std::isfinite(metres)) return QStringLiteral("—");
+    return QString::number(qRound(convertElevation(metres, unit)))
+        + QLatin1Char(' ') + elevationUnitLabel(unit);
 }
 
 } // namespace weatherunits

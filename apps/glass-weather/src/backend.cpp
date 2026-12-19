@@ -190,7 +190,9 @@ QString displayIso(const QString& iso) {
 // Window: current conditions + next 24 h + today/tomorrow daily.
 QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
                             const QJsonObject& daily, int start,
-                            weatherunits::WindUnit windUnit) {
+                            weatherunits::WindUnit windUnit,
+                            weatherunits::PrecipUnit precipUnit,
+                            weatherunits::DistanceUnit distanceUnit) {
     const QString source = QStringLiteral(
         "Open-Meteo forecast · derived from thresholds, not an official warning");
     const QString day = p.value(QStringLiteral("updated")).toString().left(10);
@@ -278,10 +280,11 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
             (maxPrecip >= 25.0 || dayPrecip >= 75.0)
                 ? QStringLiteral("severe") : QStringLiteral("warning"),
             QStringLiteral("Heavy rain"),
-            QStringLiteral("Forecast rainfall peaks at %1 mm in an hour "
-                           "and %2 mm in a day. Watch for local flooding "
+            QStringLiteral("Forecast rainfall peaks at %1 in an hour "
+                           "and %2 in a day. Watch for local flooding "
                            "and waterlogged roads.")
-                .arg(maxPrecip, 0, 'f', 1).arg(dayPrecip, 0, 'f', 0),
+                .arg(weatherunits::formatPrecip(maxPrecip, precipUnit),
+                     weatherunits::formatPrecip(dayPrecip, precipUnit)),
             maxPrecipWhen, source, false);
     }
     if (daySnow >= 15.0) {
@@ -290,9 +293,9 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
             daySnow >= 25.0 ? QStringLiteral("severe")
                             : QStringLiteral("warning"),
             QStringLiteral("Heavy snow"),
-            QStringLiteral("Forecast snowfall reaches %1 cm in a day. "
+            QStringLiteral("Forecast snowfall reaches %1 in a day. "
                            "Expect disrupted travel.")
-                .arg(daySnow, 0, 'f', 0),
+                .arg(weatherunits::formatSnow(daySnow, precipUnit)),
             QStringLiteral("Today / tomorrow"), source, false);
     }
     if (maxFeels >= 40.0) {
@@ -322,9 +325,10 @@ QVariantList derivedAlerts(const QVariantMap& p, const QJsonObject& hourly,
         alerts << makeAlert(
             idFor("fog"), QStringLiteral("warning"),
             QStringLiteral("Dense fog"),
-            QStringLiteral("Visibility is about %1 m right now. Drive "
+            QStringLiteral("Visibility is about %1 right now. Drive "
                            "slowly and use fog lights.")
-                .arg(qRound(visKm * 1000.0)),
+                .arg(weatherunits::formatElevation(
+                    visKm * 1000.0, distanceUnit)),
             QStringLiteral("Now"), source, false);
     }
     double uv = p.value(QStringLiteral("uvMax")).toDouble();
@@ -385,6 +389,17 @@ void WeatherBackend::load() {
                              root.value(QStringLiteral("pressureUnit"))
                                  .toString())
                              .value_or(weatherunits::PressureUnit::Hpa);
+        // Precip/distance were metric-only before, so a store
+        // without them (or corrupt) starts metric for everyone —
+        // no °F chaining to migrate from.
+        m_precipUnit = weatherunits::parsePrecipUnit(
+                           root.value(QStringLiteral("precipUnit"))
+                               .toString())
+                           .value_or(weatherunits::PrecipUnit::Mm);
+        m_distanceUnit = weatherunits::parseDistanceUnit(
+                             root.value(QStringLiteral("distanceUnit"))
+                                 .toString())
+                             .value_or(weatherunits::DistanceUnit::Km);
         m_selected = root.value(QStringLiteral("selected")).toInt();
         m_mapZoom = weathermap::clampZoom(
             root.value(QStringLiteral("mapZoom"))
@@ -425,6 +440,8 @@ void WeatherBackend::save() const {
         {QStringLiteral("fahrenheit"), m_fahrenheit},
         {QStringLiteral("windUnit"), windUnit()},
         {QStringLiteral("pressureUnit"), pressureUnit()},
+        {QStringLiteral("precipUnit"), precipUnit()},
+        {QStringLiteral("distanceUnit"), distanceUnit()},
         {QStringLiteral("selected"), m_selected},
         {QStringLiteral("mapZoom"), m_mapZoom},
         {QStringLiteral("notifiedAlerts"), notified},
@@ -455,6 +472,22 @@ void WeatherBackend::setPressureUnit(const QString& v) {
     auto unit = weatherunits::parsePressureUnit(v);
     if (!unit || *unit == m_pressureUnit) return;
     m_pressureUnit = *unit;
+    save();
+    emit changed();
+}
+
+void WeatherBackend::setPrecipUnit(const QString& v) {
+    auto unit = weatherunits::parsePrecipUnit(v);
+    if (!unit || *unit == m_precipUnit) return; // never guess a unit
+    m_precipUnit = *unit;
+    save();
+    emit changed();
+}
+
+void WeatherBackend::setDistanceUnit(const QString& v) {
+    auto unit = weatherunits::parseDistanceUnit(v);
+    if (!unit || *unit == m_distanceUnit) return;
+    m_distanceUnit = *unit;
     save();
     emit changed();
 }
@@ -643,7 +676,8 @@ QString WeatherBackend::summaryText(int index) const {
     if (index < 0 || index >= m_places.size()) return QString();
     return weathersummary::summaryText(m_places.at(index).toMap(),
                                        m_fahrenheit, m_windUnit,
-                                       m_pressureUnit);
+                                       m_pressureUnit, m_precipUnit,
+                                       m_distanceUnit);
 }
 
 bool WeatherBackend::copySummary(int index) {
@@ -869,7 +903,8 @@ void WeatherBackend::fetchForecastNow(int index) {
             p[QStringLiteral("sunset")] = today.value(QStringLiteral("sunset"));
         }
         QVariantList merged =
-            derivedAlerts(p, hourly, daily, start, m_windUnit);
+            derivedAlerts(p, hourly, daily, start, m_windUnit,
+                          m_precipUnit, m_distanceUnit);
         for (const QVariant& v :
              p.value(QStringLiteral("alerts")).toList())
             if (v.toMap().value(QStringLiteral("official")).toBool())
