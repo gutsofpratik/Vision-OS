@@ -391,12 +391,11 @@ Window {
         // Chosen picture over the ribbons (see header comment).
         AnimatedImage { id: wpImage; anchors.fill: parent
             asynchronous: true; cache: false
-            // Playing gate + display-size decode (Wallpaper's
-            // pattern): unlocked, an animated picture decoded
-            // frames forever invisibly, and a still was held
-            // at native resolution instead of display size.
+            // Playing gate: unlocked, an animated picture
+            // decoded frames forever invisibly. No sourceSize
+            // cap -- read-only on Qt 6.4 AnimatedImage
+            // (Wallpaper.qml note); assigning fails type load.
             playing: Theme.autoPlayAnimated && win.visible
-            sourceSize.width: Math.ceil(Math.max(win.width, win.height) / 64) * 64
             source: win.wpSource
             visible: status === Image.Ready
                      && win.saverStyle !== "Glass Drift"
