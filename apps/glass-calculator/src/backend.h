@@ -6,7 +6,9 @@
 #include <QVariantMap>
 // Hand-written recursive-descent parser (no eval, ever) + unit converter.
 // Supports implicit multiplication (2π, 3(1+2)), factorial, percent
-// postfix vs modulo, scientific notation, DEG/RAD trig, ans, and a
+// postfix vs modulo, scientific notation, DEG/RAD trig, ans,
+// spelled-out numbers ("five km in miles", "twenty-five + three";
+// a same-named variable wins), and a
 // non-recording preview for live display. Converter factors are exact
 // definitions where they exist; temperature is affine; SI data units
 // (KB = 1000 B) and binary units (KiB = 1024 B) stay honestly separate.
