@@ -1,7 +1,7 @@
 pkgbase = glass-ui
 	pkgdesc = Vision OS shared Qt6/QML design system (glass material, controls, theme)
 	pkgver = 0.1.0
-	pkgrel = 5
+	pkgrel = 6
 	url = https://trykrafto.xyz
 	arch = x86_64
 	license = GPL-3.0-or-later
@@ -9,5 +9,7 @@ pkgbase = glass-ui
 	makedepends = ninja
 	depends = qt6-base
 	depends = qt6-declarative
+	depends = qt6-wayland
+	depends = qt6-svg
 
 pkgname = glass-ui
