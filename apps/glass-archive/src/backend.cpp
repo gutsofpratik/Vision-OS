@@ -88,6 +88,7 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
             m_cancelled = false;
             if (job == Job::Create && !m_partialPath.isEmpty()) {
                 QFile::remove(m_partialPath);
+                m_passwords.remove(m_partialPath);
                 setStatus(QStringLiteral("%1 cancelled — the partial archive was removed.")
                               .arg(m_job), false);
             } else if (job == Job::Extract) {
@@ -119,9 +120,11 @@ ArchiveBackend::ArchiveBackend(QObject* parent) : QObject(parent),
             }
             QString detail = err.isEmpty() ? QString()
                 : QStringLiteral(": ") + err.left(400);
-            if (job == Job::Create && !m_partialPath.isEmpty()
-                && QFile::remove(m_partialPath))
-                detail += QStringLiteral(" The partial archive was removed.");
+            if (job == Job::Create && !m_partialPath.isEmpty()) {
+                m_passwords.remove(m_partialPath);
+                if (QFile::remove(m_partialPath))
+                    detail += QStringLiteral(" The partial archive was removed.");
+            }
             if (job == Job::Extract)
                 detail += QStringLiteral(" Files already written remain in the destination folder.");
             if (job == Job::List) { m_rows.clear(); m_entries.clear(); m_unsafeCount = 0; }
@@ -967,10 +970,13 @@ void ArchiveBackend::rebuildSourceRows() {
     }
     m_sourcesTotalText = formatBytes(total);
 }
-void ArchiveBackend::createFromSources(const QString& archivePath) {
-    create(archivePath, m_sourcePaths);
+void ArchiveBackend::createFromSources(const QString& archivePath,
+                                       const QString& password) {
+    create(archivePath, m_sourcePaths, password);
 }
-void ArchiveBackend::create(const QString& archivePath, const QStringList& sources) {
+void ArchiveBackend::create(const QString& archivePath,
+                            const QStringList& sources,
+                            const QString& password) {
     if (m_busy) { // incl. a running extract probe: leave it undisturbed
         setStatus(QStringLiteral("Busy: %1 is still running.").arg(m_job), true);
         emit changed(); return;
@@ -980,6 +986,14 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
     QString dest = expand(archivePath);
     if (dest.isEmpty()) {
         setStatus(QStringLiteral("Give the new archive a name first."), true);
+        emit changed(); return;
+    }
+    const bool encrypt = !password.isEmpty();
+    if (encrypt && (password.contains(QLatin1Char('\n'))
+                    || password.contains(QLatin1Char('\r')))) {
+        // The password is fed on stdin line-wise; a newline in it
+        // would silently truncate what 7z receives.
+        setStatus(QStringLiteral("Refused: the password cannot contain a line break. Nothing created."), true);
         emit changed(); return;
     }
     if (QFileInfo::exists(dest)) {
@@ -1047,7 +1061,21 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
         QStringList relative;
         for (const QString& p : clean)
             relative << QDir(workDir).relativeFilePath(p);
-        if (lower.endsWith(QStringLiteral(".zip"))) {
+        if (encrypt) {
+            // Both encrypted flavours go through 7z so the password
+            // can travel on stdin ("-p" alone makes 7z prompt for
+            // it) — never on argv, where a process listing would
+            // show it. Zip gets AES-256 (entry names stay visible,
+            // as zip requires); 7z also encrypts its headers.
+            toolName = QStringLiteral("7z");
+            args = {QStringLiteral("a"), QStringLiteral("-bsp1")};
+            if (lower.endsWith(QStringLiteral(".zip")))
+                args += {QStringLiteral("-tzip"),
+                         QStringLiteral("-mem=AES256")};
+            else
+                args += QStringLiteral("-mhe=on");
+            args += {QStringLiteral("-p"), dest};
+        } else if (lower.endsWith(QStringLiteral(".zip"))) {
             toolName = QStringLiteral("zip");
             args = {QStringLiteral("-r"), dest};
         } else {
@@ -1061,6 +1089,10 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
     } else if (lower.endsWith(QStringLiteral(".tar")) || lower.endsWith(QStringLiteral(".tar.gz"))
                || lower.endsWith(QStringLiteral(".tgz")) || lower.endsWith(QStringLiteral(".tar.xz"))
                || lower.endsWith(QStringLiteral(".tar.bz2"))) {
+        if (encrypt) {
+            setStatus(QStringLiteral("Refused: tar archives cannot be password-protected here — choose Zip or 7z, or clear the password. Nothing created."), true);
+            emit changed(); return;
+        }
         toolName = QStringLiteral("tar");
         exe = QStandardPaths::findExecutable(toolName);
         QString flag = lower.endsWith(QStringLiteral(".tar")) ? QStringLiteral("-cvf")
@@ -1087,11 +1119,23 @@ void ArchiveBackend::create(const QString& archivePath, const QStringList& sourc
         emit changed(); return;
     }
     m_partialPath = dest;
+    // Remembered for this session only (never persisted), so the
+    // listing that follows a successful create — and a later
+    // extract — does not re-ask. Forgotten if the create fails or
+    // is cancelled (finished handler), since no archive exists then.
+    if (encrypt) m_passwords.insert(dest, password);
     runJob(Job::Create, exe, args,
            QStringLiteral("Creating %1").arg(QFileInfo(dest).fileName()),
-           QStringLiteral("Created %1 from %2 item(s).").arg(dest).arg(clean.size()),
-           workDir);
-    if (!m_busy) m_partialPath.clear(); // refused because another job runs
+           QStringLiteral("Created %1 from %2 item(s)%3.")
+               .arg(dest).arg(clean.size())
+               .arg(encrypt ? QStringLiteral(", password-protected")
+                            : QString()),
+           workDir,
+           encrypt ? passwordStdin(password) : QString());
+    if (!m_busy) { // refused because another job runs
+        m_partialPath.clear();
+        if (encrypt) m_passwords.remove(dest);
+    }
 }
 
 void ArchiveBackend::verify(const QString& path) {
