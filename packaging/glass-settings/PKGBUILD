@@ -3,7 +3,7 @@
 # Skeleton: never compiled yet — first Arch build is the real test.
 pkgname=glass-settings
 pkgver=0.1.0
-pkgrel=9
+pkgrel=10
 pkgdesc="Vision OS Settings: System-Settings-like panes with search-to-row"
 arch=('x86_64')
 url="https://trykrafto.xyz"
@@ -19,7 +19,11 @@ license=('GPL-3.0-or-later')
 # announce-time; without them those rows fail honestly by design.
 # keyd: fn modifier remap row (service stays disabled until chosen).
 depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'kscreen' 'libpulse'
-         'xdg-utils' 'orca' 'speech-dispatcher' 'keyd')
+         'xdg-utils' 'orca' 'speech-dispatcher' 'keyd'
+         'networkmanager' 'bluez-utils' 'wireplumber' 'brightnessctl'
+         'flatpak' 'pacman-contrib' 'polkit' 'snapper' 'kdeconnect'
+         'cups' 'upower' 'power-profiles-daemon' 'fwupd'
+         'vdirsyncer' 'wtype' 'libsecret' 'udisks2' 'firewalld')
 makedepends=('cmake' 'ninja')
 source=()
 sha256sums=()
