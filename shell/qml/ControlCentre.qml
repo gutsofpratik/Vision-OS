@@ -305,9 +305,11 @@ Window {
                  anchors.right: parent.right; anchors.rightMargin: 8
                  anchors.verticalCenter: parent.verticalCenter; spacing: 1
             Text { text: tile.label; color: Theme.text; elide: Text.ElideRight
+                   Accessible.ignored: true // name/description on tile
                    width: parent.width
                    font.family: Theme.font; font.pixelSize: 14; font.bold: true }
             Text { text: tile.subtitle; visible: tile.subtitle !== ""
+                   Accessible.ignored: true
                    color: Theme.muted; elide: Text.ElideRight; width: parent.width
                    font.family: Theme.font; font.pixelSize: Theme.callout } }
         Canvas { id: tileHoldRing; width: 50; height: 50
@@ -798,6 +800,8 @@ Window {
                         }
                     }
                     Text { text: win.status; color: Theme.muted
+                           Accessible.role: Accessible.StaticText
+                           Accessible.name: text
                            visible: win.status !== ""
                            opacity: win.stage(5)
                            anchors.horizontalCenter: parent.horizontalCenter
@@ -880,6 +884,8 @@ Window {
                                 anchors.margins: -4
                                 onClicked: win.view = "main" } }
                         Text { anchors.verticalCenter: parent.verticalCenter
+                               Accessible.role: Accessible.StaticText
+                               Accessible.name: text
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.title2; font.bold: true
                                opacity: win.detailStage(2)
@@ -920,6 +926,8 @@ Window {
                                 : (System.setBluetooth(!System.bluetoothOn)
                                    ? "" : "Bluetooth couldn't change") } }
                     Text { width: parent.width; wrapMode: Text.Wrap
+                           Accessible.role: Accessible.StaticText
+                           Accessible.name: text
                            opacity: win.detailStage(2)
                            transform: Translate {
                                y: (1 - win.detailStage(2)) * 10 }
@@ -1020,15 +1028,20 @@ Window {
                             transform: Translate {
                                 y: (1 - win.detailStage(3 + infoRow.index)) * 10 }
                             width: parent.width; height: 44
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: infoRow.modelData.k
+                                + ": " + infoRow.modelData.v
                             radius: Theme.cardRadius; color: Theme.card
                             border.color: Theme.hairline; border.width: 1
                             Text { anchors.left: parent.left; anchors.leftMargin: 14
+                                   Accessible.ignored: true
                                    anchors.verticalCenter: parent.verticalCenter
                                    width: parent.width * 0.42
                                    elide: Text.ElideRight
                                    text: infoRow.modelData.k; color: Theme.text
                                    font.family: Theme.font; font.pixelSize: Theme.fontSize }
                             Text { anchors.right: parent.right; anchors.rightMargin: 14
+                                   Accessible.ignored: true
                                    anchors.verticalCenter: parent.verticalCenter
                                    width: parent.width * 0.52
                                    elide: Text.ElideRight
