@@ -100,3 +100,18 @@ Harness: sleep-schedule suite now 57 checks (reminder window
 edges, non-schedule nights, off states, persistence + daemon
 loader). Still missing: per-day different schedules, Sleep Focus
 integration, stopwatch/timer in menu bar.
+
+Timer Recents (Dec 19, 2026, app-depth chunk): starting a timer
+(button or Space, one shared start path) records duration + label
+in settings.json `timerRecents` (src/timerrecents.* owns the rules:
+newest first, same duration+label dedupes case-insensitively, same
+duration with a different label is its own recent, capped at 6,
+stored junk sanitised on load, labels single-line/capped). The
+Timers pane shows a Recents chip row only when recents exist —
+nothing seeded; a pre-recents install's last duration migrates in
+as the first unlabelled recent. Tap a chip to restart that exact
+timer, × or Delete removes one, Clear removes all; chips are
+keyboard-focusable with accessible names and inert while a timer
+runs. Harness: tests/run-timer-recents-test.sh (17 checks). Still
+missing: per-day sleep schedules, Sleep Focus integration,
+stopwatch/timer in menu bar, background timer daemon.
