@@ -998,26 +998,49 @@ GlassWindow {
                                            text: (alertRow.modelData.official
                                                       ? qsTr("Official · ") : "")
                                                + alertRow.modelData.source }
-                                    Text { color: "white"
+                                    // Alert detail expand was
+                                    // mouse-only: Tab + Space/Return/
+                                    // keypad-Enter and Accessible
+                                    // press run the same toggle();
+                                    // underline doubles as the focus
+                                    // cue on the red alert plate.
+                                    Text { id: moreText; color: "white"
                                            font.family: Theme.font
                                            font.pixelSize: Theme.subhead
                                            font.weight: Font.DemiBold
-                                           font.underline: moreArea.containsMouse
+                                           font.underline:
+                                               moreArea.containsMouse
+                                               || moreText.activeFocus
                                            text: alertRow.expanded
                                                ? qsTr("Show less")
                                                : qsTr("Show more")
+                                           activeFocusOnTab: true
+                                           function toggle() {
+                                               var next = {}
+                                               for (var k in win.expandedAlerts)
+                                                   next[k] = win.expandedAlerts[k]
+                                               next[alertRow.modelData.id] =
+                                                   !alertRow.expanded
+                                               win.expandedAlerts = next }
+                                           Accessible.role: Accessible.Button
+                                           Accessible.name:
+                                               (alertRow.expanded
+                                                   ? qsTr("Show less: %1")
+                                                   : qsTr("Show more: %1"))
+                                               .arg(alertRow.modelData.title)
+                                           Accessible.onPressAction:
+                                               moreText.toggle()
+                                           Keys.onSpacePressed:
+                                               moreText.toggle()
+                                           Keys.onReturnPressed:
+                                               moreText.toggle()
+                                           Keys.onEnterPressed: // keypad
+                                               moreText.toggle()
                                         MouseArea { id: moreArea
                                             anchors.fill: parent
                                             anchors.margins: -4
                                             hoverEnabled: true
-                                            onClicked: {
-                                                var next = {}
-                                                for (var k in win.expandedAlerts)
-                                                    next[k] = win.expandedAlerts[k]
-                                                next[alertRow.modelData.id] =
-                                                    !alertRow.expanded
-                                                win.expandedAlerts = next
-                                            } } } }
+                                            onClicked: moreText.toggle() } } }
                                 Rectangle { visible: alertRow.index
                                                      < win.placeAlerts.length - 1
                                             width: parent.width; height: 1
