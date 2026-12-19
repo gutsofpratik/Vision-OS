@@ -203,6 +203,33 @@ Window {
         Keys.onRightPressed: event => {
             if (circ.holdable) circ.held()
             else event.accepted = false }
+        // Dwell control (Theme, live): circles/capsules were the
+        // panel's click/keyboard-only controls (PillButton and
+        // ToggleTile already dwell). Resting 1.2 s clicks through
+        // the same clicked() as tap/Space/Accessible press --
+        // unavailable circles report their honest status, exactly
+        // as a click does. Moving >8px restarts, leaving cancels,
+        // once per entry; the open guard stops a pause outliving
+        // the panel from toggling into a closed Control Centre.
+        property real dwellProgress: 0
+        property bool dwellDone: false
+        property real dwellX: 0
+        property real dwellY: 0
+        NumberAnimation { id: circDwellAnim; target: circ
+            property: "dwellProgress"; from: 0; to: 1; duration: 1200
+            onFinished: { circ.dwellDone = true
+                if (Theme.dwellControl
+                        && ShellState.controlCentreOpen)
+                    circ.clicked() } }
+        function dwellStart(x, y) {
+            circ.dwellX = x; circ.dwellY = y
+            if (Theme.dwellControl && !circ.dwellDone)
+                circDwellAnim.restart()
+        }
+        function dwellCancel() {
+            circDwellAnim.stop(); circ.dwellProgress = 0
+            circ.dwellDone = false
+        }
         property color glyphColor: circ.on && circ.available ? "white"
             : (circ.available ? Theme.text : Theme.muted)
         Item { anchors.fill: parent
@@ -230,8 +257,23 @@ Window {
                 ctx.arc(width / 2, height / 2, width / 2 - 2,
                         -Math.PI / 2, -Math.PI / 2 + circ.holdP * Math.PI * 2)
                 ctx.stroke() } }
+        // Dwell pause bar along the circle's lower chord (white
+        // on the blue ON fill, like the Search chip).
+        Rectangle { height: 2; radius: 1
+            color: circ.on && circ.available ? "white" : Theme.accent
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 9
+            width: 34 * circ.dwellProgress
+            visible: circ.dwellProgress > 0 && !circ.dwellDone }
         HoverHandler { id: circHover }
         MouseArea { id: circArea; anchors.fill: parent
+            hoverEnabled: true
+            onEntered: circ.dwellStart(mouseX, mouseY)
+            onExited: circ.dwellCancel()
+            onPositionChanged: mouse => {
+                if (Math.abs(mouse.x - circ.dwellX) > 8
+                        || Math.abs(mouse.y - circ.dwellY) > 8)
+                    circ.dwellStart(mouse.x, mouse.y) }
             pressAndHoldInterval: 550
             property bool didHold: false
             onPressed: { didHold = false
@@ -287,6 +329,27 @@ Window {
         Keys.onRightPressed: event => {
             if (tile.holdable) tile.held()
             else event.accepted = false }
+        // Dwell control: same 1.2 s rest-to-click as CircleBtn
+        // above (see its comment); hold-for-detail stays a press.
+        property real dwellProgress: 0
+        property bool dwellDone: false
+        property real dwellX: 0
+        property real dwellY: 0
+        NumberAnimation { id: tileDwellAnim; target: tile
+            property: "dwellProgress"; from: 0; to: 1; duration: 1200
+            onFinished: { tile.dwellDone = true
+                if (Theme.dwellControl
+                        && ShellState.controlCentreOpen)
+                    tile.clicked() } }
+        function dwellStart(x, y) {
+            tile.dwellX = x; tile.dwellY = y
+            if (Theme.dwellControl && !tile.dwellDone)
+                tileDwellAnim.restart()
+        }
+        function dwellCancel() {
+            tileDwellAnim.stop(); tile.dwellProgress = 0
+            tile.dwellDone = false
+        }
         Rectangle { id: circle; width: 42; height: 42; radius: 21
             anchors.left: parent.left; anchors.leftMargin: 10
             anchors.verticalCenter: parent.verticalCenter
@@ -323,8 +386,21 @@ Window {
                 ctx.arc(25, 25, 23, -Math.PI / 2,
                         -Math.PI / 2 + tile.holdP * Math.PI * 2)
                 ctx.stroke() } }
+        // Dwell pause filling along the capsule foot.
+        Rectangle { height: 2; radius: 1; color: Theme.accent
+            anchors.left: parent.left; anchors.leftMargin: 18
+            anchors.bottom: parent.bottom; anchors.bottomMargin: 4
+            width: (parent.width - 36) * tile.dwellProgress
+            visible: tile.dwellProgress > 0 && !tile.dwellDone }
         HoverHandler { id: tileHover }
         MouseArea { id: tileArea; anchors.fill: parent
+            hoverEnabled: true
+            onEntered: tile.dwellStart(mouseX, mouseY)
+            onExited: tile.dwellCancel()
+            onPositionChanged: mouse => {
+                if (Math.abs(mouse.x - tile.dwellX) > 8
+                        || Math.abs(mouse.y - tile.dwellY) > 8)
+                    tile.dwellStart(mouse.x, mouse.y) }
             pressAndHoldInterval: 550
             property bool didHold: false
             onPressed: { didHold = false
