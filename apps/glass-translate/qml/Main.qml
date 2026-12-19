@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Window
+import QtQuick.Dialogs
 import GlassUI
 import GlassTranslate
 // Translate — Tahoe grammar: transparent unified toolbar, segmented
@@ -8,7 +9,9 @@ import GlassTranslate
 // inset cards with icon-capsule actions, floating glass history /
 // favourites sidebar. Offline English / Hindi / Marathi dictionary
 // (word and phrase lookup, honestly labelled: not sentence machine
-// translation). No network is used, ever. Original design.
+// translation). Image OCR (file picker or drop on the source pane)
+// reads still images through the system tesseract into the source
+// pane. No network is used, ever. Original design.
 GlassWindow {
     id: win
     width: 1080; height: 690; minimumWidth: 820; minimumHeight: 540; visible: true; title: qsTr("Translate")
@@ -20,6 +23,7 @@ GlassWindow {
             { label: qsTr("History"), action: "app:history" },
             { label: qsTr("Favourites"), action: "app:favourites" },
             { sep: true },
+            { label: qsTr("Translate Image…"), action: "app:from-image" },
             { label: qsTr("Clear History…"), action: "app:clear-history" },
             { label: qsTr("Close Window"), action: "app:close" } ] },
         { title: qsTr("Edit"), items: [
@@ -43,6 +47,7 @@ GlassWindow {
         else if (actionId === "favourites") win.sideTab = "favourites"
         else if (actionId === "clear-history"
                  && Translator.history.length > 0) clearDialog.open()
+        else if (actionId === "from-image") imageDialog.open()
         else if (actionId === "swap") win.swap()
         else if (actionId === "listen-source") win.listenSource()
         else if (actionId === "listen-target") win.listenTarget()
@@ -355,7 +360,7 @@ GlassWindow {
                                             label: qsTr("Clear")
                                             enabled: input.text.length > 0
                                             onClicked: { input.text = ""; win.run(); input.forceActiveFocus() } } } }
-                                Item { width: parent.width; height: 164
+                                Item { width: parent.width; height: 148
                                     Flickable { id: inputFlick
                                         anchors.fill: parent; clip: true
                                         boundsBehavior: Flickable.StopAtBounds
@@ -383,9 +388,44 @@ GlassWindow {
                                                : win.fromLang === "hi" ? "हिंदी शब्द लिखें… (romanised works too)"
                                                : "मराठी शब्द लिहा… (romanised works too)"
                                            color: Theme.muted; font.family: Theme.font; font.pixelSize: 20 } }
-                                Text { text: qsTr("%1 characters").arg(input.text.length)
-                                       color: Theme.muted; font.family: Theme.font
-                                       font.pixelSize: Theme.subhead } } }
+                                Row { width: parent.width; spacing: 8
+                                    Text { id: charCount
+                                           text: qsTr("%1 characters").arg(input.text.length)
+                                           color: Theme.muted; font.family: Theme.font
+                                           font.pixelSize: Theme.subhead
+                                           anchors.verticalCenter: parent.verticalCenter }
+                                    Item { height: 1
+                                           width: Math.max(0, parent.width
+                                               - charCount.width
+                                               - imageButton.width - 16) }
+                                    // Image OCR: picker here, or drop
+                                    // an image on the pane. While a
+                                    // read runs the button cancels it;
+                                    // failures land in the error line
+                                    // and never wipe the typed text.
+                                    GlassButton { id: imageButton
+                                        label: Translator.ocrBusy
+                                               ? qsTr("Reading image… Cancel")
+                                               : qsTr("From image…")
+                                        onClicked: Translator.ocrBusy
+                                            ? Translator.cancelOcr()
+                                            : imageDialog.open() } } }
+                            // Drop an image anywhere on the source
+                            // pane to read its text in the source
+                            // language; the ring shows the target.
+                            DropArea { anchors.fill: parent
+                                onDropped: drop => {
+                                    if (drop.hasUrls && drop.urls.length > 0) {
+                                        Translator.recognizeImage(
+                                            String(drop.urls[0]),
+                                            win.fromLang)
+                                        drop.acceptProposedAction()
+                                    } }
+                                Rectangle { anchors.fill: parent
+                                    radius: 16; color: "transparent"
+                                    visible: parent.containsDrag
+                                    border.width: 2
+                                    border.color: Theme.accent } } }
                         GlassPanel { width: (parent.width - 12) / 2; height: 258
                                      radius: 16; color: Theme.grouped
                                      border.width: 1; border.color: Theme.separator
@@ -549,7 +589,10 @@ GlassWindow {
                            text: qsTr("Phrases match whole, contractions expand (don't → do not), and derived forms match via their root word, underlined (books → book). Unknown words are marked, never guessed; a mistyped word offers did-you-mean fixes from the dictionary, applied only when you tap one. Hindi and Marathi can also be typed in romanised form (namaste, dhanyavaad).")
                                  + " " + (Translator.speechAvailable
                                      ? qsTr("Listen speaks with the system voice; Hindi and Marathi need a matching voice installed in the speech tool.")
-                                     : qsTr("Listen needs a system speech tool (speech-dispatcher or espeak), which is not installed.")) }
+                                     : qsTr("Listen needs a system speech tool (speech-dispatcher or espeak), which is not installed."))
+                                 + " " + (Translator.ocrAvailable
+                                     ? qsTr("From image reads text from a still image with tesseract in the source language; Hindi and Marathi need their language data installed.")
+                                     : qsTr("Reading text from an image needs tesseract, which is not installed.")) }
                 }
             }
         }
@@ -700,6 +743,23 @@ GlassWindow {
                                .arg(Translator.history.length)
                   confirmLabel: qsTr("Clear History")
                   onConfirmed: Translator.clearHistory() }
+    // Image OCR picker; the read itself runs in the backend and
+    // lands via onOcrFinished below, in the language it was read
+    // as (the source picker follows if it changed mid-read).
+    FileDialog { id: imageDialog
+                 title: qsTr("Translate image")
+                 nameFilters: [ qsTr("Images (*.png *.jpg *.jpeg *.webp *.bmp *.tif *.tiff *.pnm *.pbm *.pgm *.ppm)"),
+                                qsTr("All files (*)") ]
+                 onAccepted: Translator.recognizeImage(
+                                 String(selectedFile), win.fromLang) }
+    Connections { target: Translator
+                  function onOcrFinished(text, lang) {
+                      if (lang === win.toLang) win.toLang = win.fromLang
+                      win.fromLang = lang
+                      input.text = text
+                      win.run(); input.forceActiveFocus()
+                  } }
     Shortcut { sequence: "Ctrl+Shift+S"; onActivated: win.swap() }
     Shortcut { sequence: "Ctrl+L"; onActivated: input.forceActiveFocus() }
+    Shortcut { sequence: "Ctrl+O"; onActivated: imageDialog.open() }
 }
