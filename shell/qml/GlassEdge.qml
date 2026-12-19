@@ -35,4 +35,18 @@ Item {
                 color: root.strong ? Theme.specular
                                    : Theme.controlSpecular }
             GradientStop { position: 1.0; color: "transparent" } } }
+    // Bottom rim shade, same fade as the top rim (GlassPanel
+    // parity: a card lit only from above reads flat-bottomed).
+    Rectangle { anchors.bottom: parent.bottom
+        anchors.bottomMargin: 1
+        anchors.left: parent.left
+        anchors.leftMargin: Math.max(6, root.radius)
+        anchors.right: parent.right
+        anchors.rightMargin: Math.max(6, root.radius)
+        height: 1; visible: !Theme.reduceTransparency
+        gradient: Gradient { orientation: Gradient.Horizontal
+            GradientStop { position: 0.0; color: "transparent" }
+            GradientStop { position: 0.2; color: Theme.rimBottom }
+            GradientStop { position: 0.8; color: Theme.rimBottom }
+            GradientStop { position: 1.0; color: "transparent" } } }
 }
