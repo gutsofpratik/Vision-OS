@@ -9,6 +9,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QSet>
+#include <climits>
 #include <QStandardPaths>
 #include <QUuid>
 namespace {
@@ -42,6 +44,29 @@ bool saveList(const QString& name, const QVariantList& list) {
     return f.commit();
 }
 QString newId() { return QUuid::createUuid().toString(QUuid::WithoutBraces); }
+
+// Manual order helpers. sortOrder is one global sequence; new
+// reminders append at the end (macOS grammar), a reorder renumbers
+// the whole sequence 0..n-1 so values never collide or drift.
+int sortOrderOf(const QVariantMap& m) {
+    const QVariant v = m.value(QStringLiteral("sortOrder"));
+    switch (v.typeId()) {
+    case QMetaType::Int: case QMetaType::UInt:
+    case QMetaType::LongLong: case QMetaType::ULongLong:
+    case QMetaType::Double: case QMetaType::Float:
+        return v.toInt();
+    default:
+        return INT_MAX; // missing/hand-edited: sorts last, then seeded
+    }
+}
+int nextSortOrder(const QVariantList& items) {
+    int next = 0;
+    for (const QVariant& v : items) {
+        const int so = sortOrderOf(v.toMap());
+        if (so != INT_MAX) next = qMax(next, so + 1);
+    }
+    return next;
+}
 
 // "2026-12-20" means end of that day for overdue purposes.
 QDateTime dueMoment(const QString& due) {
@@ -507,6 +532,34 @@ RemindersBackend::RemindersBackend(QObject* parent) : QObject(parent) {
         }
         v = m;
     }
+    // Manual order: files predating sortOrder (or hand-edited into
+    // duplicates/gaps of the wrong type) are seeded from the stored
+    // order -- previously the due-date order persist() maintained --
+    // so the list looks exactly as it did before the upgrade.
+    {
+        QSet<int> seen;
+        bool valid = true;
+        for (const QVariant& v : m_items) {
+            const int so = sortOrderOf(v.toMap());
+            if (so == INT_MAX || seen.contains(so)) valid = false;
+            seen.insert(so);
+        }
+        if (!valid) {
+            for (int i = 0; i < m_items.size(); ++i) {
+                QVariantMap m = m_items[i].toMap();
+                m[QStringLiteral("sortOrder")] = i;
+                m_items[i] = m;
+            }
+            dirty = true;
+        }
+        // Display order is manual order even if a hand-edited file
+        // stored the rows scrambled with valid sortOrders.
+        std::stable_sort(m_items.begin(), m_items.end(),
+                         [](const QVariant& a, const QVariant& b) {
+                             return sortOrderOf(a.toMap())
+                                  < sortOrderOf(b.toMap());
+                         });
+    }
     // Custom smart lists, normalised like everything else: invalid
     // or duplicate entries dropped, a rule pointing at a vanished
     // list cleared (and a rule-less result dropped with it).
@@ -537,21 +590,14 @@ QString RemindersBackend::firstListId() const {
 }
 
 void RemindersBackend::persist() {
+    // Stored order IS the manual order. Due/title/priority sorting
+    // is a view concern (QML sortedRows); persist() must never
+    // re-sort by due again or every edit would silently undo a
+    // drag reorder.
     std::stable_sort(m_items.begin(), m_items.end(),
                      [](const QVariant& a, const QVariant& b) {
-                         const QVariantMap ma = a.toMap(), mb = b.toMap();
-                         const bool da = ma.value(QStringLiteral("done")).toBool();
-                         const bool db = mb.value(QStringLiteral("done")).toBool();
-                         if (da != db) return !da;
-                         const QString dueA = ma.value(QStringLiteral("due")).toString();
-                         const QString dueB = mb.value(QStringLiteral("due")).toString();
-                         if (dueA.isEmpty() != dueB.isEmpty()) return !dueA.isEmpty();
-                         if (dueA != dueB) return dueA < dueB;
-                         const int pa = ma.value(QStringLiteral("priority")).toInt();
-                         const int pb = mb.value(QStringLiteral("priority")).toInt();
-                         if (pa != pb) return pa > pb;
-                         return ma.value(QStringLiteral("created")).toString()
-                              < mb.value(QStringLiteral("created")).toString();
+                         return sortOrderOf(a.toMap())
+                              < sortOrderOf(b.toMap());
                      });
     const bool ok = saveList(QStringLiteral("reminders.json"), m_items)
                  && saveList(QStringLiteral("reminder-lists.json"), m_lists)
@@ -667,6 +713,7 @@ QString RemindersBackend::addItem(const QString& title, const QString& due,
         {QStringLiteral("location"), QString()},
         {QStringLiteral("tags"), QString()},
         {QStringLiteral("url"), QString()},
+        {QStringLiteral("sortOrder"), nextSortOrder(m_items)},
         {QStringLiteral("subtasks"), QVariantList{}}};
     persist();
     return m_error.isEmpty() ? id : QString();
@@ -814,8 +861,69 @@ void RemindersBackend::toggleDone(const QString& id) {
             break;
         }
     }
-    if (!spawn.isEmpty()) m_items.append(spawn);
+    if (!spawn.isEmpty()) {
+        // The copy inherits the parent's sortOrder; the next
+        // occurrence is a new reminder, so it appends at the end
+        // instead of colliding with the completed instance.
+        spawn[QStringLiteral("sortOrder")] = nextSortOrder(m_items);
+        m_items.append(spawn);
+    }
     persist();
+}
+
+bool RemindersBackend::reorderItem(const QString& id,
+                                   const QString& targetId,
+                                   bool placeAfter) {
+    int from = -1, target = -1;
+    for (int i = 0; i < m_items.size(); ++i) {
+        const QString itemId =
+            m_items[i].toMap().value(QStringLiteral("id")).toString();
+        if (itemId == id) from = i;
+        if (!targetId.isEmpty() && itemId == targetId) target = i;
+    }
+    if (from < 0 || (!targetId.isEmpty() && target < 0)) {
+        m_error = QStringLiteral("That reminder no longer exists.");
+        emit changed();
+        return false;
+    }
+    if (id == targetId) return true; // dropped onto itself
+    // Work in manual order (m_items is kept sorted by persist(),
+    // but sort defensively so a hand-edited file cannot skew it).
+    QVariantList ordered = m_items;
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const QVariant& a, const QVariant& b) {
+                         return sortOrderOf(a.toMap())
+                              < sortOrderOf(b.toMap());
+                     });
+    int src = -1, dst = -1;
+    for (int i = 0; i < ordered.size(); ++i) {
+        const QString itemId =
+            ordered[i].toMap().value(QStringLiteral("id")).toString();
+        if (itemId == id) src = i;
+        if (!targetId.isEmpty() && itemId == targetId) dst = i;
+    }
+    const QVariant moving = ordered.takeAt(src);
+    int insertAt;
+    if (targetId.isEmpty())
+        insertAt = placeAfter ? int(ordered.size()) : 0;
+    else {
+        if (dst > src) --dst; // removal shifted the target left
+        insertAt = placeAfter ? dst + 1 : dst;
+    }
+    ordered.insert(insertAt, moving);
+    bool same = ordered.size() == m_items.size();
+    for (int i = 0; same && i < ordered.size(); ++i)
+        same = ordered[i].toMap().value(QStringLiteral("id")).toString()
+            == m_items[i].toMap().value(QStringLiteral("id")).toString();
+    if (same) return true; // already in that slot: no write, no churn
+    for (int i = 0; i < ordered.size(); ++i) {
+        QVariantMap m = ordered[i].toMap();
+        m[QStringLiteral("sortOrder")] = i;
+        ordered[i] = m;
+    }
+    m_items = ordered;
+    persist();
+    return m_error.isEmpty();
 }
 void RemindersBackend::toggleFlag(const QString& id) {
     for (QVariant& v : m_items) {
