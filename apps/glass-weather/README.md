@@ -147,3 +147,26 @@ with no forecast copies nothing and says so. Formatting is pure in
 Verified: summary harness, placeorder harness, full build,
 qmllint, offscreen smoke (details in the change report). Live
 paste into another app in a real session still owed.
+
+Air Quality Map (Dec 19, 2026): the labelled "no map is drawn"
+stub is closed — the panel now shows a real OpenStreetMap tile map
+centred on the selected place, with an AQI-coloured marker and
+name/AQI chip, zoom in/out buttons (also View menu, double-click,
+and +/- when the map has keyboard focus; zoom persisted in
+places.json), and the required © OpenStreetMap contributors
+attribution. Layout math is pure in `src/maptiles.*` (Web Mercator,
+antimeridian wrap, pole clamp, invalid-input and non-PNG rejection)
+with a harness in `tests/` (`run-maptiles-test.sh`, 47 checks). The
+backend fetches only the visible tiles (max 4 at a time, identifying
+User-Agent, viewport clamped so it can never bulk-download), caches
+them on disk for 30 days under a 64 MB cap, keeps an expired tile on
+screen while refreshing it, and a tile that cannot be fetched
+(offline) leaves an honest gap with a note + Retry — never a fake
+map. The map is Accessible (place, coordinates, AQI, zoom) and the
+footer discloses the tile source/cache. Verified: maptiles (47) +
+placeorder (47) + summary (44) harnesses, full build, qmllint (only
+the pre-existing Theme.lineHeightBody5 warnings), and a 12 s
+offscreen smoke with a seeded Pune snapshot that live-fetched and
+cached the real z10 tiles (10/721/458 + 10/722/458, 256x256 PNGs)
+with only those pre-existing warnings in the log. Visual check +
+keyboard traversal in a real session still owed.
