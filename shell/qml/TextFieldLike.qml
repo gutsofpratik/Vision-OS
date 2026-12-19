@@ -178,9 +178,41 @@ Rectangle {
         input.cursorPosition = out.length
         root.applyingTransform = false
     }
+    // Settings > AutoFill & Passwords > AutoFill contact
+    // information: while on, a shell field ghost-completes a
+    // contact e-mail address (glass-contacts data via
+    // System.contactResults) when the word being typed is its
+    // prefix; Tab or Right-at-end accepts. Off = no lookup.
+    property string ghost: ""
+    function updateGhost() {
+        root.ghost = ""
+        if (!root.prefOn("autofill-contact", false)) return
+        if (input.cursorPosition !== input.text.length) return
+        var word = input.text.split(/\s+/).pop()
+        if (!word || word.length < 2) return
+        var hits = System.contactResults(word, 5)
+        for (var i = 0; i < hits.length; ++i) {
+            var email = hits[i].email || ""
+            if (email.length > word.length
+                    && email.toLowerCase().indexOf(
+                           word.toLowerCase()) === 0) {
+                root.ghost = email.substring(word.length)
+                return
+            }
+        }
+    }
+    function acceptGhost() {
+        if (root.ghost.length === 0) return false
+        input.text = input.text + root.ghost
+        input.cursorPosition = input.text.length
+        root.ghost = ""
+        return true
+    }
     TextInput { id: input; clip: true; color: Theme.text
         onTextChanged: { root.applyTextOptions()
-                         root.noteTypingFeedback() }
+                         root.noteTypingFeedback()
+                         root.updateGhost() }
+        onCursorPositionChanged: root.updateGhost()
         anchors.left: root.showIcon ? glyph.right : parent.left
         anchors.leftMargin: root.showIcon ? 9 : 16
         anchors.right: parent.right; anchors.rightMargin: 16
@@ -197,7 +229,10 @@ Rectangle {
             if (root.gridArrows) {
                 root.arrowPressed(-1, 0); event.accepted = true } }
         Keys.onRightPressed: event => {
-            if (root.gridArrows) {
+            if (input.cursorPosition === input.text.length
+                    && root.acceptGhost())
+                event.accepted = true
+            else if (root.gridArrows) {
                 root.arrowPressed(1, 0); event.accepted = true } }
         // Return/Enter: TextInput.accepted above covers both keys.
         Keys.onPressed: event => {
@@ -220,11 +255,17 @@ Rectangle {
         Keys.onEscapePressed: event => {
             root.escapePressed(); event.accepted = true }
         Keys.onTabPressed: event => {
-            if (Theme.keyboardNavigation) {
+            if (root.acceptGhost()) event.accepted = true
+            else if (Theme.keyboardNavigation) {
                 root.tabNavigate(1); event.accepted = true } }
         Keys.onBacktabPressed: event => {
             if (Theme.keyboardNavigation) {
                 root.tabNavigate(-1); event.accepted = true } } }
+    Text { x: input.x + input.contentWidth + 1
+        anchors.verticalCenter: parent.verticalCenter
+        text: root.ghost; color: Theme.muted; opacity: 0.75
+        font.family: Theme.font; font.pixelSize: 16
+        visible: root.ghost.length > 0 }
     Text { anchors.left: input.left; anchors.right: parent.right
         anchors.rightMargin: 16; elide: Text.ElideRight
         anchors.verticalCenter: parent.verticalCenter
