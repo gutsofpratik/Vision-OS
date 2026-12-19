@@ -5,7 +5,7 @@ pkgver=0.1.0
 pkgrel=2
 pkgdesc="Vision OS Podcasts: Subscribe to podcast RSS feeds and browse episodes"
 arch=('x86_64')
-url="https://trykrafto.xyz"
+url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 depends=('glass-ui' 'qt6-base' 'qt6-declarative'
          'xdg-utils')  # openUrl: open episode links externally
