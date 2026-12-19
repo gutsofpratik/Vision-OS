@@ -99,7 +99,8 @@ class PhotosBackend : public QObject {
     // People & Pets: people the user named and tagged by hand
     // (src/people.*) -- no face/pet recognition exists, nothing
     // is scanned or uploaded. Each map {id, name, count,
-    // missingCount, cover, paths}: count/paths cover only tagged
+    // missingCount, cover, coverChosen, paths}: count/paths cover
+    // only tagged
     // photos still in the library; missingCount is tagged paths
     // no longer in it (trashed/moved -- the tag is kept, so
     // restoring the file brings the photo back). Persisted as
@@ -186,6 +187,15 @@ public:
                                   const QString& name);
     // Remove the person and their tags; photo files untouched.
     Q_INVOKABLE bool removePerson(const QString& id);
+    // Merge `mergeId` into `keepId`: keeper name/id stay, tags
+    // union, merged record removed, photo files untouched.
+    // Status states moved vs already-tagged counts.
+    Q_INVOKABLE bool mergePeople(const QString& keepId,
+                                 const QString& mergeId);
+    // Choose the person's cover photo ("" clears the choice back
+    // to first live tag). The photo must be tagged with them.
+    Q_INVOKABLE bool setPersonCover(const QString& id,
+                                    const QString& path);
     // Tag/untag a batch. Only photos in the library can be
     // tagged; the rest count as `missing`, never claimed. Each
     // returns {changed, unchanged, missing} and reports the same
