@@ -17,6 +17,9 @@ license=('GPL-3.0-only')
 # breeze-icons: index.theme Inherits=MacTahoe,hicolor,breeze (load-bearing)
 depends=('hicolor-icon-theme' 'breeze-icons')
 optdepends=('gtk-update-icon-cache: icon cache updates')
+# Data/metapackage: no ELF to strip; scanning thousands of
+# icon files for strip candidates only slows makepkg.
+options=('!strip')
 source=('git+https://github.com/vinceliuice/MacTahoe-icon-theme.git#commit=839848b9a8a38a92a6936e30c4abe35cc6f2546d')
 sha256sums=('SKIP')
 makedepends=('git')

@@ -10,9 +10,9 @@ name: Validate workflows, packaging and profile
 on:
   push:
     branches: [main]
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html']
   pull_request:
-    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop']
+    paths: ['.github/workflows/**', 'packaging/**', 'profile/**', 'apps/**/data/*.desktop', 'shell/data/*.desktop', 'site/index.html']
   workflow_dispatch:
 
 permissions:
@@ -256,6 +256,12 @@ jobs:
                       errors.append(f'{f}: MimeType must end with ;')
                   if not re.search(r'%[fFuU]', kv.get('Exec', '')):
                       errors.append(f'{f}: MimeType handler Exec takes no %f/%F/%u/%U')
+          # Pages landing ships with the pacman repo; a missing or
+          # stale-branded index.html would publish silently.
+          if not os.path.isfile('site/index.html'):
+              errors.append('site/index.html missing (Pages landing)')
+          elif 'trykrafto' in open('site/index.html').read():
+              errors.append('site/index.html: stale trykrafto reference')
           if errors:
               for e in errors:
                   print(f'::error::{e}')

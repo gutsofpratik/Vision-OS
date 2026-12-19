@@ -14,6 +14,15 @@ on:
       - '.github/workflows/iso-release.yml'
       - '.github/workflows/validate.yml'
       - 'build.sh'
+      # Profile inputs packages.yml never reads (only
+      # profile/packages.x86_64 feeds the shipped-set guard):
+      # airootfs/bootloader/profiledef edits are validate+ISO work,
+      # not a 26-package rebuild.
+      - 'profile/airootfs/**'
+      - 'profile/efiboot/**'
+      - 'profile/syslinux/**'
+      - 'profile/profiledef.sh'
+      - 'profile/pacman.conf'
   workflow_dispatch:
 concurrency:
   group: packages-main
@@ -43,6 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 1
           # Neither job pushes git; do not leave a write token in the
           # workspace that builder-owned build steps can read.
           persist-credentials: false
@@ -66,6 +76,19 @@ jobs:
       # Pages > GitHub Actions (done); the enablement call always
       # failed here and only masked where a Pages problem surfaces.
       # Build needs no pages:write; deploy holds it.
+      - name: Cache pacman packages, ccache and sources
+        # Every run used to re-download the full Qt/KWin dep tree and
+        # recompile 26 packages cold. Pacman reuses cached .pkg files
+        # only when the version still matches, ccache keyed on source
+        # content, SRCDEST keeps the icon-theme git clone.
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            /var/cache/pacman/pkg
+            /tmp/ccache
+            /tmp/srcdest
+          key: vision-build-${{ github.run_id }}
+          restore-keys: vision-build-
       - name: Install build deps
         shell: bash
         run: |
@@ -73,42 +96,60 @@ jobs:
           # first or -Syu dies on signature verification. --needed skips
           # reinstalling deps the image already carries.
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --needed --noconfirm base-devel git cmake ninja qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python openssl qtkeychain-qt6 libepoxy
+          pacman -Syu --needed --noconfirm base-devel git cmake ninja ccache qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python openssl qtkeychain-qt6 libepoxy
       - name: Build packages
         id: buildpkgs
         shell: bash
         run: |
           useradd -m builder || true
           chown -R builder:builder "$GITHUB_WORKSPACE"
-          mkdir -p repo/x86_64
-          sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
-          built=0; failed=""; seen=""
+          mkdir -p repo/x86_64 /tmp/ccache /tmp/srcdest /tmp/build-logs /tmp/build-status
+          chown -R builder:builder /tmp/ccache /tmp/srcdest
+          # ccache on, debug packages off, zstd level 19 multi-thread:
+          # smaller downloads for clients, cache makes rebuilds cheap.
+          sed -i "s/ debug/ !debug/; s/!ccache/ccache/" /etc/makepkg.conf || true
+          sed -i "s/^COMPRESSZST=.*/COMPRESSZST=(zstd -c -T0 -19 -q -)/" /etc/makepkg.conf || true
+          export MAKEFLAGS="-j2" CMAKE_BUILD_PARALLEL_LEVEL=2
+          export CCACHE_DIR=/tmp/ccache CCACHE_MAXSIZE=2G CCACHE_COMPRESS=1
+          export SRCDEST=/tmp/srcdest
+          built=0; failed=""
           VER="0.1.0.${{ github.run_number }}.${{ github.run_attempt }}"
           sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" packaging/*/PKGBUILD
           echo "version=$VER"
           echo "version=$VER" >> "$GITHUB_OUTPUT"
-          # glass-ui first + install it: every app find_package(GlassUI).
-          # SHIPPED comes from job env (guarded against the ISO profile).
-          # pkgver must land in EVERY shipped PKGBUILD, not just glass-ui:
-          # one package left at 0.1.0 would never upgrade on clients.
           for name in $SHIPPED; do
             grep -q "^pkgver=$VER\$" "packaging/$name/PKGBUILD" && grep -q "^pkgrel=1\$" "packaging/$name/PKGBUILD" \
               || { echo "::error::pkgver/pkgrel sed did not apply to packaging/$name/PKGBUILD"; exit 1; }
           done
-          for name in $SHIPPED; do d="packaging/$name/";
-            if [ ! -f "$d/PKGBUILD" ]; then echo "::warning::missing PKGBUILD: $d"; failed="$failed $name(missing)"; continue; fi
-            case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
-            echo "== $d"
-            if (cd "$d" && su builder -c 'exec makepkg -f --noconfirm --nodeps'); then
+          # glass-ui first + install it: every app find_package(GlassUI).
+          # The other 25 are independent: build 2-wide (x -j2 = the
+          # runner's 4 vCPU) instead of serially. Per-package logs are
+          # printed only on failure; status files aggregate results.
+          build_one() {
+            local name="$1" d="packaging/$1"
+            if [ ! -f "$d/PKGBUILD" ]; then echo missing > "/tmp/build-status/$name"; return 0; fi
+            if (cd "$d" && su builder -c 'exec makepkg -f --noconfirm --nodeps') > "/tmp/build-logs/$name.log" 2>&1; then
               rm -f "$d"/*-debug-*.pkg.tar.*
-              if cp "$d"/*.pkg.tar.* repo/x86_64/; then built=$((built+1)); else failed="$failed $d(copy)"; fi
-              # A failed glass-ui install dooms every app build; record it
-              # explicitly instead of letting it surface as 20 app failures.
-              case "$d" in *glass-ui*) pacman -U --noconfirm "$d"/*.pkg.tar.* || failed="$failed glass-ui(install)";; esac
+              if cp "$d"/*.pkg.tar.* repo/x86_64/; then echo ok > "/tmp/build-status/$name";
+              else echo copy > "/tmp/build-status/$name"; fi
             else
-              echo "::warning::build failed: $d"; failed="$failed $d"
+              echo fail > "/tmp/build-status/$name"
             fi
+          }
+          export -f build_one
+          build_one glass-ui
+          if [ "$(cat /tmp/build-status/glass-ui)" = ok ]; then
+            pacman -U --noconfirm packaging/glass-ui/*.pkg.tar.* \
+              || echo install > /tmp/build-status/glass-ui
+          fi
+          printf '%s\n' $SHIPPED | grep -vx glass-ui \
+            | xargs -P 2 -n 1 bash -c 'build_one "$@"' _
+          for name in $SHIPPED; do
+            st=$(cat "/tmp/build-status/$name" 2>/dev/null || echo lost)
+            if [ "$st" = ok ]; then built=$((built+1)); echo "ok $name";
+            else failed="$failed $name($st)"; echo "::group::build log $name"; cat "/tmp/build-logs/$name.log" 2>/dev/null; echo "::endgroup::"; fi
           done
+          ccache --show-stats 2>/dev/null | head -5 || true
           set -- $SHIPPED; expected=$#
           echo "built=$built expected=$expected failed:$failed"
           [ "$built" -eq "$expected" ] || { echo "::error::built $built of $expected packages"; exit 1; }
@@ -162,9 +203,9 @@ jobs:
     env:
       SHIPPED: "glass-ui glass-icon-theme glass-shell kwin-effect-glass glass-apps glass-installer glass-about glass-archive glass-calculator glass-calendar glass-camera glass-clock glass-disks glass-files glass-monitor glass-music glass-notes glass-photos glass-reminders glass-screenshot glass-settings glass-store glass-terminal glass-text glass-translate glass-weather"
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
+      # No checkout: this job runs no repo code and reads no repo
+      # files, only the built artifact. Skipping it also keeps any
+      # workspace content away from the write token.
       - name: Download built repo
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:

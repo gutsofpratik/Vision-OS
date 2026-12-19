@@ -4,6 +4,7 @@ pkgbase = glass-icon-theme
 	pkgrel = 6
 	url = https://github.com/vinceliuice/MacTahoe-icon-theme
 	arch = any
+	options = !strip
 	license = GPL-3.0-only
 	makedepends = git
 	depends = hicolor-icon-theme

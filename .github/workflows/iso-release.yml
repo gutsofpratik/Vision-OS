@@ -189,13 +189,25 @@ jobs:
           done
           echo "shipped set ok: $(echo $SHIPPED | wc -w) packages"
 
+      - name: Cache pacman packages, ccache and sources
+        # Same cache as packages.yml (shared restore prefix): an ISO
+        # build right after a packages run reuses its dep downloads
+        # and compiled objects instead of starting cold.
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            /var/cache/pacman/pkg
+            /tmp/ccache
+            /tmp/srcdest
+          key: vision-build-${{ github.run_id }}
+          restore-keys: vision-build-
       - name: Install build deps
         shell: bash
         run: |
           # Refresh keyring first: a stale archlinux:latest image can
           # fail -Syu on packager-key signature verification.
           pacman -Sy --noconfirm archlinux-keyring
-          pacman -Syu --needed --noconfirm archiso base-devel git cmake ninja \
+          pacman -Syu --needed --noconfirm archiso base-devel git cmake ninja ccache \
             qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin \
             layer-shell-qt extra-cmake-modules kconfig kcoreaddons \
             vulkan-headers pam zlib openssl qtkeychain-qt6 python libepoxy
@@ -211,25 +223,41 @@ jobs:
         run: |
           useradd -m builder || true
           chown -R builder:builder "$GITHUB_WORKSPACE"
-          mkdir -p repo/glassos
-          sed -i "s/ debug/ !debug/" /etc/makepkg.conf || true
-          built=0; failed=""; seen=""
-          # glass-ui first + install it: every app find_package(GlassUI).
-          # SHIPPED comes from job env (guarded against the ISO profile).
-          for name in $SHIPPED; do d="packaging/$name/";
-            # A missing PKGBUILD is a failure, not a skip: silently skipping
-            # it let the fallback below fetch a stale package for a release.
-            if [ ! -f "$d/PKGBUILD" ]; then echo "::warning::missing PKGBUILD: $d"; failed="$failed $name(missing)"; continue; fi
-            case " $seen " in *" $d "*) continue;; esac; seen="$seen $d"
-            echo "== $d"
-            if (cd "$d" && su builder -c 'exec makepkg -f --noconfirm --nodeps'); then
+          mkdir -p repo/glassos /tmp/ccache /tmp/srcdest /tmp/build-logs /tmp/build-status
+          chown -R builder:builder /tmp/ccache /tmp/srcdest
+          sed -i "s/ debug/ !debug/; s/!ccache/ccache/" /etc/makepkg.conf || true
+          sed -i "s/^COMPRESSZST=.*/COMPRESSZST=(zstd -c -T0 -19 -q -)/" /etc/makepkg.conf || true
+          export MAKEFLAGS="-j2" CMAKE_BUILD_PARALLEL_LEVEL=2
+          export CCACHE_DIR=/tmp/ccache CCACHE_MAXSIZE=2G CCACHE_COMPRESS=1
+          export SRCDEST=/tmp/srcdest
+          built=0; failed=""
+          # glass-ui first + install it (every app find_package(GlassUI));
+          # the other 25 build 2-wide x -j2 instead of serially.
+          build_one() {
+            local name="$1" d="packaging/$1"
+            if [ ! -f "$d/PKGBUILD" ]; then echo missing > "/tmp/build-status/$name"; return 0; fi
+            if (cd "$d" && su builder -c 'exec makepkg -f --noconfirm --nodeps') > "/tmp/build-logs/$name.log" 2>&1; then
               rm -f "$d"/*-debug-*.pkg.tar.*
-              if cp "$d"/*.pkg.tar.* repo/glassos/; then built=$((built+1)); else failed="$failed $d(copy)"; fi
-              case "$d" in *glass-ui*) pacman -U --noconfirm "$d"/*.pkg.tar.* || failed="$failed glass-ui(install)";; esac
+              if cp "$d"/*.pkg.tar.* repo/glassos/; then echo ok > "/tmp/build-status/$name";
+              else echo copy > "/tmp/build-status/$name"; fi
             else
-              echo "::warning::build failed: $d"; failed="$failed $d"
+              echo fail > "/tmp/build-status/$name"
             fi
+          }
+          export -f build_one
+          build_one glass-ui
+          if [ "$(cat /tmp/build-status/glass-ui)" = ok ]; then
+            pacman -U --noconfirm packaging/glass-ui/*.pkg.tar.* \
+              || echo install > /tmp/build-status/glass-ui
+          fi
+          printf '%s\n' $SHIPPED | grep -vx glass-ui \
+            | xargs -P 2 -n 1 bash -c 'build_one "$@"' _
+          for name in $SHIPPED; do
+            st=$(cat "/tmp/build-status/$name" 2>/dev/null || echo lost)
+            if [ "$st" = ok ]; then built=$((built+1)); echo "ok $name";
+            else failed="$failed $name($st)"; echo "::group::build log $name"; cat "/tmp/build-logs/$name.log" 2>/dev/null; echo "::endgroup::"; fi
           done
+          ccache --show-stats 2>/dev/null | head -5 || true
           set -- $SHIPPED; expected=$#
           echo "built=$built expected=$expected failed:$failed"
           # A tagged/release ISO must never silently ship stale fallback
@@ -358,7 +386,7 @@ jobs:
             ${{ steps.iso.outputs.sha }}
           if-no-files-found: error
           compression-level: 0
-          retention-days: 30
+          retention-days: 3  # release asset is permanent; artifact is a duplicate
 
       - name: Check release has no ISO yet
         id: existing

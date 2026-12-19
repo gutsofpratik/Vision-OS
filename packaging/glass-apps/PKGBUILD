@@ -4,7 +4,7 @@
 # 17 eliminated apps removed from depends (source archived, not shipped).
 pkgname=glass-apps
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Vision OS first-party apps (metapackage)"
 arch=('any')
 url="https://openhorizonlab.org"
@@ -18,6 +18,9 @@ depends=('glass-shell' 'glass-ui' 'kwin-effect-glass' 'glass-icon-theme'
   'glass-translate'
   'glass-weather'
   'glass-disks' 'glass-about')
+# Data/metapackage: no ELF to strip; scanning thousands of
+# icon files for strip candidates only slows makepkg.
+options=('!strip')
 source=()
 sha256sums=()
 package() {
