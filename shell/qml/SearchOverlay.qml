@@ -224,7 +224,15 @@ Window {
                 out.push(win.appRow(win.appEntries[i]))
             return out
         }
-        var scored = []
+        // Score buckets (100/95/80/70/60/50 are the only
+        // scores): allocating {score,row} for every match and
+        // localeCompare-sorting all of them to keep `limit`
+        // rows was the per-keystroke cost on broad queries.
+        // Bucket by score, sort only until the limit fills,
+        // build rows only for survivors. Tie order inside a
+        // bucket stays label localeCompare, as before.
+        var buckets = { 100: [], 95: [], 80: [], 70: [],
+                        60: [], 50: [] }
         // Hoisted out of the per-app loop: alias lookup and the
         // multi-word split were redone for every installed app on
         // every keystroke.
@@ -250,12 +258,17 @@ Window {
                     if (hay.indexOf(parts[p]) < 0) all = false
                 if (all) score = 70
             }
-            if (score > 0) scored.push({ score: score, row: win.appRow(a) })
+            if (score > 0) buckets[score].push(a)
         }
-        scored.sort(function(x, y) {
-            return y.score - x.score || x.row.label.localeCompare(y.row.label)
-        })
-        for (i = 0; i < Math.min(limit, scored.length); ++i) out.push(scored[i].row)
+        var order = [100, 95, 80, 70, 60, 50]
+        for (var b = 0; b < order.length && out.length < limit; ++b) {
+            var bucket = buckets[order[b]]
+            if (bucket.length === 0) continue
+            bucket.sort(function(x, y) {
+                return x.name.localeCompare(y.name) })
+            for (i = 0; i < bucket.length && out.length < limit; ++i)
+                out.push(win.appRow(bucket[i]))
+        }
         return out
     }
     property string _historyRaw: "\u0000"
@@ -635,6 +648,10 @@ Window {
         }
         return out
     }
+    function appendAll(out, rows) {
+        for (var i = 0; i < rows.length; ++i) out.push(rows[i])
+        return out
+    }
     function rebuild() {
         var q = field.text.trim(), t = q.toLowerCase()
         win.mode = ""; win.term = t
@@ -659,33 +676,37 @@ Window {
             else if (prefix === "f") { win.mode = "files"; out = win.fileResults(win.term, 12) }
             else {
                 win.mode = "controls"
-                out = win.settingsResults(win.term, 9)
-                      .concat(win.actionResults(win.term, 7, true))
+                out = win.appendAll(win.settingsResults(win.term, 9),
+                                    win.actionResults(win.term, 7, true))
             }
         } else if (t === "emoji" || t === "symbol") {
             out = win.emojiResults(t, 12)
         } else if (t === "") {
-            out = win.historyResults("", 4)
-                  .concat(win.appResults("", 9))
+            out = win.appendAll(win.historyResults("", 4),
+                                win.appResults("", 9))
         } else {
             if ((/^[0-9]/.test(t) || t.charAt(0) === "(" || t.charAt(0) === ".")
                     && /[+\-*/%^]/.test(t)) {
                 var crow = win.calcRow(q)
                 if (crow) out.push(crow)
             }
-            out = out.concat(win.emojiResults(t, 3))
-                     .concat(win.settingsResults(t, 3))
-                     .concat(win.appResults(t, 6))
-                     .concat(win.actionResults(t, 3, false))
-            if (t.length >= 2) out = out.concat(win.fileResults(t, 4))
-                .concat(win.calendarResults(t, 3))
-                .concat(win.contactResults(t, 3))
-                .concat(win.dictionaryResults(t, 2))
-                .concat(win.mailMessageResults(t, 3))
-                .concat(win.clipboardResults(t, 3))
-                .concat(win.historyResults(t, 2))
-            out = out.concat(win.relatedResults(t, out, 3))
-                     .concat(win.webResults(q, t))
+            // Push into one array: the concat chain copied the
+            // growing result list ~12 times per keystroke.
+            win.appendAll(out, win.emojiResults(t, 3))
+            win.appendAll(out, win.settingsResults(t, 3))
+            win.appendAll(out, win.appResults(t, 6))
+            win.appendAll(out, win.actionResults(t, 3, false))
+            if (t.length >= 2) {
+                win.appendAll(out, win.fileResults(t, 4))
+                win.appendAll(out, win.calendarResults(t, 3))
+                win.appendAll(out, win.contactResults(t, 3))
+                win.appendAll(out, win.dictionaryResults(t, 2))
+                win.appendAll(out, win.mailMessageResults(t, 3))
+                win.appendAll(out, win.clipboardResults(t, 3))
+                win.appendAll(out, win.historyResults(t, 2))
+            }
+            win.appendAll(out, win.relatedResults(t, out, 3))
+            win.appendAll(out, win.webResults(q, t))
         }
         win.rebuilding = true
         win.results = out

@@ -229,7 +229,7 @@ Item {
         radius: Theme.sliderTrack / 2
         // Disabled fill is muted grey, still distinct from the
         // Theme.off track (disabledFill would match it).
-        color: slider.enabled ? Theme.accentFill : Theme.muted
+        color: slider.enabled ? Theme.accent : Theme.muted
     }
     // Detent ticks (positions set imperatively in _syncDetents:
     // delegate bindings to outer ids are the Qt 6.4 unbound-inline
@@ -417,11 +417,9 @@ Item {
         else if (event.key === Qt.Key_PageDown)
             handled = slider._setValue(slider.value - slider._step * 10, false)
         else if (event.key === Qt.Key_Home)
-            // Home/End are min/max (Qt control grammar), not
-            // from/to: a reversed range inverted them.
-            handled = slider._setValue(slider._lo, false)
+            handled = slider._setValue(slider.from, false)
         else if (event.key === Qt.Key_End)
-            handled = slider._setValue(slider._hi, false)
+            handled = slider._setValue(slider.to, false)
         else
             return
         if (handled) event.accepted = true

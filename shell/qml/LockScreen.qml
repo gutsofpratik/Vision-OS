@@ -175,7 +175,7 @@ Window {
         win.topNotifs = win.notifBuffer
     }
     Connections { target: Notifications
-                  function onItemsChanged() { win.refreshNotifs() } }
+                  function onItemsChanged() { if (ShellState.locked) win.refreshNotifs() } }
     // Caps Lock LED polling runs only while locked; the state
     // is refreshed immediately on lock (System.setCapsLockPolling).
     Connections { target: ShellState
@@ -243,7 +243,10 @@ Window {
         // now exist only in the styles that paint them.
         Loader {
             id: artLoader
-            active: win.saverStyle !== "Clock"
+            // Visible gate: unlocked, this allocated an
+            // oversized Canvas FBO and painted the whole scene
+            // at shell startup for a surface nobody sees.
+            active: win.visible && win.saverStyle !== "Clock"
                      && (win.saverStyle === "Glass Drift"
                          || wpImage.status !== Image.Ready
                          || win.wpFill === "fit"
@@ -362,7 +365,13 @@ Window {
         // Chosen picture over the ribbons (see header comment).
         AnimatedImage { id: wpImage; anchors.fill: parent
             asynchronous: true; cache: false
-            playing: Theme.autoPlayAnimated
+            // Playing gate + display-size decode (Wallpaper's
+            // pattern): unlocked, an animated picture decoded
+            // frames forever invisibly, and a still was held
+            // at native resolution instead of display size.
+            playing: Theme.autoPlayAnimated && win.visible
+            sourceSize.width: win.width
+            sourceSize.height: win.height
             source: win.wpSource
             visible: status === Image.Ready
                      && win.saverStyle !== "Glass Drift"

@@ -421,6 +421,24 @@ Window {
         icon: win.qaIconDir !== "" && Apps.dock.length === 0
             ? win.qaIconDir + "/apps/scalable/view-app-grid.svg"
             : Apps.resolveIconName("org.glassos.Launchpad") })
+    // Running state lives outside the entries array: baking
+    // it in meant any app start/quit handed the Repeater a
+    // fresh model identity and recreated every cell delegate
+    // (icons re-decoded) -- the launchpadEntry comment above
+    // fixed this for launcherOpen, running was left. Delegates
+    // read runningNow from this map; only its binding flips.
+    readonly property var runningExecs: {
+        var map = {}
+        var dock = Apps.dock
+        for (var i = 0; i < dock.length; ++i)
+            if (dock[i].running)
+                map[dock[i].exec || dock[i].name] = true
+        if (dock.length === 0 && win.qaIconDir !== "")
+            map["Files"] = true // QA fixture pinned set
+        return map
+    }
+    property var _entriesCache: []
+    property string _entriesSig: "\u0000"
     readonly property var entries: {
         var base = Apps.dock.length > 0 ? Apps.dock
             : (win.qaIconDir !== "" ? win.qaPinned.map(function(p) {
@@ -428,8 +446,20 @@ Window {
                             running: p.name === "Files",
                             icon: win.qaIconDir + "/" + p.icon } })
                : [])
+        // Signature over identity fields only (running is
+        // excluded on purpose, see runningExecs): identical
+        // dock = same array identity = delegates survive.
+        var sig = win.launchpadEntry.icon
+        for (var i = 0; i < base.length; ++i)
+            sig += "\u0001" + base[i].name + "\u0002"
+                + (base[i].exec || "") + "\u0002"
+                + (base[i].icon || "") + "\u0002"
+                + (base[i].recent ? "1" : "0")
+        if (sig === win._entriesSig) return win._entriesCache
         var out = base.slice()
         out.splice(Math.min(1, out.length), 0, win.launchpadEntry)
+        win._entriesSig = sig
+        win._entriesCache = out
         return out
     }
     // Magnification constants, computed once per size/amount
@@ -686,7 +716,9 @@ Window {
                     readonly property bool runningNow:
                         cell.modelData.exec === "glass-launcher"
                             ? ShellState.launcherOpen
-                            : cell.modelData.running === true
+                            : win.runningExecs[cell.modelData.exec
+                                               || cell.modelData.name]
+                              === true
                     Accessible.description: cell.runningNow
                         ? qsTr("Running. Press to open.")
                         : qsTr("Not running. Press to open.")

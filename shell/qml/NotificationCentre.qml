@@ -42,10 +42,25 @@ Window {
     // every arrival while the centre is closed is invisible
     // work; mark dirty and rebuild once on open instead.
     property bool groupsDirty: false
+    // Coalesce rebuilds: dismissGroup/clearAll emit
+    // itemsChanged per removed item, and each rebuild hands
+    // the Repeaters a fresh array (every card delegate
+    // recreated) -- clearing N items was N full rebuilds.
+    // One callLater collapse per event-loop turn; the open
+    // path below still rebuilds synchronously when dirty.
+    property bool rebuildQueued: false
+    function queueRebuild() {
+        if (win.rebuildQueued) return
+        win.rebuildQueued = true
+        Qt.callLater(function() {
+            win.rebuildQueued = false
+            if (win.open) { win.rebuild(); win.trackRects() }
+            else win.groupsDirty = true
+        })
+    }
     Connections { target: Notifications
                   function onItemsChanged() {
-                      if (win.open) { win.rebuild()
-                                      win.trackRects() }
+                      if (win.open) win.queueRebuild()
                       else win.groupsDirty = true } }
 
     // Per-card refraction: publish floating card rects so the

@@ -772,6 +772,9 @@ Window {
                     // Sound card: same, plus round AirPlay button right.
                     Rectangle { id: soundCard; width: parent.width; height: 74
                         property bool glassPill: true
+                        // Mirror button nests a pill inside this
+                        // card; Theme.glassRects must descend.
+                        property bool glassPillContainer: true
                         radius: Theme.radiusControlCard; color: Theme.card
                         border.color: Theme.hairline; border.width: 1
                         opacity: win.stages[3]

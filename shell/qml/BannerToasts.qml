@@ -37,12 +37,17 @@ Window {
 
     ListModel { id: bannerModel }
     property bool bannersReady: false
+    // Cached count: Notifications.banners rebuilds every
+    // banner map (with date formatting) in C++ per read, and
+    // the rect timer + publish path read .length per tick.
+    property int bannerCount: 0
 
     // Diff Notifications.banners into bannerModel by id: remove gone,
     // insert new at their stack position, refresh changed in place.
     // Existing delegates (and their entry state) survive untouched.
     function syncBanners() {
         var incoming = Notifications.banners
+        win.bannerCount = incoming.length
         var i, j
         // Id set first: the removal pass was O(model x incoming)
         // with a ListModel.get() per comparison.
@@ -93,7 +98,7 @@ Window {
         if (!toastList) return // signal can precede delegate creation
         var out = Theme.glassRects(toastList, 22)
         ShellPrefs.publishGlassRects("banners", out,
-                                     Notifications.banners.length > 0)
+                                     win.bannerCount > 0)
     }
     property int rectTrackTicks: 0
     function trackRects() { win.rectTrackTicks = Theme.rectTrackTicks
@@ -105,14 +110,14 @@ Window {
     Timer { id: rectTimer; interval: Theme.rectTrackMs; repeat: true
             onTriggered: { win.publishRects()
                            if (--win.rectTrackTicks <= 0) { stop()
-                               if (Notifications.banners.length === 0)
+                               if (win.bannerCount === 0)
                                    ShellPrefs.publishGlassRects(
                                        "banners", []) } } }
     onHeightChanged: win.trackRects()
     Component.onCompleted: { win.syncBanners(); win.bannersReady = true }
     // Keep the surface mapped for the last banner's exit transition.
     Timer { id: hideTimer; interval: 300
-            onTriggered: if (Notifications.banners.length === 0)
+            onTriggered: if (win.bannerCount === 0)
                              win.surfaceVisible = false }
 
     ListView { id: toastList

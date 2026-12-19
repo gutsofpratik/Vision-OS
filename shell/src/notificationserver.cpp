@@ -15,6 +15,12 @@
 #include <QClipboard>
 #include <QGuiApplication>
 #include <memory>
+#include <cstring>
+#ifdef __linux__
+#include <dirent.h>
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 // org.freedesktop.Notifications adaptor (spec 1.2 surface we implement).
 class NotificationAdaptor : public QDBusAbstractAdaptor {
@@ -1106,6 +1112,11 @@ void NotificationServer::setSharingActive(bool active) {
     if (!active) releaseHeld(false, false, true);
 }
 static bool screencastNodePresent(const QByteArray& pwDump) {
+    // Byte prefilter: pw-dump is the whole PipeWire graph and
+    // this runs every 5 s; without a video-output node anywhere
+    // in it there is nothing to parse (media.class must equal
+    // this exact string for a node to count below).
+    if (!pwDump.contains("Stream/Output/Video")) return false;
     // PipeWire producer node from the compositor/portal. Camera
     // and virtual-camera producers share the media class, so the
     // name must also say screencast/kwin/portal.
@@ -1160,22 +1171,55 @@ static bool mirroredOutputsPresent(const QByteArray& kscreenJson) {
 static bool remoteDesktopServerRunning() {
     // wayvnc / gnome-remote-desktop: the servers Settings >
     // Sharing starts. comm is truncated to 15 chars by the kernel.
-    const QDir proc(QStringLiteral("/proc"));
-    for (const QString& entry : proc.entryList(
-             QDir::Dirs | QDir::NoDotAndDotDot)) {
-        bool numeric = false;
-        entry.toInt(&numeric);
-        if (!numeric) continue;
-        QFile comm(proc.filePath(entry + QStringLiteral("/comm")));
-        if (!comm.open(QIODevice::ReadOnly)) continue;
-        const QString name =
-            QString::fromUtf8(comm.readAll()).trimmed();
-        if (name == QLatin1String("wayvnc")
-                || name.startsWith(
-                       QLatin1String("gnome-remote-de")))
-            return true;
+    // POSIX scan with a stack buffer: this runs on every 5 s
+    // sharing probe, and the QDir/QFile/QString form allocated
+    // per pid (the pattern appsmodel's Dock scan already shed).
+#ifdef __linux__
+    DIR* proc = ::opendir("/proc");
+    if (!proc) return false;
+    bool found = false;
+    while (const dirent* e = ::readdir(proc)) {
+        if (e->d_name[0] < '0' || e->d_name[0] > '9') continue;
+        char path[64];
+        const int len = std::snprintf(path, sizeof(path),
+                                      "/proc/%s/comm", e->d_name);
+        if (len < 0 || len >= int(sizeof(path))) continue;
+        const int fd = ::open(path, O_RDONLY | O_CLOEXEC);
+        if (fd < 0) continue;
+        char buf[32];
+        ssize_t n = ::read(fd, buf, sizeof(buf) - 1);
+        ::close(fd);
+        if (n <= 0) continue;
+        while (n > 0 && (buf[n - 1] == '\n' || buf[n - 1] == ' '))
+            --n;
+        buf[n] = '\0';
+        if (std::strcmp(buf, "wayvnc") == 0
+                || std::strncmp(buf, "gnome-remote-de", 15) == 0) {
+            found = true;
+            break;
+        }
     }
+    ::closedir(proc);
+    return found;
+#else
     return false;
+#endif
+}
+// Probe-tool presence, re-probed every 10 min: a missing
+// pw-dump/kscreen-doctor spawn-failed every 5 s forever
+// (nmcli's absence cache in systemcontroller is the model).
+static bool sharingToolPresent(const char* tool) {
+    static qint64 probedAtMs = 0;
+    static bool pwPresent = false, ksPresent = false;
+    const qint64 now = QDateTime::currentMSecsSinceEpoch();
+    if (now - probedAtMs >= 600000 || probedAtMs == 0) {
+        probedAtMs = now;
+        pwPresent = !QStandardPaths::findExecutable(
+                         QStringLiteral("pw-dump")).isEmpty();
+        ksPresent = !QStandardPaths::findExecutable(
+                         QStringLiteral("kscreen-doctor")).isEmpty();
+    }
+    return std::strcmp(tool, "pw-dump") == 0 ? pwPresent : ksPresent;
 }
 void NotificationServer::pollSharing() {
     m_nextSharingPollMs =
@@ -1193,8 +1237,15 @@ void NotificationServer::pollSharing() {
         return;
     }
     if (m_sharingPollBusy) return;
-    m_sharingPollBusy = true;
     const bool remote = remoteDesktopServerRunning();
+    if (!sharingToolPresent("pw-dump")) {
+        // No pw-dump = screencast unknown, not sharing; the
+        // remote-server check above still counts. (Same result
+        // the spawn-error path produced, without the spawn.)
+        setSharingActive(remote);
+        return;
+    }
+    m_sharingPollBusy = true;
     auto* pw = new QProcess(this);
     // errorOccurred(Crashed) and finished can both fire after the
     // timeout kill; the done flag keeps each probe single-shot.
@@ -1231,6 +1282,15 @@ void NotificationServer::pollSharing() {
                     "GLASS_SHELL_SHARING_FIXTURE"))
                 setSharingActive(remote || cast);
         });
+        if (!sharingToolPresent("kscreen-doctor")) {
+            // No kscreen-doctor = mirroring unknown, not sharing.
+            ks->deleteLater();
+            m_sharingPollBusy = false;
+            if (!qEnvironmentVariableIsSet(
+                    "GLASS_SHELL_SHARING_FIXTURE"))
+                setSharingActive(remote || cast);
+            return;
+        }
         QTimer::singleShot(3000, ks, [ks] { ks->kill(); });
         ks->start(QStringLiteral("kscreen-doctor"),
                   {QStringLiteral("-j")});

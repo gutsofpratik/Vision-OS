@@ -29,7 +29,7 @@ Rectangle {
     color: !root.enabled ? (root._prominent ? Theme.disabledFill
                                                            : Theme.disabledCapsule)
          : root.danger ? Theme.dangerFill
-         : root.primary ? Theme.accentFill
+         : root.primary ? Theme.accent
          : (area.containsMouse ? Theme.capsuleHover : Theme.capsule)
     border.color: root._focused ? Theme.accentText : Theme.hairline
     border.width: root._focused ? 2 : 1

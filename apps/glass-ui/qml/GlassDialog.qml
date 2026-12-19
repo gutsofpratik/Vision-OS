@@ -168,7 +168,7 @@ Item {
                             anchors.horizontalCenter: parent.horizontalCenter
                             width: 52; height: 52; radius: Theme.radiusCard
                             color: root.destructive ? Theme.dangerFill
-                                                    : Theme.accentFill
+                                                    : Theme.accent
                             border.color: Theme.hairline; border.width: 1
                             GlassIcon { visible: root._hasIcon
                                    x: (parent.width - 28) / 2
@@ -191,16 +191,12 @@ Item {
                                    font.pixelSize: 24; font.bold: true } }
                     Text { visible: root._hasTitle
                            width: parent.width; wrapMode: Text.Wrap
-                           // Long title/message clipped the
-                           // buttons out of the clamped panel.
-                           maximumLineCount: 2; elide: Text.ElideRight
                            text: root._hasTitle ? root.title : ""
                            color: Theme.text; font.family: Theme.font
                            font.pixelSize: Theme.title3; font.bold: true
                            horizontalAlignment: Text.AlignHCenter }
                     Text { visible: root._hasMessage
                            width: parent.width; wrapMode: Text.Wrap
-                           maximumLineCount: 8; elide: Text.ElideRight
                            text: root._hasMessage ? root.message : ""
                            color: Theme.muted; font.family: Theme.font
                            font.pixelSize: Theme.fontSize; lineHeight: 1.25

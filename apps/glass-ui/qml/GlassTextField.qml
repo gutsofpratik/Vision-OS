@@ -6,7 +6,6 @@ Rectangle {
     property alias readOnly: input.readOnly
     property alias inputMethodHints: input.inputMethodHints
     property alias maximumLength: input.maximumLength
-    property alias validator: input.validator
     property string placeholder: ""
     // AT name when the placeholder is not a label (search
     // fields announced their hint as their name).
@@ -54,9 +53,6 @@ Rectangle {
                 enabled: root.enabled
                 width: root._innerW
                 verticalAlignment: TextInput.AlignVCenter; clip: true
-                // TextInput defaults selectByMouse:false --
-                // drag-selecting field text did nothing.
-                selectByMouse: true
                 // Disabled text drops to disabledText (was full
                 // Theme.text: a disabled field read as editable);
                 // cursor follows text (default black vanished on

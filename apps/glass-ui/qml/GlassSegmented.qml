@@ -31,10 +31,7 @@ Rectangle {
                                   ? seg.options.length : 0
     // Pill/hover-wash geometry shared: both recomputed the same
     // (segmentedH - segmentedPillH) / 2 + height + radius triple.
-    // From actual height: a caller-taller segmented kept the
-    // pill glued to the token height, off-centre.
-    readonly property real _pillY: Math.max(0,
-        (seg.height - Theme.segmentedPillH) / 2)
+    readonly property real _pillY: (Theme.segmentedH - Theme.segmentedPillH) / 2
     readonly property real _pillRadius: Theme.segmentedPillH / 2
     implicitWidth: seg.equalWidths
         ? Math.max(120, seg._count * Math.max(92, seg._naturalCell) + 8)
@@ -48,16 +45,7 @@ Rectangle {
     Accessible.role: Accessible.List
     Accessible.name: seg.label
 
-    // Duplicate values: _index always found the FIRST, so
-    // clicking the second identical segment snapped the
-    // pill back to the first. Remember the chosen cell;
-    // it only wins while its value still matches.
-    property int _selIndex: -1
     readonly property int _index: {
-        if (seg._selIndex >= 0 && seg._selIndex < seg._count
-                && seg.options[seg._selIndex]
-                && seg.options[seg._selIndex].value === seg.value)
-            return seg._selIndex
         for (var i = 0; i < seg._count; ++i)
             if (seg.options[i] && seg.options[i].value === seg.value)
                 return i
@@ -134,9 +122,7 @@ Rectangle {
         // (bisected; see DESIGN_ALIGNMENT_ALL.md §9).
         var opt = seg.options[i]
         var optLabel = opt && opt.label !== undefined
-                     ? String(opt.label)
-                     : (opt && opt.value !== undefined
-                        ? String(opt.value) : "")
+                     ? String(opt.label) : ""
         var label = item.children[0]
         if (label) {
             if (label.text !== optLabel)
@@ -478,8 +464,6 @@ Rectangle {
         if (!opt || opt.value === undefined)
             return false
         var v = String(opt.value)
-        seg._selIndex = index // before value: onValueChanged
-                              // syncs selection from _index
         if (v !== seg.value) {
             seg.value = v         // commits frame 1, pill tails
             seg.changed(v)

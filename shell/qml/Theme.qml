@@ -410,7 +410,8 @@ QtObject {
             for (var i = kids.length - 1; i >= 0; --i) {
                 var c = kids[i]
                 if (!c.visible) continue
-                if (c.glassPill && c.width > 4) {
+                var isPill = c.glassPill && c.width > 4
+                if (isPill) {
                     var p = c.mapToItem(null, 0, 0)
                     var q = c.mapToItem(null, c.width, c.height)
                     out.push([p.x, p.y, q.x - p.x, q.y - p.y,
@@ -419,7 +420,11 @@ QtObject {
                               * (q.x - p.x) / c.width])
                     if (out.length >= 24) return out
                 }
-                stack.push(c)
+                // Don't descend into a pill's subtree (a card's
+                // ~30 objects) unless it is marked a container:
+                // only CC's Sound card nests a pill (the mirror
+                // button) inside another pill.
+                if (!isPill || c.glassPillContainer) stack.push(c)
             }
         }
         return out

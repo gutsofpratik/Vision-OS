@@ -35,14 +35,11 @@ Row {
     property bool fullScreenEnabled: !root.win
                                      || root.win.resizable !== false
     function activate(index) {
-        if (!Number.isInteger(index) || index < 0 || index > 2)
+        if (index < 0 || index > 2)
             return // any other index used to toggle maximise
         if (index === 2 && !root.zoomEnabled)
             return // inert disc, every entry path (keys/a11y too)
-        if (root.autoWindowActions && root.win
-                && typeof root.win.closeWindow === "function") {
-            // Plain (non-Glass) Window has none of these:
-            // calling them threw and the disc did nothing.
+        if (root.autoWindowActions && root.win) {
             if (index === 0) root.win.closeWindow()
             else if (index === 1) root.win.minimiseWindow()
             else root.win.toggleMaximised()
@@ -115,12 +112,10 @@ Row {
         // Menu honours the disc flags: Full Screen stayed live
         // in the menu when fullScreenEnabled was false.
         menu.model = [
-            { label: qsTr("Fill"), id: "fill",
-              enabled: root.zoomEnabled },
+            { label: qsTr("Fill"), id: "fill" },
             { label: qsTr("Full Screen"), id: "fullscreen",
               shortcut: "F11", enabled: root.fullScreenEnabled },
-            { label: qsTr("Zoom"), id: "zoom",
-              enabled: root.zoomEnabled }
+            { label: qsTr("Zoom"), id: "zoom" }
         ]
         if (root.win && root.win.contentItem)
             menu.parent = root.win.contentItem
@@ -224,7 +219,7 @@ Row {
         readonly property bool _glyphOn: (root.clusterHover
                     || fsDot.activeFocus) && fsDot._live
         width: 12; height: 12; radius: 6
-        color: fsDot._live ? Theme.accentFill : Theme.off
+        color: fsDot._live ? Theme.accent : Theme.off
         border.color: Theme.hairline; border.width: 1
         scale: fsArea.pressed && root.fullScreenEnabled
                && !Theme.reduceMotion ? 0.88 : 1
@@ -257,9 +252,7 @@ Row {
         GlassIcon {
             x: 2; y: 2; width: 8; height: 8 // centred in the 12px disc
             visible: fsDot._glyphOn
-            name: fsDot._glyphOn ? "expand" : ""
-            // accentInk: white vanished on pale accents.
-            color: Theme.accentInk }
+            name: fsDot._glyphOn ? "expand" : ""; color: "white" }
         MouseArea { id: fsArea; width: 12; height: 12 // no hoverEnabled (see dot MouseArea)
             enabled: root.fullScreenEnabled
             onClicked: root.activateFullScreen() }
@@ -286,7 +279,7 @@ Row {
         color: Theme.panelColor
         border.color: Theme.hairline; border.width: 1
         Text { id: tipText; anchors.centerIn: parent
-               text: root._tipText // carried: clamp measures it
+               text: tip.opacity > 0.01 ? root._tipText : ""
                color: Theme.text; font.family: Theme.font
                font.pixelSize: Theme.callout } }
 }

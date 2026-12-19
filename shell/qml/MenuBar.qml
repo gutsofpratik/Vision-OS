@@ -44,7 +44,16 @@ Window {
     // handed the Repeater a new model identity, recreating every
     // row delegate. One cached property: rebuilt only when a real
     // input changes, shared by pill and rows.
-    readonly property var shownItems: win.itemsFor(win.shownMenu)
+    readonly property var shownItems: {
+        var items = win.itemsFor(win.shownMenu)
+        // Type-ahead lowercased every label per keystroke;
+        // cache it on the row once per rebuild (Dock's
+        // labelLower pattern).
+        for (var i = 0; i < items.length; ++i)
+            if (items[i].label && items[i].labelLower === undefined)
+                items[i].labelLower = items[i].label.toLowerCase()
+        return items
+    }
     property var lastSubmenu: []
     readonly property var shownSubmenu: win.submenu.length > 0
                                         ? win.submenu : win.lastSubmenu
@@ -56,11 +65,20 @@ Window {
     property int highlightRow: 0
     onHighlightChanged: if (win.highlight >= 0)
                             win.highlightRow = win.highlight
+    // Signature-cached: a fresh array per focus change (every
+    // alt-tab / dbusmenu update) recreated every title
+    // delegate even when the strings were identical.
+    property var _titlesCache: []
+    property string _titlesSig: "\u0000"
     readonly property var titles: {
         var t = ["Vision", FocusedApp.appName]
         var menus = FocusedApp.menus
         for (var i = 0; i < menus.length; ++i)
             if (t.indexOf(menus[i].title) < 0) t.push(menus[i].title)
+        var sig = t.join("\u0001")
+        if (sig === win._titlesSig) return win._titlesCache
+        win._titlesSig = sig
+        win._titlesCache = t
         return t
     }
     // Dropdown refraction rects (glass-rects-menubar.json). The
@@ -470,7 +488,7 @@ Window {
         win.submenu = item.submenu || []
         win.submenuFor = item.label || ""
         win.subHighlight = -1
-        win.submenuY = 32 + 6 + win.itemY(win.itemsFor(win.openMenu), idx)
+        win.submenuY = 32 + 6 + win.itemY(win.shownItems, idx)
     }
     function openSubmenuFor(label) {
         var items = win.itemsFor(win.openMenu)
@@ -652,7 +670,7 @@ Window {
     }
     function moveHighlight(dir) {
         var inSub = win.submenu.length > 0
-        var items = inSub ? win.submenu : win.itemsFor(win.openMenu)
+        var items = inSub ? win.submenu : win.shownItems
         if (items.length === 0) return
         var i = inSub ? win.subHighlight : win.highlight
         var found = false
@@ -668,7 +686,7 @@ Window {
     // grammar); arrows alone made long dbusmenu menus a trudge.
     function jumpHighlight(toEnd) {
         var inSub = win.submenu.length > 0
-        var items = inSub ? win.submenu : win.itemsFor(win.openMenu)
+        var items = inSub ? win.submenu : win.shownItems
         for (var step = 0; step < items.length; ++step) {
             var i = toEnd ? items.length - 1 - step : step
             if (!items[i].sep && items[i].enabled !== false) {
@@ -695,7 +713,7 @@ Window {
             if (buf.charAt(k) !== buf.charAt(0)) cycle = false
         var needle = cycle ? buf.charAt(0) : buf
         var inSub = win.submenu.length > 0
-        var items = inSub ? win.submenu : win.itemsFor(win.openMenu)
+        var items = inSub ? win.submenu : win.shownItems
         var start = (inSub ? win.subHighlight : win.highlight)
         // A fresh multi-letter search includes the current row;
         // cycling / a first letter moves to the NEXT match.
@@ -704,7 +722,8 @@ Window {
             var i = (start + step + items.length) % items.length
             var it = items[i]
             if (it.sep || it.enabled === false || !it.label) continue
-            if (it.label.toLowerCase().indexOf(needle) === 0) {
+            if ((it.labelLower || it.label.toLowerCase())
+                    .indexOf(needle) === 0) {
                 if (inSub) win.subHighlight = i
                 else win.highlight = i
                 return
@@ -847,7 +866,7 @@ Window {
                      win.titlePillX = 12 + title.x
                      win.titlePillW = title.width
                      win.titlePillShown = true }
-        var items = win.itemsFor(win.openMenu)
+        var items = win.shownItems
         var cur = items[win.highlight]
         if (!cur || cur.sep || cur.enabled === false)
             win.highlight = -1
@@ -855,7 +874,7 @@ Window {
     }
     Shortcut { sequence: "Right"; enabled: win.openMenu !== ""
                onActivated: {
-                   var it = win.itemsFor(win.openMenu)[win.highlight]
+                   var it = win.shownItems[win.highlight]
                    if (win.submenu.length === 0 && it && it.submenu)
                        win.openSubmenu(it, win.highlight)
                    else if (win.submenu.length === 0) win.trackTitle(1)
@@ -872,7 +891,7 @@ Window {
                 win.run(sub.action, sub.dbusId)
             return
         }
-        var it = win.itemsFor(win.openMenu)[win.highlight]
+        var it = win.shownItems[win.highlight]
         if (it && it.submenu) win.openSubmenu(it, win.highlight)
         else if (it && it.enabled !== false && it.action)
             win.run(it.action, it.dbusId)

@@ -59,6 +59,7 @@ SystemController::SystemController(QObject* p):QObject(p){
             &SystemController::speakSelection);
     connect(&m_deviceTimer, &QTimer::timeout, this,
             &SystemController::checkDevices);
+    m_deviceTimer.setTimerType(Qt::VeryCoarseTimer);
     m_deviceTimer.start(4000);
     checkDevices(); // seed: what is already here never notifies
     // Network poll (VPN menu-bar state + known-network notify).
@@ -67,33 +68,57 @@ SystemController::SystemController(QObject* p):QObject(p){
     // list read below is NM's cache, never a forced rescan.
     connect(&m_netTimer,&QTimer::timeout,this,
             &SystemController::refreshNetwork);
+    m_netTimer.setTimerType(Qt::VeryCoarseTimer);
     m_netTimer.start(30000);
     // Auto-brightness poll: sensor + backlight sysfs reads are
     // trivial; 20s tracks room light without visible stepping.
     // Inert while the pref is off or no sensor exists.
     connect(&m_autoBrightTimer,&QTimer::timeout,this,
             [this]{ applyAutoBrightness(); applyTrueTone(); });
+    m_autoBrightTimer.setTimerType(Qt::VeryCoarseTimer);
     m_autoBrightTimer.start(20000);
     // MRU Spaces tracker + phone-presence inhibitor: both
     // inert while their Settings row is off (checked per tick).
     connect(&m_spaceTimer,&QTimer::timeout,this,
             &SystemController::pollDesktop);
+    m_spaceTimer.setTimerType(Qt::VeryCoarseTimer);
     m_spaceTimer.start(2000);
     connect(&m_phoneTimer,&QTimer::timeout,this,
             [this]{ checkPhonePresence(); });
+    m_phoneTimer.setTimerType(Qt::VeryCoarseTimer);
     m_phoneTimer.start(20000);
     checkPhonePresence();
     // fn/Control watcher (Settings fn + dictation-shortcut
     // rows): evdev fds are drained by QSocketNotifier, so key
-    // watching costs no periodic wakeup at all. This 1s timer
-    // only stats the shared store for pref changes (parse only
-    // on stamp change) and retries keyboard discovery.
+    // watching costs no periodic wakeup at all.
     connect(&m_keyTimer,&QTimer::timeout,this,
             &SystemController::pollModifierKeys);
-    m_keyTimer.start(1000);
+    // Pref changes arrive via watcher, not a 1 Hz stat: the
+    // timer now runs only while the watch is active but no
+    // keyboard fd is open yet (discovery retry, gated to 10 s
+    // in pollModifierKeys). Steady state -- feature off, or
+    // fds open and notifiers draining -- has no periodic
+    // wakeup at all. Directory watched too: QSettings may
+    // replace the file, dropping a file-only watch.
+    {
+        const QString shared=GlassWallpaper::sharedConfigPath();
+        m_keyPrefWatcher.addPath(QFileInfo(shared).absolutePath());
+        if(QFileInfo::exists(shared)) m_keyPrefWatcher.addPath(shared);
+        auto poke=[this,shared]{
+            if(QFileInfo::exists(shared)
+               && !m_keyPrefWatcher.files().contains(shared))
+                m_keyPrefWatcher.addPath(shared);
+            pollModifierKeys(); // stamp gate inside dedupes
+        };
+        connect(&m_keyPrefWatcher,
+                &QFileSystemWatcher::fileChanged,this,poke);
+        connect(&m_keyPrefWatcher,
+                &QFileSystemWatcher::directoryChanged,this,poke);
+    }
     m_fnSingleTimer.setSingleShot(true);
     connect(&m_fnSingleTimer,&QTimer::timeout,this,
             [this]{ runFnAction(); });
+    pollModifierKeys(); // seed pref state + discovery
 }
 SystemController::~SystemController(){
     qDeleteAll(m_keyNotifiers);
@@ -985,6 +1010,15 @@ void SystemController::refreshBattery(){
         }
     }
 }
+void SystemController::refreshBatteryOnly(){
+    // Widgets shows battery only; its open used to run the
+    // full refresh() -- nmcli + bluetoothctl + wpctl spawned
+    // synchronously on the entrance frame for state the panel
+    // never displays.
+    const int before=m_batt;
+    refreshBattery();
+    if(m_batt!=before) emit changed();
+}
 void SystemController::refresh(){
     // Full refresh for panel open / startup. Setters below use
     // the targeted slices so one slider commit no longer spawns
@@ -1122,13 +1156,20 @@ void SystemController::pollDesktop(){
     // thread every 2 s for as long as KWin took to answer.
     // switchDesktop() still reads synchronously at action time,
     // where the answer decides the target Space.
-    QDBusInterface kwin(QStringLiteral("org.kde.KWin"),
-        QStringLiteral("/KWin"),QStringLiteral("org.kde.KWin"),
-        QDBusConnection::sessionBus());
-    if(!kwin.isValid()) return;
+    // Bare message, not QDBusInterface: constructing the
+    // interface introspects KWin synchronously on the UI
+    // thread every 2 s, defeating the async call (mpris and
+    // focusedapp already use bare messages for this reason).
+    // An absent KWin answers with an error reply, handled in
+    // the watcher below exactly as before.
     m_desktopPollBusy=true;
     auto* watcher=new QDBusPendingCallWatcher(
-        kwin.asyncCall(QStringLiteral("currentDesktop")),this);
+        QDBusConnection::sessionBus().asyncCall(
+            QDBusMessage::createMethodCall(
+                QStringLiteral("org.kde.KWin"),
+                QStringLiteral("/KWin"),
+                QStringLiteral("org.kde.KWin"),
+                QStringLiteral("currentDesktop"))),this);
     connect(watcher,&QDBusPendingCallWatcher::finished,this,
             [this,watcher]{
         m_desktopPollBusy=false;
@@ -1358,12 +1399,14 @@ void SystemController::noteClipboard(){
     m_clipboardHistoryCached=true;
 }
 QStringList SystemController::clipboardHistory() const {
-    // Search calls this per keystroke: parse the stored JSON
-    // only when the raw value actually changed.
+    // Search calls this per keystroke. The shell is the only
+    // writer (noteClipboard/clearClipboardHistory both refresh
+    // the cache), so once populated the cache is authoritative
+    // -- constructing QSettings here re-parsed the whole shell
+    // store per keystroke just to compare against it.
+    if(m_clipboardHistoryCached) return m_clipboardHistoryCache;
     const QString raw=QSettings().value(
         QStringLiteral("search/clipboardHistory")).toString();
-    if(m_clipboardHistoryCached && raw==m_clipboardHistoryRaw)
-        return m_clipboardHistoryCache;
     QStringList out;
     for(const QJsonValue& v:QJsonDocument::fromJson(raw.toUtf8()).array())
         if(v.isString() && !v.toString().isEmpty()) out.append(v.toString());
@@ -2343,16 +2386,22 @@ void SystemController::pollModifierKeys(){
     const qint64 now=QDateTime::currentMSecsSinceEpoch();
     if(stamp!=m_keyPrefStamp){
         m_keyPrefStamp=stamp;
-        const QString fnChoice=GlassWallpaper::sharedGet(
-            QStringLiteral("customize/keyboard-press-fn-key-to"),
-            QStringLiteral("Show Emoji & Symbols")).toString();
-        const QString shortcut=GlassWallpaper::sharedGet(
-            QStringLiteral("customize/keyboard-shortcut"),
-            QStringLiteral("Press fn Twice")).toString();
-        const QVariant a11y=GlassWallpaper::sharedGet(
-            QStringLiteral("a11y/a11y-keyboard-press-the-fn-key-"
-                           "to-show-accessibility-controls"),
-            QVariant());
+        // Stamp-cached raw reads: the raw sharedGet form
+        // re-parsed the whole INI three times per store change
+        // (any Settings slider), bypassing sharedPrefRaw.
+        const QVariant fnRaw=sharedPrefRaw(QStringLiteral(
+            "customize/keyboard-press-fn-key-to"));
+        const QString fnChoice=fnRaw.isValid()
+            ? fnRaw.toString()
+            : QStringLiteral("Show Emoji & Symbols");
+        const QVariant shortcutRaw=sharedPrefRaw(QStringLiteral(
+            "customize/keyboard-shortcut"));
+        const QString shortcut=shortcutRaw.isValid()
+            ? shortcutRaw.toString()
+            : QStringLiteral("Press fn Twice");
+        const QVariant a11y=sharedPrefRaw(QStringLiteral(
+            "a11y/a11y-keyboard-press-the-fn-key-"
+            "to-show-accessibility-controls"));
         m_keyWatchActive=
             fnChoice!=QLatin1String("Do Nothing")
             || shortcut!=QLatin1String("Off")
@@ -2363,10 +2412,15 @@ void SystemController::pollModifierKeys(){
                    "dragging-to-tile",false);
         if(!m_keyWatchActive){
             closeModifierKeys();
+            m_keyTimer.stop();
             return;
         }
     }
-    if(!m_keyWatchActive || !m_keyFds.isEmpty()) return;
+    if(!m_keyWatchActive || !m_keyFds.isEmpty()){
+        m_keyTimer.stop(); // watcher + notifiers cover it now
+        return;
+    }
+    if(!m_keyTimer.isActive()) m_keyTimer.start(10000);
     // No readable keyboard yet: retry discovery at most every
     // 10 s instead of listing/opening /dev/input every second.
     if(now-m_keyDiscoveryAtMs<10000) return;
@@ -2393,6 +2447,7 @@ void SystemController::pollModifierKeys(){
         else ::close(fd);
     }
     drainModifierKeys(); // clear anything queued before the watch
+    if(!m_keyFds.isEmpty()) m_keyTimer.stop();
 #endif
 }
 // --- Hot Corners > Require modifier key ---

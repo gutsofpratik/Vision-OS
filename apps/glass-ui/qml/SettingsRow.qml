@@ -88,10 +88,7 @@ Item {
         font.family: Theme.font; font.pixelSize: Theme.subhead
         elide: Text.ElideRight }
     Row { id: controlSlot
-          // A wider-than-row control pushed x negative and
-          // spilled off the card's left edge; pin inside.
-          x: Math.max(Theme.rowInset,
-                      root.width - width - Theme.rowInset)
+          x: root.width - width - Theme.rowInset
           y: (root.height - height) / 2; spacing: 8 }
     // Separator: direct rect (most rows show it; Loader+rect was
     // two objects per row in hundred-row Settings lists).

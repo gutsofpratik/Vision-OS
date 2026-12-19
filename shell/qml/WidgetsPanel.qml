@@ -990,7 +990,7 @@ Window {
                onActivated: win.scrollBy(flick.contentHeight) }
     onVisibleChanged: {
         if (visible) { win.enteredIds = ({})
-                       win.refreshClock(); System.refresh() }
+                       win.refreshClock(); System.refreshBatteryOnly() }
         else { win.editing = false; win.endDrag(false) }
     }
 }

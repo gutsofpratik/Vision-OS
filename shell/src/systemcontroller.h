@@ -87,6 +87,7 @@ public:
     QString dictationState() const { return m_dictState; }
     QString dictationStatus() const { return m_dictStatus; }
     Q_INVOKABLE void refresh();
+    Q_INVOKABLE void refreshBatteryOnly();
     Q_INVOKABLE void refreshCapsLock();
     // Caps state is only displayed by the lock screen. Poll the
     // LED only while that surface is active instead of waking
@@ -448,6 +449,7 @@ private:
     QString m_keyPrefStamp;
     qint64 m_keyDiscoveryAtMs = 0;
     QTimer m_keyTimer;
+    QFileSystemWatcher m_keyPrefWatcher;
     QTimer m_fnSingleTimer;
     bool m_keyWatchActive = false;
     bool m_optionHeld = false;

@@ -53,28 +53,9 @@ Item {
                 || root.currentIndex < -1)
             root.currentIndex = -1
     }
-    // Model mutated in place (same array reference) never
-    // recomputed metrics: width/height/firsts went stale.
-    // Callers that mutate instead of replacing call this
-    // (GlassWindow.refreshMenus precedent).
-    function refresh() { root._metrics = root._computeMetrics() }
     readonly property bool hasGlyph: root._metrics.hasGlyph
     readonly property int menuWidth: root._metrics.width
     readonly property int menuHeight: root._metrics.height
-    // Width estimate per code point: flat length*7.2 sized
-    // CJK/fullwidth labels at half their real width, so the
-    // menu elided them well under the 368 cap. Wide ranges
-    // count double; combining marks count zero.
-    function _textEst(s, per) {
-        let w = 0
-        for (let i = 0; i < s.length; ++i) {
-            const c = s.charCodeAt(i)
-            if (c >= 0x300 && c <= 0x36f) continue // combining
-            w += (c >= 0x1100 && (c <= 0x115f || c >= 0x2e80))
-                 ? per * 1.85 : per
-        }
-        return w
-    }
     function _computeMetrics() {
         // ONE walk (was two: glyph scan + measure). The glyph
         // column (28) is added once to the widest row at the end --
@@ -99,20 +80,16 @@ Item {
             h += (e && e.separator) ? 9 : rowHeight
             if (!e) continue
             if (e.glyph) glyph = true
-            // Label 0/false are real labels; only absent/null/
-            // empty skip (they rendered as rows but never
-            // counted toward width or type-select).
-            if (e.label === undefined || e.label === null
-                    || String(e.label).length === 0) continue
+            if (!e.label) continue
             labelled = true
             const labelText = String(e.label)
             // Leading-space labels never type-selected.
             firsts[i] = labelText.trim().charAt(0).toLowerCase()
-            let need = 26 + root._textEst(labelText, 7.2) + 16
+            let need = 26 + labelText.length * 7.2 + 16
             const tail = e.shortcut !== undefined ? String(e.shortcut)
                        : (e.enabled === false && e.why !== undefined
                           ? String(e.why) : "")
-            if (tail.length) need += root._textEst(tail, 6.8) + 20
+            if (tail.length) need += tail.length * 6.8 + 20
             if (need > w) w = need
         }
         if (glyph && labelled) w += 28
@@ -201,9 +178,7 @@ Item {
         }
     }
     function activate(i) {
-        // AT press on a closed menu's rows triggered actions
-        // for a surface that was not up (Dialog precedent).
-        if (!root._shown || !root.entryEnabled(i)) return
+        if (!root.entryEnabled(i)) return
         const e = root.model[i]
         root._shown = false
         root.triggered(i, e.id !== undefined ? String(e.id) : String(e.label))
@@ -379,7 +354,7 @@ Item {
                         x: 5; width: parent.width - 10
                         height: parent.height
                         radius: 6
-                        color: Theme.accentFill
+                        color: Theme.accent
                     }
                     GlassIcon { // checkmark, drawn never unicode
                         visible: row._checked

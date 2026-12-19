@@ -172,10 +172,38 @@ int main(int argc, char* argv[]) {
     const QString sharedPath = GlassWallpaper::sharedConfigPath();
     dockWatcher.addPath(QFileInfo(sharedPath).absolutePath());
     if (QFileInfo::exists(sharedPath)) dockWatcher.addPath(sharedPath);
-    auto reanchorDock = [&dockWatcher, dockWindow, sharedPath]() {
+    // Stamp + value gate (ShellPrefs' pattern): the directory
+    // watch fires for every file in ~/.config/GlassOS --
+    // including the shell's own glass-rects-*.json writes on
+    // overlay springs -- and ungated each one re-parsed the
+    // store and re-committed the layer surface mid-animation.
+    // Only a real store change whose dock position actually
+    // moved reconfigures anything.
+    auto dockStamp = [sharedPath]() {
+        const QFileInfo fi(sharedPath);
+        return fi.exists()
+            ? fi.size() * 1000003 + fi.lastModified()
+                  .toMSecsSinceEpoch()
+            : qint64(-1);
+    };
+    qint64 lastDockStamp = dockStamp();
+    QString lastDockPos = GlassWallpaper::sharedGet(
+        QStringLiteral("customize/desktop-dock-position-on-screen"),
+        QStringLiteral("bottom")).toString();
+    auto reanchorDock = [&dockWatcher, dockWindow, sharedPath,
+                         dockStamp, &lastDockStamp, &lastDockPos]() {
         if (QFileInfo::exists(sharedPath)
             && !dockWatcher.files().contains(sharedPath))
             dockWatcher.addPath(sharedPath);
+        const qint64 stamp = dockStamp();
+        if (stamp == lastDockStamp) return;
+        lastDockStamp = stamp;
+        const QString pos = GlassWallpaper::sharedGet(
+            QStringLiteral(
+                "customize/desktop-dock-position-on-screen"),
+            QStringLiteral("bottom")).toString();
+        if (pos == lastDockPos) return;
+        lastDockPos = pos;
         if (dockWindow) configure(dockWindow);
     };
     QObject::connect(&dockWatcher, &QFileSystemWatcher::fileChanged,
