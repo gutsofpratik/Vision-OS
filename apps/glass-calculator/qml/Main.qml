@@ -96,11 +96,27 @@ GlassWindow {
     // below only draws what it is given.
     property real graphDomain: 10 // x in [-graphDomain, graphDomain]
     property string graphReadout: ""
+    property string graphSaveStatus: ""
     readonly property var graphColors: ["#0a84ff", "#ff9f0a", "#30d158",
                                         "#bf5af2", "#ff375f", "#64d2ff"]
     function graphData() {
         return Calc.graphNotes(notesEdit.text, win.degrees,
                                -win.graphDomain, win.graphDomain)
+    }
+    function saveGraphPng() {
+        var path = Calc.graphExportPath()
+        if (!path) {
+            win.graphSaveStatus = qsTr("Could not create the Documents folder — nothing saved.")
+            return
+        }
+        // Grab the card (graph + legend) at 2x so the PNG stays
+        // crisp; the hover trace is part of the card only while
+        // hovering, which a button click ends.
+        graphCard.grabToImage(function(result) {
+            win.graphSaveStatus = result.saveToFile(path)
+                ? qsTr("Saved to %1").arg(path)
+                : qsTr("Could not write %1 — nothing saved.").arg(path)
+        }, Qt.size(graphCard.width * 2, graphCard.height * 2))
     }
     function graphCount() {
         // Cheap existence check for the footer button: answers say
@@ -1234,6 +1250,7 @@ GlassWindow {
                                      visible: win.graphCount() > 0
                                      anchors.verticalCenter: parent.verticalCenter
                                      onTapped: { win.graphReadout = ""
+                                                 win.graphSaveStatus = ""
                                                  graphSheet.open()
                                                  graphCanvas.requestPaint() } }
                         CapsuleBtn { label: qsTr("Copy answers")
@@ -1275,6 +1292,14 @@ GlassWindow {
     GlassSheet { id: graphSheet; title: qsTr("Graph")
                  sheetWidth: 520; sheetHeight: 470
         Column { anchors.fill: parent; spacing: 10
+          Rectangle { id: graphCard; width: parent.width
+                      height: graphCol.implicitHeight + 28
+                      radius: 14; color: Theme.content
+                      border.color: Theme.hairline; border.width: 1
+            Column { id: graphCol; spacing: 10
+                     anchors.left: parent.left; anchors.right: parent.right
+                     anchors.top: parent.top
+                     anchors.margins: 14
             Canvas { id: graphCanvas; width: parent.width; height: 300
                 // Repaint when the note, angle mode or domain changes
                 // while the sheet is up (sampling stays backend-side).
@@ -1393,8 +1418,11 @@ GlassWindow {
                                      + parent.modelData.expr
                                color: Theme.text; font.family: Theme.font
                                font.pixelSize: Theme.callout } } } }
+            } }
             Text { width: parent.width; elide: Text.ElideRight
-                   text: win.graphReadout.length > 0 ? win.graphReadout
+                   text: win.graphSaveStatus.length > 0
+                         ? win.graphSaveStatus
+                         : win.graphReadout.length > 0 ? win.graphReadout
                        : graphSheet.shown && win.graphData().truncated
                          ? qsTr("Showing the first 6 graph lines of %1.")
                                .arg(win.graphData().total)
@@ -1411,7 +1439,9 @@ GlassWindow {
                         label: "−" + modelData + " … " + modelData
                         selected: win.graphDomain === modelData
                         onTapped: win.graphDomain = modelData } }
-                Item { width: parent.width - 330; height: 1 }
+                Item { width: parent.width - 440; height: 1 }
+                GlassButton { label: qsTr("Save PNG")
+                              onClicked: win.saveGraphPng() }
                 GlassButton { label: qsTr("Done"); primary: true
                               onClicked: graphSheet.close() } } } }
     function nearestPoint(seriesData, hx) {
