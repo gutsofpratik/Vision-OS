@@ -69,6 +69,8 @@ GlassWindow {
             "ioReadKb":   { label: qsTr("Bytes Read"), w: 120, num: true },
             "ioWriteKb":  { label: qsTr("Bytes Written"), w: 130, num: true },
             "ioRate":     { label: qsTr("I/O /s"), w: 110, num: true, sort: "ioRateKb" },
+            "gpuPercent": { label: qsTr("% GPU"), w: 90, num: true },
+            "gpuMemKb":   { label: qsTr("GPU Memory"), w: 120, num: true },
             "state":      { label: qsTr("State"), w: 104 },
             "user":       { label: qsTr("User"), w: 116 },
             "pid":        { label: qsTr("PID"), w: 72, num: true },
@@ -127,6 +129,11 @@ GlassWindow {
         if (key === "cpuTimeSec") return p.cpuTime
         if (key === "ioReadKb") return p.ioRead
         if (key === "ioWriteKb") return p.ioWrite
+        // -1 = unknowable (first sample, other user's process, or
+        // a driver without fdinfo stats): "—", never a fake 0.
+        if (key === "gpuPercent")
+            return p.gpuPercent >= 0 ? p.gpuPercent.toFixed(1) : "—"
+        if (key === "gpuMemKb") return p.gpuMem
         if (key === "state") return win.stateWord(p.state)
         if (key === "mtu") return p.mtu > 0 ? String(p.mtu) : "—"
         return String(p[key] !== undefined ? p[key] : "")
