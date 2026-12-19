@@ -1732,6 +1732,207 @@ QVariantList CalendarBackend::conflicts() const {
     return out;
 }
 
+// ---- iCalendar file export / import --------------------------------
+// Same component conversion as CalDAV, so a file round-trip keeps
+// recurrence, exceptions, overrides and unmodelled data. The local
+// calendar colour rides in X-VISION-COLOR (other apps ignore it).
+namespace {
+QString expandUserPath(const QString& path) {
+    QString t = path.trimmed();
+    if (t.startsWith(QStringLiteral("file://")))
+        t = QUrl(t).toLocalFile();
+    if (t.startsWith(QStringLiteral("~/")))
+        t = QDir::homePath() + t.mid(1);
+    return t;
+}
+} // namespace
+
+QVariantMap CalendarBackend::exportIcs(const QString& path) {
+    auto fail = [](const QString& why) {
+        return QVariantMap{{QStringLiteral("ok"), false},
+                           {QStringLiteral("path"), QString()},
+                           {QStringLiteral("count"), 0},
+                           {QStringLiteral("error"), why}};
+    };
+    QString dest = expandUserPath(path);
+    if (dest.isEmpty())
+        dest = QDir::homePath()
+               + QStringLiteral("/Documents/Vision-Calendar.ics");
+    if (!dest.toLower().endsWith(QStringLiteral(".ics")))
+        dest += QStringLiteral(".ics");
+    dest = QDir::cleanPath(QFileInfo(dest).absoluteFilePath());
+    if (!QDir().mkpath(QFileInfo(dest).absolutePath()))
+        return fail(QStringLiteral("Could not create folder %1.")
+                        .arg(QFileInfo(dest).absolutePath()));
+
+    ICal::Calendar cal;
+    cal.prodId = QStringLiteral("-//Vision OS//Calendar//EN");
+    QSet<QString> seenTimezones;
+    for (const QVariant& v : m_events) {
+        QVariantMap m = v.toMap();
+        if (m.value(QStringLiteral("uid")).toString().isEmpty())
+            m[QStringLiteral("uid")] =
+                m.value(QStringLiteral("id")).toString()
+                + QStringLiteral("@vision-os.local");
+        ICal::Component comp = mapToComponent(m);
+        const QString color = m.value(QStringLiteral("color")).toString();
+        if (colors().contains(color))
+            comp.props.append(ICal::Property{
+                QStringLiteral("X-VISION-COLOR"), {}, color});
+        cal.components.append(comp);
+        for (const QString& tz :
+             m.value(QStringLiteral("rawTimezones")).toStringList())
+            if (!seenTimezones.contains(tz)) {
+                seenTimezones.insert(tz);
+                cal.rawTimezones << tz;
+            }
+    }
+    const QByteArray bytes = ICal::serialize(cal).toUtf8();
+
+    // Never overwrite: "name.ics", then "name 2.ics", …
+    const QString stem = dest.left(dest.size() - 4);
+    for (int n = 1; n < 1000; ++n) {
+        const QString candidate = n == 1
+            ? dest
+            : stem + QStringLiteral(" %1.ics").arg(n);
+        QFile f(candidate);
+        if (!f.open(QIODevice::WriteOnly | QIODevice::NewOnly)) {
+            if (QFileInfo::exists(candidate)) continue;
+            return fail(QStringLiteral("Could not write %1: %2")
+                            .arg(candidate, f.errorString()));
+        }
+        if (f.write(bytes) != bytes.size() || !f.flush()) {
+            const QString why = f.errorString();
+            f.close();
+            QFile::remove(candidate); // no partial export left behind
+            return fail(QStringLiteral("Could not write %1: %2")
+                            .arg(candidate, why));
+        }
+        return {{QStringLiteral("ok"), true},
+                {QStringLiteral("path"), candidate},
+                {QStringLiteral("count"), int(cal.components.size())},
+                {QStringLiteral("error"), QString()}};
+    }
+    return fail(QStringLiteral("Too many exports named like %1 — "
+                               "move some aside first.").arg(dest));
+}
+
+QVariantMap CalendarBackend::importIcs(const QString& path) {
+    auto fail = [](const QString& why) {
+        return QVariantMap{{QStringLiteral("ok"), false},
+                           {QStringLiteral("added"), 0},
+                           {QStringLiteral("duplicates"), 0},
+                           {QStringLiteral("skipped"), 0},
+                           {QStringLiteral("error"), why}};
+    };
+    const QString src = expandUserPath(path);
+    QFile f(src);
+    if (!f.open(QIODevice::ReadOnly))
+        return fail(QStringLiteral("Could not read %1: %2")
+                        .arg(src, f.errorString()));
+    ICal::Calendar cal;
+    QString parseError;
+    int skipped = 0;
+    if (!ICal::parse(QString::fromUtf8(f.readAll()), cal, parseError,
+                     &skipped))
+        return fail(QStringLiteral("%1 is not an iCalendar file: %2")
+                        .arg(QFileInfo(src).fileName(), parseError));
+
+    // Existing UID + occurrence keys, for duplicate detection, and
+    // UID -> local master id so imported overrides attach to the
+    // right series (theirs in the file, or one already here).
+    QSet<QString> known;
+    QHash<QString, QString> masterByUid;
+    for (const QVariant& v : m_events) {
+        const QVariantMap m = v.toMap();
+        const QString uid = m.value(QStringLiteral("uid")).toString();
+        if (uid.isEmpty()) continue;
+        known.insert(uid + QLatin1Char('|')
+                     + m.value(QStringLiteral("originalDate")).toString());
+        if (m.value(QStringLiteral("recurrenceId")).toString().isEmpty())
+            masterByUid.insert(uid, m.value(QStringLiteral("id")).toString());
+    }
+
+    int added = 0, duplicates = 0;
+    // Masters first, then overrides, whatever order the file used.
+    QList<ICal::Component> ordered = cal.components;
+    std::stable_sort(ordered.begin(), ordered.end(),
+                     [](const ICal::Component& a, const ICal::Component& b) {
+        return !a.first(QStringLiteral("RECURRENCE-ID"))
+               && b.first(QStringLiteral("RECURRENCE-ID"));
+    });
+    for (const ICal::Component& comp : ordered) {
+        QVariantMap m = componentToMap(comp, selfEmail());
+        if (m.isEmpty()) { ++skipped; continue; } // no usable date
+        const QString uid = m.value(QStringLiteral("uid")).toString();
+        const QString original =
+            m.value(QStringLiteral("originalDate")).toString();
+        if (!uid.isEmpty()
+            && known.contains(uid + QLatin1Char('|') + original)) {
+            ++duplicates;
+            continue;
+        }
+        const QString rrule = m.value(QStringLiteral("rrule")).toString();
+        if (!rrule.isEmpty()
+            && !validateRecurrence(
+                    rrule, m.value(QStringLiteral("date")).toString())
+                    .isEmpty()) {
+            ++skipped; // a rule we cannot expand honestly
+            continue;
+        }
+        // Local colour, when the file carries ours.
+        QStringList extra =
+            m.value(QStringLiteral("extraProps")).toStringList();
+        for (int i = extra.size() - 1; i >= 0; --i) {
+            if (extra.at(i).startsWith(
+                    QStringLiteral("X-VISION-COLOR:"))) {
+                const QString color = extra.at(i).mid(15).trimmed();
+                if (colors().contains(color))
+                    m[QStringLiteral("color")] = color;
+                extra.removeAt(i);
+            }
+        }
+        m[QStringLiteral("extraProps")] = extra;
+        // Imported copies are local: no server resource, no push.
+        for (const char* key : {"href", "etag", "calendarHref",
+                                "calendarName", "conflictKind",
+                                "conflictEtag"})
+            m[QLatin1String(key)] = QString();
+        m[QStringLiteral("dirty")] = false;
+        m[QStringLiteral("conflict")] = false;
+        m[QStringLiteral("forcePush")] = false;
+        m[QStringLiteral("rawTimezones")] = cal.rawTimezones;
+        m[QStringLiteral("id")] = newId();
+        m[QStringLiteral("created")] =
+            QDateTime::currentDateTime().toString(Qt::ISODate);
+        m[QStringLiteral("updated")] = m[QStringLiteral("created")];
+        if (!original.isEmpty()) {
+            const QString masterId = masterByUid.value(uid);
+            if (masterId.isEmpty()) {
+                // Override whose series is neither in the file nor
+                // here: keep it as the standalone event it is.
+                m[QStringLiteral("originalDate")] = QString();
+                m[QStringLiteral("recurrenceId")] = QString();
+            } else {
+                m[QStringLiteral("recurrenceId")] = masterId;
+            }
+        } else if (!uid.isEmpty()) {
+            masterByUid.insert(uid, m.value(QStringLiteral("id")).toString());
+        }
+        if (!uid.isEmpty())
+            known.insert(uid + QLatin1Char('|')
+                         + m.value(QStringLiteral("originalDate")).toString());
+        m_events << normalize(m);
+        ++added;
+    }
+    if (added > 0) persist();
+    return {{QStringLiteral("ok"), true},
+            {QStringLiteral("added"), added},
+            {QStringLiteral("duplicates"), duplicates},
+            {QStringLiteral("skipped"), skipped},
+            {QStringLiteral("error"), QString()}};
+}
+
 void CalendarBackend::loadSyncState() {
     const QString path = dataFile(QStringLiteral("caldav.json"));
     QFile f(path);
