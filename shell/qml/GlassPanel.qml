@@ -21,19 +21,19 @@ Item {
     Rectangle { anchors.fill: parent
         anchors.topMargin: 14; anchors.bottomMargin: -14
         anchors.leftMargin: 10; anchors.rightMargin: 10
-        radius: Math.max(0, root.radius - 10); color: Theme.shadow; opacity: 0.18 }
+        radius: Math.max(0, root.radius - 10); color: Theme.shadow; opacity: Theme.shadowOpacities[0] }
     Rectangle { anchors.fill: parent
         anchors.topMargin: 9; anchors.bottomMargin: -9
         anchors.leftMargin: 6; anchors.rightMargin: 6
-        radius: Math.max(0, root.radius - 6); color: Theme.shadow; opacity: 0.26 }
+        radius: Math.max(0, root.radius - 6); color: Theme.shadow; opacity: Theme.shadowOpacities[1] }
     Rectangle { anchors.fill: parent
         anchors.topMargin: 5; anchors.bottomMargin: -5
         anchors.leftMargin: 3; anchors.rightMargin: 3
-        radius: Math.max(0, root.radius - 3); color: Theme.shadow; opacity: 0.36 }
+        radius: Math.max(0, root.radius - 3); color: Theme.shadow; opacity: Theme.shadowOpacities[2] }
     Rectangle { anchors.fill: parent
         anchors.topMargin: 2; anchors.bottomMargin: -2
         anchors.leftMargin: 1; anchors.rightMargin: 1
-        radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: 0.44 }
+        radius: Math.max(0, root.radius - 1); color: Theme.shadow; opacity: Theme.shadowOpacities[3] }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
         color: root.color; border.width: 1
         border.color: Theme.reduceTransparency
