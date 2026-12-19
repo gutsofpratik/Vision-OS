@@ -251,6 +251,54 @@ QString tagFolderName(const QString& folder) {
     if (!folder.startsWith(QStringLiteral("tag:"))) return QString();
     return cleanTag(folder.mid(4));
 }
+// ---- tag colours --------------------------------------------------------
+// Fixed palette (Finder grammar); the stored value is the name, the
+// hex is derived, so a palette tweak never strands stored data.
+const QVector<QPair<QString, QString>>& tagPalettePairs() {
+    static const QVector<QPair<QString, QString>> palette = {
+        {QStringLiteral("red"), QStringLiteral("#ff3b30")},
+        {QStringLiteral("orange"), QStringLiteral("#ff9500")},
+        {QStringLiteral("yellow"), QStringLiteral("#ffcc00")},
+        {QStringLiteral("green"), QStringLiteral("#34c759")},
+        {QStringLiteral("blue"), QStringLiteral("#007aff")},
+        {QStringLiteral("purple"), QStringLiteral("#af52de")},
+        {QStringLiteral("pink"), QStringLiteral("#ff2d55")},
+        {QStringLiteral("gray"), QStringLiteral("#8e8e93")}};
+    return palette;
+}
+// Canonical palette name for user/file input; empty for ""/"none"
+// (an explicit clear) and for anything unknown -- callers that must
+// tell those apart check the raw input first.
+QString cleanTagColor(const QString& raw) {
+    const QString name = raw.trimmed().toLower();
+    for (const auto& pair : tagPalettePairs())
+        if (pair.first == name) return name;
+    return QString();
+}
+QString tagColorHex(const QString& colorName) {
+    for (const auto& pair : tagPalettePairs())
+        if (pair.first == colorName) return pair.second;
+    return QString();
+}
+// Validate + canonicalise one stored tagcolors entry (load and sync
+// import share this: hand-edited/remote data is never trusted).
+// Empty map = drop the entry. A cleared colour ("") is a real
+// entry -- it is how a clear propagates through folder sync.
+QVariantMap cleanTagColorEntry(const QVariantMap& in) {
+    const QString tag = cleanTag(in.value(QStringLiteral("tag")).toString());
+    if (tag.isEmpty()) return {};
+    const QString rawColor =
+        in.value(QStringLiteral("color")).toString().trimmed();
+    const QString color = cleanTagColor(rawColor);
+    if (!rawColor.isEmpty() && color.isEmpty()
+        && rawColor.compare(QStringLiteral("none"),
+                            Qt::CaseInsensitive) != 0)
+        return {}; // unknown colour name: drop, never guess
+    return {{QStringLiteral("tag"), tag},
+            {QStringLiteral("color"), color},
+            {QStringLiteral("updated"),
+             in.value(QStringLiteral("updated")).toString()}};
+}
 // ---- smart folders ------------------------------------------------------
 // "smart:<id>" pseudo-folder -> smart-folder id, empty otherwise.
 QString smartFolderId(const QString& folder) {
@@ -320,6 +368,28 @@ NotesBackend::NotesBackend(QObject* parent) : QObject(parent) {
                        Qt::CaseInsensitive) == 0;
         }
         if (!dup) m_smartFolders << sf;
+    }
+    // Tag colours, normalised like tags/smart folders: invalid
+    // entries dropped, duplicates (case-insensitive) keep the
+    // newest `updated` so a hand-merged file cannot flip-flop.
+    for (const QVariant& v : loadList(QStringLiteral("tagcolors.json"))) {
+        const QVariantMap entry = cleanTagColorEntry(v.toMap());
+        if (entry.isEmpty()) continue;
+        const QString key =
+            entry.value(QStringLiteral("tag")).toString().toLower();
+        bool replaced = false;
+        for (QVariant& e : m_tagColors) {
+            const QVariantMap em = e.toMap();
+            if (em.value(QStringLiteral("tag")).toString().toLower()
+                != key)
+                continue;
+            if (entry.value(QStringLiteral("updated")).toString()
+                >= em.value(QStringLiteral("updated")).toString())
+                e = entry;
+            replaced = true;
+            break;
+        }
+        if (!replaced) m_tagColors << entry;
     }
     loadSyncState();
 }
@@ -448,6 +518,30 @@ void NotesBackend::persistSmartFolders() {
     else
         m_error.clear();
     emit changed();
+}
+void NotesBackend::persistTagColors() {
+    if (!saveList(QStringLiteral("tagcolors.json"), m_tagColors))
+        m_error = QStringLiteral(
+            "Could not write tagcolors.json in the app data folder.");
+    else
+        m_error.clear();
+    emit changed();
+}
+void NotesBackend::storeTagColor(const QString& tag,
+                                 const QString& colorName) {
+    const QVariantMap entry{{QStringLiteral("tag"), tag},
+                            {QStringLiteral("color"), colorName},
+                            {QStringLiteral("updated"), nowIso()}};
+    for (QVariant& e : m_tagColors) {
+        if (e.toMap().value(QStringLiteral("tag")).toString().compare(
+                tag, Qt::CaseInsensitive) == 0) {
+            e = entry;
+            persistTagColors();
+            return;
+        }
+    }
+    m_tagColors << entry;
+    persistTagColors();
 }
 QString NotesBackend::createNote(const QString& folder) {
     const QString id = newId();
@@ -759,9 +853,57 @@ QVariantList NotesBackend::tags() const {
                   return a.compare(b, Qt::CaseInsensitive) < 0; });
     QVariantList out;
     for (const QString& t : names)
-        out << QVariantMap{{QStringLiteral("name"), t},
-                           {QStringLiteral("count"), counts.value(t.toLower())}};
+        out << QVariantMap{
+            {QStringLiteral("name"), t},
+            {QStringLiteral("count"), counts.value(t.toLower())},
+            {QStringLiteral("color"), tagColor(t)},
+            {QStringLiteral("colorName"), tagColorName(t)}};
     return out;
+}
+QVariantList NotesBackend::tagPalette() const {
+    QVariantList out;
+    for (const auto& pair : tagPalettePairs())
+        out << QVariantMap{{QStringLiteral("name"), pair.first},
+                           {QStringLiteral("hex"), pair.second}};
+    return out;
+}
+QString NotesBackend::tagColorName(const QString& name) const {
+    const QString clean = cleanTag(name);
+    if (clean.isEmpty()) return QString();
+    for (const QVariant& e : m_tagColors) {
+        const QVariantMap em = e.toMap();
+        if (em.value(QStringLiteral("tag")).toString().compare(
+                clean, Qt::CaseInsensitive) == 0)
+            return em.value(QStringLiteral("color")).toString();
+    }
+    return QString();
+}
+QString NotesBackend::tagColor(const QString& name) const {
+    return tagColorHex(tagColorName(name));
+}
+QVariantMap NotesBackend::setTagColor(const QString& name,
+                                      const QString& color) {
+    const QString clean = cleanTag(name);
+    if (clean.isEmpty())
+        return errResult(QStringLiteral("That tag is not valid."));
+    const QString raw = color.trimmed();
+    const QString colorName = cleanTagColor(raw);
+    if (!raw.isEmpty() && colorName.isEmpty()
+        && raw.compare(QStringLiteral("none"), Qt::CaseInsensitive) != 0)
+        return errResult(QStringLiteral(
+            "Tag colours are red, orange, yellow, green, blue, "
+            "purple, pink or gray."));
+    bool exists = false;
+    for (const QVariant& v : m_notes)
+        exists = exists || hasTag(v.toMap(), clean);
+    if (!exists)
+        return errResult(
+            QStringLiteral("No note has the tag #%1.").arg(clean));
+    storeTagColor(clean, colorName);
+    QVariantMap r = okResult();
+    r[QStringLiteral("color")] = tagColorHex(colorName);
+    r[QStringLiteral("colorName")] = colorName;
+    return r;
 }
 int NotesBackend::tagCount(const QString& name) const {
     const QString clean = cleanTag(name);
@@ -848,6 +990,19 @@ QVariantMap NotesBackend::renameTag(const QString& oldName,
     if (!anyChanged)
         return errResult(QStringLiteral("No note has the tag #%1.").arg(from));
     persist();
+    // The colour follows the tag: merging onto an already-coloured
+    // tag keeps the target's colour, otherwise the source colour
+    // moves. The source entry is cleared (not dropped) so the move
+    // propagates through folder sync instead of resurrecting.
+    if (from.compare(to, Qt::CaseInsensitive) != 0) {
+        const QString sourceColor = tagColorName(from);
+        const QString targetColor = tagColorName(to);
+        storeTagColor(from, QString());
+        if (!sourceColor.isEmpty() && targetColor.isEmpty())
+            storeTagColor(to, sourceColor);
+    } else if (!tagColorName(from).isEmpty()) {
+        storeTagColor(to, tagColorName(from)); // casing-only rename
+    }
     rewriteSmartCriteria(QStringLiteral("tag"), from, to);
     QVariantMap r = okResult();
     r[QStringLiteral("count")] = changed;
@@ -874,6 +1029,10 @@ QVariantMap NotesBackend::deleteTag(const QString& name) {
     if (!anyChanged)
         return errResult(QStringLiteral("No note has the tag #%1.").arg(clean));
     persist();
+    // Deleting the tag clears its colour too (kept as a cleared
+    // entry so folder sync propagates the clear).
+    if (!tagColorName(clean).isEmpty())
+        storeTagColor(clean, QString());
     rewriteSmartCriteria(QStringLiteral("tag"), clean, QString());
     QVariantMap r = okResult();
     r[QStringLiteral("count")] = changed;
@@ -1750,6 +1909,9 @@ QVariantMap NotesBackend::emailNotePdf(const QString& id) {
 //   attachments/<id>/<file>  attachment files (.enc when locked)
 //   folders.json             folder name list (union-merged)
 //   smartfolders.json        smart folders (union by id, newer wins)
+//   tagcolors.json           tag colours (union by tag, newer wins;
+//                            a cleared colour is an entry, so clears
+//                            propagate instead of resurrecting)
 //   tombstones/<id>.json     {id, deletedAt} permanent deletions
 // The merge is three-way against m_syncBase (last-synced hash per
 // note): only-local-changed pushes, only-remote-changed pulls, both
@@ -2480,6 +2642,70 @@ QVariantMap NotesBackend::syncNow() {
                 if (!atomicWriteFile(path, merged, true))
                     problems << QStringLiteral(
                         "Could not write smartfolders.json to the "
+                        "sync folder.");
+            }
+        }
+    }
+
+    // Tag colours: union by tag name, newer `updated` wins (same
+    // shape as smart folders). A corrupt file is left untouched.
+    {
+        const QString path = m_syncFolder + QStringLiteral("/tagcolors.json");
+        QVariantList remoteColors;
+        bool remoteOk = true;
+        if (QFileInfo::exists(path)) {
+            QFile f(path);
+            const QJsonDocument doc = f.open(QIODevice::ReadOnly)
+                ? QJsonDocument::fromJson(f.readAll()) : QJsonDocument();
+            if (!doc.isArray()) {
+                remoteOk = false;
+                problems << QStringLiteral(
+                    "tagcolors.json in the sync folder is unreadable; "
+                    "it was left untouched.");
+            } else {
+                remoteColors = doc.array().toVariantList();
+            }
+        }
+        if (remoteOk) {
+            bool localChanged = false;
+            for (const QVariant& v : remoteColors) {
+                const QVariantMap entry = cleanTagColorEntry(v.toMap());
+                if (entry.isEmpty()) continue; // invalid: dropped
+                const QString key = entry.value(QStringLiteral("tag"))
+                                        .toString().toLower();
+                bool found = false;
+                for (QVariant& e : m_tagColors) {
+                    const QVariantMap em = e.toMap();
+                    if (em.value(QStringLiteral("tag")).toString().toLower()
+                        != key)
+                        continue;
+                    found = true;
+                    if (entry.value(QStringLiteral("updated")).toString()
+                        > em.value(QStringLiteral("updated")).toString()) {
+                        e = entry;
+                        localChanged = true;
+                    }
+                    break;
+                }
+                if (!found) {
+                    m_tagColors << entry;
+                    localChanged = true;
+                }
+            }
+            if (localChanged) persistTagColors();
+            const QByteArray merged = QJsonDocument(
+                QJsonArray::fromVariantList(m_tagColors)).toJson();
+            QFile rf(path);
+            const QByteArray current = rf.open(QIODevice::ReadOnly)
+                ? rf.readAll() : QByteArray();
+            const QJsonDocument currentDoc =
+                QJsonDocument::fromJson(current);
+            if (!currentDoc.isArray()
+                || currentDoc.array()
+                       != QJsonArray::fromVariantList(m_tagColors)) {
+                if (!atomicWriteFile(path, merged, true))
+                    problems << QStringLiteral(
+                        "Could not write tagcolors.json to the "
                         "sync folder.");
             }
         }
