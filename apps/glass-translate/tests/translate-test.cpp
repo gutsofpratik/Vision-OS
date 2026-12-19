@@ -9,9 +9,15 @@
 // Plus image OCR: the pure core (src/ocr.*) and the backend
 // process handling against a fake tesseract on PATH — no real
 // OCR tool or image needed.
+// Plus dictation: the pure core (src/dictation.*) and the
+// backend process handling against fake pw-record and
+// whisper-cli on PATH with a fake ggml model under the
+// throwaway HOME — no microphone or speech model needed.
 #include "backend.h"
+#include "dictation.h"
 #include "ocr.h"
 #include "speech.h"
+#include <QDir>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QGuiApplication>
@@ -529,6 +535,327 @@ int main(int argc, char** argv) {
               && ocrLang == QStringLiteral("en")
               && !b.ocrBusy(),
           "replace: second read delivers, first never does");
+
+    // --- Dictation pure core ------------------------------------
+    check(GlassDictation::languageCode(QStringLiteral("hi"))
+              == QStringLiteral("hi")
+              && GlassDictation::languageCode(QStringLiteral("MR"))
+                     == QStringLiteral("mr")
+              && GlassDictation::languageCode(QStringLiteral("fr"))
+                     .isEmpty(),
+          "dictation language codes en/hi/mr only");
+    check(GlassDictation::isEnglishOnlyModel(
+              QStringLiteral("/m/ggml-base.en.bin"))
+              && GlassDictation::isEnglishOnlyModel(
+                     QStringLiteral("ggml-tiny.en-q5_1.bin"))
+              && !GlassDictation::isEnglishOnlyModel(
+                     QStringLiteral("/m/ggml-base.bin"))
+              && !GlassDictation::isEnglishOnlyModel(
+                     QStringLiteral("ggml-large-v3.bin")),
+          "english-only ggml models recognised");
+    check(GlassDictation::modelSupports(
+              QStringLiteral("ggml-base.en.bin"),
+              QStringLiteral("en"))
+              && !GlassDictation::modelSupports(
+                     QStringLiteral("ggml-base.en.bin"),
+                     QStringLiteral("hi"))
+              && GlassDictation::modelSupports(
+                     QStringLiteral("ggml-base.bin"),
+                     QStringLiteral("mr")),
+          "english-only model cannot serve hindi/marathi");
+    check(GlassDictation::modelCandidates(
+              {QStringLiteral("ggml-base.en.bin"),
+               QStringLiteral("notes.txt"),
+               QStringLiteral("ggml-small.bin"),
+               QStringLiteral("ggml-base.bin")})
+              == QStringList({QStringLiteral("ggml-base.bin"),
+                              QStringLiteral("ggml-small.bin"),
+                              QStringLiteral("ggml-base.en.bin")}),
+          "multilingual models preferred, non-models dropped");
+    {
+        const auto rec = GlassDictation::recordCommandFor(
+            QStringLiteral("/usr/bin/pw-record"),
+            QStringLiteral("/tmp/a.wav"));
+        check(rec.isValid()
+                  && rec.arguments
+                         == QStringList({QStringLiteral("--rate"),
+                                         QStringLiteral("16000"),
+                                         QStringLiteral("--channels"),
+                                         QStringLiteral("1"),
+                                         QStringLiteral("/tmp/a.wav")}),
+              "pw-record captures 16 kHz mono");
+        const auto trn = GlassDictation::transcribeCommandFor(
+            QStringLiteral("/usr/bin/whisper-cli"),
+            QStringLiteral("/m/ggml-small.bin"),
+            QStringLiteral("/tmp/a.wav"), QStringLiteral("hi"));
+        check(trn.isValid()
+                  && trn.arguments
+                         == QStringList(
+                                {QStringLiteral("-m"),
+                                 QStringLiteral("/m/ggml-small.bin"),
+                                 QStringLiteral("-f"),
+                                 QStringLiteral("/tmp/a.wav"),
+                                 QStringLiteral("-l"),
+                                 QStringLiteral("hi"),
+                                 QStringLiteral("-nt"),
+                                 QStringLiteral("-np")}),
+              "whisper-cli transcribes with model + language");
+        check(!GlassDictation::recordCommandFor(
+                   QStringLiteral("parecord"),
+                   QStringLiteral("/tmp/a.wav")).isValid()
+              && !GlassDictation::transcribeCommandFor(
+                      QStringLiteral("whisper"),
+                      QStringLiteral("/m/ggml-small.bin"),
+                      QStringLiteral("/tmp/a.wav"),
+                      QStringLiteral("en")).isValid()
+              && !GlassDictation::transcribeCommandFor(
+                      QStringLiteral("whisper-cli"),
+                      QStringLiteral("/m/ggml-base.en.bin"),
+                      QStringLiteral("/tmp/a.wav"),
+                      QStringLiteral("mr")).isValid()
+              && !GlassDictation::recordCommandFor(
+                      QStringLiteral("pw-record"),
+                      QStringLiteral("  ")).isValid(),
+              "wrong tools, english-only for marathi, empty path "
+              "yield no command");
+    }
+    check(GlassDictation::cleanTranscript(QStringLiteral(
+              " [BLANK_AUDIO]  hello   friend \n"))
+              == QStringLiteral("hello friend")
+              && GlassDictation::cleanTranscript(
+                     QStringLiteral("[MUSIC] (silence)"))
+                     .isEmpty()
+              && GlassDictation::cleanTranscript(
+                     QStringLiteral("(hello friend)"))
+                     == QStringLiteral("(hello friend)"),
+          "non-speech annotations gone, bracketed speech kept, "
+          "silence cleans to nothing");
+
+    // --- Dictation backend, fake pw-record + whisper-cli --------
+    const QString recLogPath =
+        fakeDir.path() + QStringLiteral("/record.log");
+    const QString whisperLogPath =
+        fakeDir.path() + QStringLiteral("/whisper.log");
+    qputenv("GLASS_DICT_REC_LOG", recLogPath.toUtf8());
+    qputenv("GLASS_DICT_WHISPER_LOG", whisperLogPath.toUtf8());
+    qunsetenv("GLASS_DICTATION_MODEL");
+    {
+        QFile script(fakeDir.path() + QStringLiteral("/pw-record"));
+        check(script.open(QIODevice::WriteOnly),
+              "fake pw-record written");
+        script.write("#!/bin/sh\n"
+                     "printf '%s\\n' \"$@\" > \"$GLASS_DICT_REC_LOG\"\n"
+                     "if [ -n \"$GLASS_DICT_REC_EXIT\" ]; then "
+                     "exit \"$GLASS_DICT_REC_EXIT\"; fi\n"
+                     "for last; do :; done\n"
+                     "printf 'RIFFfake-wav-header-and-audio-"
+                     "samples-padding-padding' > \"$last\"\n"
+                     "trap 'exit 0' TERM\n"
+                     "while :; do sleep 0.2; done\n");
+        script.close();
+        script.setPermissions(QFileDevice::ReadOwner
+                              | QFileDevice::WriteOwner
+                              | QFileDevice::ExeOwner);
+    }
+    {
+        QFile script(fakeDir.path()
+                     + QStringLiteral("/whisper-cli"));
+        check(script.open(QIODevice::WriteOnly),
+              "fake whisper-cli written");
+        script.write("#!/bin/sh\n"
+                     "printf '%s\\n' \"$@\" > "
+                     "\"$GLASS_DICT_WHISPER_LOG\"\n"
+                     "if [ -n \"$GLASS_DICT_WHISPER_SLEEP\" ]; then "
+                     "exec sleep 30; fi\n"
+                     "printf '%s' \"$GLASS_DICT_TEXT\"\n"
+                     "exit \"${GLASS_DICT_EXIT:-0}\"\n");
+        script.close();
+        script.setPermissions(QFileDevice::ReadOwner
+                              | QFileDevice::WriteOwner
+                              | QFileDevice::ExeOwner);
+    }
+    QString dictText, dictLang;
+    int dictSignals = 0;
+    QObject::connect(&b, &TranslateBackend::dictationFinished,
+                     [&dictText, &dictLang, &dictSignals](
+                         const QString& text, const QString& lang) {
+                         dictText = text;
+                         dictLang = lang;
+                         ++dictSignals;
+                     });
+    auto readFile = [](const QString& path) {
+        QFile f(path);
+        return f.open(QIODevice::ReadOnly)
+            ? QString::fromUtf8(f.readAll())
+            : QString();
+    };
+    const QString modelDir = QDir::homePath()
+        + QStringLiteral("/.local/share/whisper");
+    // Start dictation and wait until the fake recorder has
+    // actually written audio, so stopDictation() cannot race
+    // its startup (a real instant stop honestly hears nothing).
+    auto startAndWait = [&](const char* lang) {
+        QFile::remove(recLogPath);
+        if (!b.startDictation(QString::fromLatin1(lang)))
+            return false;
+        return waitFor(app, [&] {
+            const QStringList lines = readFile(recLogPath)
+                .trimmed().split(QLatin1Char('\n'));
+            return lines.size() >= 5
+                && QFileInfo(lines.last()).size() > 44;
+        });
+    };
+
+    // Nothing installed: every missing piece named, no fake
+    // listening state.
+    qputenv("PATH", fakeDir.path().toUtf8() + "/empty");
+    check(!b.dictationAvailable()
+              && b.dictationState() == QStringLiteral("idle"),
+          "no tools or model, dictation unavailable and idle");
+    check(!b.startDictation(QStringLiteral("en"))
+              && b.dictationState() == QStringLiteral("idle")
+              && b.error().contains(QStringLiteral("pw-record"))
+              && b.error().contains(QStringLiteral("whisper-cli"))
+              && b.error().contains(QStringLiteral("ggml")),
+          "dictation without tools names every missing piece");
+
+    // Tools but no model: only the model is named.
+    qputenv("PATH", fakeDir.path().toUtf8());
+    qputenv("GLASS_DICT_REC_EXIT", "");
+    qputenv("GLASS_DICT_WHISPER_SLEEP", "");
+    qputenv("GLASS_DICT_EXIT", "0");
+    check(!b.dictationAvailable()
+              && !b.startDictation(QStringLiteral("en"))
+              && b.error().contains(
+                     QStringLiteral("ggml speech model")),
+          "tools without a model refuse naming the model");
+
+    // English-only model: Hindi refused by name, English works.
+    QDir().mkpath(modelDir);
+    {
+        QFile model(modelDir + QStringLiteral("/ggml-base.en.bin"));
+        check(model.open(QIODevice::WriteOnly),
+              "fake english-only model written");
+        model.write("fake");
+    }
+    check(b.dictationAvailable(), "tools + model, dictation available");
+    check(!b.startDictation(QStringLiteral("hi"))
+              && b.dictationState() == QStringLiteral("idle")
+              && b.error().contains(QStringLiteral("English-only"))
+              && b.error().contains(QStringLiteral("Hindi")),
+          "english-only model refuses hindi by name");
+    qputenv("GLASS_DICT_TEXT", " [BLANK_AUDIO] hello   friend \n");
+    check(b.startDictation(QStringLiteral("en"))
+              && b.dictationState() == QStringLiteral("recording"),
+          "dictation recording starts");
+    check(!b.startDictation(QStringLiteral("en")),
+          "second start while recording refused");
+    check(waitFor(app, [&] {
+              return readFile(recLogPath)
+                  .contains(QStringLiteral("--rate\n16000\n"));
+          }),
+          "recorder got 16 kHz mono capture args");
+    const QString wavPath = readFile(recLogPath)
+                                .trimmed().split(QLatin1Char('\n'))
+                                .last();
+    b.stopDictation();
+    check(waitFor(app, [&] { return dictSignals == 1; })
+              && dictText == QStringLiteral("hello friend")
+              && dictLang == QStringLiteral("en")
+              && b.dictationState() == QStringLiteral("idle")
+              && b.error().isEmpty(),
+          "transcript cleaned and delivered with its language");
+    check(readFile(whisperLogPath)
+              == QStringLiteral("-m\n") + modelDir
+                     + QStringLiteral("/ggml-base.en.bin\n-f\n")
+                     + wavPath
+                     + QStringLiteral("\n-l\nen\n-nt\n-np\n"),
+          "recogniser got model + wav + language + plain output");
+    check(!QFile::exists(wavPath), "temp wav deleted after dictation");
+
+    // A multilingual model alongside is preferred for Hindi.
+    {
+        QFile model(modelDir + QStringLiteral("/ggml-small.bin"));
+        check(model.open(QIODevice::WriteOnly),
+              "fake multilingual model written");
+        model.write("fake");
+    }
+    qputenv("GLASS_DICT_TEXT", "नमस्ते दोस्त\n");
+    check(startAndWait("hi"),
+          "hindi dictation starts with multilingual model");
+    b.stopDictation();
+    check(waitFor(app, [&] { return dictSignals == 2; })
+              && dictText == QStringLiteral("नमस्ते दोस्त")
+              && dictLang == QStringLiteral("hi")
+              && readFile(whisperLogPath).contains(
+                     QStringLiteral("ggml-small.bin\n"))
+              && readFile(whisperLogPath).contains(
+                     QStringLiteral("-l\nhi\n")),
+          "hindi transcribed with the multilingual model");
+
+    // Silence: error, and no text replaces the pane.
+    qputenv("GLASS_DICT_TEXT", "[BLANK_AUDIO]\n");
+    check(startAndWait("en"), "silent dictation starts");
+    b.stopDictation();
+    check(waitFor(app, [&] {
+              return b.dictationState() == QStringLiteral("idle")
+                  && b.error().contains(
+                         QStringLiteral("Nothing was heard"));
+          }) && dictSignals == 2,
+          "silence errors, emits no text");
+
+    // Recogniser failure surfaces with its code.
+    qputenv("GLASS_DICT_TEXT", "hello\n");
+    qputenv("GLASS_DICT_EXIT", "2");
+    check(startAndWait("en"),
+          "failing recogniser dictation starts");
+    b.stopDictation();
+    check(waitFor(app, [&] {
+              return b.dictationState() == QStringLiteral("idle")
+                  && b.error().contains(QStringLiteral("code 2"));
+          }) && dictSignals == 2,
+          "whisper failure reported with its code");
+    qputenv("GLASS_DICT_EXIT", "0");
+
+    // Cancel while recording: discarded, no text, no error.
+    check(b.startDictation(QStringLiteral("en"))
+              && b.dictationState() == QStringLiteral("recording"),
+          "cancel: recording starts");
+    b.cancelDictation();
+    check(waitFor(app, [&] {
+              return b.dictationState() == QStringLiteral("idle");
+          }) && dictSignals == 2 && b.error().isEmpty(),
+          "cancel discards the recording silently");
+
+    // Cancel while transcribing: abandoned, no text.
+    qputenv("GLASS_DICT_WHISPER_SLEEP", "1");
+    check(startAndWait("en"),
+          "cancel-transcribe: recording starts");
+    b.stopDictation();
+    check(waitFor(app, [&] {
+              return b.dictationState()
+                  == QStringLiteral("transcribing");
+          }),
+          "cancel-transcribe: transcribing state is real");
+    b.cancelDictation();
+    check(waitFor(app, [&] {
+              return b.dictationState() == QStringLiteral("idle");
+          }) && dictSignals == 2,
+          "cancel abandons transcription, emits no text");
+    qputenv("GLASS_DICT_WHISPER_SLEEP", "");
+
+    // Recorder dying on its own (no microphone) is a failure,
+    // not an empty transcript.
+    qputenv("GLASS_DICT_REC_EXIT", "1");
+    check(b.startDictation(QStringLiteral("en")),
+          "dead recorder dictation starts");
+    check(waitFor(app, [&] {
+              return b.dictationState() == QStringLiteral("idle")
+                  && b.error().contains(
+                         QStringLiteral("could not record"));
+          }) && dictSignals == 2,
+          "recorder failure reported, emits no text");
+    qputenv("GLASS_DICT_REC_EXIT", "");
 
     std::printf("%s: %d checks, %d failures\n",
                 failures ? "FAIL" : "PASS", checks, failures);
