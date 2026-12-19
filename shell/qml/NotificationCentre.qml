@@ -72,12 +72,16 @@ Window {
             Row { width: parent.width
                 Column { width: parent.width - focusPill.width; spacing: 1
                     Text { id: dateLine; color: Theme.text
+                           Accessible.role: Accessible.StaticText
+                           Accessible.name: text
                            font.family: Theme.font; font.pixelSize: Theme.title2
                            font.bold: true
                            function tick() { text = Qt.formatDateTime(
                                new Date(), "dddd d MMMM") }
                            Component.onCompleted: tick() }
-                    Text { text: !Notifications.serviceRegistered
+                    Text { Accessible.role: Accessible.StaticText
+                           Accessible.name: text
+                           text: !Notifications.serviceRegistered
                                ? "App notifications aren't arriving"
                                : Notifications.focusMode
                                ? "Focus is on" : "Notification Centre"
@@ -85,6 +89,9 @@ Window {
                            font.pixelSize: Theme.callout } }
                 PillButton { id: focusPill
                     label: Notifications.focusMode ? "Focus On" : "Focus"
+                    accessibleDescription: Notifications.focusMode
+                        ? "Banners are held. Press to turn Focus off."
+                        : "Press to hold banners with Focus."
                     primary: Notifications.focusMode
                     onClicked: Notifications.setFocusMode(
                                    !Notifications.focusMode) } }
@@ -97,13 +104,26 @@ Window {
                             Column { id: group; required property var modelData
                                 width: groupCol.width; spacing: 6
                                 Row { width: parent.width
-                                    Text { text: group.modelData.items[0].app
+                                    Text { Accessible.role:
+                                               Accessible.StaticText
+                                           Accessible.name:
+                                               group.modelData.items[0].app
+                                               + ", "
+                                               + group.modelData.items.length
+                                               + (group.modelData.items.length
+                                                  === 1
+                                                  ? " notification"
+                                                  : " notifications")
+                                           text: group.modelData.items[0].app
                                                  + "  ·  " + group.modelData.items.length
                                            color: Theme.muted; elide: Text.ElideRight
                                            width: parent.width - clearPill.width
                                            font.family: Theme.font; font.pixelSize: Theme.callout
                                            font.bold: true }
                                     PillButton { id: clearPill; label: "Clear"
+                                        accessibleName: "Clear "
+                                            + group.modelData.items[0].app
+                                            + " notifications"
                                         onClicked: group.modelData.items[0].grouping === "Off"
                                             ? Notifications.dismiss(
                                                   group.modelData.items[0].id)
@@ -137,13 +157,24 @@ Window {
                         color: Theme.muted
                         anchors.horizontalCenter: parent.horizontalCenter }
                     Text { text: "No notifications"; color: Theme.muted
+                           Accessible.role: Accessible.StaticText
+                           Accessible.name: text
                            font.family: Theme.font; font.pixelSize: Theme.fontSize
                            anchors.horizontalCenter: parent.horizontalCenter } }
             }
             Row { width: parent.width; spacing: 8
                 PillButton { label: "Clear all"; visible: Notifications.count > 0
+                             accessibleName: "Clear all "
+                                 + Notifications.count
+                                 + " notifications"
                              onClicked: Notifications.clearAll() }
-                Text { text: Notifications.snoozedCount > 0
+                Text { Accessible.role: Accessible.StaticText
+                       Accessible.name: Notifications.snoozedCount > 0
+                           ? Notifications.snoozedCount
+                             + " snoozed notifications" : ""
+                       Accessible.ignored:
+                           Notifications.snoozedCount === 0
+                       text: Notifications.snoozedCount > 0
                              ? Notifications.snoozedCount + " snoozed" : ""
                        color: Theme.muted; font.family: Theme.font; font.pixelSize: Theme.subhead
                        anchors.verticalCenter: parent.verticalCenter } }
