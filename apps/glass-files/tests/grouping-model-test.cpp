@@ -59,6 +59,8 @@ int main(int argc, char** argv) {
     model.navigate(root.filePath("scope"));
     check(model.rowCount() == 5, "folder listing");
     check(model.groupBy() == "none", "ungrouped by default");
+    check(column(model, FilesModel::GroupStartRole)
+              == QStringList(5, "false"), "no group starts ungrouped");
     check(labels(model) == QStringList(5, ""), "no labels ungrouped");
 
     // Kind: Folder first, then alphabetical kinds; name sort
@@ -71,6 +73,10 @@ int main(int argc, char** argv) {
                                        "banana.png", "2026.log",
                                        "notes.txt"}),
           "kind ordering, name sort within group");
+
+    check(column(model, FilesModel::GroupStartRole)
+              == QStringList({"true", "true", "false", "true", "true"}),
+          "groupStart on each kind group's first row");
 
     // Size: Folders, Zero, Small, Medium; descending name sort
     // applies within Small but must not flip the group order.
