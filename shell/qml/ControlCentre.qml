@@ -540,6 +540,7 @@ Window {
                                         "This player can't play or pause"
                                 } else { ShellState.closeOverlays()
                                          Apps.launchExec("glass-music") } }
+                            GlassEdge { anchors.fill: parent; radius: 24 }
                             Column { anchors.fill: parent; anchors.margins: 14
                                      spacing: 7
                                 Rectangle { width: 46; height: 46; radius: 11
@@ -712,6 +713,7 @@ Window {
                         border.color: Theme.hairline; border.width: 1
                         opacity: win.stage(2)
                         transform: Translate { y: (1 - win.stage(2)) * 12 }
+                        GlassEdge { anchors.fill: parent; radius: 23 }
                         Text { anchors.left: parent.left; anchors.leftMargin: 16
                                anchors.top: parent.top; anchors.topMargin: 11
                                text: "Display"; color: Theme.text
