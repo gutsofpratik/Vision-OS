@@ -637,7 +637,26 @@ GlassWindow {
                     Text { width: parent.width; wrapMode: Text.Wrap
                            text: qsTr("Days are wake-up days — a 23:00 bedtime for Monday starts Sunday night. Wake Up rings like an alarm, in the background when the daemon is running.")
                            color: Theme.muted; font.family: Theme.font
-                           font.pixelSize: 11 } }
+                           font.pixelSize: 11 }
+                    Item { width: parent.width; height: 26
+                        Text { text: qsTr("Bedtime reminder")
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: Theme.fontSize
+                               anchors.left: parent.left
+                               anchors.verticalCenter: parent.verticalCenter }
+                        Text { text: qsTr("30 min before")
+                               color: Theme.muted; font.family: Theme.font
+                               font.pixelSize: 11
+                               anchors.right: reminderToggle.left
+                               anchors.rightMargin: 10
+                               anchors.verticalCenter: parent.verticalCenter }
+                        GlassToggle { id: reminderToggle
+                            on: Clock.sleepReminder
+                            label: qsTr("Bedtime reminder")
+                            anchors.right: parent.right
+                            anchors.verticalCenter: parent.verticalCenter
+                            onToggled: function(v) {
+                                Clock.saveSleepReminder(v) } } } }
             }
 
             GlassPanel {
