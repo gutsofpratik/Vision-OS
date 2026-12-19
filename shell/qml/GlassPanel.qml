@@ -1,56 +1,113 @@
 import QtQuick
 import GlassShell
-// Prototype Liquid Glass panel: clear translucent fill (wallpaper reads
-// through), one specular hairline along the top edge, thin border, soft
-// drop shadow. No coloured curve. True SDF refraction is the KWin
-// compositor effect, not faked here.
+// Liquid Glass panel: clear translucent fill (wallpaper reads
+// through), light entering at the top rim, a faint refracted shade
+// along the bottom rim, 1px inner glow ring, hairline border, soft
+// layered drop shadow. No coloured curve. True SDF refraction is
+// the KWin compositor effect, not faked here; this material is the
+// honest QML layer that sits inside that rim. Every shell surface
+// (Dock plate, menus, CC, Search, Launcher, Widgets, Notification
+// Centre, Accessibility) shares this one material.
 Item {
     id: root
     property color color: Theme.glass
     property int radius: Theme.radius
     property color borderColor: Theme.hairline
     property alias border: body.border
-    // Soft shadow: layered rounds offset downward + inset at the
-    // sides, so the falloff reads below the panel instead of as a
-    // hard dark band showing through the translucent body.
+    // Soft shadow: four layered rounds offset downward + inset at
+    // the sides, widest faintest, so the falloff reads below the
+    // panel instead of as a hard dark band showing through the
+    // translucent body.
     Rectangle { anchors.fill: parent
-        anchors.topMargin: 10; anchors.bottomMargin: -10
-        anchors.leftMargin: 7; anchors.rightMargin: 7
-        radius: root.radius; color: Theme.shadow; opacity: 0.32 }
+        anchors.topMargin: 14; anchors.bottomMargin: -14
+        anchors.leftMargin: 10; anchors.rightMargin: 10
+        radius: root.radius; color: Theme.shadow; opacity: 0.18 }
     Rectangle { anchors.fill: parent
-        anchors.topMargin: 6; anchors.bottomMargin: -6
-        anchors.leftMargin: 4; anchors.rightMargin: 4
-        radius: root.radius; color: Theme.shadow; opacity: 0.42 }
+        anchors.topMargin: 9; anchors.bottomMargin: -9
+        anchors.leftMargin: 6; anchors.rightMargin: 6
+        radius: root.radius; color: Theme.shadow; opacity: 0.26 }
     Rectangle { anchors.fill: parent
-        anchors.topMargin: 3; anchors.bottomMargin: -3
-        anchors.leftMargin: 2; anchors.rightMargin: 2
-        radius: root.radius; color: Theme.shadow; opacity: 0.5 }
+        anchors.topMargin: 5; anchors.bottomMargin: -5
+        anchors.leftMargin: 3; anchors.rightMargin: 3
+        radius: root.radius; color: Theme.shadow; opacity: 0.36 }
+    Rectangle { anchors.fill: parent
+        anchors.topMargin: 2; anchors.bottomMargin: -2
+        anchors.leftMargin: 1; anchors.rightMargin: 1
+        radius: root.radius; color: Theme.shadow; opacity: 0.44 }
     Rectangle { id: body; anchors.fill: parent; radius: root.radius
         color: root.color; border.width: 1
         border.color: Theme.reduceTransparency
                       ? (Theme.light ? Qt.rgba(0,0,0,0.22)
                                      : Qt.rgba(1,1,1,0.30))
                       : root.borderColor
-        // Diagonal sheen: light entering from the top-left, like the
-        // prototype's glass. Kept faint so content stays readable.
+        // Vertical light falloff: bright at the top edge where
+        // light enters the glass, settling to a faint shade at
+        // the bottom. Reduce Transparency = flat opaque panel
+        // (mac grammar): no sheen, no rims, firmer border.
         Rectangle { anchors.fill: parent; anchors.margins: 1
-            // Reduce Transparency = flat opaque panel (mac grammar):
-            // no sheen gradient, no specular edge, firmer border.
             visible: !Theme.reduceTransparency
-            radius: root.radius - 1
+            radius: Math.max(0, root.radius - 1)
+            gradient: Gradient {
+                GradientStop { position: 0.0
+                    color: Theme.glassSheenTop }
+                GradientStop { position: 0.38; color: "transparent" }
+                GradientStop { position: 1.0
+                    color: Theme.glassShadeBottom }
+            } }
+        // Diagonal sheen: light entering from the top-left.
+        Rectangle { anchors.fill: parent; anchors.margins: 1
+            visible: !Theme.reduceTransparency
+            radius: Math.max(0, root.radius - 1)
             gradient: Gradient {
                 orientation: Gradient.Horizontal
                 GradientStop { position: 0.0
-                    color: Theme.light ? Qt.rgba(1,1,1,0.20) : Qt.rgba(1,1,1,0.07) }
+                    color: Theme.light ? Qt.rgba(1,1,1,0.14)
+                                       : Qt.rgba(1,1,1,0.05) }
                 GradientStop { position: 0.45; color: "transparent" }
                 GradientStop { position: 1.0
-                    color: Theme.light ? Qt.rgba(0,0,0,0.03) : Qt.rgba(0,0,0,0.10) }
+                    color: Theme.light ? Qt.rgba(0,0,0,0.02)
+                                       : Qt.rgba(0,0,0,0.07) }
             } }
-        // Specular top edge.
+        // Inner glow ring: the glass thickness catching light just
+        // inside the hairline, all four edges.
+        Rectangle { anchors.fill: parent; anchors.margins: 1
+            visible: !Theme.reduceTransparency
+            radius: Math.max(0, root.radius - 1)
+            color: "transparent"
+            border.width: 1; border.color: Theme.innerGlow }
+        // Specular top rim, fading out before the corners so it
+        // reads as light on a curved edge, not a ruled line.
         Rectangle { anchors.top: parent.top; anchors.topMargin: 1
-            anchors.left: parent.left; anchors.leftMargin: root.radius
-            anchors.right: parent.right; anchors.rightMargin: root.radius
-            height: 1; color: Theme.highlight; opacity: 0.8
-            visible: !Theme.reduceTransparency }
+            anchors.left: parent.left
+            anchors.leftMargin: Math.max(8, root.radius)
+            anchors.right: parent.right
+            anchors.rightMargin: Math.max(8, root.radius)
+            height: 1; visible: !Theme.reduceTransparency
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.18
+                    color: Theme.specular }
+                GradientStop { position: 0.82
+                    color: Theme.specular }
+                GradientStop { position: 1.0; color: "transparent" }
+            } }
+        // Bottom rim shade: refracted edge darkening, same fade.
+        Rectangle { anchors.bottom: parent.bottom
+            anchors.bottomMargin: 1
+            anchors.left: parent.left
+            anchors.leftMargin: Math.max(8, root.radius)
+            anchors.right: parent.right
+            anchors.rightMargin: Math.max(8, root.radius)
+            height: 1; visible: !Theme.reduceTransparency
+            gradient: Gradient {
+                orientation: Gradient.Horizontal
+                GradientStop { position: 0.0; color: "transparent" }
+                GradientStop { position: 0.18
+                    color: Theme.rimBottom }
+                GradientStop { position: 0.82
+                    color: Theme.rimBottom }
+                GradientStop { position: 1.0; color: "transparent" }
+            } }
     }
 }
