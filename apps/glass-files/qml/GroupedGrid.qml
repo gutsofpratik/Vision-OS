@@ -1,0 +1,109 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Layouts
+import GlassUI
+// Finder Group by headers for the grid views: GridView has no
+// section delegates, so when grouping is on the Icons/Gallery
+// views swap their (virtualised) GridView for this sectioned
+// layout — a header strip per group, cells flowing under it in
+// model order, same FileGridCell and the same selection/drag/
+// drop/spring grammar via the owning view. Sections come from
+// the model's groupSections() and refresh on every reload,
+// regroup, resort, filter change, tag edit and in-place reorder.
+// Honest limit: grouped cells are all instantiated (no
+// virtualisation); the ungrouped GridView stays virtualised.
+Item {
+    id: root
+    required property var view
+    property int itemWidth: 104
+    property int itemHeight: 100
+    property int cellSpacing: 8
+    property int thumbHeight: 56
+    property int iconSize: 52
+    property int contentMargin: 6
+    property int contentSpacing: 4
+    property int imageFillMode: Image.PreserveAspectFit
+    property int sourceWidth: 192
+    property int sourceHeight: 112
+    readonly property bool grouped: view.model.groupBy !== "none"
+    property var sections: []
+    property int sectionsRevision: 0
+    function refreshSections() {
+        sectionsRevision++
+        sections = grouped ? view.model.groupSections() : []
+    }
+    onViewChanged: refreshSections()
+    Component.onCompleted: refreshSections()
+    Connections { target: root.view.model as QtObject
+        function onGroupChanged() { root.refreshSections() }
+        function onPathChanged() { root.refreshSections() }
+        function onSortChanged() { root.refreshSections() }
+        function onFilterChanged() { root.refreshSections() }
+        function onTagsChanged() { root.refreshSections() }
+        function onEntriesReordered() { root.refreshSections() } }
+    Flickable {
+        id: flick
+        anchors.fill: parent; anchors.margins: 20; clip: true
+        visible: root.grouped
+        interactive: !root.view.dragging
+        contentWidth: width; contentHeight: col.implicitHeight
+        // ColumnLayout, not Column: a plain Column positioner
+        // inside a Flickable does not reflow Repeater delegates
+        // whose width binds to the column (sections overlapped
+        // their headers, verified in a qmltest harness).
+        ColumnLayout { id: col; width: flick.width; spacing: 18
+            Repeater { model: root.sections
+                delegate: ColumnLayout {
+                    id: sec
+                    required property var modelData
+                    Layout.fillWidth: true; spacing: 8
+                    Text { text: sec.modelData.label
+                        leftPadding: 4
+                        color: Theme.muted
+                        font.family: Theme.font
+                        font.pixelSize: Theme.subhead
+                        font.weight: Font.DemiBold }
+                    Flow { Layout.fillWidth: true
+                        spacing: root.cellSpacing
+                        // Explicit height from the row count:
+                        // the layout needs it before the Flow
+                        // has laid its cells out.
+                        readonly property int perRow: Math.max(1,
+                            Math.floor((width + root.cellSpacing)
+                                       / (root.itemWidth
+                                          + root.cellSpacing)))
+                        readonly property int rows: Math.ceil(
+                            sec.modelData.count / perRow)
+                        Layout.preferredHeight:
+                            rows * root.itemHeight
+                            + (rows - 1) * root.cellSpacing
+                        Repeater { model: sec.modelData.count
+                            delegate: FileGridCell {
+                                required property int index
+                                // Revision read: a tag edit or
+                                // reorder refreshes sections and
+                                // must re-read every row map.
+                                property var entry: {
+                                    root.sectionsRevision
+                                    return root.view.model.entryForRow(
+                                        sec.modelData.start + index) }
+                                view: root.view
+                                row: sec.modelData.start + index
+                                name: entry.name || ""
+                                path: entry.path || ""
+                                isDir: entry.isDir || false
+                                isImage: entry.isImage || false
+                                suffix: entry.suffix || ""
+                                kind: entry.kind || ""
+                                tags: entry.tags || []
+                                width: root.itemWidth
+                                height: root.itemHeight
+                                thumbHeight: root.thumbHeight
+                                iconSize: root.iconSize
+                                contentMargin: root.contentMargin
+                                contentSpacing: root.contentSpacing
+                                imageFillMode: root.imageFillMode
+                                sourceWidth: root.sourceWidth
+                                sourceHeight: root.sourceHeight } } } } } }
+    }
+}
