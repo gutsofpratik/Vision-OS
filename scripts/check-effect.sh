@@ -106,9 +106,37 @@ int main() {
     assert(kawaseLevelsFor(2.0f) == 3 && kawaseLevelsFor(5.0f) == 3);
     assert(kawaseLevelsFor(12.0f) == 4 && kawaseLevelsFor(0.0f) == 2);
     assert(kawaseLevelsFor(NAN) == 2);
+    // Downscaled capture drops a level (over-blur guard);
+    // full-resolution capture keeps the chain.
+    assert(kawaseLevelsForCapture(5.0f, 1.0f) == 3);
+    assert(kawaseLevelsForCapture(5.0f, 0.5f) == 2);
+    assert(kawaseLevelsForCapture(12.0f, 0.5f) == 3);
+    assert(kawaseLevelsForCapture(0.0f, 0.5f) == 2);
+    assert(kawaseLevelsForCapture(5.0f, NAN) == 3);
     assert(kawaseOffsetPx(4.0f, 1.0f) == 2.0f);
     assert(kawaseOffsetPx(4.0f, 2.0f) == 3.0f);
     assert(kawaseOffsetPx(4.0f, NAN) == 2.0f);
+    // Extreme downscale: offset floor is 0.1, not 0.5.
+    assert(kawaseOffsetPx(4.0f, 0.4f) < kawaseOffsetPx(4.0f, 0.5f));
+    // Solid tint needs no capture/repaint margin at all.
+    assert(marginFor(solid) == 0.0f);
+    // Geometry identity is output-relative: a top-right panel
+    // on a LOWER output (global y=1080) is an overlay, never a
+    // side Dock (the old absolute y>40 check misclassified it).
+    const GeoRect lower{0.0, 1080.0, 1920.0, 1080.0};
+    const GeoRect ccLower{1920.0 - 356.0, 1080.0, 356.0, 600.0};
+    assert(isTopRightOverlayGeometry(ccLower, lower));
+    assert(!isDockGeometry(ccLower, lower));
+    const GeoRect sideDock{0.0, 1080.0 + 100.0, 124.0, 900.0};
+    assert(isDockGeometry(sideDock, lower));
+    const GeoRect bottomDock{500.0, 1080.0 + 1080.0 - 124.0, 900.0, 124.0};
+    assert(isDockGeometry(bottomDock, lower));
+    const GeoRect barLower{0.0, 1080.0, 1920.0, 28.0};
+    assert(isMenuBarGeometry(barLower, lower));
+    const GeoRect dropdown{0.0, 1080.0, 1920.0, 500.0};
+    assert(isMenuBarGeometry(dropdown, lower));
+    const GeoRect bannerLower{1920.0 - 384.0, 1080.0, 384.0, 100.0};
+    assert(!isDockGeometry(bannerLower, lower));
     // Solid tint predicate + rect fit slack scaling.
     assert(isSolidTint(1.0f) && isSolidTint(0.999f));
     assert(!isSolidTint(0.99f) && !isSolidTint(NAN));

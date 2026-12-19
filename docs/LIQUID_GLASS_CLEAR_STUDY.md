@@ -322,3 +322,29 @@ the shell syncs, and legacy DarkTint is only a fallback when
 DarkAppearance is absent -- OR-ing it forever forced dark veil
 in light mode on old profiles. VM/video verdict owed (scaled
 blit on a 2x output especially).
+Batch Dec 19 (next): visible-output coverage, output-relative
+identity, downscale truth. The coverage gate judged repaint
+area against the FULL window rect, so a surface spanning two
+outputs (or partly offscreen) could never pass on either
+output and never got glass; it now judges the part on this
+output. Geometry identity is pure glassparams and
+output-relative: the side-Dock check used absolute y > 40, so
+a top-right panel on a lower output classified as Dock before
+the overlay check ran. DarkAppearance with no kwinrc key now
+defaults to the shipped dark (the legacy DarkTint fallback
+shipped off for Clear, so fresh profiles rendered light veil
+on the dark desktop until first shell sync). Downscaled
+captures drop one Kawase level and the offset/deviceScale
+floors match geoScale truth (0.1, not 0.5), so over-cap
+surfaces are not over-blurred past Clear. Solid tint margin
+is 0 (no backdrop sampled; nearby damage no longer forces a
+full Dock repaint). Rect/marker files are read bounded, rect
+values must be JSON numbers, duplicates drop, and the 24
+shader slots go to the largest cards. Shader: specular/inner
+block gated to its 6px band, deep-inside pill loop breaks,
+light direction is a host vec2 uniform. Host: fullscreen
+quad uploaded once per chain, depth/stencil/cull/color-mask
+saved+restored, registration/bail logs one-shot (spring-frame
+journal spam), prePaint margin reuses the cached value,
+wallpaper-only surface set no longer blocks direct scanout.
+VM/video verdict owed.

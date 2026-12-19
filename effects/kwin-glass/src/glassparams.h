@@ -226,10 +226,30 @@ inline int kawaseLevelsFor(float blurPx)
     return blurPx < 6.0f ? 3 : 4;
 }
 
+// Levels for a capture already downscaled by the pixel cap.
+// Each halving doubles a capture texel's logical footprint, so
+// keeping the full level count on a half-resolution capture
+// over-blurs exactly the huge surfaces the cap downscaled --
+// the wallpaper colour/detail Clear exists to show was washed
+// out twice (once by the downscale, once by the extra level).
+// Drop one level when the capture is materially downscaled;
+// the offset below already walks capture texels.
+inline int kawaseLevelsForCapture(float blurPx, float geoScale)
+{
+    const int levels = kawaseLevelsFor(blurPx);
+    if (std::isfinite(geoScale) && geoScale < 0.75f && levels > 2)
+        return levels - 1;
+    return levels;
+}
+
 inline float kawaseOffsetPx(float blurPx, float scale)
 {
+    // Lower clamp matches the shader's deviceScale floor: an
+    // extreme downscale (geoScale ~0.4) clamped to 0.5 here
+    // walked the taps farther than the capture-space blur the
+    // margin/uniforms assumed.
     const float s = std::isfinite(scale)
-        ? std::clamp(scale, 0.5f, 4.0f) : 1.0f;
+        ? std::clamp(scale, 0.1f, 4.0f) : 1.0f;
     const float b = std::isfinite(blurPx)
         ? std::clamp(blurPx, 0.0f, 12.0f) : 0.0f;
     return 1.0f + b * s * 0.25f;
@@ -247,6 +267,13 @@ inline float kawaseOffsetPx(float blurPx, float scale)
 // wild preset cannot balloon every capture.
 inline float marginFor(const GlassParams &p)
 {
+    // Solid tint (Reduce Transparency) samples no backdrop, so
+    // there is no margin to capture or repaint-expand into:
+    // damage in the old 14px ring around the Dock (a window
+    // moving nearby) forced a full Dock repaint+composite for
+    // a surface whose pixels cannot change from below.
+    if (std::isfinite(p.tintStrength) && p.tintStrength >= 0.999f)
+        return 0.0f;
     const float blur = std::isfinite(p.blurPx)
         ? std::clamp(p.blurPx, 0.0f, 12.0f) : 0.0f;
     const float rim = std::isfinite(p.rimShiftPx)
@@ -470,6 +497,61 @@ inline bool rectDefinedKind(SurfaceKind kind)
     default:
         return false;
     }
+}
+
+// Geometry identity for the shared "glass-shell" class (the
+// layer-shell scope is invisible to the public EffectWindow
+// API). Pure so the multi-output cases are logic-tested: the
+// side-Dock check used an ABSOLUTE y > 40 to exclude top-right
+// panels, so on a lower output (screen y offset 1080) a
+// Control Centre at that output's top edge passed y > 40,
+// matched the side-strip width/height, and classified as Dock
+// before the overlay check ever ran. All anchors are relative
+// to the surface's own output here.
+struct GeoRect { double x, y, w, h; };
+
+inline bool isMenuBarGeometry(const GeoRect &geo, const GeoRect &out)
+{
+    // Top-anchored full-width strip; height grows for dropdowns.
+    if (out.w > 0.0 && geo.y <= out.y + 2.0
+        && geo.w >= out.w * 0.95 && geo.h < out.h * 0.95)
+        return true;
+    return geo.h <= 40.0 && geo.w > geo.h * 4.0;
+}
+
+inline bool isDockGeometry(const GeoRect &geo, const GeoRect &out)
+{
+    // Bottom Dock: 124px surface (plate + tooltip room), grows
+    // to 244+ for the context menu, always bottom-anchored.
+    const bool bottomAnchored = out.h > 0.0
+        && geo.y + geo.h >= out.y + out.h - 2.0;
+    if (bottomAnchored && geo.w >= 280.0 && geo.w <= 1400.0
+        && geo.h >= 100.0 && geo.h <= 420.0)
+        return true;
+    // Side Dock: 124-wide strip at the left/right edge, below
+    // the menu bar. Relative y excludes this output's top-right
+    // panels (widgets/NC/banners sit at the output's top edge).
+    const bool sideAnchored = out.w > 0.0
+        && (geo.x <= out.x + 2.0
+            || geo.x + geo.w >= out.x + out.w - 2.0);
+    if (sideAnchored && geo.y > out.y + 40.0 && geo.w >= 100.0
+        && geo.w <= 420.0 && geo.h >= 280.0)
+        return true;
+    // Fallback when anchoring is unavailable/unsettled; y is
+    // relative to the output so a top panel on a lower output
+    // (global y in the thousands) cannot match it.
+    return geo.h >= 48.0 && geo.h <= 140.0
+        && geo.w >= 280.0 && geo.w <= 1400.0
+        && geo.y > out.y + 320.0;
+}
+
+inline bool isTopRightOverlayGeometry(const GeoRect &geo,
+                                      const GeoRect &out)
+{
+    const bool rightAnchored = out.w > 0.0
+        && geo.x + geo.w >= out.x + out.w - 2.0;
+    return rightAnchored && geo.y <= out.y + 2.0
+        && geo.w >= 320.0 && geo.w <= 440.0 && geo.h >= 48.0;
 }
 
 // Map a shell surface role to a preset. glass-shell sets layer-shell

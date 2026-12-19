@@ -107,6 +107,11 @@ private:
         float lastMarginTint = -1.0f;
         int lastMarginOverrides = -1; // packed RT/IC/lowPower bits
         bool loggedNoWindowItem = false;
+        // Registration log is one-shot per surface: bounds change
+        // every spring frame (Search height), and logging each
+        // change put qCInfo IO on the compositor thread at frame
+        // rate for the whole animation.
+        bool loggedRegistration = false;
     };
 
     // One render-target-sized texture + its FBO. Targets live in a
@@ -160,8 +165,10 @@ private:
 
     GlassOverrides m_overrides;    // config: a11y + low-power state
     float m_tintScale = 1.0f;      // Clear/Tinted strength multiplier
-    bool m_darkTint = false;       // legacy config, ORs into dark
-    bool m_darkAppearance = false; // shell-synced appearance
+    // Shell-synced appearance; shipped default is dark, so the
+    // pre-sync value is dark too (loadConfig keeps it dark when
+    // kwinrc has no DarkAppearance key yet).
+    bool m_darkAppearance = true;
     float m_lightAngleRad = -2.356f; // global top-left light
     float m_cornerRadiusPx = 0.0f;   // 0 = per-kind default
     int m_maxDisplaced = 3;          // perf budget (study)
@@ -234,6 +241,10 @@ private:
     SurfaceKind activeCentreKind() const;
     bool m_loggedRender = false;   // one-shot diagnostics (VM evidence)
     bool m_loggedCoverageFail = false;
+    // Bail logs keyed on !m_loggedRender repeated every frame
+    // until the first successful render -- a persistently
+    // failing FBO/blit spammed the journal at frame rate.
+    bool m_loggedBail = false;
 
     // Diag counters (0.1.0-10): prove in the next VM boot exactly
     // which paint stages the scene routes through this effect.

@@ -35,7 +35,7 @@ uniform float bezelPx;             // displacement band width (<=12)
 uniform float rimShiftPx;          // max rim displacement (<=10)
 uniform float glassSaturation;     // 1.0-1.40, hue-safe rescale below
 uniform vec4 tintColor;            // rgb tint, a = tint strength 0..1
-uniform float lightAngleRad;       // global specular light direction
+uniform vec2 lightDir;             // global specular light direction (host: cos/sin once, not per pixel)
 uniform float specularStrength;    // 0..1, host scales per kind/appearance
 uniform float innerShadowStrength; // host: appearance-scaled, 0 = Tier A/solid
 uniform float dispersionPx;        // <=1 logical px, rim only (host scales)
@@ -109,7 +109,10 @@ void main()
     // Fixed band widths below are logical px; the surface rect /
     // pill rects arrive in device px, so scale the bands or a 2x
     // display gets half-width specular/inner-shadow/mask feather.
-    float dscale = clamp(deviceScale, 0.5, 4.0);
+    // Floor matches the host's downscale truth: an over-cap
+    // capture at geoScale ~0.4 clamped to 0.5 here widened the
+    // mask feather / rim bands past their logical width.
+    float dscale = clamp(deviceScale, 0.1, 4.0);
     // Dispersion arrives host-scaled to device px (<=1 logical);
     // clamping to a flat 1.0 here halved the fringe on 2x displays
     // -- the one band the scale-true pass missed.
@@ -147,6 +150,12 @@ void main()
             float rr = clamp(pillRadii[i], 0.0, min(hs.x, hs.y));
             float dd = sdRoundRect(pp, hs, rr);
             if (dd < d) { d = dd; gradP = pp; gradHalf = hs; gradR = rr; }
+            // Deep inside a pill (past bezel + rim bands) the
+            // output is already decided: mask 1, t 0, no edge
+            // work -- remaining pills cannot change any term
+            // the shader reads, so stop paying their SDFs for
+            // the interior pixels of large cards.
+            if (d <= -max(bezel, 6.0 * dscale)) break;
         }
     }
     // AA mask from the SDF itself: 1px feather, no hard clip edge.
@@ -250,8 +259,12 @@ void main()
     // and solid surfaces arrive with both strengths at 0, and
     // they are the LARGE surfaces (generic windows) -- skipping
     // the arc/shade math there is a coherent uniform branch.
-    if (specStrength > 0.0 || innerShadowAmp > 0.0) {
-        vec2 lightDir = vec2(cos(lightAngleRad), sin(lightAngleRad));
+    // Both bands die by 6px inset (inner shadow reach; the
+    // specular rim band ends at 4.5px): gate the whole block
+    // on inset so centre pixels of large plates skip the
+    // pow/dot arc math entirely, not just its result.
+    if ((specStrength > 0.0 || innerShadowAmp > 0.0)
+        && inset < 6.0 * dscale) {
         float shadeSide = 0.45 + 0.55 * max(dot(normal, -lightDir), 0.0);
         float innerShadow = (1.0 - smoothstep(0.0, 6.0 * dscale, inset))
                             * innerShadowAmp * shadeSide;

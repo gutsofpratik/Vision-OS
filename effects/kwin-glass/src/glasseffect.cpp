@@ -165,26 +165,10 @@ float cornerRadiusFor(SurfaceKind kind)
     case SurfaceKind::LockCapsule:
         return 24.0f;
     case SurfaceKind::GenericWindow:
+    case SurfaceKind::Count: // sentinel, never a real surface
         return 12.0f;
     }
     return 12.0f;
-}
-
-// Fullscreen triangle-strip quad in NDC with 0..1 texcoords (v=0 at the
-// bottom vertex, GL convention; orientation is preserved through the
-// Kawase chain and resolved once in the composite via flipBackdropY).
-void drawFullscreenQuad()
-{
-    const std::array<KWin::GLVertex2D, 4> verts = {{
-        {QVector2D(-1.0f, -1.0f), QVector2D(0.0f, 0.0f)},
-        {QVector2D(1.0f, -1.0f), QVector2D(1.0f, 0.0f)},
-        {QVector2D(-1.0f, 1.0f), QVector2D(0.0f, 1.0f)},
-        {QVector2D(1.0f, 1.0f), QVector2D(1.0f, 1.0f)},
-    }};
-    KWin::GLVertexBuffer *vbo = KWin::GLVertexBuffer::streamingBuffer();
-    vbo->reset();
-    vbo->setVertices(verts);
-    vbo->render(GL_TRIANGLE_STRIP);
 }
 
 } // namespace
@@ -337,7 +321,19 @@ bool GlassEffect::isActive() const
     // GL context — requiring loaded shaders here is a chicken-and-egg
     // that can keep the effect dead forever if the constructor ran
     // without a context. A latched failure still goes fully inactive.
-    return !m_shadersFailed && !m_surfaces.isEmpty();
+    if (m_shadersFailed)
+        return false;
+    // Wallpaper/lock fullscreen surfaces are tracked but never
+    // glass-treated; counting them kept the effect (and its
+    // direct-scanout block) active before any real glass
+    // surface existed. Any non-fullscreen surface counts --
+    // including the transparent menubar strip, so the chain is
+    // warm when a dropdown expands it.
+    for (auto it = m_surfaces.cbegin(); it != m_surfaces.cend(); ++it) {
+        if (!isFullscreenShellSurface(it.key()))
+            return true;
+    }
+    return false;
 }
 
 bool GlassEffect::blocksDirectScanout() const
@@ -348,7 +344,9 @@ bool GlassEffect::blocksDirectScanout() const
     // bypasses the effect chain entirely (see header study). The
     // handler only consults effects that startPaint put in the
     // current list, so this costs nothing when we are inactive.
-    return true;
+    // Say so explicitly anyway: a latched shader failure or a
+    // wallpaper-only surface set must never block scanout.
+    return isActive();
 }
 
 void GlassEffect::loadConfig()
@@ -364,17 +362,18 @@ void GlassEffect::loadConfig()
     // uniform (NaN angle blanks the arc, negative radius inverts
     // the SDF) -- glassparams owns the rules, logic-tested there.
     m_tintScale = clampTintScale(cfg.readEntry("TintScale", 1.0));
-    m_darkTint = cfg.readEntry("DarkTint", false);
     // Shipped default appearance is dark, and the shell syncs
-    // DarkAppearance on startup -- but until that first sync the
-    // old false default rendered light-mode veil/specular on the
-    // dark desktop. Legacy DarkTint (pre-DarkAppearance profiles
-    // shipped it true) is only a fallback signal: OR-ing it in
-    // forever forced dark veil/solid in light mode for anyone
-    // whose kwinrc still carried the old key.
+    // DarkAppearance on startup -- but until that first sync a
+    // fresh kwinrc has no DarkAppearance key, and the old
+    // fallback (legacy DarkTint, which the profile now ships
+    // OFF for Clear) rendered light-mode veil/specular on the
+    // dark desktop. No key = shipped dark default; the shell's
+    // first sync writes the real value either way. Legacy
+    // DarkTint is ignored entirely now: OR-ing it forced dark
+    // veil/solid in light mode on old profiles.
     m_darkAppearance = cfg.hasKey("DarkAppearance")
         ? cfg.readEntry("DarkAppearance", true)
-        : m_darkTint;
+        : true;
     m_lightAngleRad = lightAngleRadFor(cfg.readEntry("LightAngleDeg", -135.0));
     m_cornerRadiusPx = clampCornerRadiusPx(cfg.readEntry("CornerRadiusPx", 0.0));
     m_maxDisplaced = std::clamp(cfg.readEntry("MaxDisplacedSurfaces", 3), 0, 8);
@@ -421,7 +420,9 @@ QString GlassEffect::debug(const QString &parameter) const
                          "search=%4 cc=%5 lock=%6 generic=%7 menubar=%8 "
                          "launcher=%9 widgets=%10 nc=%11 a11y=%12 "
                          "banners=%13] bailByKind[dock=%14 capsule=%15 "
-                         "generic=%16 launcher=%17 cc=%18 nc=%19]")
+                         "menu=%16 search=%17 cc=%18 lock=%19 generic=%20 "
+                         "menubar=%21 launcher=%22 widgets=%23 nc=%24 "
+                         "a11y=%25 banners=%26]")
               .arg(m_renderByKind[int(SurfaceKind::Dock)])
               .arg(m_renderByKind[int(SurfaceKind::ToolbarCapsule)])
               .arg(m_renderByKind[int(SurfaceKind::Menu)])
@@ -437,10 +438,17 @@ QString GlassEffect::debug(const QString &parameter) const
               .arg(m_renderByKind[int(SurfaceKind::Banners)])
               .arg(m_bailByKind[int(SurfaceKind::Dock)])
               .arg(m_bailByKind[int(SurfaceKind::ToolbarCapsule)])
-              .arg(m_bailByKind[int(SurfaceKind::GenericWindow)])
-              .arg(m_bailByKind[int(SurfaceKind::Launcher)])
+              .arg(m_bailByKind[int(SurfaceKind::Menu)])
+              .arg(m_bailByKind[int(SurfaceKind::Search)])
               .arg(m_bailByKind[int(SurfaceKind::ControlCentre)])
-              .arg(m_bailByKind[int(SurfaceKind::Notifications)]);
+              .arg(m_bailByKind[int(SurfaceKind::LockCapsule)])
+              .arg(m_bailByKind[int(SurfaceKind::GenericWindow)])
+              .arg(m_bailByKind[int(SurfaceKind::MenuBar)])
+              .arg(m_bailByKind[int(SurfaceKind::Launcher)])
+              .arg(m_bailByKind[int(SurfaceKind::Widgets)])
+              .arg(m_bailByKind[int(SurfaceKind::Notifications)])
+              .arg(m_bailByKind[int(SurfaceKind::Accessibility)])
+              .arg(m_bailByKind[int(SurfaceKind::Banners)]);
 }
 
 bool GlassEffect::isGlassWindow(KWin::EffectWindow *window) const
@@ -499,59 +507,28 @@ SurfaceKind GlassEffect::kindForWindow(KWin::EffectWindow *window) const
     const KWin::RectF geo = window->frameGeometry();
     const KWin::RectF out = window->screen()
         ? window->screen()->geometryF() : KWin::RectF();
-    // Menu bar: top-anchored full-width strip. Height is 28 closed
-    // but grows downward for dropdowns -- without the anchor check a
-    // tall dropdown fell into the Search heuristic below, losing its
-    // menubar rects (whole-surface glass over the transparent bar).
-    if (geo.y() <= out.y() + 2.0 && out.width() > 0.0
-        && geo.width() >= out.width() * 0.95
-        && geo.height() < out.height() * 0.95) {
+    // Geometry predicates are pure glassparams (logic-tested,
+    // incl. lower-output anchors): the side-Dock check once
+    // used an absolute y > 40, so a top-right panel on a lower
+    // output classified as Dock before the overlay check ran.
+    const GeoRect g{geo.x(), geo.y(), geo.width(), geo.height()};
+    const GeoRect o{out.x(), out.y(), out.width(), out.height()};
+    if (isMenuBarGeometry(g, o)) {
         return SurfaceKind::MenuBar;
     }
-    if (geo.height() <= 40.0 && geo.width() > geo.height() * 4.0) {
-        return SurfaceKind::MenuBar; // transparent menubar strip
-    }
-    // Dock: isDock() is false for layer-shell, so geometry is the
-    // only signal until the private Glass protocol exists. The
-    // surface is NOT plate-sized: bottom thickness is 124 (64 plate
-    // + tooltip room) and grows to 244+ for the context menu, always
-    // bottom-anchored; side docks are a 124-wide full-height strip
-    // at the left/right edge (widgets/NC/banners are 356-392 wide).
-    // The old 48-110px height range never matched the 124px surface,
-    // so the Dock silently got GenericWindow frost, no lens.
-    const bool bottomAnchored = out.height() > 0.0
-        && geo.y() + geo.height() >= out.y() + out.height() - 2.0;
-    if (bottomAnchored && geo.width() >= 280.0
-        && geo.width() <= 1400.0 && geo.height() >= 100.0
-        && geo.height() <= 420.0) {
+    if (isDockGeometry(g, o)) {
         return SurfaceKind::Dock;
-    }
-    const bool sideAnchored = out.width() > 0.0
-        && (geo.x() <= out.x() + 2.0
-            || geo.x() + geo.width() >= out.x() + out.width() - 2.0);
-    // y > 40 excludes the top-right panels (widgets/NC/banners sit
-    // at y=0); width to 420 covers the side context-menu growth.
-    if (sideAnchored && geo.y() > 40.0 && geo.width() >= 100.0
-        && geo.width() <= 420.0 && geo.height() >= 280.0) {
-        return SurfaceKind::Dock;
-    }
-    if (geo.height() >= 48.0 && geo.height() <= 140.0
-        && geo.width() >= 280.0 && geo.width() <= 1400.0
-        && geo.y() > 320.0) {
-        return SurfaceKind::Dock; // no screen geometry fallback
     }
     // Top-right overlays: CC (356w), widgets, NC (392w),
-    // accessibility and banners (384w) are all right-anchored at
-    // y=0 with near-identical widths -- geometry cannot tell them
-    // apart, so each used to fall through to Search/Generic and
-    // refract at the window edge with the wrong rect file. The
-    // shell publishes which one is open (publishGlassRects claims
-    // glass-active-overlay.txt); trust it only for this geometry.
-    const bool rightAnchored = out.width() > 0.0
-        && geo.x() + geo.width() >= out.x() + out.width() - 2.0;
-    if (rightAnchored && geo.y() <= out.y() + 2.0
-        && geo.width() >= 320.0 && geo.width() <= 440.0
-        && geo.height() >= 48.0) {
+    // accessibility and banners (384w) are all right-anchored
+    // at the output's top edge with near-identical widths --
+    // geometry cannot tell them apart, so each used to fall
+    // through to Search/Generic and refract at the window edge
+    // with the wrong rect file. The shell publishes which one
+    // is open (publishGlassRects claims
+    // glass-active-overlay.txt); trust it only for this
+    // geometry.
+    if (isTopRightOverlayGeometry(g, o)) {
         const SurfaceKind overlay = activeOverlayKind();
         if (overlay != SurfaceKind::GenericWindow) {
             return overlay;
@@ -618,7 +595,10 @@ SurfaceKind markerKind(const QString &path, QString &cached,
         }
         cachedMtime = info.lastModified();
         cachedSize = info.size();
-        cached = QString::fromUtf8(f.readAll()).trimmed();
+        // Bounded read: the marker is a short kind name; a
+        // foreign/corrupt file in the config dir must not make
+        // the compositor slurp unbounded bytes per change.
+        cached = QString::fromUtf8(f.read(256)).trimmed();
         // Parse once per file change: kindForWindow runs per
         // surface per frame and used to toStdString() the cached
         // marker (a heap alloc) on every call.
@@ -731,13 +711,19 @@ void GlassEffect::ensureSceneRegistration(KWin::EffectWindow *window,
     if (local != state.localBounds) {
         state.localBounds = local;
         state.sceneItem->setEffectBoundingRect(local);
-        qCInfo(lcGlass) << "scene registration class="
-                        << window->windowClass()
-                        << "localBounds=" << local.width() << local.height()
-                        << "globalGeo=" << geo.x() << geo.y()
-                        << "windowItemHasEffects=" << item->hasEffects()
-                        << "sceneItemSize=" << state.sceneItem->size().width()
-                        << state.sceneItem->size().height();
+        // One-shot: bounds change every spring frame (Search
+        // height follows results), and logging each change put
+        // journal IO on the compositor thread at frame rate.
+        if (!state.loggedRegistration) {
+            state.loggedRegistration = true;
+            qCInfo(lcGlass) << "scene registration class="
+                            << window->windowClass()
+                            << "localBounds=" << local.width() << local.height()
+                            << "globalGeo=" << geo.x() << geo.y()
+                            << "windowItemHasEffects=" << item->hasEffects()
+                            << "sceneItemSize=" << state.sceneItem->size().width()
+                            << state.sceneItem->size().height();
+        }
     }
 }
 
@@ -873,10 +859,25 @@ void GlassEffect::prePaintScreen(KWin::ScreenPrePaintData &data)
                         continue;
                 }
             }
-            const GlassParams params = applyTintScale(
-                applyOverrides(presetFor(kind), m_overrides),
-                m_tintScale, m_overrides);
-            const qreal margin = marginFor(params);
+            // Margin inputs only move on kind/slider/config
+            // change and ensureSceneRegistration already caches
+            // the result per surface; recomputing preset+
+            // overrides+tint-scale here rebuilt it per surface
+            // per frame. Reuse when the cached inputs match.
+            const SurfaceState &state = it.value();
+            const int overridesBits =
+                (m_overrides.reduceTransparency ? 1 : 0)
+                | (m_overrides.increaseContrast ? 2 : 0)
+                | (m_overrides.lowPower ? 4 : 0);
+            const qreal margin =
+                (state.lastMargin >= 0.0f
+                 && state.lastMarginKind == kind
+                 && state.lastMarginTint == m_tintScale
+                 && state.lastMarginOverrides == overridesBits)
+                ? qreal(state.lastMargin)
+                : marginFor(applyTintScale(
+                      applyOverrides(presetFor(kind), m_overrides),
+                      m_tintScale, m_overrides));
             const KWin::RectF geo = w->frameGeometry();
             const KWin::Rect expanded(
                 int(std::floor(geo.x() - margin)),
@@ -1035,11 +1036,15 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
     RectCache &cache = m_rectCaches[int(kind)];
     const std::string_view stem = rectFileStemFor(kind);
     if (stem.empty()) {
-        cache.rects.clear(); cache.radii.clear();
-        cache.rawRects.clear(); cache.rawRadii.clear();
-        cache.mtime = QDateTime(); cache.size = -1;
-        cache.geo = QSizeF();
-        cache.loaded = true;
+        // Whole-surface kinds publish no rects; once known,
+        // re-clearing the empty cache every render is waste.
+        if (!cache.loaded) {
+            cache.rects.clear(); cache.radii.clear();
+            cache.rawRects.clear(); cache.rawRadii.clear();
+            cache.mtime = QDateTime(); cache.size = -1;
+            cache.geo = QSizeF();
+            cache.loaded = true;
+        }
         return cache;
     }
     // Same kind+geometry already statted this frame (prePaint wake
@@ -1088,6 +1093,12 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
         }
         return cache;
     }
+    // Bounded: 24 rects of JSON is ~1KB. A foreign/corrupt
+    // huge file must not make the compositor read+parse
+    // unbounded bytes on the paint thread; keep last good.
+    if (info.size() > 65536) {
+        return cache;
+    }
     QFile f(path);
     if (!f.open(QIODevice::ReadOnly)) {
         // Transient open failure: keep the old rect set and do not
@@ -1112,11 +1123,26 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
     cache.geo = geoSize;
     cache.loaded = true;
     const QJsonArray arr = doc.array();
-    cache.rawRects.clear(); cache.rawRadii.clear();
-    cache.rects.clear(); cache.radii.clear();
+    // Collect every sane rect first, then choose: the shader
+    // takes 24, and first-24-in-file-order let small chips
+    // crowd out the large cards whose bend is actually
+    // visible when a surface publishes more. Largest area
+    // wins; original order is restored among the kept set so
+    // the winner tie-break stays deterministic. Exact
+    // duplicates (a shell walk publishing a card twice) are
+    // dropped instead of burning SDF loop slots.
+    std::vector<QRectF> saneRects;
+    std::vector<float> saneRadii;
     for (const QJsonValue &v : arr) {
         const QJsonArray r = v.toArray();
-        if (r.size() != 5 || cache.rawRects.size() >= 24) continue;
+        if (r.size() != 5)
+            continue;
+        // toDouble() on a string/bool silently yields 0 -- a
+        // rect at the origin with a real size would pass the
+        // sanity checks below and bend the wrong corner.
+        if (!r[0].isDouble() || !r[1].isDouble() || !r[2].isDouble()
+            || !r[3].isDouble() || !r[4].isDouble())
+            continue;
         const double x = r[0].toDouble(), y = r[1].toDouble();
         const double w = r[2].toDouble(), h = r[3].toDouble();
         const double rad = r[4].toDouble();
@@ -1138,12 +1164,43 @@ GlassEffect::refreshPillRects(SurfaceKind kind, const QSizeF &geoSize)
         const QRectF rect(x, y, w, h);
         const float radius = float(
             std::clamp(rad, 0.0, std::min(w, h) / 2.0));
+        bool duplicate = false;
+        for (size_t i = 0; i < saneRects.size(); ++i) {
+            if (saneRects[i] == rect && saneRadii[i] == radius) {
+                duplicate = true;
+                break;
+            }
+        }
+        if (duplicate)
+            continue;
+        saneRects.push_back(rect);
+        saneRadii.push_back(radius);
+    }
+    std::vector<size_t> order(saneRects.size());
+    for (size_t i = 0; i < order.size(); ++i)
+        order[i] = i;
+    if (order.size() > 24) {
+        std::stable_sort(order.begin(), order.end(),
+                         [&saneRects](size_t a, size_t b) {
+                             return saneRects[a].width()
+                                        * saneRects[a].height()
+                                 > saneRects[b].width()
+                                       * saneRects[b].height();
+                         });
+        order.resize(24);
+        std::sort(order.begin(), order.end());
+    }
+    cache.rawRects.clear(); cache.rawRadii.clear();
+    cache.rects.clear(); cache.radii.clear();
+    for (const size_t i : order) {
+        const QRectF &rect = saneRects[i];
         cache.rawRects.push_back(rect);
-        cache.rawRadii.push_back(radius);
-        if (rectFitsSurface(x, y, w, h,
-                            geoSize.width(), geoSize.height())) {
+        cache.rawRadii.push_back(saneRadii[i]);
+        if (rectFitsSurface(rect.x(), rect.y(), rect.width(),
+                            rect.height(), geoSize.width(),
+                            geoSize.height())) {
             cache.rects.push_back(rect);
-            cache.radii.push_back(radius);
+            cache.radii.push_back(saneRadii[i]);
         }
     }
     return cache;
@@ -1228,7 +1285,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         viewport.mapToDeviceCoordinatesAligned(expandedGeo);
     captureDevice = captureDevice.intersected(viewport.deviceRect());
     if (captureDevice.isEmpty() || windowDevice.isEmpty()) {
-        if (!m_loggedRender) qCInfo(lcGlass) << "render bail: empty capture/window device rect";
+        if (!m_loggedBail) { m_loggedBail = true; qCInfo(lcGlass) << "render bail: empty capture/window device rect"; }
         return false;
     }
 
@@ -1242,7 +1299,17 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     // back: partial coverage (another window over part of the
     // Dock) composites the scissor rects instead of dropping the
     // solid backdrop under the visible part for a frame.
-    const KWin::Region covered = deviceRegion.intersected(windowDevice);
+    // Coverage is judged against the part of the surface on
+    // THIS output: a surface spanning two outputs (or partly
+    // offscreen) could never cover its full window rect in one
+    // output's repaint region, so the gate bailed on every
+    // frame and the surface never got glass at all.
+    const KWin::Rect visibleWindow =
+        windowDevice.intersected(viewport.deviceRect());
+    if (visibleWindow.isEmpty()) {
+        return false; // nothing of this surface on this output
+    }
+    const KWin::Region covered = deviceRegion.intersected(visibleWindow);
     // Area, not bounding rect: an L-shaped/holed repaint region
     // (window above occluding the middle) passed the bounding
     // gate while its interior held last frame's final composite,
@@ -1255,8 +1322,8 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
         coveredArea += qint64(r.width()) * r.height();
     if (!solidTint
         && !coverageSufficient(double(coveredArea),
-                               windowDevice.width(),
-                               windowDevice.height())) {
+                               visibleWindow.width(),
+                               visibleWindow.height())) {
         if (!m_loggedCoverageFail) {
             m_loggedCoverageFail = true;
             qCInfo(lcGlass) << "coverage fail: repaint" << deviceRegion.boundingRect().width()
@@ -1298,7 +1365,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     Target *blurred = solidTint ? nullptr
                                 : acquireTarget(captureSize);
     if (!capture || (!solidTint && !blurred)) {
-        if (!m_loggedRender) qCInfo(lcGlass) << "render bail: FBO ensure failed" << captureSize;
+        if (!m_loggedBail) { m_loggedBail = true; qCInfo(lcGlass) << "render bail: FBO ensure failed" << captureSize; }
         return false;
     }
 
@@ -1310,7 +1377,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
             KWin::Rect(0, 0, captureSize.width(), captureSize.height()));
         KWin::GLFramebuffer::popFramebuffer();
         if (!blitted) {
-            if (!m_loggedRender) qCInfo(lcGlass) << "render bail: backdrop blit failed";
+            if (!m_loggedBail) { m_loggedBail = true; qCInfo(lcGlass) << "render bail: backdrop blit failed"; }
             return false;
         }
     }
@@ -1338,24 +1405,63 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     glGetIntegerv(GL_ACTIVE_TEXTURE, &activeTextureWas);
     GLint viewportWas[4] = {0, 0, 0, 0};
     glGetIntegerv(GL_VIEWPORT, viewportWas);
+    // Depth/stencil/cull/color-mask: our quads are 2D paint --
+    // a depth or stencil test left enabled by another painter
+    // could clip them, a culled winding could drop them, and a
+    // restricted color mask would tint the composite. Disable
+    // for our passes, restore exactly after.
+    const GLboolean depthWasEnabled = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean stencilWasEnabled = glIsEnabled(GL_STENCIL_TEST);
+    const GLboolean cullWasEnabled = glIsEnabled(GL_CULL_FACE);
+    GLboolean colorMaskWas[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    glGetBooleanv(GL_COLOR_WRITEMASK, colorMaskWas);
     glDisable(GL_BLEND);
     glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_DEPTH_TEST);
+    glDisable(GL_STENCIL_TEST);
+    glDisable(GL_CULL_FACE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glActiveTexture(GL_TEXTURE0);
 
     // 2. Dual-Kawase chain. Levels halve each step; offset scales with
     // the preset blur radius. Down the pool levels, up back to full
     // size. Chain shape is pure glassparams (kawaseLevelsFor /
     // kawaseOffsetPx) so marginFor and the host cannot drift.
-    const int levels = kawaseLevelsFor(params.blurPx);
+    // Levels drop one on a materially downscaled capture
+    // (glassparams kawaseLevelsForCapture): each halving
+    // doubles a capture texel's logical footprint, so the
+    // full chain over-blurred the huge surfaces the pixel cap
+    // downscaled -- Clear colour washed out twice.
+    const int levels = kawaseLevelsForCapture(
+        params.blurPx, float(geoScale));
     // Offset in CAPTURE texels: geoScale, not the output scale --
     // a downscaled capture walked the taps downscale-times too
     // far per level and over-blurred exactly the huge surfaces.
-    const float offset = kawaseOffsetPx(
-        params.blurPx, float(std::clamp(geoScale, 0.5, 4.0)));
+    // No host clamp: kawaseOffsetPx owns the range (floor 0.1
+    // now, matching the shader's deviceScale truth).
+    const float offset = kawaseOffsetPx(params.blurPx, float(geoScale));
     std::vector<Target *> levelTargets;
     levelTargets.reserve(size_t(levels));
-    auto runPass = [](KWin::GLShader *shader, KWin::GLTexture *src,
-                      Target &dst, float passOffset) {
+    // Upload the fullscreen quad once for the whole chain:
+    // reset+setVertices per pass re-uploaded the same four
+    // vertices up to 7 times per surface per frame. The
+    // composite below resets the streaming buffer for its own
+    // quad, after the chain is done with this one.
+    KWin::GLVertexBuffer *quadVbo =
+        KWin::GLVertexBuffer::streamingBuffer();
+    {
+        const std::array<KWin::GLVertex2D, 4> quadVerts = {{
+            {QVector2D(-1.0f, -1.0f), QVector2D(0.0f, 0.0f)},
+            {QVector2D(1.0f, -1.0f), QVector2D(1.0f, 0.0f)},
+            {QVector2D(-1.0f, 1.0f), QVector2D(0.0f, 1.0f)},
+            {QVector2D(1.0f, 1.0f), QVector2D(1.0f, 1.0f)},
+        }};
+        quadVbo->reset();
+        quadVbo->setVertices(quadVerts);
+    }
+    auto runPass = [quadVbo](KWin::GLShader *shader,
+                             KWin::GLTexture *src, Target &dst,
+                             float passOffset) {
         KWin::GLFramebuffer::pushFramebuffer(dst.fbo.get());
         glViewport(0, 0, dst.size.width(), dst.size.height());
         KWin::ShaderBinder binder(shader);
@@ -1366,7 +1472,7 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                      1.0f / float(src->height())));
         shader->setUniform("kawaseOffset", passOffset);
         src->bind();
-        drawFullscreenQuad();
+        quadVbo->render(GL_TRIANGLE_STRIP);
         src->unbind();
         KWin::GLFramebuffer::popFramebuffer();
     };
@@ -1451,7 +1557,12 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
                                : 0.0f);
         shader->setUniform("glassSaturation", params.saturation);
         shader->setUniform("tintColor", tintColor);
-        shader->setUniform("lightAngleRad", m_lightAngleRad);
+        // Host computes the direction once per surface; the
+        // shader used to cos/sin it per fragment.
+        shader->setUniform(
+            "lightDir",
+            QVector2D(std::cos(m_lightAngleRad),
+                      std::sin(m_lightAngleRad)));
         // Edge light follows appearance (glassparams): light mode
         // firms the white arc, softens inner shade, mirroring the
         // QML specular/rimBottom tokens.
@@ -1643,6 +1754,11 @@ bool GlassEffect::renderGlassBackdrop(const KWin::RenderTarget &renderTarget,
     glActiveTexture(GLenum(activeTextureWas));
     glViewport(viewportWas[0], viewportWas[1], viewportWas[2],
                viewportWas[3]);
+    if (depthWasEnabled) glEnable(GL_DEPTH_TEST);
+    if (stencilWasEnabled) glEnable(GL_STENCIL_TEST);
+    if (cullWasEnabled) glEnable(GL_CULL_FACE);
+    glColorMask(colorMaskWas[0], colorMaskWas[1], colorMaskWas[2],
+                colorMaskWas[3]);
 
     if (params.displaced && !budgetExemptKind(kind)) {
         ++m_displacedThisFrame;
