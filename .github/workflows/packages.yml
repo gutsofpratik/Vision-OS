@@ -12,6 +12,7 @@ on:
       # ISO-only inputs: packages.yml never reads them. (A push touching
       # these plus code still runs; validate.yml checks workflow YAML.)
       - '.github/workflows/iso-release.yml'
+      - '.github/workflows/validate.yml'
       - 'build.sh'
   workflow_dispatch:
 concurrency:
@@ -26,7 +27,8 @@ jobs:
     timeout-minutes: 90
     permissions:
       contents: write
-      pages: write
+    outputs:
+      version: ${{ steps.buildpkgs.outputs.version }}
     container: archlinux:latest
     env:
       # Single source for the shipped set (20 apps + shell/ui/effect/
@@ -57,11 +59,10 @@ jobs:
               || { echo "::error::missing packaging/$name/PKGBUILD"; exit 1; }
           done
           echo "shipped set ok: $(echo $SHIPPED | wc -w) packages"
-      - name: Enable GitHub Pages
-        continue-on-error: true # token cannot create Pages site; enable once in Settings > Pages > GitHub Actions
-        uses: actions/configure-pages@v5
-        with:
-          enablement: true
+      # No configure-pages step: Pages is enabled once in Settings >
+      # Pages > GitHub Actions (done); the enablement call always
+      # failed here and only masked where a Pages problem surfaces.
+      # Build needs no pages:write; deploy holds it.
       - name: Install build deps
         shell: bash
         run: |
@@ -71,6 +72,7 @@ jobs:
           pacman -Sy --noconfirm archlinux-keyring
           pacman -Syu --needed --noconfirm base-devel git cmake ninja qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg qt6-svg kwin layer-shell-qt extra-cmake-modules kconfig kcoreaddons vulkan-headers pam zlib python openssl qtkeychain-qt6 libepoxy
       - name: Build packages
+        id: buildpkgs
         shell: bash
         run: |
           useradd -m builder || true
@@ -81,6 +83,7 @@ jobs:
           VER="0.1.0.${{ github.run_number }}.${{ github.run_attempt }}"
           sed -i "s/^pkgver=.*/pkgver=$VER/; s/^pkgrel=.*/pkgrel=1/" packaging/*/PKGBUILD
           echo "version=$VER"
+          echo "version=$VER" >> "$GITHUB_OUTPUT"
           # glass-ui first + install it: every app find_package(GlassUI).
           # SHIPPED comes from job env (guarded against the ISO profile).
           # pkgver must land in EVERY shipped PKGBUILD, not just glass-ui:
@@ -148,7 +151,11 @@ jobs:
           PRUNE_KEEP_PREV: "1"
         shell: bash
         run: |
-          cat > /tmp/prune_assets.py <<'PY'
+          # builder ran before this root step: never follow a
+          # pre-planted /tmp/prune_assets.py (symlink or writable file
+          # executed below with GH_TOKEN in env). Recreate noclobber.
+          rm -f /tmp/prune_assets.py
+          ( set -C; cat > /tmp/prune_assets.py <<'PY'
           import concurrent.futures, json, os, re, sys, time, urllib.request, urllib.error
           repo = os.environ["GITHUB_REPOSITORY"]
           keep = set(os.listdir("repo/x86_64"))
@@ -204,14 +211,34 @@ jobs:
               if not batch: break
               assets += batch; page += 1
           current = max(v for v in (version(n) for n in keep) if v)
-          existing = [v for v in (version(a["name"]) for a in assets) if v]
+          # Only our own assets count: a manually uploaded high-version
+          # package must neither block publishing nor become "prev".
+          existing = [v for v in (version(a["name"]) for a in assets
+                                  if ours(a["name"])) if v]
           if existing and max(existing) > current:
               print(f"::error::release already has version {max(existing)} > this run {current}; stale re-run, refusing to publish")
               sys.exit(1)
           prev = None
           if os.environ.get("PRUNE_KEEP_PREV") == "1":
-              older = [v for v in existing if v < current]
-              prev = max(older) if older else None
+              # prev must be a COMPLETE generation (every shipped name
+              # present at that version): if a previous attach died
+              # midway, its partial version is not what the live DB
+              # points to, and keeping only it would let pre-prune
+              # delete the complete generation the DB still references.
+              by_ver = {}
+              for a in assets:
+                  if not ours(a["name"]):
+                      continue
+                  v = version(a["name"])
+                  if not v or v >= current:
+                      continue
+                  names = [n for n in SHIPPED_NAMES
+                           if re.match(re.escape(n) + r"-\d", a["name"])]
+                  if names:
+                      by_ver.setdefault(v, set()).add(names[0])
+              complete = [v for v, ns in by_ver.items()
+                          if ns >= set(SHIPPED_NAMES)]
+              prev = max(complete) if complete else None
           stale = [a for a in assets if ours(a["name"]) and a["name"] not in keep
                    and not (prev and version(a["name"]) == prev)]
           print(f"release assets={len(assets)} keep={len(assets)-len(stale)} deleting={len(stale)} prev={prev}")
@@ -223,6 +250,8 @@ jobs:
               list(pool.map(delete, stale))
           print("prune done")
           PY
+          )
+          chmod 600 /tmp/prune_assets.py
           python3 /tmp/prune_assets.py
       # Packages first, repo database last: if the attach dies midway,
       # the release still serves the previous generation's database
@@ -266,5 +295,54 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
+      - name: Refuse to downgrade Pages on a stale re-run
+        # "Re-run failed jobs" on an old run re-runs only this deploy
+        # job; without this check it republishes that run's old Pages
+        # artifact over a newer deploy. The build job's stale guard
+        # never runs in that path.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_VERSION: ${{ needs.build.outputs.version }}
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import json, os, re, sys, urllib.request
+          art = tuple(int(x) for x in os.environ["ARTIFACT_VERSION"].split("."))
+          req = urllib.request.Request(
+              "https://api.github.com/repos/" + os.environ["GITHUB_REPOSITORY"]
+              + "/releases/tags/packages-latest",
+              headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"],
+                       "Accept": "application/vnd.github+json",
+                       "User-Agent": "visionos-ci"})
+          try:
+              rel = json.loads(urllib.request.urlopen(req, timeout=30).read())
+          except Exception as e:
+              print(f"::warning::could not read packages-latest ({e}); deploying anyway")
+              sys.exit(0)
+          VER = re.compile(r"^glass-.+-(\d+(?:\.\d+)*)-\d+-(?:x86_64|any)\.pkg\.tar\.")
+          published = [tuple(int(x) for x in m.group(1).split("."))
+                       for a in rel.get("assets", [])
+                       for m in [VER.match(a["name"])] if m]
+          if published and max(published) > art:
+              print(f"::error::packages-latest already at {max(published)} > "
+                    f"this artifact {art}; stale re-run, refusing to downgrade Pages")
+              sys.exit(1)
+          print(f"deploy version ok: artifact={art} published_max={max(published) if published else None}")
+          PY
       - id: deployment
         uses: actions/deploy-pages@v4
+      - name: Smoke-test deployed pacman repo
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+        shell: bash
+        run: |
+          # Release and Pages must not silently diverge: the DB the
+          # deploy just published has to actually serve.
+          for i in 1 2 3 4 5 6; do
+            if curl -fsI "${PAGE_URL%/}/x86_64/visionos.db" >/dev/null; then
+              echo "visionos.db serving at ${PAGE_URL%/}/x86_64/visionos.db"; exit 0
+            fi
+            echo "attempt $i: db not serving yet"; sleep 10
+          done
+          echo "::error::deployed Pages site does not serve x86_64/visionos.db"
+          exit 1
