@@ -2,15 +2,16 @@
 # Build on Arch:  cd packaging/glass-clock && makepkg -f   (glass-ui first)
 pkgname=glass-clock
 pkgver=0.1.0
-pkgrel=8
+pkgrel=9
 pkgdesc="Vision OS Clock: World clock, alarms, stopwatch and timer"
 arch=('x86_64')
 url="https://openhorizonlab.org"
 license=('GPL-3.0-or-later')
 # libpulse = paplay, first alarm-sound player the daemon tries
-depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'libpulse' 'pipewire-pulse' 'wireplumber')
+depends=('glass-ui' 'qt6-base' 'qt6-declarative' 'libpulse' 'pipewire-pulse' 'wireplumber' 'util-linux')
 install=glass-clock.install
-optdepends=('glass-shell: notification server for daemon alerts')
+optdepends=('glass-shell: notification server for daemon alerts'
+            'alsa-utils: aplay fallback alarm player')
 makedepends=('cmake' 'ninja' 'qt6-base' 'qt6-declarative' 'glass-ui')
 source=()
 sha256sums=()
