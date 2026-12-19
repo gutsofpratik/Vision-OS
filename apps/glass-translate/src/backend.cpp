@@ -11,6 +11,7 @@
 #include <QRegularExpression>
 #include <QSettings>
 #include <QStandardPaths>
+#include <algorithm>
 
 namespace {
 struct Entry { QString en, hi, roman, mr, mrRoman; };
@@ -508,6 +509,84 @@ bool isPunctOnly(const QString& w) {
     for (QChar c : w) if (c.isLetterOrNumber()) return false;
     return !w.isEmpty();
 }
+// Optimal-string-alignment Damerau distance: an adjacent
+// transposition ("freind" -> "friend") costs one edit, not two.
+// Returns maxDist + 1 as soon as the length gap alone exceeds it.
+int editDistance(const QString& a, const QString& b, int maxDist) {
+    const int n = int(a.size()), m = int(b.size());
+    if (qAbs(n - m) > maxDist) return maxDist + 1;
+    QVector<QVector<int>> d(n + 1, QVector<int>(m + 1));
+    for (int i = 0; i <= n; ++i) d[i][0] = i;
+    for (int j = 0; j <= m; ++j) d[0][j] = j;
+    for (int i = 1; i <= n; ++i)
+        for (int j = 1; j <= m; ++j) {
+            const int cost = a[i - 1] == b[j - 1] ? 0 : 1;
+            d[i][j] = qMin(qMin(d[i - 1][j] + 1, d[i][j - 1] + 1),
+                           d[i - 1][j - 1] + cost);
+            if (i > 1 && j > 1 && a[i - 1] == b[j - 2]
+                && a[i - 2] == b[j - 1])
+                d[i][j] = qMin(d[i][j], d[i - 2][j - 2] + 1);
+        }
+    return d[n][m];
+}
+// Did-you-mean candidates for one unknown core word (no edge
+// punctuation). Only forms the dictionary actually contains are
+// offered, best first, at most 3. Guards against noise: words
+// under 4 characters get nothing (so the article "the" is never
+// "corrected" to "she"), the first letter must match (or be the
+// transposed pair), and the distance cap is 1 up to 5 characters,
+// 2 beyond. A phrase typed as one compound word ("thankyou")
+// matches at distance 0. Romanised hi/mr input matches romanised
+// forms so the fix can be dropped back into the text as typed;
+// Devanagari input matches Devanagari forms.
+QVariantList correctionsFor(const QString& core, const QString& lang) {
+    QVariantList out;
+    const QString w = core.trimmed().toLower();
+    if (w.size() < 4 || indexFor(lang).contains(w)) return out;
+    bool ascii = true;
+    for (QChar c : w) if (c.unicode() >= 128) ascii = false;
+    const int maxDist = w.size() <= 5 ? 1 : 2;
+    struct Cand { int dist, lenDiff, order; QString word, gloss, roman; };
+    QVector<Cand> cands;
+    QSet<QString> seen;
+    const auto& list = entries();
+    for (int i = 0; i < list.size(); ++i) {
+        const Entry& e = list[i];
+        const QString form = (lang != QStringLiteral("en") && ascii)
+            ? romanOf(e, lang) : field(e, lang);
+        const QString f = form.toLower();
+        if (f.isEmpty() || seen.contains(f)) continue;
+        QString flat = f;
+        flat.remove(QLatin1Char(' '));
+        const bool compound = flat == w && f.contains(QLatin1Char(' '));
+        if (f.contains(QLatin1Char(' ')) && !compound) continue;
+        const int dist = compound ? 0 : editDistance(w, f, maxDist);
+        if (dist > maxDist) continue;
+        if (!compound && f[0] != w[0]
+            && !(w.size() > 1 && f.size() > 1 && f[0] == w[1]
+                 && f[1] == w[0]))
+            continue;
+        seen.insert(f);
+        cands << Cand{dist, int(qAbs(f.size() - w.size())), i, f,
+                      lang == QStringLiteral("en") ? e.hi : e.en,
+                      romanOf(e, lang == QStringLiteral("en")
+                                   ? QStringLiteral("hi") : lang)};
+    }
+    std::sort(cands.begin(), cands.end(),
+              [](const Cand& a, const Cand& b) {
+                  if (a.dist != b.dist) return a.dist < b.dist;
+                  if (a.lenDiff != b.lenDiff) return a.lenDiff < b.lenDiff;
+                  return a.order < b.order;
+              });
+    for (const Cand& c : cands) {
+        out << QVariantMap{{QStringLiteral("word"), c.word},
+            {QStringLiteral("gloss"), c.gloss},
+            {QStringLiteral("roman"), c.roman},
+            {QStringLiteral("distance"), c.dist}};
+        if (out.size() >= 3) break;
+    }
+    return out;
+}
 } // namespace
 
 TranslateBackend::TranslateBackend(QObject* parent) : QObject(parent) {
@@ -653,10 +732,15 @@ QVariant TranslateBackend::translateEx(const QString& text, const QString& from,
         }
         out << QStringLiteral("[?") + raw + QStringLiteral("]");
         unknown << raw;
+        // Offer did-you-mean fixes from the dictionary; the word
+        // itself stays marked unknown until the user picks one.
+        QString core = raw;
+        core.remove(lead); core.remove(trail);
         words << QVariantMap{{QStringLiteral("source"), raw},
             {QStringLiteral("target"), QStringLiteral("[?") + raw + QStringLiteral("]")},
             {QStringLiteral("roman"), QString()}, {QStringLiteral("known"), false},
-            {QStringLiteral("derived"), false}};
+            {QStringLiteral("derived"), false},
+            {QStringLiteral("suggestions"), correctionsFor(core, from)}};
         ++total;
     }
     return QVariant(QVariantMap{
@@ -687,6 +771,13 @@ QVariant TranslateBackend::suggest(const QString& prefix, const QString& lang) c
         if (out.size() >= 8) break;
     }
     return QVariant(out);
+}
+QVariant TranslateBackend::corrections(const QString& word,
+                                       const QString& lang) const {
+    QString core = word.trimmed();
+    core.remove(QRegularExpression(QStringLiteral("^[\"'(]+")));
+    core.remove(QRegularExpression(QStringLiteral("[.,!?;:\"']+$")));
+    return QVariant(correctionsFor(core, lang));
 }
 QStringList TranslateBackend::phrasebook() const {
     return {QStringLiteral("Hello"), QStringLiteral("Thank you"),
