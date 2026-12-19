@@ -11,6 +11,7 @@ pkgbase = glass-shell
 	makedepends = pam
 	makedepends = qt6-base
 	makedepends = qt6-declarative
+	depends = glass-ui
 	depends = qt6-base
 	depends = qt6-declarative
 	depends = layer-shell-qt
