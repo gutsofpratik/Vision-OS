@@ -29,15 +29,21 @@ Real behaviour, nothing seeded/faked:
   (real `addRemote`, errors verbatim).
 - Updates: `remote-ls --updates` list + `flatpak update --user`;
   system/pacman update is labelled, not faked.
-- Compatibility Centre / universal installer: file verdict with lane
-  badge (Linux/Windows/Android/macOS), score/100, route, lane-tool
-  presence and exact blockers; "Install / Run via lane" routes for
-  real — Flatpak file install, AppImage launch, Wine per-app prefix
+- Compatibility Centre / universal installer: unified routing model
+  (`src/compatroute.h`, harness `tests/compatroute_test.cpp`, mirrored
+  by `scripts/compat-check.sh`) — lane badge, score/100 + band, score
+  factors summing to the score, severity-tagged blockers, alternative
+  lane, and gate reasons explaining a disabled Install button (same
+  gate list `routeFile()` enforces). Routes for real — Flatpak file,
+  AppImage, native ELF, Wine per-app prefix
   (`~/.local/share/glass-compat/wine/<app>`, msi via msiexec),
-  `waydroid app install` — and refuses score < 40 (kernel anti-cheat,
-  banking/Play Integrity) or names the missing lane tool
-  (Waydroid/Darling not in ISO yet). Darling stays experimental,
-  CLI-mainly; .deb/.rpm verdict-only (Arch base).
+  `waydroid app install`, bare Mach-O via `darling shell` — and
+  refuses score < 40 (kernel anti-cheat, banking/Play Integrity,
+  wrong arch, signature-mismatched renames), verdict-only .deb/.rpm
+  and split-APK bundles, or names the missing lane tool. Darling is
+  experimental and CLI-only by structural gate: GUI `.app` and
+  `.dmg`/`.pkg` containers are never routed (no fake GUI mac apps),
+  only a bare Mach-O CLI binary, only when darling is present.
 
 Build order: `glass-ui` first, then this package
 (`packaging/glass-store/PKGBUILD`).

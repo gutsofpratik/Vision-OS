@@ -1,5 +1,7 @@
 #include "backend.h"
 #include "permedit.h"
+#include "compatroute.h"
+#include <QSysInfo>
 #include <QDir>
 #include <QFile>
 #include <QDirIterator>
@@ -25,12 +27,6 @@ static QString humanSize(qint64 n) {
     if (n < 1024 * 1024) return QStringLiteral("%1 KB").arg(n / 1024);
     if (n < 1024LL * 1024 * 1024) return QStringLiteral("%1 MB").arg(n / (1024 * 1024));
     return QStringLiteral("%1 GB").arg(QString::number(n / 1073741824.0, 'f', 1));
-}
-// First bytes of a file, for verdict magic checks: an extension
-// alone must not earn a routable score (a text file named .exe).
-static QByteArray fileMagic(const QString& path, int n = 4) {
-    QFile f(path);
-    return f.open(QIODevice::ReadOnly) ? f.read(n) : QByteArray();
 }
 static QSettings storeSettings() {
     return QSettings(QStringLiteral("GlassOS"), QStringLiteral("glass-store"));
@@ -1582,97 +1578,56 @@ QVariant StoreBackend::analyseFile(const QString& rawPath) const {
     QString path = rawPath.trimmed();
     if (path.startsWith(QStringLiteral("~/"))) path = QDir::homePath() + path.mid(1);
     const QFileInfo fi(path);
-    const QString name = fi.fileName().toLower();
-    const QString ext = fi.suffix().toLower();
-    QString lane, verdict, blockers, route, tool;
-    int score = 0;
-    auto has = [&](const char* w) { return name.contains(QLatin1String(w)); };
-    bool routable = true;
-    if (name.contains(QStringLiteral(".pkg.tar."))) {
-        lane = QStringLiteral("Linux"); score = 90; tool = QStringLiteral("pacman");
-        verdict = QStringLiteral("Arch package — install with pacman -U (admin authorisation)");
-        route = QStringLiteral("pkexec pacman -U <file>");
-        blockers = QStringLiteral("Only install packages you built or trust; dependencies must resolve from your repos.");
-    } else if (ext == QLatin1String("flatpakref") || ext == QLatin1String("flatpak")) {
-        lane = QStringLiteral("Linux"); score = 95; tool = QStringLiteral("flatpak");
-        verdict = QStringLiteral("Install via Flatpak (dry-run first)");
-        route = QStringLiteral("flatpak install --user <file>");
-        blockers = QStringLiteral("Remote must be configured; permissions shown before install.");
-    } else if (ext == QLatin1String("appimage")
-               && fileMagic(path) != QByteArray("\x7f""ELF")) {
-        lane = QStringLiteral("Linux"); score = 5; routable = false;
-        verdict = QStringLiteral("Blocked: not an AppImage (no ELF signature)");
-        route = QStringLiteral("—");
-        blockers = QStringLiteral("The name says .AppImage but the contents are not an ELF binary.");
-    } else if (ext == QLatin1String("appimage")) {
-        lane = QStringLiteral("Linux"); score = 85; tool = QStringLiteral("fusermount3");
-        verdict = QStringLiteral("Run as AppImage (FUSE; permissions are whatever the app asks for)");
-        route = QStringLiteral("AppImage launcher (FUSE)");
-        blockers = QStringLiteral("Needs FUSE; no auto-update unless the app ships it.");
-    } else if (ext == QLatin1String("deb") || ext == QLatin1String("rpm")) {
-        lane = QStringLiteral("Linux"); score = 35; tool = QString(); routable = false;
-        verdict = QStringLiteral("Verdict only — prefer Flatpak/native");
-        route = QStringLiteral("Dependency check before any install");
-        blockers = QStringLiteral("Vision is Arch-based; .deb/.rpm dependencies may not resolve. Not auto-installed.");
-    } else if ((ext == QLatin1String("exe") || ext == QLatin1String("msi"))
-               && !fileMagic(path, 2).startsWith("MZ")) {
-        lane = QStringLiteral("Windows"); score = 5; routable = false;
-        verdict = QStringLiteral("Blocked: not a Windows binary (no MZ signature)");
-        route = QStringLiteral("—");
-        blockers = QStringLiteral("The name says .%1 but the contents are not a Windows executable.").arg(ext);
-    } else if (ext == QLatin1String("exe") || ext == QLatin1String("msi")) {
-        lane = QStringLiteral("Windows"); tool = QStringLiteral("wine");
-        route = QStringLiteral("Wine/Proton per-app prefix + DXVK/VKD3D");
-        if (has("valorant") || has("vanguard") || has("easyanticheat") || has("battleye")
-            || has("faceit") || has("kernel") && has("driver")) {
-            score = 5; verdict = QStringLiteral("Blocked: kernel-level anti-cheat");
-            blockers = QStringLiteral("Kernel anti-cheat cannot run under Wine/Proton. No workaround promised.");
-        } else if (has("setup") || has("install")) {
-            score = 65; verdict = QStringLiteral("Installer via Wine prefix (test first)");
-            blockers = QStringLiteral("Drivers, kernel services and some DRM will not work.");
-        } else {
-            score = 70; verdict = QStringLiteral("Run via Wine/Proton prefix");
-            blockers = QStringLiteral("Per-app GPU choice; some Adobe/Office features incomplete.");
+    // Unified routing model (compatroute.h): score factors, severity
+    // blockers, alternative lane and every gate reason come from one
+    // pure table shared with the test harness; this wrapper only
+    // gathers filesystem facts (magic head, DMG trailer, .app bundle
+    // shape, lane-tool presence) the pure logic must not probe itself.
+    CompatRoute::Input in;
+    in.fileName = fi.fileName();
+    in.exists = fi.exists();
+    in.isDir = fi.isDir();
+    in.appBundleValid = fi.isDir()
+        && QFileInfo::exists(path + QStringLiteral("/Contents/Info.plist"));
+    in.hostArch = QSysInfo::currentCpuArchitecture();
+    if (fi.isFile()) {
+        QFile f(path);
+        if (f.open(QIODevice::ReadOnly)) {
+            in.head = f.read(1024);
+            if (f.size() > 512 && f.seek(f.size() - 512))
+                in.trailer = f.read(512);
         }
-    } else if (ext == QLatin1String("apk")
-               && !fileMagic(path).startsWith("PK")) {
-        lane = QStringLiteral("Android"); score = 5; routable = false;
-        verdict = QStringLiteral("Blocked: not an APK (no ZIP signature)");
-        route = QStringLiteral("—");
-        blockers = QStringLiteral("The name says .apk but the contents are not an Android package.");
-    } else if (ext == QLatin1String("apk")) {
-        lane = QStringLiteral("Android"); tool = QStringLiteral("waydroid");
-        route = QStringLiteral("Waydroid container: waydroid app install <file>");
-        if (has("bank") || has("pay") || has("wallet")) {
-            score = 15; verdict = QStringLiteral("Likely blocked: Play Integrity / banking checks");
-            blockers = QStringLiteral("Banking and Play Integrity apps usually refuse Waydroid.");
-        } else {
-            score = 70; verdict = QStringLiteral("Install in Waydroid");
-            blockers = QStringLiteral("ARM-native games and NVIDIA GPU acceleration not promised; iGPU path preferred.");
-        }
-    } else if (ext == QLatin1String("app") || ext == QLatin1String("dmg")
-               || ext == QLatin1String("pkg")) {
-        lane = QStringLiteral("macOS"); score = 15; tool = QStringLiteral("darling"); routable = false;
-        verdict = QStringLiteral("Darling experimental — command-line tools mainly");
-        route = QStringLiteral("Darling (experimental lane)");
-        blockers = QStringLiteral("Modern GUI/Metal apps, Xcode GUI, Final Cut/Logic not promised.");
-    } else {
-        lane = QStringLiteral("Unknown"); score = 0; routable = false;
-        verdict = QStringLiteral("No lane for this file type");
-        route = QStringLiteral("—");
-        blockers = QStringLiteral("Supported: Flatpak/AppImage/.deb, .exe/.msi, .apk, .app/.dmg (experimental).");
     }
-    const bool toolPresent = tool.isEmpty()
-        || !QStandardPaths::findExecutable(tool).isEmpty();
+    CompatRoute::Verdict v = CompatRoute::analyse(in);
+    const bool toolPresent = v.tool.isEmpty()
+        || !QStandardPaths::findExecutable(v.tool).isEmpty();
+    in.toolPresent = toolPresent;
+    CompatRoute::applyGates(v, in);
+    QVariantList blockersList, factorsList;
+    for (const CompatRoute::Blocker& b : v.blockers)
+        blockersList.append(QVariantMap{{QStringLiteral("severity"), b.severity},
+                                        {QStringLiteral("code"), b.code},
+                                        {QStringLiteral("text"), b.text}});
+    for (const CompatRoute::Factor& f : v.factors)
+        factorsList.append(QVariantMap{{QStringLiteral("label"), f.label},
+                                       {QStringLiteral("delta"), f.delta}});
     return QVariant(QVariantMap{
         {QStringLiteral("file"), fi.fileName()}, {QStringLiteral("path"), fi.absoluteFilePath()},
         {QStringLiteral("exists"), fi.exists()},
-        {QStringLiteral("size"), fi.exists() ? humanSize(fi.size()) : QStringLiteral("—")},
-        {QStringLiteral("lane"), lane}, {QStringLiteral("score"), score},
-        {QStringLiteral("verdict"), verdict}, {QStringLiteral("route"), route},
-        {QStringLiteral("blockers"), blockers}, {QStringLiteral("tool"), tool},
+        {QStringLiteral("size"), fi.isFile() ? humanSize(fi.size()) : QStringLiteral("—")},
+        {QStringLiteral("lane"), v.lane}, {QStringLiteral("format"), v.format},
+        {QStringLiteral("score"), v.score}, {QStringLiteral("band"), v.band},
+        {QStringLiteral("verdict"), v.verdict}, {QStringLiteral("route"), v.route},
+        {QStringLiteral("blockers"), CompatRoute::blockersText(v)},
+        {QStringLiteral("blockersList"), blockersList},
+        {QStringLiteral("scoreFactors"), factorsList},
+        {QStringLiteral("scoreWhy"), CompatRoute::factorsText(v)},
+        {QStringLiteral("alternative"), v.alternative},
+        {QStringLiteral("darlingClass"), v.darlingClass},
+        {QStringLiteral("gateReasons"), v.gateReasons},
+        {QStringLiteral("tool"), v.tool},
         {QStringLiteral("toolPresent"), toolPresent},
-        {QStringLiteral("canRoute"), routable && score >= 40 && toolPresent && fi.exists()}});
+        {QStringLiteral("canRoute"), v.canRoute}});
 }
 
 void StoreBackend::routeFile(const QString& rawPath) {
@@ -1684,17 +1639,17 @@ void StoreBackend::routeFile(const QString& rawPath) {
         m_status = QStringLiteral("file not found: %1 — nothing routed.").arg(path);
         emit changed(); return;
     }
-    if (score < 40) {
+    // Single gate: the same reasons that disabled the button. Covers
+    // score floor, verdict-only formats (deb/rpm, macOS GUI/container)
+    // and missing lane tools — no second, divergent check here.
+    if (!v.value(QStringLiteral("canRoute")).toBool()) {
+        const QStringList gates = v.value(QStringLiteral("gateReasons")).toStringList();
         m_status = QStringLiteral("refused (%1/100): %2").arg(score)
-                       .arg(v.value(QStringLiteral("verdict")).toString());
+                       .arg(gates.isEmpty() ? v.value(QStringLiteral("verdict")).toString()
+                                            : gates.join(QLatin1Char(' ')));
         emit changed(); return;
     }
     const QString tool = v.value(QStringLiteral("tool")).toString();
-    if (!tool.isEmpty() && QStandardPaths::findExecutable(tool).isEmpty()) {
-        m_status = QStringLiteral("%1 lane tool '%2' is not installed in this build — verdict only, nothing faked.")
-                       .arg(lane, tool);
-        emit changed(); return;
-    }
     const QString ext = QFileInfo(path).suffix().toLower();
     if (QFileInfo(path).fileName().toLower().contains(QStringLiteral(".pkg.tar."))) {
         const QString pk = QStandardPaths::findExecutable(QStringLiteral("pkexec"));
@@ -1753,6 +1708,23 @@ void StoreBackend::routeFile(const QString& rawPath) {
         run({QStringLiteral("app"), QStringLiteral("install"), path},
             QStringLiteral("Android install of %1").arg(QFileInfo(path).fileName()),
             QStandardPaths::findExecutable(QStringLiteral("waydroid")));
+    } else if (lane == QStringLiteral("macOS")
+               && v.value(QStringLiteral("darlingClass")).toString() == QStringLiteral("cli")) {
+        // Darling CLI-only gate: only a bare Mach-O reaches here
+        // (.app/.dmg/.pkg are verdict-only in compatroute.h). Run it
+        // in the Darling shell and label it experimental in status;
+        // a GUI-framework failure surfaces as tool output, not a
+        // fake success.
+        run({QStringLiteral("shell"), path},
+            QStringLiteral("Darling experimental CLI run of %1").arg(QFileInfo(path).fileName()),
+            QStandardPaths::findExecutable(QStringLiteral("darling")));
+    } else if (lane == QStringLiteral("Linux")
+               && v.value(QStringLiteral("format")).toString() == QStringLiteral("elf")) {
+        QFile::setPermissions(path, QFile::permissions(path) | QFileDevice::ExeOwner);
+        const bool ok = QProcess::startDetached(path, {});
+        m_status = ok ? QStringLiteral("started %1 — if no window appears, missing libraries are the usual cause").arg(QFileInfo(path).fileName())
+                      : QStringLiteral("could not launch %1").arg(path);
+        emit changed();
     } else {
         m_status = QStringLiteral("no automatic route for %1 (%2/100) — %3")
                        .arg(lane).arg(score).arg(v.value(QStringLiteral("verdict")).toString());

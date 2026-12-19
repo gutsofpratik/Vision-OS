@@ -13,7 +13,7 @@ install, creates the right container/prefix. Never claim 100%.
 | .deb / .rpm | Verdict only, not auto-installed | No | Dependency conversion is not universal — prefer Arch/Flatpak/AppImage |
 | .exe / .msi / Steam Windows games | Wine-staging + Proton/DXVK/VKD3D, per-app prefixes | Yes: `wine-staging`, `winetricks`, `steam`, `gamemode`, `mangohud` | Kernel anti-cheat, some DRM, drivers, some Adobe/Office features do not work |
 | .apk | Waydroid (Android in LXC) | `waydroid` is in `packages.x86_64`; needs binder kernel support + `waydroid init` | Banking/Play Integrity apps, some ARM-native games, NVIDIA proprietary GPU accel |
-| macOS .app / .dmg | Darling, **experimental, labelled** | No — `darling-bin` commented out in profile | Most modern GUI apps, Metal, Xcode GUI, Final Cut, Logic do not run; mainly CLI tools |
+| macOS .app / .dmg / .pkg | Darling, **experimental, CLI-only gate** | No — AUR-only, not in ISO | GUI .app never routed; .dmg/.pkg containers verdict-only (payload not mounted/guessed); only a bare Mach-O CLI binary is attempted, and only if `darling` is present. Modern GUI/Metal, Xcode GUI, Final Cut, Logic do not run |
 | Web apps | Isolated desktop app wrapper | No (Phase 2/3) | Site-dependent |
 
 Rules carried from the prototype:
@@ -59,13 +59,30 @@ Update delegates here.
   a pacman transaction from the UI is refused (database corruption
   risk). **No forced reboot** — a restart is only recommended when
   kernel/core libraries changed.
-- **Compatibility Centre**: file verdict with lane + score/100 +
-  blockers before anything runs; routing for Flatpak files, Arch
-  `.pkg.tar.*`, AppImage (FUSE-checked), Wine per-app prefix
-  (`~/.local/share/glass-compat/wine/<app>`, msi via msiexec),
-  `waydroid app install`. Score < 40 (kernel anti-cheat,
-  banking/Play Integrity) and verdict-only types (.deb/.rpm, macOS)
-  are refused; missing lane tools are named.
+- **Compatibility Centre**: unified routing model
+  (`apps/glass-store/src/compatroute.h`, mirrored by
+  `scripts/compat-check.sh`, harness `tests/compatroute_test.cpp`):
+  lane + score/100 + band (Excellent/Good/Fair/Poor/Blocked) +
+  **score factors** (base + signed adjustments summing to the score,
+  so the number is auditable) + severity-tagged blockers
+  (blocker/warning/info, stable codes) + an honest alternative lane +
+  **gate reasons** (every reason Install is disabled, in fix order).
+  The button state and `routeFile()` consult the same gate list, so
+  the UI can never enable a route the backend refuses. Routing:
+  Flatpak files, Arch `.pkg.tar.*`, AppImage (FUSE + arch + type
+  marker checked), native ELF (arch-checked), Wine per-app prefix
+  (`~/.local/share/glass-compat/wine/<app>`, msi via msiexec — a real
+  .msi is an OLE compound file, not MZ), `waydroid app install`,
+  bare Mach-O via `darling shell` (experimental). Score < 40 (kernel
+  anti-cheat, banking/Play Integrity, wrong-arch ELF/PE/AppImage,
+  signature-mismatched renames) and verdict-only types (.deb/.rpm
+  with magic check, split-APK bundles, macOS GUI/containers) are
+  refused with the blocker named; missing lane tools are named.
+  **Darling verdict**: AUR-only, not shipped in the ISO, mainly CLI
+  tools — the gate is structural, not score-based: `.app` (GUI by
+  definition) and `.dmg`/`.pkg` (unknown payload) are never routed
+  and no GUI mac app is ever promised; only a bare Mach-O binary
+  routes, only when `darling` is actually installed.
 - `scripts/update-check.sh` mirrors the lanes read-only (system / AUR
   / Flatpak / firmware / GPU / snapshots / reboot hint, `--json`,
   `--list`); a failed lane reports `unknown`, never a fake 0.

@@ -1573,7 +1573,7 @@ GlassWindow {
                     GroupedSection { width: parent.width
                         title: win.compat
                                ? (win.compat.file + " — " + win.compat.lane
-                                  + " · " + win.compat.score + "/100"
+                                  + " · " + win.compat.score + "/100 " + win.compat.band
                                   + (win.compat.exists ? " · " + win.compat.size
                                                        : qsTr(" · not found")))
                                : qsTr("Result")
@@ -1589,8 +1589,20 @@ GlassWindow {
                                              ? qsTr(" — installed")
                                              : qsTr(" — not installed")))
                                       : "—" }
-                        InfoRow { label: qsTr("Blockers"); last: true
-                                  value: win.compat ? win.compat.blockers : "—" } }
+                        InfoRow { label: qsTr("Score")
+                                  value: win.compat
+                                      ? win.compat.band + " · " + win.compat.scoreWhy
+                                      : "—" }
+                        InfoRow { label: qsTr("Blockers")
+                                  value: win.compat ? win.compat.blockers : "—" }
+                        InfoRow { label: qsTr("Try instead")
+                                  visible: !win.compat || win.compat.alternative !== ""
+                                  value: win.compat ? win.compat.alternative : "—" }
+                        InfoRow { label: qsTr("Why not install"); last: true
+                                  visible: !win.compat || !win.compat.canRoute
+                                  value: win.compat
+                                      ? win.compat.gateReasons.join(" ")
+                                      : "—" } }
                     GroupedSection { width: parent.width; title: qsTr("Platforms")
                         Repeater { model: Store.lanes
                             delegate: Item { id: laneRow; required property var modelData
