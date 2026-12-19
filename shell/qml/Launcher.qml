@@ -331,12 +331,13 @@ Window {
             Rectangle { width: parent.width; height: 1
                         color: Theme.separator }
             // Category chips (all-view only; token replaces them).
-            Row { id: chipRow; width: parent.width; spacing: 8
+            Row { id: chipRow; spacing: 8
+                anchors.horizontalCenter: parent.horizontalCenter
                 visible: win.category === ""
                 Repeater { model: win.categoryNames
                     Rectangle { id: catChip
                         required property string modelData
-                        width: (chipRow.width - 40) / 6; height: 30
+                        width: catText.implicitWidth + 26; height: 30
                         radius: 15; color: catHover.hovered
                             ? Theme.cardHover : Theme.card
                         border.color: catChip.activeFocus
@@ -352,12 +353,9 @@ Window {
                         Keys.onReturnPressed:
                             win.category = catChip.modelData
                         Text { id: catText; anchors.centerIn: parent
-                            width: parent.width - 12
-                            horizontalAlignment: Text.AlignHCenter
-                            elide: Text.ElideRight
                             text: catChip.modelData; color: Theme.text
                             font.family: Theme.font
-                            font.pixelSize: 11 }
+                            font.pixelSize: Theme.subhead }
                         HoverHandler { id: catHover }
                         MouseArea { anchors.fill: parent
                             onClicked: win.category =

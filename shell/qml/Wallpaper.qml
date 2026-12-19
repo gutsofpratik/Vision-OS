@@ -531,6 +531,12 @@ Window {
             onTriggered: win.rotateWallpaper() }
     Component.onCompleted: {
         win.refresh()
+        var qaDesk = ShellPrefs.getString("qa/desktop", "")
+        if (qaDesk === "ctx") {
+            win.deskMenuX = win.width * 0.55
+            win.deskMenuY = 120; win.deskCtxOpen = true
+        } else if (qaDesk === "viewoptions")
+            win.viewOptionsOpen = true
         // "At login" cadence: one rotation per shell start.
         if (win.shuffle && win.shuffleCadence === "At login")
             win.rotateWallpaper()
@@ -891,7 +897,9 @@ Window {
                 required property bool fileIsDir
                 required property string fileSuffix
                 width: win.deskLabelRight ? 168 : 88
-                height: win.deskIconSize + 40
+                height: win.deskLabelRight
+                    ? Math.max(win.deskIconSize, 44)
+                    : win.deskIconSize + 40
                 readonly property bool selected:
                     win.selectedDesktopItem === deskItem.filePath
                 readonly property bool isImage: win.deskShowPreview
@@ -899,10 +907,14 @@ Window {
                         .indexOf(deskItem.fileSuffix.toLowerCase()) >= 0
                 required property var fileSize
                 required property var fileModified
-                Column { anchors.fill: parent; spacing: 3
-                    Item { width: win.deskIconSize
+                Item { anchors.fill: parent
+                    Item { id: deskIconBox
+                           width: win.deskIconSize
                            height: win.deskIconSize
-                        anchors.horizontalCenter: parent.horizontalCenter
+                           x: win.deskLabelRight ? 0
+                              : (parent.width - width) / 2
+                           y: win.deskLabelRight
+                              ? (parent.height - height) / 2 : 0
                         Image { anchors.fill: parent
                             visible: deskItem.isImage
                             source: deskItem.isImage
@@ -930,28 +942,44 @@ Window {
                             width: win.deskIconSize - 4
                             height: win.deskIconSize - 4
                             color: "white" } }
-                    Rectangle { radius: 5
-                        anchors.horizontalCenter: parent.horizontalCenter
-                        width: Math.min(parent.width,
+                    Rectangle { id: deskLabelPill; radius: 5
+                        x: win.deskLabelRight
+                           ? win.deskIconSize + 6
+                           : (parent.width - width) / 2
+                        y: win.deskLabelRight
+                           ? (parent.height - height) / 2
+                             - (win.deskShowInfo ? 7 : 0)
+                           : win.deskIconSize + 3
+                        width: Math.min(win.deskLabelRight
+                                        ? parent.width
+                                          - win.deskIconSize - 6
+                                        : parent.width,
                                         deskLabel.implicitWidth + 10)
                         height: deskLabel.implicitHeight + 4
                         color: deskItem.selected ? Theme.accent
                                                  : "transparent"
                         Text { id: deskLabel
                             anchors.centerIn: parent
-                            width: Math.min(implicitWidth, 74)
+                            width: Math.min(implicitWidth,
+                                            win.deskLabelRight
+                                            ? 104 : 74)
                             text: deskItem.fileName
                             elide: Text.ElideMiddle
                             maximumLineCount: 2
                             wrapMode: Text.Wrap
-                            horizontalAlignment: Text.AlignHCenter
+                            horizontalAlignment: win.deskLabelRight
+                                ? Text.AlignLeft : Text.AlignHCenter
                             color: "white"
                             style: Text.Raised
                             styleColor: Qt.rgba(0, 0, 0, 0.55)
                             font.family: Theme.font
                             font.pixelSize: win.deskTextSize } }
                     Text { visible: win.deskShowInfo
-                           anchors.horizontalCenter: parent.horizontalCenter
+                           x: win.deskLabelRight
+                              ? deskLabelPill.x + 5
+                              : (parent.width - width) / 2
+                           y: deskLabelPill.y
+                              + deskLabelPill.height + 1
                            text: deskItem.fileIsDir ? "Folder"
                                : Math.max(1, Math.round(
                                      Number(deskItem.fileSize) / 1024))
@@ -1154,11 +1182,13 @@ Window {
                     moved(Math.round(minValue
                           + f * (maxValue - minValue))) } } } }
     GlassPanel { id: viewOpts; z: 45; visible: win.viewOptionsOpen
-        width: 252; height: viewOptsCol.implicitHeight + 16
+        width: 252; height: 356
         radius: 12; color: Theme.glassStrong
         x: Math.max(6, win.width - width - 24); y: 44
-        Column { id: viewOptsCol; anchors.fill: parent
-                 anchors.margins: 14; spacing: 10
+        Column { id: viewOptsCol
+                 anchors.left: parent.left; anchors.right: parent.right
+                 anchors.top: parent.top; anchors.margins: 14
+                 spacing: 10
             Item { width: parent.width; height: 20
                 Rectangle { width: 12; height: 12; radius: 6
                     anchors.verticalCenter: parent.verticalCenter

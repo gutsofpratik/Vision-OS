@@ -23,7 +23,8 @@ Window {
     height: Math.min(Screen.height - 16,
                 win.expanded
                 ? 252 + Math.min(380, Math.max(54,
-                    win.results.length * 54 - 2))
+                    win.results.length * 54 - 2
+                    + win.sectionCount * 26))
                 : 252)
     // Liquid split morph 0..1 (video 08:33, ~0.4 s): one long
     // capsule necks, pinches off a gooey blob, chips separate.
@@ -89,6 +90,7 @@ Window {
             onTriggered: win.primed = true }
     property var appEntries: []
     property var results: []
+    property int sectionCount: 0
     property string mode: ""
     property string term: ""
     property string status: ""
@@ -728,6 +730,12 @@ Window {
             win.appendAll(out, win.relatedResults(t, out, 3))
             win.appendAll(out, win.webResults(q, t))
         }
+        var sections = 0, lastKind = ""
+        for (var si = 0; si < out.length; ++si)
+            if (out[si].kind !== lastKind) {
+                lastKind = out[si].kind
+                if (lastKind !== "none") ++sections }
+        win.sectionCount = sections
         win.rebuilding = true
         win.results = out
         list.currentIndex = out.length > 0 && field.text.trim() !== "" ? 0 : -1
@@ -972,6 +980,10 @@ Window {
                     list.positionViewAtIndex(list.currentIndex,
                                             ListView.Contain)
                 }
+                onQuickKey: index => {
+                    if (index < win.results.length) {
+                        list.currentIndex = index
+                        win.activate(win.results[index]) } }
                 onEscapePressed: ShellState.closeOverlays() }
             // Prefix grammar chips: tap inserts the prefix
             // (discoverable, no forced dialog). Active chip =
@@ -1109,7 +1121,8 @@ Window {
                    visible: win.expanded
                    height: win.expanded
                        ? Math.min(396, Math.max(70,
-                             win.results.length * 54 + 16)) : 0
+                             win.results.length * 54 + 16
+                             + win.sectionCount * 26)) : 0
                    radius: 20; color: "transparent"
                    border.color: "transparent"; border.width: 0
                 Item { anchors.fill: parent; anchors.margins: 8
@@ -1117,7 +1130,10 @@ Window {
                 // ListView highlight component proved unreliable here).
                 Rectangle { width: parent.width; height: 52; radius: Theme.radiusCard
                     color: Theme.selection
-                    y: list.currentIndex * 54 - list.contentY
+                    y: (list.currentItem
+                        ? list.currentItem.y
+                          + (list.currentItem.headerH || 0) : 0)
+                       - list.contentY
                     opacity: list.currentIndex >= 0 ? 1 : 0
                     Behavior on y { enabled: !list.moving
                                     && !win.rebuilding
@@ -1132,7 +1148,28 @@ Window {
                     spacing: 2; model: win.results
                     delegate: Rectangle { id: row; required property var modelData
                         required property int index
-                        width: list.width; height: 52; radius: Theme.radiusCard
+                        // Expanded section header (video 03:39):
+                        // first row of each kind run carries the
+                        // header (ListView section delegates do
+                        // not instantiate for JS-array models).
+                        readonly property int headerH:
+                            row.modelData.kind !== "none"
+                            && (row.index === 0
+                                || win.results[row.index - 1].kind
+                                   !== row.modelData.kind) ? 26 : 0
+                        width: list.width
+                        height: 52 + row.headerH
+                        radius: Theme.radiusCard
+                        Text { visible: row.headerH > 0
+                            anchors.left: parent.left
+                            anchors.leftMargin: 12; y: 7
+                            text: win.kindLabel(row.modelData.kind)
+                            color: Theme.muted
+                            font.family: Theme.font
+                            font.pixelSize: Theme.subhead
+                            font.bold: true
+                            Accessible.role: Accessible.StaticText
+                            Accessible.name: text }
                         color: "transparent"
                         // Screen-reader route to a result: keyboard
                         // focus stays in the field (arrows + Enter),
@@ -1199,6 +1236,7 @@ Window {
                             color: "transparent"
                             anchors.left: parent.left; anchors.leftMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: row.headerH / 2
                             Image { id: iconImg; anchors.centerIn: parent
                                 width: 30; height: 30
                                 source: row.modelData.icon
@@ -1221,8 +1259,10 @@ Window {
                                        || iconImg.status === Image.Error } }
                         Column { anchors.left: tile.right
                             anchors.leftMargin: 11
-                            anchors.right: tag.left; anchors.rightMargin: 8
+                            anchors.right: tagRow.left
+                            anchors.rightMargin: 8
                             anchors.verticalCenter: parent.verticalCenter
+                            anchors.verticalCenterOffset: row.headerH / 2
                             spacing: 1
                             Text { text: row.modelData.label; elide: Text.ElideRight
                                 width: parent.width
@@ -1233,13 +1273,32 @@ Window {
                                 visible: text !== ""
                                 color: Theme.muted
                                 font.family: Theme.font; font.pixelSize: Theme.callout } }
-                        Text { id: tag; anchors.right: parent.right
+                        Row { id: tagRow; anchors.right: parent.right
                             anchors.rightMargin: 12
                             anchors.verticalCenter: parent.verticalCenter
-                            text: row.modelData.kind === "app" ? ""
-                                  : win.kindLabel(row.modelData.kind)
-                            color: Theme.muted
-                            font.family: Theme.font; font.pixelSize: Theme.subhead }
+                            anchors.verticalCenterOffset: row.headerH / 2
+                            spacing: 8
+                            Text { anchors.verticalCenter: parent.verticalCenter
+                                text: row.modelData.kind === "app" ? ""
+                                      : win.kindLabel(row.modelData.kind)
+                                color: Theme.muted
+                                font.family: Theme.font
+                                font.pixelSize: Theme.subhead }
+                            // Quick-key pill (video 03:39): Cmd+1..9
+                            // activates the row (field quickKey).
+                            Rectangle { visible: row.index < 9
+                                anchors.verticalCenter: parent.verticalCenter
+                                width: quickText.implicitWidth + 12
+                                height: 20; radius: 10
+                                color: Theme.card
+                                border.color: Theme.hairline
+                                border.width: 1
+                                Text { id: quickText
+                                    anchors.centerIn: parent
+                                    text: "\u2318" + (row.index + 1)
+                                    color: Theme.muted
+                                    font.family: Theme.font
+                                    font.pixelSize: Theme.subhead } } }
                         // Dwell pause filling along the row foot
                         // (white on the accent selection pill, like
                         // the active chip).

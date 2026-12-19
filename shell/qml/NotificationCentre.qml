@@ -16,6 +16,16 @@ Window {
     color: "transparent"; flags: Qt.FramelessWindowHint
     width: 372; height: 760 // one right column
     property var groups: []
+    // Merged widgets (mac NC grammar): real Clock/Calendar/
+    // Weather/Battery mini-cards live in this column; Edit
+    // Widgets opens the full editor surface. Weather reads the
+    // same System.weatherWidget() snapshot WidgetsPanel uses.
+    property var weather: ({})
+    function refreshWeather() { win.weather = System.weatherWidget() }
+    function weatherTemp(c) {
+        if (c === undefined || c === null) return "\u2014"
+        return Math.round(win.weather.fahrenheit
+                          ? c * 9 / 5 + 32 : c) + "\u00b0" }
     // Card stagger plays on open only; a dismiss/arrival while open
     // rebuilds the list and must not replay it for every card.
     property bool primed: true
@@ -178,21 +188,22 @@ Window {
                     radius: 20; color: Theme.card
                     border.color: Theme.hairline; border.width: 1
                     Accessible.role: Accessible.Button
-                    Accessible.name: System.battery >= 0
-                        ? "Battery " + System.battery + " percent"
-                        : "Widgets. Press to edit widgets."
+                    Accessible.name: "Calendar. Press to edit widgets."
                     Accessible.onPressAction: {
                         ShellState.notificationsOpen = false
                         ShellState.widgetsOpen = true }
                     Column { anchors.fill: parent; anchors.margins: 12
                              spacing: 2
-                        Text { text: System.battery >= 0
-                                     ? System.battery + "%" : "Widgets"
-                               color: Theme.text; font.family: Theme.font
+                        Text { id: ncCalDay; color: Theme.text
+                               font.family: Theme.font
                                font.pixelSize: 24
-                               font.weight: Font.Medium }
-                        Text { text: System.battery >= 0 ? "Battery"
-                                     : "Calendar · Weather"
+                               font.weight: Font.Medium
+                               function tick() { text = Qt.formatDateTime(
+                                   new Date(), "d") }
+                               Component.onCompleted: tick() }
+                        Text { id: ncCalSub
+                               text: Qt.formatDateTime(
+                                   new Date(), "dddd · MMMM")
                                color: Theme.muted; font.family: Theme.font
                                font.pixelSize: Theme.callout
                                elide: Text.ElideRight
@@ -202,7 +213,63 @@ Window {
                             ShellState.notificationsOpen = false
                             ShellState.widgetsOpen = true } } }
             }
-            Item { width: parent.width; height: parent.height - 190
+            Row { width: parent.width; spacing: 8
+                Rectangle { width: (parent.width - 8) / 2; height: 64
+                    property bool glassPill: true
+                    radius: 20; color: Theme.card
+                    border.color: Theme.hairline; border.width: 1
+                    Accessible.role: Accessible.Button
+                    Accessible.name: win.weather.available
+                        ? "Weather, " + win.weather.name + ", "
+                          + win.weatherTemp(win.weather.temp)
+                          + ". Open Weather"
+                        : "Weather. Open Weather to add a place"
+                    Accessible.onPressAction: Apps.launchExec("glass-weather")
+                    Column { anchors.fill: parent; anchors.margins: 12
+                             spacing: 2
+                        Text { text: win.weather.available
+                                     ? win.weatherTemp(win.weather.temp)
+                                     : "\u2014"
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 20
+                               font.weight: Font.Medium }
+                        Text { text: win.weather.available
+                                     ? win.weather.name : "Weather"
+                               color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout
+                               elide: Text.ElideRight
+                               width: parent.width } }
+                    MouseArea { anchors.fill: parent
+                        onClicked: Apps.launchExec("glass-weather") } }
+                Rectangle { width: (parent.width - 8) / 2; height: 64
+                    property bool glassPill: true
+                    radius: 20; color: Theme.card
+                    border.color: Theme.hairline; border.width: 1
+                    Accessible.role: Accessible.Button
+                    Accessible.name: System.battery >= 0
+                        ? "Battery " + System.battery
+                          + " percent. Press to edit widgets."
+                        : "Mains power. Press to edit widgets."
+                    Accessible.onPressAction: {
+                        ShellState.notificationsOpen = false
+                        ShellState.widgetsOpen = true }
+                    Column { anchors.fill: parent; anchors.margins: 12
+                             spacing: 2
+                        Text { text: System.battery >= 0
+                                     ? System.battery + "%" : "Mains"
+                               color: Theme.text; font.family: Theme.font
+                               font.pixelSize: 20
+                               font.weight: Font.Medium }
+                        Text { text: "Battery"
+                               color: Theme.muted
+                               font.family: Theme.font
+                               font.pixelSize: Theme.callout } }
+                    MouseArea { anchors.fill: parent
+                        onClicked: {
+                            ShellState.notificationsOpen = false
+                            ShellState.widgetsOpen = true } } } }
+            Item { width: parent.width; height: parent.height - 262
                 Flickable { id: flick; anchors.fill: parent; clip: true
                     boundsBehavior: Flickable.StopAtBounds
                     contentHeight: groupCol.implicitHeight
@@ -326,12 +393,14 @@ Window {
     // minute-aligned instead of polling every 20 s.
     Timer { repeat: true; running: win.open
             onTriggered: { dateLine.tick(); ncClock.tick()
+                           ncCalDay.tick(); win.refreshWeather()
                            var now = new Date()
                            interval = 60000
                                - (now.getSeconds() * 1000
                                   + now.getMilliseconds()) + 50 } }
     onVisibleChanged: if (visible) {
         win.primed = false; primeTimer.restart()
+        win.refreshWeather()
         // onOpenChanged already rebuilt if items changed while
         // closed; rebuilding again here recreated every card.
         dateLine.tick()

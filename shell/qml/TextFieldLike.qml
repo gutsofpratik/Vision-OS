@@ -29,6 +29,8 @@ Rectangle {
     // Settings > Keyboard > Keyboard navigation: Tab/Shift-Tab
     // move through results instead of leaving the field.
     signal tabNavigate(int dir)
+    // Cmd/Ctrl+1..9 quick keys (Search result pills).
+    signal quickKey(int index)
     property bool gridArrows: false
     // Host material: Search capsule darkens charcoal in Dark
     // (Theme.searchGlass, round 2); fields inside a plate
@@ -326,8 +328,12 @@ Rectangle {
         Keys.onPressed: event => {
             // Ctrl+N/P: mac text-field next/previous (Spotlight
             // grammar), same path as Down/Up.
-            if (event.modifiers & Qt.ControlModifier) {
-                if (event.key === Qt.Key_N) {
+            if ((event.modifiers & Qt.ControlModifier)
+                    || (event.modifiers & Qt.MetaModifier)) {
+                if (event.key >= Qt.Key_1 && event.key <= Qt.Key_9) {
+                    root.quickKey(event.key - Qt.Key_1)
+                    event.accepted = true
+                } else if (event.key === Qt.Key_N) {
                     root.navigate(1); root.arrowPressed(0, 1)
                     event.accepted = true
                 } else if (event.key === Qt.Key_P) {

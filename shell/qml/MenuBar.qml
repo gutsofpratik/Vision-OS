@@ -1273,7 +1273,7 @@ Window {
                 Row { anchors.centerIn: parent; spacing: 4
                     GlassUI.GlassIcon { name: "vpn"; width: 13; height: 13
                         anchors.verticalCenter: parent.verticalCenter
-                        color: win.barInk }
+                        color: Theme.text }
                     Text { id: vpnText
                     text: "VPN"; color: Theme.text
                     font.family: Theme.font; font.pixelSize: Theme.caption
@@ -1380,10 +1380,11 @@ Window {
                         level: System.battery
                         anchors.verticalCenter: parent.verticalCenter
                         color: System.battery <= 20 ? Theme.danger
-                                                     : Theme.text }
+                                                     : win.barInk }
                     Text { text: System.battery + "%"
                            visible: win.showBatteryPct
                            anchors.verticalCenter: parent.verticalCenter
+                           style: Text.Raised; styleColor: win.barHalo
                            color: win.barInk; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
                 HoverHandler { id: hoverBattery }
@@ -1416,6 +1417,7 @@ Window {
                     Text { anchors.verticalCenter: parent.verticalCenter
                         visible: System.dictationState !== "idle"
                         text: System.dictationStatus
+                        style: Text.Raised; styleColor: win.barHalo
                         color: System.dictationState === "recording"
                             ? Theme.accentInk : win.barInkDim
                         font.family: Theme.font
@@ -1621,6 +1623,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                 Behavior on color { ColorAnimation { duration: Theme.hoverMs } }
                 Text { id: inputCode; anchors.centerIn: parent
                        text: win.inputLayoutCode; color: win.barInk
+                       style: Text.Raised; styleColor: win.barHalo
                        font.family: Theme.font
                        font.pixelSize: Theme.fontSize }
                 HoverHandler { id: hoverInput }
@@ -1651,6 +1654,7 @@ GlassUI.GlassIcon { anchors.centerIn: parent; name: "nearby"
                                  : System.userName
                            visible: win.fastUserStyle !== "Icon"
                            anchors.verticalCenter: parent.verticalCenter
+                           style: Text.Raised; styleColor: win.barHalo
                            color: win.barInk; font.family: Theme.font
                            font.pixelSize: Theme.fontSize } }
                 HoverHandler { id: hoverFastUser }

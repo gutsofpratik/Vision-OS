@@ -910,7 +910,7 @@ Window {
                             label: System.volumeMuted ? "Sound volume, muted"
                                                        : "Sound volume"
                             icon: System.volumeMuted ? "sound-mute" : "sound"
-                            iconRight: ""
+                            iconRight: "sound"
                             enabled: System.volume >= 0 && !win.editing
                             value: System.volume >= 0 ? System.volume : 0
                             onMoved: v => { volTimer.pending = v; volTimer.restart() }
@@ -1137,7 +1137,7 @@ Window {
                             anchors.bottom: parent.bottom; anchors.bottomMargin: 7
                             icon: win.view === "display" ? "sun"
                                   : System.volumeMuted ? "sound-mute" : "sound"
-                            iconRight: win.view === "display" ? "sun" : ""
+                            iconRight: win.view === "display" ? "sun" : "sound"
                             whiteFill: true
                             label: win.view === "display"
                                    ? "Display brightness" : "Sound volume"
