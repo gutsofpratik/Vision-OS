@@ -573,16 +573,29 @@ Window {
             Text { anchors.centerIn: parent; visible: password.text === ""
                    text: System.authenticating ? "Verifying…" : "Enter Password"
                    color: win.inkSoft; font.family: Theme.font; font.pixelSize: 14 }
-            SystemIcon { anchors.right: parent.right; anchors.rightMargin: 44
+            SystemIcon { id: eyeToggle
+                anchors.right: parent.right; anchors.rightMargin: 44
                 anchors.verticalCenter: parent.verticalCenter
                 visible: password.text !== ""
                 name: "eye"; width: 17; height: 17
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: "Show password"
+                Accessible.checked:
+                    password.echoMode === TextInput.Normal
+                Accessible.onPressAction: eyeToggle.toggle()
+                function toggle() {
+                    password.echoMode =
+                        password.echoMode === TextInput.Password
+                        ? TextInput.Normal : TextInput.Password }
                 color: password.echoMode === TextInput.Password ? win.inkSoft : Theme.accent
                 MouseArea { anchors.fill: parent; anchors.margins: -7
-                    onClicked: password.echoMode = password.echoMode === TextInput.Password
-                               ? TextInput.Normal : TextInput.Password } }
-            Rectangle { visible: password.text !== "" && !System.authenticating
+                    onClicked: eyeToggle.toggle() } }
+            Rectangle { id: submitButton
+                visible: password.text !== "" && !System.authenticating
                 width: 32; height: 32; radius: 16; color: Theme.accent
+                Accessible.role: Accessible.Button
+                Accessible.name: "Log in"
+                Accessible.onPressAction: win.submit()
                 scale: submitArea.pressed ? 0.9 : 1
                 Behavior on scale { enabled: !win.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
@@ -663,10 +676,22 @@ Window {
                         color: win.light ? "#9a5a00" : "#ffb340"
                         font.family: Theme.font; font.pixelSize: Theme.callout
                         font.weight: Font.Medium } } } }
-        Rectangle { visible: !System.authAvailable && win.revealed
+        Rectangle { id: prototypeUnlock
+            visible: !System.authAvailable && win.revealed
             width: 292; height: 46; radius: 23; color: win.panelGlass
-            border.color: win.glassEdge; border.width: 1
+            border.color: prototypeUnlock.activeFocus ? Theme.focusRing
+                                                      : win.glassEdge
+            border.width: prototypeUnlock.activeFocus ? 2 : 1
             anchors.horizontalCenter: parent.horizontalCenter
+            activeFocusOnTab: true
+            Accessible.role: Accessible.Button
+            Accessible.name: "Unlock"
+            Accessible.description:
+                "Password check isn't available in this build"
+            Accessible.onPressAction: ShellState.locked = false
+            Keys.onSpacePressed: ShellState.locked = false
+            Keys.onReturnPressed: ShellState.locked = false
+            Keys.onEnterPressed: ShellState.locked = false // keypad
             Text { anchors.centerIn: parent; text: "Unlock"; color: win.ink
                    font.family: Theme.font; font.pixelSize: 14; font.weight: Font.Medium }
             MouseArea { anchors.fill: parent; onClicked: ShellState.locked = false } }
@@ -679,7 +704,8 @@ Window {
                enabled: win.visible && (win.revealed || win.moreOpen)
                onActivated: {
                    if (win.moreOpen) { win.moreOpen = false; win.a11yOpen = false
-                                       win.confirmAction = "" }
+                                       win.confirmAction = ""
+                                       win.focusAuth() }
                    else { win.revealed = false; password.text = ""
                           userNameInput.text = ""
                           password.echoMode = TextInput.Password } } }
@@ -731,32 +757,54 @@ Window {
                         easing.type: Easing.OutQuint }
                     running: true }
                 width: win.confirmAction === moreItem.modelData ? 208 : 144
-                Behavior on width { SpringAnimation { spring: Theme.springPanel
+                Behavior on width { enabled: !Theme.reduceMotion
+                    SpringAnimation { spring: Theme.springPanel
                     damping: Theme.springDamping; epsilon: 0.1 } }
                 scale: moreArea.pressed ? 0.96 : 1.0
                 Behavior on scale { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
                     damping: Theme.springDamping; epsilon: 0.002 } }
                 height: 36; radius: 18; color: win.panelGlass
-                border.color: win.glassEdge; border.width: 1
+                border.color: moreItem.activeFocus ? Theme.focusRing
+                                                   : win.glassEdge
+                border.width: moreItem.activeFocus ? 2 : 1
                 anchors.right: parent.right
+                // Keyboard route (Tab from the password field):
+                // the power/accessibility pills were mouse-only,
+                // so a keyboard user could not sleep, restart or
+                // reach the Reduce Motion toggle at the lock.
+                // Always tabbable here, not gated on Keyboard
+                // navigation -- the lock is where that user may
+                // first need it. One activate() for mouse, keys
+                // and Accessible press, confirm step included.
+                activeFocusOnTab: true
+                function activate() {
+                    if (moreItem.modelData === "Accessibility") {
+                        win.a11yOpen = !win.a11yOpen
+                    } else if (moreItem.modelData === "Sleep") {
+                        Apps.launchExec("systemctl suspend")
+                    } else if (win.confirmAction !== moreItem.modelData) {
+                        win.confirmAction = moreItem.modelData
+                    } else {
+                        win.confirmAction = ""
+                        Apps.launchExec(moreItem.modelData === "Restart"
+                            ? "systemctl reboot" : "systemctl poweroff")
+                    }
+                }
+                Accessible.role: Accessible.Button
+                Accessible.name: win.confirmAction === moreItem.modelData
+                    ? "Confirm " + moreItem.modelData
+                    : moreItem.modelData
+                Accessible.onPressAction: moreItem.activate()
+                Keys.onSpacePressed: moreItem.activate()
+                Keys.onReturnPressed: moreItem.activate()
+                Keys.onEnterPressed: moreItem.activate() // keypad
                 Text { anchors.centerIn: parent; color: win.ink
                        text: win.confirmAction === moreItem.modelData
                              ? "Confirm " + moreItem.modelData + "?" : moreItem.modelData
                        font.family: Theme.font; font.pixelSize: Theme.fontSize }
                 MouseArea { id: moreArea; anchors.fill: parent
-                    onClicked: {
-                        if (moreItem.modelData === "Accessibility") {
-                            win.a11yOpen = !win.a11yOpen
-                        } else if (moreItem.modelData === "Sleep") {
-                            Apps.launchExec("systemctl suspend")
-                        } else if (win.confirmAction !== moreItem.modelData) {
-                            win.confirmAction = moreItem.modelData
-                        } else {
-                            win.confirmAction = ""
-                            Apps.launchExec(moreItem.modelData === "Restart"
-                                ? "systemctl reboot" : "systemctl poweroff")
-                        } } } } }
+                    onClicked: moreItem.activate() } } }
         Repeater { model: (win.moreOpen && win.a11yOpen)
                           ? ["Reduce Motion", "Reduce Transparency"] : []
             Rectangle { id: a11yItem; required property string modelData
@@ -771,10 +819,20 @@ Window {
                         easing.type: Easing.OutQuint }
                     running: true }
                 width: 208; height: 36; radius: 18; color: win.panelGlass
-                border.color: win.glassEdge; border.width: 1
+                border.color: a11yItem.activeFocus ? Theme.focusRing
+                                                   : win.glassEdge
+                border.width: a11yItem.activeFocus ? 2 : 1
                 anchors.right: parent.right
                 property bool on: a11yItem.modelData === "Reduce Motion"
                     ? win.reduceMotion : win.reduceTransparency
+                activeFocusOnTab: true
+                Accessible.role: Accessible.CheckBox
+                Accessible.name: a11yItem.modelData
+                Accessible.checked: a11yItem.on
+                Accessible.onPressAction: a11yItem.activate()
+                Keys.onSpacePressed: a11yItem.activate()
+                Keys.onReturnPressed: a11yItem.activate()
+                Keys.onEnterPressed: a11yItem.activate() // keypad
                 Text { anchors.left: parent.left; anchors.leftMargin: 15
                        anchors.verticalCenter: parent.verticalCenter
                        text: a11yItem.modelData; color: win.ink
@@ -784,25 +842,37 @@ Window {
                        text: a11yItem.on ? "On" : "Off"
                        color: a11yItem.on ? Theme.accent : win.inkSoft
                        font.family: Theme.font; font.pixelSize: Theme.callout; font.bold: a11yItem.on }
+                function activate() {
+                    var next = !a11yItem.on
+                    ShellPrefs.sharedSet(
+                        a11yItem.modelData === "Reduce Motion"
+                            ? "a11y/reduceMotion" : "a11y/reduceTransparency",
+                        next)
+                    ShellPrefs.setString(
+                        a11yItem.modelData === "Reduce Motion"
+                            ? "a11y/reduce-motion" : "a11y/reduce-transparency",
+                        next ? "1" : "0")
+                    // Via Theme, not win.*: win mirrors Theme by
+                    // binding and assigning would break it.
+                    if (a11yItem.modelData === "Reduce Motion")
+                        Theme.reduceMotion = next
+                    else Theme.reduceTransparency = next
+                }
                 MouseArea { anchors.fill: parent
-                    onClicked: {
-                        var next = !a11yItem.on
-                        ShellPrefs.sharedSet(
-                            a11yItem.modelData === "Reduce Motion"
-                                ? "a11y/reduceMotion" : "a11y/reduceTransparency",
-                            next)
-                        ShellPrefs.setString(
-                            a11yItem.modelData === "Reduce Motion"
-                                ? "a11y/reduce-motion" : "a11y/reduce-transparency",
-                            next ? "1" : "0")
-                        // Via Theme, not win.*: win mirrors Theme by
-                        // binding and assigning would break it.
-                        if (a11yItem.modelData === "Reduce Motion")
-                            Theme.reduceMotion = next
-                        else Theme.reduceTransparency = next } } } }
+                    onClicked: a11yItem.activate() } } }
         Row { anchors.right: parent.right; spacing: 10
-            Rectangle { width: 42; height: 42; radius: 21; color: win.panelGlass
-                border.color: win.glassEdge; border.width: 1
+            Rectangle { id: a11yCircle
+                width: 42; height: 42; radius: 21; color: win.panelGlass
+                border.color: a11yCircle.activeFocus ? Theme.focusRing
+                                                     : win.glassEdge
+                border.width: a11yCircle.activeFocus ? 2 : 1
+                activeFocusOnTab: true
+                function activate() {
+                    win.moreOpen = true; win.a11yOpen = !win.a11yOpen }
+                Accessible.onPressAction: a11yCircle.activate()
+                Keys.onSpacePressed: a11yCircle.activate()
+                Keys.onReturnPressed: a11yCircle.activate()
+                Keys.onEnterPressed: a11yCircle.activate() // keypad
                 scale: a11yBtnArea.pressed ? 0.92 : 1.0
                 Behavior on scale { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
@@ -819,9 +889,21 @@ Window {
                         ctx.beginPath(); ctx.moveTo(10, 7.5); ctx.lineTo(10, 12.5)
                         ctx.lineTo(6.8, 18); ctx.moveTo(10, 12.5); ctx.lineTo(13.2, 18); ctx.stroke() } }
                 MouseArea { id: a11yBtnArea; anchors.fill: parent
-                    onClicked: { win.moreOpen = true; win.a11yOpen = !win.a11yOpen } } }
-            Rectangle { width: 42; height: 42; radius: 21; color: win.panelGlass
-                border.color: win.glassEdge; border.width: 1
+                    onClicked: a11yCircle.activate() } }
+            Rectangle { id: powerCircle
+                width: 42; height: 42; radius: 21; color: win.panelGlass
+                border.color: powerCircle.activeFocus ? Theme.focusRing
+                                                      : win.glassEdge
+                border.width: powerCircle.activeFocus ? 2 : 1
+                activeFocusOnTab: true
+                function activate() {
+                    win.moreOpen = !win.moreOpen
+                    if (!win.moreOpen) {
+                        win.a11yOpen = false; win.confirmAction = "" } }
+                Accessible.onPressAction: powerCircle.activate()
+                Keys.onSpacePressed: powerCircle.activate()
+                Keys.onReturnPressed: powerCircle.activate()
+                Keys.onEnterPressed: powerCircle.activate() // keypad
                 scale: powerBtnArea.pressed ? 0.92 : 1.0
                 Behavior on scale { enabled: !Theme.reduceMotion
                     SpringAnimation { spring: Theme.springSnap
@@ -836,8 +918,7 @@ Window {
                         ctx.beginPath(); ctx.arc(10, 11, 6.4, -Math.PI * 0.35, Math.PI * 1.35); ctx.stroke()
                         ctx.beginPath(); ctx.moveTo(10, 2.4); ctx.lineTo(10, 9.4); ctx.stroke() } }
                 MouseArea { id: powerBtnArea; anchors.fill: parent
-                    onClicked: { win.moreOpen = !win.moreOpen
-                        if (!win.moreOpen) { win.a11yOpen = false; win.confirmAction = "" } } } } }
+                    onClicked: powerCircle.activate() } } }
     }
     onVisibleChanged: if (visible) {
         System.refreshCapsLock()
