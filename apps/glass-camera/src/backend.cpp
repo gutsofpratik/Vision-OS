@@ -1,5 +1,6 @@
 #include "backend.h"
 #include "burst.h"
+#include "effects.h"
 #include <QCamera>
 #include <QCameraDevice>
 #include <QCameraFormat>
@@ -122,11 +123,14 @@ struct SaveResult { QString path; QString status; };
 SaveResult saveCapturedImage(QImage image, bool mirror,
                              const QString& format,
                              const QString& picsDir,
-                             const QString& suffix = QString()) {
+                             const QString& suffix = QString(),
+                             const QString& effect = QString()) {
     if (image.isNull())
         return {QString(), QStringLiteral("No usable frame arrived — "
                                           "nothing was saved.")};
     if (mirror) image = image.mirrored(true, false);
+    const PhotoEffect::Kind kind = PhotoEffect::fromName(effect);
+    image = PhotoEffect::apply(image, kind);
     QDir().mkpath(picsDir);
     bool png = format.compare(QStringLiteral("png"),
                               Qt::CaseInsensitive) == 0;
@@ -142,9 +146,13 @@ SaveResult saveCapturedImage(QImage image, bool mirror,
     if (!image.save(dest, png ? "PNG" : "JPEG", 92))
         return {QString(), QStringLiteral("Captured a frame but could "
                                           "not write %1.").arg(dest)};
-    return {dest, QStringLiteral("Saved %1 (%2×%3).")
+    return {dest, QStringLiteral("Saved %1 (%2×%3%4).")
                       .arg(QFileInfo(dest).fileName())
-                      .arg(image.width()).arg(image.height())};
+                      .arg(image.width()).arg(image.height())
+                      .arg(kind == PhotoEffect::Kind::None
+                               ? QString()
+                               : QStringLiteral(", ")
+                                     + PhotoEffect::name(kind))};
 }
 // One V4L2 mmap stream, shared by the single-still capture and the
 // burst capture (which saves consecutive frames from one stream
@@ -290,7 +298,8 @@ CameraBackend::CameraBackend(QObject* parent) : QObject(parent) {
         SaveResult saved = saveCapturedImage(image, m_pendingMirror,
                                              m_pendingFormat,
                                              picturesDir(),
-                                             m_pendingSuffix);
+                                             m_pendingSuffix,
+                                             m_pendingEffect);
         if (!saved.path.isEmpty()) m_lastCapture = saved.path;
         if (m_burstActive) {
             // One burst frame landed; chain the next or close out.
@@ -451,7 +460,8 @@ bool CameraBackend::moveToTrash(const QString& path) {
 }
 void CameraBackend::captureStill(const QString& devicePath, int width,
                                  int height, bool mirror,
-                                 const QString& format) {
+                                 const QString& format,
+                                 const QString& effect) {
     if (m_capturing) {
         m_status = QStringLiteral("A capture is already running.");
         emit changed(); return;
@@ -468,6 +478,7 @@ void CameraBackend::captureStill(const QString& devicePath, int width,
         m_capturing = true;
         m_pendingMirror = mirror;
         m_pendingFormat = format;
+        m_pendingEffect = effect;
         m_pendingSuffix.clear();
         m_status = QStringLiteral("Capturing…");
         emit changed();
@@ -490,8 +501,10 @@ void CameraBackend::captureStill(const QString& devicePath, int width,
     // QPointer: quitting mid-capture must not call into a dead backend.
     QPointer<CameraBackend> self(this);
     const QString pics = picturesDir();
-    std::thread([self, devicePath, width, height, mirror, format, pics] {
-        CaptureResult r = doCapture(devicePath, width, height, mirror, format, pics);
+    std::thread([self, devicePath, width, height, mirror, format, pics,
+                 effect] {
+        CaptureResult r = doCapture(devicePath, width, height, mirror,
+                                    format, pics, effect);
         if (!self) return;
         QMetaObject::invokeMethod(self, [self, r] {
             if (!self) return;
@@ -565,13 +578,14 @@ void CameraBackend::cancelBurst() {
 }
 void CameraBackend::captureBurst(const QString& devicePath, int count,
                                  int width, int height, bool mirror,
-                                 const QString& format) {
+                                 const QString& format,
+                                 const QString& effect) {
     if (m_capturing) {
         m_status = QStringLiteral("A capture is already running.");
         emit changed(); return;
     }
     if (!BurstPlan::isBurst(count)) { // 1 frame is just a still
-        captureStill(devicePath, width, height, mirror, format);
+        captureStill(devicePath, width, height, mirror, format, effect);
         return;
     }
     // Live Qt camera: chained QImageCapture shots.
@@ -585,6 +599,7 @@ void CameraBackend::captureBurst(const QString& devicePath, int count,
         beginBurstState(count);
         m_pendingMirror = mirror;
         m_pendingFormat = format;
+        m_pendingEffect = effect;
         m_pendingSuffix = BurstPlan::frameSuffix(1, m_burstTotal);
         emit changed();
         m_imageCapture->capture();
@@ -605,9 +620,10 @@ void CameraBackend::captureBurst(const QString& devicePath, int count,
     const int total = m_burstTotal;
     auto cancel = m_burstCancel;
     std::thread([self, devicePath, width, height, mirror, format, pics,
-                 total, cancel] {
+                 total, cancel, effect] {
         BurstResult r = doCaptureBurst(
-            devicePath, width, height, mirror, format, pics, total, cancel,
+            devicePath, width, height, mirror, format, pics, total,
+            effect, cancel,
             [self](const QString& savedPath, int attempted) {
                 if (!self) return;
                 QMetaObject::invokeMethod(self, [self, savedPath, attempted] {
@@ -638,7 +654,8 @@ void CameraBackend::captureBurst(const QString& devicePath, int count,
 }
 CameraBackend::CaptureResult CameraBackend::doCapture(
         const QString& devicePath, int reqWidth, int reqHeight,
-        bool mirror, const QString& format, const QString& picsDir) {
+        bool mirror, const QString& format, const QString& picsDir,
+        const QString& effect) {
     V4l2Stream stream;
     if (!stream.open(devicePath, reqWidth, reqHeight))
         return {QString(), stream.error};
@@ -653,13 +670,15 @@ CameraBackend::CaptureResult CameraBackend::doCapture(
         return {QString(), QStringLiteral("No usable frame arrived from %1 "
                                           "within the wait — nothing was "
                                           "saved.").arg(devicePath)};
-    SaveResult saved = saveCapturedImage(image, mirror, format, picsDir);
+    SaveResult saved = saveCapturedImage(image, mirror, format, picsDir,
+                                         QString(), effect);
     return {saved.path, saved.status};
 }
 CameraBackend::BurstResult CameraBackend::doCaptureBurst(
         const QString& devicePath, int reqWidth, int reqHeight,
         bool mirror, const QString& format, const QString& picsDir,
-        int count, const std::shared_ptr<std::atomic<bool>>& cancel,
+        int count, const QString& effect,
+        const std::shared_ptr<std::atomic<bool>>& cancel,
         const std::function<void(const QString&, int)>& onFrame) {
     const int total = BurstPlan::clampCount(count);
     V4l2Stream stream;
@@ -686,7 +705,7 @@ CameraBackend::BurstResult CameraBackend::doCaptureBurst(
         if (frame == V4l2Stream::Frame::Got && !image.isNull()) {
             SaveResult saved = saveCapturedImage(
                 image, mirror, format, picsDir,
-                BurstPlan::frameSuffix(attempted, total));
+                BurstPlan::frameSuffix(attempted, total), effect);
             if (!saved.path.isEmpty()) {
                 paths << saved.path;
                 consecutiveFailures = 0;
