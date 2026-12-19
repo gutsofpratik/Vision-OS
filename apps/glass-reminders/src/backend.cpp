@@ -407,6 +407,27 @@ QuickParse parseQuick(const QString& text, const QDateTime& now) {
         qp.date = qp.date.addDays(7); // this week's slot already passed
     return qp;
 }
+bool hasSmartRules(const QVariantMap& sl) {
+    return sl.value(QStringLiteral("flaggedOnly")).toBool()
+        || sl.value(QStringLiteral("priorityMin")).toInt() > 0
+        || !sl.value(QStringLiteral("tag")).toString().isEmpty()
+        || sl.value(QStringLiteral("dueMode")).toString()
+               != QStringLiteral("any")
+        || !sl.value(QStringLiteral("listId")).toString().isEmpty();
+}
+// Item tags are free text ("groceries,home", "#work home"): tokenise
+// on commas/space, strip '#', compare whole tokens case-insensitively
+// so #work never matches #workshop.
+bool itemHasTag(const QVariantMap& item, const QString& tag) {
+    const QStringList tokens = item.value(QStringLiteral("tags"))
+        .toString().split(QRegularExpression(QStringLiteral("[,\\s]+")),
+                          Qt::SkipEmptyParts);
+    for (QString token : tokens) {
+        while (token.startsWith(QLatin1Char('#'))) token.remove(0, 1);
+        if (token.compare(tag, Qt::CaseInsensitive) == 0) return true;
+    }
+    return false;
+}
 QString quickDue(const QuickParse& qp) {
     if (!qp.date.isValid()) return QString();
     return qp.time.isValid()
@@ -486,6 +507,26 @@ RemindersBackend::RemindersBackend(QObject* parent) : QObject(parent) {
         }
         v = m;
     }
+    // Custom smart lists, normalised like everything else: invalid
+    // or duplicate entries dropped, a rule pointing at a vanished
+    // list cleared (and a rule-less result dropped with it).
+    for (const QVariant& v :
+         loadList(QStringLiteral("reminder-smartlists.json"))) {
+        QString error;
+        const QVariantMap sl = cleanSmartList(v.toMap(), &error, true);
+        if (sl.isEmpty()) continue;
+        bool dup = false;
+        for (const QVariant& e : m_smartLists) {
+            const QVariantMap em = e.toMap();
+            dup = dup
+                || em.value(QStringLiteral("id")).toString()
+                       == sl.value(QStringLiteral("id")).toString()
+                || em.value(QStringLiteral("name")).toString().compare(
+                       sl.value(QStringLiteral("name")).toString(),
+                       Qt::CaseInsensitive) == 0;
+        }
+        if (!dup) m_smartLists << sl;
+    }
     if (dirty) persist();
 }
 
@@ -513,7 +554,9 @@ void RemindersBackend::persist() {
                               < mb.value(QStringLiteral("created")).toString();
                      });
     const bool ok = saveList(QStringLiteral("reminders.json"), m_items)
-                 && saveList(QStringLiteral("reminder-lists.json"), m_lists);
+                 && saveList(QStringLiteral("reminder-lists.json"), m_lists)
+                 && saveList(QStringLiteral("reminder-smartlists.json"),
+                             m_smartLists);
     m_error = ok ? QString()
                  : QStringLiteral("Could not write reminders in the app data folder.");
     emit changed();
@@ -1019,7 +1062,265 @@ void RemindersBackend::removeList(const QString& id) {
             m_lists.removeAt(i);
             break;
         }
+    // Smart lists pointing at the deleted list lose that rule; one
+    // left rule-less is removed rather than matching everything.
+    QVariantList keptSmart;
+    for (const QVariant& v : m_smartLists) {
+        QVariantMap sl = v.toMap();
+        if (sl.value(QStringLiteral("listId")).toString() == id)
+            sl[QStringLiteral("listId")] = QString();
+        if (hasSmartRules(sl)) keptSmart << sl;
+    }
+    m_smartLists = keptSmart;
     persist();
+}
+
+// ---- custom smart lists ---------------------------------------------
+QVariantMap RemindersBackend::cleanSmartList(const QVariantMap& in,
+                                             QString* error,
+                                             bool lenient) const {
+    const auto fail = [&](const QString& e) {
+        if (error) *error = e;
+        return QVariantMap{};
+    };
+    const QString name = in.value(QStringLiteral("name")).toString().trimmed();
+    if (name.isEmpty() || name.size() > 40)
+        return fail(QStringLiteral("A smart list name is 1 to 40 characters."));
+    static const QStringList kBuiltins = {
+        QStringLiteral("today"), QStringLiteral("scheduled"),
+        QStringLiteral("all"), QStringLiteral("flagged"),
+        QStringLiteral("completed"), QStringLiteral("overdue")};
+    if (kBuiltins.contains(name.toLower()))
+        return fail(QStringLiteral(
+            "That name is already a built-in list."));
+    const int priorityMin = in.value(QStringLiteral("priorityMin")).toInt();
+    if (priorityMin < 0 || priorityMin > 3)
+        return fail(QStringLiteral("Priority must be any, low, medium or high."));
+    QString tag = in.value(QStringLiteral("tag")).toString().trimmed();
+    while (tag.startsWith(QLatin1Char('#'))) tag.remove(0, 1);
+    if (tag.size() > 40
+        || tag.contains(QRegularExpression(QStringLiteral("[,\\s]"))))
+        return fail(QStringLiteral("A tag rule is one word, up to 40 characters."));
+    QString dueMode = in.value(QStringLiteral("dueMode")).toString()
+                          .trimmed().toLower();
+    if (dueMode.isEmpty()) dueMode = QStringLiteral("any");
+    static const QStringList kDueModes = {
+        QStringLiteral("any"), QStringLiteral("overdue"),
+        QStringLiteral("today"), QStringLiteral("week"),
+        QStringLiteral("month"), QStringLiteral("none")};
+    if (!kDueModes.contains(dueMode)) {
+        if (!lenient)
+            return fail(QStringLiteral("Unknown due-date rule."));
+        dueMode = QStringLiteral("any");
+    }
+    QString listId = in.value(QStringLiteral("listId")).toString().trimmed();
+    if (!listId.isEmpty()) {
+        bool known = false;
+        for (const QVariant& lv : m_lists)
+            known = known || lv.toMap().value(QStringLiteral("id"))
+                                     .toString() == listId;
+        if (!known) {
+            if (!lenient)
+                return fail(QStringLiteral("That list no longer exists."));
+            listId.clear();
+        }
+    }
+    QString color = in.value(QStringLiteral("color")).toString().trimmed();
+    if (!QRegularExpression(QStringLiteral("^#[0-9a-fA-F]{6}$"))
+             .match(color).hasMatch())
+        color = QStringLiteral("#bf5af2");
+    QVariantMap sl{
+        {QStringLiteral("id"), in.value(QStringLiteral("id")).toString().trimmed()},
+        {QStringLiteral("name"), name},
+        {QStringLiteral("color"), color},
+        {QStringLiteral("flaggedOnly"),
+         in.value(QStringLiteral("flaggedOnly")).toBool()},
+        {QStringLiteral("priorityMin"), priorityMin},
+        {QStringLiteral("tag"), tag},
+        {QStringLiteral("dueMode"), dueMode},
+        {QStringLiteral("listId"), listId},
+        {QStringLiteral("includeCompleted"),
+         in.value(QStringLiteral("includeCompleted")).toBool()}};
+    if (!hasSmartRules(sl))
+        return fail(QStringLiteral("Choose at least one rule for this smart list."));
+    if (error) error->clear();
+    return sl;
+}
+QVariantMap RemindersBackend::smartListById(const QString& id) const {
+    for (const QVariant& v : m_smartLists)
+        if (v.toMap().value(QStringLiteral("id")).toString() == id)
+            return v.toMap();
+    return {};
+}
+bool RemindersBackend::matchesSmartList(const QVariantMap& sl,
+                                        const QVariantMap& m) const {
+    const bool done = m.value(QStringLiteral("done")).toBool();
+    if (done && !sl.value(QStringLiteral("includeCompleted")).toBool())
+        return false;
+    if (sl.value(QStringLiteral("flaggedOnly")).toBool()
+        && !m.value(QStringLiteral("flagged")).toBool()) {
+        // An open flagged subtask surfaces its parent, like Flagged.
+        bool subFlagged = false;
+        for (const QVariant& sv : m.value(QStringLiteral("subtasks")).toList()) {
+            const QVariantMap sub = sv.toMap();
+            subFlagged = subFlagged
+                || (!sub.value(QStringLiteral("done")).toBool()
+                    && sub.value(QStringLiteral("flagged")).toBool());
+        }
+        if (!subFlagged) return false;
+    }
+    const int priorityMin = sl.value(QStringLiteral("priorityMin")).toInt();
+    if (priorityMin > 0
+        && m.value(QStringLiteral("priority")).toInt() < priorityMin)
+        return false;
+    const QString tag = sl.value(QStringLiteral("tag")).toString();
+    if (!tag.isEmpty() && !itemHasTag(m, tag)) return false;
+    const QString listId = sl.value(QStringLiteral("listId")).toString();
+    if (!listId.isEmpty()
+        && m.value(QStringLiteral("listId")).toString() != listId)
+        return false;
+    const QString dueMode = sl.value(QStringLiteral("dueMode")).toString();
+    if (dueMode != QStringLiteral("any")) {
+        // Candidate due moments: the reminder's own plus open
+        // subtasks' (completed subtasks no longer surface it).
+        QList<QDateTime> dues;
+        const QDateTime own = dueMoment(
+            m.value(QStringLiteral("due")).toString());
+        if (own.isValid()) dues << own;
+        for (const QVariant& sv : m.value(QStringLiteral("subtasks")).toList()) {
+            const QVariantMap sub = sv.toMap();
+            if (sub.value(QStringLiteral("done")).toBool()) continue;
+            const QDateTime sd = dueMoment(
+                sub.value(QStringLiteral("due")).toString());
+            if (sd.isValid()) dues << sd;
+        }
+        const QDateTime now = QDateTime::currentDateTime();
+        const QDate today = QDate::currentDate();
+        bool hit = false;
+        for (const QDateTime& d : dues) {
+            if (dueMode == QStringLiteral("overdue")) hit = hit || d < now;
+            else if (dueMode == QStringLiteral("today"))
+                hit = hit || d.date() <= today;
+            else if (dueMode == QStringLiteral("week"))
+                hit = hit || d.date() <= today.addDays(7);
+            else if (dueMode == QStringLiteral("month"))
+                hit = hit || d.date() <= today.addDays(30);
+        }
+        if (dueMode == QStringLiteral("none")) hit = dues.isEmpty();
+        if (!hit) return false;
+    }
+    return true;
+}
+QVariantList RemindersBackend::smartLists() const {
+    QVariantList out;
+    for (const QVariant& v : m_smartLists) {
+        QVariantMap sl = v.toMap();
+        int n = 0;
+        for (const QVariant& iv : m_items)
+            if (matchesSmartList(sl, iv.toMap())) ++n;
+        sl[QStringLiteral("count")] = n;
+        out << sl;
+    }
+    return out;
+}
+static QVariantMap smartResult(bool ok, const QString& error,
+                               const QString& id = QString()) {
+    QVariantMap r{{QStringLiteral("ok"), ok},
+                  {QStringLiteral("error"), error}};
+    if (!id.isEmpty()) r[QStringLiteral("id")] = id;
+    return r;
+}
+QVariantMap RemindersBackend::createSmartList(
+        const QString& name, const QString& color,
+        const QVariantMap& criteria) {
+    QVariantMap in = criteria;
+    in[QStringLiteral("name")] = name;
+    in[QStringLiteral("color")] = color;
+    in[QStringLiteral("id")] = newId();
+    QString error;
+    const QVariantMap sl = cleanSmartList(in, &error, false);
+    if (sl.isEmpty()) return smartResult(false, error);
+    for (const QVariant& e : m_smartLists)
+        if (e.toMap().value(QStringLiteral("name")).toString().compare(
+                sl.value(QStringLiteral("name")).toString(),
+                Qt::CaseInsensitive) == 0)
+            return smartResult(false, QStringLiteral(
+                "A smart list with that name already exists."));
+    m_smartLists << sl;
+    persist();
+    return m_error.isEmpty()
+        ? smartResult(true, QString(), sl.value(QStringLiteral("id")).toString())
+        : smartResult(false, m_error);
+}
+QVariantMap RemindersBackend::updateSmartList(
+        const QString& id, const QString& name, const QString& color,
+        const QVariantMap& criteria) {
+    for (QVariant& v : m_smartLists) {
+        if (v.toMap().value(QStringLiteral("id")).toString() != id) continue;
+        QVariantMap in = criteria;
+        in[QStringLiteral("name")] = name;
+        in[QStringLiteral("color")] = color;
+        in[QStringLiteral("id")] = id;
+        QString error;
+        const QVariantMap sl = cleanSmartList(in, &error, false);
+        if (sl.isEmpty()) return smartResult(false, error);
+        for (const QVariant& e : m_smartLists)
+            if (e.toMap().value(QStringLiteral("id")).toString() != id
+                && e.toMap().value(QStringLiteral("name")).toString()
+                           .compare(sl.value(QStringLiteral("name")).toString(),
+                                    Qt::CaseInsensitive) == 0)
+                return smartResult(false, QStringLiteral(
+                    "A smart list with that name already exists."));
+        v = sl;
+        persist();
+        return m_error.isEmpty() ? smartResult(true, QString())
+                                 : smartResult(false, m_error);
+    }
+    return smartResult(false,
+                       QStringLiteral("That smart list no longer exists."));
+}
+QVariantMap RemindersBackend::deleteSmartList(const QString& id) {
+    const int before = m_smartLists.size();
+    m_smartLists.removeIf([&id](const QVariant& v) {
+        return v.toMap().value(QStringLiteral("id")).toString() == id;
+    });
+    if (m_smartLists.size() == before)
+        return smartResult(false,
+                           QStringLiteral("That smart list no longer exists."));
+    persist(); // reminders themselves are never touched
+    return m_error.isEmpty() ? smartResult(true, QString())
+                             : smartResult(false, m_error);
+}
+QString RemindersBackend::describeSmartList(const QString& id) const {
+    const QVariantMap sl = smartListById(id);
+    if (sl.isEmpty()) return QString();
+    QStringList parts;
+    if (sl.value(QStringLiteral("flaggedOnly")).toBool())
+        parts << QStringLiteral("flagged");
+    const int p = sl.value(QStringLiteral("priorityMin")).toInt();
+    if (p == 3) parts << QStringLiteral("high priority");
+    else if (p == 2) parts << QStringLiteral("medium priority or higher");
+    else if (p == 1) parts << QStringLiteral("any priority set");
+    const QString tag = sl.value(QStringLiteral("tag")).toString();
+    if (!tag.isEmpty()) parts << QStringLiteral("#%1").arg(tag);
+    const QString dueMode = sl.value(QStringLiteral("dueMode")).toString();
+    if (dueMode == QStringLiteral("overdue")) parts << QStringLiteral("overdue");
+    else if (dueMode == QStringLiteral("today"))
+        parts << QStringLiteral("due today or overdue");
+    else if (dueMode == QStringLiteral("week"))
+        parts << QStringLiteral("due within 7 days");
+    else if (dueMode == QStringLiteral("month"))
+        parts << QStringLiteral("due within 30 days");
+    else if (dueMode == QStringLiteral("none"))
+        parts << QStringLiteral("no due date");
+    const QString listId = sl.value(QStringLiteral("listId")).toString();
+    for (const QVariant& lv : m_lists)
+        if (lv.toMap().value(QStringLiteral("id")).toString() == listId)
+            parts << QStringLiteral("in %1")
+                         .arg(lv.toMap().value(QStringLiteral("name")).toString());
+    if (sl.value(QStringLiteral("includeCompleted")).toBool())
+        parts << QStringLiteral("including completed");
+    return parts.join(QStringLiteral(" · "));
 }
 
 QVariantList RemindersBackend::filtered(const QString& mode,
@@ -1095,6 +1396,10 @@ QVariantList RemindersBackend::filtered(const QString& mode,
             keep = overdue || (!done && subtaskOverdue > 0);
         else if (mode == QStringLiteral("list"))
             keep = m.value(QStringLiteral("listId")).toString() == wantList;
+        else if (mode == QStringLiteral("smart")) {
+            const QVariantMap sl = smartListById(listId);
+            keep = !sl.isEmpty() && matchesSmartList(sl, m);
+        }
         else // all
             keep = !done;
         if (!keep) continue;
