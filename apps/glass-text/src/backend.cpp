@@ -478,6 +478,22 @@ void TextBackend::historyBreakGroup(int tabId) {
 }
 void TextBackend::historyReset(int tabId) { m_histories[tabId].clear(); }
 void TextBackend::historyForget(int tabId) { m_histories.remove(tabId); }
+QVariant TextBackend::goToLineTarget(const QString& text,
+                                     const QString& input,
+                                     int cursorOffset) const {
+    const textgoto::Target t = textgoto::resolve(input, text, cursorOffset);
+    return QVariant(QVariantMap{
+        {QStringLiteral("ok"), t.ok},
+        {QStringLiteral("error"), t.error},
+        {QStringLiteral("line"), t.line},
+        {QStringLiteral("column"), t.column},
+        {QStringLiteral("hasColumn"), t.hasColumn},
+        {QStringLiteral("clamped"), t.clamped},
+        {QStringLiteral("offset"), t.offset},
+        {QStringLiteral("lineStart"), t.lineStart},
+        {QStringLiteral("lineEnd"), t.lineEnd},
+        {QStringLiteral("totalLines"), t.totalLines}});
+}
 QString TextBackend::setting(const QString& key, const QString& fallback) const {
     return QSettings().value(key, fallback).toString();
 }
