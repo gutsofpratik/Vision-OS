@@ -645,7 +645,7 @@ Window {
                                                 radius: Theme.radiusSmall; color: "transparent"
                                                 visible: transport.activeFocus
                                                 border.color: Theme.focusRing
-                                                border.width: 2 }
+                                                border.width: Theme.focusBorderWidth }
                                             Glyph { anchors.centerIn: parent
                                                 kind: transport.modelData
                                                       === "play"
