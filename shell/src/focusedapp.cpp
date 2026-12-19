@@ -124,8 +124,16 @@ void FocusedApp::writeFirstRunProfile(const QString& appId, const QString& name,
 void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
                                const QString& title, const QString& menusJson,
                                bool canBack, bool canUndo) {
+    SetFocusedApp(appId, appName, title, menusJson, canBack, canUndo,
+                  canUndo);
+}
+
+void FocusedApp::SetFocusedApp(const QString& appId, const QString& appName,
+                               const QString& title, const QString& menusJson,
+                               bool canBack, bool canUndo, bool canRedo) {
     m_appId = appId; m_appName = appName; m_title = title;
-    m_canBack = canBack; m_canUndo = canUndo; m_source = QStringLiteral("glass");
+    m_canBack = canBack; m_canUndo = canUndo; m_canRedo = canRedo;
+    m_source = QStringLiteral("glass");
     const QJsonDocument doc = QJsonDocument::fromJson(menusJson.toUtf8());
     m_menus = doc.isArray() ? doc.array().toVariantList()
                             : genericMenus(appId, appName);
@@ -139,7 +147,7 @@ void FocusedApp::ClearFocusedApp(const QString& appId) {
     m_appName = QStringLiteral("Desktop"); m_title.clear();
     m_source = QStringLiteral("profile");
     m_menus = genericMenus(m_appId, m_appName);
-    m_canBack = m_canUndo = false;
+    m_canBack = m_canUndo = m_canRedo = false;
     emit changed();
 }
 
@@ -158,7 +166,7 @@ void FocusedApp::SetFocusedWindow(const QString& caption,
     m_appName = cls.section(QLatin1Char('.'), -1);
     if (!m_appName.isEmpty()) m_appName[0] = m_appName[0].toUpper();
     m_title = caption;
-    m_canBack = m_canUndo = false;
+    m_canBack = m_canUndo = m_canRedo = false;
     if (!m_dbusMenus.isEmpty()
         && m_dbusService.contains(cls.section(QLatin1Char('.'), -1),
                                   Qt::CaseInsensitive)) {

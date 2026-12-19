@@ -38,6 +38,7 @@ class FocusedApp : public QObject {
     Q_PROPERTY(QVariantList menus READ menus NOTIFY changed)
     Q_PROPERTY(bool canBack READ canBack NOTIFY changed)
     Q_PROPERTY(bool canUndo READ canUndo NOTIFY changed)
+    Q_PROPERTY(bool canRedo READ canRedo NOTIFY changed)
     Q_PROPERTY(bool isGlass READ isGlass NOTIFY changed)
 public:
     explicit FocusedApp(QObject* parent = nullptr);
@@ -48,6 +49,7 @@ public:
     QVariantList menus() const { return m_menus; }
     bool canBack() const { return m_canBack; }
     bool canUndo() const { return m_canUndo; }
+    bool canRedo() const { return m_canRedo; }
     bool isGlass() const { return m_appId.startsWith(QStringLiteral("org.glassos.")); }
 
     // org.glassos.ShellMenu (also QML-callable for QA)
@@ -55,6 +57,13 @@ public slots:
     void SetFocusedApp(const QString& appId, const QString& appName,
                                    const QString& title, const QString& menusJson,
                                    bool canBack, bool canUndo);
+    // Redo-aware overload: redo availability differs from undo
+    // (nothing to redo until an undo happens), so the menu-bar
+    // Redo control must not be gated on canUndo. The 6-arg form
+    // stays for older glass-ui senders and mirrors canUndo.
+    void SetFocusedApp(const QString& appId, const QString& appName,
+                                   const QString& title, const QString& menusJson,
+                                   bool canBack, bool canUndo, bool canRedo);
     void ClearFocusedApp(const QString& appId);
     // Called by the KWin focus-reporter script on windowActivated.
     void SetFocusedWindow(const QString& caption,
@@ -80,7 +89,7 @@ private:
     QString m_appName = QStringLiteral("Desktop");
     QString m_title, m_source = QStringLiteral("profile");
     QVariantList m_menus;
-    bool m_canBack = false, m_canUndo = false;
+    bool m_canBack = false, m_canUndo = false, m_canRedo = false;
     QString m_dbusService, m_dbusPath;
     QVariantList m_dbusMenus;
 };
